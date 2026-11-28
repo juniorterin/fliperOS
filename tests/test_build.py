@@ -8824,11 +8824,15 @@ class FrontendDataTests(unittest.TestCase):
         src = (ROOT / 'fliperos-setup/gui/feview.py').read_text()
         # O logotipo ocupa 80% do azulejo fluido, o icone fica na borda do canto
         # e o nome escrito so aparece sem logotipo.
-        self.assertIn('system_logo(c["name"], round(wf * 0.8), round(sf * 0.8))', src)
+        self.assertIn('system_logo(cat_logo(c), round(wf * 0.8), round(sf * 0.8))', src)
         self.assertIn('x + w - round(badge.get_width() * 0.65)', src)
-        self.assertIn('if logo_source(c["name"]) is None:', src)
+        self.assertIn('if logo_source(cat_logo(c)) is None:', src)
         # E no topo, ao lado do nome da romlist.
-        self.assertIn('title_logo(ui, cat["name"])', src)
+        self.assertIn('title_logo(ui, cat_logo(cat))', src)
+        # O logotipo e o do nome da romlist; uma com "logo" (a pagina de um
+        # emulador, no Matchmaker) usa o do sistema dela.
+        self.assertEqual(feview.cat_logo({"name": "Naomi 2"}), "Naomi 2")
+        self.assertEqual(feview.cat_logo({"name": "FLYCAST", "logo": "Naomi"}), "Naomi")
 
     def test_idle_frontend_starts_the_marquee_screensaver_and_a_press_stops_it(self):
         import types
@@ -21577,8 +21581,9 @@ class GuiVsyncTests(unittest.TestCase):
             self.assertIn('request_vsync()', text, '%s opens the video without vsync' % path.name)
             self.assertLess(text.index('request_vsync()'), text.index('display.init('), path.name)
         self.assertEqual(opened, ['color-calibrate.py', 'flicker-preview.py', 'fliperos-frontend', 'fliperos-gui',
-                                  'fliperos-matchmaker', 'gunscreen.py', 'padtest.py', 'scanline-preview.py',
+                                  'gunscreen.py', 'padtest.py', 'scanline-preview.py',
                                   'wheelscreen.py'])
+        # (o fliperos-matchmaker herda o open() do frontend)
 
 
 class FrontendPopupMotionTests(unittest.TestCase):

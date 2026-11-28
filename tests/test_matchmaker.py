@@ -56,32 +56,6 @@ class PagesTests(unittest.TestCase):
         self.assertIsNone(mmdata.game_id("mame", {"Name": "Bad Name!"}))
 
 
-class HomeRowsTests(unittest.TestCase):
-    def setUp(self):
-        self.page = {"key": "mame", "name": "GROOVYMAME"}
-        self.games = [{"Name": "3countb"}, {"Name": "sf2ce"}, {"Name": "kof98"}]
-
-    def test_online_now_first_the_fullest_on_top_then_the_other_games(self):
-        counts = {"mame:sf2ce": {"players": 5, "looking": 2}, "mame:kof98": {"players": 3, "looking": 1},
-                  "naomi:mvsc2": {"players": 9, "looking": 0}}
-        rows = mmdata.home_rows(self.page, self.games, counts)
-        self.assertEqual((rows[0]["kind"], rows[0]["count"]), ("group", 2))
-        self.assertEqual([r["id"] for r in rows[1:3]], ["mame:sf2ce", "mame:kof98"])
-        self.assertTrue(rows[2]["last"])
-        self.assertEqual([r["game"]["Name"] for r in rows[3:]], ["3countb"])
-
-    def test_a_game_this_cabinet_lacks_still_shows(self):
-        rows = mmdata.home_rows(self.page, self.games, {"mame:garou": {"players": 2, "looking": 0}})
-        row = rows[1]
-        self.assertFalse(row["have"])
-        self.assertEqual((row["game"]["Title"], row["game"].get("_missing")), ("GAROU", True))
-
-    def test_a_closed_group_hides_its_games(self):
-        rows = mmdata.home_rows(self.page, self.games, {"mame:sf2ce": {"players": 1}}, opened=False)
-        self.assertEqual([r["kind"] for r in rows], ["group", "game", "game"])
-        self.assertEqual(rows[0]["count"], 1)
-
-
 class LobbyRowsTests(unittest.TestCase):
     PLAYERS = [
         {"id": 1, "nick": "MANGO", "tag": "a7k2", "state": "looking"},
@@ -117,9 +91,12 @@ class LobbyRowsTests(unittest.TestCase):
                          {"LOOKING": 1, "PLAYING": 2, "IN PARTY": 2, "IDLE": 1})
 
 
+
+
 class SeparateProgramTests(unittest.TestCase):
-    """The Matchmaker is its own program: a frontend of the sessions table,
-    with its own icon, that never imports the standard frontend."""
+    """The Matchmaker is its own program (a frontend of the sessions table,
+    with its own icon) built on the standard frontend: it inherits the class,
+    and the frontend never loads anything of the online."""
 
     def test_it_is_a_session_of_its_own(self):
         with open(os.path.join(ROOT, "config", "fliperos-sessions.conf"), encoding="utf-8") as f:
@@ -129,14 +106,14 @@ class SeparateProgramTests(unittest.TestCase):
         with open(os.path.join(ROOT, "fliperos-rootfs.sh"), encoding="utf-8") as f:
             self.assertIn('"$root/usr/local/lib/fliperos-setup/gui/fliperos-matchmaker"', f.read())
 
-    def test_the_standard_frontend_stays_out(self):
-        for name in ("fliperos-matchmaker", "mmview.py", "mmdata.py"):
+    def test_it_inherits_the_frontend_and_the_frontend_stays_offline(self):
+        with open(os.path.join(GUI, "fliperos-matchmaker"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn('os.path.join(HERE, "fliperos-frontend")', text)
+        self.assertRegex(text, r"class Matchmaker\(fefront\.Frontend\)")
+        for name in ("fliperos-frontend", "feview.py"):
             with open(os.path.join(GUI, name), encoding="utf-8") as f:
-                text = f.read()
-            # (the comments may name it; loading it, never)
-            self.assertNotRegex(text, r"[\"']fliperos-frontend[\"']|import fliperos_frontend", name)
-        with open(os.path.join(GUI, "feview.py"), encoding="utf-8") as f:
-            self.assertNotRegex(f.read(), r"(?i)matchmaker|feonline")
+                self.assertNotRegex(f.read(), r"import (feonline|fetunnel|mmdata|mmview|mmparty)\b", name)
 
     def test_the_setup_icon_is_16_by_16_in_the_theme_letters(self):
         with open(os.path.join(GUI, "theme.py"), encoding="utf-8") as f:
@@ -163,18 +140,34 @@ class ProgramTests(unittest.TestCase):
         os.environ["SDL_VIDEODRIVER"] = "dummy"
         os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
         cls.home = tempfile.TemporaryDirectory()
-        os.environ["HOME"] = cls.home.name
+        os.environ["HOME"] = os.environ["FLIPEROS_HOME"] = cls.home.name
         sys.path.insert(0, os.path.join(ROOT, "tools", "matchmaker"))
         import shots
         cls.shots = shots
         cls.prog = shots.load_program()
         cls.prog.CONFIG = os.path.join(cls.home.name, "matchmaker.json")
+        cls.fe_config = os.path.join(cls.home.name, "frontend.json")
+        cls.prog.fefront.CONFIG = cls.fe_config
 
     @classmethod
     def tearDownClass(cls):
         cls.home.cleanup()
 
-    def make(self, check="ok"):
+    def setUp(self):
+        for path in (self.prog.CONFIG, self.fe_config):
+            if os.path.exists(path):
+                os.unlink(path)
+        self.write_frontend({"controls_seen": True, "category": "@arcade", "positions": {"@arcade": "galaga"}})
+
+    def write_frontend(self, data):
+        with open(self.fe_config, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+    def read(self, path):
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+
+    def make(self, check="ok", guide=False):
         self.online = self.shots.FakeOnline()
         checks = []
 
@@ -182,22 +175,111 @@ class ProgramTests(unittest.TestCase):
             checks.append(1)
             return check if len(checks) == 1 else "ok"
         self.checks = checks
-        mm = self.prog.Matchmaker(types.SimpleNamespace(shot="x"), library=self.shots.FakeLibrary(None),
+        mm = self.prog.Matchmaker(types.SimpleNamespace(shot="x"), library=self.shots.fake_library(None),
                                   online=self.online, check=fake_check,
                                   netplay_core=lambda k: k == "retroarch/fbneo", nick="FLIPEROS")
+        if not guide and mm.overlay == "guide":
+            mm.act("b2")                         # the guide closes with any button
         return mm
 
     def ids(self, mm):
-        return [r.get("id") or r.get("name") for r in mm.rows]
+        """Each row: the group ("@online") or the game's id; a clone row, "<id"."""
+        out = []
+        for g, level, extra in mm.rows:
+            if g is None:
+                out.append("@" + extra[1])
+            else:
+                out.append(("<" if level else "") + (mm.gid_of(g) or g["Name"]))
+        return out
 
-    def test_pages_are_the_emulators_and_the_home_lists_online_now_first(self):
+    def row_of(self, mm, gid, online=True):
+        return (self.shots.online_row if online else self.shots.list_row)(mm, gid)
+
+    # ── The frontend, inherited ──
+    def test_pages_are_the_emulators_with_the_system_logo_and_online_now_on_top(self):
         mm = self.make()
         self.assertEqual([p["name"] for p in mm.cats], ["GROOVYMAME", "FLYCAST", "FBNEO"])
+        self.assertEqual([p["logo"] for p in mm.cats], ["MAME", "Naomi", "FinalBurn Neo"])
+        self.assertEqual(mm.view.cat_logo(mm.category()), "MAME")
         self.assertEqual(mm.screen, "home")
-        self.assertEqual(self.ids(mm)[:5], ["ONLINE NOW", "mame:sf2ce", "mame:kof98", "mame:xmen", "mame:rbff2"])
-        self.assertFalse(mm.rows[4]["have"])
-        self.assertNotIn("mame:sf2ce", self.ids(mm)[5:])
+        self.assertEqual(self.ids(mm)[:5], ["@online", "mame:sf2ce", "mame:kof98", "mame:xmen", "mame:rbff2"])
+        self.assertTrue(mm.rows[4][0].get("_missing"))
+        # The list of the page follows, as in the frontend (a game with people repeats there, like RECENT).
+        self.assertIn("mame:1944", self.ids(mm)[5:])
         mm.draw(time.monotonic())
+
+    def test_the_guide_shows_after_connecting(self):
+        mm = self.make("internet", guide=True)
+        self.assertEqual((mm.screen, mm.overlay), ("offline", None))      # not over the warning
+        mm.act("b1")                                                      # TRY AGAIN
+        self.assertEqual((mm.screen, mm.overlay), ("home", "guide"))
+        mm.draw(time.monotonic())
+        mm.act("b1")
+        self.assertIsNone(mm.overlay)
+
+    def test_the_first_time_the_frontend_controls_come_first(self):
+        self.write_frontend({})
+        mm = self.make(guide=True)
+        self.assertEqual(mm.overlay, "controls")
+
+    def test_clones_are_grouped_under_the_parent(self):
+        mm = self.make()
+        i = self.row_of(mm, "mame:sf2ce", online=False)
+        self.assertEqual([c["Name"] for c in mm.rows[i][2]], ["sf2cej", "sf2ceua"])   # (by title: Japan, USA)
+        self.assertNotIn("mame:sf2ceua", self.ids(mm))
+        mm.cursor = i
+        mm.act("b1")                                       # opens the [+]
+        self.assertIsNone(mm.card)
+        self.assertEqual(self.ids(mm)[i + 1:i + 4], ["<mame:sf2ce", "<mame:sf2cej", "<mame:sf2ceua"])
+        mm.act("down")
+        mm.act("b1")                                       # a version: its card
+        self.assertEqual(mm.card["id"], "mame:sf2cej")
+
+    def test_tab_filters_favourites_and_letters_are_the_frontends(self):
+        mm = self.make()
+        mm.cursor = self.row_of(mm, "mame:garou", online=False)
+        mm.act("tab")
+        self.assertEqual(mm.overlay, "options")
+        mm.draw(time.monotonic())
+        mm.act("tab")
+        mm.act("b5")
+        self.assertEqual(mm.overlay, "filter")
+        mm.ov["sel"] = 1 + [mm.lib.filters[i]["name"] for i in mm.ov["items"]].index("4 Players")
+        mm.act("b1")
+        self.assertEqual([g for g in self.ids(mm) if not g.startswith("@")], ["mame:xmen", "mame:xmen"])
+        mm.act("b5")
+        mm.ov["sel"] = 1 + [mm.lib.filters[i]["name"] for i in mm.ov["items"]].index("All Games")
+        mm.act("b1")
+        mm.cursor = self.row_of(mm, "mame:garou", online=False)
+        mm.act("b4")
+        self.assertEqual(mm.rows[mm.cursor][0].get("Favourite"), "1")
+        self.assertIn("@fav", self.ids(mm))
+        # The letter jump skips ONLINE NOW and the groups: G (garou) -> S (samsho2).
+        mm.cursor = self.row_of(mm, "mame:garou", online=False)
+        mm.letter_jump(1)
+        self.assertEqual(mm.rows[mm.cursor][0]["Name"], "samsho2")
+        self.assertEqual(mm.letter[0], "S")
+
+    def test_settings_are_shared_and_the_page_is_its_own(self):
+        controls = {"up": {"keys": [103]}}
+        self.write_frontend({"controls_seen": True, "category": "@arcade", "controls": controls, "mode": "flow"})
+        mm = self.make()
+        self.assertEqual(mm.mode, "list")
+        mm.act("right")
+        self.assertTrue(mm.picking)
+        self.assertEqual(mm.category()["name"], "GROOVYMAME")       # the strip moves first
+        mm.act("b1")
+        self.assertEqual(mm.category()["name"], "FLYCAST")
+        self.assertEqual(self.ids(mm)[:2], ["@online", "flycast:mvsc2"])
+        self.assertEqual(mm.cursor, 1)                      # a new page: on its fullest online game
+        mm.show_clones = False
+        mm.remember()
+        fe, own = self.read(self.fe_config), self.read(self.prog.CONFIG)
+        self.assertEqual((fe["category"], fe["mode"], fe["clones"]), ("@arcade", "flow", False))
+        self.assertEqual(own["category"], "@mm/flycast")
+        self.assertNotIn("controls", own)
+        again = self.make()
+        self.assertEqual(again.category()["name"], "FLYCAST")
 
     def test_without_internet_the_warning_then_try_again(self):
         mm = self.make("internet")
@@ -221,41 +303,42 @@ class ProgramTests(unittest.TestCase):
 
     def test_the_lobby_tells_the_server_and_back_leaves_it(self):
         mm = self.make()
-        mm.cursor = 1
+        mm.cursor = self.row_of(mm, "mame:sf2ce")
         self.to_lobby(mm)
         self.assertEqual(mm.screen, "lobby")
         self.assertIn(("presence", {"state": "idle", "game": "mame:sf2ce", "emu": "mame"}), self.online.sent)
         self.assertIn(("watch", "mame:sf2ce"), self.online.sent)
-        self.assertEqual([r["name"] for r in mm.rows if r["kind"] == "group"],
+        self.assertEqual([r["name"] for r in mm.mm_rows if r["kind"] == "group"],
                          ["LOOKING", "PLAYING", "IN PARTY", "IDLE"])
         mm.draw(time.monotonic())
+        mm.act("tab")                                 # the frontend's options over the lobby too
+        self.assertEqual(mm.overlay, "options")
+        mm.draw(time.monotonic())
+        mm.act("tab")
         mm.act("b2")
         self.assertEqual(mm.screen, "home")
-        self.assertEqual(mm.rows[mm.cursor].get("id"), "mame:sf2ce")
+        self.assertEqual(mm.cursor, self.row_of(mm, "mame:sf2ce"))
         self.assertEqual(self.online.sent[-2:], [("presence", {"state": "idle", "game": None}), ("watch", None)])
 
-    def test_a_group_opens_and_closes(self):
+    def test_online_now_opens_and_closes_like_recent(self):
         mm = self.make()
         mm.cursor = 0
         mm.act("b1")
-        self.assertEqual(self.ids(mm)[:2], ["ONLINE NOW", "mame:1944"])
+        self.assertEqual(self.ids(mm)[:2], ["@online", "mame:1944"])
         mm.act("b1")
         self.assertEqual(self.ids(mm)[1], "mame:sf2ce")
+        mm.cursor = 2
+        mm.act("b2")                                  # back inside the group: it closes, the cursor on it
+        self.assertEqual((self.ids(mm)[1], mm.cursor), ("mame:1944", 0))
 
-    def test_the_page_switch_is_the_frontends_and_is_remembered(self):
+    def test_the_counts_follow_the_server_and_the_cursor_stays(self):
         mm = self.make()
-        mm.act("right")
-        self.assertTrue(mm.picking)
-        self.assertEqual(mm.page()["name"], "GROOVYMAME")       # the strip moves first
-        mm.act("b1")
-        self.assertEqual(mm.page()["name"], "FLYCAST")
-        self.assertEqual(self.ids(mm)[:2], ["ONLINE NOW", "flycast:mvsc2"])
-        mm.act("left")
-        mm.pick_at -= self.prog.PICK_WAIT
+        mm.cursor = self.row_of(mm, "mame:xmen")
+        self.online.state["counts"] = dict(self.online.state["counts"], **{"mame:garou": {"players": 9}})
+        self.online.changed.set()
         mm.tick(time.monotonic())
-        self.assertEqual(mm.page()["name"], "GROOVYMAME")
-        with open(self.prog.CONFIG, encoding="utf-8") as f:
-            self.assertEqual(json.load(f), {"page": "mame"})
+        self.assertEqual(self.ids(mm)[1], "mame:garou")
+        self.assertEqual(mm.gid_of(mm.rows[mm.cursor][0]), "mame:xmen")
 
     def test_a_refused_cabinet_gets_the_warning(self):
         mm = self.make()
@@ -272,7 +355,7 @@ class ProgramTests(unittest.TestCase):
         return mm
 
     def card_on(self, mm, gid):
-        mm.cursor = next(i for i, r in enumerate(mm.rows) if r.get("id") == gid)
+        mm.cursor = self.row_of(mm, gid)
         mm.act("b1")
         mm.refresh()
         return [t["kind"] for t in mm.card_tiles()]
@@ -295,6 +378,8 @@ class ProgramTests(unittest.TestCase):
         mm = self.with_parties(self.make())
         kinds = self.card_on(mm, "mame:rbff2")
         self.assertNotIn("party", kinds)
+        mm.act("b2")
+        self.assertIsNone(mm.toggle_fav())                    # no favourite for a game that is not here
 
     def fake_party_class(self, made):
         shots = self.shots
@@ -312,6 +397,7 @@ class ProgramTests(unittest.TestCase):
     def test_online_party_asks_the_server_then_the_room_and_back_leaves(self):
         mm = self.with_parties(self.make())
         made = []
+        self.addCleanup(setattr, mm.mp, "OnlineParty", mm.mp.OnlineParty)
         mm.mp.OnlineParty = self.fake_party_class(made)
         self.card_on(mm, "mame:xmen")
         mm.card["sel"] = [t["kind"] for t in mm.card["tiles"]].index("party")
@@ -331,7 +417,7 @@ class ProgramTests(unittest.TestCase):
         self.assertTrue(party.left)
         self.assertIsNone(mm.party)
         self.assertEqual(mm.screen, "home")
-        self.assertEqual(mm.rows[mm.cursor].get("id"), "mame:xmen")
+        self.assertEqual(mm.cursor, self.row_of(mm, "mame:xmen"))
 
     def test_a_full_party_comes_back_with_the_reason(self):
         mm = self.with_parties(self.make())
@@ -366,6 +452,8 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(args[:4], ["--combo", "coin+start", "--hold", "1.0"])
         self.assertIn("groovymame", args)
         self.assertEqual(mmplay.hotkey_args({"shortcuts": True, "exit_combo": []}, ["x"], lambda c: True), [])
+        mm = self.make()
+        self.assertEqual(mm.settings()["exit_combo"], ["coin", "start"])     # the frontend's, to mmplay
 
 
 if __name__ == "__main__":

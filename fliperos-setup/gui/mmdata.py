@@ -1,6 +1,7 @@
 # Os dados do Matchmaker, sem pygame: as paginas (uma por emulador ou core
-# que joga online), o id de cada jogo para o servidor, e as linhas de uma
-# pagina e do lobby de um jogo. O fliperos-matchmaker so desenha o que sai daqui.
+# que joga online), o id de cada jogo para o servidor e as linhas do lobby de
+# um jogo. A lista de cada pagina e a do frontend (o Matchmaker herda a classe
+# dele) com o ONLINE NOW no alto.
 #
 # Paginas por emulador ou core, nunca por console ou "arcade": GroovyMAME
 # (pasta mame), hbgroovymame (hbmame), Flycast (Naomi, Naomi 2 e Atomiswave
@@ -53,37 +54,6 @@ def game_id(page_key, game):
     """O id que o servidor conhece ("mame:sf2ce"), ou None se o nome nao serve."""
     gid = "%s:%s" % (page_key, (game.get("Name") or "").lower())
     return gid if GAME_ID.match(gid) else None
-
-
-def home_rows(page, games, counts, opened=True):
-    """As linhas de uma pagina: o grupo ONLINE NOW (os jogos da pagina com
-    alguem online, os que este gabinete nao tem tambem, os mais cheios antes)
-    e depois os outros jogos da pagina (os do ONLINE NOW nao se repetem).
-    counts: {id: {"players", "looking"}}."""
-    by_id = {}
-    for g in games:
-        gid = game_id(page["key"], g)
-        if gid:
-            by_id[gid] = g
-    prefix = page["key"] + ":"
-    live = sorted(((gid, c) for gid, c in counts.items() if gid.startswith(prefix) and c.get("players")),
-                  key=lambda x: (-x[1].get("players", 0), x[0]))
-    rows = [{"kind": "group", "name": "ONLINE NOW", "count": len(live), "open": opened}]
-    if opened:
-        for n, (gid, c) in enumerate(live):
-            g = by_id.get(gid)
-            have = g is not None
-            if not have:
-                name = gid.split(":", 1)[1]
-                g = {"Name": name, "Title": name.upper(), "_missing": True}
-            rows.append({"kind": "online", "id": gid, "game": g, "have": have, "players": c.get("players", 0),
-                         "looking": c.get("looking", 0), "last": n == len(live) - 1})
-    shown = {gid for gid, _ in live}
-    for g in games:
-        gid = game_id(page["key"], g)
-        if gid not in shown:
-            rows.append({"kind": "game", "id": gid, "game": g, "have": True, "players": 0, "looking": 0})
-    return rows
 
 
 GROUPS = ("LOOKING", "PLAYING", "IN PARTY", "IDLE")

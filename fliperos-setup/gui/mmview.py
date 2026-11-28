@@ -1,10 +1,11 @@
-# O desenho do Matchmaker (gui/fliperos-matchmaker), no visual do modo lista
-# do frontend: a faixa do titulo, a lista com os grupos de abrir e fechar como
-# os clones, a barra rosa entre a lista e o painel, a imagem do jogo e as
-# linhas de icones. A faixa GAME LIST da troca de pagina, a porta dupla, a
-# arte dos jogos e o fundo sao os do frontend (feview, widgets): o Matchmaker
-# passa a si mesmo como o "fe" deles (os campos que eles leem estao no
-# fliperos-matchmaker). draw(mm, agora) desenha em mm.back, a tela de 320x240.
+# As telas proprias do Matchmaker (gui/fliperos-matchmaker), no visual do
+# modo lista do frontend: a conferencia ao abrir, o lobby de um jogo, a sala da
+# party, a copia da ROM e o cartao do jogo. O inicio e a lista do proprio
+# frontend (o Matchmaker herda a classe dele e o feview a desenha); daqui ela
+# usa so a ponta direita das linhas (counts_tail, rom_tail) e o pedaco do
+# painel com quem esta online (online_panel). Por cima de tudo, o que o
+# frontend poe (o Tab, o guia, o aviso, a musica: feview.draw_top).
+# draw(mm, agora) desenha em mm.back, a tela de 320x240.
 
 import os
 
@@ -126,53 +127,29 @@ def group_row(ui, y, row, on, now):
     W.text(ui, str(row["count"]), color, lx + lw - 6, y + 2, right=True)
 
 
-def game_row(ui, y, row, on, now):
-    """Um jogo: o globo (aceso com gente online) e o titulo; na ponta, as
-    luvas (alguem procura duelo), o boneco e quantos jogam. Dentro do ONLINE
-    NOW, com o trilho; o jogo que o gabinete nao tem, apagado, com a seta de baixar."""
-    lx, lw = geom()[:2]
-    nested = row["kind"] == "online"
-    if nested:
-        rails(ui, y, 1, row.get("last", False))
-    x = lx + (IND if nested else 0)
-    if on:
-        select(ui, x, y, now)
-    live = row["players"] > 0
-    blit(ui, icon("online_10" if live else "online_dim_10"), x, y + 1)
-    x += 14
-    right = lx + lw - 6
-    tail = []
-    if not row["have"]:
-        tail.append(("icon", icon("rom_10")))
-    elif live:
-        if row["looking"]:
-            tail.append(("icon", icon("gloves_10")))
-        tail.append(("person", None))
-        tail.append(("text", str(row["players"])))
-    width = 0
-    for kind, v in tail:
-        width += 8 * len(v) if kind == "text" else 8 if kind == "person" else (v.get_width() if v else 0)
-    width += 2 * max(0, len(tail) - 1)
-    room = right - x - (width + 4 if tail else 0)
-    if on:
-        color = T.FG
-    elif not row["have"]:
-        color = T.COMMENT
-    elif nested or live:
-        color = T.YELLOW
-    else:
-        color = (0x7A, 0x88, 0xC8)
-    W.text(ui, feview.fit(title_of(row["game"]), room), color, x, y + 2)
-    tx = right - width
-    for kind, v in tail:
-        if kind == "icon":
-            tx += mid(ui, v, tx, y + 2) + 2
-        elif kind == "person":
-            person(ui, tx, y + 2, T.CYAN)
-            tx += 10
-        else:
-            W.text(ui, v, T.CYAN, tx, y + 2)
-            tx += 8 * len(v) + 2
+# A ponta direita de um jogo na lista do inicio (a do frontend, feview.list_row,
+# pelo row_side do Matchmaker): as luvas (alguem procura duelo), o boneco e
+# quantos jogam; o jogo que o gabinete nao tem, a seta de baixar.
+def counts_width(players, looking):
+    gloves = icon("gloves_10") if looking else None
+    return (gloves.get_width() + 2 if gloves is not None else 0) + 10 + 8 * len(str(players))
+
+
+def counts_tail(ui, right, y, players, looking):
+    x = right - counts_width(players, looking)
+    if looking:
+        x += mid(ui, icon("gloves_10"), x, y + 2) + 2
+    person(ui, x, y + 2, T.CYAN)
+    W.text(ui, str(players), T.CYAN, x + 10, y + 2)
+
+
+def rom_width():
+    img = icon("rom_10")
+    return img.get_width() if img is not None else 0
+
+
+def rom_tail(ui, right, y):
+    mid(ui, icon("rom_10"), right - rom_width(), y + 2)
 
 
 def player_row(ui, y, row, on, now, me_id=None):
@@ -269,45 +246,35 @@ def art_box(mm, ui, game):
     return px, py + ph + (18 if logo is not None else 6), pw
 
 
-def panel_game(mm, ui, row):
-    """O jogo da linha: a imagem, o ano e a fabricante, os icones dele e
-    quantos estao online (o globo) e procuram duelo (as luvas)."""
-    g = row["game"]
-    px, y, pw = art_box(mm, ui, g)
-    if T.VERTICAL:
-        return              # em pe, so a imagem cabe em cima da lista
-    with feview.part(mm, ui, "text") as s:
-        if g.get("_missing"):
-            W.text(s, feview.fit(title_of(g), pw), T.YELLOW, px, y)
-            W.text(s, "NOT ON THIS", T.ORANGE, px, y + 14)
-            W.text(s, "CABINET", T.ORANGE, px, y + 24)
-            y += 36
-        else:
-            facts = feview.facts_line(g)
-            if facts:
-                W.text(s, feview.fit(facts, pw), T.YELLOW, px, y)
-                y += 12
-    with feview.part(mm, ui, "icons") as s:
-        if not g.get("_missing"):
-            try:
-                strip = feview.icon_strip(mm, s, g, px, y, T.SAFE_X + T.SAFE_W)
-            except Exception:
-                strip = 0
-            y += strip + 6 if strip else 0
-        y = max(y, HH - 52)
-        if row["players"]:
-            x = px + blit_w(s, icon("online_14"), px, y) + 4
-            W.text(s, str(row["players"]), T.CYAN, x, y + 3)
-            x += 8 * len(str(row["players"])) + 10
-            if row["looking"]:
-                gl = icon("gloves_14")
-                if gl is not None:
-                    s.blit(gl, (x, y + (14 - gl.get_height()) // 2))
-                    x += gl.get_width() + 4
-                W.text(s, str(row["looking"]), T.PINK, x, y + 3)
-        else:
-            blit(s, icon("online_dim_14"), px, y)
-            W.text(s, "NOBODY", T.COMMENT, px + 18, y + 3)
+def online_panel(mm, ui, game, px, y, counts):
+    """No painel da lista do inicio (feview.draw_list, pelo list_panel do
+    Matchmaker), depois dos icones do jogo: sem o jogo aqui, o aviso; quantos
+    estao online (o globo) e procuram duelo (as luvas); a conexao caida.
+    Devolve a altura usada."""
+    top = y
+    if game.get("_missing"):
+        W.text(ui, "NOT ON THIS", T.ORANGE, px, y)
+        W.text(ui, "CABINET", T.ORANGE, px, y + 10)
+        y += 24
+    players, looking = counts.get("players", 0), counts.get("looking", 0)
+    if players:
+        x = px + blit_w(ui, icon("online_14"), px, y) + 4
+        W.text(ui, str(players), T.CYAN, x, y + 3)
+        x += 8 * len(str(players)) + 10
+        if looking:
+            gl = icon("gloves_14")
+            if gl is not None:
+                ui.blit(gl, (x, y + (14 - gl.get_height()) // 2))
+                x += gl.get_width() + 4
+            W.text(ui, str(looking), T.PINK, x, y + 3)
+    else:
+        blit(ui, icon("online_dim_14"), px, y)
+        W.text(ui, "NOBODY", T.COMMENT, px + 18, y + 3)
+    y += 18
+    if mm.status() != "online":
+        W.text(ui, "RECONNECTING", T.ORANGE, px, y)
+        y += 12
+    return y - top + 2
 
 
 STATE_TEXT = {"looking": ("LOOKING", T.PINK), "playing": ("PLAYING", T.YELLOW), "party": ("IN A PARTY", T.GREEN),
@@ -345,11 +312,13 @@ def panel_player(mm, ui, p, game, players):
 
 # ── As telas ──────────────────────────────────────────────────────
 
-def draw_title(mm, ui, name):
-    """A faixa do titulo (W.frame) com o logotipo escrito, se o nome tiver um."""
+def draw_title(mm, ui, cat=None):
+    """A faixa do titulo (W.frame) com o logotipo escrito do sistema da
+    pagina (o da lista do frontend); sem pagina, MATCHMAKER."""
+    name = (cat or {}).get("name") or "MATCHMAKER"
     with feview.part(mm, ui, "title") as s:
         W.frame(s, {}, name, [])
-        feview.title_logo(s, name)
+        feview.title_logo(s, feview.cat_logo(cat) if cat else name)
 
 
 def centered(ui, s, color, y):
@@ -358,7 +327,7 @@ def centered(ui, s, color, y):
 
 def draw_checking(mm, ui, now):
     """Ao abrir: a internet e o servidor sendo conferidos."""
-    draw_title(mm, ui, "MATCHMAKER")
+    draw_title(mm, ui)
     globe = icon("online_32")
     if globe is not None:
         ui.blit(globe, ((WW - globe.get_width()) // 2, HH // 2 - 40))
@@ -379,7 +348,7 @@ OFFLINE_LABELS = ("TRY AGAIN", "BACK")
 def draw_offline(mm, ui, now):
     """Sem internet, sem o servidor ou recusado: o aviso e as duas saidas,
     TRY AGAIN e BACK (as telas 14 e 14b do plano)."""
-    draw_title(mm, ui, "MATCHMAKER")
+    draw_title(mm, ui)
     dark = pygame.Surface((WW, HH), pygame.SRCALPHA)
     dark.fill(tuple(T.SPACE[:3]) + (150,))
     ui.blit(dark, (0, 0))
@@ -431,34 +400,10 @@ def status_line(mm, ui):
             W.text(s, feview.fit("RECONNECTING", pw), T.ORANGE, px, HH - 19)
 
 
-def draw_home(mm, ui, now):
-    page = mm.page()
-    draw_title(mm, ui, page["name"] if page else "MATCHMAKER")
-    rows = mm.rows
-    if not rows:
-        centered(ui, "NO ONLINE EMULATORS" if page is None else "NO GAMES", T.COMMENT, HH // 2)
-        status_line(mm, ui)
-        return
-
-    def kinds(s, y, row, on):
-        if row["kind"] == "group":
-            group_row(s, y, row, on, now)
-        else:
-            game_row(s, y, row, on, now)
-    draw_rows(mm, ui, rows, mm.cursor, now, kinds)
-    row = rows[mm.cursor] if 0 <= mm.cursor < len(rows) else None
-    if row is not None and row["kind"] != "group":
-        panel_game(mm, ui, row)
-    else:
-        art_box(mm, ui, None)
-    status_line(mm, ui)
-
-
 def draw_lobby(mm, ui, now):
     """O lobby de um jogo: o titulo dele com quantos estao la, e os grupos
     LOOKING, PLAYING, IN PARTY e IDLE."""
-    page = mm.page()
-    draw_title(mm, ui, page["name"] if page else "MATCHMAKER")
+    draw_title(mm, ui, mm.category())
     lx, lw, y0, _, _ = geom()
     players = mm.room()
     with feview.part(mm, ui, "row", 0) as s:
@@ -466,7 +411,7 @@ def draw_lobby(mm, ui, now):
         count = str(len(players))
         W.text(s, feview.fit(title_of(mm.lobby_game), lx + lw - 6 - x - 8 * len(count) - 6), T.YELLOW, x, y0 + 2)
         W.text(s, count, T.CYAN, lx + lw - 6, y0 + 2, right=True)
-    rows = mm.rows
+    rows = mm.mm_rows
     me = mm.me_id()
 
     def kinds(s, y, row, on):
@@ -476,8 +421,8 @@ def draw_lobby(mm, ui, now):
             sub_row(s, y, row, on, now)
         else:
             player_row(s, y, row, on, now, me)
-    draw_rows(mm, ui, rows, mm.cursor, now, kinds, top=1)
-    row = rows[mm.cursor] if 0 <= mm.cursor < len(rows) else None
+    draw_rows(mm, ui, rows, mm.mm_cursor, now, kinds, top=1)
+    row = rows[mm.mm_cursor] if 0 <= mm.mm_cursor < len(rows) else None
     if row is not None and row["kind"] == "player":
         panel_player(mm, ui, row["player"], mm.lobby_game, players)
     else:
@@ -633,8 +578,7 @@ def draw_room(mm, ui, now):
     as vagas, os lugares (o numero, a conexao, o apelido e o ping) e, no
     painel, a imagem, as vagas com o caminho (direto ou relay), quem abriu e
     o que se espera."""
-    page = mm.page()
-    draw_title(mm, ui, page["name"] if page else "MATCHMAKER")
+    draw_title(mm, ui, mm.category())
     lx, lw, y0, _, _ = geom()
     room = mm.room_view()
     g = room["game"]
@@ -648,7 +592,7 @@ def draw_room(mm, ui, now):
             group_row(s, y, row, on, now)
         else:
             slot_row(s, y, row, on, now)
-    draw_rows(mm, ui, room["rows"], mm.cursor, now, kinds, top=1)
+    draw_rows(mm, ui, room["rows"], mm.mm_cursor, now, kinds, top=1)
     px, y, pw = art_box(mm, ui, g)
     if T.VERTICAL:
         return
@@ -742,18 +686,24 @@ def draw_message(mm, ui, now):
         W.text(ui, ln, T.ORANGE, (WW - W.width(ln)) // 2, y + 5 + i * 11)
 
 
-SCREENS = {"checking": draw_checking, "offline": draw_offline, "home": draw_home, "lobby": draw_lobby,
+SCREENS = {"checking": draw_checking, "loading": draw_checking, "offline": draw_offline, "lobby": draw_lobby,
            "room": draw_room, "transfer": draw_transfer}
 
 
 def draw(mm, now):
-    """Um quadro em mm.back, na ordem do feview.draw: o fundo, a tela de
-    antes saindo (a porta dupla), a tela nova entrando e, por cima, a faixa
-    GAME LIST enquanto a pagina e escolhida."""
+    """Um quadro das telas daqui (o inicio e a lista do frontend, feview.draw)
+    em mm.back, na ordem do feview.draw: o fundo, a tela de antes saindo (a
+    porta dupla), a tela nova entrando e, por cima, o que o frontend poe por
+    cima de tudo (o Tab, o guia, o aviso, a barra da musica: feview.draw_top)."""
     back = mm.back
     t = now - mm.start
     mm.bg.draw(back, t)
     mm.abs_now = now
+    # O video do jogo so na lista do inicio: aqui a imagem (o ffmpeg para).
+    mm.video_ok = False
+    player = getattr(mm, "player", None)
+    if player is not None:
+        player.request(None, 0, 0, now)
     ui = pygame.Surface((WW, HH), pygame.SRCALPHA)
     intro = mm.intro
     waiting = None
@@ -766,7 +716,7 @@ def draw(mm, now):
         else:
             feview.leave(back, mm)
     SCREENS[mm.screen](mm, ui, t)
-    if getattr(mm, "card", None) and mm.screen in ("home", "lobby"):
+    if getattr(mm, "card", None) and mm.screen == "lobby":
         draw_card(mm, ui, t)
     draw_message(mm, ui, t)
     if waiting is not None and not mm.shot:
@@ -774,11 +724,4 @@ def draw(mm, now):
     else:
         back.blit(ui, (0, 0))
     mm.last_screen = back.copy()
-    if now < mm.ribbon_until and mm.cats:
-        k = min(1.0, (mm.ribbon_until - now) / feview.RIBBON_FADE)
-        feview.dim(back, round(120 * k))
-        top = pygame.Surface((WW, HH), pygame.SRCALPHA)
-        feview.draw_ribbon(mm, top, t)
-        if k < 1:
-            top.set_alpha(round(255 * k))
-        back.blit(top, (0, 0))
+    feview.draw_top(mm, back, now, t)

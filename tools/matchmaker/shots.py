@@ -1,23 +1,29 @@
 #!/usr/bin/env python3
 """Real screenshots of the Matchmaker (fliperos-setup/gui/fliperos-matchmaker):
-the program itself, drawn with a fake library (a few arcade games, with the
-snaps and logos of ART_DIR when given) and a fake online session (the counts
-and a lobby as the server sends them). PNGs at 3x, nearest, like the mockups.
+the program itself (the frontend's class with the online on top), drawn with
+a fake library (a few arcade games and clones, with the snaps and logos of
+ART_DIR when given) and a fake online session (the counts and a lobby as the
+server sends them). PNGs at 3x, nearest, like the mockups.
 
     docker run --rm -v "$PWD:/w" -v ART:/art -w /w fliperos-guitest \\
-        python3 tools/matchmaker/shots.py OUT_DIR [/art]
+        python3 tools/matchmaker/shots.py OUT_DIR [/art [LOGOS_DIR]]
     docker run --rm -v "$PWD:/w" -w /w fliperos-tests-pil \\
         python3 tools/matchmaker/shots.py --gif OUT_DIR     # the page switch frames -> GIF
 
-ART_DIR holds snap_<system>_<name>.png and logo_<system>_<name>.png.
+ART_DIR holds snap_<system>_<name>.png and logo_<system>_<name>.png;
+LOGOS_DIR the system logos as config/fliperos-syslogo makes them
+(NAME-48.png: the guitest image has no Pillow to make them).
 """
 import copy
 import importlib.machinery
 import importlib.util
+import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
+import time as real_time
 import types
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -25,11 +31,15 @@ GUI = os.path.join(ROOT, "fliperos-setup", "gui")
 SCALE = 3
 STEP = 1 / 30                 # the GIF's frame time
 
+# (set, title, year, maker, players[, parent])
 GAMES = {
     "mame": [
         ("sf2ce", "Street Fighter II': Champion Edition (World 920513)", "1992", "Capcom", "2"),
+        ("sf2ceua", "Street Fighter II': Champion Edition (USA 920313)", "1992", "Capcom", "2", "sf2ce"),
+        ("sf2cej", "Street Fighter II': Champion Edition (Japan 920513)", "1992", "Capcom", "2", "sf2ce"),
         ("ssf2t", "Super Street Fighter II Turbo (World 940223)", "1994", "Capcom", "2"),
         ("kof98", "The King of Fighters '98 - The Slugfest", "1998", "SNK", "2"),
+        ("kof98a", "The King of Fighters '98 - The Slugfest (Korea)", "1998", "SNK", "2", "kof98"),
         ("sfiii3nr1", "Street Fighter III 3rd Strike: Fight for the Future", "1999", "Capcom", "2"),
         ("garou", "Garou - Mark of the Wolves (NGM-2530)", "1999", "SNK", "2"),
         ("samsho2", "Samurai Shodown II / Shin Samurai Spirits", "1994", "SNK", "2"),
@@ -47,14 +57,18 @@ GAMES = {
     ],
 }
 SYSTEMS = [
-    {"key": "mame", "name": "Arcade (MAME)", "exe": "/usr/local/bin/fliperos-kms-run", "args": "groovymame [name]"},
-    {"key": "naomi", "name": "Sega Naomi", "exe": "/usr/local/bin/fliperos-kms-run", "args": "flycast [romfilename]"},
-    {"key": "atomiswave", "name": "Sammy Atomiswave", "exe": "/usr/local/bin/fliperos-kms-run",
+    {"key": "mame", "name": "MAME", "exe": "/usr/local/bin/fliperos-kms-run", "args": "groovymame [name]",
+     "arcade": True},
+    {"key": "naomi", "name": "Naomi", "exe": "/usr/local/bin/fliperos-kms-run", "args": "flycast [romfilename]"},
+    {"key": "atomiswave", "name": "Atomiswave", "exe": "/usr/local/bin/fliperos-kms-run",
      "args": "flycast [romfilename]"},
     {"key": "retroarch/fbneo", "name": "FinalBurn Neo", "exe": "/usr/local/bin/fliperos-kms-run",
      "args": "retroarch -L fbneo"},
-    {"key": "model2", "name": "Sega Model 2", "exe": "/usr/local/bin/fliperos-x11-run", "args": "fliperos-model2"},
+    {"key": "model2", "name": "Model 2", "exe": "/usr/local/bin/fliperos-x11-run", "args": "fliperos-model2"},
 ]
+ALL_GAMES = {"name": "All Games", "rules": [], "sort_by": "", "reverse": False, "limit": 0}
+FOUR_PLAYERS = {"name": "4 Players", "rules": [{"field": "Players", "op": "equals", "what": "4"}], "sort_by": "",
+                "reverse": False, "limit": 0}
 COUNTS = {
     "mame:sf2ce": {"players": 8, "looking": 3}, "mame:kof98": {"players": 3, "looking": 1},
     "mame:xmen": {"players": 3, "looking": 0}, "mame:rbff2": {"players": 2, "looking": 1},
@@ -76,39 +90,117 @@ ROOM = [
     dict(ME, state="idle", conn="cable", rtt=31),
 ]
 
+_library_class = None
 
-class FakeLibrary:
-    def __init__(self, art):
-        self.art = art
-        self.systems = SYSTEMS
 
-    def games(self, system):
-        out = []
-        for name, title, year, maker, players in GAMES.get(system["key"], []):
-            out.append({"Name": name, "Title": title, "Year": year, "Manufacturer": maker, "Players": players,
-                        "Category": "Fighter / Versus", "Control": "8-way Joystick", "Buttons": "6",
-                        "_system": system})
-        return out
+def fake_library(art=None):
+    """A fedata.Library (the frontend's) whose folders are GAMES: the lists,
+    the filters, the favourites and the hidden games live in memory."""
+    global _library_class
+    if _library_class is None:
+        sys.path.insert(0, GUI)
+        import fedata
 
-    def media(self, game, kind):
-        if not self.art:
-            return None
-        kind = {"snap": "snap", "box": "snap", "logo": "logo"}.get(kind)
-        system = game["_system"]["key"].split("/")[-1]
-        for sys_key in (system, "mame"):
-            path = os.path.join(self.art, "%s_%s_%s.png" % (kind, sys_key, game["Name"]))
-            if kind and os.path.isfile(path):
-                return path
-        return None
+        class FakeLibrary(fedata.Library):
+            def __init__(self, art):
+                self.art = art
+                self.lock = threading.Lock()
+                self.count_lock = threading.Lock()
+                self.systems = [dict(s, folder="/nonexistent/roms/" + s["key"]) for s in SYSTEMS]
+                self.filters = [fedata.FAVOURITES, ALL_GAMES, FOUR_PLAYERS]
+                self.info = types.SimpleNamespace(path=lambda *a: None)     # (no synopsis files)
+                self.cache, self.epoch, self.counts = {}, 0, {}
+                self.preload_job, self.preloading = None, False
+                self.stamps, self.refreshing, self.generation = {}, False, 0
+                self._hidden, self.favs = set(), set()
 
-    def hidden(self):
-        return set()
+            def games(self, category):
+                if "parts" in category:
+                    return super().games(category)
+                key = category["key"]
+                with self.lock:
+                    if key in self.cache:
+                        return self.cache[key]
+                out = []
+                for row in GAMES.get(key, []):
+                    name, title, year, maker, players = row[:5]
+                    g = {"Name": name, "Title": title, "Year": year, "Manufacturer": maker, "Players": players,
+                         "Category": "Fighter / Versus", "Control": "8-way Joystick", "Buttons": "6",
+                         "_system": category}
+                    if len(row) > 5:
+                        g["CloneOf"] = row[5]
+                    if (key, name) in self.favs:
+                        g["Favourite"] = "1"
+                    out.append(g)
+                with self.lock:
+                    self.cache[key] = out
+                return out
 
-    def rom_files(self, game):
-        return []
+            def favourites(self):
+                return set(self.favs)
 
-    def command(self, game):
-        return ["fliperos-kms-run", "groovymame", game["Name"]]
+            def recent(self, games, count=10):
+                return []
+
+            def set_hidden(self, key, name, on):
+                (self._hidden.add if on else self._hidden.discard)((key, name))
+                return True
+
+            def hidden_games(self):
+                return []
+
+            def set_favourite(self, game, on):
+                key = (game["_system"]["key"], game["Name"])
+                (self.favs.add if on else self.favs.discard)(key)
+                if on:
+                    game["Favourite"] = "1"
+                else:
+                    game.pop("Favourite", None)
+                return on
+
+            def played(self, game, seconds):
+                pass
+
+            def edits(self, system, name):
+                return {}
+
+            def save_edits(self, game, changes):
+                return False
+
+            def set_count(self, key, n):
+                self.counts[key] = n
+
+            def refresh(self, done=None):
+                pass
+
+            def changed(self):
+                return []
+
+            def folder_stamps(self):
+                return {}
+
+            def media(self, game, kind):
+                if not self.art:
+                    return None
+                kind = {"snap": "snap", "box": "snap", "logo": "logo"}.get(kind)
+                system = game["_system"]["key"].split("/")[-1]
+                for sys_key in (system, "mame"):
+                    path = os.path.join(self.art, "%s_%s_%s.png" % (kind, sys_key, game.get("CloneOf") or game["Name"]))
+                    if kind and os.path.isfile(path):
+                        return path
+                return None
+
+            def video(self, game):
+                return None
+
+            def rom_files(self, game):
+                return []
+
+            def command(self, game):
+                return ["fliperos-kms-run", "groovymame", game["Name"]]
+
+        _library_class = FakeLibrary
+    return _library_class(art)
 
 
 class FakeOnline:
@@ -201,6 +293,7 @@ def lobby_of(addrs, role="guest", plan=None, ready=False, left=None):
 
 
 def load_program():
+    sys.path.insert(0, GUI)
     path = os.path.join(GUI, "fliperos-matchmaker")
     loader = importlib.machinery.SourceFileLoader("matchmaker_program", path)
     spec = importlib.util.spec_from_loader("matchmaker_program", loader)
@@ -209,8 +302,47 @@ def load_program():
     return mod
 
 
+def seen_controls(prog):
+    """A frontend.json of someone who already said what each button does: the
+    guide opens (and not the Frontend controls of the first time)."""
+    path = prog.fefront.CONFIG
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"controls_seen": True, "category": "@arcade"}, f)
+
+
+def make_program(prog, art=None, check="ok", status="online", nick="BIGBLUE"):
+    """The Matchmaker with the fake library and session, drawn without video."""
+    online = FakeOnline(status)
+    mm = prog.Matchmaker(types.SimpleNamespace(shot="x"), library=fake_library(art), online=online,
+                         check=lambda: check, netplay_core=lambda k: k == "retroarch/fbneo", nick=nick)
+    return mm, online
+
+
+def rows_where(mm, test):
+    return next(i for i, r in enumerate(mm.rows) if test(r))
+
+
+def to_page(mm, page):
+    """The page of the emulator (the matchmaker.json remembers the last one)."""
+    mm.cat = mm.cat_pos = next(i for i, c in enumerate(mm.cats) if c["page"] == page)
+    mm.load_filter()
+    mm.rebuild()
+
+
+def online_row(mm, gid):
+    """The row of gid inside ONLINE NOW."""
+    return rows_where(mm, lambda r: r[2] == ("in", "online") and mm.gid_of(r[0]) == gid)
+
+
+def list_row(mm, gid):
+    """The row of gid in the list itself (not ONLINE NOW)."""
+    return rows_where(mm, lambda r: r[0] is not None and r[1] == 0 and not isinstance(r[2], tuple)
+                      and mm.gid_of(r[0]) == gid)
+
+
 class Clock:
-    """The program's clock, moved by hand (the GIF's frames)."""
+    """The program's clock, moved by hand (the GIF's frames); the rest of the time module stays."""
 
     def __init__(self):
         self.t = 1000.0
@@ -218,47 +350,86 @@ class Clock:
     def monotonic(self):
         return self.t
 
+    def __getattr__(self, name):
+        return getattr(real_time, name)
 
-def shots(out, art):
-    os.environ["HOME"] = tempfile.mkdtemp()          # the program's matchmaker.json goes there
+
+def shots(out, art, logos=None):
+    home = tempfile.mkdtemp()
+    os.environ["HOME"] = home                        # matchmaker.json and frontend.json go there
+    os.environ["FLIPEROS_HOME"] = home               # (the player's home of fliperos-web: no fliperos user here)
     os.environ["SDL_VIDEODRIVER"] = "dummy"
-    sys.path.insert(0, GUI)
+    if logos:
+        cache = os.path.join(home, ".cache", "fliperos", "syslogo")
+        shutil.copytree(logos, cache)
     prog = load_program()
+    seen_controls(prog)
     import pygame
     os.makedirs(out, exist_ok=True)
 
-    def make(check="ok", status="online", shot=True):
-        online = FakeOnline(status)
-        mm = prog.Matchmaker(types.SimpleNamespace(shot="x" if shot else None), library=FakeLibrary(art),
-                             online=online, check=lambda: check, netplay_core=lambda k: k == "retroarch/fbneo",
-                             nick="BIGBLUE")
+    def make(check="ok", status="online"):
+        mm, online = make_program(prog, art, check, status)
         mm.fl.netplay_profile = fake_profile          # (the shots run once: the module stays patched)
         mm.fl.local_players = lambda *a: 1
         return mm, online
 
     def save(mm, name, now=None):
-        mm.draw(now if now is not None else prog.time.monotonic())
-        img = pygame.transform.scale(mm.back, (mm.back.get_width() * SCALE, mm.back.get_height() * SCALE))
+        now = now if now is not None else real_time.monotonic()
+        mm.draw(now)
+        img =pygame.transform.scale(mm.back, (mm.back.get_width() * SCALE, mm.back.get_height() * SCALE))
         pygame.image.save(img, os.path.join(out, name + ".png"))
         print(name)
 
-    def cursor_on(mm, test):
-        mm.cursor = next(i for i, r in enumerate(mm.rows) if test(r))
+    def settle_logos(mm):
+        """The logos are made in a thread the first time: wait for them."""
+        import feview
+        for cat in mm.cats:
+            for _ in range(100):
+                if feview.logo_source(cat["logo"]) is not None or feview._logos.get(cat["logo"]) is None:
+                    break
+                real_time.sleep(0.02)
 
     mm, online = make()
+    settle_logos(mm)
     mm.screen = "checking"
     save(mm, "01-checking")
     mm.screen = "home"
-    mm.rebuild()
-    cursor_on(mm, lambda r: r.get("id") == "mame:sf2ce" and r["kind"] == "online")
+    mm.cursor = online_row(mm, "mame:sf2ce")
+    save(mm, "02a-home-guide")                       # the guide right after connecting
+    mm.act("b2")
+    assert mm.overlay is None
     save(mm, "02-home")
-    cursor_on(mm, lambda r: r.get("id") == "mame:rbff2")
+    mm.cursor = online_row(mm, "mame:rbff2")
     save(mm, "03-home-not-on-this-cabinet")
-    cursor_on(mm, lambda r: r.get("id") == "mame:samsho2")
+    mm.cursor = list_row(mm, "mame:samsho2")
     save(mm, "04-home-nobody")
-    cursor_on(mm, lambda r: r.get("id") == "mame:sf2ce" and r["kind"] == "online")
-    mm.accept()
-    assert ("watch", "mame:sf2ce") in online.sent, online.sent
+    mm.cursor = list_row(mm, "mame:sf2ce")
+    mm.act("b1")                                     # the clones open under the parent
+    assert mm.rows[mm.cursor][2] == "main", mm.rows[mm.cursor]
+    mm.act("down")
+    save(mm, "04b-home-clones")
+    mm.act("b2")                                     # closes them
+    mm.act("tab")
+    assert mm.overlay == "options"
+    save(mm, "20-tab-options")
+    mm.act("tab")
+    mm.act("b5")
+    assert mm.overlay == "filter"
+    save(mm, "21-filter")
+    mm.act("b5")
+    mm.letter_mode = {"press": 0.0, "last": real_time.monotonic()}
+    mm.letter_jump(1)
+    save(mm, "22-letter")
+    mm.letter_off()
+    mm.overlay, mm.ov = "controls", {"sel": prog.fefront.CONTROLS_FIRST, "col": 0, "wait": None}
+    save(mm, "23-frontend-controls")
+    mm.overlay, mm.ov = None, {}
+    mm.nowplaying = ("FliperOS - Neon Arcade", None)
+    save(mm, "24-music")
+    mm.nowplaying = None
+    mm.cursor = online_row(mm, "mame:sf2ce")
+    mm.act("b1")
+    assert mm.card is not None and ("watch", "mame:sf2ce") in online.sent, online.sent
     mm.refresh()
     mm.card_tiles()
     assert [t["kind"] for t in mm.card["tiles"]] == ["join", "party", "lobby"], mm.card["tiles"]
@@ -269,33 +440,36 @@ def shots(out, art):
     save(mm, "05c-card-lobby")
     mm.act("b1")
     assert mm.screen == "lobby" and mm.card is None
-    cursor_on(mm, lambda r: r["kind"] == "player" and r["player"]["nick"] == "KIWI")
+    mm.mm_cursor = next(i for i, r in enumerate(mm.mm_rows) if r["kind"] == "player" and r["player"]["nick"] == "KIWI")
     save(mm, "05-lobby-playing")
-    cursor_on(mm, lambda r: r["kind"] == "player" and r["player"]["nick"] == "GUAVA")
+    mm.mm_cursor = next(i for i, r in enumerate(mm.mm_rows) if r["kind"] == "player" and r["player"]["nick"] == "GUAVA")
     save(mm, "06-lobby-downloading")
-    cursor_on(mm, lambda r: r["kind"] == "player" and r["player"]["nick"] == "MANGO")
+    mm.mm_cursor = next(i for i, r in enumerate(mm.mm_rows) if r["kind"] == "player" and r["player"]["nick"] == "MANGO")
     save(mm, "07-lobby-looking")
     mm.act("b2")
-    assert mm.screen == "home" and mm.rows[mm.cursor].get("id") == "mame:sf2ce"
-    mm.switch_page(1)
+    assert mm.screen == "home" and mm.cursor == online_row(mm, "mame:sf2ce")
+    mm.act("right")
     save(mm, "08-page-switch-ribbon")
-    mm.pick_page(now=True)
+    mm.act("b1")
     mm.ribbon_until = 0
-    cursor_on(mm, lambda r: r.get("id") == "flycast:mvsc2" and r["kind"] == "online")
+    mm.cursor = online_row(mm, "flycast:mvsc2")
     save(mm, "09-home-flycast")
-    for i, (check, status) in enumerate((("internet", "online"), ("server", "online"))):
+    for i, check in enumerate(("internet", "server")):
         mm, _ = make(check)
         mm.offline_choice = i
         save(mm, "%02d-offline-%s" % (10 + i, check))
     mm, online = make()
     online.state["status"] = "refused"
     online.changed.set()
-    mm.tick(prog.time.monotonic())
+    mm.tick(real_time.monotonic())
     save(mm, "12-offline-refused")
     mm, online = make()
+    mm.overlay = None
     online.state["status"] = "offline"
     online.changed.set()
-    mm.tick(prog.time.monotonic())
+    mm.tick(real_time.monotonic())
+    to_page(mm, "mame")
+    mm.cursor = online_row(mm, "mame:sf2ce")
     save(mm, "13-home-reconnecting")
     party_shots(prog, make, save)
     switch_frames(prog, make, out)
@@ -317,12 +491,11 @@ def party_shots(prog, make, save):
     guest (the mockup 11), the host's START, the countdown, the copy of the
     game (12) and the warning when the relay cannot bring the ROM."""
     mm, online = make()
-    mm.cat = mm.cat_pos = next(i for i, p in enumerate(mm.cats) if p["key"] == "mame")   # the earlier shots left FLYCAST
-    mm.screen = "home"
-    mm.rebuild()
-    mm.cursor = next(i for i, r in enumerate(mm.rows) if r.get("id") == "mame:xmen" and r["kind"] == "online")
-    row = mm.rows[mm.cursor]
-    mm.accept()
+    mm.overlay = None
+    to_page(mm, "mame")
+    mm.cursor = online_row(mm, "mame:xmen")
+    mm.act("b1")
+    row = mm.card["row"]
     mm.card["sel"] = next(i for i, t in enumerate(mm.card_tiles()) if t["kind"] == "party")
     mm.act("b1")
     assert mm.screen == "room" and mm.pending["op"] == "open", mm.screen
@@ -334,20 +507,20 @@ def party_shots(prog, make, save):
     mm.party = FakeParty("10.207.3.3", XMEN_PEERS, lobby_of(["10.207.3.1", "10.207.3.2", "10.207.3.3"]),
                          host={"id": 4, "nick": "KIWI", "tag": "0f3d", "addr": "10.207.3.1"})
     mm.party_row = row
-    mm.rows = mm.room_view()["rows"]
-    mm.cursor = next(i for i, r in enumerate(mm.rows) if r.get("you"))
+    mm.mm_rows = mm.room_view()["rows"]
+    mm.mm_cursor = next(i for i, r in enumerate(mm.mm_rows) if r.get("you"))
     save(mm, "15-room-guest")
     host_peers = [dict(p, addr="10.207.3.%d" % (i + 2)) for i, p in enumerate(XMEN_PEERS)]
     mm.party = FakeParty("10.207.3.1", host_peers, lobby_of(["10.207.3.1", "10.207.3.2", "10.207.3.3"],
                                                               role="host", ready=True), role="host")
-    mm.rows = mm.room_view()["rows"]
-    mm.cursor = 1
+    mm.mm_rows = mm.room_view()["rows"]
+    mm.mm_cursor = 1
     save(mm, "16-room-host-start")
     mm.party.link._lobby = lobby_of(["10.207.3.1", "10.207.3.2", "10.207.3.3"], role="host", ready=True,
                                     plan={"n": 3}, left=2.4)
     save(mm, "17-room-starting")
-    kof = next(r for r in mm.md.home_rows(mm.page(), mm.games_of(mm.page()), {}, True) if r.get("id") == "mame:kof98")
-    mm.party_row = dict(kof)
+    kof = mm.rows[list_row(mm, "mame:kof98")][0]
+    mm.party_row = {"id": "mame:kof98", "game": kof, "have": True}
     online.state["rooms"]["mame:kof98"] = [{"id": 1, "nick": "MANGO", "tag": "a7k2", "conn": "cable"}]
     mm.refresh()
     mm.party = FakeParty("10.207.4.2", [{"id": 1, "nick": "MANGO", "tag": "a7k2", "addr": "10.207.4.1",
@@ -358,9 +531,9 @@ def party_shots(prog, make, save):
     mm.speed = (0.0, 5_400_000, 1_200_000)
     save(mm, "18-transfer")
     mm.party.stage, mm.party.message = "failed", "NEEDS THE ROM (NOT THROUGH THE RELAY)"
-    mm.party_back = ("home", ("online", "mame:kof98"))
+    mm.party_back = ("home", None)
     mm.screen = "room"
-    mm.party_tick(prog.time.monotonic())
+    mm.party_tick(real_time.monotonic())
     assert mm.screen == "home" and mm.party is None
     save(mm, "19-needs-the-rom")
 
@@ -369,15 +542,18 @@ def switch_frames(prog, make, out):
     """The page switch as on the cabinet: right on the GAME LIST strip, the
     stop (PICK_WAIT), the strip fading and the double door, at 30 fps."""
     import pygame
+    import feview
     clock = Clock()
-    real_time = prog.time
-    prog.time = clock
+    modules = (prog, prog.fefront, feview)
+    saved = [m.time for m in modules]
+    for m in modules:
+        m.time = clock
     try:
-        prog.CONFIG = os.path.join(tempfile.mkdtemp(), "matchmaker.json")     # opens on GROOVYMAME
-        mm, _ = make(shot=False)
-        mm.worker.join()
-        mm.tick(clock.t)                     # the check is over: the home
-        mm.cursor = next(i for i, r in enumerate(mm.rows) if r.get("id") == "mame:sf2ce")
+        mm, _ = make()
+        mm.shot = None                       # (made without video; now the animations run)
+        mm.overlay = None
+        to_page(mm, "mame")
+        mm.cursor = online_row(mm, "mame:sf2ce")
         frames = os.path.join(out, "switch-frames")
         os.makedirs(frames, exist_ok=True)
         n = 0
@@ -393,12 +569,14 @@ def switch_frames(prog, make, out):
         for _ in range(10):
             frame()
         mm.act("right")
-        total = prog.PICK_WAIT + prog.RIBBON_HOLD + prog.RIBBON_FADE + 0.85 + 0.3
+        fe = prog.fefront
+        total = fe.PICK_WAIT + fe.RIBBON_HOLD + fe.RIBBON_FADE + 0.85 + 0.3
         for _ in range(round(total / STEP)):
             frame()
         print("switch-frames:", n)
     finally:
-        prog.time = real_time
+        for m, t in zip(modules, saved):
+            m.time = t
 
 
 def make_gif(out):
@@ -427,7 +605,7 @@ def main():
     if len(sys.argv) < 2:
         print(__doc__)
         return 2
-    shots(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
+    shots(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None, sys.argv[3] if len(sys.argv) > 3 else None)
     return 0
 
 

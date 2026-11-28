@@ -338,6 +338,14 @@ def save_config(data):
 
 
 class Frontend:
+    # O que um programa feito sobre o frontend (uma subclasse, com os mesmos
+    # menus, controles, sons e lista) troca: o nome da janela, o link da rede
+    # local e a midia fisica (ligados aqui). Os ganchos dele sao os metodos
+    # load_settings/save_settings, make_library e romlists.
+    CAPTION = "FliperOS"
+    LAN_LINK = True
+    MEDIA = True
+
     def __init__(self, args):
         if args.shot:
             os.environ["SDL_VIDEODRIVER"] = "dummy"
@@ -372,7 +380,7 @@ class Frontend:
         self.shot = args.shot
         self.window = None
         self.open()
-        cfg = load_config()
+        cfg = self.load_settings()
         # As funcoes de cada botao e tecla (Tab > Frontend options > Frontend controls).
         self.fi = feinput
         self.input = feinput.Input(pygame, feinput.load_binds(pygame, cfg.get("controls")))
@@ -406,8 +414,8 @@ class Frontend:
 
         def load():
             try:
-                lib = fedata.Library()
-                cats = lib.categories()
+                lib = self.make_library()
+                cats = self.romlists(lib)
                 cat = next((c for c in cats if c["key"] == cfg.get("category")), cats[0] if cats else None)
                 if cat:
                     lib.games(cat)       # a lista que abre, ja lida
@@ -432,7 +440,7 @@ class Frontend:
         except Exception:      # sem o selo, o resto abre igual
             self.cheevos = None
         self.mode = cfg.get("mode", "list") if cfg.get("mode") in MODES else "list"
-        self.cats = self.lib.categories()
+        self.cats = self.romlists(self.lib)
         self.cat = next((i for i, c in enumerate(self.cats) if c["key"] == cfg.get("category")), 0)
         # O filtro e de cada romlist (frontend.json filters, pela chave dela):
         # trocar de romlist traz o filtro que ela tinha. O "filter" de antes,
@@ -523,7 +531,7 @@ class Frontend:
         # O boot pela midia (--media): a tela que pede o disco do drive do
         # boot_media, no lugar do guia; o botao 2 sai dela para a lista.
         self.boot = None
-        if not self.shot:
+        if not self.shot and self.MEDIA:
             try:
                 self.devices = femedia.scan()
             except Exception:  # sem /sys/block (um container): nenhum drive
@@ -534,7 +542,7 @@ class Frontend:
             except OSError:
                 self.boot = "sr0"
             self.overlay, self.ov = "medianone", self.none_ov()
-        if not self.shot:
+        if not self.shot and self.MEDIA:
             threading.Thread(target=self.media_watch, daemon=True).start()
         self.ribbon_until = 0
         self.pick = 0              # os passos andados na tira, a lista ainda nao trocou
@@ -618,7 +626,9 @@ class Frontend:
         # FLIPEROS_LINK_FAKE: a rede de mentira (os testes de tela e o
         # emulador do frontend, tools/fe-emulator, que so olha a rede).
         self.link_fake = bool(os.environ.get("FLIPEROS_LINK_FAKE"))
-        if self.shot or self.link_fake:
+        if not self.LAN_LINK:
+            pass                   # (sem o link da rede local: ele nunca sobe, available() e False)
+        elif self.shot or self.link_fake:
             felink.fake_link(self.link, os.environ.get("FLIPEROS_LINK_FAKE"))
         else:
             self.link.start()
@@ -653,7 +663,7 @@ class Frontend:
             info = pg.display.Info()
             size, flags = (info.current_w, info.current_h), pg.NOFRAME
         self.window = pg.display.set_mode(size, flags)
-        pg.display.set_caption("FliperOS")
+        pg.display.set_caption(self.CAPTION)
         pg.mouse.set_visible(False)
 
     def close(self):
@@ -859,10 +869,29 @@ class Frontend:
             kind, panel, follow = "arcade", self.fi.VISUAL_PANEL[visual], visual
         self.guide_kind, self.panel_layout, self.joypad_layout, self.guide_follow = kind, panel, joypad, follow
 
+    # Os ganchos de quem herda o frontend: onde os ajustes ficam, a biblioteca
+    # e as romlists da tira.
+    def load_settings(self):
+        return load_config()
+
+    def save_settings(self, data):
+        save_config(data)
+
+    def make_library(self):
+        return self.fd.Library()
+
+    def romlists(self, lib):
+        return lib.categories()
+
     def remember(self):
-        g = self.game()
         self.keep_position()
-        save_config({"mode": self.mode, "category": (self.category() or {}).get("key"),
+        self.save_settings(self.settings())
+
+    def settings(self):
+        """O que fica no frontend.json: a romlist, os filtros, onde o cursor
+        estava, os controles, os sons, os atalhos e as opcoes do Tab."""
+        g = self.game()
+        return ({"mode": self.mode, "category": (self.category() or {}).get("key"),
                      "filters": self.filter_by, "control_filters": self.ctrl_by,
                      "game": g["Name"] if g else None, "positions": self.positions,
                      "clones": self.show_clones, "exit_key": self.exit_key, "exit_combo": self.exit_combo,
@@ -3515,7 +3544,7 @@ class Frontend:
                 key = (self.category() or {}).get("key")
                 if self.picking:
                     self.cancel_pick()    # a tira apontaria para outro sistema
-                self.cats = self.lib.categories()
+                self.cats = self.romlists(self.lib)
                 self.cat = next((i for i, c in enumerate(self.cats) if c["key"] == key), 0)
                 self.load_filter()
                 self.rebuild(keep=g["Name"] if g else None)

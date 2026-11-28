@@ -1157,11 +1157,17 @@ def leave(back, fe):
 
 # ── Os modos ───────────────────────────────────────────────────────
 
+def cat_logo(cat):
+    """O nome do logotipo escrito de uma romlist: o dela ("logo", quando o nome
+    na tela nao e o de um sistema, como a pagina de um emulador) ou o nome."""
+    return cat.get("logo") or cat.get("name") or ""
+
+
 def frame(fe, ui):
     cat = fe.category()
     W.frame(ui, {}, (cat or {}).get("name", "FliperOS") or "FliperOS", [])
     if cat and cat.get("name"):
-        title_logo(ui, cat["name"])
+        title_logo(ui, cat_logo(cat))
     # O filtro e o controle em uso, pequenos, debaixo do titulo (o "All
     # Games" e todos os controles nao).
     name = fe.lib.filters[fe.flt % len(fe.lib.filters)]["name"]
@@ -1289,7 +1295,12 @@ def draw_list(fe, ui, now):
         # Os icones numa fileira so: o genero, os jogadores, o controle e os botoes.
         strip = icon_strip(fe, s, game, px, y, SX + SW)
         y += strip + 4 if strip else 0
-        if link_mark(fe, game) is not None:
+        panel = getattr(fe, "list_panel", None)
+        if panel is not None:
+            # Um programa feito sobre o frontend poe aqui o que ele sabe do jogo
+            # (no lugar do link da rede local); devolve a altura que usou.
+            y += panel(s, game, px, y, now)
+        elif link_mark(fe, game) is not None:
             # Um jogo de link: o globo (aceso se alguem joga) e os gabinetes dessa festa.
             party = link_party(fe, game)
             if link_kind(fe, game) == "net":
@@ -1387,15 +1398,26 @@ def list_row(fe, ui, i, lx, lw, y, sep, now):
         pygame.draw.line(ui, T.LINE, (lx + 5, y + 5), (lx + 20, y + 5))
         label = "MAIN SET" if extra == "main" else fe.fd.variant(game, extra)
         color = T.CYAN
+    # Um programa feito sobre o frontend pode por algo na ponta direita da
+    # linha (antes da estrela): row_side(jogo, nivel, extra) devolve (largura,
+    # desenho(ui, direita, y, escolhido), cor do nome ou None), ou None.
+    side = getattr(fe, "row_side", None)
+    side = side(game, level, extra) if side is not None and tail is None else None
+    if side and side[2] is not None:
+        color = side[2]
     if on:
         tile_frame(ui, (x - 4, y, lx + lw - x + 4, 12), True, now)
         pygame.draw.rect(ui, T.PINK, (x - 4, y, lx + lw - x + 4, 12), 1)
         color = T.FG
     if tail:
         tail()
+    if side:
+        side[1](ui, lx + lw - 12, y, on)
     if game.get("Favourite") == "1" and level == 0 and not in_party:
         star(ui, lx + lw - 6, y + 6, T.YELLOW, 4)
     room = lx + lw - x - 12 if room is None else room
+    if side and side[0]:
+        room -= side[0] + 4
     if on:
         # O escolhido inteiro: o que nao cabe corre em circulo; o nome do
         # gabinete de uma party corre sempre.
@@ -1436,7 +1458,10 @@ def group_header(fe, ui, rect, head, on, now):
         star(ui, lx + 5, y + 6, T.PINK if opened else T.COMMENT, 4)
     else:
         expand_mark(ui, lx, y + 1, opened)
-    W.text(ui, dict(fe.fd.GROUPS)[key], color, x, y + 2)
+    # (um grupo que nao e do fedata, o de um programa feito sobre o frontend:
+    # o nome dele em GROUP_NAMES)
+    name = dict(fe.fd.GROUPS).get(key) or getattr(fe, "GROUP_NAMES", {}).get(key, str(key).upper())
+    W.text(ui, name, color, x, y + 2)
     W.text(ui, str(count), color, lx + lw - 6, y + 2, right=True)
 
 
@@ -4297,7 +4322,7 @@ def draw_ribbon(fe, ui, now):
         on = dist < 0.5
         # Os azulejos com logotipo sao fluidos: a largura acompanha a proporcao
         # do logotipo (de 1 a RIBBON_WIDE vezes a altura), que ocupa 80% dele.
-        src = logo_source(c["name"])
+        src = logo_source(cat_logo(c))
         wf = sf
         if src is not None:
             wf = max(sf, min(RIBBON_WIDE * sf, 0.45 * sf * src.get_width() / src.get_height() / 0.8))
@@ -4313,7 +4338,7 @@ def draw_ribbon(fe, ui, now):
         pygame.draw.rect(ui, edge, (x, y, w, size), 2 if on else 1)
         name = system_icon(c)
         alpha = round(255 - 145 * min(1.0, dist)) if dist > 0.05 else None
-        logo = system_logo(c["name"], round(wf * 0.8), round(sf * 0.8)) if src is not None else None
+        logo = system_logo(cat_logo(c), round(wf * 0.8), round(sf * 0.8)) if src is not None else None
         if logo is not None:
             # O logotipo escrito do sistema no meio, e o icone do emulador em
             # cima da borda, no canto de baixo a direita, quase vazando.
@@ -4340,7 +4365,7 @@ def draw_ribbon(fe, ui, now):
     # O nome do sistema ja esta no logotipo do azulejo; so sem logotipo ele vem escrito.
     c = fe.cats[(fe.cat + pick) % n]
     count_y = band_y + 84
-    if logo_source(c["name"]) is None:
+    if logo_source(cat_logo(c)) is None:
         label = fit(c["name"], WW - 20)
         ui.blit(W.big(label, 1, W.LABEL), ((WW - W.width(label)) // 2, band_y + 80))
         count_y = band_y + 93
@@ -4720,10 +4745,13 @@ def draw_option(fe, ui, opt, rect, on, right, now):
     option_row(ui, rect, "", on, now)
     W.text(ui, label, T.FG if on else T.COMMENT, x + 8, y + 4)
     if what == "mode":
-        # O modo: os tres lado a lado, o de agora aceso.
+        # O modo: os tres lado a lado, o de agora aceso (um programa feito
+        # sobre o frontend com menos modos os diz em VIEW_MODES).
         cx = right
+        modes = getattr(fe, "VIEW_MODES", ("list", "full", "flow"))
         for mode, label in reversed((("list", "LIST"), ("full", "FULL SCREEN"), ("flow", "GRID"))):
-            cx = chip(ui, cx, y, label, fe.mode == mode, on) - 3
+            if mode in modes:
+                cx = chip(ui, cx, y, label, fe.mode == mode, on) - 3
     elif what == "transition":
         # A animacao da troca de romlist no modo de agora, entre setas.
         name = TRANSITION_NAMES[transition(fe)]
@@ -6019,6 +6047,14 @@ def draw(fe, now):
     # A tela como estava, para sair na proxima troca de romlist (sem a tira
     # nem os menus por cima).
     fe.last_screen = back.copy()
+    draw_top(fe, back, now, t)
+
+
+def draw_top(fe, back, now, t):
+    """O que fica por cima da tela, em back: a letra do modo letra, a tira
+    dos sistemas, o menu aberto (o Tab, o guia, os filtros...), o aviso, a
+    party de outro gabinete e a barra da musica. Um programa feito sobre o
+    frontend, com telas proprias, chama so esta parte por cima delas."""
     if fe.letter and now < fe.letter[1] and fe.letter[0]:
         top = pygame.Surface((WW, HH), pygame.SRCALPHA)
         draw_letter(top, fe.letter[0])

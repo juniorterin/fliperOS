@@ -1,33 +1,41 @@
 #!/usr/bin/env python3
-# O FliperOS Matchmaker: os jogos online, um programa separado do frontend
-# padrao (escolhido em Setup > Games > Frontend, como o Fightcade). O
-# gabinete so fica online com ele aberto: ao abrir, ele confere a internet e
-# o servidor (gui/feonline.py) e, sem um dos dois, avisa (TRY AGAIN / BACK).
+# O FliperOS Matchmaker: os jogos online, um programa escolhido em Setup >
+# Games > Frontend (como o Fightcade). Ele E o frontend do FliperOS no modo
+# lista (herda a classe do gui/fliperos-frontend): os mesmos controles e o
+# mesmo guia, o Tab (as opcoes do jogo e do frontend, os controles, os sons),
+# a rolagem que acelera e passa de letra em letra, a trilha e os sons, os
+# filtros (5), os favoritos (4), os grupos RECENT e FAVOURITES, os clones
+# agrupados no pai, o video do jogo, o logotipo do sistema e a troca de
+# pagina. O que muda o frontend.json (controles, sons, atalhos) vale nos dois;
+# a pagina, o filtro de cada pagina e onde o cursor estava ficam no
+# matchmaker.json.
+#
+# O gabinete so fica online com ele aberto: ao abrir, ele confere a internet
+# e o servidor (gui/feonline.py) e, sem um dos dois, avisa (TRY AGAIN / BACK).
+# Conectado, aparece o guia dos controles (o do frontend).
 #
 # Uma pagina por emulador ou core que joga online (GROOVYMAME, HBGROOVYMAME,
-# FLYCAST, os cores do RetroArch com net play), trocada para os lados como os
-# sistemas do frontend: a faixa GAME LIST e a porta dupla do modo lista. Em
-# cada pagina, o ONLINE NOW (os jogos com gente, os que este gabinete nao tem
-# tambem) e depois os jogos dela; o 1 num jogo abre o cartao dele: JOIN (a
-# party aberta de alguem), ONLINE PARTY (abrir a sua) e LOBBY (quem procura
-# duelo, quem joga junto, as parties, quem esta parado).
+# FLYCAST, os cores do RetroArch com net play), cada uma com o logotipo do
+# sistema dela. No alto da lista, o grupo ONLINE NOW (os jogos com gente, os
+# que este gabinete nao tem tambem); cada jogo leva o globo (aceso com gente
+# online) e, na ponta, as luvas (alguem procura duelo) e quantos jogam. O 1
+# num jogo abre o cartao dele: JOIN (a party aberta de alguem), ONLINE PARTY
+# (abrir a sua) e LOBBY (quem procura duelo, quem joga junto, as parties,
+# quem esta parado).
 #
-# A party online (fase 2, gui/mmparty.py): o tunel ate cada gabinete dela e a
-# party da rede local dentro dele. A sala no modo lista; quem entra sem o jogo
-# o copia de quem abriu (so pelo caminho direto); na hora, o Matchmaker larga
-# a tela, o jogo abre (gui/mmplay.py, com o atalho de sair do frontend) e,
+# A party online (gui/mmparty.py): o tunel ate cada gabinete dela e a party
+# da rede local dentro dele. A sala no modo lista; quem entra sem o jogo o
+# copia de quem abriu (so pelo caminho direto); na hora, o Matchmaker larga a
+# tela, o jogo abre (gui/mmplay.py, com o atalho de sair do frontend) e,
 # quando ele fecha, a party acaba e o Matchmaker volta.
 #
-#   cima/baixo    as linhas (segurando, repete)
-#   esquerda/dir. a pagina (o emulador); no cartao, o azulejo
-#   1             o cartao do jogo; num grupo, abre e fecha; na sala, START
-#   2             volta (no inicio, fecha o Matchmaker; na sala, sai da party)
-#
-# Os dados (as paginas, as linhas) sao do gui/mmdata.py; o desenho, do
-# gui/mmview.py. A biblioteca (fedata) e lida so como dado: quais jogos o
-# gabinete tem e a arte deles.
+# Os dados do online (as paginas, as linhas do lobby) sao do gui/mmdata.py;
+# as telas proprias (a conferencia, o lobby, a sala, a copia, o cartao), do
+# gui/mmview.py; a lista e os menus, do gui/feview.py.
 
 import argparse
+import importlib.machinery
+import importlib.util
 import json
 import os
 import sys
@@ -37,15 +45,26 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+
+def load_frontend(path=os.path.join(HERE, "fliperos-frontend")):
+    """O frontend (um script sem .py) como modulo: o Matchmaker herda a classe dele."""
+    loader = importlib.machinery.SourceFileLoader("fliperos_frontend", path)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+fefront = load_frontend()
+
 CONFIG = os.path.join(os.path.expanduser("~"), ".config", "fliperos", "matchmaker.json")
-FE_CONFIG = os.path.join(os.path.expanduser("~"), ".config", "fliperos", "frontend.json")
-FPS = 60
-FIRST, RATE = 0.4, 10.0          # segurar cima/baixo: a primeira repeticao (s) e as outras por segundo
-# A troca de pagina e a do frontend (fliperos-frontend): esquerda e direita
-# andam na faixa; parada PICK_WAIT s, a pagina troca; a faixa fica RIBBON_HOLD
-# s e some em RIBBON_FADE, e a porta dupla traz a pagina nova.
-PICK_WAIT = 0.6
-RIBBON_HOLD, RIBBON_FADE = 0.8, 0.25
+# O que e so do Matchmaker no que o frontend grava (o resto vai para o
+# frontend.json, que os dois dividem): a pagina, os filtros de cada uma e
+# onde o cursor estava.
+OWN_KEYS = ("category", "filters", "control_filters", "game", "positions")
+PAGE = "@mm/"                    # o prefixo da chave das paginas (as "romlists" daqui)
+ONLINE = "online"                # o grupo ONLINE NOW no alto da lista
+FIRST, RATE = 0.4, 10.0          # segurar cima/baixo no lobby e na sala: a primeira repeticao (s), e por segundo
 
 
 def read_json(path):
@@ -67,23 +86,8 @@ def write_json(path, data):
         pass
 
 
-class PageLib:
-    """A biblioteca como o feview a ve: a arte dos jogos (a do fedata) e,
-    para a faixa GAME LIST, quantos jogos tem cada pagina."""
-
-    def __init__(self, lib):
-        self.lib = lib
-        self.counts = {}
-
-    def media(self, game, kind):
-        return self.lib.media(game, kind)
-
-    def video(self, game):
-        return None
-
-
 def row_key(row):
-    """O que identifica a linha entre uma releitura e outra (o cursor fica nela)."""
+    """O que identifica uma linha do lobby entre uma releitura e outra (o cursor fica nela)."""
     if row is None:
         return None
     kind = row["kind"]
@@ -94,134 +98,277 @@ def row_key(row):
     return (kind, row.get("id"))
 
 
-class Matchmaker:
+class Matchmaker(fefront.Frontend):
+    CAPTION = "FliperOS Matchmaker"
+    LAN_LINK = False                 # o link da rede local e do frontend; aqui, o tunel da party
+    MEDIA = False                    # a midia fisica tambem
+    GROUP_NAMES = {ONLINE: "ONLINE NOW"}
+    VIEW_MODES = ("list",)               # o Tab so oferece o modo lista
+
     def __init__(self, args, library=None, online=None, check=None, netplay_core=None, nick=None):
-        if args.shot:
-            os.environ["SDL_VIDEODRIVER"] = "dummy"
-        os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
-        import pygame
-        self.pg = pygame
-        pygame.init()
-        import fedata
-        import theme
-        # O monitor em pe: a tela logica em pe antes de importar o que guarda o tamanho dela.
-        try:
-            orientation = fedata.web.conf_values().get("orientation", "")
-        except OSError:
-            orientation = ""
-        theme.set_orientation(os.environ.get("FLIPEROS_FE_ORIENTATION", orientation))
-        import background
-        import feinput
-        import feonline
         import felink
-        import feview
+        import feonline
         import mmdata
         import mmparty
         import mmplay
         import mmview
-        self.T, self.fd, self.view, self.md = theme, fedata, mmview, mmdata
-        self.fo, self.fl, self.fv = feonline, felink, feview
-        self.mp, self.play_mod, self.fi = mmparty, mmplay, feinput
-        self.shot = args.shot
-        self.window = None
-        self.open()
-        fecfg = read_json(FE_CONFIG)
-        self.fecfg = fecfg
+        self.fl, self.fo, self.md, self.mp, self.play_mod, self.mmv = felink, feonline, mmdata, mmparty, mmplay, mmview
         self.cfg = read_json(CONFIG)
-        self.input = feinput.Input(pygame, feinput.load_binds(pygame, fecfg.get("controls")))
-        self.back = pygame.Surface((theme.WIDTH, theme.HEIGHT))
-        self.bg = background.pick(None if not self.shot else "stars", seed=7 if self.shot else None)
-        self.start = time.monotonic()
-        # O que o feview le do "fe" (a faixa, a porta dupla, a arte).
-        self.media, self.ready, self.anim = {}, {}, {}
-        self.mode, self.transitions = "list", {"list": "doors"}
-        self.video_ok = False
-        self.abs_now = self.start
-        self.devices = None
-        self.intro = None
-        self.ribbon_until = 0
-        self.pick, self.pick_at, self.picking = 0, 0.0, False
-        self.last_screen = None
-        # O Matchmaker.
         self.library = library
-        self.lib = None
-        self.check_fn = check or feonline.check
         self.netplay_core = netplay_core or felink.netplay_core
+        self.check_fn = check or feonline.check
         self.nick = nick
         self.online = online
         self.online_given = online is not None
         self.snap = {"status": "connecting", "counts": {}, "rooms": {}, "me": None}
-        self.cats, self.cat, self.cat_pos = [], 0, 0
-        self.games = {}                 # pagina -> os jogos dela
-        self.positions = {}             # pagina -> a linha onde o cursor estava
-        self.rows, self.cursor = [], 0
-        self.online_open = True         # o grupo ONLINE NOW aberto
-        self.groups_open, self.subs_open = {}, {}
+        self.screen = "loading"
+        self.intro = None
+        self.missing = {}               # id -> o jogo que este gabinete nao tem (o mesmo dict sempre)
+        self.ids = (None, None, {})     # (pagina, lista, {id: jogo}) da pagina de agora
+        # O lobby e a sala: as linhas deles (a lista do inicio fica em rows).
+        self.mm_rows, self.mm_cursor, self.mm_repeat = [], 0, {}
         self.lobby_id = self.lobby_game = None
-        self.home_key = None            # a linha do jogo de onde se abriu o lobby
-        self.repeat = {}
+        self.lobby_open, self.lobby_subs = {}, {}
         self.offline, self.offline_choice = "server", 0
         # A party online: o cartao do jogo, o pedido ao servidor que ainda nao
         # voltou, a party (mmparty.OnlineParty) e um aviso curto (texto, ate).
         self.card = None
         self.pending = None
         self.party = None
+        self.party_row = None
         self.party_back = None          # para onde volta quando a party acaba ("home" ou o lobby)
         self.message = None
-        self.speed = (0.0, 0, None)     # a velocidade da copia: (quando, quanto, bytes/s)
+        self.speed = (None, 0, None)    # a velocidade da copia: (quando, quanto, bytes/s)
         self.said_pct = (None, 0.0)
-        self.screen = "checking"
         self.worker = None
         self.result = None
+        super().__init__(args)
+        # O guia (ou, na primeira vez, o Frontend controls) espera a conexao.
+        self.after_connect = self.overlay, self.ov
+        self.overlay, self.ov = None, {}
+        self.groups_open.add(ONLINE)
+        self.rebuild(keep=self.positions.get((self.category() or {}).get("key")))
         self.begin_check()
 
-    # ── Video ──
-    def open(self):
-        pg = self.pg
-        self.T.request_vsync()
-        pg.display.init()
-        size, flags = self.T.MODE, 0
-        driver = os.environ.get("SDL_VIDEODRIVER")
-        if driver == "kmsdrm":
-            flags = pg.FULLSCREEN
-            modes = pg.display.list_modes()
-            if not isinstance(modes, list) or size not in modes:
-                info = pg.display.Info()
-                size = (info.current_w, info.current_h)
-        elif driver == "x11":
-            info = pg.display.Info()
-            size, flags = (info.current_w, info.current_h), pg.NOFRAME
-        self.window = pg.display.set_mode(size, flags)
-        pg.display.set_caption("FliperOS Matchmaker")
-        pg.mouse.set_visible(False)
+    # ── O que vem do frontend, trocado ──
+    def load_settings(self):
+        """O frontend.json (os controles, os sons, os atalhos) com a pagina, os
+        filtros e as posicoes do matchmaker.json; sempre o modo lista."""
+        cfg = {k: v for k, v in fefront.load_config().items() if k not in OWN_KEYS and k != "filter"}
+        for k in OWN_KEYS:
+            if k in self.cfg:
+                cfg[k] = self.cfg[k]
+        if "category" not in cfg and self.cfg.get("page"):
+            cfg["category"] = PAGE + self.cfg["page"]       # (o matchmaker.json de antes)
+        cfg["mode"] = "list"
+        return cfg
 
-    def close(self):
-        if self.party is not None:
-            self.party.leave()
-            self.party = None
-        if self.online is not None and not self.online_given:
-            self.online.stop()
-        self.close_display()
+    def save_settings(self, data):
+        """O que os dois dividem vai para o frontend.json (relido agora: o
+        resto dele, como a romlist do frontend, fica); o daqui, para o
+        matchmaker.json."""
+        fe = fefront.load_config()
+        fe.update({k: v for k, v in data.items() if k not in OWN_KEYS and k != "mode"})
+        fefront.save_config(fe)
+        for k in OWN_KEYS:
+            self.cfg[k] = data.get(k)
+        self.cfg.pop("page", None)
+        write_json(CONFIG, self.cfg)
 
-    def close_display(self):
-        try:
-            import drmmaster
-            self.pg.display.quit()
-            drmmaster.drop()        # (na Intel o Mesa deixa o master da tela para tras)
-        except Exception:
-            pass
-        self.window = None
+    def make_library(self):
+        return self.library or super().make_library()
 
-    def present(self):
-        if self.window is None:
+    def romlists(self, lib):
+        """As paginas (mmdata.pages) como romlists do frontend: os jogos de
+        todos os sistemas dela ("parts"), o nome do emulador e o logotipo do
+        primeiro sistema."""
+        out = []
+        for p in self.md.pages(lib.systems, self.netplay_core):
+            first = p["systems"][0]
+            out.append({"key": PAGE + p["key"], "page": p["key"], "name": p["name"],
+                        "logo": first.get("name") or first.get("key", ""), "parts": p["systems"],
+                        "arcade": any(s.get("arcade") for s in p["systems"]),
+                        "exe": p["exe"], "args": p["args"]})
+        return out
+
+    def set_mode(self, step):
+        """So o modo lista (o lobby e a sala sao listas)."""
+        self.mode = "list"
+
+    def link_tick(self, now):
+        pass                            # (sem o link da rede local)
+
+    def attract_tick(self, now):
+        """O modo atracao so no inicio, sem cartao nem party."""
+        if self.screen != "home" or self.card or self.party or self.pending:
+            self.attract_next = self.attract_home = None
+            self.last_input = now
             return
-        self.pg.transform.scale(self.T.upright(self.back), self.window.get_size(), self.window)
-        self.pg.display.flip()
+        super().attract_tick(now)
+
+    def auto_scrape(self, now):
+        g = self.game()
+        if g is not None and g.get("_missing"):
+            self.rest = (None, now)     # um jogo que nao esta aqui: sem scrape
+            return
+        super().auto_scrape(now)
+
+    def toggle_fav(self):
+        g = self.game()
+        if g is not None and g.get("_missing"):
+            self.say("NOT ON THIS CABINET")
+            return None
+        return super().toggle_fav()
+
+    def marquee_logo(self, name, before, step):
+        """O marquee recebe o logotipo do sistema da pagina, nao o nome do emulador."""
+        logos = {c["name"]: c["logo"] for c in self.cats}
+        super().marquee_logo(logos.get(name, name), logos.get(before, before), step)
+
+    # ── A lista do inicio ──
+    def gid_of(self, g):
+        """O id do jogo no servidor ("mame:sf2ce"), ou None."""
+        cat = self.category()
+        if g is None or cat is None:
+            return None
+        return g.get("_gid") or self.md.game_id(cat["page"], g)
+
+    def page_ids(self):
+        """{id: jogo} de todos os jogos da pagina (o filtro nao tira ninguem do ONLINE NOW)."""
+        cat = self.category()
+        if cat is None:
+            return {}
+        games = self.lib.games(cat)
+        if self.ids[0] != cat["key"] or self.ids[1] is not games:
+            out = {}
+            for g in games:
+                gid = self.md.game_id(cat["page"], g)
+                if gid:
+                    out.setdefault(gid, g)
+            self.ids = (cat["key"], games, out)
+        return self.ids[2]
+
+    def missing_game(self, gid):
+        """Um jogo que alguem joga e este gabinete nao tem: o nome do set, na
+        pasta do primeiro sistema da pagina (a arte, se houver, e a copia vem
+        para la)."""
+        g = self.missing.get(gid)
+        if g is None:
+            name = gid.split(":", 1)[1]
+            cat = self.category()
+            g = self.missing[gid] = {"Name": name, "Title": name.upper(), "_missing": True, "_gid": gid,
+                                     "_system": cat["parts"][0] if cat else {}}
+        return g
+
+    def counts_of(self, g):
+        gid = self.gid_of(g)
+        return (self.snap.get("counts") or {}).get(gid) or {} if gid else {}
+
+    def filtered(self):
+        """Os jogos da lista com o filtro (o do frontend), guardados para o ONLINE NOW."""
+        self.shown_games = super().filtered()
+        return self.shown_games
+
+    def online_rows(self):
+        """O ONLINE NOW: o cabecalho e, aberto, os jogos da pagina com alguem
+        online (os mais cheios antes), como um grupo RECENT. O filtro vale
+        nele tambem (como no link da rede local do frontend); o jogo que este
+        gabinete nao tem nao tem os dados que o filtro olha: so sem filtro."""
+        cat = self.category()
+        if cat is None:
+            return []
+        ids = self.page_ids()
+        shown = {self.md.game_id(cat["page"], g) for g in getattr(self, "shown_games", None) or []}
+        name = self.lib.filters[self.flt % len(self.lib.filters)]["name"] if self.lib.filters else ""
+        filtering = name.lower() != "all games" or bool(self.ctrl)
+        prefix = cat["page"] + ":"
+        live = sorted(((gid, c) for gid, c in (self.snap.get("counts") or {}).items()
+                       if gid.startswith(prefix) and c.get("players")
+                       and (gid in shown if gid in ids else not filtering)),
+                      key=lambda x: (-x[1].get("players", 0), x[0]))
+        rows = [(None, 0, ("group", ONLINE, len(live)))]
+        if ONLINE in self.groups_open:
+            rows.extend((ids.get(gid) or self.missing_game(gid), 0, ("in", ONLINE)) for gid, _ in live)
+        return rows
+
+    @staticmethod
+    def online_row(row):
+        g, _, extra = row
+        return extra == ("in", ONLINE) or (g is None and isinstance(extra, tuple) and extra[:2] == ("group", ONLINE))
+
+    def rebuild(self, keep=None):
+        """A lista do frontend (filtro, RECENT, FAVOURITES, clones) com o ONLINE
+        NOW no alto. Numa releitura sem keep, o cursor fica na mesma linha do
+        ONLINE NOW (o mesmo jogo), ou na mesma da lista."""
+        rows = getattr(self, "rows", [])
+        cursor = getattr(self, "cursor", 0)
+        here = rows[cursor] if 0 <= cursor < len(rows) else None
+        key = (self.category() or {}).get("key")
+        same_page = getattr(self, "built", None) == key
+        self.built = key
+        top = 0
+        while top < len(rows) and self.online_row(rows[top]):
+            top += 1
+        self.rows, self.cursor = rows[top:], max(0, cursor - top)
+        super().rebuild(keep)
+        head = self.online_rows()
+        self.rows = head + self.rows
+        if keep is None and not same_page:
+            # Uma pagina nova sem lugar guardado: o jogo mais cheio do ONLINE
+            # NOW, ou o primeiro da lista.
+            self.cursor = min(len(self.rows) - 1, 1 if len(head) > 1 else len(head))
+        elif keep is None and here is not None and self.online_row(here):
+            names = [(g or {}).get("Name") if g is not None else "@" for g, _, _ in head]
+            want = here[0]["Name"] if here[0] is not None else "@"
+            self.cursor = names.index(want) if want in names else 0
+        elif self.rows:
+            self.cursor = min(len(self.rows) - 1, self.cursor + len(head))
+        self.cursor = max(0, self.cursor)
+
+    def game(self):
+        """O jogo do cursor (o do ONLINE NOW tambem, o que nao esta aqui)."""
+        return super().game() if self.rows else None
+
+    # Os ganchos do desenho da lista (feview.list_row e draw_list).
+    def link_mark(self, g):
+        """O globo ao lado do titulo: aceso com alguem online no jogo."""
+        if self.gid_of(g) is None:
+            return None
+        return bool(self.counts_of(g).get("players"))
+
+    def link_kind(self, g):
+        return "link" if self.gid_of(g) else None
+
+    def link_party(self, g):
+        return None
+
+    def link_parties(self, g):
+        return []
+
+    def row_side(self, game, level, extra):
+        """A ponta direita da linha: as luvas (alguem procura duelo), o boneco e
+        quantos jogam; o jogo que este gabinete nao tem, a seta de baixar."""
+        if level or self.gid_of(game) is None:
+            return None
+        mmv, T = self.mmv, self.T
+        if game.get("_missing"):
+            w = mmv.rom_width()
+            return w, lambda ui, right, y, on: mmv.rom_tail(ui, right, y), T.COMMENT
+        c = self.counts_of(game)
+        players, looking = c.get("players", 0), c.get("looking", 0)
+        if not players:
+            return None
+        w = mmv.counts_width(players, looking)
+        return w, lambda ui, right, y, on: mmv.counts_tail(ui, right, y, players, looking), T.YELLOW
+
+    def list_panel(self, ui, game, x, y, now):
+        """No painel, depois dos icones do jogo: quantos estao online e
+        procuram duelo (e, sem o jogo aqui, o aviso); a altura usada."""
+        return self.mmv.online_panel(self, ui, game, x, y, self.counts_of(game))
 
     # ── A conferencia ao abrir ──
     def begin_check(self):
-        """A internet e o servidor conferidos numa thread (a tela CONNECTING
-        anda enquanto isso); a biblioteca e lida junto, na primeira vez."""
+        """A internet e o servidor conferidos numa thread (a tela CONNECTING anda enquanto isso)."""
         self.screen, self.result = "checking", None
         if self.shot:
             self.prepare()
@@ -232,60 +379,14 @@ class Matchmaker:
 
     def prepare(self):
         try:
-            result = self.check_fn()
+            self.result = self.check_fn()
         except Exception:
-            result = "server"
-        if self.lib is None:
-            try:
-                self.load_library()
-            except Exception:
-                self.lib = PageLib(None)
-        self.result = result
-
-    def load_library(self):
-        lib = self.library or self.fd.Library()
-        self.lib = PageLib(lib)
-        self.cats = self.md.pages(lib.systems, self.netplay_core)
-        want = self.cfg.get("page")
-        self.cat = next((i for i, p in enumerate(self.cats) if p["key"] == want), 0)
-        self.cat_pos = self.cat
-        if self.cats:
-            self.games_of(self.cats[self.cat])
-        if not self.shot:
-            threading.Thread(target=self.preload, daemon=True).start()
-        else:
-            self.preload()
-
-    def preload(self):
-        """Os jogos das outras paginas, em segundo plano (o numero da faixa e a troca na hora)."""
-        for page in list(self.cats):
-            try:
-                self.games_of(page)
-            except Exception:
-                pass
-
-    def games_of(self, page):
-        key = page["key"]
-        if key not in self.games:
-            lib = self.lib.lib
-            try:
-                hidden = lib.hidden() if hasattr(lib, "hidden") else set()
-            except OSError:
-                hidden = set()
-            out = []
-            for system in page["systems"]:
-                for g in lib.games(system):
-                    if (system["key"], g["Name"]) not in hidden and self.md.game_id(key, g):
-                        out.append(g)
-            out.sort(key=lambda g: self.fd.short_title(g).lower())
-            self.games[key] = out
-            self.lib.counts[key] = len(out)
-        return self.games[key]
+            self.result = "server"
 
     def finish_check(self):
         result = self.result
         if result != "ok":
-            self.offline, self.offline_choice = result if result in self.view.OFFLINE_TEXT else "server", 0
+            self.offline, self.offline_choice = result if result in self.mmv.OFFLINE_TEXT else "server", 0
             self.screen = "offline"
             return
         if self.online is None:
@@ -297,7 +398,16 @@ class Matchmaker:
                 return
             self.online.start()
         self.refresh()
-        self.go_home(side=1)
+        self.screen = "home"
+        self.rebuild()
+        # Conectado: o guia dos controles (o do frontend), como ao abrir o frontend.
+        if self.after_connect is not None:
+            self.overlay, self.ov = self.after_connect
+            self.after_connect = None
+        self.doors(1, self.last_screen_or_none())
+
+    def last_screen_or_none(self):
+        return getattr(self, "last_screen", None)
 
     # ── O que vem do servidor ──
     def refresh(self):
@@ -313,62 +423,62 @@ class Matchmaker:
     def room(self):
         return (self.snap.get("rooms") or {}).get(self.lobby_id) or []
 
-    def page(self):
-        return self.cats[self.cat] if self.cats else None
-
-    # ── As linhas ──
-    def rebuild(self, keep=None):
-        """Refaz as linhas da tela; o cursor fica na mesma linha (keep: a
-        chave de uma linha; sem ela, a de agora)."""
-        if keep is None and 0 <= self.cursor < len(self.rows):
-            keep = row_key(self.rows[self.cursor])
-        if self.screen == "lobby":
-            self.rows = self.md.lobby_rows(self.room(), self.groups_open, self.subs_open)
-        elif self.screen == "home" and self.page() is not None:
-            page = self.page()
-            self.rows = self.md.home_rows(page, self.games_of(page), self.snap.get("counts") or {},
-                                          opened=self.online_open)
-        else:
-            self.rows = []
-        keys = [row_key(r) for r in self.rows]
+    def rebuild_mm(self):
+        """As linhas do lobby (a sala refaz as dela a cada quadro, tick)."""
+        keep = row_key(self.mm_rows[self.mm_cursor]) if 0 <= self.mm_cursor < len(self.mm_rows) else None
+        self.mm_rows = self.md.lobby_rows(self.room(), self.lobby_open, self.lobby_subs)
+        keys = [row_key(r) for r in self.mm_rows]
         if keep in keys:
-            self.cursor = keys.index(keep)
-        elif self.screen == "home" and self.cursor == 0 and len(self.rows) > 1:
-            self.cursor = 1        # a pagina nova: no primeiro jogo (o mais cheio do ONLINE NOW), nao no grupo
-        self.cursor = max(0, min(self.cursor, len(self.rows) - 1))
+            self.mm_cursor = keys.index(keep)
+        self.mm_cursor = max(0, min(self.mm_cursor, len(self.mm_rows) - 1))
 
     def go_home(self, side=-1):
-        """O inicio (a pagina do emulador), de volta na linha do jogo de onde se saiu."""
-        old = self.last_screen
+        """De volta a lista, na linha de onde se saiu (ela ficou onde estava)."""
+        old = self.last_screen_or_none()
         if self.screen == "lobby" and self.online is not None:
             self.online.presence(state="idle", game=None)
             self.online.watch(None)
         self.screen, self.lobby_id, self.lobby_game = "home", None, None
-        self.rows, self.cursor = [], 0
-        self.rebuild(self.home_key)
+        self.mm_rows, self.mm_cursor = [], 0
+        self.rebuild()
         self.doors(side, old)
 
     def open_lobby(self, row):
-        old = self.last_screen
-        self.home_key = row_key(row)
+        old = self.last_screen_or_none()
         self.lobby_id, self.lobby_game = row["id"], row["game"]
         if self.online is not None:
-            self.online.presence(state="idle", game=row["id"], emu=self.page()["key"])
+            self.online.presence(state="idle", game=row["id"], emu=self.category()["page"])
             self.online.watch(row["id"])
         self.refresh()
-        self.screen, self.cursor = "lobby", 0
-        self.groups_open, self.subs_open = {}, {}
-        self.rebuild()
+        self.screen, self.mm_cursor = "lobby", 0
+        self.lobby_open, self.lobby_subs = {}, {}
+        self.mm_rows = []
+        self.rebuild_mm()
         self.doors(1, old)
 
+    def doors(self, side, old):
+        """A porta dupla do modo lista: a tela de antes sai e a nova entra."""
+        if old is not None and not self.shot:
+            self.intro = {"side": side, "start": time.monotonic(), "old": old}
+
     # ── O cartao do jogo ──
-    def say(self, text, seconds=3.0):
+    def warn(self, text, seconds=3.0):
+        """Um aviso da party (a caixa laranja embaixo; o say do frontend e o toast)."""
         self.message = (text, time.monotonic() + seconds)
+
+    def card_row(self):
+        """O jogo do cursor como o cartao o le: {id, game, have}."""
+        g = self.game()
+        gid = self.gid_of(g)
+        if g is None or gid is None:
+            return None
+        return {"id": gid, "game": g, "have": not g.get("_missing")}
 
     def party_profile(self, game, players=None):
         """O perfil da party online do jogo (felink.netplay_profile: o lockstep
         do GroovyMAME, o GGPO do Flycast, o net play do RetroArch), ou None."""
-        system = (game or {}).get("_system") or (self.page() or {"systems": [{}]})["systems"][0]
+        cat = self.category()
+        system = (game or {}).get("_system") or (cat["parts"][0] if cat else {})
         try:
             local = self.fl.local_players()
         except Exception:
@@ -435,7 +545,7 @@ class Matchmaker:
         tiles = self.card_tiles()
         if a in ("left", "right"):
             c["sel"] = (c["sel"] + (-1 if a == "left" else 1)) % len(tiles)
-        elif a == "b2":
+        elif a in ("b2", "esc"):
             self.close_card()
         elif a == "b1":
             tile = tiles[c["sel"]]
@@ -452,9 +562,8 @@ class Matchmaker:
     def game_files(self, g):
         """Os arquivos que a party serve a quem entra sem o jogo: o dele, o pai
         (num clone) e os extras do perfil (como o link_files do frontend)."""
-        lib = self.lib.lib
         system = g["_system"]
-        paths = list(lib.rom_files(g))
+        paths = list(self.lib.rom_files(g))
         parent = g.get("CloneOf")
         for ext in (system.get("extensions") or [".zip"]) if parent else ():
             path = os.path.join(system["folder"], parent + ext)
@@ -467,11 +576,11 @@ class Matchmaker:
     def host_party(self, row, prof):
         g = row["game"]
         files = self.game_files(g)
-        rom = (self.lib.lib.rom_files(g) or [None])[0]
+        rom = (self.lib.rom_files(g) or [None])[0]
         self.pending = {"op": "open", "row": row, "at": time.monotonic(),
                         "game": {"system": g["_system"]["key"], "name": g["Name"], "profile": prof,
                                  "files": files, "rom": rom, "have": True}}
-        self.online.send({"t": "party", "op": "open", "game": row["id"], "emu": self.page()["key"],
+        self.online.send({"t": "party", "op": "open", "game": row["id"], "emu": self.category()["page"],
                           "max": prof["max"]})
         self.enter_room(row)
 
@@ -479,22 +588,22 @@ class Matchmaker:
         g = row["game"]
         prof = self.party_profile(g, party["max"])
         if prof is None:
-            self.say("THIS GAME HAS NO ONLINE PARTY HERE")
+            self.warn("THIS GAME HAS NO ONLINE PARTY HERE")
             return
         have = row["have"]
-        system = g["_system"]["key"] if have else self.page()["systems"][0]["key"]
-        rom = (self.lib.lib.rom_files(g) or [None])[0] if have else None
+        rom = (self.lib.rom_files(g) or [None])[0] if have else None
         self.pending = {"op": "join", "row": row, "at": time.monotonic(),
-                        "game": {"system": system, "name": g["Name"], "profile": prof, "rom": rom, "have": have}}
+                        "game": {"system": g["_system"]["key"], "name": g["Name"], "profile": prof, "rom": rom,
+                                 "have": have}}
         self.online.send({"t": "party", "op": "join", "party": party["id"]})
         self.enter_room(row)
 
     def enter_room(self, row):
-        old = self.last_screen
-        self.party_back = ("lobby", row) if self.screen == "lobby" else ("home", row_key(row))
+        old = self.last_screen_or_none()
+        self.party_back = ("lobby", row) if self.screen == "lobby" else ("home", None)
         self.party_row = row
-        self.screen, self.cursor = "room", 1
-        self.online.presence(state="party", game=row["id"], emu=self.page()["key"], pct=None)
+        self.screen, self.mm_cursor = "room", 1
+        self.online.presence(state="party", game=row["id"], emu=self.category()["page"], pct=None)
         self.doors(1, old)
 
     def on_party_reply(self, m):
@@ -521,9 +630,9 @@ class Matchmaker:
             self.online.send({"t": "party", "op": "leave"})
         self.pending = None
         if message:
-            self.say(message, 4)
+            self.warn(message, 4)
         back = self.party_back or ("home", None)
-        old = self.last_screen
+        old = self.last_screen_or_none()
         if self.online is not None:
             self.online.presence(state="idle", pct=None)
         if back[0] == "lobby":
@@ -532,7 +641,6 @@ class Matchmaker:
         else:
             self.screen = "lobby"               # go_home tira a presenca do jogo
             self.go_home(side=-1)
-            self.rebuild(back[1])
         self.doors(-1, old)
 
     def party_tick(self, now):
@@ -566,48 +674,60 @@ class Matchmaker:
             self.launch_party()
 
     def launch_party(self):
-        """A hora da party: o jogo abre (o Matchmaker larga a tela) e, quando
-        fecha, a party acaba e o Matchmaker volta."""
+        """A hora da party: o jogo abre como no frontend (o video, o som e os
+        controles ficam para ele) e, quando fecha, a party acaba e o
+        Matchmaker volta."""
         p = self.party
         g = self.party_row["game"]
-        if g.get("_missing") or not g.get("_system"):
+        if g.get("_missing"):
             g = self.find_game(p.game["name"]) or g        # o jogo que acabou de vir
-        base = self.lib.lib.command(g) if g.get("_system") else None
+        base = self.lib.command(g) if g.get("_system") else None
         if not base:
             self.leave_party("CANNOT OPEN THIS GAME")
             return
         argv = p.command(base)
         self.online.presence(state="playing", pct=None)
+        self.remember()
+        pg = self.pg
+        self.sfx.play_outside("open")
+        self.music.stop()
+        self.player.stop()
+        self.grid.stop()
+        self.harvest.paused = True
         self.input.close()
-        self.close_display()
         try:
-            self.play_mod.run(argv, self.fecfg, self.fi.combo_item_ok,
+            pg.mixer.quit()
+        except pg.error:
+            pass
+        self.close()
+        try:
+            self.play_mod.run(argv, self.settings(), self.fi.combo_item_ok,
                               should_stop=lambda: p.stage in ("closed", "failed"))
         finally:
+            self.harvest.paused = False
             self.open()
             self.input.open()
-            self.pg.event.clear()
+            self.media.clear()
+            self.repeat.clear()
+            pg.event.clear()
+            self.sfx.reload()
+            self.sfx.play("close")
+            self.last_input = time.monotonic()
         self.leave_party()
 
     def find_game(self, name):
-        """O jogo na biblioteca de novo (o que a party acabou de copiar)."""
-        page = self.page()
-        if page is None:
+        """O jogo na pagina de novo (o que a party acabou de copiar)."""
+        cat = self.category()
+        if cat is None:
             return None
-        self.games.pop(page["key"], None)
-        try:
-            rescan = getattr(self.lib.lib, "rescan", None)
-            if rescan:
-                rescan()
-        except Exception:
-            pass
-        return next((g for g in self.games_of(page) if g.get("Name") == name), None)
+        self.lib.forget(cat["key"])
+        return next((g for g in self.lib.games(cat) if g.get("Name") == name), None)
 
     def room_view(self):
         """O que a sala mostra: as linhas (os lugares), as vagas, o caminho, quem
         abriu e o que se espera."""
         p = self.party
-        row = getattr(self, "party_row", None) or {}
+        row = self.party_row or {}
         game = row.get("game")
         me = dict(self.snap.get("me") or {}, conn=self.fo.conn_type())
         if p is None:
@@ -652,7 +772,7 @@ class Matchmaker:
 
     def transfer_view(self):
         p = self.party
-        row = getattr(self, "party_row", None) or {}
+        row = self.party_row or {}
         host = dict(p.host or {}) if p else {}
         conns = {q.get("id"): q.get("conn") for q in (self.snap.get("rooms") or {}).get(row.get("id")) or []}
         host["conn"] = conns.get(host.get("id"))
@@ -660,76 +780,57 @@ class Matchmaker:
                 "progress": p.progress if p else None, "speed": self.speed[2], "files": p.files if p else None}
 
     def room_act(self, a):
-        if a == "b2":
+        if a in ("b2", "esc"):
             self.leave_party()
         elif a == "b1" and self.party is not None and self.party.link is not None:
             lob = self.party.link.lobby()
             if lob and lob["role"] == "host" and not lob["plan"] and not self.party.link.start_now():
-                self.say("WAITING FOR MORE CABINETS")
+                self.warn("WAITING FOR MORE CABINETS")
         elif a in ("up", "down"):
-            self.move(-1 if a == "up" else 1)
+            self.mm_move(-1 if a == "up" else 1)
 
-    def doors(self, side, old):
-        """A porta dupla do modo lista: a tela de antes sai e a nova entra."""
-        if old is not None and not self.shot:
-            self.intro = {"side": side, "start": time.monotonic(), "old": old}
+    def leave_all(self):
+        """Fechando: sai da party e do servidor."""
+        if self.party is not None:
+            self.party.leave()
+            self.party = None
+        if self.online is not None and not self.online_given:
+            self.online.stop()
 
-    # ── A troca de pagina (a do frontend) ──
-    def switch_page(self, step):
-        if len(self.cats) < 2:
-            return
-        now = time.monotonic()
-        self.anim.setdefault("ribbon", (self.cat_pos, 0.0, now))
-        self.cat_pos += step
-        self.pick += step
-        self.pick_at = now
-        self.picking = True
-        self.ribbon_until = float("inf")
+    # ── O lobby e a sala (as listas daqui) ──
+    def mm_move(self, step):
+        if self.mm_rows:
+            self.mm_cursor = max(0, min(len(self.mm_rows) - 1, self.mm_cursor + step))
 
-    def cancel_pick(self):
-        self.cat_pos -= self.pick
-        self.pick = 0
-        self.picking = False
-        self.ribbon_until = time.monotonic() + 0.4
-
-    def pick_page(self, now=False):
-        step, self.pick = self.pick, 0
-        self.picking = False
-        hold = 0.0 if now else RIBBON_HOLD
-        at = time.monotonic()
-        self.ribbon_until = at + hold + RIBBON_FADE
-        if not step % len(self.cats):
-            return
-        if 0 <= self.cursor < len(self.rows):
-            self.positions[self.page()["key"]] = row_key(self.rows[self.cursor])
-        self.cat = (self.cat + step) % len(self.cats)
-        if self.last_screen is not None and not self.shot:
-            start = at if now else at + hold + RIBBON_FADE
-            self.intro = {"side": 1 if step > 0 else -1, "start": start, "old": self.last_screen}
-        self.cursor = 0
-        self.rows = []
-        self.rebuild(self.positions.get(self.page()["key"]))
-        self.cfg["page"] = self.page()["key"]
-        write_json(CONFIG, self.cfg)
-
-    def hurry(self):
-        """Mexer na lista com a faixa a vista a fecha, e a porta dupla vem logo."""
-        now = time.monotonic()
-        if self.ribbon_until > now + RIBBON_FADE:
-            self.ribbon_until = now + RIBBON_FADE
-            if self.intro and self.intro["start"] > now + RIBBON_FADE:
-                self.intro["start"] = now + RIBBON_FADE
+    def lobby_act(self, a):
+        if a in ("b2", "esc"):
+            self.go_home(side=-1)
+        elif a in ("up", "down"):
+            self.mm_move(-1 if a == "up" else 1)
+        elif a in ("b3", "b6"):
+            self.mm_move(-(self.T.HEIGHT // 20) if a == "b3" else self.T.HEIGHT // 20)
+        elif a == "tab":
+            self.overlay, self.ov = "options", {"sel": fefront.OPT_MODE}
+        elif a == "b1":
+            row = self.mm_rows[self.mm_cursor] if 0 <= self.mm_cursor < len(self.mm_rows) else None
+            if row is None:
+                return None
+            if row["kind"] == "group":
+                self.lobby_open[row["name"]] = not row["open"]
+                self.rebuild_mm()
+            elif row["kind"] == "sub":
+                self.lobby_subs[row["id"]] = not row["open"]
+                self.rebuild_mm()
+        return None
 
     # ── O controle ──
-    def move(self, step):
-        if self.rows:
-            self.cursor = max(0, min(len(self.rows) - 1, self.cursor + step))
-
     def act(self, a):
-        if a in ("quit", "esc"):
+        if a == "quit":
             return "quit"
-        if self.screen == "checking":
-            return "quit" if a == "b2" else None
+        if a == "go":
+            return None                     # (o PLAY do menu do jogo do frontend: aqui nao ha)
+        if self.screen in ("loading", "checking"):
+            return "quit" if a in ("b2", "esc") else None
         if self.screen == "offline":
             if a in ("left", "right"):
                 self.offline_choice = 1 - self.offline_choice
@@ -737,66 +838,36 @@ class Matchmaker:
                 if self.offline_choice == 1:
                     return "quit"
                 self.begin_check()
-            elif a == "b2":
+            elif a in ("b2", "esc"):
                 return "quit"
             return None
+        if self.overlay:
+            return self.overlay_act(a)      # o Tab, o guia, os controles, os filtros... (os do frontend)
         if self.card is not None:
             self.card_act(a)
             return None
         if self.screen in ("room", "transfer"):
-            if self.screen == "room" or a == "b2":
+            if self.screen == "room" or a in ("b2", "esc"):
                 self.room_act(a)
             return None
-        if self.screen == "home" and self.picking:
-            if a in ("left", "right"):
-                self.switch_page(-1 if a == "left" else 1)
-                return None
-            if a == "b2":
-                self.cancel_pick()
-                return None
-            self.pick_page(now=a == "b1")
-            if a == "b1":
-                return None
-        self.hurry()
-        if a in ("up", "down"):
-            self.move(-1 if a == "up" else 1)
-        elif a in ("b3", "b6"):
-            self.move(-(self.T.HEIGHT // 20) if a == "b3" else self.T.HEIGHT // 20)
-        elif a in ("left", "right") and self.screen == "home":
-            self.switch_page(-1 if a == "left" else 1)
-        elif a == "b1":
-            self.accept()
-        elif a == "b2":
-            if self.screen == "lobby":
-                self.go_home(side=-1)
-            else:
-                return "quit"
-        return None
-
-    def accept(self):
-        row = self.rows[self.cursor] if 0 <= self.cursor < len(self.rows) else None
-        if row is None:
-            return
-        kind = row["kind"]
-        if self.screen == "home":
-            if kind == "group":
-                self.online_open = not self.online_open
-                self.rebuild(row_key(row))
-            elif row.get("id"):
+        if self.screen == "lobby":
+            return self.lobby_act(a)
+        if a == "start":
+            return None                     # (so o modo lista)
+        # O inicio e a lista do frontend: o 1 que la abre o menu do jogo
+        # (PLAY, estrela, +) aqui abre o cartao online dele.
+        r = super().act(a)
+        if self.overlay == "popup":
+            self.overlay, self.ov = None, {}
+            row = self.card_row()
+            if row is not None:
                 self.open_card(row)
-        elif kind == "group":
-            self.groups_open[row["name"]] = not row["open"]
-            self.rebuild(row_key(row))
-        elif kind == "sub":
-            self.subs_open[row["id"]] = not row["open"]
-            self.rebuild(row_key(row))
+        return r
 
     def tick(self, now):
         if self.screen == "checking" and self.worker is not None and not self.worker.is_alive():
             self.worker = None
             self.finish_check()
-        if self.picking and now - self.pick_at >= PICK_WAIT:
-            self.pick_page()
         take = getattr(self.online, "take", None)
         for m in (take() if take else []):
             if self.pending is not None and m.get("t") == "party" and m.get("op") in ("opened", "joined", "error"):
@@ -806,47 +877,57 @@ class Matchmaker:
         if self.party is not None or self.pending is not None:
             self.party_tick(now)
         if self.screen == "room":
-            self.rows = self.room_view()["rows"]
-            self.cursor = max(0, min(self.cursor, len(self.rows) - 1))
-        if self.online is not None and self.online.changed.is_set():
-            self.online.changed.clear()
+            self.mm_rows = self.room_view()["rows"]
+            self.mm_cursor = max(0, min(self.mm_cursor, len(self.mm_rows) - 1))
+        changed = getattr(self.online, "changed", None)
+        if changed is not None and changed.is_set():
+            changed.clear()
             self.refresh()
             if self.status() == "refused" and self.screen in ("home", "lobby"):
                 self.offline, self.offline_choice, self.screen = "refused", 0, "offline"
-            elif self.screen in ("home", "lobby"):
+            elif self.screen == "home":
                 self.rebuild()
+            elif self.screen == "lobby":
+                self.rebuild_mm()
+        if self.overlay or (self.screen == "home" and self.card is None):
+            super().tick(now)               # a rolagem, o modo letra, a tira, os menus
+            return
         for a in ("up", "down"):
             held = self.input.held(a)
-            if held is None or self.screen not in ("home", "lobby"):
-                self.repeat.pop(a, None)
+            if held is None or self.screen not in ("lobby", "room"):
+                self.mm_repeat.pop(a, None)
                 continue
             if held < FIRST:
                 continue
-            if a not in self.repeat:
-                self.repeat[a] = FIRST
+            if a not in self.mm_repeat:
+                self.mm_repeat[a] = FIRST
                 steps = 1
             else:
-                steps = int((held - self.repeat[a]) * RATE)
-                self.repeat[a] += steps / RATE
+                steps = int((held - self.mm_repeat[a]) * RATE)
+                self.mm_repeat[a] += steps / RATE
             if steps > 0:
-                self.move(-steps if a == "up" else steps)
+                self.mm_move(-steps if a == "up" else steps)
 
     def draw(self, now):
+        """O inicio e a lista do frontend (feview.draw), com o cartao e o aviso
+        por cima; as outras telas sao as do mmview (com os menus do frontend
+        por cima)."""
+        if self.screen != "home":
+            self.mmv.draw(self, now)
+            return
         self.view.draw(self, now)
+        if self.card is not None or self.message:
+            top = self.pg.Surface((self.T.WIDTH, self.T.HEIGHT), self.pg.SRCALPHA)
+            if self.card is not None:
+                self.mmv.draw_card(self, top, now - self.start)
+            self.mmv.draw_message(self, top, now - self.start)
+            self.back.blit(top, (0, 0))
 
-    def run(self):
-        clock = self.pg.time.Clock()
+    def run(self, keys=()):
         try:
-            while True:
-                now = time.monotonic()
-                if any(self.act(a) == "quit" for a in self.input.poll()):
-                    return 0
-                self.tick(now)
-                self.draw(now)
-                self.present()
-                clock.tick(FPS)
+            return super().run(keys)
         finally:
-            self.close()
+            self.leave_all()
 
 
 def main():
@@ -857,6 +938,7 @@ def main():
     if args.shot:
         mm.draw(time.monotonic())
         mm.pg.image.save(mm.back, args.shot + ".png")
+        mm.leave_all()
         mm.close()
         return 0
     return mm.run()
