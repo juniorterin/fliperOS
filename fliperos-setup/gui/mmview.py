@@ -485,7 +485,265 @@ def draw_lobby(mm, ui, now):
     status_line(mm, ui)
 
 
-SCREENS = {"checking": draw_checking, "offline": draw_offline, "home": draw_home, "lobby": draw_lobby}
+# ── A party online (fase 2) ───────────────────────────────────────
+
+def direct_icon(ui, x, y, color=None):
+    """O caminho direto: a seta de duas pontas (12x7)."""
+    c = color or T.GREEN
+    pygame.draw.line(ui, c, (x + 1, y + 3), (x + 10, y + 3))
+    pygame.draw.polygon(ui, c, [(x, y + 3), (x + 3, y), (x + 3, y + 6)])
+    pygame.draw.polygon(ui, c, [(x + 11, y + 3), (x + 8, y), (x + 8, y + 6)])
+    return 12
+
+
+def relay_icon(ui, x, y, color=None):
+    """Pelo relay: a caixa no meio do fio (15x8)."""
+    c = color or T.ORANGE
+    pygame.draw.line(ui, c, (x, y + 5), (x + 4, y + 5))
+    pygame.draw.line(ui, c, (x + 10, y + 5), (x + 14, y + 5))
+    pygame.draw.rect(ui, c, (x + 5, y + 1, 5, 7), 1)
+    pygame.draw.line(ui, c, (x + 6, y + 3), (x + 8, y + 3))
+    return 15
+
+
+def path_icon(ui, x, y, path):
+    if path == "direct":
+        return direct_icon(ui, x, y)
+    if path == "relay":
+        return relay_icon(ui, x, y - 1)
+    return 0
+
+
+def card_tile_icon(ui, kind, cx, cy, on, now):
+    """O icone de um azulejo do cartao do jogo: JOIN (o globo aceso), ONLINE
+    PARTY (o globo apagado com o + verde) e LOBBY (o ringue)."""
+    name = {"join": "online_32", "party": "online_dim_32", "lobby": "lobby_32"}.get(kind)
+    img = icon(name) if name else None
+    if img is not None:
+        ui.blit(img, (cx - img.get_width() // 2, cy - img.get_height() // 2))
+    if kind == "party":
+        feview.plus_mark(ui, cx + 8, cy + 6, now if on else 0.0, False, 9)
+
+
+def draw_card(mm, ui, now):
+    """O cartao do jogo (o do frontend: os azulejos e o nome do escolhido
+    embaixo), por cima da tela escurecida. JOIN e ONLINE PARTY mostram as
+    vagas: acesas as ocupadas e o aro rosa no lugar deste gabinete."""
+    c = mm.card
+    tiles = c["tiles"]
+    n = len(tiles)
+    size, gap = 44, 8
+    pw = max(216, n * size + (n - 1) * gap + 28)
+    sel = c["sel"] % n
+    tile = tiles[sel]
+    slots = tile.get("slots")
+    ph = 24 + size + 26 + 20             # a mesma altura em todos os azulejos (o cartao nao pula)
+    px, py = (WW - pw) // 2, (HH - ph) // 2 - 4
+    feview.dim(ui, 150)
+    feview.card(ui, (px, py, pw, ph))
+    W.text(ui, feview.fit(title_of(c["game"]), pw - 16), T.YELLOW, px + 8, py + 8)
+    tx0 = px + (pw - (n * size + (n - 1) * gap)) // 2
+    ty = py + 24
+    for i, t in enumerate(tiles):
+        x = tx0 + i * (size + gap)
+        on = i == sel
+        feview.tile_frame(ui, (x, ty, size, size), on, now)
+        pygame.draw.rect(ui, T.PINK if on else T.LINE, (x, ty, size, size), 2 if on else 1)
+        card_tile_icon(ui, t["kind"], x + size // 2, ty + size // 2, on, now)
+    label = tile["label"]
+    W.text(ui, label, T.YELLOW, px + (pw - W.width(label)) // 2, ty + size + 8)
+    y = ty + size + 22
+    if slots:
+        used, total, ring = slots
+        width = total * 14 - 4
+        sx = px + (pw - width) // 2
+        feview.slots_row(ui, sx, y, used, total, ring)
+        for k in range(ring[1]):              # o lugar deste gabinete: o boneco rosa, como no plano
+            feview.person_icon(ui, sx + (ring[0] - 1 + k) * 14, y, True, T.PINK)
+    elif tile["kind"] == "lobby":
+        online = c.get("online", 0)
+        text = "%d ONLINE" % online if online else "NOBODY ONLINE"
+        globe = icon("online_14" if online else "online_dim_14")
+        w = (globe.get_width() + 4 if globe else 0) + W.width(text)
+        x = px + (pw - w) // 2
+        if globe is not None:
+            ui.blit(globe, (x, y - 3))
+            x += globe.get_width() + 4
+        W.text(ui, text, T.CYAN if online else T.COMMENT, x, y)
+
+
+def slot_row(ui, y, row, on, now):
+    """Um lugar da party: o numero, Wi-Fi ou cabo, NICK#tag (o deste
+    gabinete, YOU em rosa) e o ping; um lugar livre, apagado."""
+    lx, lw = geom()[:2]
+    rails(ui, y, 1, row.get("last", False))
+    x = lx + IND
+    if on:
+        select(ui, x, y, now)
+    right = lx + lw - 6
+    if row.get("free"):
+        W.text(ui, str(row["number"]), T.LINE, x, y + 2)
+        person(ui, x + 12, y + 2, T.LINE)
+        W.text(ui, "FREE", T.LINE, x + 24, y + 2)
+        return
+    p = row["player"]
+    W.text(ui, str(row["number"]), T.GREEN if row.get("ready") else T.COMMENT, x, y + 2)
+    x += 12
+    x += mid(ui, icon("wifi_10" if p.get("conn") == "wifi" else "cable_10"), x, y + 2) + 2
+    if row.get("you"):
+        W.text(ui, "YOU", T.PINK, x, y + 2)
+    else:
+        color = T.FG if on else T.CYAN if row.get("ready") else T.COMMENT
+        nick = p.get("nick", "?")
+        W.text(ui, nick, color, x, y + 2)
+        bg = (0x2C, 0x2C, 0x3C) if on else T.SPACE
+        W.text(ui, "#" + p.get("tag", ""), fade(color, bg, 0.5), x + W.width(nick), y + 2)
+    if row.get("pct") is not None:
+        W.text(ui, "%d%%" % row["pct"], T.ORANGE, right, y + 2, right=True)
+        return
+    img = ping_icon(p.get("rtt"))
+    if img is not None:
+        mid(ui, img, right - img.get_width(), y + 2)
+    elif not row.get("you"):
+        W.text(ui, "...", T.COMMENT, right, y + 2, right=True)
+
+
+ROOM_STATUS = {"connecting": ("CONNECTING...", T.CYAN), "fetch": ("GETTING THE ROM", T.ORANGE),
+               "waiting": ("WAITING HOST", T.COMMENT), "more": ("WAITING PLAYERS", T.COMMENT),
+               "start": ("1: START", T.GREEN), "failed": ("", T.ORANGE), "closed": ("PARTY OVER", T.ORANGE)}
+
+
+def wrap(text, w):
+    """As palavras em linhas de w pixels."""
+    out, line = [], ""
+    for word in text.split():
+        cand = (line + " " + word).strip()
+        if W.width(cand) <= w or not line:
+            line = cand
+        else:
+            out.append(line)
+            line = word
+    if line:
+        out.append(line)
+    return out
+
+
+def draw_room(mm, ui, now):
+    """A sala da party online (a tela 11 do plano), no modo lista: o jogo com
+    as vagas, os lugares (o numero, a conexao, o apelido e o ping) e, no
+    painel, a imagem, as vagas com o caminho (direto ou relay), quem abriu e
+    o que se espera."""
+    page = mm.page()
+    draw_title(mm, ui, page["name"] if page else "MATCHMAKER")
+    lx, lw, y0, _, _ = geom()
+    room = mm.room_view()
+    g = room["game"]
+    places = "%d/%d" % (room["count"], room["capacity"])
+    with feview.part(mm, ui, "row", 0) as s:
+        W.text(s, feview.fit(title_of(g), lw - 8 * len(places) - 12), T.YELLOW, lx, y0 + 2)
+        W.text(s, places, T.GREEN, lx + lw - 6, y0 + 2, right=True)
+
+    def kinds(s, y, row, on):
+        if row["kind"] == "group":
+            group_row(s, y, row, on, now)
+        else:
+            slot_row(s, y, row, on, now)
+    draw_rows(mm, ui, room["rows"], mm.cursor, now, kinds, top=1)
+    px, y, pw = art_box(mm, ui, g)
+    if T.VERTICAL:
+        return
+    with feview.part(mm, ui, "text") as s:
+        facts = feview.facts_line(g) if g else ""
+        if facts:
+            W.text(s, feview.fit(facts, pw), T.YELLOW, px, y)
+            y += 14
+        feview.person_icon(s, px, y, True)
+        W.text(s, places, T.GREEN, px + 14, y + 2)
+        path_icon(s, px + 14 + W.width(places) + 8, y + 2, room.get("path"))
+        y += 20
+        if room.get("host"):
+            W.text(s, "HOST", T.COMMENT, px, y)
+            host = room["host"]
+            W.text(s, "YOU" if host.get("you") else tag_text(host, pw + 8), T.PINK if host.get("you") else T.FG,
+                   px, y + 11)
+        y += 28
+        text, color = ROOM_STATUS.get(room["status"], ("", T.COMMENT))
+        if room["status"] == "starting":
+            text, color = "STARTING %d" % max(1, int(room.get("left") or 0) + 1), T.GREEN
+        if room["status"] in ("failed", "closed") and room.get("message"):
+            text = room["message"]
+        for i, part in enumerate(wrap(text, pw + 8)[:3]):
+            W.text(s, part, color, px, y + i * 11)
+
+
+def mb(n):
+    return "%.1f" % (n / 1e6) if n < 10e6 else "%d" % round(n / 1e6)
+
+
+def draw_transfer(mm, ui, now):
+    """A copia do jogo de quem abriu a party (a tela 12 do plano): os dois
+    gabinetes, as setas andando, a barra, quanto ja veio, o caminho direto e
+    os arquivos. B cancela (sai da party)."""
+    tr = mm.transfer_view()
+    g = tr["game"]
+    shot = None
+    if g is not None and not g.get("_missing") and g.get("_system"):
+        try:
+            shot = feview.picture(mm, g, WW, HH)
+        except Exception:
+            shot = None
+    if shot is not None:
+        feview.blit_center(ui, shot, 0, 0, WW, HH)
+    feview.dim(ui, 205)
+    centered(ui, feview.fit(title_of(g), WW - 16), T.YELLOW, 14)
+    feview.cabinet_icon(ui, 62, 40, 26, 36, True)
+    feview.cabinet_icon(ui, 232, 40, 26, 36, False)
+    pygame.draw.rect(ui, T.PINK, (229, 37, 33, 43), 1)
+    host = tr.get("host") or {}
+    name = tag_text(host, 120)
+    W.text(ui, name, T.FG, 75 - W.width(name) // 2, 84)
+    W.text(ui, "YOU", T.PINK, 245 - W.width("YOU") // 2, 84)
+    mid(ui, icon("wifi_10" if host.get("conn") == "wifi" else "cable_10"), 70, 96)
+    mid(ui, icon("wifi_10" if tr.get("my_conn") == "wifi" else "cable_10"), 240, 96)
+    lit = int(now * 6) % 7
+    for i in range(6):
+        feview.play_icon(ui, 118 + i * 16, 58, T.GREEN if i < lit else feview.GREEN_DIM, 0.6)
+    done, total = tr.get("progress") or (0, 0)
+    pct = int(100 * done / total) if total else 0
+    W.block(ui, (34, 112, 252, 16), T.BG_DEEP, None)
+    pygame.draw.rect(ui, T.LINE, (34, 112, 252, 16), 1)
+    if pct:
+        ui.fill(T.GREEN, (36, 114, round(248 * pct / 100), 12))
+    centered(ui, "%d%%  %s/%s MB" % (pct, mb(done), mb(total)) if total else "...", T.FG, 136)
+    speed = tr.get("speed")
+    text = "DIRECT %s MB/S" % mb(speed) if speed else "DIRECT"
+    w = 16 + W.width(text)
+    x = (WW - w) // 2
+    direct_icon(ui, x, 150)
+    W.text(ui, text, T.GREEN, x + 16, 150)
+    for i, f in enumerate((tr.get("files") or [])[-2:]):
+        base = os.path.basename(f)
+        W.text(ui, base, T.COMMENT, (WW - W.width(base)) // 2, 170 + i * 12)
+    W.text(ui, "B:CANCEL", T.COMMENT, 14, 226)
+
+
+def draw_message(mm, ui, now):
+    """Um aviso curto (a party fechou, faltou a ROM...), embaixo, no meio."""
+    msg = getattr(mm, "message", None)
+    if not msg or mm.abs_now > msg[1]:
+        return
+    lines = wrap(msg[0], WW - 40)[:2]
+    w = max(W.width(ln) for ln in lines) + 16
+    h = 8 + 11 * len(lines)
+    x, y = (WW - w) // 2, HH - h - 20
+    W.block(ui, (x, y, w, h), T.BG_DEEP, T.PURPLE)
+    pygame.draw.rect(ui, T.ORANGE, (x, y, w, h), 1)
+    for i, ln in enumerate(lines):
+        W.text(ui, ln, T.ORANGE, (WW - W.width(ln)) // 2, y + 5 + i * 11)
+
+
+SCREENS = {"checking": draw_checking, "offline": draw_offline, "home": draw_home, "lobby": draw_lobby,
+           "room": draw_room, "transfer": draw_transfer}
 
 
 def draw(mm, now):
@@ -508,6 +766,9 @@ def draw(mm, now):
         else:
             feview.leave(back, mm)
     SCREENS[mm.screen](mm, ui, t)
+    if getattr(mm, "card", None) and mm.screen in ("home", "lobby"):
+        draw_card(mm, ui, t)
+    draw_message(mm, ui, t)
     if waiting is not None and not mm.shot:
         back.blit(waiting, (0, 0))
     else:

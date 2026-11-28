@@ -211,10 +211,18 @@ class ProgramTests(unittest.TestCase):
         mm.act("right")
         self.assertEqual(mm.act("b1"), "quit")
 
+    def to_lobby(self, mm):
+        """1 on the game: its card; the LOBBY tile is the last one."""
+        mm.act("b1")
+        self.assertIsNotNone(mm.card)
+        while mm.card["tiles"][mm.card["sel"]]["kind"] != "lobby":
+            mm.act("right")
+        mm.act("b1")
+
     def test_the_lobby_tells_the_server_and_back_leaves_it(self):
         mm = self.make()
         mm.cursor = 1
-        mm.act("b1")
+        self.to_lobby(mm)
         self.assertEqual(mm.screen, "lobby")
         self.assertIn(("presence", {"state": "idle", "game": "mame:sf2ce", "emu": "mame"}), self.online.sent)
         self.assertIn(("watch", "mame:sf2ce"), self.online.sent)
@@ -255,6 +263,109 @@ class ProgramTests(unittest.TestCase):
         self.online.changed.set()
         mm.tick(time.monotonic())
         self.assertEqual((mm.screen, mm.offline), ("offline", "refused"))
+
+    # ── The online party (phase 2) ──
+    def with_parties(self, mm):
+        for name, value in (("netplay_profile", self.shots.fake_profile), ("local_players", lambda *a: 1)):
+            self.addCleanup(setattr, mm.fl, name, getattr(mm.fl, name))
+            setattr(mm.fl, name, value)
+        return mm
+
+    def card_on(self, mm, gid):
+        mm.cursor = next(i for i, r in enumerate(mm.rows) if r.get("id") == gid)
+        mm.act("b1")
+        mm.refresh()
+        return [t["kind"] for t in mm.card_tiles()]
+
+    def test_the_card_joins_the_fullest_open_party_opens_one_or_shows_the_lobby(self):
+        mm = self.with_parties(self.make())
+        self.assertEqual(self.card_on(mm, "mame:sf2ce"), ["join", "party", "lobby"])
+        self.assertEqual(mm.card["tiles"][0]["label"], "JOIN OTTER#b52c")
+        self.assertEqual(mm.card["tiles"][0]["slots"], (2, 4, (3, 1)))
+        mm.draw(time.monotonic())
+        mm.act("b2")
+        self.assertIsNone(mm.card)
+        self.assertEqual(self.online.sent[-1], ("watch", None))
+
+    def test_a_game_without_an_online_party_has_only_the_lobby(self):
+        mm = self.make()                                      # no lockstep GroovyMAME here
+        self.assertNotIn("party", self.card_on(mm, "mame:kof98"))
+
+    def test_a_game_this_cabinet_lacks_can_join_but_not_open(self):
+        mm = self.with_parties(self.make())
+        kinds = self.card_on(mm, "mame:rbff2")
+        self.assertNotIn("party", kinds)
+
+    def fake_party_class(self, made):
+        shots = self.shots
+
+        class Party(shots.FakeParty):
+            def __init__(self, online, msg, game, home, name, relay_only=False):
+                super().__init__(msg["addr"], [], shots.lobby_of([msg["addr"]], role="host"), role="host")
+                self.started = False
+                made.append((msg, game))
+
+            def start(self):
+                self.started = True
+        return Party
+
+    def test_online_party_asks_the_server_then_the_room_and_back_leaves(self):
+        mm = self.with_parties(self.make())
+        made = []
+        mm.mp.OnlineParty = self.fake_party_class(made)
+        self.card_on(mm, "mame:xmen")
+        mm.card["sel"] = [t["kind"] for t in mm.card["tiles"]].index("party")
+        mm.act("b1")
+        self.assertEqual(mm.screen, "room")
+        self.assertIn(("send", {"t": "party", "op": "open", "game": "mame:xmen", "emu": "mame", "max": 4}),
+                      self.online.sent)
+        mm.draw(time.monotonic())
+        self.online.inbox = [{"t": "party", "op": "opened", "party": "p3", "addr": "10.207.3.1"}]
+        mm.tick(time.monotonic())
+        self.assertEqual(made[0][1]["name"], "xmen")
+        self.assertTrue(mm.party.started)
+        self.assertEqual(mm.room_view()["status"], "more")
+        mm.draw(time.monotonic())
+        party = mm.party
+        mm.act("b2")
+        self.assertTrue(party.left)
+        self.assertIsNone(mm.party)
+        self.assertEqual(mm.screen, "home")
+        self.assertEqual(mm.rows[mm.cursor].get("id"), "mame:xmen")
+
+    def test_a_full_party_comes_back_with_the_reason(self):
+        mm = self.with_parties(self.make())
+        self.card_on(mm, "mame:sf2ce")
+        mm.act("b1")                                          # JOIN OTTER#b52c
+        self.assertIn(("send", {"t": "party", "op": "join", "party": "p1"}), self.online.sent)
+        self.online.inbox = [{"t": "party", "op": "error", "code": "full"}]
+        mm.tick(time.monotonic())
+        self.assertEqual((mm.screen, mm.message[0]), ("home", "THE PARTY IS FULL"))
+        mm.draw(time.monotonic())
+
+    def test_the_room_numbers_the_places_by_tunnel_address(self):
+        mm = self.with_parties(self.make())
+        self.card_on(mm, "mame:xmen")
+        mm.card["sel"] = [t["kind"] for t in mm.card["tiles"]].index("party")
+        mm.act("b1")
+        mm.pending = None
+        mm.party = self.shots.FakeParty("10.207.3.3", self.shots.XMEN_PEERS,
+                                        self.shots.lobby_of(["10.207.3.1", "10.207.3.3"]),
+                                        host={"id": 4, "addr": "10.207.3.1"})
+        view = mm.room_view()
+        slots = [r for r in view["rows"] if r["kind"] == "slot"]
+        self.assertEqual([(r["number"], r.get("you", False), r.get("free", False)) for r in slots],
+                         [(1, False, False), (2, False, False), (3, True, False), (4, False, True)])
+        self.assertEqual([r.get("ready") for r in slots[:3]], [True, False, True])   # LYNX still on the way
+        self.assertEqual((view["host"]["nick"], view["path"], view["status"]), ("KIWI", "direct", "waiting"))
+
+    def test_the_game_runs_with_the_exit_shortcut_of_the_frontend(self):
+        import mmplay
+        args = mmplay.hotkey_args({}, ["/opt/fliperos/bin/fliperos-kms-run", "groovymame", "sf2ce"],
+                                  lambda c: True)
+        self.assertEqual(args[:4], ["--combo", "coin+start", "--hold", "1.0"])
+        self.assertIn("groovymame", args)
+        self.assertEqual(mmplay.hotkey_args({"shortcuts": True, "exit_combo": []}, ["x"], lambda c: True), [])
 
 
 if __name__ == "__main__":

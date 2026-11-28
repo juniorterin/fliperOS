@@ -70,9 +70,9 @@ ROOM = [
     {"id": 5, "nick": "LYNX", "tag": "9q2m", "state": "playing", "conn": "cable", "rtt": 70, "group": "m1",
      "kind": "match", "score": "2-1"},
     {"id": 6, "nick": "OTTER", "tag": "b52c", "state": "party", "conn": "cable", "rtt": 40, "group": "p1",
-     "kind": "party", "score": "2/4"},
+     "kind": "party", "score": "2/4", "open": True, "host": True},
     {"id": 7, "nick": "GUAVA", "tag": "3mxp", "state": "download", "conn": "wifi", "rtt": 110, "group": "p1",
-     "kind": "party", "pct": 45},
+     "kind": "party", "score": "2/4", "open": True, "pct": 45},
     dict(ME, state="idle", conn="cable", rtt=31),
 ]
 
@@ -104,6 +104,12 @@ class FakeLibrary:
     def hidden(self):
         return set()
 
+    def rom_files(self, game):
+        return []
+
+    def command(self, game):
+        return ["fliperos-kms-run", "groovymame", game["Name"]]
+
 
 class FakeOnline:
     """The session as feonline.Online shows it to the program."""
@@ -125,11 +131,73 @@ class FakeOnline:
         if game:
             self.state["rooms"][game] = ROOM
 
+    def send(self, msg):
+        self.sent.append(("send", msg))
+
+    def take(self):
+        out, self.inbox = getattr(self, "inbox", []), []
+        return out
+
     def start(self):
         pass
 
     def stop(self):
         pass
+
+
+LOCKSTEP = {"id": "netplay", "emulator": "groovymame", "min": 2, "fixed": False, "order": "master-first", "step": 3,
+            "port": 55440, "netplay": True, "lockstep": True}
+
+
+def fake_profile(system_key, name, players, local, sets=None):
+    """The party profile of a MAME game (the real one needs GroovyMAME's lockstep binary)."""
+    if system_key != "mame":
+        return None
+    n = int(players or 2)
+    return dict(LOCKSTEP, title=name, systems=[system_key], sets=[name], max=n, players=n) if n >= 2 else None
+
+
+class FakeLink:
+    def __init__(self, lobby):
+        self._lobby = lobby
+
+    def lobby(self):
+        return self._lobby
+
+    def start_now(self):
+        return False
+
+
+class FakeParty:
+    """What mmparty.OnlineParty shows the program: the tunnel's peers, the
+    felink room, the stage and the copy of the game."""
+
+    def __init__(self, addr, peers, lobby=None, stage="lobby", role="guest", host=None, profile_max=4,
+                 progress=None, files=None, message=None):
+        self.addr, self.peers, self.stage, self.role = addr, peers, stage, role
+        self.host, self.message, self.progress, self.files = host, message, progress, files
+        self.game = {"profile": {"max": profile_max}, "name": "x"}
+        self.link = FakeLink(lobby) if lobby is not None else None
+        self.left = False
+
+    def state(self):
+        return {"stage": self.stage, "role": self.role, "message": self.message,
+                "tunnel": {"status": "up", "error": None, "addr": self.addr, "peers": self.peers},
+                "lobby": self.link.lobby() if self.link else None, "progress": self.progress, "rtt": None}
+
+    def tick(self, now=None):
+        return None
+
+    def handle(self, msg):
+        pass
+
+    def leave(self):
+        self.left = True
+
+
+def lobby_of(addrs, role="guest", plan=None, ready=False, left=None):
+    return {"role": role, "members": [{"ip": a} for a in addrs], "plan": plan, "ready": ready, "fixed": False,
+            "left": left}
 
 
 def load_program():
@@ -164,6 +232,8 @@ def shots(out, art):
         mm = prog.Matchmaker(types.SimpleNamespace(shot="x" if shot else None), library=FakeLibrary(art),
                              online=online, check=lambda: check, netplay_core=lambda k: k == "retroarch/fbneo",
                              nick="BIGBLUE")
+        mm.fl.netplay_profile = fake_profile          # (the shots run once: the module stays patched)
+        mm.fl.local_players = lambda *a: 1
         return mm, online
 
     def save(mm, name, now=None):
@@ -189,6 +259,16 @@ def shots(out, art):
     cursor_on(mm, lambda r: r.get("id") == "mame:sf2ce" and r["kind"] == "online")
     mm.accept()
     assert ("watch", "mame:sf2ce") in online.sent, online.sent
+    mm.refresh()
+    mm.card_tiles()
+    assert [t["kind"] for t in mm.card["tiles"]] == ["join", "party", "lobby"], mm.card["tiles"]
+    save(mm, "05a-card-join")
+    mm.act("right")
+    save(mm, "05b-card-online-party")
+    mm.act("right")
+    save(mm, "05c-card-lobby")
+    mm.act("b1")
+    assert mm.screen == "lobby" and mm.card is None
     cursor_on(mm, lambda r: r["kind"] == "player" and r["player"]["nick"] == "KIWI")
     save(mm, "05-lobby-playing")
     cursor_on(mm, lambda r: r["kind"] == "player" and r["player"]["nick"] == "GUAVA")
@@ -217,7 +297,72 @@ def shots(out, art):
     online.changed.set()
     mm.tick(prog.time.monotonic())
     save(mm, "13-home-reconnecting")
+    party_shots(prog, make, save)
     switch_frames(prog, make, out)
+
+
+XMEN_ROOM = [
+    {"id": 4, "nick": "KIWI", "tag": "0f3d", "state": "party", "conn": "wifi", "rtt": 28, "group": "p7",
+     "kind": "party", "score": "3/4", "open": True, "host": True},
+    {"id": 5, "nick": "LYNX", "tag": "9q2m", "state": "party", "conn": "cable", "rtt": 64, "group": "p7",
+     "kind": "party", "score": "3/4", "open": True},
+    dict(ME, state="party", conn="cable", rtt=31, group="p7", kind="party", score="3/4", open=True),
+]
+XMEN_PEERS = [{"id": 4, "nick": "KIWI", "tag": "0f3d", "addr": "10.207.3.1", "path": "direct", "rtt": 28},
+              {"id": 5, "nick": "LYNX", "tag": "9q2m", "addr": "10.207.3.2", "path": "direct", "rtt": 64}]
+
+
+def party_shots(prog, make, save):
+    """The online party: the room while the tunnel comes up, the room of a
+    guest (the mockup 11), the host's START, the countdown, the copy of the
+    game (12) and the warning when the relay cannot bring the ROM."""
+    mm, online = make()
+    mm.cat = mm.cat_pos = next(i for i, p in enumerate(mm.cats) if p["key"] == "mame")   # the earlier shots left FLYCAST
+    mm.screen = "home"
+    mm.rebuild()
+    mm.cursor = next(i for i, r in enumerate(mm.rows) if r.get("id") == "mame:xmen" and r["kind"] == "online")
+    row = mm.rows[mm.cursor]
+    mm.accept()
+    mm.card["sel"] = next(i for i, t in enumerate(mm.card_tiles()) if t["kind"] == "party")
+    mm.act("b1")
+    assert mm.screen == "room" and mm.pending["op"] == "open", mm.screen
+    assert ("send", {"t": "party", "op": "open", "game": "mame:xmen", "emu": "mame", "max": 4}) in online.sent
+    save(mm, "14-room-connecting")
+    online.state["rooms"]["mame:xmen"] = XMEN_ROOM
+    mm.refresh()
+    mm.pending = None
+    mm.party = FakeParty("10.207.3.3", XMEN_PEERS, lobby_of(["10.207.3.1", "10.207.3.2", "10.207.3.3"]),
+                         host={"id": 4, "nick": "KIWI", "tag": "0f3d", "addr": "10.207.3.1"})
+    mm.party_row = row
+    mm.rows = mm.room_view()["rows"]
+    mm.cursor = next(i for i, r in enumerate(mm.rows) if r.get("you"))
+    save(mm, "15-room-guest")
+    host_peers = [dict(p, addr="10.207.3.%d" % (i + 2)) for i, p in enumerate(XMEN_PEERS)]
+    mm.party = FakeParty("10.207.3.1", host_peers, lobby_of(["10.207.3.1", "10.207.3.2", "10.207.3.3"],
+                                                              role="host", ready=True), role="host")
+    mm.rows = mm.room_view()["rows"]
+    mm.cursor = 1
+    save(mm, "16-room-host-start")
+    mm.party.link._lobby = lobby_of(["10.207.3.1", "10.207.3.2", "10.207.3.3"], role="host", ready=True,
+                                    plan={"n": 3}, left=2.4)
+    save(mm, "17-room-starting")
+    kof = next(r for r in mm.md.home_rows(mm.page(), mm.games_of(mm.page()), {}, True) if r.get("id") == "mame:kof98")
+    mm.party_row = dict(kof)
+    online.state["rooms"]["mame:kof98"] = [{"id": 1, "nick": "MANGO", "tag": "a7k2", "conn": "cable"}]
+    mm.refresh()
+    mm.party = FakeParty("10.207.4.2", [{"id": 1, "nick": "MANGO", "tag": "a7k2", "addr": "10.207.4.1",
+                                         "path": "direct", "rtt": 30}], stage="fetch",
+                         host={"id": 1, "nick": "MANGO", "tag": "a7k2", "addr": "10.207.4.1"},
+                         progress=(5_400_000, 12_000_000), files=["roms/mame/kof98.zip", "roms/mame/neogeo.zip"])
+    mm.screen = "transfer"
+    mm.speed = (0.0, 5_400_000, 1_200_000)
+    save(mm, "18-transfer")
+    mm.party.stage, mm.party.message = "failed", "NEEDS THE ROM (NOT THROUGH THE RELAY)"
+    mm.party_back = ("home", ("online", "mame:kof98"))
+    mm.screen = "room"
+    mm.party_tick(prog.time.monotonic())
+    assert mm.screen == "home" and mm.party is None
+    save(mm, "19-needs-the-rom")
 
 
 def switch_frames(prog, make, out):

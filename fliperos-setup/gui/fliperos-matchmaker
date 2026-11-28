@@ -8,13 +8,20 @@
 # FLYCAST, os cores do RetroArch com net play), trocada para os lados como os
 # sistemas do frontend: a faixa GAME LIST e a porta dupla do modo lista. Em
 # cada pagina, o ONLINE NOW (os jogos com gente, os que este gabinete nao tem
-# tambem) e depois os jogos dela; o 1 num jogo abre o lobby dele (quem procura
+# tambem) e depois os jogos dela; o 1 num jogo abre o cartao dele: JOIN (a
+# party aberta de alguem), ONLINE PARTY (abrir a sua) e LOBBY (quem procura
 # duelo, quem joga junto, as parties, quem esta parado).
 #
+# A party online (fase 2, gui/mmparty.py): o tunel ate cada gabinete dela e a
+# party da rede local dentro dele. A sala no modo lista; quem entra sem o jogo
+# o copia de quem abriu (so pelo caminho direto); na hora, o Matchmaker larga
+# a tela, o jogo abre (gui/mmplay.py, com o atalho de sair do frontend) e,
+# quando ele fecha, a party acaba e o Matchmaker volta.
+#
 #   cima/baixo    as linhas (segurando, repete)
-#   esquerda/dir. a pagina (o emulador)
-#   1             abre o lobby do jogo; num grupo, abre e fecha
-#   2             volta (no inicio, fecha o Matchmaker)
+#   esquerda/dir. a pagina (o emulador); no cartao, o azulejo
+#   1             o cartao do jogo; num grupo, abre e fecha; na sala, START
+#   2             volta (no inicio, fecha o Matchmaker; na sala, sai da party)
 #
 # Os dados (as paginas, as linhas) sao do gui/mmdata.py; o desenho, do
 # gui/mmview.py. A biblioteca (fedata) e lida so como dado: quais jogos o
@@ -109,13 +116,17 @@ class Matchmaker:
         import felink
         import feview
         import mmdata
+        import mmparty
+        import mmplay
         import mmview
         self.T, self.fd, self.view, self.md = theme, fedata, mmview, mmdata
         self.fo, self.fl, self.fv = feonline, felink, feview
+        self.mp, self.play_mod, self.fi = mmparty, mmplay, feinput
         self.shot = args.shot
         self.window = None
         self.open()
         fecfg = read_json(FE_CONFIG)
+        self.fecfg = fecfg
         self.cfg = read_json(CONFIG)
         self.input = feinput.Input(pygame, feinput.load_binds(pygame, fecfg.get("controls")))
         self.back = pygame.Surface((theme.WIDTH, theme.HEIGHT))
@@ -150,6 +161,15 @@ class Matchmaker:
         self.home_key = None            # a linha do jogo de onde se abriu o lobby
         self.repeat = {}
         self.offline, self.offline_choice = "server", 0
+        # A party online: o cartao do jogo, o pedido ao servidor que ainda nao
+        # voltou, a party (mmparty.OnlineParty) e um aviso curto (texto, ate).
+        self.card = None
+        self.pending = None
+        self.party = None
+        self.party_back = None          # para onde volta quando a party acaba ("home" ou o lobby)
+        self.message = None
+        self.speed = (0.0, 0, None)     # a velocidade da copia: (quando, quanto, bytes/s)
+        self.said_pct = (None, 0.0)
         self.screen = "checking"
         self.worker = None
         self.result = None
@@ -176,8 +196,14 @@ class Matchmaker:
         pg.mouse.set_visible(False)
 
     def close(self):
+        if self.party is not None:
+            self.party.leave()
+            self.party = None
         if self.online is not None and not self.online_given:
             self.online.stop()
+        self.close_display()
+
+    def close_display(self):
         try:
             import drmmaster
             self.pg.display.quit()
@@ -335,6 +361,314 @@ class Matchmaker:
         self.rebuild()
         self.doors(1, old)
 
+    # ── O cartao do jogo ──
+    def say(self, text, seconds=3.0):
+        self.message = (text, time.monotonic() + seconds)
+
+    def party_profile(self, game, players=None):
+        """O perfil da party online do jogo (felink.netplay_profile: o lockstep
+        do GroovyMAME, o GGPO do Flycast, o net play do RetroArch), ou None."""
+        system = (game or {}).get("_system") or (self.page() or {"systems": [{}]})["systems"][0]
+        try:
+            local = self.fl.local_players()
+        except Exception:
+            local = 1
+        prof = self.fl.netplay_profile(system.get("key", ""), game.get("Name", ""),
+                                       players or game.get("Players"), max(1, local))
+        return dict(prof) if prof else None
+
+    def open_parties(self, gid):
+        """As parties abertas de um jogo, na sala dele (o servidor): [{id, host,
+        used, max}], a mais cheia antes."""
+        rooms = self.snap.get("rooms") or {}
+        groups = {}
+        for p in rooms.get(gid) or []:
+            if p.get("kind") == "party" and p.get("group") and p.get("open"):
+                groups.setdefault(p["group"], []).append(p)
+        out = []
+        for pid, members in groups.items():
+            host = next((p for p in members if p.get("host")), members[0])
+            try:
+                used, total = (int(x) for x in (members[0].get("score") or "").split("/"))
+            except ValueError:
+                used, total = len(members), len(members) + 1
+            if used < total:
+                out.append({"id": pid, "host": host, "used": used, "max": total})
+        out.sort(key=lambda p: (-p["used"], p["host"].get("nick", "")))
+        return out
+
+    def card_tiles(self):
+        """JOIN (a party aberta mais cheia), ONLINE PARTY (este gabinete tem o
+        jogo e ele tem party online) e LOBBY."""
+        c = self.card
+        tiles = []
+        parties = self.open_parties(c["id"])
+        if parties:
+            p = parties[0]
+            tag = "%s#%s" % (p["host"].get("nick", "?"), p["host"].get("tag", ""))
+            tiles.append({"kind": "join", "label": "JOIN " + tag, "party": p,
+                          "slots": (p["used"], p["max"], (p["used"] + 1, 1))})
+        prof = self.party_profile(c["game"]) if c["have"] else None
+        if prof:
+            tiles.append({"kind": "party", "label": "ONLINE PARTY", "profile": prof,
+                          "slots": (1, prof["max"], (1, 1))})
+        tiles.append({"kind": "lobby", "label": "LOBBY"})
+        c["tiles"] = tiles
+        c["sel"] = max(0, min(c.get("sel", 0), len(tiles) - 1))
+        counts = (self.snap.get("counts") or {}).get(c["id"]) or {}
+        c["online"] = counts.get("players", 0)
+        return tiles
+
+    def open_card(self, row):
+        self.card = {"row": row, "id": row["id"], "game": row["game"], "have": row["have"], "sel": 0}
+        if self.online is not None and self.screen == "home":
+            self.online.watch(row["id"])           # a sala do jogo: as parties abertas nele
+        self.card_tiles()
+
+    def close_card(self):
+        if self.card and self.online is not None and self.screen == "home":
+            self.online.watch(None)
+        self.card = None
+
+    def card_act(self, a):
+        c = self.card
+        tiles = self.card_tiles()
+        if a in ("left", "right"):
+            c["sel"] = (c["sel"] + (-1 if a == "left" else 1)) % len(tiles)
+        elif a == "b2":
+            self.close_card()
+        elif a == "b1":
+            tile = tiles[c["sel"]]
+            row = c["row"]
+            self.close_card()
+            if tile["kind"] == "lobby":
+                self.open_lobby(row)
+            elif tile["kind"] == "party":
+                self.host_party(row, tile["profile"])
+            elif tile["kind"] == "join":
+                self.join_party(row, tile["party"])
+
+    # ── A party online ──
+    def game_files(self, g):
+        """Os arquivos que a party serve a quem entra sem o jogo: o dele, o pai
+        (num clone) e os extras do perfil (como o link_files do frontend)."""
+        lib = self.lib.lib
+        system = g["_system"]
+        paths = list(lib.rom_files(g))
+        parent = g.get("CloneOf")
+        for ext in (system.get("extensions") or [".zip"]) if parent else ():
+            path = os.path.join(system["folder"], parent + ext)
+            if os.path.isfile(path):
+                paths.append(path)
+        home = os.path.expanduser("~")
+        return [os.path.relpath(p, home) for p in paths
+                if os.path.isfile(p) and not os.path.relpath(p, home).startswith("..")]
+
+    def host_party(self, row, prof):
+        g = row["game"]
+        files = self.game_files(g)
+        rom = (self.lib.lib.rom_files(g) or [None])[0]
+        self.pending = {"op": "open", "row": row, "at": time.monotonic(),
+                        "game": {"system": g["_system"]["key"], "name": g["Name"], "profile": prof,
+                                 "files": files, "rom": rom, "have": True}}
+        self.online.send({"t": "party", "op": "open", "game": row["id"], "emu": self.page()["key"],
+                          "max": prof["max"]})
+        self.enter_room(row)
+
+    def join_party(self, row, party):
+        g = row["game"]
+        prof = self.party_profile(g, party["max"])
+        if prof is None:
+            self.say("THIS GAME HAS NO ONLINE PARTY HERE")
+            return
+        have = row["have"]
+        system = g["_system"]["key"] if have else self.page()["systems"][0]["key"]
+        rom = (self.lib.lib.rom_files(g) or [None])[0] if have else None
+        self.pending = {"op": "join", "row": row, "at": time.monotonic(),
+                        "game": {"system": system, "name": g["Name"], "profile": prof, "rom": rom, "have": have}}
+        self.online.send({"t": "party", "op": "join", "party": party["id"]})
+        self.enter_room(row)
+
+    def enter_room(self, row):
+        old = self.last_screen
+        self.party_back = ("lobby", row) if self.screen == "lobby" else ("home", row_key(row))
+        self.party_row = row
+        self.screen, self.cursor = "room", 1
+        self.online.presence(state="party", game=row["id"], emu=self.page()["key"], pct=None)
+        self.doors(1, old)
+
+    def on_party_reply(self, m):
+        """O servidor respondeu o pedido: a party comeca (o tunel sobe), ou o aviso."""
+        p = self.pending
+        self.pending = None
+        if m.get("op") == "error":
+            reasons = {"full": "THE PARTY IS FULL", "closed": "THE PARTY ALREADY STARTED",
+                       "gone": "THE PARTY IS OVER", "nets": "THE SERVER IS FULL, TRY LATER"}
+            self.leave_party(reasons.get(m.get("code"), "COULD NOT OPEN THE PARTY"))
+            return
+        nick = self.fl.cabinet_name(self.fl.machine_id())
+        relay_only = bool(self.cfg.get("relay_only"))
+        self.party = self.mp.OnlineParty(self.online, m, p["game"], os.path.expanduser("~"), nick,
+                                         relay_only=relay_only)
+        self.party.start()
+
+    def leave_party(self, message=None):
+        """Sai da party (o tunel desce) e volta para onde estava."""
+        if self.party is not None:
+            self.party.leave()
+            self.party = None
+        elif self.pending is not None and self.online is not None:
+            self.online.send({"t": "party", "op": "leave"})
+        self.pending = None
+        if message:
+            self.say(message, 4)
+        back = self.party_back or ("home", None)
+        old = self.last_screen
+        if self.online is not None:
+            self.online.presence(state="idle", pct=None)
+        if back[0] == "lobby":
+            self.screen = "home"                # open_lobby sai do inicio
+            self.open_lobby(back[1])
+        else:
+            self.screen = "lobby"               # go_home tira a presenca do jogo
+            self.go_home(side=-1)
+            self.rebuild(back[1])
+        self.doors(-1, old)
+
+    def party_tick(self, now):
+        p = self.party
+        if self.pending is not None and now - self.pending["at"] > 12:
+            self.leave_party("NO ANSWER FROM THE SERVER")
+            return
+        if p is None:
+            return
+        got = p.tick(now)
+        st = p.stage
+        if st in ("failed", "closed"):
+            self.leave_party(p.message or "THE PARTY IS OVER")
+            return
+        if st == "fetch":
+            self.screen = "transfer"
+            done, total = p.progress or (0, 0)
+            at, before, speed = self.speed
+            if at is None or now - at >= 1.0:
+                if at is not None:
+                    speed = max(0.0, (done - before) / (now - at))
+                self.speed = (now, done, speed)
+                pct = int(100 * done / total) if total else 0
+                if self.said_pct[0] != pct and now - self.said_pct[1] >= 1.0:
+                    self.said_pct = (pct, now)
+                    self.online.presence(state="download", pct=pct)
+        elif self.screen == "transfer":
+            self.screen = "room"
+            self.online.presence(state="party", pct=None)
+        if got == "launch":
+            self.launch_party()
+
+    def launch_party(self):
+        """A hora da party: o jogo abre (o Matchmaker larga a tela) e, quando
+        fecha, a party acaba e o Matchmaker volta."""
+        p = self.party
+        g = self.party_row["game"]
+        if g.get("_missing") or not g.get("_system"):
+            g = self.find_game(p.game["name"]) or g        # o jogo que acabou de vir
+        base = self.lib.lib.command(g) if g.get("_system") else None
+        if not base:
+            self.leave_party("CANNOT OPEN THIS GAME")
+            return
+        argv = p.command(base)
+        self.online.presence(state="playing", pct=None)
+        self.input.close()
+        self.close_display()
+        try:
+            self.play_mod.run(argv, self.fecfg, self.fi.combo_item_ok,
+                              should_stop=lambda: p.stage in ("closed", "failed"))
+        finally:
+            self.open()
+            self.input.open()
+            self.pg.event.clear()
+        self.leave_party()
+
+    def find_game(self, name):
+        """O jogo na biblioteca de novo (o que a party acabou de copiar)."""
+        page = self.page()
+        if page is None:
+            return None
+        self.games.pop(page["key"], None)
+        try:
+            rescan = getattr(self.lib.lib, "rescan", None)
+            if rescan:
+                rescan()
+        except Exception:
+            pass
+        return next((g for g in self.games_of(page) if g.get("Name") == name), None)
+
+    def room_view(self):
+        """O que a sala mostra: as linhas (os lugares), as vagas, o caminho, quem
+        abriu e o que se espera."""
+        p = self.party
+        row = getattr(self, "party_row", None) or {}
+        game = row.get("game")
+        me = dict(self.snap.get("me") or {}, conn=self.fo.conn_type())
+        if p is None:
+            prof = (self.pending or {}).get("game", {}).get("profile") or {"max": 2}
+            rows = [{"kind": "group", "name": "PLAYERS", "count": "1/%d" % prof["max"], "open": True},
+                    {"kind": "slot", "number": 1, "player": me, "you": True, "ready": False, "last": True}]
+            return {"game": game, "count": 1, "capacity": prof["max"], "rows": rows, "path": None,
+                    "host": None, "status": "connecting"}
+        st = p.state()
+        conns = {q.get("id"): q.get("conn") for q in (self.snap.get("rooms") or {}).get(row.get("id")) or []}
+        me["addr"] = p.addr
+        everyone = [me] + [dict(q, conn=conns.get(q["id"])) for q in st["tunnel"]["peers"]]
+        everyone.sort(key=lambda q: int(q["addr"].rsplit(".", 1)[1]))
+        lobby = st["lobby"]
+        in_room = {m["ip"] for m in (lobby or {}).get("members", [])}
+        capacity = p.game["profile"]["max"]
+        rows = [{"kind": "group", "name": "PLAYERS", "count": "%d/%d" % (len(everyone), capacity), "open": True}]
+        for n, q in enumerate(everyone, 1):
+            you = q is me
+            rows.append({"kind": "slot", "number": n, "player": q, "you": you,
+                         "ready": q["addr"] in in_room or (you and lobby is not None)})
+        for n in range(len(everyone) + 1, capacity + 1):
+            rows.append({"kind": "slot", "number": n, "free": True})
+        rows[-1]["last"] = True
+        host = next((q for q in everyone if q["addr"].endswith(".1")), None)
+        paths = {q.get("path") for q in st["tunnel"]["peers"]}
+        path = "relay" if "relay" in paths else "direct" if "direct" in paths else None
+        stage = st["stage"]
+        status, left = stage, None
+        if stage == "tunnel":
+            status = "connecting"
+        elif stage == "lobby" and lobby:
+            if lobby["plan"]:
+                status, left = "starting", lobby["left"]
+            elif lobby["role"] == "host":
+                status = "start" if lobby["ready"] and not lobby["fixed"] else "more"
+            else:
+                status = "waiting"
+        return {"game": game, "count": len(everyone), "capacity": capacity, "rows": rows, "path": path,
+                "host": dict(host, you=host is me) if host else None, "status": status, "left": left,
+                "message": st["message"]}
+
+    def transfer_view(self):
+        p = self.party
+        row = getattr(self, "party_row", None) or {}
+        host = dict(p.host or {}) if p else {}
+        conns = {q.get("id"): q.get("conn") for q in (self.snap.get("rooms") or {}).get(row.get("id")) or []}
+        host["conn"] = conns.get(host.get("id"))
+        return {"game": row.get("game"), "host": host, "my_conn": self.fo.conn_type(),
+                "progress": p.progress if p else None, "speed": self.speed[2], "files": p.files if p else None}
+
+    def room_act(self, a):
+        if a == "b2":
+            self.leave_party()
+        elif a == "b1" and self.party is not None and self.party.link is not None:
+            lob = self.party.link.lobby()
+            if lob and lob["role"] == "host" and not lob["plan"] and not self.party.link.start_now():
+                self.say("WAITING FOR MORE CABINETS")
+        elif a in ("up", "down"):
+            self.move(-1 if a == "up" else 1)
+
     def doors(self, side, old):
         """A porta dupla do modo lista: a tela de antes sai e a nova entra."""
         if old is not None and not self.shot:
@@ -406,6 +740,13 @@ class Matchmaker:
             elif a == "b2":
                 return "quit"
             return None
+        if self.card is not None:
+            self.card_act(a)
+            return None
+        if self.screen in ("room", "transfer"):
+            if self.screen == "room" or a == "b2":
+                self.room_act(a)
+            return None
         if self.screen == "home" and self.picking:
             if a in ("left", "right"):
                 self.switch_page(-1 if a == "left" else 1)
@@ -442,7 +783,7 @@ class Matchmaker:
                 self.online_open = not self.online_open
                 self.rebuild(row_key(row))
             elif row.get("id"):
-                self.open_lobby(row)
+                self.open_card(row)
         elif kind == "group":
             self.groups_open[row["name"]] = not row["open"]
             self.rebuild(row_key(row))
@@ -456,6 +797,17 @@ class Matchmaker:
             self.finish_check()
         if self.picking and now - self.pick_at >= PICK_WAIT:
             self.pick_page()
+        take = getattr(self.online, "take", None)
+        for m in (take() if take else []):
+            if self.pending is not None and m.get("t") == "party" and m.get("op") in ("opened", "joined", "error"):
+                self.on_party_reply(m)
+            elif self.party is not None:
+                self.party.handle(m)
+        if self.party is not None or self.pending is not None:
+            self.party_tick(now)
+        if self.screen == "room":
+            self.rows = self.room_view()["rows"]
+            self.cursor = max(0, min(self.cursor, len(self.rows) - 1))
         if self.online is not None and self.online.changed.is_set():
             self.online.changed.clear()
             self.refresh()
