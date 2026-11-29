@@ -70,8 +70,9 @@ class Duels:
     def duel(self, first, second, game):
         """The two fist bumps met: the duel. `first` (who sent the first one) is
         P1 and opens the party; `second` is in it right away."""
-        notes = self.withdraw(first) + self.withdraw(second)
-        start = {"t": "duel", "op": "start", "game": game, "ft": DUEL_FT,
+        # (the "fist-gone" of their own two fists would only blink before "start")
+        notes = [(p, m) for p, m in self.withdraw(first) + self.withdraw(second) if p not in (first, second)]
+        start ={"t": "duel", "op": "start", "game": game, "ft": DUEL_FT,
                  "p1": first.public(), "p2": second.public()}
         notes += [(first, start), (second, start)]
         emu = first.info.get("emu") or game.split(":", 1)[0]

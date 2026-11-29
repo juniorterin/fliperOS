@@ -80,6 +80,7 @@ class DuelRuleTests(unittest.TestCase):
         self.assertIs(party.host, self.b)
         self.assertIs(self.parties.party_of(self.a), party)
         self.assertFalse([m for _, m in notes if m.get("op") == "favourite"])   # full at once: no notice
+        self.assertFalse([m for _, m in notes if m.get("op") == "fist-gone"])   # (their own fists: no blink)
         self.assertEqual(self.duels.fists, {})
         self.assertEqual(self.duels.cards(self.c, "mame"), [])             # both in the duel: no cards
 
