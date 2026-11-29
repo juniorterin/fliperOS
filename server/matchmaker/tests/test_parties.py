@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from websockets.asyncio.client import connect  # noqa: E402
 
 from matchmaker import app, turn  # noqa: E402
-from matchmaker.hub import Hub, Player, clean_presence  # noqa: E402
+from matchmaker.hub import Hub, Player, clean_favourites, clean_presence  # noqa: E402
 from matchmaker.parties import Parties, clean_signal  # noqa: E402
 from matchmaker.store import Store  # noqa: E402
 
@@ -156,6 +156,33 @@ class PartyRuleTests(unittest.TestCase):
                                                                              "game": None, "emu": None,
                                                                              "pct": None, "rtt": None})
         self.assertNotIn("show", clean_presence({"show": "no"}))
+
+    def test_a_party_opening_tells_who_has_its_game_among_the_favourites(self):
+        d, e = player(4), player(5)
+        for p in (d, e):
+            self.hub.join(p)
+        for p in (self.b, self.c, d, e):
+            p.favourites = clean_favourites(["mame:sf2ce"])
+        d.favourites = clean_favourites(["mame:kof98"])                 # another game
+        self.hub.update(e, {"state": "playing"})                        # in a game now
+        busy, _ = self.parties.open_party(self.c, "mame:xmen", "groovymame", 4)   # in its own party
+        self.a.favourites = clean_favourites(["mame:sf2ce"])            # the host itself
+        party, notes = self.parties.open_party(self.a, "mame:sf2ce", "groovymame", 4, approve=True)
+        fans = [(who.id, m) for who, m in notes if m["op"] == "favourite"]
+        self.assertEqual([who for who, _ in fans], [2])
+        note = fans[0][1]
+        self.assertEqual((note["party"], note["game"], note["host"]["id"], note["places"], note["max"], note["approve"]),
+                         (party.id, "mame:sf2ce", 1, "1/4", 4, True))
+        self.parties.leave(self.a)
+        self.hub.update(self.a, {"show": False})                        # SHOW MY GAME off: no notice
+        _, notes = self.parties.open_party(self.a, "mame:sf2ce", "groovymame", 4)
+        self.assertFalse([m for _, m in notes if m["op"] == "favourite"])
+
+    def test_favourites_are_game_ids_at_most_fifty(self):
+        games = ["mame:g%d" % i for i in range(60)]
+        self.assertEqual(len(clean_favourites(games)), 50)
+        self.assertEqual(clean_favourites(["mame:sf2ce", "mame:sf2ce", "Not A Game", 7]), {"mame:sf2ce"})
+        self.assertEqual(clean_favourites("mame:sf2ce"), frozenset())
 
 
 class FakeCloudflare:
@@ -372,6 +399,18 @@ class PartyServerTests(unittest.IsolatedAsyncioTestCase):
                 break
             await asyncio.sleep(0.02)
         self.assertEqual(self.server.store.last_played(guest_id)[0], "mame:sf2ce")
+
+    async def test_the_favourites_of_a_cabinet_bring_the_notice_of_a_party(self):
+        host, host_id = await self.cabinet("MANGO")
+        fan, _ = await self.cabinet("KIWI")
+        await self.send(fan, t="favourites", games=["mame:kof98", "mame:sf2ce"])
+        await self.send(fan, t="ping", n=1)
+        await self.next_of(fan, "pong")                               # (the favourites are in)
+        await self.send(host, t="party", op="open", game="mame:sf2ce", emu="groovymame", max=2)
+        note = await self.next_of(fan, "party", "favourite")
+        self.assertEqual((note["game"], note["host"]["id"], note["places"]), ("mame:sf2ce", host_id, "1/2"))
+        await self.send(fan, t="party", op="join", party=note["party"])
+        await self.next_of(fan, "party", "joined")
 
 
 if __name__ == "__main__":

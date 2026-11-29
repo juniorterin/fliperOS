@@ -36,6 +36,7 @@ PROTOCOL = 1
 # A chave publica com que o servidor assina as fichas (o /pubkey dele).
 PUBKEY = {"kid": "2cf268e1d202ad3a", "public": "5mRFlFqk05QC2bEHa21ZeVP85xyVxBbl6ODGTCv_dok"}
 PING_EVERY = 10.0
+FAV_MAX = 50            # os favoritos do Matchmaker que o servidor olha (hub.FAVOURITES_MAX)
 BACKOFF = (1, 2, 4, 8, 15, 30)
 
 
@@ -153,6 +154,7 @@ class Online:
                       "counts": {}, "rooms": {}, "rtt": None}
         self.presence_fields = {"state": "idle"}
         self.watching = None
+        self.fav_games = None           # os favoritos do Matchmaker (favourites), de novo a cada conexao
         self.changed = threading.Event()
         self.inbox = collections.deque(maxlen=512)
 
@@ -181,6 +183,13 @@ class Online:
     def watch(self, game):
         self.watching = game
         self._send({"t": "watch", "game": game})
+
+    def favourites(self, games):
+        """Os jogos favoritos do Matchmaker (ids, ate FAV_MAX): uma party que
+        abre num deles chega como aviso ("favourite"). O servidor nao os
+        guarda: vao de novo a cada reconexao."""
+        self.fav_games = list(games)[:FAV_MAX]
+        self._send({"t": "favourites", "games": self.fav_games})
 
     def send(self, msg):
         """Uma mensagem da party online ao servidor (sem conexao, ela se perde)."""
@@ -223,6 +232,8 @@ class Online:
         self.presence()                         # o que ja estava valendo, de novo apos reconectar
         if self.watching:
             self.watch(self.watching)
+        if self.fav_games is not None:
+            self.favourites(self.fav_games)
         next_ping, n, sent_at = self.clock(), 0, {}
         while not self.stopped.is_set():
             now = self.clock()

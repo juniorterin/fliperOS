@@ -16,6 +16,7 @@ Client to server:
      "conn": "cable", "rtt": 28, "group": "m42", "kind": "match", "score": "2-1", "pct": null,
      "show": true}      (show: SHOW MY GAME; off, it is left out of the rooms and the counts)
     {"t": "watch", "game": "mame:sf2ce"}           (null: stop)
+    {"t": "favourites", "games": ["mame:sf2ce", ...]}   (at most 50; sent again on every connection)
     {"t": "ping", "n": 1}
     {"t": "party", "op": "open", "game": "mame:sf2ce", "emu": "groovymame", "max": 4, "approve": false}
                                    (approve: the host lets each one in; its AUTO-ACCEPT off)
@@ -43,6 +44,8 @@ Server to client:
      "matches", "record_game"}}          (to the host: one asks to join; the record is of the party's game)
     {"t": "party", "op": "knock-gone", "party": "p2a", "who": 9}            (it stopped asking)
     {"t": "party", "op": "waiting", "party": "p2a", "host": {player}}        (to the one that knocks)
+    {"t": "party", "op": "favourite", "party": "p2a", "game": "mame:sf2ce", "emu": "mame", "host": {player},
+     "places": "1/4", "max": 4, "approve": false}   (a party opened in one of the player's favourites)
     {"t": "party", "op": "error", "code": "gone" | "full" | "closed" | "busy" | "nets" | "bad" | "declined"}
     {"t": "signal", "from": 7, "data": {...}}
     {"t": "turn", "ice": {"urls", "username", "credential", "ttl"}}  or  {"t": "turn", "error": "off" | "cap" | ...}
@@ -58,7 +61,7 @@ from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
 from . import identity, profile
-from .hub import Hub, Player, clean_presence, EMU, GAME
+from .hub import Hub, Player, clean_favourites, clean_presence, EMU, GAME
 from .parties import Parties, clean_signal
 from .turn import Turn, TurnError
 from .store import Store
@@ -209,6 +212,8 @@ class Server:
                         player.watching = game
                         if game:
                             await player.send({"t": "room", "game": game, "players": self.hub.room(game)})
+                elif kind == "favourites":
+                    player.favourites = clean_favourites(msg.get("games"))
                 elif kind == "profile":
                     await player.send({"t": "profile", "profile": self.signed_profile(player.id)})
                 elif kind == "ping" and isinstance(msg.get("n"), int):

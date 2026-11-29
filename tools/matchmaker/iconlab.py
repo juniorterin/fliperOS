@@ -1174,6 +1174,29 @@ def swords():
     return small_sprite(SWORD_ROWS)
 
 
+# The Matchmaker's favourites (the notice of a party in one): a gold star,
+# drawn pixel by pixel (the polygon of feview.star bends at this size).
+STAR_ROWS = [
+    "............",
+    ".....yy.....",
+    ".....yy.....",
+    "....yyyy....",
+    ".yyyyyyyyyy.",
+    "..yyyyyyyy..",
+    "...yyyyyy...",
+    "...yyyyyy...",
+    "..yyyyyyyy..",
+    "..yyy..yyy..",
+    ".yy......yy.",
+    "............",
+]
+
+
+def star():
+    """A favourite: the gold star, 12x12."""
+    return small_sprite(STAR_ROWS)
+
+
 def small_sprite(rows):
     """A 12x12 sprite of the record line from its rows of letters."""
     n = FACE_SIZE

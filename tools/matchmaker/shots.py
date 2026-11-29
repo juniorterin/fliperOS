@@ -223,6 +223,9 @@ class FakeOnline:
         if game:
             self.state["rooms"][game] = ROOM
 
+    def favourites(self, games):
+        self.sent.append(("favourites", list(games)))
+
     def send(self, msg):
         self.sent.append(("send", msg))
 
@@ -334,6 +337,12 @@ def to_page(mm, page):
     mm.rebuild()
 
 
+def favourite_note(pid, gid, nick, tag, places, most):
+    """What the server sends when a party opens in one of the player's favourites."""
+    return {"t": "party", "op": "favourite", "party": pid, "game": gid, "emu": "mame",
+            "host": {"id": 9, "nick": nick, "tag": tag}, "places": places, "max": most, "approve": False}
+
+
 def online_row(mm, gid):
     """The row of gid inside ONLINE NOW."""
     return rows_where(mm, lambda r: r[2] == ("in", "online") and mm.gid_of(r[0]) == gid)
@@ -438,6 +447,13 @@ def shots(out, art, logos=None):
     mm.nowplaying = ("FliperOS - Neon Arcade", None)
     save(mm, "24-music")
     mm.nowplaying = None
+    # A party in one of the Matchmaker's favourites: the notice on top (one at
+    # a time, 3 s: 1 JOIN, 2 CANCEL), the bar of the time left under it.
+    t = real_time.monotonic()
+    mm.fav_notice = {"msg": favourite_note("p8", "mame:sf2ce", "MANGO", "a7k2", "1/2", 2),
+                     "since": t, "until": t + prog.NOTICE_TIME}
+    save(mm, "32-favourite-notice", t + 0.8)
+    mm.fav_notice = None
     mm.cursor = online_row(mm, "mame:sf2ce")
     mm.act("b1")
     assert mm.card is not None and ("watch", "mame:sf2ce") in online.sent, online.sent
@@ -457,6 +473,11 @@ def shots(out, art, logos=None):
     save(mm, "06-lobby-downloading")
     mm.mm_cursor = next(i for i, r in enumerate(mm.mm_rows) if r["kind"] == "player" and r["player"]["nick"] == "MANGO")
     save(mm, "07-lobby-looking")
+    t = real_time.monotonic()                        # the notice over a lobby too, half its time gone
+    mm.fav_notice = {"msg": favourite_note("p9", "mame:xmen", "KIWI", "0f3d", "2/4", 4),
+                     "since": t, "until": t + prog.NOTICE_TIME}
+    save(mm, "33-favourite-notice-lobby", t + 1.5)
+    mm.fav_notice = None
     mm.act("b2")
     assert mm.screen == "home" and mm.cursor == online_row(mm, "mame:sf2ce")
     mm.act("right")

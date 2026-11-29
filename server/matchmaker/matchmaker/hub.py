@@ -37,12 +37,29 @@ def clean_presence(msg):
     return out
 
 
+FAVOURITES_MAX = 50     # the Matchmaker keeps this many favourites (its own, not the frontend's)
+
+
+def clean_favourites(games):
+    """The player's favourite games (ids), at most FAVOURITES_MAX: a party
+    opening in one of them sends the player a notice (parties.fans). Kept in
+    memory only: the Matchmaker sends them again on every connection."""
+    out = []
+    for g in games if isinstance(games, list) else ():
+        if isinstance(g, str) and GAME.match(g) and g not in out:
+            out.append(g)
+            if len(out) == FAVOURITES_MAX:
+                break
+    return frozenset(out)
+
+
 class Player:
     def __init__(self, cab_id, nick, tag, send):
         self.id, self.nick, self.tag, self.send = cab_id, nick, tag, send
         self.info = {"state": "idle", "conn": None, "game": None, "emu": None, "group": None, "kind": None,
                      "score": None, "pct": None, "rtt": None, "open": None, "host": None, "show": True}
         self.watching = None
+        self.favourites = frozenset()     # clean_favourites: a party in one of them is a notice
 
     def public(self):
         return dict(self.info, id=self.id, nick=self.nick, tag=self.tag)

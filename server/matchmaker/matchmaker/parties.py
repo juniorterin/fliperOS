@@ -14,6 +14,11 @@ places ("2/4"): a cabinet cannot claim to be in a party it is not in.
 A host whose AUTO-ACCEPT is off opens the party with "approve": whoever asks
 to join knocks first (the host gets its card, the knocker hears "waiting"),
 and only the host's answer lets it in (or "declined").
+
+A party that opens is a notice ("favourite") to every player that has its
+game among its favourites (hub.clean_favourites, at most 50) and could come:
+not the host, not in a party, not knocking, not playing. A host that hides
+its game (SHOW MY GAME off) sends none.
 """
 import itertools
 import json
@@ -91,7 +96,19 @@ class Parties:
         self._mark(party)
         notes.append((player, {"t": "party", "op": "opened", "party": pid, "addr": party.addr(1),
                                "net": "%s.%d.0/24" % (NET, net), "game": game, "emu": emu, "max": party.max}))
-        return party, notes
+        return party, notes + self.fans(party)
+
+    def fans(self, party):
+        """The notice of a party that opened, to whoever has its game among its
+        favourites and is free to come. [(player, message)]."""
+        host = party.host
+        if not host.info.get("show", True):
+            return []
+        note = {"t": "party", "op": "favourite", "party": party.id, "game": party.game, "emu": party.emu,
+                "host": host.public(), "places": party.places(), "max": party.max, "approve": party.approve}
+        return [(p, note) for p in list(self.hub.players.values())
+                if p is not host and party.game in getattr(p, "favourites", ())
+                and self.party_of(p) is None and p.id not in self.knocking and p.info.get("state") != "playing"]
 
     def join(self, player, pid):
         """Into another cabinet's party. (party, [notes]) or (error code, [notes])."""

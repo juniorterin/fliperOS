@@ -64,9 +64,7 @@ Pedido de 2026-11-27: duelos e parties pela internet num programa à parte do fr
 - **Fase 3:** o duelo pelas cartas (os punhos, FT5), os avisos (só dentro do Matchmaker), o registro das partidas.
 - **Pedidos de 2026-11-29, no Matchmaker:**
   - mostrar os últimos 50 jogos que o jogador jogou online;
-  - criar a partida em FT (first to) nos jogos que têm detector do Fightcade (os do placar do versus), de 3 a 15, num seletor de aumentar e diminuir;
-  - favoritos limitados a 50 jogos;
-  - quando alguém abrir uma party num jogo que o jogador tem nos favoritos, aparece um aviso com um botão para entrar e outro para cancelar, que fica 3 segundos na tela. Os avisos não se empilham: aparecem um de cada vez.
+  - criar a partida em FT (first to) nos jogos que têm detector do Fightcade (os do placar do versus), de 3 a 15, num seletor de aumentar e diminuir.
 - **Backup na nuvem:** a identidade selada com o PIN (Argon2id) e a ficha assinada pelo servidor (Ed25519) e cifrada (AES-256-GCM), no backup do rclone.
 - **Fase 4:** o FairPlay e as vitórias e derrotas à prova de fraude, sem modo disputa.
 - **Fase 5:** replays e espectadores (quem assiste precisa já ter a ROM).

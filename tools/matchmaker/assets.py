@@ -65,6 +65,7 @@ def build():
     for name in ("win", "loss"):
         out[name + "_12"] = iconlab.chosen(name, iconlab.FACE_SIZE)
     out["matches_12"] = iconlab.swords()
+    out["fav_12"] = iconlab.star()          # the notice of a party in a favourite (mmview.draw_notice)
     out["rom_16"] = iconlab.chosen("rom", 16)
     out["pass_16"] = iconlab.chosen("pass", 16)
     out["pass_14"] = iconlab.chosen("pass", 14)

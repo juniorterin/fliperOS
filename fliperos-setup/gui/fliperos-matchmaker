@@ -86,6 +86,16 @@ MM_OPTIONS = ("player", "connection", "show", "auto", "relay", "sonar")
 KNOCK_WAIT = 60.0               # quem pediu para entrar espera o sim do anfitriao ate isso
 NICK_MAX = 12                    # o apelido: ate 12 (o NICK_MAX do servidor, server/matchmaker/matchmaker/identity.py)
 NICK_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -"
+# Os favoritos do Matchmaker sao dele (no matchmaker.json, {id, system, name}),
+# nao os do frontend: ate FAV_MAX. O grupo FAVOURITES daqui e os avisos de
+# party usam esses; o servidor sabe deles (feonline.favourites) e avisa quando
+# alguem abre uma party num deles.
+FAV_MAX = 50
+# O aviso de party num favorito: um de cada vez, NOTICE_TIME s na tela (1
+# entra, 2 dispensa; as setas seguem para a lista). Um que esperou na fila
+# mais que NOTICE_STALE s (numa sala, numa copia) ja nao vale.
+NOTICE_TIME, NOTICE_STALE = 3.0, 20.0
+NOTICE_SCREENS = ("home", "lobby")
 
 
 def read_json(path):
@@ -164,6 +174,8 @@ class Matchmaker(fefront.Frontend):
         self.sonar, self.sonar_next = None, None     # (o som carregado, o volume dele), o proximo ping
         self.renaming = None            # o apelido de antes, enquanto o servidor confere o novo
         self.knocks = []                # os cards de quem pede para entrar na sua party (AUTO-ACCEPT desligado)
+        self.fav_notices = []               # os avisos de party num favorito, na fila: [(mensagem, quando chegou)]
+        self.fav_notice = None              # o da tela: {"msg", "since", "until"}
         self.worker = None
         self.result = None
         super().__init__(args)
@@ -202,7 +214,43 @@ class Matchmaker(fefront.Frontend):
         write_json(CONFIG, self.cfg)
 
     def make_library(self):
-        return self.library or super().make_library()
+        lib = self.library or super().make_library()
+        # Os favoritos daqui, nao o ~/.config/fliperos/favourites do frontend:
+        # a biblioteca marca os jogos (o grupo FAVOURITES) e grava pelo Matchmaker.
+        lib.favourites = self.fav_pairs
+        lib.set_favourite = self.set_fav
+        return lib
+
+    # ── Os favoritos do Matchmaker (ate FAV_MAX) ──
+    def favs(self):
+        """[{id, system, name}], o mais novo antes."""
+        out = self.cfg.get("favourites")
+        return [f for f in out if isinstance(f, dict) and f.get("system") and f.get("name")] \
+            if isinstance(out, list) else []
+
+    def fav_pairs(self):
+        return {(f["system"], f["name"]) for f in self.favs()}
+
+    def set_fav(self, game, on):
+        """O que a biblioteca chama (o toggle_fav do frontend): grava no matchmaker.json e conta ao servidor."""
+        key = (game["_system"]["key"], game["Name"])
+        favs = [f for f in self.favs() if (f["system"], f["name"]) != key]
+        if on:
+            if len(favs) >= FAV_MAX:
+                return game.get("Favourite") == "1"
+            favs.insert(0, {"id": self.gid_of(game), "system": key[0], "name": key[1]})
+        self.cfg["favourites"] = favs
+        write_json(CONFIG, self.cfg)
+        if on:
+            game["Favourite"] = "1"
+        else:
+            game.pop("Favourite", None)
+        self.send_favourites()
+        return on
+
+    def send_favourites(self):
+        if self.online is not None:
+            self.online.favourites([f["id"] for f in self.favs() if f.get("id")][:FAV_MAX])
 
     def romlists(self, lib):
         """As paginas (mmdata.pages) como romlists do frontend: os jogos de
@@ -312,6 +360,7 @@ class Matchmaker(fefront.Frontend):
         self.online = self.fo.Online(nick)
         self.online.start()
         self.online.presence(show=self.option_on("show"))
+        self.send_favourites()
         self.snap = dict(self.snap, status="connecting")
 
     def nick_refused(self):
@@ -348,6 +397,9 @@ class Matchmaker(fefront.Frontend):
         if g is not None and g.get("_missing"):
             self.say("NOT ON THIS CABINET")
             return None
+        if g is not None and g.get("Favourite") != "1" and len(self.favs()) >= FAV_MAX:
+            self.say("%d FAVOURITES AT MOST" % FAV_MAX, 2.4)
+            return False
         return super().toggle_fav()
 
     def marquee_logo(self, name, before, step):
@@ -531,6 +583,7 @@ class Matchmaker(fefront.Frontend):
                 return
             self.online.start()
         self.online.presence(show=self.option_on("show"))      # SHOW MY GAME (vai de novo a cada reconexao)
+        self.send_favourites()                                  # (o feonline os manda de novo ao reconectar)
         self.refresh()
         self.screen = "home"
         self.rebuild()
@@ -819,6 +872,71 @@ class Matchmaker(fefront.Frontend):
             self.answer_knock(who, ok)
             self.say(("LET IN: " if ok else "DECLINED: ") + who.get("nick", "?"), 2.0)
         return None
+
+    # ── O aviso de party num favorito ──
+    def on_favourite(self, m, now):
+        """Alguem abriu uma party num jogo favorito daqui: o aviso vai para a
+        fila (um de cada vez, notices_tick), se ja nao esta nela."""
+        if not isinstance(m.get("party"), str) or not isinstance(m.get("game"), str):
+            return
+        shown = [self.fav_notice["msg"]] if self.fav_notice else []
+        if any(n.get("party") == m["party"] for n in shown + [n for n, _ in self.fav_notices]):
+            return
+        self.fav_notices.append((m, now))
+
+    def notice_place(self):
+        """Onde o aviso pode aparecer: o inicio e o lobby, sem nada aberto por cima e fora de uma party."""
+        return (self.screen in NOTICE_SCREENS and not self.overlay and self.card is None
+                and self.pending is None and self.party is None)
+
+    def notices_tick(self, now):
+        if self.fav_notice is not None and (now >= self.fav_notice["until"] or not self.notice_place()):
+            self.fav_notice = None           # o tempo dele acabou (ou a tela mudou): o proximo
+        if self.fav_notice is not None or not self.fav_notices or not self.notice_place():
+            return
+        while self.fav_notices:
+            m, at = self.fav_notices.pop(0)
+            if now - at <= NOTICE_STALE:
+                self.fav_notice = {"msg": m, "since": now, "until": now + NOTICE_TIME}
+                self.sfx.play("alert")
+                return
+
+    def notice_act(self, a):
+        """1 entra na party do aviso; 2 o dispensa (o proximo da fila vem)."""
+        m, self.fav_notice = self.fav_notice["msg"], None
+        if a == "b1":
+            self.notice_join(m)
+
+    def notice_join(self, m):
+        """A party do aviso: a pagina do jogo (se e outra) e a mesma entrada do JOIN do cartao."""
+        page = m["game"].split(":", 1)[0]
+        if not self.go_page(page):
+            self.warn("THIS GAME HAS NO ONLINE PARTY HERE")
+            return
+        g = self.page_ids().get(m["game"]) or self.missing_game(m["game"])
+        row = {"id": m["game"], "game": g, "have": not g.get("_missing")}
+        try:
+            used, most = (int(x) for x in (m.get("places") or "1/2").split("/"))
+        except ValueError:
+            used, most = 1, m.get("max") or 2
+        self.join_party(row, {"id": m["party"], "host": m.get("host") or {}, "used": used,
+                              "max": m.get("max") or most})
+
+    def go_page(self, page):
+        """Direto para a pagina (sem a tira): o aviso leva ao jogo dela. False se ela nao existe aqui."""
+        i = next((k for k, c in enumerate(self.cats) if c.get("page") == page), None)
+        if i is None:
+            return False
+        if i != self.cat:
+            if self.picking:
+                self.cancel_pick()
+            self.keep_position()
+            self.cat = i
+            self.load_filter()
+            self.cursor = 0
+            self.opened.clear()
+            self.rebuild(keep=self.positions.get(self.cats[i]["key"]))
+        return True
 
     def game_title(self, gid):
         """O titulo de um jogo pelo id do servidor ("mame:sf2ce"): o da
@@ -1120,6 +1238,8 @@ class Matchmaker(fefront.Frontend):
             elif a in ("b2", "esc"):
                 self.ask_exit()
             return None
+        if self.fav_notice is not None and a in ("b1", "b2", "esc"):
+            return self.notice_act(a)       # o aviso de party: 1 entra, 2 dispensa (as setas seguem para a lista)
         if self.overlay == "leave":
             return self.leave_act(a)
         if self.overlay == "knock":
@@ -1165,8 +1285,11 @@ class Matchmaker(fefront.Frontend):
                 self.on_party_reply(m)
             elif op in ("knock", "knock-gone"):
                 self.on_knock(m)
+            elif op == "favourite":
+                self.on_favourite(m, now)
             elif self.party is not None:
                 self.party.handle(m)
+        self.notices_tick(now)
         if self.overlay is None and self.knocks and self.screen in ("room", "transfer"):
             self.overlay, self.ov = "knock", {"sel": 0, "who": self.knocks[0]}
             self.sfx.play("alert")
@@ -1215,13 +1338,18 @@ class Matchmaker(fefront.Frontend):
         por cima)."""
         if self.screen != "home":
             self.mmv.draw(self, now)
-            return
-        self.view.draw(self, now)
-        if self.card is not None or self.message:
+        else:
+            self.view.draw(self, now)
+            if self.card is not None or self.message:
+                top = self.pg.Surface((self.T.WIDTH, self.T.HEIGHT), self.pg.SRCALPHA)
+                if self.card is not None:
+                    self.mmv.draw_card(self, top, now - self.start)
+                self.mmv.draw_message(self, top, now - self.start)
+                self.back.blit(top, (0, 0))
+        if self.fav_notice is not None:
+            # O aviso de party num favorito, por cima do inicio ou do lobby.
             top = self.pg.Surface((self.T.WIDTH, self.T.HEIGHT), self.pg.SRCALPHA)
-            if self.card is not None:
-                self.mmv.draw_card(self, top, now - self.start)
-            self.mmv.draw_message(self, top, now - self.start)
+            self.mmv.draw_notice(self, top, now)
             self.back.blit(top, (0, 0))
 
     def run(self, keys=()):

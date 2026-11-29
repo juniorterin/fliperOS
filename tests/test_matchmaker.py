@@ -643,6 +643,71 @@ class ProgramTests(unittest.TestCase):
                 self.started = True
         return Party
 
+    # ── The favourites of the Matchmaker and the notice of a party in one ──
+    def test_the_matchmaker_keeps_its_own_favourites_up_to_fifty(self):
+        mm = self.make()
+        mm.cursor = self.row_of(mm, "mame:sf2ce", online=False)
+        self.assertTrue(mm.toggle_fav())
+        self.assertEqual(self.read(self.prog.CONFIG)["favourites"][0],
+                         {"id": "mame:sf2ce", "system": "mame", "name": "sf2ce"})
+        self.assertEqual(self.online.sent[-1], ("favourites", ["mame:sf2ce"]))   # the server knows
+        self.assertFalse(os.path.exists(os.path.join(self.home.name, ".config", "fliperos", "favourites")))
+        self.assertIn("sf2ce", [g["Name"] for g in mm.lib.games(mm.category()) if g.get("Favourite") == "1"])
+        # Fifty: the 51st is not taken (and says why); taking one out still works.
+        mm.cfg["favourites"] = [{"id": "mame:g%d" % i, "system": "mame", "name": "g%d" % i} for i in range(49)] \
+            + mm.cfg["favourites"]
+        mm.cursor = self.row_of(mm, "mame:xmen", online=False)
+        self.assertFalse(mm.toggle_fav())
+        self.assertEqual(mm.toast[0], "50 FAVOURITES AT MOST")
+        self.assertEqual(len(mm.favs()), 50)
+        mm.cursor = self.row_of(mm, "mame:sf2ce", online=False)
+        self.assertFalse(mm.toggle_fav())
+        self.assertEqual(len(mm.favs()), 49)
+        self.assertNotIn("mame:sf2ce", self.online.sent[-1][1])
+
+    def favourite_note(self, pid, gid, nick="MANGO"):
+        return {"t": "party", "op": "favourite", "party": pid, "game": gid, "emu": "mame",
+                "host": {"id": 9, "nick": nick, "tag": "a7k2"}, "places": "1/4", "max": 4, "approve": False}
+
+    def test_a_party_in_a_favourite_is_a_notice_one_at_a_time_for_three_seconds(self):
+        mm = self.with_parties(self.make())
+        t0 = time.monotonic()
+        self.online.inbox = [self.favourite_note("p1", "mame:sf2ce"), self.favourite_note("p2", "mame:xmen", "KIWI"),
+                             self.favourite_note("p1", "mame:sf2ce")]
+        mm.tick(t0)
+        self.assertEqual(mm.fav_notice["msg"]["party"], "p1")
+        self.assertEqual([m["party"] for m, _ in mm.fav_notices], ["p2"])          # the same party only once
+        before = mm.cursor
+        mm.act("down")                                                         # the list still moves
+        self.assertNotEqual(mm.cursor, before)
+        self.assertEqual(mm.fav_notice["msg"]["party"], "p1")
+        mm.draw(t0 + 1.0)
+        mm.tick(t0 + self.prog.NOTICE_TIME + 0.1)                              # its 3 s are over: the next
+        self.assertEqual(mm.fav_notice["msg"]["party"], "p2")
+        mm.act("b2")                                                           # 2: not now
+        self.assertIsNone(mm.fav_notice)
+        mm.tick(t0 + 5)
+        self.assertIsNone(mm.fav_notice)
+        # One that waited in the line too long (the Tab was open) is gone.
+        mm.overlay = "options"
+        self.online.inbox = [self.favourite_note("p3", "mame:sf2ce")]
+        mm.tick(t0 + 10)
+        self.assertIsNone(mm.fav_notice)
+        mm.overlay = None
+        mm.tick(t0 + 10 + self.prog.NOTICE_STALE + 1)
+        self.assertIsNone(mm.fav_notice)
+
+    def test_join_on_the_notice_asks_for_that_party(self):
+        mm = self.with_parties(self.make())
+        self.addCleanup(setattr, mm.mp, "OnlineParty", mm.mp.OnlineParty)
+        mm.mp.OnlineParty = self.fake_party_class([])
+        self.online.inbox = [self.favourite_note("p7", "mame:xmen")]
+        mm.tick(time.monotonic())
+        mm.act("b1")
+        self.assertIn(("send", {"t": "party", "op": "join", "party": "p7"}), self.online.sent)
+        self.assertEqual((mm.screen, mm.party_row["id"]), ("room", "mame:xmen"))
+        self.assertIsNone(mm.fav_notice)
+
     def test_online_each_cabinet_is_one_player_whatever_controls_it_has(self):
         # Two controls plugged in here: online this cabinet is still one player
         # (the one who connects), so the X-Men party takes 4 cabinets and the

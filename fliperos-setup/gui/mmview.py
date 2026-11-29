@@ -896,6 +896,44 @@ def draw_record(ui, x, y, matches, wins, losses, color):
     return x - 16 - x0
 
 
+NOTICE_W, NOTICE_H, NOTICE_Y = 264, 76, 26
+
+
+def draw_notice(mm, ui, now):
+    """O aviso de party num jogo favorito (um de cada vez, NOTICE_TIME s):
+    quem abriu, o jogo e os lugares; 1 JOIN e 2 CANCEL; embaixo, a barra do
+    tempo que falta. Em cima, embaixo do titulo: a barra da musica e o
+    contador ficam a vista. now: o relogio de sempre (o do tick)."""
+    import tiny
+    n = getattr(mm, "fav_notice", None)
+    if not n:
+        return
+    m = n["msg"]
+    x, y = (WW - NOTICE_W) // 2, NOTICE_Y
+    feview.card(ui, (x, y, NOTICE_W, NOTICE_H))
+    star = icon("fav_12")                    # (a estrela de pixel: o poligono entorta nesse tamanho)
+    if star is not None:
+        ui.blit(star, (x + 7, y + 4))
+    tiny.text(ui, "PARTY IN A FAVOURITE", T.COMMENT, x + 22, y + 8)
+    places = m.get("places") or ""
+    right = x + NOTICE_W - 10
+    if places:
+        W.text(ui, places, T.GREEN, right, y + 6, right=True)
+        feview.person_icon(ui, right - W.width(places) - 13, y + 4, True)
+    host = m.get("host") or {}
+    nick = (host.get("nick") or "?").upper()
+    W.text(ui, nick, T.YELLOW, x + 10, y + 20)
+    W.text(ui, "#" + host.get("tag", ""), fade(T.YELLOW, T.BG_DEEP, 0.55), x + 10 + W.width(nick), y + 20)
+    title = (mm.game_title(m.get("game")) or "").upper()
+    feview.ticker(ui, feview.text_img(title, T.CYAN), x + 10, y + 32, NOTICE_W - 20, now - mm.start)
+    yes_no(ui, ("JOIN", "CANCEL"), y + 46, 0)
+    # O tempo que falta: a barra esvazia da direita para a esquerda, em pixels inteiros.
+    span = max(0.001, n["until"] - n["since"])
+    bw = NOTICE_W - 20
+    pygame.draw.rect(ui, T.LINE, (x + 10, y + NOTICE_H - 6, bw, 2))
+    pygame.draw.rect(ui, T.PINK, (x + 10, y + NOTICE_H - 6, round(bw * max(0.0, n["until"] - now) / span), 2))
+
+
 def draw_message(mm, ui, now):
     """Um aviso curto (a party fechou, faltou a ROM...), embaixo, no meio."""
     msg = getattr(mm, "message", None)
