@@ -34,6 +34,22 @@ def icon(name):
     return _icons[name]
 
 
+GLOBE_FPS = 8       # o globo do topo: os quadros da tira globe_spin por segundo (uma volta em 3 s)
+_globe = []
+
+
+def globe_frame(now):
+    """O quadro de agora do globo que gira a esquerda do logotipo do topo (a
+    tira icons/matchmaker/globe_spin.png, quadrados lado a lado), ou None."""
+    if not _globe:
+        sheet = icon("globe_spin")
+        if sheet is None:
+            return None
+        h = sheet.get_height()
+        _globe.extend(sheet.subsurface((i * h, 0, h, h)) for i in range(sheet.get_width() // h))
+    return _globe[int(now * GLOBE_FPS) % len(_globe)]
+
+
 def blit(ui, img, x, y):
     if img is not None:
         ui.blit(img, (x, y))
@@ -318,7 +334,7 @@ def draw_title(mm, ui, cat=None):
     name = (cat or {}).get("name") or "MATCHMAKER"
     with feview.part(mm, ui, "title") as s:
         W.frame(s, {}, name, [])
-        feview.title_logo(s, feview.cat_logo(cat) if cat else name)
+        feview.title_logo(s, feview.cat_logo(cat) if cat else name, feview.title_mark(mm), name)
 
 
 def centered(ui, s, color, y):
@@ -556,6 +572,8 @@ def slot_row(ui, y, row, on, now):
 ROOM_STATUS = {"connecting": ("CONNECTING...", T.CYAN), "fetch": ("GETTING THE ROM", T.ORANGE),
                "waiting": ("WAITING HOST", T.COMMENT), "more": ("WAITING PLAYERS", T.COMMENT),
                "start": ("1: START", T.GREEN), "failed": ("", T.ORANGE), "closed": ("PARTY OVER", T.ORANGE)}
+# Os avisos da espera pulsam com o sonar (mm.pulse): do apagado ao aceso.
+PULSING = {"connecting": (T.COMMENT, T.CYAN), "waiting": (T.COMMENT, T.CYAN), "more": (T.COMMENT, T.CYAN)}
 
 
 def wrap(text, w):
@@ -616,6 +634,9 @@ def draw_room(mm, ui, now):
             text, color = "STARTING %d" % max(1, int(room.get("left") or 0) + 1), T.GREEN
         if room["status"] in ("failed", "closed") and room.get("message"):
             text = room["message"]
+        if room["status"] in PULSING:
+            dim, lit = PULSING[room["status"]]
+            color = fade(lit, dim, mm.pulse(mm.abs_now))
         for i, part in enumerate(wrap(text, pw + 8)[:3]):
             W.text(s, part, color, px, y + i * 11)
 
@@ -669,6 +690,48 @@ def draw_transfer(mm, ui, now):
         base = os.path.basename(f)
         W.text(ui, base, T.COMMENT, (WW - W.width(base)) // 2, 170 + i * 12)
     W.text(ui, "B:CANCEL", T.COMMENT, 14, 226)
+
+
+COUNT_SCALE = 7         # o numero da contagem: a fonte de 8 px, 7 vezes (sem suavizar)
+COUNT_FLASH = 0.12      # o numero novo aparece branco por isso (troca de paleta) e depois no degrade
+
+
+def draw_countdown(mm, back, room):
+    """A sala cheia (o plano feito): no meio da tela, os segundos que faltam
+    para o jogo abrir, grandes; em cima GET READY e embaixo que jogador este
+    gabinete e. No ultimo instante, a TV desligando (feview.tv_off), que chega
+    ao preto quando o emulador abre."""
+    import math
+    left = max(0.0, float(room.get("left") or 0.0))
+    feview.dim(back, 195)
+    top = pygame.Surface((WW, HH), pygame.SRCALPHA)
+    n = max(1, math.ceil(left))
+    fresh = (math.ceil(left) - left) < COUNT_FLASH and left > 0
+    digit = str(n)
+    img = W.big(digit, COUNT_SCALE, [T.FG] if fresh else W.MARQUEE)
+    shadow = W.big(digit, COUNT_SCALE, [T.PURPLE])
+    x, y = (WW - img.get_width()) // 2, (HH - img.get_height()) // 2 - 4
+    top.blit(shadow, (x + COUNT_SCALE // 2 + 1, y + COUNT_SCALE // 2 + 1))
+    top.blit(img, (x, y))
+    label = W.big("GET READY", 1, W.LABEL)
+    top.blit(label, ((WW - label.get_width()) // 2, y - 22))
+    first, take = room.get("first"), room.get("take") or 1
+    if first:
+        you = "YOU ARE P%d" % first if take <= 1 else "YOU ARE P%d-P%d" % (first, first + take - 1)
+        W.text(top, you, T.PINK, (WW - W.width(you)) // 2, y + img.get_height() + 12)
+    back.blit(top, (0, 0))
+    feview.tv_off(back, feview.POP_ACT["play"] - left)
+
+
+def draw_leave(mm, ui, now):
+    """Sair da sala (ou da copia do jogo): a pergunta SIM/NAO, como a de sair
+    do frontend. Quem abriu a party fecha ela para todos."""
+    pw, ph = 220, 74
+    px, py = (WW - pw) // 2, (HH - ph) // 2
+    feview.card(ui, (px, py, pw, ph))
+    W.centered(ui, "CLOSE THE PARTY?" if mm.hosting() else "LEAVE THE PARTY?", T.FG, py + 12)
+    W.button(ui, "YES", WW // 2 - 50, py + 40, mm.ov.get("sel") == 0)
+    W.button(ui, "NO", WW // 2 + 50, py + 40, mm.ov.get("sel") == 1)
 
 
 def draw_message(mm, ui, now):
@@ -725,3 +788,11 @@ def draw(mm, now):
         back.blit(ui, (0, 0))
     mm.last_screen = back.copy()
     feview.draw_top(mm, back, now, t)
+    if getattr(mm, "overlay", None) == "leave":
+        top = pygame.Surface((WW, HH), pygame.SRCALPHA)       # (o escuro e o do draw_top)
+        draw_leave(mm, top, t)
+        back.blit(top, (0, 0))
+    if mm.screen == "room":
+        room = mm.room_view()
+        if room["status"] == "starting":
+            draw_countdown(mm, back, room)

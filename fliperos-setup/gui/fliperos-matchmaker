@@ -37,6 +37,7 @@ import argparse
 import importlib.machinery
 import importlib.util
 import json
+import math
 import os
 import sys
 import threading
@@ -62,9 +63,20 @@ CONFIG = os.path.join(os.path.expanduser("~"), ".config", "fliperos", "matchmake
 # frontend.json, que os dois dividem): a pagina, os filtros de cada uma e
 # onde o cursor estava.
 OWN_KEYS = ("category", "filters", "control_filters", "game", "positions")
-PAGE = "@mm/"                    # o prefixo da chave das paginas (as "romlists" daqui)
+# O que o Matchmaker nao tem e nunca grava no frontend.json: o modo de ver (so
+# a lista) e o modo comercial (as fichas, o tempo e os minutos por ficha).
+NOT_HERE = ("mode", "commercial", "coin_minutes", "credit_until")
+PAGE = "@mm/"                   # o prefixo da chave das paginas (as "romlists" daqui)
 ONLINE = "online"                # o grupo ONLINE NOW no alto da lista
 FIRST, RATE = 0.4, 10.0          # segurar cima/baixo no lobby e na sala: a primeira repeticao (s), e por segundo
+# A sala da party: a trilha desce ate o silencio ao entrar e volta subindo ao
+# sair (segundos); enquanto se espera, o sonar (gui/sounds/sonar.wav, de
+# tools/matchmaker/sonar.py) toca a cada SONAR_EVERY s, o primeiro SONAR_FIRST
+# s depois de entrar, numa fracao do volume dos sons do menu (o do Enter).
+MUSIC_OUT, MUSIC_IN = 1.2, 1.5
+SONAR = os.path.join(HERE, "sounds", "sonar.wav")
+SONAR_EVERY, SONAR_FIRST, SONAR_LEVEL = 2.8, 0.9, 0.55
+PULSE_STEPS = 5                  # os degraus de cor do aviso da sala pulsando com o sonar (pulse)
 
 
 def read_json(path):
@@ -103,7 +115,7 @@ class Matchmaker(fefront.Frontend):
     LAN_LINK = False                 # o link da rede local e do frontend; aqui, o tunel da party
     MEDIA = False                    # a midia fisica tambem
     GROUP_NAMES = {ONLINE: "ONLINE NOW"}
-    VIEW_MODES = ("list",)               # o Tab so oferece o modo lista
+    EXIT_QUESTION = "LEAVE THE MATCHMAKER?"   # a pergunta de sair (feview.draw_exit)
 
     def __init__(self, args, library=None, online=None, check=None, netplay_core=None, nick=None):
         import felink
@@ -140,6 +152,7 @@ class Matchmaker(fefront.Frontend):
         self.message = None
         self.speed = (None, 0, None)    # a velocidade da copia: (quando, quanto, bytes/s)
         self.said_pct = (None, 0.0)
+        self.sonar, self.sonar_next = None, None     # (o som carregado, o volume dele), o proximo ping
         self.worker = None
         self.result = None
         super().__init__(args)
@@ -153,8 +166,10 @@ class Matchmaker(fefront.Frontend):
     # ── O que vem do frontend, trocado ──
     def load_settings(self):
         """O frontend.json (os controles, os sons, os atalhos) com a pagina, os
-        filtros e as posicoes do matchmaker.json; sempre o modo lista."""
-        cfg = {k: v for k, v in fefront.load_config().items() if k not in OWN_KEYS and k != "filter"}
+        filtros e as posicoes do matchmaker.json; sempre o modo lista e sem o
+        modo comercial (o do frontend fica como esta, para ele)."""
+        cfg = {k: v for k, v in fefront.load_config().items()
+               if k not in OWN_KEYS and k not in NOT_HERE and k != "filter"}
         for k in OWN_KEYS:
             if k in self.cfg:
                 cfg[k] = self.cfg[k]
@@ -165,10 +180,10 @@ class Matchmaker(fefront.Frontend):
 
     def save_settings(self, data):
         """O que os dois dividem vai para o frontend.json (relido agora: o
-        resto dele, como a romlist do frontend, fica); o daqui, para o
-        matchmaker.json."""
+        resto dele, como a romlist e o modo comercial do frontend, fica); o
+        daqui, para o matchmaker.json."""
         fe = fefront.load_config()
-        fe.update({k: v for k, v in data.items() if k not in OWN_KEYS and k != "mode"})
+        fe.update({k: v for k, v in data.items() if k not in OWN_KEYS and k not in NOT_HERE})
         fefront.save_config(fe)
         for k in OWN_KEYS:
             self.cfg[k] = data.get(k)
@@ -194,6 +209,11 @@ class Matchmaker(fefront.Frontend):
     def set_mode(self, step):
         """So o modo lista (o lobby e a sala sao listas)."""
         self.mode = "list"
+
+    def fe_options(self):
+        """O Tab sem VIEW (so ha a lista) e sem o modo comercial e os minutos por ficha."""
+        return [o for o in super().fe_options()
+                if o not in (fefront.OPT_MODE, fefront.OPT_COMMERCIAL, fefront.OPT_COIN)]
 
     def link_tick(self, now):
         pass                            # (sem o link da rede local)
@@ -329,15 +349,18 @@ class Matchmaker(fefront.Frontend):
         """O jogo do cursor (o do ONLINE NOW tambem, o que nao esta aqui)."""
         return super().game() if self.rows else None
 
-    # Os ganchos do desenho da lista (feview.list_row e draw_list).
+    # Os ganchos do desenho da lista (feview.frame, list_row e draw_list).
+    def title_mark(self):
+        """O globo que gira a esquerda do logotipo do sistema, no topo."""
+        return self.mmv.globe_frame(getattr(self, "abs_now", self.start))
+
     def link_mark(self, g):
-        """O globo ao lado do titulo: aceso com alguem online no jogo."""
-        if self.gid_of(g) is None:
-            return None
-        return bool(self.counts_of(g).get("players"))
+        """Sem o globo do link ao lado do titulo: aqui todo jogo e de jogar
+        online (quem esta nele fica na ponta da linha, row_side)."""
+        return None
 
     def link_kind(self, g):
-        return "link" if self.gid_of(g) else None
+        return None
 
     def link_party(self, g):
         return None
@@ -400,11 +423,16 @@ class Matchmaker(fefront.Frontend):
         self.refresh()
         self.screen = "home"
         self.rebuild()
-        # Conectado: o guia dos controles (o do frontend), como ao abrir o frontend.
-        if self.after_connect is not None:
+        # Conectado: o guia dos controles (o do frontend), como ao abrir o
+        # frontend. Com a pergunta de sair aberta, ele espera ela fechar (tick).
+        self.show_guide()
+        self.doors(1, self.last_screen_or_none())
+
+    def show_guide(self):
+        """O guia (ou o Frontend controls da primeira vez) guardado para depois da conexao."""
+        if self.after_connect is not None and self.screen == "home" and not self.overlay:
             self.overlay, self.ov = self.after_connect
             self.after_connect = None
-        self.doors(1, self.last_screen_or_none())
 
     def last_screen_or_none(self):
         return getattr(self, "last_screen", None)
@@ -604,7 +632,66 @@ class Matchmaker(fefront.Frontend):
         self.party_row = row
         self.screen, self.mm_cursor = "room", 1
         self.online.presence(state="party", game=row["id"], emu=self.category()["page"], pct=None)
+        # A espera: a trilha some aos poucos e o sonar comeca.
+        self.music.fade(False, MUSIC_OUT)
+        self.sonar_next = time.monotonic() + SONAR_FIRST
         self.doors(1, old)
+
+    def play_sonar(self):
+        """Um ping do sonar, no volume dos sons do menu (mudos, mudo)."""
+        if not self.sfx.usable or not self.snd.enabled():
+            return
+        volume = round(self.snd.volume("enter") * SONAR_LEVEL)
+        if self.sonar is None or self.sonar[1] != volume:
+            if not self.fs.ensure_mixer(self.pg):
+                return
+            self.sonar = (self.sfx.load(SONAR, volume), volume)
+        if self.sonar[0] is not None:
+            try:
+                self.sonar[0].play()
+            except self.pg.error:
+                pass
+
+    def sonar_tick(self, now, status):
+        """Na sala, esperando (nao na contagem para abrir o jogo): um ping a cada SONAR_EVERY s."""
+        if self.screen != "room" or self.sonar_next is None or now < self.sonar_next:
+            return
+        self.sonar_next = now + SONAR_EVERY
+        if status != "starting":
+            self.play_sonar()
+
+    def pulse(self, now):
+        """O brilho (0 a 1, em PULSE_STEPS degraus de cor: nitido no tubo) do
+        aviso da sala que espera: aceso no ping do sonar, apagando ate o meio
+        do caminho para o proximo e acendendo de novo. Fora da sala, aceso."""
+        if self.sonar_next is None:
+            return 1.0
+        phase = ((now - (self.sonar_next - SONAR_EVERY)) / SONAR_EVERY) % 1.0
+        k = 0.5 + 0.5 * math.cos(2 * math.pi * phase)
+        return round(k * (PULSE_STEPS - 1)) / (PULSE_STEPS - 1)
+
+    def ask_leave(self):
+        """Sair da sala (ou da copia do jogo) pergunta antes, com o NO escolhido."""
+        self.overlay, self.ov = "leave", {"sel": 1}
+        self.sfx.play("alert")
+
+    def leave_act(self, a):
+        if a in ("left", "right", "up", "down"):
+            self.ov["sel"] ^= 1
+        elif a == "b1":
+            yes = self.ov["sel"] == 0
+            self.overlay, self.ov = None, {}
+            if yes:
+                self.leave_party()
+        elif a in ("b2", "esc"):
+            self.overlay, self.ov = None, {}
+        return None
+
+    def hosting(self):
+        """Este gabinete abriu a party (sair a fecha para todos)."""
+        if self.party is not None:
+            return self.party.role == "host"
+        return (self.pending or {}).get("op") == "open"
 
     def on_party_reply(self, m):
         """O servidor respondeu o pedido: a party comeca (o tunel sobe), ou o aviso."""
@@ -631,6 +718,11 @@ class Matchmaker(fefront.Frontend):
         self.pending = None
         if message:
             self.warn(message, 4)
+        # Fora da sala: o sonar para e a trilha volta subindo.
+        self.sonar_next = None
+        if self.overlay == "leave":
+            self.overlay, self.ov = None, {}
+        self.music.fade(True, MUSIC_IN)
         back = self.party_back or ("home", None)
         old = self.last_screen_or_none()
         if self.online is not None:
@@ -688,6 +780,9 @@ class Matchmaker(fefront.Frontend):
         argv = p.command(base)
         self.online.presence(state="playing", pct=None)
         self.remember()
+        self.sonar_next = None
+        if self.overlay == "leave":
+            self.overlay, self.ov = None, {}
         pg = self.pg
         self.sfx.play_outside("open")
         self.music.stop()
@@ -711,6 +806,7 @@ class Matchmaker(fefront.Frontend):
             self.repeat.clear()
             pg.event.clear()
             self.sfx.reload()
+            self.sonar = None              # (o mixer foi fechado para o jogo: o som e carregado de novo)
             self.sfx.play("close")
             self.last_input = time.monotonic()
         self.leave_party()
@@ -768,7 +864,9 @@ class Matchmaker(fefront.Frontend):
                 status = "waiting"
         return {"game": game, "count": len(everyone), "capacity": capacity, "rows": rows, "path": path,
                 "host": dict(host, you=host is me) if host else None, "status": status, "left": left,
-                "message": st["message"]}
+                "message": st["message"],
+                # Que jogador(es) do jogo este gabinete e (a contagem diz).
+                "first": (lobby or {}).get("first"), "take": (lobby or {}).get("take")}
 
     def transfer_view(self):
         p = self.party
@@ -781,7 +879,7 @@ class Matchmaker(fefront.Frontend):
 
     def room_act(self, a):
         if a in ("b2", "esc"):
-            self.leave_party()
+            self.ask_leave()
         elif a == "b1" and self.party is not None and self.party.link is not None:
             lob = self.party.link.lobby()
             if lob and lob["role"] == "host" and not lob["plan"] and not self.party.link.start_now():
@@ -810,7 +908,7 @@ class Matchmaker(fefront.Frontend):
         elif a in ("b3", "b6"):
             self.mm_move(-(self.T.HEIGHT // 20) if a == "b3" else self.T.HEIGHT // 20)
         elif a == "tab":
-            self.overlay, self.ov = "options", {"sel": fefront.OPT_MODE}
+            self.overlay, self.ov = "options", {"sel": self.fe_options()[0]}
         elif a == "b1":
             row = self.mm_rows[self.mm_cursor] if 0 <= self.mm_cursor < len(self.mm_rows) else None
             if row is None:
@@ -824,23 +922,35 @@ class Matchmaker(fefront.Frontend):
         return None
 
     # ── O controle ──
+    def ask_exit(self):
+        """Fechar o Matchmaker pergunta antes (a pergunta do frontend, com o NO
+        escolhido), de qualquer tela: o inicio, a conferencia e o aviso."""
+        self.overlay, self.ov = "exit", {"sel": 1}
+
     def act(self, a):
         if a == "quit":
             return "quit"
         if a == "go":
             return None                     # (o PLAY do menu do jogo do frontend: aqui nao ha)
+        if self.overlay == "exit":
+            return self.overlay_act(a)      # a pergunta de sair (a do frontend): YES fecha o Matchmaker
         if self.screen in ("loading", "checking"):
-            return "quit" if a in ("b2", "esc") else None
+            if a in ("b2", "esc"):
+                self.ask_exit()
+            return None
         if self.screen == "offline":
             if a in ("left", "right"):
                 self.offline_choice = 1 - self.offline_choice
             elif a == "b1":
                 if self.offline_choice == 1:
-                    return "quit"
+                    self.ask_exit()
+                    return None
                 self.begin_check()
             elif a in ("b2", "esc"):
-                return "quit"
+                self.ask_exit()
             return None
+        if self.overlay == "leave":
+            return self.leave_act(a)
         if self.overlay:
             return self.overlay_act(a)      # o Tab, o guia, os controles, os filtros... (os do frontend)
         if self.card is not None:
@@ -868,6 +978,7 @@ class Matchmaker(fefront.Frontend):
         if self.screen == "checking" and self.worker is not None and not self.worker.is_alive():
             self.worker = None
             self.finish_check()
+        self.show_guide()                   # (o que esperava a pergunta de sair fechar)
         take = getattr(self.online, "take", None)
         for m in (take() if take else []):
             if self.pending is not None and m.get("t") == "party" and m.get("op") in ("opened", "joined", "error"):
@@ -877,8 +988,10 @@ class Matchmaker(fefront.Frontend):
         if self.party is not None or self.pending is not None:
             self.party_tick(now)
         if self.screen == "room":
-            self.mm_rows = self.room_view()["rows"]
+            view = self.room_view()
+            self.mm_rows = view["rows"]
             self.mm_cursor = max(0, min(self.mm_cursor, len(self.mm_rows) - 1))
+            self.sonar_tick(now, view["status"])
         changed = getattr(self.online, "changed", None)
         if changed is not None and changed.is_set():
             changed.clear()

@@ -391,9 +391,10 @@ def shots(out, art, logos=None):
 
     mm, online = make()
     settle_logos(mm)
+    shown, mm.overlay = mm.overlay, None              # (the guide comes only after connecting)
     mm.screen = "checking"
     save(mm, "01-checking")
-    mm.screen = "home"
+    mm.screen, mm.overlay = "home", shown
     mm.cursor = online_row(mm, "mame:sf2ce")
     save(mm, "02a-home-guide")                       # the guide right after connecting
     mm.act("b2")
@@ -412,6 +413,8 @@ def shots(out, art, logos=None):
     mm.act("tab")
     assert mm.overlay == "options"
     save(mm, "20-tab-options")
+    mm.ov["sel"] = mm.fe_options()[-1]               # the end of the list: POWER, no commercial mode
+    save(mm, "20b-tab-frontend-options")
     mm.act("tab")
     mm.act("b5")
     assert mm.overlay == "filter"
@@ -471,8 +474,27 @@ def shots(out, art, logos=None):
     to_page(mm, "mame")
     mm.cursor = online_row(mm, "mame:sf2ce")
     save(mm, "13-home-reconnecting")
-    party_shots(prog, make, save)
+    party_shots(prog, make, save, out)
     switch_frames(prog, make, out)
+    globe_frames(make, out)
+
+
+def globe_frames(make, out):
+    """The globe turning left of the system logo: one turn, frame by frame."""
+    import pygame
+    mm, _ = make()
+    mm.overlay = None
+    to_page(mm, "mame")
+    mm.cursor = online_row(mm, "mame:sf2ce")
+    frames = os.path.join(out, "globe-frames")
+    os.makedirs(frames, exist_ok=True)
+    turn = mm.mmv.icon("globe_spin")
+    n = turn.get_width() // turn.get_height()
+    for i in range(n):
+        mm.draw(1000.0 + i / mm.mmv.GLOBE_FPS)
+        img = pygame.transform.scale(mm.back, (mm.back.get_width() * SCALE, mm.back.get_height() * SCALE))
+        pygame.image.save(img, os.path.join(frames, "%03d.png" % i))
+    print("globe-frames:", n)
 
 
 XMEN_ROOM = [
@@ -486,7 +508,7 @@ XMEN_PEERS = [{"id": 4, "nick": "KIWI", "tag": "0f3d", "addr": "10.207.3.1", "pa
               {"id": 5, "nick": "LYNX", "tag": "9q2m", "addr": "10.207.3.2", "path": "direct", "rtt": 64}]
 
 
-def party_shots(prog, make, save):
+def party_shots(prog, make, save, out):
     """The online party: the room while the tunnel comes up, the room of a
     guest (the mockup 11), the host's START, the countdown, the copy of the
     game (12) and the warning when the relay cannot bring the ROM."""
@@ -516,9 +538,14 @@ def party_shots(prog, make, save):
     mm.mm_rows = mm.room_view()["rows"]
     mm.mm_cursor = 1
     save(mm, "16-room-host-start")
+    mm.ask_leave()                                   # 2 in the room: asks first (the host closes it for all)
+    save(mm, "16b-room-leave")
+    mm.overlay, mm.ov = None, {}
+    pulse_frames(prog, mm, out)
     mm.party.link._lobby = lobby_of(["10.207.3.1", "10.207.3.2", "10.207.3.3"], role="host", ready=True,
                                     plan={"n": 3}, left=2.4)
     save(mm, "17-room-starting")
+    countdown_frames(mm, out)
     kof = mm.rows[list_row(mm, "mame:kof98")][0]
     mm.party_row = {"id": "mame:kof98", "game": kof, "have": True}
     online.state["rooms"]["mame:kof98"] = [{"id": 1, "nick": "MANGO", "tag": "a7k2", "conn": "cable"}]
@@ -536,6 +563,43 @@ def party_shots(prog, make, save):
     mm.party_tick(real_time.monotonic())
     assert mm.screen == "home" and mm.party is None
     save(mm, "19-needs-the-rom")
+
+
+def countdown_frames(mm, out):
+    """The room full: the countdown in the middle and, at the end, the TV switching off (30 fps)."""
+    import pygame
+    lobby = mm.party.link._lobby
+    frames = os.path.join(out, "countdown-frames")
+    os.makedirs(frames, exist_ok=True)
+    n = 0
+    left = 3.2
+    while left > -0.04:
+        mm.party.link._lobby = dict(lobby, left=max(0.0, left), first=2, take=1)
+        mm.draw(3000.0 + n / 30)
+        img = pygame.transform.scale(mm.back, (mm.back.get_width() * SCALE, mm.back.get_height() * SCALE))
+        pygame.image.save(img, os.path.join(frames, "%03d.png" % n))
+        n += 1
+        left -= 1 / 30
+    mm.party.link._lobby = lobby
+    print("countdown-frames:", n)
+
+
+def pulse_frames(prog, mm, out):
+    """WAITING PLAYERS pulsing with the sonar: one ping to the next, 10 frames a second."""
+    import pygame
+    party = mm.party
+    mm.party = FakeParty("10.207.3.1", party.peers, lobby_of(["10.207.3.1", "10.207.3.2"], role="host"), role="host")
+    base = 2000.0
+    mm.sonar_next = base
+    frames = os.path.join(out, "pulse-frames")
+    os.makedirs(frames, exist_ok=True)
+    steps = round(prog.SONAR_EVERY / 0.1)
+    for i in range(steps):
+        mm.draw(base + i * 0.1)
+        img = pygame.transform.scale(mm.back, (mm.back.get_width() * SCALE, mm.back.get_height() * SCALE))
+        pygame.image.save(img, os.path.join(frames, "%03d.png" % i))
+    mm.party, mm.sonar_next = party, None
+    print("pulse-frames:", steps)
 
 
 def switch_frames(prog, make, out):
@@ -596,6 +660,16 @@ def make_gif(out):
         sheet.paste(im.resize((w, h), Image.NEAREST), ((i % cols) * w, (i // cols) * h))
     sheet.save(os.path.join(out, "14-page-switch-frames.png"))
     print(gif, len(images), "frames")
+    for folder, name, ms in (("globe-frames", "25-title-globe.gif", 125), ("pulse-frames", "26-room-pulse.gif", 100),
+                              ("countdown-frames", "27-room-countdown.gif", 33)):
+        path = os.path.join(out, folder)
+        if not os.path.isdir(path):
+            continue
+        names = sorted(f for f in os.listdir(path) if f.endswith(".png"))
+        images = [Image.open(os.path.join(path, f)).convert("RGB") for f in names]
+        gif = os.path.join(out, name)
+        images[0].save(gif, save_all=True, append_images=images[1:], duration=ms, loop=0, optimize=False)
+        print(gif, len(images), "frames")
 
 
 def main():

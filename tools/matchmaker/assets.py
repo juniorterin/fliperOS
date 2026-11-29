@@ -14,6 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import fists  # noqa: E402
 import iconlab  # noqa: E402
+import icons16  # noqa: E402
 
 FIST = 3
 GLOVE_K = 0.72          # two solid gloves next to an icon: this much of its height
@@ -60,6 +61,8 @@ def build():
     for level in (1, 2, 3, 4):
         out["ping_%d" % level] = ping(level)
     out["retry_32"] = iconlab.retry_icon()
+    # The globe that turns next to the system logo at the top (mmview.globe_frame).
+    out["globe_spin"] = icons16.globe_spin(18)
     out["back_32"] = iconlab.Icon(32).poly([(3, 16), (22, 3), (22, 11), (29, 11), (29, 21), (22, 21), (22, 29)],
                                            "purple").im
     return out

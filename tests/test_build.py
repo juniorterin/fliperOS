@@ -8828,7 +8828,7 @@ class FrontendDataTests(unittest.TestCase):
         self.assertIn('x + w - round(badge.get_width() * 0.65)', src)
         self.assertIn('if logo_source(cat_logo(c)) is None:', src)
         # E no topo, ao lado do nome da romlist.
-        self.assertIn('title_logo(ui, cat_logo(cat))', src)
+        self.assertIn('title_logo(ui, cat_logo(cat), title_mark(fe), cat["name"])', src)
         # O logotipo e o do nome da romlist; uma com "logo" (a pagina de um
         # emulador, no Matchmaker) usa o do sistema dela.
         self.assertEqual(feview.cat_logo({"name": "Naomi 2"}), "Naomi 2")

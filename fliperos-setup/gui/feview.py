@@ -1163,11 +1163,18 @@ def cat_logo(cat):
     return cat.get("logo") or cat.get("name") or ""
 
 
+def title_mark(fe):
+    """O icone de um programa feito sobre o frontend a esquerda do logotipo
+    do topo (fe.title_mark(): uma surface, o quadro de agora), ou None."""
+    mark = getattr(fe, "title_mark", None)
+    return mark() if mark is not None else None
+
+
 def frame(fe, ui):
     cat = fe.category()
     W.frame(ui, {}, (cat or {}).get("name", "FliperOS") or "FliperOS", [])
     if cat and cat.get("name"):
-        title_logo(ui, cat_logo(cat))
+        title_logo(ui, cat_logo(cat), title_mark(fe), cat["name"])
     # O filtro e o controle em uso, pequenos, debaixo do titulo (o "All
     # Games" e todos os controles nao).
     name = fe.lib.filters[fe.flt % len(fe.lib.filters)]["name"]
@@ -1178,16 +1185,38 @@ def frame(fe, ui):
         tiny.text(ui, "  ".join(parts), T.CYAN, SX, 29)
 
 
-def title_logo(ui, name):
+TITLE_GAP = 5      # entre o icone (title_mark) e o logotipo do topo
+
+
+def title_text(text, room):
+    """O nome escrito como o W.frame o escreve (as letras do letreiro e a
+    sombra roxa), numa surface: em escala 2 se couber em room pixels."""
+    title = text.upper()
+    scale = 2 if W.width(title) * 2 <= room else 1
+    img = W.big(title, scale, W.MARQUEE)
+    out = pygame.Surface((img.get_width() + scale, img.get_height() + scale), pygame.SRCALPHA)
+    out.blit(W.big(title, scale, (0x40, 0x20, 0x70)), (scale, scale))
+    out.blit(img, (0, 0))
+    return out
+
+
+def title_logo(ui, name, mark=None, text=None):
     """O logotipo escrito do sistema no topo, no lugar do nome da romlist (que
     o W.frame escreveu): no meio, com as faixas do mesmo tamanho dos dois lados.
-    Sem logotipo, fica o do W.frame, o nome."""
-    logo = system_logo(name, min(180, T.SAFE_W - 2 * 24), 18)
+    Sem logotipo, fica o do W.frame, o nome. mark: um icone a esquerda dele (o
+    par no meio, as faixas iguais dos dois lados do par); sem logotipo, a
+    esquerda do nome escrito (text)."""
+    side = mark.get_width() + TITLE_GAP if mark is not None else 0
+    logo = system_logo(name, min(180, T.SAFE_W - 2 * 24) - side, 18)
     if logo is None:
-        return
-    gx = (WW - logo.get_width()) // 2
+        if mark is None or not text:
+            return
+        logo = title_text(text, 240 - side)
+    gx = (WW - logo.get_width() - side) // 2
     ui.fill((0, 0, 0, 0), (0, 8, WW, 22))
-    ui.blit(logo, (gx, 9 + (18 - logo.get_height()) // 2))
+    if mark is not None:
+        ui.blit(mark, (gx, 9 + (18 - mark.get_height()) // 2))
+    ui.blit(logo, (gx + side, 9 + (18 - logo.get_height()) // 2))
     bar = gx - T.SAFE_X - 8
     if bar >= 8:
         for i, color in enumerate(W.RAINBOW):
@@ -3250,8 +3279,18 @@ def popup_tvoff(fe, back, now):
     act = (fe.ov or {}).get("act")
     if getattr(fe, "shot", None) or not act or act[0] != "play":
         return
-    age = now - act[1]
+    tv_off(back, now - act[1])
+
+
+def tv_off(back, age):
+    """A TV de tubo desligando em back, age segundos depois de comecar: parada
+    ate TV_HOLD, achatando numa linha clara ate TV_LINE, a linha encolhendo
+    num ponto e, de POP_ACT["play"] em diante, tudo preto (o corte para o
+    emulador). O PLAY do menu do jogo e a contagem da party online a usam."""
     if age < TV_HOLD:
+        return
+    if age >= POP_ACT["play"] - 0.001:
+        back.fill(T.SPACE)
         return
     w, h = back.get_size()
     frame = back.copy()
@@ -4637,6 +4676,15 @@ def game_option(ui, i, rect, on, now):
         trash(ui, ix, iy - 1, color)
 
 
+def fe_options(fe):
+    """As linhas das opcoes do frontend no Tab (os OPT_* do fliperos-frontend,
+    5 em diante): fe.fe_options() (um programa feito sobre o frontend tira as
+    que nao valem nele); sem ela, todas, e os minutos por ficha so com o modo
+    comercial ligado."""
+    f = getattr(fe, "fe_options", None)
+    return list(f()) if f else list(range(5, 5 + len(FE_OPTIONS) - (0 if fe.commercial else 1)))
+
+
 def draw_options(fe, ui, now):
     """O menu do Tab: as opcoes do jogo e, debaixo delas, as do frontend (as
     linhas 5 em diante do fliperos-frontend, OPT_*), numa lista so que rola com a
@@ -4658,7 +4706,8 @@ def draw_options(fe, ui, now):
     y += 4
     lines.append((y, 14, "fe-title"))
     y += 14
-    for opt in range(5, 5 + len(FE_OPTIONS) - (0 if fe.commercial else 1)):
+    shown_opts = fe_options(fe)
+    for opt in shown_opts:
         lines.append((y, 17, opt))
         y += 17
     total = y
@@ -4682,7 +4731,7 @@ def draw_options(fe, ui, now):
             top = ly
             if sel == 0:
                 top = 0
-            elif sel == 5:
+            elif shown_opts and sel == shown_opts[0]:
                 top = ly - 14
             scroll = min(scroll, top)
             scroll = max(scroll, ly + lh - vh)
@@ -4745,13 +4794,10 @@ def draw_option(fe, ui, opt, rect, on, right, now):
     option_row(ui, rect, "", on, now)
     W.text(ui, label, T.FG if on else T.COMMENT, x + 8, y + 4)
     if what == "mode":
-        # O modo: os tres lado a lado, o de agora aceso (um programa feito
-        # sobre o frontend com menos modos os diz em VIEW_MODES).
+        # O modo: os tres lado a lado, o de agora aceso.
         cx = right
-        modes = getattr(fe, "VIEW_MODES", ("list", "full", "flow"))
         for mode, label in reversed((("list", "LIST"), ("full", "FULL SCREEN"), ("flow", "GRID"))):
-            if mode in modes:
-                cx = chip(ui, cx, y, label, fe.mode == mode, on) - 3
+            cx = chip(ui, cx, y, label, fe.mode == mode, on) - 3
     elif what == "transition":
         # A animacao da troca de romlist no modo de agora, entre setas.
         name = TRANSITION_NAMES[transition(fe)]
@@ -5444,7 +5490,8 @@ def draw_exit(fe, ui, now):
     pw, ph = 220, 74
     px, py = (WW - pw) // 2, (HH - ph) // 2
     card(ui, (px, py, pw, ph))
-    W.centered(ui, "BACK TO THE FliperOS MENU?", T.FG, py + 12)
+    # (um programa feito sobre o frontend diz a pergunta dele em EXIT_QUESTION)
+    W.centered(ui, getattr(fe, "EXIT_QUESTION", "BACK TO THE FliperOS MENU?"), T.FG, py + 12)
     W.button(ui, "YES", WW // 2 - 50, py + 40, fe.ov["sel"] == 0)
     W.button(ui, "NO", WW // 2 + 50, py + 40, fe.ov["sel"] == 1)
 

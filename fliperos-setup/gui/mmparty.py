@@ -21,19 +21,29 @@ import fetunnel
 
 RTT_WAIT = 5.0          # o anfitriao espera o ping do tunel ate isso antes de comecar
 RTT_DEFAULT = 100       # sem ping nenhum medido, o atraso e o de 100 ms
+# A lista dos arquivos (/manifest) recusada ou sem resposta: cada lado do
+# tunel marca o caminho direto no seu ritmo, e quem entra pode pedir antes de o
+# anfitriao o ver direto (ele recusa: a ROM so vai direto). Tenta de novo.
+MANIFEST_TRIES, MANIFEST_GAP = 8, 1.0
 
 
-def fetch_missing(host_ip, home, port=felink.PORT_FILES, progress=None):
+def fetch_missing(host_ip, home, port=felink.PORT_FILES, progress=None, tries=MANIFEST_TRIES, sleep=time.sleep):
     """Os arquivos do jogo que o anfitriao serve e que este gabinete NAO tem.
     Um que ele ja tem (outra versao da ROM, a BIOS do Neo Geo) nunca e
     sobrescrito: a party online nao mexe no acervo de ninguem. (ok, faltou)."""
     import json
     import os
     import urllib.request
-    try:
-        with urllib.request.urlopen("http://%s:%d/manifest" % (host_ip, port), timeout=5) as r:
-            manifest = json.load(r)
-    except (OSError, ValueError):
+    manifest = None
+    for attempt in range(max(1, tries)):
+        try:
+            with urllib.request.urlopen("http://%s:%d/manifest" % (host_ip, port), timeout=5) as r:
+                manifest = json.load(r)
+            break
+        except (OSError, ValueError):
+            if attempt + 1 < tries:
+                sleep(MANIFEST_GAP)
+    if manifest is None:
         return False, []
     wanted = [m["path"] for m in manifest if not os.path.exists(os.path.join(home, m["path"]))]
     if not wanted:
@@ -66,7 +76,7 @@ class OnlineLink(felink.Link):
                          local_players=local_players)
         self.tunnel = tunnel
         self.presence = TunnelPresence()
-        self.since = clock()
+        self.rtt_since = None                 # desde quando se espera o ping de alguem (start_now)
         self.file_allow = tunnel.direct       # a ROM so vai a quem chega direto
 
     def poll(self, now):
@@ -80,10 +90,24 @@ class OnlineLink(felink.Link):
         self.profile["input_delay"] = felink.online_delay(rtt if rtt is not None else RTT_DEFAULT, self.profile)
         return self.profile["input_delay"]
 
+    def unmeasured(self):
+        """Os pares ja ligados (direto ou pelo relay) ainda sem o ping medido."""
+        return [p for p in self.tunnel.snapshot()["peers"]
+                if p.get("path") in ("direct", "relay") and p.get("rtt") is None]
+
     def start_now(self):
         if self.role == "host":
-            if self.tunnel.worst_rtt() is None and self.clock() - self.since < RTT_WAIT:
-                return False                  # o ping do tunel ainda vem: o atraso sai dele
+            # O atraso sai do ping de todos: quem acabou de entrar ainda nao tem
+            # o dele. Espera ate RTT_WAIT s, contados de quando a espera comecou
+            # (nao de quando a sala abriu: ela pode ter ficado aberta minutos).
+            now = self.clock()
+            if self.tunnel.worst_rtt() is None or self.unmeasured():
+                if self.rtt_since is None:
+                    self.rtt_since = now
+                if now - self.rtt_since < RTT_WAIT:
+                    return False
+            else:
+                self.rtt_since = None
             self.tune()
         return super().start_now()
 

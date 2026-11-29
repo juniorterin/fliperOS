@@ -777,7 +777,46 @@ class Music:
         self.failed = set()
         self.usable = True
         self.rng = random.Random()    # semeado pelo sistema: cada abertura, uma ordem
+        # O fade (fade): o volume vezes dim (0 a 1); fading = (de, para, desde,
+        # segundos) enquanto anda; quiet: chegou a zero e a faixa esta pausada.
+        self.dim, self.fading, self.quiet = 1.0, None, False
         self.plan()
+
+    def fade(self, up, seconds=1.2, now=None):
+        """Desce o volume ate zero e pausa a faixa onde esta (up False), ou a
+        continua dali subindo o volume (up True; parada, a proxima comeca do
+        zero subindo). Quem chama e o Matchmaker, na sala da party."""
+        now = time.monotonic() if now is None else now
+        target = 1.0 if up else 0.0
+        if self.fading is None and self.dim == target and self.quiet == (not up):
+            return
+        self.fading = (self.dim, target, now, max(0.01, seconds))
+        if up and self.quiet:
+            self.quiet = False
+            try:
+                if self.pg.mixer.get_init() and self.current and not self.held:
+                    self.pg.mixer.music.unpause()
+            except self.pg.error:
+                pass
+
+    def fade_step(self, now=None):
+        """O fade andando (tick): o volume de agora e, no fim da descida, a pausa."""
+        if self.fading is None:
+            return
+        now = time.monotonic() if now is None else now
+        start, target, since, seconds = self.fading
+        k = max(0.0, min(1.0, (now - since) / seconds))
+        self.dim = start + (target - start) * k
+        self.apply_volume()
+        if k >= 1.0:
+            self.fading = None
+            if target == 0.0:
+                self.quiet = True
+                try:
+                    if self.pg.mixer.get_init() and self.current:
+                        self.pg.mixer.music.pause()
+                except self.pg.error:
+                    pass
 
     def plan(self):
         self.files, self.first = music_plan(self.source)
@@ -799,7 +838,7 @@ class Music:
     def apply_volume(self):
         try:
             if self.pg.mixer.get_init():
-                self.pg.mixer.music.set_volume(self.volume / 100.0)
+                self.pg.mixer.music.set_volume(self.volume / 100.0 * self.dim)
         except self.pg.error:
             pass
 
@@ -818,7 +857,10 @@ class Music:
         self.held = on
         try:
             if self.pg.mixer.get_init() and self.current:
-                (self.pg.mixer.music.pause if on else self.pg.mixer.music.unpause)()
+                if on:
+                    self.pg.mixer.music.pause()
+                elif not self.quiet:          # (descida ate o fim no fade: segue pausada)
+                    self.pg.mixer.music.unpause()
         except self.pg.error:
             pass
 
@@ -839,7 +881,7 @@ class Music:
                     break
             try:
                 pg.mixer.music.load(candidate)
-                pg.mixer.music.set_volume(self.volume / 100.0)
+                pg.mixer.music.set_volume(self.volume / 100.0 * self.dim)
                 pg.mixer.music.play()
                 return True
             except pg.error:
@@ -869,7 +911,8 @@ class Music:
     def tick(self):
         """Chamado a cada quadro: quando a faixa acaba (ou ainda nao comecou),
         poe a proxima. Devolve o titulo da faixa que comecou agora, senao None."""
-        if self.held or not self.usable or not self.files or self.source == "off":
+        self.fade_step()
+        if self.quiet or self.held or not self.usable or not self.files or self.source == "off":
             return None
         if self.playing():
             return None

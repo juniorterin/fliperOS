@@ -208,6 +208,63 @@ class ProgramTests(unittest.TestCase):
         self.assertIn("mame:1944", self.ids(mm)[5:])
         mm.draw(time.monotonic())
 
+    def test_a_globe_turns_left_of_the_system_logo(self):
+        import pygame
+        mm = self.make()
+        mmv, fv = mm.mmv, mm.view
+        sheet = mmv.icon("globe_spin")
+        n = sheet.get_width() // sheet.get_height()
+        self.assertEqual((sheet.get_width() % sheet.get_height(), n), (0, 24))
+        mm.abs_now = 100.0
+        first = mm.title_mark()
+        mm.abs_now += 1 / mmv.GLOBE_FPS
+        self.assertIsNot(mm.title_mark(), first)                  # the next step of the turn
+        mm.abs_now = 100.0 + n / mmv.GLOBE_FPS
+        self.assertIs(mm.title_mark(), first)                     # a whole turn
+        # The pair (globe and name; here no logo is made) in the middle of the band.
+        ui = pygame.Surface((fv.WW, fv.HH), pygame.SRCALPHA)
+        fv.title_logo(ui, "NO SUCH SYSTEM", first, "GROOVYMAME")
+        text = fv.title_text("GROOVYMAME", 240 - first.get_width() - fv.TITLE_GAP)
+        gx = (fv.WW - text.get_width() - first.get_width() - fv.TITLE_GAP) // 2
+        self.assertGreater(ui.get_at((gx + first.get_width() // 2, 18)).a, 0)
+        self.assertEqual(ui.get_at((gx - 3, 18)).a, 0)            # a gap before the rainbow
+        # The frontend's own band, without the mark, stays as it was.
+        plain = pygame.Surface((fv.WW, fv.HH), pygame.SRCALPHA)
+        fv.title_logo(plain, "NO SUCH SYSTEM")
+        self.assertEqual(plain.get_bounding_rect().width, 0)
+        mm.draw(time.monotonic())
+
+    def test_the_tab_has_no_view_and_no_commercial_mode(self):
+        fe = self.prog.fefront
+        self.write_frontend({"controls_seen": True, "commercial": True, "coin_minutes": 10, "credit_until": 5.0})
+        mm = self.make()
+        self.assertFalse(mm.commercial)
+        self.assertEqual(mm.fe_options(), [fe.OPT_TRANSITION, fe.OPT_CLONES, fe.OPT_HIDDEN, fe.OPT_CONTROLS,
+                                           fe.OPT_SOUNDS, fe.OPT_POWER])
+        mm.cursor = self.row_of(mm, "mame:garou", online=False)
+        mm.act("tab")
+        for _ in range(5):
+            mm.act("down")                            # past the five game options: TRANSITION, not VIEW
+        self.assertEqual(mm.ov["sel"], fe.OPT_TRANSITION)
+        mm.act("up")
+        self.assertEqual(mm.ov["sel"], 4)
+        mm.ov["sel"] = fe.OPT_POWER
+        mm.act("down")                                # no COMMERCIAL MODE after POWER: back to the top
+        self.assertEqual(mm.ov["sel"], 0)
+        mm.draw(time.monotonic())
+        mm.act("tab")
+        mm.show_clones = False
+        mm.remember()                                 # the frontend's commercial mode stays as it was
+        data = self.read(self.fe_config)
+        self.assertEqual((data["commercial"], data["coin_minutes"], data["credit_until"], data["clones"]),
+                         (True, 10, 5.0, False))
+        # The frontend itself keeps every row (the minutes per coin with the commercial mode on).
+        plain = types.SimpleNamespace(commercial=True)
+        plain.option_count = types.MethodType(fe.Frontend.option_count, plain)
+        self.assertEqual(fe.Frontend.fe_options(plain), list(range(fe.OPT_MODE, fe.OPT_COIN + 1)))
+        plain.commercial = False
+        self.assertEqual(fe.Frontend.fe_options(plain), list(range(fe.OPT_MODE, fe.OPT_COIN)))
+
     def test_the_guide_shows_after_connecting(self):
         mm = self.make("internet", guide=True)
         self.assertEqual((mm.screen, mm.overlay), ("offline", None))      # not over the warning
@@ -288,10 +345,36 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(mm.act("b1"), None)          # TRY AGAIN
         self.assertEqual((len(self.checks), mm.screen), (2, "home"))
 
-    def test_back_on_the_warning_closes(self):
+    def test_back_on_the_warning_asks_then_closes(self):
         mm = self.make("server")
         mm.act("right")
-        self.assertEqual(mm.act("b1"), "quit")
+        self.assertIsNone(mm.act("b1"))                       # BACK: the question first, NO chosen
+        self.assertEqual((mm.overlay, mm.ov["sel"]), ("exit", 1))
+        mm.draw(time.monotonic())
+        mm.act("b1")                                          # NO: still on the warning
+        self.assertEqual((mm.overlay, mm.screen), (None, "offline"))
+        mm.act("b2")                                          # 2 asks too
+        mm.act("left")
+        self.assertEqual(mm.act("b1"), "quit")                # YES
+
+    def test_leaving_the_matchmaker_asks_first(self):
+        mm = self.make()
+        mm.act("b2")                                          # 2 on the list: the frontend's question...
+        self.assertEqual(mm.overlay, "exit")
+        self.assertEqual(mm.EXIT_QUESTION, "LEAVE THE MATCHMAKER?")     # ...with the Matchmaker's words
+        mm.draw(time.monotonic())
+        mm.act("b2")                                          # 2 again: it stays
+        self.assertIsNone(mm.overlay)
+        # While connecting, too; the guide waits for the question to close.
+        mm.after_connect, mm.screen = ("guide", {}), "checking"
+        mm.act("b2")
+        self.assertEqual(mm.overlay, "exit")
+        mm.screen = "home"
+        mm.tick(time.monotonic())
+        self.assertEqual(mm.overlay, "exit")
+        mm.act("b1")                                          # NO
+        mm.tick(time.monotonic())
+        self.assertEqual(mm.overlay, "guide")
 
     def to_lobby(self, mm):
         """1 on the game: its card; the LOBBY tile is the last one."""
@@ -413,11 +496,126 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(mm.room_view()["status"], "more")
         mm.draw(time.monotonic())
         party = mm.party
+        mm.act("b2")                                  # leaving asks first, with NO chosen
+        self.assertEqual((mm.overlay, mm.ov["sel"]), ("leave", 1))
+        mm.draw(time.monotonic())
+        mm.act("b1")                                  # NO: still in the room
+        self.assertEqual((mm.overlay, mm.screen, party.left), (None, "room", False))
         mm.act("b2")
+        mm.act("left")                                # YES
+        mm.act("b1")
         self.assertTrue(party.left)
         self.assertIsNone(mm.party)
-        self.assertEqual(mm.screen, "home")
+        self.assertEqual((mm.screen, mm.overlay), ("home", None))
         self.assertEqual(mm.cursor, self.row_of(mm, "mame:xmen"))
+
+    def test_the_room_fades_the_music_out_pings_the_sonar_and_fades_it_back(self):
+        mm = self.with_parties(self.make())
+        fades, pings = [], []
+        mm.music.fade = lambda up, seconds=1.2, now=None: fades.append((up, seconds))
+        mm.play_sonar = lambda: pings.append(1)
+        self.addCleanup(setattr, mm.mp, "OnlineParty", mm.mp.OnlineParty)
+        mm.mp.OnlineParty = self.fake_party_class([])
+        self.card_on(mm, "mame:xmen")
+        mm.card["sel"] = [t["kind"] for t in mm.card["tiles"]].index("party")
+        mm.act("b1")
+        self.assertEqual(fades, [(False, self.prog.MUSIC_OUT)])
+        # The waiting text pulses with the sonar: lit on each ping, dark half way, in 5 steps of colour.
+        ping, every = mm.sonar_next, self.prog.SONAR_EVERY
+        self.assertEqual((mm.pulse(ping), mm.pulse(ping + every / 2), mm.pulse(ping + every)), (1.0, 0.0, 1.0))
+        self.assertEqual(sorted({mm.pulse(ping + every * i / 100) for i in range(100)}), [0.0, 0.25, 0.5, 0.75, 1.0])
+        t0 = mm.sonar_next - self.prog.SONAR_FIRST
+        mm.tick(t0 + 0.5)
+        self.assertEqual(pings, [])                   # the first ping a moment after coming in
+        mm.tick(t0 + self.prog.SONAR_FIRST)
+        mm.tick(t0 + self.prog.SONAR_FIRST + 1.0)
+        mm.tick(t0 + self.prog.SONAR_FIRST + self.prog.SONAR_EVERY)
+        self.assertEqual(len(pings), 2)
+        self.online.inbox = [{"t": "party", "op": "opened", "party": "p3", "addr": "10.207.3.1"}]
+        mm.tick(t0 + 6.0)
+        mm.party.link._lobby = self.shots.lobby_of(["10.207.3.1"], role="host", plan={"n": 2}, left=2.0)
+        before = len(pings)
+        mm.tick(t0 + 20.0)                            # the countdown to the game: no ping
+        self.assertEqual(len(pings), before)
+        mm.act("b2")
+        self.assertEqual(mm.overlay, "leave")
+        top = self.pygame_surface()
+        mm.mmv.draw_leave(mm, top, 0.0)               # the host closes the party for everyone
+        mm.act("left")
+        mm.act("b1")
+        self.assertEqual(fades[-1], (True, self.prog.MUSIC_IN))
+        self.assertIsNone(mm.sonar_next)
+        mm.tick(t0 + 40.0)
+        self.assertEqual(len(pings), before)
+
+    def test_a_full_room_counts_down_in_the_middle_and_switches_off_like_a_tv(self):
+        mm = self.with_parties(self.make())
+        self.card_on(mm, "mame:xmen")
+        mm.card["sel"] = [t["kind"] for t in mm.card["tiles"]].index("party")
+        mm.act("b1")
+        mm.pending = None
+        lobby = self.shots.lobby_of(["10.207.3.1", "10.207.3.2"], role="host", plan={"n": 2}, left=2.5)
+        lobby.update(first=1, take=1)
+        mm.party = self.shots.FakeParty("10.207.3.1", [], lobby, role="host")
+        view = mm.room_view()
+        self.assertEqual((view["status"], view["first"], view["take"]), ("starting", 1, 1))
+
+        def middle(left):
+            mm.party.link._lobby["left"] = left
+            mm.draw(time.monotonic())
+            return [tuple(mm.back.get_at((x, y)))[:3] for x in range(130, 190, 3) for y in range(90, 150, 3)]
+        three, two = middle(2.5), middle(1.5)
+        self.assertNotEqual(three, two)                            # 3 then 2, in the middle
+        self.assertEqual(middle(2.4), three)                       # the same second, the same number
+        mm.party.link._lobby["left"] = 0.0
+        mm.draw(time.monotonic())                                  # the TV is off: all dark when the game opens
+        space = tuple(mm.view.T.SPACE)[:3]
+        self.assertEqual({tuple(mm.back.get_at((x, y)))[:3] for x in range(0, 320, 16) for y in range(0, 240, 16)},
+                         {space})
+
+    def pygame_surface(self):
+        import pygame
+        return pygame.Surface((320, 240), pygame.SRCALPHA)
+
+    def test_the_music_fades_out_pausing_where_it_was_and_back_in(self):
+        import fesound
+
+        class Mixer:
+            def __init__(self):
+                self.calls, self.volume = [], None
+
+            def get_init(self):
+                return True
+
+            def set_volume(self, v):
+                self.volume = v
+
+            def pause(self):
+                self.calls.append("pause")
+
+            def unpause(self):
+                self.calls.append("unpause")
+
+            def get_busy(self):
+                return True
+        music = Mixer()
+        pg = types.SimpleNamespace(mixer=types.SimpleNamespace(get_init=music.get_init, music=music), error=Exception)
+        m = fesound.Music(pg, source="off", volume=40)
+        m.current = "/x/track.mp3"
+        m.fade(False, 1.0, now=10.0)
+        m.fade_step(now=10.5)
+        self.assertAlmostEqual(music.volume, 0.2)     # half way down
+        m.fade_step(now=11.0)
+        self.assertEqual((music.volume, m.quiet, music.calls), (0.0, True, ["pause"]))
+        m.hold(True)
+        m.hold(False)                                 # a preview video ending does not wake it
+        self.assertEqual(music.calls, ["pause", "pause"])
+        m.fade(True, 2.0, now=20.0)
+        self.assertEqual(music.calls[-1], "unpause")  # where it was, from silence
+        m.fade_step(now=21.0)
+        self.assertAlmostEqual(music.volume, 0.2)
+        m.fade_step(now=22.0)
+        self.assertEqual((music.volume, m.quiet, m.fading), (0.4, False, None))
 
     def test_a_full_party_comes_back_with_the_reason(self):
         mm = self.with_parties(self.make())

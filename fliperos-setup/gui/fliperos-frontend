@@ -1263,7 +1263,7 @@ class Frontend:
             self.say(MODE_NAMES[self.mode])
         elif a == "tab":
             # Sem jogo na lista, so as opcoes do frontend.
-            self.overlay, self.ov = "options", {"sel": 0 if self.game() else OPT_MODE}
+            self.overlay, self.ov = "options", {"sel": 0 if self.game() else self.fe_options()[0]}
         return None
 
     def set_mode(self, step):
@@ -1537,6 +1537,12 @@ class Frontend:
     def option_count(self):
         return OPT_COIN + 1 if self.commercial else OPT_COIN
 
+    def fe_options(self):
+        """As linhas das opcoes do frontend no Tab (OPT_*), na ordem: todas, e
+        os minutos por ficha so com o modo comercial ligado. Quem herda o
+        frontend tira as que nao valem nele (feview.draw_options desenha estas)."""
+        return list(range(OPT_MODE, self.option_count()))
+
     # ── A dialog dos clones (tela cheia e grade) ──
     def open_clones(self, g, clones):
         """O jogo pai com clones, na tela cheia ou na grade: a dialog com todas as
@@ -1764,7 +1770,9 @@ class Frontend:
             # desligar no jogo, o modo comercial e os minutos de cada ficha.
             sel = self.ov["sel"]
             if a in ("up", "down"):
-                self.ov["sel"] = (sel + (1 if a == "down" else -1)) % self.option_count()
+                rows = list(range(OPT_MODE)) + self.fe_options()
+                at = rows.index(sel) if sel in rows else 0
+                self.ov["sel"] = rows[(at + (1 if a == "down" else -1)) % len(rows)]
             elif sel == OPT_POWER and a in ("left", "right", "b1"):
                 self.power_exit = not self.power_exit
                 self.remember()

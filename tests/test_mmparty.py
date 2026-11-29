@@ -99,6 +99,37 @@ class FileServerTests(unittest.TestCase):
         finally:
             srv.stop()
 
+    def test_a_guest_asking_before_the_host_sees_it_direct_tries_again(self):
+        host, guest = tempfile.mkdtemp(), tempfile.mkdtemp()
+        os.makedirs(os.path.join(host, "roms"))
+        with open(os.path.join(host, "roms", "g.zip"), "wb") as f:
+            f.write(b"game")
+        wire = felink.Wire("lo", "127.0.0.1", "255.0.0.0", "127.255.255.255")
+        asked = []
+
+        def allow(ip):
+            asked.append(ip)
+            return len(asked) > 2                    # the host sees the path direct on the third ask
+        srv = felink.FileServer(wire, host, ["roms/g.zip"], port=0, allow_ip=allow)
+        port = srv.httpd.server_address[1]
+        srv.start()
+        naps = []
+        try:
+            ok, missing = mmparty.fetch_missing("127.0.0.1", guest, port=port, sleep=naps.append)
+            self.assertEqual((ok, missing), (True, []))
+            with open(os.path.join(guest, "roms", "g.zip"), "rb") as f:
+                self.assertEqual(f.read(), b"game")
+            self.assertEqual(naps, [mmparty.MANIFEST_GAP] * 2)
+            # Never allowed: it gives up after the tries.
+            asked.clear()
+            srv.allow_ip = lambda ip: False
+            naps.clear()
+            self.assertEqual(mmparty.fetch_missing("127.0.0.1", tempfile.mkdtemp(), port=port, tries=3,
+                                                   sleep=naps.append), (False, []))
+            self.assertEqual(len(naps), 2)
+        finally:
+            srv.stop()
+
 
 class FakeTunnel:
     def __init__(self, addr, rtt=None):
@@ -242,6 +273,23 @@ class OnlineLinkTests(unittest.TestCase):
         self.assertEqual(link.tune(), 2)
         self.assertEqual(link.profile["input_delay"], 2)
         self.assertEqual(link.file_allow, tunnel.direct)
+
+    def test_a_room_open_for_long_still_waits_for_the_ping_of_who_just_came(self):
+        tunnel = FakeTunnel("10.207.0.1", rtt=3)
+        tunnel.peers = [{"id": 2, "addr": "10.207.0.2", "path": "direct", "rtt": 3}]
+        clock = [100.0]                                     # the room has been open for 100 s
+        link = mmparty.OnlineLink(tempfile.mkdtemp(), tunnel, "MANGO", ident="abc", local_players=1,
+                                  clock=lambda: clock[0])
+        link.role, link.profile = "host", dict(LOCKSTEP)
+        tunnel.peers.append({"id": 3, "addr": "10.207.0.3", "path": "direct", "rtt": None})
+        started = []
+        link.party = type("P", (), {"start": lambda self: started.append(1) or None})()
+        self.assertFalse(link.start_now())                  # the newcomer's ping is on its way
+        clock[0] += mmparty.RTT_WAIT - 0.5
+        self.assertFalse(link.start_now())
+        tunnel.peers[1]["rtt"], tunnel.rtt = 4, 4
+        link.start_now()                                    # measured: the delay from the real ping
+        self.assertEqual((link.profile["input_delay"], link.rtt_since, started), (1, None, [1]))
 
 
 if __name__ == "__main__":

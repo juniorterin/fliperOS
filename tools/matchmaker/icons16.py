@@ -83,6 +83,63 @@ def globe(size, lit=True):
     return im
 
 
+# The continents of the spinning globe: (longitude, latitude, half width,
+# half height) in degrees, rough shapes that still read at 14 pixels.
+CONTINENTS = [(-100, 45, 34, 22), (-62, -16, 17, 28), (20, 4, 21, 31), (14, 52, 20, 11), (95, 46, 46, 21),
+              (135, -25, 17, 10)]
+
+
+def spinning_sphere(size, turn, lit=True):
+    """The ball of sphere() turned `turn` (0..1 of a turn) around its axis:
+    the continents live in longitude and latitude, so they go round."""
+    im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    px = im.load()
+    r = size / 2 - 1
+    cx = cy = size / 2
+    lx, ly = cx - r * 0.45, cy - r * 0.45
+    spin = 2 * math.pi * turn
+    for y in range(size):
+        for x in range(size):
+            dx, dy = x + 0.5 - cx, y + 0.5 - cy
+            if dx * dx + dy * dy > r * r:
+                continue
+            nx, ny = dx / r, dy / r
+            nz = math.sqrt(max(0.0, 1 - nx * nx - ny * ny))
+            lat = math.degrees(math.asin(max(-1.0, min(1.0, -ny))))
+            lon = math.degrees(math.atan2(nx, nz) + spin)
+            on_land = False
+            for bx, by, bw, bh in CONTINENTS:
+                dlon = (lon - bx + 180) % 360 - 180
+                if (dlon / bw) ** 2 + ((lat - by) / bh) ** 2 <= 1:
+                    on_land = True
+                    break
+            k = math.hypot(x + 0.5 - lx, y + 0.5 - ly) / (2 * r)
+            px[x, y] = _tone(LAND if on_land else OCEAN, k if lit else min(1, k + 0.35)) + (255,)
+    outline_all(im, OCEAN[0])
+    return im
+
+
+def globe_spin(size, frames=24):
+    """The online globe (globe(): the Earth and the orbit) turning: a strip of
+    `frames` squares of `size`, one step of the turn each, from west to east.
+    The program shows them in order (pixel art, no scaling between them)."""
+    pad = max(2, size // 8)
+    sheet = Image.new("RGBA", (size * frames, size), (0, 0, 0, 0))
+    for f in range(frames):
+        im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        ring_back = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        ring_over(ring_back, CYAN, front=False)
+        im.alpha_composite(ring_back)
+        im.alpha_composite(spinning_sphere(size - 2 * pad, f / frames), (pad, pad))
+        ring_over(im, YELLOW, front=True)
+        d = ImageDraw.Draw(im)
+        # The two sparks of the orbit, at the ends (as in globe()), one lit at a time.
+        ends = ((size - 3, size // 2 + 1), (2, size // 2 - 1))
+        d.point(ends[(f // (frames // 4)) % 2], fill=WHITE + (255,))
+        sheet.alpha_composite(im, (f * size, 0))
+    return sheet
+
+
 def cabinet_sprite(w, h, mat):
     """A little arcade cabinet in profile, shaded."""
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
