@@ -5,13 +5,16 @@ their NICK#tag, the bans, and when new identities were made from an address
 (a limit against making accounts in a loop). Phase 2 adds the relay
 credentials handed out (turn.py: the month's count against the cap) and
 the last game each cabinet played (the card a host sees before letting it
-into a party).
+into a party), with the history of its last HISTORY_MAX different games
+online (the Matchmaker's RECENT).
 """
 import sqlite3
 import threading
 import time
 
 from . import identity
+
+HISTORY_MAX = 50        # the games of a cabinet's history online (the Matchmaker's RECENT)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cabinets (
@@ -50,6 +53,12 @@ CREATE TABLE IF NOT EXISTS played (
     cabinet_id INTEGER PRIMARY KEY REFERENCES cabinets (id),
     game TEXT NOT NULL,
     at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS history (
+    cabinet_id INTEGER NOT NULL REFERENCES cabinets (id),
+    game TEXT NOT NULL,
+    at REAL NOT NULL,
+    PRIMARY KEY (cabinet_id, game)
 );
 CREATE INDEX IF NOT EXISTS turn_month ON turn (month);
 CREATE INDEX IF NOT EXISTS turn_cabinet ON turn (cabinet_id, at);
@@ -126,9 +135,21 @@ class Store:
         return self.db.execute("SELECT * FROM cabinets WHERE id = ?", (cab_id,)).fetchone()
 
     def played(self, cab_id, game):
-        """The game a cabinet started playing now (its last game)."""
+        """The game a cabinet started playing now (its last game), at the top
+        of its history; the history keeps the HISTORY_MAX newest games."""
+        now = self.clock()
         with self.lock:
-            self.db.execute("INSERT OR REPLACE INTO played VALUES (?, ?, ?)", (cab_id, game, self.clock()))
+            self.db.execute("INSERT OR REPLACE INTO played VALUES (?, ?, ?)", (cab_id, game, now))
+            self.db.execute("INSERT OR REPLACE INTO history VALUES (?, ?, ?)", (cab_id, game, now))
+            self.db.execute("DELETE FROM history WHERE cabinet_id = ? AND game NOT IN "
+                            "(SELECT game FROM history WHERE cabinet_id = ? ORDER BY at DESC LIMIT ?)",
+                            (cab_id, cab_id, HISTORY_MAX))
+
+    def history(self, cab_id):
+        """The different games a cabinet played online, the newest first (at most HISTORY_MAX)."""
+        rows = self.db.execute("SELECT game FROM history WHERE cabinet_id = ? ORDER BY at DESC LIMIT ?",
+                               (cab_id, HISTORY_MAX)).fetchall()
+        return [r["game"] for r in rows]
 
     def last_played(self, cab_id):
         """(game, when) of the last game a cabinet played, or None."""

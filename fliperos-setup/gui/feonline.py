@@ -37,6 +37,7 @@ PROTOCOL = 1
 PUBKEY = {"kid": "2cf268e1d202ad3a", "public": "5mRFlFqk05QC2bEHa21ZeVP85xyVxBbl6ODGTCv_dok"}
 PING_EVERY = 10.0
 FAV_MAX = 50            # os favoritos do Matchmaker que o servidor olha (hub.FAVOURITES_MAX)
+HISTORY_MAX = 50        # os ultimos jogos online que o servidor guarda (store.HISTORY_MAX)
 BACKOFF = (1, 2, 4, 8, 15, 30)
 
 
@@ -151,7 +152,7 @@ class Online:
         self.ws = None
         self.thread = None
         self.state = {"status": "connecting", "error": None, "me": None, "profile": None, "verified": None,
-                      "counts": {}, "rooms": {}, "rtt": None}
+                      "counts": {}, "rooms": {}, "rtt": None, "history": []}
         self.presence_fields = {"state": "idle"}
         self.watching = None
         self.fav_games = None           # os favoritos do Matchmaker (favourites), de novo a cada conexao
@@ -260,6 +261,11 @@ class Online:
                 self.changed.set()
             elif kind == "profile":
                 self._set(profile=msg.get("profile"), verified=verify_profile(msg.get("profile") or {}))
+            elif kind == "history":
+                # Os ultimos jogos diferentes jogados online (o RECENT do Matchmaker), o mais novo antes.
+                games = msg.get("games")
+                self._set(history=[g for g in games if isinstance(g, str)][:HISTORY_MAX]
+                          if isinstance(games, list) else [])
             elif kind in ("party", "signal", "turn"):
                 self.inbox.append(msg)
                 self.changed.set()

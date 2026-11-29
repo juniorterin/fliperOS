@@ -31,6 +31,8 @@ Client to server:
 Server to client:
     {"t": "welcome", "id": 7, "nick": "MANGO", "tag": "a7k2"}
     {"t": "profile", "profile": {"kid", "payload", "sig"}}   (right after welcome, and on {"t": "profile"})
+    {"t": "history", "games": ["mame:sf2ce", ...]}   (its last 50 different games online, the newest first:
+                                                      after the profile, and again when it starts one)
     {"t": "error", "code": "banned" | "nick" | "secret" | "signups" | "hello" | "version"}
     {"t": "counts", "games": {"mame:sf2ce": {"players": 5, "looking": 2}}}
     {"t": "room", "game": "mame:sf2ce", "players": [...]}
@@ -162,6 +164,7 @@ class Server:
             player.info["conn"] = msg["conn"]
         await self.send(ws, {"t": "welcome", "id": cab_id, "nick": nick, "tag": tag})
         await self.send(ws, {"t": "profile", "profile": self.signed_profile(cab_id)})
+        await self.send(ws, {"t": "history", "games": self.store.history(cab_id)})
         return player
 
     async def handler(self, ws):
@@ -197,6 +200,7 @@ class Server:
                     self.hub.update(player, fields)
                     if playing and player.info["game"]:
                         self.store.played(player.id, player.info["game"])    # its last game (the card)
+                        await player.send({"t": "history", "games": self.store.history(player.id)})
                 elif kind == "party":
                     await self.party(player, msg)
                 elif kind == "signal":

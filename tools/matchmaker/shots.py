@@ -69,6 +69,8 @@ SYSTEMS = [
 ALL_GAMES = {"name": "All Games", "rules": [], "sort_by": "", "reverse": False, "limit": 0}
 FOUR_PLAYERS = {"name": "4 Players", "rules": [{"field": "Players", "op": "equals", "what": "4"}], "sort_by": "",
                 "reverse": False, "limit": 0}
+# The cabinet's last games online (the server's history, the newest first): the RECENT group.
+HISTORY = ["mame:xmen", "flycast:mvsc2", "mame:samsho2", "mame:sf2ce"]
 COUNTS = {
     "mame:sf2ce": {"players": 8, "looking": 3}, "mame:kof98": {"players": 3, "looking": 1},
     "mame:xmen": {"players": 3, "looking": 0}, "mame:rbff2": {"players": 2, "looking": 1},
@@ -208,7 +210,7 @@ class FakeOnline:
 
     def __init__(self, status="online"):
         self.state = {"status": status, "error": None, "me": dict(ME), "profile": None, "verified": None,
-                      "counts": COUNTS, "rooms": {}, "rtt": 31}
+                      "counts": COUNTS, "rooms": {}, "rtt": 31, "history": []}
         self.changed = threading.Event()
         self.sent = []
 
@@ -321,6 +323,7 @@ def seen_controls(prog):
 def make_program(prog, art=None, check="ok", status="online", nick="BIGBLUE"):
     """The Matchmaker with the fake library and session, drawn without video."""
     online = FakeOnline(status)
+    online.state["history"] = list(HISTORY)          # the prints show RECENT with the last games online
     mm = prog.Matchmaker(types.SimpleNamespace(shot="x"), library=fake_library(art), online=online,
                          check=lambda: check, netplay_core=lambda k: k == "retroarch/fbneo", nick=nick)
     return mm, online
@@ -413,6 +416,12 @@ def shots(out, art, logos=None):
     mm.act("b2")
     assert mm.overlay is None
     save(mm, "02-home")
+    mm.groups_open.add("recent")                     # RECENT: the last games played online, the newest first
+    mm.rebuild()
+    mm.cursor = rows_where(mm, lambda r: r[2] == ("in", "recent"))
+    save(mm, "02b-home-recent-online")
+    mm.groups_open.discard("recent")
+    mm.rebuild()
     mm.cursor = online_row(mm, "mame:rbff2")
     save(mm, "03-home-not-on-this-cabinet")
     mm.cursor = list_row(mm, "mame:samsho2")

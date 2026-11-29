@@ -178,6 +178,21 @@ class PartyRuleTests(unittest.TestCase):
         _, notes = self.parties.open_party(self.a, "mame:sf2ce", "groovymame", 4)
         self.assertFalse([m for _, m in notes if m["op"] == "favourite"])
 
+    def test_the_history_is_the_last_fifty_different_games_newest_first(self):
+        t = [1000.0]
+        store = Store(":memory:", clock=lambda: t[0])
+        cab, _, _ = store.register("a" * 64, "MANGO", "10.0.0.1")
+        for game in ("mame:sf2ce", "mame:kof98", "mame:sf2ce"):        # sf2ce again: it goes back on top
+            t[0] += 1
+            store.played(cab, game)
+        self.assertEqual(store.history(cab), ["mame:sf2ce", "mame:kof98"])
+        for i in range(60):
+            t[0] += 1
+            store.played(cab, "mame:g%02d" % i)
+        hist = store.history(cab)
+        self.assertEqual((len(hist), hist[0], hist[-1]), (50, "mame:g59", "mame:g10"))
+        self.assertEqual(store.last_played(cab)[0], "mame:g59")
+
     def test_favourites_are_game_ids_at_most_fifty(self):
         games = ["mame:g%d" % i for i in range(60)]
         self.assertEqual(len(clean_favourites(games)), 50)
@@ -399,6 +414,16 @@ class PartyServerTests(unittest.IsolatedAsyncioTestCase):
                 break
             await asyncio.sleep(0.02)
         self.assertEqual(self.server.store.last_played(guest_id)[0], "mame:sf2ce")
+
+    async def test_the_history_comes_after_the_profile_and_when_a_game_starts(self):
+        secret = secrets.token_hex(32)
+        ws, cab_id = await self.cabinet("MANGO", secret)
+        self.assertEqual((await self.next_of(ws, "history"))["games"], [])
+        await self.send(ws, t="presence", state="playing", game="mame:sf2ce", emu="groovymame")
+        self.assertEqual((await self.next_of(ws, "history"))["games"], ["mame:sf2ce"])
+        await ws.close()
+        again, _ = await self.cabinet("MANGO", secret)                 # the same identity, later
+        self.assertEqual((await self.next_of(again, "history"))["games"], ["mame:sf2ce"])
 
     async def test_the_favourites_of_a_cabinet_bring_the_notice_of_a_party(self):
         host, host_id = await self.cabinet("MANGO")

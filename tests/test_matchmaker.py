@@ -665,6 +665,21 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(len(mm.favs()), 49)
         self.assertNotIn("mame:sf2ce", self.online.sent[-1][1])
 
+    def test_recent_is_the_last_games_played_online(self):
+        # The server's history (the newest first, up to 50): on each page, its
+        # games that are here, in that order; another page's and a game this
+        # cabinet does not have stay out.
+        mm = self.make()
+        self.online.state["history"] = ["mame:xmen", "flycast:mvsc2", "mame:nothere", "mame:sf2ce"]
+        mm.refresh()
+        mm.groups_open.add("recent")
+        mm.rebuild()
+        ids = self.ids(mm)
+        at = ids.index("@recent")
+        self.assertEqual(ids[at + 1:at + 3], ["mame:xmen", "mame:sf2ce"])
+        self.assertNotIn("mame:sf2ce", ids[at + 3:at + 4])
+        self.assertEqual(self.prog.RECENT_MAX, 50)
+
     def favourite_note(self, pid, gid, nick="MANGO"):
         return {"t": "party", "op": "favourite", "party": pid, "game": gid, "emu": "mame",
                 "host": {"id": 9, "nick": nick, "tag": "a7k2"}, "places": "1/4", "max": 4, "approve": False}

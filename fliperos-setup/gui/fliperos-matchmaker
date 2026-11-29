@@ -91,6 +91,9 @@ NICK_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -"
 # party usam esses; o servidor sabe deles (feonline.favourites) e avisa quando
 # alguem abre uma party num deles.
 FAV_MAX = 50
+# O grupo RECENT daqui sao os jogos jogados online (o historico que o servidor
+# guarda por identidade, feonline "history"), ate RECENT_MAX, nao os do gabinete.
+RECENT_MAX = 50
 # O aviso de party num favorito: um de cada vez, NOTICE_TIME s na tela (1
 # entra, 2 dispensa; as setas seguem para a lista). Um que esperou na fila
 # mais que NOTICE_STALE s (numa sala, numa copia) ja nao vale.
@@ -219,7 +222,22 @@ class Matchmaker(fefront.Frontend):
         # a biblioteca marca os jogos (o grupo FAVOURITES) e grava pelo Matchmaker.
         lib.favourites = self.fav_pairs
         lib.set_favourite = self.set_fav
+        # O RECENT daqui: os ultimos jogados online (o servidor), nao os do gabinete.
+        lib.recent = self.recent_online
         return lib
+
+    def recent_online(self, games, count=RECENT_MAX):
+        """Os jogos desta pagina entre os ultimos RECENT_MAX jogados online
+        (o historico do servidor, o mais novo antes): o grupo RECENT daqui."""
+        cat = self.category()
+        if cat is None:
+            return []
+        by_id = {}
+        for g in games:
+            gid = self.md.game_id(cat["page"], g)
+            if gid:
+                by_id.setdefault(gid, g)
+        return [by_id[i] for i in self.snap.get("history") or [] if i in by_id][:count]
 
     # ── Os favoritos do Matchmaker (ate FAV_MAX) ──
     def favs(self):
