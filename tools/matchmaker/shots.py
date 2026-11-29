@@ -599,7 +599,7 @@ def countdown_frames(mm, out):
     frames = os.path.join(out, "countdown-frames")
     os.makedirs(frames, exist_ok=True)
     n = 0
-    left = 3.2
+    left = 3.0
     while left > -0.04:
         mm.party.link._lobby = dict(lobby, left=max(0.0, left), first=2, take=1)
         mm.draw(3000.0 + n / 30)

@@ -727,13 +727,38 @@ class ProgramTests(unittest.TestCase):
         view = mm.room_view()
         self.assertEqual((view["status"], view["first"], view["take"]), ("starting", 1, 1))
 
+        import mmview as v
+
         def middle(left):
             mm.party.link._lobby["left"] = left
             mm.draw(time.monotonic())
-            return [tuple(mm.back.get_at((x, y)))[:3] for x in range(130, 190, 3) for y in range(90, 150, 3)]
+            return [tuple(mm.back.get_at((x, y)))[:3] for x in range(130, 190, 3)
+                    for y in range(v.COUNT_Y, v.COUNT_Y + 56, 3)]
         three, two = middle(2.5), middle(1.5)
         self.assertNotEqual(three, two)                            # 3 then 2, in the middle
         self.assertEqual(middle(2.4), three)                       # the same second, the same number
+
+        # Above the number, the gloves of the duel (in place of GET READY):
+        # off the screen when the room fills, touching in the middle with the
+        # palette flash, and pulling back at each new second.
+        import felink
+        import pygame
+        lw, rw = v.icon("bump_left").get_width(), v.icon("bump_right").get_width()
+
+        def bump(since, beat=0.5):
+            surf = pygame.Surface((320, 240), pygame.SRCALPHA)
+            return v.draw_bump(surf, since, beat), surf.get_bounding_rect()
+        self.assertEqual(bump(0.0)[1].width, 0)                     # the room just filled: both off the screen
+        touch = len(v.BUMP_IN) * v.BUMP_STEP
+        self.assertTrue(bump(touch + 0.02)[0])                      # the touch flashes
+        flash, box = bump(touch + 0.4)
+        self.assertFalse(flash)
+        self.assertEqual((box.x, box.width), (160 - v.BUMP_GAP // 2 - lw, lw + rw + v.BUMP_GAP))   # touching in the middle
+        flash, recoil = bump(1.01, 0.01)                            # a new second: each pulls back, then bumps again
+        self.assertEqual(recoil.width, box.width + 2 * v.BUMP_RECOIL)
+        mm.party.link._lobby["left"] = felink.COUNTDOWN - (touch + 0.02)
+        mm.draw(time.monotonic())
+        self.assertEqual(tuple(mm.back.get_at((4, 236)))[:3], v.BUMP_TINT)   # the flash swaps the whole palette
         mm.party.link._lobby["left"] = 0.0
         mm.draw(time.monotonic())                                  # the TV is off: all dark when the game opens
         space = tuple(mm.view.T.SPACE)[:3]

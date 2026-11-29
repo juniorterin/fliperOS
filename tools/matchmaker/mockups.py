@@ -1487,15 +1487,16 @@ def duel_frames():
 
 
 def names(cv):
+    # The names and the FT5 with the shadow of the DUEL! title (1 pixel, at 8 px).
     me, other = "YOU", tag_of(PLAYERS["mango"])
-    cv.center(138, me, PINK, 0, 160)
+    big_center(cv, 138, me, PINK, size=8, x0=0, x1=160)
     cv.paste_icon(iconlab.chosen("cable", 10), 76, 150)
-    cv.center(138, other, YELLOW, 160, W)
+    big_center(cv, 138, other, YELLOW, size=8, x0=160, x1=W)
     cv.paste_icon(iconlab.chosen("cable", 10), 236, 150)
     lg = logo("sf2ce", 150, 44)
     if lg is not None:
         cv.paste_icon(lg, (W - lg.width) // 2, 164)
-    cv.center(220, "FT5", CYAN)
+    big_center(cv, 220, "FT5", CYAN, size=8)
 
 
 # ------------------------------------------------------------ 10, 11: waiting rooms

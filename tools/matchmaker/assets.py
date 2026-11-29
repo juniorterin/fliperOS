@@ -49,6 +49,12 @@ def build():
         out["online_dim_%d" % size] = iconlab.chosen("online", size, False)
     out["gloves_tile"] = at_width(gloves(), 38)
     out["gloves_big"] = gloves()
+    # The countdown of a full party room: each glove of the bump on its own, at
+    # 2x (mmview.draw_countdown slides them in until they touch).
+    opt = fists.OPTIONS[FIST]
+    for name, im in (("bump_left", opt["left"]()), ("bump_right", opt["right"]().transpose(Image.FLIP_LEFT_RIGHT))):
+        im = im.crop(im.getbbox())
+        out[name] = im.resize((im.width * 2, im.height * 2), Image.NEAREST)
     for h in (10, 14):
         out["gloves_%d" % h] = at_height(gloves(spark=False), round(h * GLOVE_K))
     for name in ("lobby", "replay", "friend", "watch"):

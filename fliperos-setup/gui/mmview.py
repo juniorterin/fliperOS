@@ -637,9 +637,8 @@ def draw_room(mm, ui, now):
             W.text(s, "YOU" if host.get("you") else tag_text(host, pw + 8), T.PINK if host.get("you") else T.FG,
                    px, y + 11)
         y += 28
+        # (comecando: nada aqui; a contagem grande, com as luvas, ja esta por cima)
         text, color = ROOM_STATUS.get(room["status"], ("", T.COMMENT))
-        if room["status"] == "starting":
-            text, color = "STARTING %d" % max(1, int(room.get("left") or 0) + 1), T.GREEN
         if room["status"] in ("failed", "closed") and room.get("message"):
             text = room["message"]
         if room["status"] in PULSING:
@@ -739,29 +738,84 @@ COUNT_SCALE = 7        # o numero da contagem: a fonte de 8 px, 7 vezes (sem sua
 COUNT_FLASH = 0.12      # o numero novo aparece branco por isso (troca de paleta) e depois no degrade
 
 
+# As luvas da contagem (o toque de punhos do duelo, no lugar do GET READY):
+# entram das bordas em degraus inteiros, se tocam no meio com o clarao (a
+# troca de paleta e o estouro branco, depois amarelo) e, a cada segundo novo,
+# recuam e batem de novo junto com o numero. icons/matchmaker/bump_left e
+# bump_right: as luvas de fists.py, 2 vezes.
+BUMP_IN = (160, 110, 64, 30, 10, 0)     # quanto cada luva ainda esta longe do toque, um degrau por BUMP_STEP
+BUMP_STEP = 0.06
+BUMP_Y = 40                             # o alto das luvas
+COUNT_Y = 118                           # o alto do numero, embaixo delas (e do estouro)
+BUMP_GAP = 2                            # a folga entre as duas no toque
+BUMP_FLASH = 0.07                       # o clarao do toque: o fundo na cor de BUMP_TINT e o estouro branco
+BUMP_BURST = 0.08                       # cada degrau do estouro amarelo depois do clarao
+BUMP_TINT = (0x3A, 0x1A, 0x40)
+BUMP_RAYS = ((18, 34), (22, 40), (26, 46))  # o estouro atras das luvas: do clarao (branco) e os dois amarelos crescendo
+BUMP_RECOIL = 4                         # o recuo de cada luva a cada segundo novo
+BUMP_BEAT = 0.06                        # quanto dura o recuo, e depois o estouro pequeno da batida
+BUMP_SMALL = (18, 30)
+TEXT_SHADOW = (0x6A, 0x4C, 0x9C)       # a sombra de 1 pixel dos textos sobre a contagem (a do DUEL! dos desenhos)
+
+
+def draw_bump(surf, since, beat):
+    """As duas luvas da contagem em surf, since segundos depois da sala encher
+    (beat: quanto ja passou do segundo de agora). True no clarao do toque."""
+    left_img, right_img = icon("bump_left"), icon("bump_right")
+    if left_img is None or right_img is None or since < 0:
+        return False
+    away = BUMP_IN[min(len(BUMP_IN) - 1, int(since / BUMP_STEP))]
+    touch = len(BUMP_IN) * BUMP_STEP
+    rays, color, flash = None, T.YELLOW, False
+    if since >= touch:
+        t = since - touch
+        if t < BUMP_FLASH:
+            rays, color, flash = BUMP_RAYS[0], T.FG, True
+        elif t < BUMP_FLASH + 2 * BUMP_BURST:
+            rays = BUMP_RAYS[1 + int((t - BUMP_FLASH) / BUMP_BURST)]
+        elif since > 1.0 and beat < BUMP_BEAT:
+            away = BUMP_RECOIL
+        elif since > 1.0 and beat < 2 * BUMP_BEAT:
+            rays = BUMP_SMALL
+    cx, cy = WW // 2, BUMP_Y + left_img.get_height() // 2
+    if rays:
+        # Atras das luvas (como a faisca do par): so o que passa delas aparece.
+        r0, r1 = rays
+        for dx, dy in ((0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)):
+            pygame.draw.line(surf, color, (cx + dx * r0, cy + dy * r0), (cx + dx * r1, cy + dy * r1), 2)
+    surf.blit(left_img, (cx - BUMP_GAP // 2 - left_img.get_width() - away, BUMP_Y))
+    surf.blit(right_img, (cx + BUMP_GAP // 2 + away, BUMP_Y))
+    return flash
+
+
 def draw_countdown(mm, back, room):
-    """A sala cheia (o plano feito): no meio da tela, os segundos que faltam
-    para o jogo abrir, grandes; em cima GET READY e embaixo que jogador este
-    gabinete e. No ultimo instante, a TV desligando (feview.tv_off), que chega
-    ao preto quando o emulador abre."""
+    """A sala cheia (o plano feito): em cima, as luvas se tocando (draw_bump);
+    no meio, os segundos que faltam para o jogo abrir, grandes; embaixo, que
+    jogador este gabinete e. No ultimo instante, a TV desligando
+    (feview.tv_off), que chega ao preto quando o emulador abre."""
     import math
+    import felink
     left = max(0.0, float(room.get("left") or 0.0))
     feview.dim(back, 195)
     top = pygame.Surface((WW, HH), pygame.SRCALPHA)
+    beat = math.ceil(left) - left if left > 0 else 1.0
+    # (quem tem atraso a mais no plano comeca com mais que COUNTDOWN: as luvas esperam)
+    if draw_bump(top, felink.COUNTDOWN - left, beat):
+        back.fill(BUMP_TINT)
     n = max(1, math.ceil(left))
-    fresh = (math.ceil(left) - left) < COUNT_FLASH and left > 0
+    fresh = beat < COUNT_FLASH and left > 0
     digit = str(n)
     img = W.big(digit, COUNT_SCALE, [T.FG] if fresh else W.MARQUEE)
     shadow = W.big(digit, COUNT_SCALE, [T.PURPLE])
-    x, y = (WW - img.get_width()) // 2, (HH - img.get_height()) // 2 - 4
+    x, y = (WW - img.get_width()) // 2, COUNT_Y
     top.blit(shadow, (x + COUNT_SCALE // 2 + 1, y + COUNT_SCALE // 2 + 1))
     top.blit(img, (x, y))
-    label = W.big("GET READY", 1, W.LABEL)
-    top.blit(label, ((WW - label.get_width()) // 2, y - 22))
     first, take = room.get("first"), room.get("take") or 1
     if first:
         you = "YOU ARE P%d" % first if take <= 1 else "YOU ARE P%d-P%d" % (first, first + take - 1)
-        W.text(top, you, T.PINK, (WW - W.width(you)) // 2, y + img.get_height() + 12)
+        tx, ty = (WW - W.width(you)) // 2, y + img.get_height() + 12
+        W.text(top, you, TEXT_SHADOW, tx + 1, ty + 1)
+        W.text(top, you, T.PINK, tx, ty)
     back.blit(top, (0, 0))
     feview.tv_off(back, feview.POP_ACT["play"] - left)
 
