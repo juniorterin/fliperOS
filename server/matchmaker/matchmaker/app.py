@@ -17,6 +17,8 @@ Client to server:
      "show": true}      (show: SHOW MY GAME; off, it is left out of the rooms and the counts)
     {"t": "watch", "game": "mame:sf2ce"}           (null: stop)
     {"t": "favourites", "games": ["mame:sf2ce", ...]}   (at most 50; sent again on every connection)
+    {"t": "cards", "page": "mame"}                 (who looks for a duel in the page's games)
+    {"t": "duel", "op": "fist", "to": 9, "game": "mame:sf2ce"}   (a fist bump; two that meet are a duel)
     {"t": "ping", "n": 1}
     {"t": "party", "op": "open", "game": "mame:sf2ce", "emu": "groovymame", "max": 4, "approve": false,
      "ft": 5}                      (approve: the host lets each one in; its AUTO-ACCEPT off. ft: first to
@@ -48,6 +50,13 @@ Server to client:
      "matches", "record_game"}}          (to the host: one asks to join; the record is of the party's game)
     {"t": "party", "op": "knock-gone", "party": "p2a", "who": 9}            (it stopped asking)
     {"t": "party", "op": "waiting", "party": "p2a", "host": {player}}        (to the one that knocks)
+    {"t": "cards", "page": "mame", "players": [{player, "game", "record", "all", "history", "vs"}]}
+    {"t": "duel", "op": "fist", "game": "mame:sf2ce", "from": {card}}   (one wants a duel with you)
+    {"t": "duel", "op": "sent", "to": 9, "game": "mame:sf2ce"}           (your fist bump went)
+    {"t": "duel", "op": "fist-gone", "from": 9}                          (it stopped looking)
+    {"t": "duel", "op": "start", "game": "mame:sf2ce", "ft": 5, "p1": {player}, "p2": {player}}
+                                   (the two fist bumps met: P1 gets "opened", P2 "joined", FT5)
+    {"t": "duel", "op": "error", "code": "gone" | "busy"}
     {"t": "party", "op": "favourite", "party": "p2a", "game": "mame:sf2ce", "emu": "mame", "host": {player},
      "places": "1/4", "max": 4, "approve": false}   (a party opened in one of the player's favourites)
     {"t": "party", "op": "error", "code": "gone" | "full" | "closed" | "busy" | "nets" | "bad" | "declined"}
@@ -66,6 +75,7 @@ from websockets.exceptions import ConnectionClosed
 
 from . import identity, profile
 from .hub import Hub, Player, clean_favourites, clean_presence, EMU, GAME
+from .duels import Duels
 from .parties import Parties, clean_signal
 from .turn import Turn, TurnError
 from .store import Store
@@ -88,6 +98,7 @@ class Server:
         self.parties = Parties(self.hub, card=self.card)
         self.turn = turn or Turn.from_env(self.store, os.environ)
         self.clock = clock
+        self.duels = Duels(self.hub, self.parties, clock, self.duel_card)
         self.signer = signer or profile.Signer.from_env()
         if self.signer.ephemeral:
             log.warning("MATCHMAKER_SIGNING_KEY not set: profiles signed with a throwaway key")
@@ -105,6 +116,22 @@ class Server:
         wins, losses = here.get("w", 0), here.get("l", 0)
         out.update(last_game=last[0] if last else None, since=int(row["created"]) if row else None,
                    record_game=game, wins=wins, losses=losses, matches=wins + losses)
+        return out
+
+    def duel_card(self, player, game, viewer=None):
+        """A card of the duel (the Matchmaker's swipe): the player, the game it
+        wants, its record in that game and in all, the last games it played
+        online and the score of its duels with the viewer."""
+        out = player.public()
+        _, record = self.store.record(player.id)
+        here = record.get(game) or {}
+        w, l = here.get("w", 0), here.get("l", 0)
+        aw = sum(r.get("w", 0) for r in record.values())
+        al = sum(r.get("l", 0) for r in record.values())
+        out.update(game=game, record={"matches": w + l, "wins": w, "losses": l},
+                   all={"matches": aw + al, "wins": aw, "losses": al},
+                   history=self.store.history(player.id)[:4],
+                   vs=self.store.head_to_head(viewer.id, player.id) if viewer is not None else [0, 0])
         return out
 
     def signed_profile(self, cab_id):
@@ -203,6 +230,14 @@ class Server:
                     if playing and player.info["game"]:
                         self.store.played(player.id, player.info["game"])    # its last game (the card)
                         await player.send({"t": "history", "games": self.store.history(player.id)})
+                    if player.info.get("state") != "looking":
+                        await self.notify(self.duels.withdraw(player))      # no longer looking: its fist bumps go
+                elif kind == "cards":
+                    page = msg.get("page")
+                    await player.send({"t": "cards", "page": page, "players": self.duels.cards(player, page)})
+                elif kind == "duel":
+                    if msg.get("op") == "fist":
+                        await self.notify(self.duels.fist(player, msg.get("to"), msg.get("game")))
                 elif kind == "party":
                     await self.party(player, msg)
                 elif kind == "signal":
@@ -228,7 +263,7 @@ class Server:
             pass
         finally:
             if self.hub.players.get(player.id) is player:
-                await self.notify(self.parties.leave(player))
+                await self.notify(self.parties.leave(player) + self.duels.withdraw(player))
             self.hub.leave(player)
 
     async def notify(self, notes):
@@ -259,6 +294,8 @@ class Server:
             return
         else:
             return
+        if op in ("open", "join"):
+            notes = self.duels.withdraw(player) + notes      # in a party: no more fist bumps from it
         await self.notify(notes)
         if isinstance(party, str):
             await player.send({"t": "party", "op": "error", "code": party})

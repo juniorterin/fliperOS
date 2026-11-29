@@ -60,6 +60,17 @@ CREATE TABLE IF NOT EXISTS history (
     at REAL NOT NULL,
     PRIMARY KEY (cabinet_id, game)
 );
+CREATE TABLE IF NOT EXISTS matches (
+    id INTEGER PRIMARY KEY,
+    game TEXT NOT NULL,
+    p1 INTEGER NOT NULL REFERENCES cabinets (id),
+    p2 INTEGER NOT NULL REFERENCES cabinets (id),
+    winner INTEGER NOT NULL REFERENCES cabinets (id),
+    score1 INTEGER NOT NULL,
+    score2 INTEGER NOT NULL,
+    at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS matches_pair ON matches (p1, p2);
 CREATE INDEX IF NOT EXISTS turn_month ON turn (month);
 CREATE INDEX IF NOT EXISTS turn_cabinet ON turn (cabinet_id, at);
 """
@@ -144,6 +155,13 @@ class Store:
             self.db.execute("DELETE FROM history WHERE cabinet_id = ? AND game NOT IN "
                             "(SELECT game FROM history WHERE cabinet_id = ? ORDER BY at DESC LIMIT ?)",
                             (cab_id, cab_id, HISTORY_MAX))
+
+    def head_to_head(self, a, b):
+        """[wins of a against b, wins of b against a] in the duels between the two."""
+        rows = self.db.execute("SELECT winner, COUNT(*) AS n FROM matches WHERE (p1 = ? AND p2 = ?) OR "
+                               "(p1 = ? AND p2 = ?) GROUP BY winner", (a, b, b, a)).fetchall()
+        won = {r["winner"]: r["n"] for r in rows}
+        return [won.get(a, 0), won.get(b, 0)]
 
     def history(self, cab_id):
         """The different games a cabinet played online, the newest first (at most HISTORY_MAX)."""

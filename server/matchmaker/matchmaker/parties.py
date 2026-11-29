@@ -96,9 +96,10 @@ class Parties:
         used = {p.net for p in self.by_id.values()}
         return next((n for n in range(NETS) if n not in used), None)
 
-    def open_party(self, player, game, emu, max_players, approve=False, ft=None):
+    def open_party(self, player, game, emu, max_players, approve=False, ft=None, fans=True):
         """The player's own party (it leaves the one it was in). (party, [notes]) or (error, [notes]).
-        ft: first to N (clean_ft), a versus of two."""
+        ft: first to N (clean_ft), a versus of two. fans=False: no notice to who has
+        the game among its favourites (a duel: it is full at once)."""
         notes = self.leave(player)
         net = self._free_net()
         if net is None:
@@ -113,7 +114,7 @@ class Parties:
         notes.append((player, {"t": "party", "op": "opened", "party": pid, "addr": party.addr(1),
                                "net": "%s.%d.0/24" % (NET, net), "game": game, "emu": emu, "max": party.max,
                                "ft": party.ft}))
-        return party, notes + self.fans(party)
+        return party, notes + (self.fans(party) if fans else [])
 
     def fans(self, party):
         """The notice of a party that opened, to whoever has its game among its
@@ -152,6 +153,10 @@ class Parties:
                                    "host": party.host.public()}))
             return party, notes
         return party, self._admit(party, player)
+
+    def admit(self, party, player):
+        """The player in at once, with no knock (a duel's second player). [(player, message)]."""
+        return self._admit(party, player)
 
     def _admit(self, party, player):
         """The player gets in (the join itself). [(player, message)]."""
