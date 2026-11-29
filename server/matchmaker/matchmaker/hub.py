@@ -57,7 +57,8 @@ class Player:
     def __init__(self, cab_id, nick, tag, send):
         self.id, self.nick, self.tag, self.send = cab_id, nick, tag, send
         self.info = {"state": "idle", "conn": None, "game": None, "emu": None, "group": None, "kind": None,
-                     "score": None, "pct": None, "rtt": None, "open": None, "host": None, "show": True}
+                     "score": None, "pct": None, "rtt": None, "open": None, "host": None, "show": True,
+                     "ft": None}
         self.watching = None
         self.favourites = frozenset()     # clean_favourites: a party in one of them is a notice
 

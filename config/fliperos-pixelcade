@@ -919,6 +919,12 @@ conf_value() {
     sed -n "s/^$1=//p" "$ft_file" 2> /dev/null | tail -1
     return 0
   fi
+  # Uma party online em FT (o Matchmaker grava o arquivo com o lado deste
+  # gabinete na party): o versus_side dele vale antes do fliperos.conf.
+  if [[ $1 == versus_side ]] && grep -q '^versus_side=' "$ft_file" 2> /dev/null; then
+    sed -n 's/^versus_side=//p' "$ft_file" 2> /dev/null | tail -1
+    return 0
+  fi
   sed -n "s/^$1=//p" "$conf" 2> /dev/null | tail -1
 }
 

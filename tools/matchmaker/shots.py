@@ -462,7 +462,25 @@ def shots(out, art, logos=None):
     mm.fav_notice = {"msg": favourite_note("p8", "mame:sf2ce", "MANGO", "a7k2", "1/2", 2),
                      "since": t, "until": t + prog.NOTICE_TIME}
     save(mm, "32-favourite-notice", t + 0.8)
+    note = dict(favourite_note("p8", "mame:sf2ce", "MANGO", "a7k2", "1/2", 2), ft=5)
+    mm.fav_notice = {"msg": note, "since": t, "until": t + prog.NOTICE_TIME}
+    save(mm, "32b-favourite-notice-first-to", t + 0.8)
     mm.fav_notice = None
+    # FIRST TO: in a game with a versus scoreboard (fliperos-versus has), a tile
+    # of its own and then the N, from 3 to 15 (left less, right more).
+    mm.ft_cache[("mame", "sf2ce")] = True
+    mm.cursor = online_row(mm, "mame:sf2ce")
+    mm.act("b1")
+    mm.refresh()
+    mm.card["sel"] = [tl["kind"] for tl in mm.card_tiles()].index("ft")
+    save(mm, "34-card-first-to")
+    mm.act("b1")
+    assert mm.overlay == "ft", mm.overlay
+    mm.act("right")
+    mm.act("right")
+    save(mm, "35-first-to-number")
+    mm.act("b2")                                     # back: no party
+    del mm.ft_cache[("mame", "sf2ce")]               # (the shots after it see the card as before)
     mm.cursor = online_row(mm, "mame:sf2ce")
     mm.act("b1")
     assert mm.card is not None and ("watch", "mame:sf2ce") in online.sent, online.sent
@@ -589,6 +607,15 @@ def party_shots(prog, make, save, out):
     mm.ask_leave()                                   # 2 in the room: asks first (the host closes it for all)
     save(mm, "16b-room-leave")
     mm.overlay, mm.ov = None, {}
+    saved = (mm.party, mm.party_row)                 # a FIRST TO room: two cabinets, FT 5 in the panel
+    mm.party = FakeParty("10.207.5.1", [dict(XMEN_PEERS[0], addr="10.207.5.2")],
+                         lobby_of(["10.207.5.1", "10.207.5.2"], role="host", ready=True), role="host", profile_max=2)
+    mm.party.game["ft"] = 5
+    mm.party_row = {"id": "mame:sf2ce", "game": mm.page_ids()["mame:sf2ce"], "have": True}
+    mm.mm_rows = mm.room_view()["rows"]
+    save(mm, "36-room-first-to")
+    mm.party, mm.party_row = saved
+    mm.mm_rows = mm.room_view()["rows"]
     pulse_frames(prog, mm, out)
     mm.party.link._lobby = lobby_of(["10.207.3.1", "10.207.3.2", "10.207.3.3"], role="host", ready=True,
                                     plan={"n": 3}, left=2.4)

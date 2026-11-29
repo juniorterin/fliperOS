@@ -15,6 +15,9 @@ A host whose AUTO-ACCEPT is off opens the party with "approve": whoever asks
 to join knocks first (the host gets its card, the knocker hears "waiting"),
 and only the host's answer lets it in (or "declined").
 
+A party can be a first to (ft, 3..15) in a game with a versus scoreboard:
+then it is a versus of two, and each cabinet counts it on its marquee.
+
 A party that opens is a notice ("favourite") to every player that has its
 game among its favourites (hub.clean_favourites, at most 50) and could come:
 not the host, not in a party, not knocking, not playing. A host that hides
@@ -29,16 +32,25 @@ NETS = 256                  # parties at once: 10.207.0.0/24 .. 10.207.255.0/24
 MAX_PLAYERS = 10            # GroovyMAME's lockstep (felink.MAME_MAX_PLAYERS)
 PARTY_ID = re.compile(r"^p[0-9a-z]{1,12}$")
 SIGNAL_MAX = 1024           # bytes of one signal's data (JSON)
+FT_MIN, FT_MAX = 3, 15      # a first to party (a game with a versus scoreboard): first to N wins
+
+
+def clean_ft(value):
+    """The first to of a party: an int FT_MIN..FT_MAX, or None (no FT)."""
+    if isinstance(value, int) and not isinstance(value, bool) and FT_MIN <= value <= FT_MAX:
+        return value
+    return None
 
 
 class Party:
-    def __init__(self, pid, net, host, game, emu, max_players, approve=False):
+    def __init__(self, pid, net, host, game, emu, max_players, approve=False, ft=None):
         self.id, self.net, self.game, self.emu, self.max = pid, net, game, emu, max_players
         self.host = host
         self.members = {host.id: (host, 1)}      # id -> (player, last byte of its address)
         self.open = True
         self.approve = approve                   # the host lets each one in (its AUTO-ACCEPT off)
         self.knocks = {}                         # id -> player, waiting for the host's answer
+        self.ft = ft                             # first to N (the cabinets' versus scoreboard), or None
 
     def addr(self, n):
         return "%s.%d.%d" % (NET, self.net, n)
@@ -74,28 +86,33 @@ class Parties:
         for player, _ in party.members.values():
             self.hub.update(player, {"group": party.id, "kind": "party", "score": party.places(),
                                      "game": party.game, "emu": party.emu, "open": party.open,
-                                     "host": player is party.host})
+                                     "host": player is party.host, "ft": party.ft})
 
     def _clear(self, player):
-        self.hub.update(player, {"group": None, "kind": None, "score": None, "open": None, "host": None})
+        self.hub.update(player, {"group": None, "kind": None, "score": None, "open": None, "host": None,
+                                 "ft": None})
 
     def _free_net(self):
         used = {p.net for p in self.by_id.values()}
         return next((n for n in range(NETS) if n not in used), None)
 
-    def open_party(self, player, game, emu, max_players, approve=False):
-        """The player's own party (it leaves the one it was in). (party, [notes]) or (error, [notes])."""
+    def open_party(self, player, game, emu, max_players, approve=False, ft=None):
+        """The player's own party (it leaves the one it was in). (party, [notes]) or (error, [notes]).
+        ft: first to N (clean_ft), a versus of two."""
         notes = self.leave(player)
         net = self._free_net()
         if net is None:
             return "nets", notes
         pid = "p%x" % next(self.counter)
-        party = Party(pid, net, player, game, emu, max(2, min(MAX_PLAYERS, max_players)), approve)
+        ft = clean_ft(ft)
+        most = 2 if ft else max(2, min(MAX_PLAYERS, max_players))
+        party = Party(pid, net, player, game, emu, most, approve, ft)
         self.by_id[pid] = party
         self.of_player[player.id] = party
         self._mark(party)
         notes.append((player, {"t": "party", "op": "opened", "party": pid, "addr": party.addr(1),
-                               "net": "%s.%d.0/24" % (NET, net), "game": game, "emu": emu, "max": party.max}))
+                               "net": "%s.%d.0/24" % (NET, net), "game": game, "emu": emu, "max": party.max,
+                               "ft": party.ft}))
         return party, notes + self.fans(party)
 
     def fans(self, party):
@@ -105,7 +122,8 @@ class Parties:
         if not host.info.get("show", True):
             return []
         note = {"t": "party", "op": "favourite", "party": party.id, "game": party.game, "emu": party.emu,
-                "host": host.public(), "places": party.places(), "max": party.max, "approve": party.approve}
+                "host": host.public(), "places": party.places(), "max": party.max, "approve": party.approve,
+                "ft": party.ft}
         return [(p, note) for p in list(self.hub.players.values())
                 if p is not host and party.game in getattr(p, "favourites", ())
                 and self.party_of(p) is None and p.id not in self.knocking and p.info.get("state") != "playing"]
@@ -145,7 +163,7 @@ class Parties:
         others = [p for p, _ in party.members.values() if p is not player]
         notes.append((player, {"t": "party", "op": "joined", "party": party.id, "addr": party.addr(n),
                                "net": "%s.%d.0/24" % (NET, party.net), "game": party.game, "emu": party.emu,
-                               "max": party.max, "host": party.peer(party.host),
+                               "max": party.max, "ft": party.ft, "host": party.peer(party.host),
                                "members": [party.peer(p) for p in others]}))
         for other in others:
             notes.append((other, {"t": "party", "op": "member", "party": party.id, "peer": party.peer(player)}))

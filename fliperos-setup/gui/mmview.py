@@ -483,8 +483,9 @@ def path_icon(ui, x, y, path):
 
 def card_tile_icon(ui, kind, cx, cy, on, now):
     """O icone de um azulejo do cartao do jogo: JOIN (o globo aceso), ONLINE
-    PARTY (o globo apagado com o + verde) e LOBBY (o ringue)."""
-    name = {"join": "online_32", "party": "online_dim_32", "lobby": "lobby_32"}.get(kind)
+    PARTY (o globo apagado com o + verde), FIRST TO (as luvas do duelo) e
+    LOBBY (o ringue)."""
+    name = {"join": "online_32", "party": "online_dim_32", "ft": "gloves_tile", "lobby": "lobby_32"}.get(kind)
     img = icon(name) if name else None
     if img is not None:
         ui.blit(img, (cx - img.get_width() // 2, cy - img.get_height() // 2))
@@ -631,6 +632,9 @@ def draw_room(mm, ui, now):
         W.text(s, places, T.GREEN, px + 14, y + 2)
         path_icon(s, px + 14 + W.width(places) + 8, y + 2, room.get("path"))
         y += 20
+        if room.get("ft"):
+            W.text(s, "FIRST TO %d" % room["ft"], T.CYAN, px, y)    # a party em FT (o placar conta no marquee)
+            y += 16
         if room.get("host"):
             W.text(s, "HOST", T.COMMENT, px, y)
             host = room["host"]
@@ -896,6 +900,33 @@ def draw_record(ui, x, y, matches, wins, losses, color):
     return x - 16 - x0
 
 
+FT_W, FT_H = 220, 104          # (a largura das perguntas da sala: os botoes cabem com folga)
+
+
+def draw_ft(mm, ui, now):
+    """O numero do FIRST TO, antes de abrir a party: o N grande entre as
+    setas (esquerda diminui, direita aumenta; a seta do limite apagada), de
+    ov["lo"] a ov["hi"]; 1 abre a party, 2 volta."""
+    import tiny
+    ov = mm.ov
+    n, lo, hi = ov.get("n", 5), ov.get("lo", 3), ov.get("hi", 15)
+    px, py = (WW - FT_W) // 2, (HH - FT_H) // 2
+    feview.card(ui, (px, py, FT_W, FT_H))
+    W.centered(ui, "FIRST TO", T.YELLOW, py + 10)
+    img = W.big(str(n), 4, W.MARQUEE)
+    x, y = (WW - img.get_width()) // 2, py + 26
+    ui.blit(W.big(str(n), 4, [T.PURPLE]), (x + 2, y + 2))
+    ui.blit(img, (x, y))
+    cy, reach = y + img.get_height() // 2, 30
+    for side, live in ((-1, n > lo), (1, n < hi)):
+        tip = WW // 2 + side * (reach + 22)
+        base = tip - side * 9
+        pygame.draw.polygon(ui, T.PINK if live else T.LINE, [(tip, cy), (base, cy - 9), (base, cy + 9)])
+    hint = "FROM %d TO %d" % (lo, hi)
+    tiny.text(ui, hint, T.COMMENT, (WW - tiny.width(hint)) // 2, y + img.get_height() + 5)
+    yes_no(ui, ("OPEN", "BACK"), py + FT_H - 30, 0)
+
+
 NOTICE_W, NOTICE_H, NOTICE_Y = 264, 76, 26
 
 
@@ -920,6 +951,8 @@ def draw_notice(mm, ui, now):
     if places:
         W.text(ui, places, T.GREEN, right, y + 6, right=True)
         feview.person_icon(ui, right - W.width(places) - 13, y + 4, True)
+        if m.get("ft"):                          # uma party em FT: o N antes das vagas
+            W.text(ui, "FT%d" % m["ft"], T.CYAN, right - W.width(places) - 18, y + 6, right=True)
     host = m.get("host") or {}
     nick = (host.get("nick") or "?").upper()
     W.text(ui, nick, T.YELLOW, x + 10, y + 20)
@@ -988,9 +1021,9 @@ def draw(mm, now):
         back.blit(ui, (0, 0))
     mm.last_screen = back.copy()
     feview.draw_top(mm, back, now, t)
-    if getattr(mm, "overlay", None) in ("leave", "knock"):
+    if getattr(mm, "overlay", None) in ("leave", "knock", "ft"):
         top = pygame.Surface((WW, HH), pygame.SRCALPHA)       # (o escuro e o do draw_top)
-        (draw_leave if mm.overlay == "leave" else draw_knock)(mm, top, t)
+        {"leave": draw_leave, "knock": draw_knock, "ft": draw_ft}[mm.overlay](mm, top, t)
         back.blit(top, (0, 0))
     if mm.screen == "room":
         room = mm.room_view()

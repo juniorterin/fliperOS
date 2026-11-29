@@ -178,6 +178,22 @@ class PartyRuleTests(unittest.TestCase):
         _, notes = self.parties.open_party(self.a, "mame:sf2ce", "groovymame", 4)
         self.assertFalse([m for _, m in notes if m["op"] == "favourite"])
 
+    def test_a_first_to_party_is_a_versus_of_two_and_everyone_knows_its_n(self):
+        self.b.favourites = clean_favourites(["mame:sf2ce"])
+        party, notes = self.parties.open_party(self.a, "mame:sf2ce", "groovymame", 4, ft=7)
+        self.assertEqual((party.ft, party.max), (7, 2))                 # first to 7: two cabinets
+        opened = next(m for _, m in notes if m["op"] == "opened")
+        notice = next(m for _, m in notes if m["op"] == "favourite")
+        self.assertEqual((opened["ft"], notice["ft"], self.a.info["ft"]), (7, 7, 7))
+        _, notes = self.parties.join(self.b, party.id)
+        joined = next(m for who, m in notes if m["op"] == "joined")
+        self.assertEqual((joined["ft"], self.b.info["ft"]), (7, 7))
+        self.parties.leave(self.a)
+        self.assertIsNone(self.b.info["ft"])
+        for bad in (2, 16, "5", True, None, 5.0):                        # out of 3..15: no FT
+            party, _ = self.parties.open_party(self.a, "mame:sf2ce", "groovymame", 4, ft=bad)
+            self.assertEqual((party.ft, party.max), (None, 4), bad)
+
     def test_the_history_is_the_last_fifty_different_games_newest_first(self):
         t = [1000.0]
         store = Store(":memory:", clock=lambda: t[0])

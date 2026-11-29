@@ -39,6 +39,7 @@ import importlib.util
 import json
 import math
 import os
+import re
 import sys
 import threading
 import time
@@ -99,6 +100,12 @@ RECENT_MAX = 50
 # mais que NOTICE_STALE s (numa sala, numa copia) ja nao vale.
 NOTICE_TIME, NOTICE_STALE = 3.0, 20.0
 NOTICE_SCREENS = ("home", "lobby")
+# O FT (first to) de uma party num jogo com placar versus (um detector do
+# Fightcade ou a tabela do fliperos-versus): de FT_MIN a FT_MAX, um versus de
+# dois. Cada gabinete conta no marquee dele, pelo arquivo da partida
+# (fliperos-versus.ft, o mesmo do Jogar FT do painel) com o lado dele.
+FT_MIN, FT_MAX, FT_FIRST = 3, 15, 5
+FT_FILE = "fliperos-versus.ft"
 
 
 def read_json(path):
@@ -177,6 +184,8 @@ class Matchmaker(fefront.Frontend):
         self.sonar, self.sonar_next = None, None     # (o som carregado, o volume dele), o proximo ping
         self.renaming = None            # o apelido de antes, enquanto o servidor confere o novo
         self.knocks = []                # os cards de quem pede para entrar na sua party (AUTO-ACCEPT desligado)
+        self.ft_cache = {}              # (sistema, jogo) -> o jogo tem placar versus (ft_ok)
+        self.versus = None              # o fliperos-versus carregado (versus_module); False se nao ha
         self.fav_notices = []               # os avisos de party num favorito, na fila: [(mensagem, quando chegou)]
         self.fav_notice = None              # o da tela: {"msg", "since", "until"}
         self.worker = None
@@ -711,7 +720,7 @@ class Matchmaker(fefront.Frontend):
             except ValueError:
                 used, total = len(members), len(members) + 1
             if used < total:
-                out.append({"id": pid, "host": host, "used": used, "max": total})
+                out.append({"id": pid, "host": host, "used": used, "max": total, "ft": host.get("ft")})
         out.sort(key=lambda p: (-p["used"], p["host"].get("nick", "")))
         return out
 
@@ -724,18 +733,106 @@ class Matchmaker(fefront.Frontend):
         if parties:
             p = parties[0]
             tag = "%s#%s" % (p["host"].get("nick", "?"), p["host"].get("tag", ""))
-            tiles.append({"kind": "join", "label": "JOIN " + tag, "party": p,
+            ft = " FT%d" % p["ft"] if p.get("ft") else ""
+            tiles.append({"kind": "join", "label": "JOIN " + tag + ft, "party": p,
                           "slots": (p["used"], p["max"], (p["used"] + 1, 1))})
         prof = self.party_profile(c["game"]) if c["have"] else None
         if prof:
             tiles.append({"kind": "party", "label": "ONLINE PARTY", "profile": prof,
                           "slots": (1, prof["max"], (1, 1))})
+        if prof and self.ft_ok(c["game"]):
+            # FIRST TO: a party de dois em FT (o numero escolhido em seguida, ft_act).
+            tiles.append({"kind": "ft", "label": "FIRST TO", "profile": prof, "slots": (1, 2, (1, 1))})
         tiles.append({"kind": "lobby", "label": "LOBBY"})
         c["tiles"] = tiles
         c["sel"] = max(0, min(c.get("sel", 0), len(tiles) - 1))
         counts = (self.snap.get("counts") or {}).get(c["id"]) or {}
         c["online"] = counts.get("players", 0)
         return tiles
+
+    # ── O FT (first to) ──
+    def ft_ok(self, g):
+        """O jogo tem placar versus (o fliperos-versus has: um detector do
+        Fightcade ou a tabela): pode haver party em FT. A resposta fica guardada."""
+        if g is None or g.get("_missing") or not g.get("_system"):
+            return False
+        key = (g["_system"]["key"], g["Name"])
+        if key not in self.ft_cache:
+            self.ft_cache[key] = self.versus_has(g)
+        return self.ft_cache[key]
+
+    def versus_has(self, g):
+        vs = self.versus_module()
+        argv = self.lib.command(g) if vs is not None else None
+        if not argv:
+            return False
+        source, core = self.fd.web.versus_source(argv)
+        if not source:
+            return False
+        try:
+            return bool(vs.fields_of(source, os.path.splitext(os.path.basename(argv[-1]))[0], None, core)[0])
+        except Exception:
+            return False
+
+    def versus_module(self):
+        """O fliperos-versus como modulo (o has dele sem abrir um processo); None se nao ha."""
+        if self.versus is None:
+            self.versus = False
+            path = getattr(self.fd.web, "VERSUS", "")
+            if path and os.path.isfile(path):
+                try:
+                    loader = importlib.machinery.SourceFileLoader("fliperos_versus", path)
+                    spec = importlib.util.spec_from_loader("fliperos_versus", loader)
+                    mod = importlib.util.module_from_spec(spec)
+                    loader.exec_module(mod)
+                    self.versus = mod
+                except Exception:
+                    self.versus = False
+        return self.versus or None
+
+    def open_ft(self, row, prof):
+        """O numero do FT, antes de abrir a party: o ultimo escolhido (ou FT_FIRST)."""
+        n = self.cfg.get("ft")
+        n = n if isinstance(n, int) and FT_MIN <= n <= FT_MAX else FT_FIRST
+        self.overlay, self.ov = "ft", {"n": n, "row": row, "prof": prof, "lo": FT_MIN, "hi": FT_MAX}
+
+    def ft_act(self, a):
+        """Esquerda/baixo diminui, direita/cima aumenta (FT_MIN a FT_MAX); 1 abre a party, 2 volta."""
+        ov = self.ov
+        if a in ("left", "down"):
+            ov["n"] = max(FT_MIN, ov["n"] - 1)
+        elif a in ("right", "up"):
+            ov["n"] = min(FT_MAX, ov["n"] + 1)
+        elif a == "b1":
+            n, row, prof = ov["n"], ov["row"], ov["prof"]
+            self.overlay, self.ov = None, {}
+            self.cfg["ft"] = n
+            write_json(CONFIG, self.cfg)
+            self.host_party(row, prof, ft=n)
+        elif a in ("b2", "esc"):
+            self.overlay, self.ov = None, {}
+        return None
+
+    def write_ft(self, p, g):
+        """O arquivo da partida (o do Jogar FT do painel): o N, os nomes de P1 e
+        P2 na party, o lado deste gabinete e o jogo. O marquee abre o jogo no
+        placar e o fliperos-versus conta o FT; o "end" do jogo o apaga. O
+        caminho, ou None (uma party sem FT)."""
+        n = (p.game or {}).get("ft")
+        lob = p.link.lobby() if p.link is not None else None
+        if not n or not lob:
+            return None
+        members = sorted(lob.get("members") or [], key=lambda m: m.get("first", m.get("number", 0)))
+        names = [re.sub(r"[^A-Za-z0-9 -]", "", m.get("name") or "")[:12] for m in members] + ["", ""]
+        path = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", FT_FILE)
+        try:
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                f.write("versus_ft=%d\nversus_p1=%s\nversus_p2=%s\nversus_side=%d\nversus_game=%s\n"
+                        % (n, names[0], names[1], lob.get("first") or 1, g["Name"]))
+            os.replace(path + ".tmp", path)
+        except OSError:
+            return None
+        return path
 
     def open_card(self, row):
         self.card = {"row": row, "id": row["id"], "game": row["game"], "have": row["have"], "sel": 0}
@@ -763,6 +860,8 @@ class Matchmaker(fefront.Frontend):
                 self.open_lobby(row)
             elif tile["kind"] == "party":
                 self.host_party(row, tile["profile"])
+            elif tile["kind"] == "ft":
+                self.open_ft(row, tile["profile"])
             elif tile["kind"] == "join":
                 self.join_party(row, tile["party"])
 
@@ -781,16 +880,22 @@ class Matchmaker(fefront.Frontend):
         return [os.path.relpath(p, home) for p in paths
                 if os.path.isfile(p) and not os.path.relpath(p, home).startswith("..")]
 
-    def host_party(self, row, prof):
+    def host_party(self, row, prof, ft=None):
+        """A party deste gabinete; ft: first to N (um versus de dois, contado no marquee)."""
         g = row["game"]
         files = self.game_files(g)
         rom = (self.lib.rom_files(g) or [None])[0]
+        if ft:
+            prof = dict(prof, max=2, players=2)
         self.pending = {"op": "open", "row": row, "at": time.monotonic(),
                         "game": {"system": g["_system"]["key"], "name": g["Name"], "profile": prof,
-                                 "files": files, "rom": rom, "have": True}}
+                                 "files": files, "rom": rom, "have": True, "ft": ft}}
         # AUTO-ACCEPT desligado: cada um que pede para entrar espera o seu sim (knock).
-        self.online.send({"t": "party", "op": "open", "game": row["id"], "emu": self.category()["page"],
-                          "max": prof["max"], "approve": not self.option_on("auto")})
+        msg = {"t": "party", "op": "open", "game": row["id"], "emu": self.category()["page"],
+               "max": prof["max"], "approve": not self.option_on("auto")}
+        if ft:
+            msg["ft"] = ft
+        self.online.send(msg)
         self.enter_room(row)
 
     def join_party(self, row, party):
@@ -999,6 +1104,9 @@ class Matchmaker(fefront.Frontend):
             return
         nick = self.my_nick()
         relay_only = bool(self.cfg.get("relay_only"))
+        ft = m.get("ft")
+        if isinstance(ft, int) and not isinstance(ft, bool) and FT_MIN <= ft <= FT_MAX:
+            p["game"]["ft"] = ft                # quem entra fica sabendo do FT pelo servidor
         self.party = self.mp.OnlineParty(self.online, m, p["game"], os.path.expanduser("~"), nick,
                                          relay_only=relay_only)
         self.party.start()
@@ -1078,6 +1186,8 @@ class Matchmaker(fefront.Frontend):
             self.leave_party("CANNOT OPEN THIS GAME")
             return
         argv = p.command(base)
+        # Em FT: o arquivo da partida antes do jogo (o marquee abre no placar).
+        ft_path = self.write_ft(p, g)
         self.online.presence(state="playing", pct=None)
         self.remember()
         self.sonar_next = None
@@ -1099,6 +1209,13 @@ class Matchmaker(fefront.Frontend):
             self.play_mod.run(argv, self.settings(), self.fi.combo_item_ok,
                               should_stop=lambda: p.stage in ("closed", "failed"))
         finally:
+            if ft_path:
+                # O "end" do marquee o apaga; sem marquee, ele ficaria e poria
+                # em FT o proximo jogo daqui: sai aqui tambem.
+                try:
+                    os.unlink(ft_path)
+                except OSError:
+                    pass
             self.harvest.paused = False
             self.open()
             self.input.open()
@@ -1168,7 +1285,8 @@ class Matchmaker(fefront.Frontend):
                 "host": dict(host, you=host is me) if host else None, "status": status, "left": left,
                 "message": st["message"],
                 # Que jogador(es) do jogo este gabinete e (a contagem diz).
-                "first": (lobby or {}).get("first"), "take": (lobby or {}).get("take")}
+                "first": (lobby or {}).get("first"), "take": (lobby or {}).get("take"),
+                "ft": (p.game or {}).get("ft")}
 
     def transfer_view(self):
         p = self.party
@@ -1260,6 +1378,8 @@ class Matchmaker(fefront.Frontend):
             return self.notice_act(a)       # o aviso de party: 1 entra, 2 dispensa (as setas seguem para a lista)
         if self.overlay == "leave":
             return self.leave_act(a)
+        if self.overlay == "ft":
+            return self.ft_act(a)
         if self.overlay == "knock":
             return self.knock_act(a)
         if self.overlay == "options" and isinstance(self.ov.get("sel"), tuple) and a in ("left", "right", "b1"):
@@ -1363,6 +1483,11 @@ class Matchmaker(fefront.Frontend):
                 if self.card is not None:
                     self.mmv.draw_card(self, top, now - self.start)
                 self.mmv.draw_message(self, top, now - self.start)
+                self.back.blit(top, (0, 0))
+            if self.overlay == "ft":
+                # O numero do FIRST TO (o feview so escurece o fundo de um menu que nao e dele).
+                top = self.pg.Surface((self.T.WIDTH, self.T.HEIGHT), self.pg.SRCALPHA)
+                self.mmv.draw_ft(self, top, now - self.start)
                 self.back.blit(top, (0, 0))
         if self.fav_notice is not None:
             # O aviso de party num favorito, por cima do inicio ou do lobby.

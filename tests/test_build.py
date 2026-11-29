@@ -19332,6 +19332,24 @@ class PixelcadeTests(unittest.TestCase):
         self.run_('end', 'mame', 'sf2ce')
         self.assertFalse(session.exists())
 
+    def test_an_online_first_to_puts_this_cabinets_side_first(self):
+        # Uma party online em FT (o Matchmaker): o arquivo da partida traz o
+        # lado deste gabinete na party (versus_side), que vale antes do
+        # fliperos.conf; sem ele (o Jogar FT do painel), o do fliperos.conf.
+        self.install()
+        self.install_zedmd()
+        conf = self.tmp / 'fliperos.conf'
+        self.env['FLIPEROS_CONF'] = str(conf)
+        conf.write_text('versus_side=1\n')
+        session = Path(self.env['XDG_RUNTIME_DIR']) / 'fliperos-versus.ft'
+        session.parent.mkdir(parents=True, exist_ok=True)
+        session.write_text('versus_ft=5\nversus_p1=MANGO\nversus_p2=KIWI\nversus_side=2\nversus_game=sf2ce\n')
+        self.run_('game', 'mame', 'sf2ce')
+        self.run_('versus', '1', '0', '-', '-')
+        session.write_text('versus_ft=5\nversus_p1=MANGO\nversus_p2=KIWI\nversus_game=sf2ce\n')
+        self.run_('versus', '1', '0', '-', '-')
+        self.assertEqual(self.dmd_calls(3)[1:3], ['versus KIWI 0 1 MANGO - - 2 5', 'versus MANGO 1 0 KIWI - - 1 5'])
+
     def test_a_game_in_the_versus_table_starts_the_score_reader(self):
         self.install()
         log = self.tmp / 'versus'

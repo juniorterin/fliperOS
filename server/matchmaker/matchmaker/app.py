@@ -18,8 +18,10 @@ Client to server:
     {"t": "watch", "game": "mame:sf2ce"}           (null: stop)
     {"t": "favourites", "games": ["mame:sf2ce", ...]}   (at most 50; sent again on every connection)
     {"t": "ping", "n": 1}
-    {"t": "party", "op": "open", "game": "mame:sf2ce", "emu": "groovymame", "max": 4, "approve": false}
-                                   (approve: the host lets each one in; its AUTO-ACCEPT off)
+    {"t": "party", "op": "open", "game": "mame:sf2ce", "emu": "groovymame", "max": 4, "approve": false,
+     "ft": 5}                      (approve: the host lets each one in; its AUTO-ACCEPT off. ft: first to
+                                    3..15, a versus of two; "ft" goes in "opened", "joined", the players'
+                                    presence and the "favourite" notice)
     {"t": "party", "op": "join", "party": "p2a"}
     {"t": "party", "op": "answer", "who": 9, "ok": true}   (the host, to one that knocks)
     {"t": "party", "op": "approve", "on": true}           (the host turns approve on or off)
@@ -241,7 +243,8 @@ class Server:
                     and isinstance(most, int) and not isinstance(most, bool)):
                 await player.send({"t": "party", "op": "error", "code": "bad"})
                 return
-            party, notes = self.parties.open_party(player, game, emu, most, approve=msg.get("approve") is True)
+            party, notes = self.parties.open_party(player, game, emu, most, approve=msg.get("approve") is True,
+                                                   ft=msg.get("ft"))
         elif op == "join":
             party, notes = self.parties.join(player, msg.get("party"))
         elif op == "leave":

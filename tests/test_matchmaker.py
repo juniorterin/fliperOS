@@ -665,6 +665,63 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(len(mm.favs()), 49)
         self.assertNotIn("mame:sf2ce", self.online.sent[-1][1])
 
+    # ── FIRST TO: a party of two in FT, in a game with a versus scoreboard ──
+    def test_first_to_is_a_tile_only_in_games_with_a_scoreboard_and_picks_three_to_fifteen(self):
+        mm = self.with_parties(self.make())
+        self.addCleanup(setattr, mm.mp, "OnlineParty", mm.mp.OnlineParty)
+        mm.mp.OnlineParty = self.fake_party_class([])
+        mm.ft_cache[("mame", "xmen")] = False
+        self.assertNotIn("ft", self.card_on(mm, "mame:xmen"))                 # no scoreboard: no FT
+        mm.close_card()
+        mm.ft_cache[("mame", "sf2ce")] = True                                   # (fliperos-versus has)
+        kinds = self.card_on(mm, "mame:sf2ce")
+        self.assertEqual(kinds[-2:], ["ft", "lobby"])
+        mm.card["sel"] = kinds.index("ft")
+        mm.act("b1")
+        self.assertEqual((mm.overlay, mm.ov["n"]), ("ft", self.prog.FT_FIRST))
+        for _ in range(20):
+            mm.act("left")
+        self.assertEqual(mm.ov["n"], 3)                                         # not under 3
+        for _ in range(20):
+            mm.act("right")
+        self.assertEqual(mm.ov["n"], 15)                                        # nor over 15
+        mm.act("down")
+        mm.draw(time.monotonic())
+        mm.act("b1")
+        opened = [m for kind, m in self.online.sent if kind == "send" and m.get("op") == "open"][-1]
+        self.assertEqual((opened["ft"], opened["max"], mm.screen), (14, 2, "room"))
+        self.assertEqual(self.read(self.prog.CONFIG)["ft"], 14)                 # the next FT starts from it
+        self.assertEqual(mm.pending["game"]["ft"], 14)
+
+    def test_the_guest_learns_the_ft_and_each_cabinet_writes_its_side(self):
+        mm = self.with_parties(self.make())
+        made = []
+        self.addCleanup(setattr, mm.mp, "OnlineParty", mm.mp.OnlineParty)
+        mm.mp.OnlineParty = self.fake_party_class(made)
+        mm.join_party({"id": "mame:sf2ce", "game": mm.page_ids()["mame:sf2ce"], "have": True},
+                      {"id": "p4", "host": {"nick": "MANGO"}, "used": 1, "max": 2, "ft": 7})
+        self.online.inbox = [{"t": "party", "op": "joined", "party": "p4", "addr": "10.207.4.2", "ft": 7,
+                              "host": {"id": 9, "addr": "10.207.4.1"}, "members": []}]
+        mm.tick(time.monotonic())
+        self.assertEqual(made[0][1]["ft"], 7)
+        lobby = {"members": [{"number": 1, "name": "MANGO", "first": 1, "take": 1},
+                             {"number": 2, "name": "BIG BLUE", "first": 2, "take": 1}], "first": 2}
+        party = types.SimpleNamespace(game={"ft": 7}, link=types.SimpleNamespace(lobby=lambda: lobby))
+        run = tempfile.mkdtemp()
+        old = os.environ.get("XDG_RUNTIME_DIR")
+        os.environ["XDG_RUNTIME_DIR"] = run
+        try:
+            path = mm.write_ft(party, {"Name": "sf2ce"})
+        finally:
+            if old is None:
+                del os.environ["XDG_RUNTIME_DIR"]
+            else:
+                os.environ["XDG_RUNTIME_DIR"] = old
+        with open(path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "versus_ft=7\nversus_p1=MANGO\nversus_p2=BIG BLUE\nversus_side=2\n"
+                                       "versus_game=sf2ce\n")
+        self.assertIsNone(mm.write_ft(types.SimpleNamespace(game={}, link=None), {"Name": "sf2ce"}))
+
     def test_recent_is_the_last_games_played_online(self):
         # The server's history (the newest first, up to 50): on each page, its
         # games that are here, in that order; another page's and a game this
