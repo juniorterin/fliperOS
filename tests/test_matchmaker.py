@@ -643,34 +643,28 @@ class ProgramTests(unittest.TestCase):
                 self.started = True
         return Party
 
-    def test_two_controls_here_are_two_players_in_the_room_and_one_cabinet_less_on_the_server(self):
-        # X-Men is 4 players: with two controls this cabinet is P1 and P2, so the
-        # server takes 3 cabinets (this one and one each for P3 and P4) and the
-        # room shows YOU on two lines, 2/4 (it was 1/4 with 3 free).
+    def test_online_each_cabinet_is_one_player_whatever_controls_it_has(self):
+        # Two controls plugged in here: online this cabinet is still one player
+        # (the one who connects), so the X-Men party takes 4 cabinets and the
+        # room has one YOU (the LAN party would make it P1 and P2).
         mm = self.with_parties(self.make())
-        mm.fl.local_players = lambda *a: 2                            # (with_parties put it back)
+        mm.fl.local_players = lambda *a: 2
+        seen = []
+        fake = mm.fl.netplay_profile
+        mm.fl.netplay_profile = lambda system, name, players, local, sets=None: seen.append(local) or fake(
+            system, name, players, local, sets)
         self.addCleanup(setattr, mm.mp, "OnlineParty", mm.mp.OnlineParty)
         mm.mp.OnlineParty = self.fake_party_class([])
         self.card_on(mm, "mame:xmen")
         mm.card["sel"] = [t["kind"] for t in mm.card["tiles"]].index("party")
         mm.act("b1")
+        self.assertEqual(set(seen), {1})                              # the profile of one control
         opened = [m for kind, m in self.online.sent if kind == "send" and m.get("op") == "open"]
-        self.assertEqual(opened[-1]["max"], 3)
-        view = mm.room_view()                                         # before the server answers
-        self.assertEqual((view["count"], [r.get("you") for r in view["rows"] if r["kind"] == "slot"]),
-                         (2, [True, True]))
-        lobby = self.shots.lobby_of(["10.207.3.1", "10.207.3.2"], role="host")
-        lobby["members"][0]["take"] = 2
-        mm.party = self.shots.FakeParty("10.207.3.1", [{"id": 7, "addr": "10.207.3.2", "path": "direct", "rtt": 3,
-                                                         "nick": "KIWI", "tag": "0f3d"}], lobby, role="host")
-        mm.party.link.take = 2
-        view = mm.room_view()
-        slots = [(r["number"], r.get("you"), r.get("free", False)) for r in view["rows"] if r["kind"] == "slot"]
-        self.assertEqual(slots, [(1, True, False), (2, True, False), (3, False, False), (4, None, True)])
-        self.assertEqual((view["count"], view["capacity"]), (3, 4))
+        self.assertEqual(opened[-1]["max"], 4)
+        self.assertEqual([r.get("you") for r in mm.room_view()["rows"] if r["kind"] == "slot"], [True])
 
     def test_online_party_asks_the_server_then_the_room_and_back_leaves(self):
-        mm = self.with_parties(self.make())             # (one control here: the 4 X-Men cabinets fit)
+        mm = self.with_parties(self.make())
         made = []
         self.addCleanup(setattr, mm.mp, "OnlineParty", mm.mp.OnlineParty)
         mm.mp.OnlineParty = self.fake_party_class(made)

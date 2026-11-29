@@ -265,15 +265,6 @@ class OnlinePartyTests(unittest.TestCase):
         self.assertEqual([m for m in self.online.sent if m.get("op") == "lock"],
                          [{"t": "party", "op": "lock", "open": False}])
 
-    def test_the_server_counts_cabinets_and_the_room_players(self):
-        three = dict(LOCKSTEP, max=3, players=3, fixed=False)
-        self.assertEqual(felink.max_take_of(three, 2), 2)            # two controls here: P1 and P2
-        self.assertEqual(mmparty.cabinets(three, 2), 2)              # ... so only one more cabinet
-        self.assertEqual(mmparty.cabinets(three, 1), 3)
-        self.assertEqual(felink.max_take_of(LOCKSTEP, 2), 1)         # a 2-player game: one each
-        self.assertEqual(mmparty.cabinets(LOCKSTEP, 1), 2)
-        self.assertEqual(mmparty.cabinets({"max": 4}, 1), 4)         # a link game: one per cabinet
-
     def test_leaving_tells_the_server_and_drops_the_tunnel(self):
         p = self.party({"op": "opened", "party": "p1", "addr": "10.207.0.1"},
                        {"system": "mame", "name": "sf2ce", "profile": dict(LOCKSTEP), "files": []})
@@ -285,6 +276,16 @@ class OnlinePartyTests(unittest.TestCase):
 
 
 class OnlineLinkTests(unittest.TestCase):
+    def test_online_a_cabinet_is_one_player_whatever_controls_it_has(self):
+        # The LAN party takes one player per control; online the cabinet is the
+        # one who connects: Power Drive online is three cabinets, one each.
+        saved = felink.local_players
+        felink.local_players = lambda *a: 2                  # two controls plugged in here
+        self.addCleanup(setattr, felink, "local_players", saved)
+        link = mmparty.OnlineLink(tempfile.mkdtemp(), FakeTunnel("10.207.0.1", rtt=3), "MANGO", ident="abc")
+        three = dict(LOCKSTEP, max=3, players=3, fixed=False)
+        self.assertEqual((link.local_players, link.max_take(three)), (1, 1))
+
     def test_the_host_waits_for_the_ping_and_puts_the_delay_in_the_profile(self):
         tunnel = FakeTunnel("10.207.0.1", rtt=None)
         clock = [0.0]

@@ -25,15 +25,10 @@ RTT_DEFAULT = 100       # sem ping nenhum medido, o atraso e o de 100 ms
 # tunel marca o caminho direto no seu ritmo, e quem entra pode pedir antes de o
 # anfitriao o ver direto (ele recusa: a ROM so vai direto). Tenta de novo.
 MANIFEST_TRIES, MANIFEST_GAP = 8, 1.0
-
-
-def cabinets(profile, take):
-    """Quantos gabinetes cabem na party: o servidor conta gabinetes e a sala,
-    jogadores. Quem abre ocupa take deles (um por controle, felink.max_take_of),
-    e cada um que entra, ao menos um: o que abriu e um por jogador que sobra."""
-    if not (profile or {}).get("netplay"):
-        return profile["max"]
-    return max(2, 1 + (profile.get("players") or profile["max"]) - max(1, take))
+# Online, cada gabinete e um jogador so: o que conecta, tenha quantos controles
+# tiver (a party da rede local do frontend pega um jogador por controle). Assim
+# os lugares da sala e os gabinetes que o servidor deixa entrar sao a mesma conta.
+ONLINE_PLAYERS = 1
 
 
 def fetch_missing(host_ip, home, port=felink.PORT_FILES, progress=None, tries=MANIFEST_TRIES, sleep=time.sleep):
@@ -78,7 +73,8 @@ class TunnelPresence:
 class OnlineLink(felink.Link):
     """O felink.Link no tunel: o "cabo" e a wg-fliperos com o endereco da party."""
 
-    def __init__(self, home, tunnel, name, ident=None, profiles=None, local_players=None, clock=time.monotonic):
+    def __init__(self, home, tunnel, name, ident=None, profiles=None, local_players=ONLINE_PLAYERS,
+                 clock=time.monotonic):
         net = tunnel.addr.rsplit(".", 1)[0]
         wire = felink.Wire("wg-fliperos", tunnel.addr, "255.255.255.0", net + ".255")
         super().__init__(home, profiles=profiles, wire=wire, ident=ident, name=name, clock=clock,
