@@ -15,8 +15,10 @@ A host whose AUTO-ACCEPT is off opens the party with "approve": whoever asks
 to join knocks first (the host gets its card, the knocker hears "waiting"),
 and only the host's answer lets it in (or "declined").
 
-A party can be a first to (ft, 3..15) in a game with a versus scoreboard:
-then it is a versus of two, and each cabinet counts it on its marquee.
+A party in a game with a versus scoreboard is a duel: first to ft (3..15,
+or 0: free play, no end, the wins and losses still count), a versus of two,
+which each cabinet counts on its marquee. A game without a scoreboard has
+plain parties only.
 
 A party that opens is a notice ("favourite") to every player that has its
 game among its favourites (hub.clean_favourites, at most 50) and could come:
@@ -33,11 +35,13 @@ MAX_PLAYERS = 10            # GroovyMAME's lockstep (felink.MAME_MAX_PLAYERS)
 PARTY_ID = re.compile(r"^p[0-9a-z]{1,12}$")
 SIGNAL_MAX = 1024           # bytes of one signal's data (JSON)
 FT_MIN, FT_MAX = 3, 15      # a first to party (a game with a versus scoreboard): first to N wins
+FT_FREE = 0                 # ... or free play: no end, the wins and losses still count
 
 
 def clean_ft(value):
-    """The first to of a party: an int FT_MIN..FT_MAX, or None (no FT)."""
-    if isinstance(value, int) and not isinstance(value, bool) and FT_MIN <= value <= FT_MAX:
+    """The first to of a party: FT_FREE (0, free play) or an int FT_MIN..FT_MAX;
+    None: no FT (a party of a game without a versus scoreboard)."""
+    if isinstance(value, int) and not isinstance(value, bool) and (value == FT_FREE or FT_MIN <= value <= FT_MAX):
         return value
     return None
 
@@ -106,7 +110,7 @@ class Parties:
             return "nets", notes
         pid = "p%x" % next(self.counter)
         ft = clean_ft(ft)
-        most = 2 if ft else max(2, min(MAX_PLAYERS, max_players))
+        most = 2 if ft is not None else max(2, min(MAX_PLAYERS, max_players))
         party = Party(pid, net, player, game, emu, most, approve, ft)
         self.by_id[pid] = party
         self.of_player[player.id] = party

@@ -16,14 +16,17 @@ Client to server:
      "conn": "cable", "rtt": 28, "group": "m42", "kind": "match", "score": "2-1", "pct": null,
      "show": true}      (show: SHOW MY GAME; off, it is left out of the rooms and the counts)
     {"t": "watch", "game": "mame:sf2ce"}           (null: stop)
-    {"t": "favourites", "games": ["mame:sf2ce", ...]}   (at most 50; sent again on every connection)
-    {"t": "cards", "page": "mame"}                 (who looks for a duel in the page's games)
+    {"t": "favourites", "games": ["mame:sf2ce", ...], "duels": {"mame:sf2ce": 7}}
+                          (at most 50; sent again on every connection. duels: the favourites with a
+                           versus scoreboard and the FT wanted in each, 0 free play or 3..15: while
+                           the player is free, each is a duel card of it, duels.py)
+    {"t": "cards", "page": "mame"}                 (the duel cards of the page's games)
     {"t": "duel", "op": "fist", "to": 9, "game": "mame:sf2ce"}   (a fist bump; two that meet are a duel)
     {"t": "ping", "n": 1}
     {"t": "party", "op": "open", "game": "mame:sf2ce", "emu": "groovymame", "max": 4, "approve": false,
-     "ft": 5}                      (approve: the host lets each one in; its AUTO-ACCEPT off. ft: first to
-                                    3..15, a versus of two; "ft" goes in "opened", "joined", the players'
-                                    presence and the "favourite" notice)
+     "ft": 5}                      (approve: the host lets each one in; its AUTO-ACCEPT off. ft: a duel,
+                                    first to 3..15 or 0 free play, a versus of two; "ft" goes in "opened",
+                                    "joined", the players' presence and the "favourite" notice)
     {"t": "party", "op": "join", "party": "p2a"}
     {"t": "party", "op": "answer", "who": 9, "ok": true}   (the host, to one that knocks)
     {"t": "party", "op": "approve", "on": true}           (the host turns approve on or off)
@@ -50,12 +53,13 @@ Server to client:
      "matches", "record_game"}}          (to the host: one asks to join; the record is of the party's game)
     {"t": "party", "op": "knock-gone", "party": "p2a", "who": 9}            (it stopped asking)
     {"t": "party", "op": "waiting", "party": "p2a", "host": {player}}        (to the one that knocks)
-    {"t": "cards", "page": "mame", "players": [{player, "game", "record", "all", "history", "vs"}]}
-    {"t": "duel", "op": "fist", "game": "mame:sf2ce", "from": {card}}   (one wants a duel with you)
-    {"t": "duel", "op": "sent", "to": 9, "game": "mame:sf2ce"}           (your fist bump went)
-    {"t": "duel", "op": "fist-gone", "from": 9}                          (it stopped looking)
-    {"t": "duel", "op": "start", "game": "mame:sf2ce", "ft": 5, "p1": {player}, "p2": {player}}
-                                   (the two fist bumps met: P1 gets "opened", P2 "joined", FT5)
+    {"t": "cards", "page": "mame", "players": [{player, "game", "ft", "record", "all", "history", "vs"}]}
+    {"t": "duel", "op": "fist", "game": "mame:sf2ce", "ft": 7, "from": {card}}   (one calls you to a duel)
+    {"t": "duel", "op": "sent", "to": 9, "game": "mame:sf2ce", "ft": 7}          (your fist bump went)
+    {"t": "duel", "op": "fist-gone", "from": 9}                          (it went into a party or left)
+    {"t": "duel", "op": "start", "game": "mame:sf2ce", "ft": 7, "p1": {player}, "p2": {player}}
+                                   (the two fist bumps met: P1 gets "opened", P2 "joined"; the FT
+                                    of the card the first fist bump went to)
     {"t": "duel", "op": "error", "code": "gone" | "busy"}
     {"t": "party", "op": "favourite", "party": "p2a", "game": "mame:sf2ce", "emu": "mame", "host": {player},
      "places": "1/4", "max": 4, "approve": false}   (a party opened in one of the player's favourites)
@@ -75,7 +79,7 @@ from websockets.exceptions import ConnectionClosed
 
 from . import identity, profile
 from .hub import Hub, Player, clean_favourites, clean_presence, EMU, GAME
-from .duels import Duels
+from .duels import Duels, clean_duels
 from .parties import Parties, clean_signal
 from .turn import Turn, TurnError
 from .store import Store
@@ -230,8 +234,6 @@ class Server:
                     if playing and player.info["game"]:
                         self.store.played(player.id, player.info["game"])    # its last game (the card)
                         await player.send({"t": "history", "games": self.store.history(player.id)})
-                    if player.info.get("state") != "looking":
-                        await self.notify(self.duels.withdraw(player))      # no longer looking: its fist bumps go
                 elif kind == "cards":
                     page = msg.get("page")
                     await player.send({"t": "cards", "page": page, "players": self.duels.cards(player, page)})
@@ -255,6 +257,8 @@ class Server:
                             await player.send({"t": "room", "game": game, "players": self.hub.room(game)})
                 elif kind == "favourites":
                     player.favourites = clean_favourites(msg.get("games"))
+                    player.duels = clean_duels(msg.get("duels"))     # its duel cards (the counts change)
+                    self.hub.dirty_counts = True
                 elif kind == "profile":
                     await player.send({"t": "profile", "profile": self.signed_profile(player.id)})
                 elif kind == "ping" and isinstance(msg.get("n"), int):

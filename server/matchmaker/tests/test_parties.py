@@ -190,7 +190,7 @@ class PartyRuleTests(unittest.TestCase):
         self.assertEqual((joined["ft"], self.b.info["ft"]), (7, 7))
         self.parties.leave(self.a)
         self.assertIsNone(self.b.info["ft"])
-        for bad in (2, 16, "5", True, None, 5.0):                        # out of 3..15: no FT
+        for bad in (2, 16, -1, "5", True, None, 5.0):                    # not 0 nor 3..15: no FT
             party, _ = self.parties.open_party(self.a, "mame:sf2ce", "groovymame", 4, ft=bad)
             self.assertEqual((party.ft, party.max), (None, 4), bad)
 

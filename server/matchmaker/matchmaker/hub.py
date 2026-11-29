@@ -53,6 +53,9 @@ def clean_favourites(games):
     return frozenset(out)
 
 
+FREE = ("idle", "looking")      # the states in which a player can be called to a duel
+
+
 class Player:
     def __init__(self, cab_id, nick, tag, send):
         self.id, self.nick, self.tag, self.send = cab_id, nick, tag, send
@@ -61,9 +64,17 @@ class Player:
                      "ft": None}
         self.watching = None
         self.favourites = frozenset()     # clean_favourites: a party in one of them is a notice
+        self.duels = {}                   # duels.clean_duels: its favourites with a FT, {game: ft}: its duel cards
 
     def public(self):
         return dict(self.info, id=self.id, nick=self.nick, tag=self.tag)
+
+    def offering(self):
+        """The duel cards it shows now ({game: ft}): its favourites with a FT,
+        while it is free (not in a party, not playing, its game not hidden)."""
+        if not self.info.get("show", True) or self.info["state"] not in FREE or self.info.get("group"):
+            return {}
+        return self.duels
 
 
 class Hub:
@@ -95,16 +106,19 @@ class Hub:
         self.dirty_counts = True
 
     def counts(self):
-        """Per game: how many are on it and how many look for a duel."""
+        """Per game: how many are on it and how many can be called to a duel in
+        it (a duel card: the game among its favourites with a FT, or its
+        presence "looking" on it)."""
         out = {}
         for p in self.players.values():
             g = p.info["game"] if p.info.get("show", True) else None
-            if not g:
-                continue
-            c = out.setdefault(g, {"players": 0, "looking": 0})
-            c["players"] += 1
-            if p.info["state"] == "looking":
-                c["looking"] += 1
+            if g:
+                out.setdefault(g, {"players": 0, "looking": 0})["players"] += 1
+            duel = set(p.offering())
+            if g and p.info["state"] == "looking":
+                duel.add(g)
+            for d in duel:
+                out.setdefault(d, {"players": 0, "looking": 0})["looking"] += 1
         return out
 
     def room(self, game):
