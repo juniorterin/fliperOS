@@ -10,6 +10,10 @@ the same party code the cabinets use on a cable (felink).
 
 The server owns the group of a player (the party id), its kind and its
 places ("2/4"): a cabinet cannot claim to be in a party it is not in.
+
+A host whose AUTO-ACCEPT is off opens the party with "approve": whoever asks
+to join knocks first (the host gets its card, the knocker hears "waiting"),
+and only the host's answer lets it in (or "declined").
 """
 import itertools
 import json
@@ -23,11 +27,13 @@ SIGNAL_MAX = 1024           # bytes of one signal's data (JSON)
 
 
 class Party:
-    def __init__(self, pid, net, host, game, emu, max_players):
+    def __init__(self, pid, net, host, game, emu, max_players, approve=False):
         self.id, self.net, self.game, self.emu, self.max = pid, net, game, emu, max_players
         self.host = host
         self.members = {host.id: (host, 1)}      # id -> (player, last byte of its address)
         self.open = True
+        self.approve = approve                   # the host lets each one in (its AUTO-ACCEPT off)
+        self.knocks = {}                         # id -> player, waiting for the host's answer
 
     def addr(self, n):
         return "%s.%d.%d" % (NET, self.net, n)
@@ -45,11 +51,15 @@ class Party:
 
 
 class Parties:
-    def __init__(self, hub):
+    def __init__(self, hub, card=None):
         self.hub = hub
         self.by_id = {}
         self.of_player = {}
+        self.knocking = {}                       # id -> the party it waits to get into
         self.counter = itertools.count(1)
+        # What a host sees of who knocks: the player and its profile (app.py adds
+        # the last game it played and its record).
+        self.card = card or (lambda player, game=None: player.public())
 
     def party_of(self, player):
         return self.of_player.get(player.id)
@@ -68,14 +78,14 @@ class Parties:
         used = {p.net for p in self.by_id.values()}
         return next((n for n in range(NETS) if n not in used), None)
 
-    def open_party(self, player, game, emu, max_players):
+    def open_party(self, player, game, emu, max_players, approve=False):
         """The player's own party (it leaves the one it was in). (party, [notes]) or (error, [notes])."""
         notes = self.leave(player)
         net = self._free_net()
         if net is None:
             return "nets", notes
         pid = "p%x" % next(self.counter)
-        party = Party(pid, net, player, game, emu, max(2, min(MAX_PLAYERS, max_players)))
+        party = Party(pid, net, player, game, emu, max(2, min(MAX_PLAYERS, max_players)), approve)
         self.by_id[pid] = party
         self.of_player[player.id] = party
         self._mark(party)
@@ -94,7 +104,23 @@ class Parties:
             return "closed", []
         if len(party.members) >= party.max:
             return "full", []
-        notes = self.leave(player)
+        if party.approve and player is not party.host:
+            # The host lets it in: it knocks (the host gets its card) and waits.
+            if player.id in party.knocks:
+                return "busy", []
+            notes = self.withdraw(player)
+            party.knocks[player.id] = player
+            self.knocking[player.id] = party
+            card = self.card(player, party.game)
+            notes.append((party.host, {"t": "party", "op": "knock", "party": party.id, "who": card}))
+            notes.append((player, {"t": "party", "op": "waiting", "party": party.id,
+                                   "host": party.host.public()}))
+            return party, notes
+        return party, self._admit(party, player)
+
+    def _admit(self, party, player):
+        """The player gets in (the join itself). [(player, message)]."""
+        notes = self.leave(player) + self.withdraw(player)
         n = party.free_byte()
         party.members[player.id] = (player, n)
         self.of_player[player.id] = party
@@ -106,15 +132,52 @@ class Parties:
                                "members": [party.peer(p) for p in others]}))
         for other in others:
             notes.append((other, {"t": "party", "op": "member", "party": party.id, "peer": party.peer(player)}))
-        return party, notes
+        return notes
+
+    def answer(self, host, who, ok):
+        """The host's answer to one who knocks: in (the join), or "declined". [(player, message)]."""
+        party = self.party_of(host)
+        if party is None or party.host is not host:
+            return []
+        player = party.knocks.pop(who, None) if isinstance(who, int) else None
+        if player is None:
+            return []
+        self.knocking.pop(player.id, None)
+        if not ok:
+            return [(player, {"t": "party", "op": "error", "code": "declined"})]
+        if not party.open:
+            return [(player, {"t": "party", "op": "error", "code": "closed"})]
+        if len(party.members) >= party.max:
+            return [(player, {"t": "party", "op": "error", "code": "full"})]
+        return self._admit(party, player)
+
+    def set_approve(self, host, on):
+        """The host turns its AUTO-ACCEPT on or off with the party open."""
+        party = self.party_of(host)
+        if party is None or party.host is not host:
+            return False
+        party.approve = bool(on)
+        return True
+
+    def withdraw(self, player):
+        """It stops knocking (it left, went elsewhere, dropped): the host's card goes away."""
+        party = self.knocking.pop(player.id, None)
+        if party is None or party.knocks.pop(player.id, None) is None:
+            return []
+        return [(party.host, {"t": "party", "op": "knock-gone", "party": party.id, "who": player.id})]
 
     def leave(self, player):
         """Out of its party: the host's leaving closes it for everyone. [(player, message)]."""
+        notes = self.withdraw(player)
         party = self.of_player.pop(player.id, None)
         if party is None:
-            return []
-        notes = []
+            return notes
         if party.host is player:
+            # Who was knocking hears that the party is over.
+            for knocker in list(party.knocks.values()):
+                self.knocking.pop(knocker.id, None)
+                notes.append((knocker, {"t": "party", "op": "error", "code": "gone"}))
+            party.knocks.clear()
             for other, _ in list(party.members.values()):
                 self.of_player.pop(other.id, None)
                 self._clear(other)

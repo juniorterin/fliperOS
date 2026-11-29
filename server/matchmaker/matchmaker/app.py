@@ -13,11 +13,15 @@ Cloudflare's).
 Client to server:
     {"t": "hello", "v": 1, "secret": "<64 hex>", "nick": "MANGO", "conn": "cable"}
     {"t": "presence", "state": "looking", "game": "mame:sf2ce", "emu": "groovymame",
-     "conn": "cable", "rtt": 28, "group": "m42", "kind": "match", "score": "2-1", "pct": null}
+     "conn": "cable", "rtt": 28, "group": "m42", "kind": "match", "score": "2-1", "pct": null,
+     "show": true}      (show: SHOW MY GAME; off, it is left out of the rooms and the counts)
     {"t": "watch", "game": "mame:sf2ce"}           (null: stop)
     {"t": "ping", "n": 1}
-    {"t": "party", "op": "open", "game": "mame:sf2ce", "emu": "groovymame", "max": 4}
+    {"t": "party", "op": "open", "game": "mame:sf2ce", "emu": "groovymame", "max": 4, "approve": false}
+                                   (approve: the host lets each one in; its AUTO-ACCEPT off)
     {"t": "party", "op": "join", "party": "p2a"}
+    {"t": "party", "op": "answer", "who": 9, "ok": true}   (the host, to one that knocks)
+    {"t": "party", "op": "approve", "on": true}           (the host turns approve on or off)
     {"t": "party", "op": "leave"}
     {"t": "party", "op": "lock", "open": false}  (the host: no more cabinets)
     {"t": "signal", "to": 7, "data": {...}}        (to another cabinet of the party)
@@ -35,7 +39,11 @@ Server to client:
     {"t": "party", "op": "member", "party": "p2a", "peer": {player, "addr"}}  (to the others: a new one)
     {"t": "party", "op": "left", "party": "p2a", "id": 9}                     (to the others)
     {"t": "party", "op": "closed", "party": "p2a"}                           (the host left)
-    {"t": "party", "op": "error", "code": "gone" | "full" | "closed" | "busy" | "nets" | "bad"}
+    {"t": "party", "op": "knock", "party": "p2a", "who": {player, "last_game", "since", "wins", "losses",
+     "matches", "record_game"}}          (to the host: one asks to join; the record is of the party's game)
+    {"t": "party", "op": "knock-gone", "party": "p2a", "who": 9}            (it stopped asking)
+    {"t": "party", "op": "waiting", "party": "p2a", "host": {player}}        (to the one that knocks)
+    {"t": "party", "op": "error", "code": "gone" | "full" | "closed" | "busy" | "nets" | "bad" | "declined"}
     {"t": "signal", "from": 7, "data": {...}}
     {"t": "turn", "ice": {"urls", "username", "credential", "ttl"}}  or  {"t": "turn", "error": "off" | "cap" | ...}
 """
@@ -70,12 +78,27 @@ class Server:
     def __init__(self, db_path=":memory:", clock=time.monotonic, signer=None, turn=None):
         self.store = Store(db_path)
         self.hub = Hub()
-        self.parties = Parties(self.hub)
+        self.parties = Parties(self.hub, card=self.card)
         self.turn = turn or Turn.from_env(self.store, os.environ)
         self.clock = clock
         self.signer = signer or profile.Signer.from_env()
         if self.signer.ephemeral:
             log.warning("MATCHMAKER_SIGNING_KEY not set: profiles signed with a throwaway key")
+
+    def card(self, player, game=None):
+        """What a host sees of one who knocks at its party: the player (NICK#tag,
+        cable or Wi-Fi, ping), the last game it played, since when it is online
+        and its record in THIS game (the party's: wins and losses elsewhere do
+        not tell how it plays this one; from phase 3 on)."""
+        out = player.public()
+        last = self.store.last_played(player.id)
+        row = self.store.row(player.id)
+        _, record = self.store.record(player.id)
+        here = record.get(game) or {} if game else {}
+        wins, losses = here.get("w", 0), here.get("l", 0)
+        out.update(last_game=last[0] if last else None, since=int(row["created"]) if row else None,
+                   record_game=game, wins=wins, losses=losses, matches=wins + losses)
+        return out
 
     def signed_profile(self, cab_id):
         version, record = self.store.record(cab_id)
@@ -167,7 +190,10 @@ class Server:
                     if self.parties.party_of(player):
                         fields.pop("game", None)          # in a party, the party's game
                         fields.pop("emu", None)
+                    playing = fields.get("state") == "playing" and player.info["state"] != "playing"
                     self.hub.update(player, fields)
+                    if playing and player.info["game"]:
+                        self.store.played(player.id, player.info["game"])    # its last game (the card)
                 elif kind == "party":
                     await self.party(player, msg)
                 elif kind == "signal":
@@ -206,11 +232,16 @@ class Server:
                     and isinstance(most, int) and not isinstance(most, bool)):
                 await player.send({"t": "party", "op": "error", "code": "bad"})
                 return
-            party, notes = self.parties.open_party(player, game, emu, most)
+            party, notes = self.parties.open_party(player, game, emu, most, approve=msg.get("approve") is True)
         elif op == "join":
             party, notes = self.parties.join(player, msg.get("party"))
         elif op == "leave":
             party, notes = None, self.parties.leave(player)
+        elif op == "answer":
+            party, notes = None, self.parties.answer(player, msg.get("who"), msg.get("ok") is True)
+        elif op == "approve":
+            self.parties.set_approve(player, msg.get("on") is True)
+            return
         elif op == "lock":
             self.parties.lock(player, msg.get("open") is True)
             return

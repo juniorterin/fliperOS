@@ -30,6 +30,10 @@ def clean_presence(msg):
         v = msg.get(key)
         if v is None or (isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= hi):
             out[key] = v
+    # SHOW MY GAME (the player's Matchmaker options): off, the others do not see
+    # in the lobbies and the counts what this cabinet plays (nor its party).
+    if isinstance(msg.get("show"), bool):
+        out["show"] = msg["show"]
     return out
 
 
@@ -37,7 +41,7 @@ class Player:
     def __init__(self, cab_id, nick, tag, send):
         self.id, self.nick, self.tag, self.send = cab_id, nick, tag, send
         self.info = {"state": "idle", "conn": None, "game": None, "emu": None, "group": None, "kind": None,
-                     "score": None, "pct": None, "rtt": None, "open": None, "host": None}
+                     "score": None, "pct": None, "rtt": None, "open": None, "host": None, "show": True}
         self.watching = None
 
     def public(self):
@@ -76,7 +80,7 @@ class Hub:
         """Per game: how many are on it and how many look for a duel."""
         out = {}
         for p in self.players.values():
-            g = p.info["game"]
+            g = p.info["game"] if p.info.get("show", True) else None
             if not g:
                 continue
             c = out.setdefault(g, {"players": 0, "looking": 0})
@@ -87,7 +91,7 @@ class Hub:
 
     def room(self, game):
         """The lobby of a game: its players, the ones that play together next to each other."""
-        people = [p.public() for p in self.players.values() if p.info["game"] == game]
+        people = [p.public() for p in self.players.values() if p.info["game"] == game and p.info.get("show", True)]
         people.sort(key=lambda p: (STATES.index(p["state"]), p["group"] or "", p["nick"], p["tag"]))
         return people
 

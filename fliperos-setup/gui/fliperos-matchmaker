@@ -77,6 +77,15 @@ MUSIC_OUT, MUSIC_IN = 1.2, 1.5
 SONAR = os.path.join(HERE, "sounds", "sonar.wav")
 SONAR_EVERY, SONAR_FIRST, SONAR_LEVEL = 2.8, 0.9, 0.55
 PULSE_STEPS = 5                  # os degraus de cor do aviso da sala pulsando com o sonar (pulse)
+# Tab > MATCHMAKER OPTIONS, na ordem: o jogador (NICK#tag, o apelido), a conexao
+# (cabo ou Wi-Fi e o ping ao servidor), SHOW MY GAME (o lobby ve o que voce
+# joga), AUTO-ACCEPT (quem pede entra direto; desligado, voce aceita ou nao,
+# vendo o card dele), so pelo relay (o IP fica escondido; a ROM nao vem) e o
+# sonar da sala.
+MM_OPTIONS = ("player", "connection", "show", "auto", "relay", "sonar")
+KNOCK_WAIT = 60.0               # quem pediu para entrar espera o sim do anfitriao ate isso
+NICK_MAX = 12                    # o apelido: ate 12 (o NICK_MAX do servidor, server/matchmaker/matchmaker/identity.py)
+NICK_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -"
 
 
 def read_json(path):
@@ -153,6 +162,8 @@ class Matchmaker(fefront.Frontend):
         self.speed = (None, 0, None)    # a velocidade da copia: (quando, quanto, bytes/s)
         self.said_pct = (None, 0.0)
         self.sonar, self.sonar_next = None, None     # (o som carregado, o volume dele), o proximo ping
+        self.renaming = None            # o apelido de antes, enquanto o servidor confere o novo
+        self.knocks = []                # os cards de quem pede para entrar na sua party (AUTO-ACCEPT desligado)
         self.worker = None
         self.result = None
         super().__init__(args)
@@ -214,6 +225,105 @@ class Matchmaker(fefront.Frontend):
         """O Tab sem VIEW (so ha a lista) e sem o modo comercial e os minutos por ficha."""
         return [o for o in super().fe_options()
                 if o not in (fefront.OPT_MODE, fefront.OPT_COMMERCIAL, fefront.OPT_COIN)]
+
+    # ── Tab > MATCHMAKER OPTIONS: as definicoes do jogador (matchmaker.json) ──
+    def tab_sections(self):
+        return [("MATCHMAKER OPTIONS", list(MM_OPTIONS))]
+
+    def tab_rows(self):
+        """As do jogo, as do Matchmaker e as do frontend, nessa ordem."""
+        return list(range(fefront.OPT_MODE)) + [("row", k) for k in MM_OPTIONS] + self.fe_options()
+
+    def draw_tab_row(self, ui, key, rect, on, right, now):
+        self.mmv.tab_row(self, ui, key, rect, on, right, now)
+
+    # Os liga/desliga daqui: (chave no matchmaker.json, o padrao, o aviso ligado, desligado).
+    SWITCHES = {"show": ("show_game", True, "THE LOBBY SEES WHAT YOU PLAY", "YOUR GAMES STAY HIDDEN"),
+                "auto": ("auto_accept", True, "EVERYONE GETS IN AT ONCE", "YOU LET EACH ONE IN"),
+                "relay": ("relay_only", False, "RELAY ONLY: YOUR IP STAYS HIDDEN", "DIRECT PATH WHEN IT CAN"),
+                "sonar": ("sonar", True, "ROOM SONAR ON", "ROOM SONAR OFF")}
+
+    def option_on(self, key):
+        name, default = self.SWITCHES[key][:2]
+        value = self.cfg.get(name)
+        return default if value is None else value is True
+
+    def mm_option_act(self, key, a):
+        """Esquerda, direita ou 1 numa linha do MATCHMAKER OPTIONS."""
+        if key in self.SWITCHES:
+            name, _, said_on, said_off = self.SWITCHES[key]
+            on = not self.option_on(key)
+            self.cfg[name] = on
+            write_json(CONFIG, self.cfg)
+            self.say(said_on if on else said_off, 2.4)
+            if key == "show" and self.online is not None:
+                self.online.presence(show=on)
+            elif key == "auto" and self.online is not None and self.hosting() and self.party is not None:
+                self.online.send({"t": "party", "op": "approve", "on": not on})
+        elif key == "player" and a == "b1":
+            self.open_nick_keyboard()
+
+    # ── O apelido online ──
+    def my_nick(self):
+        """O apelido online: o que o jogador escolheu (Tab > MATCHMAKER OPTIONS >
+        PLAYER) ou, sem ele, o nome do gabinete (Setup > System > Cabinet name)."""
+        return self.cfg.get("nick") or self.nick or self.fl.cabinet_name(self.fl.machine_id())
+
+    def open_nick_keyboard(self):
+        """O teclado do Rename do frontend para o apelido: so letras, algarismos,
+        espaco e hifen, ate NICK_MAX (as regras do servidor)."""
+        if self.party is not None or self.pending is not None:
+            self.say("LEAVE THE PARTY FIRST")
+            return
+        self.overlay, self.ov = "rename", {"value": self.my_nick(), "key": (1, 0), "title": "Nickname",
+                                           "note": "LETTERS, NUMBERS, SPACE AND -", "allow": NICK_CHARS,
+                                           "max": NICK_MAX, "save": self.set_nick}
+        self.input.text = True
+
+    def set_nick(self, value):
+        """O apelido novo: gravado e o servidor de novo com ele (ele guarda o
+        nome e mantem a tag, se ninguem tiver o mesmo nome com ela)."""
+        nick = self.fl.clean_name(value)[:NICK_MAX]
+        if not nick:
+            self.say("THE NICKNAME CANNOT BE EMPTY")
+            return
+        old = self.my_nick()
+        if nick == old:
+            return
+        from_refused = self.screen == "offline"
+        self.renaming = None if from_refused else old       # recusado, volta este
+        self.cfg["nick"] = nick
+        write_json(CONFIG, self.cfg)
+        self.reconnect(nick)
+        self.say("NICKNAME: " + nick, 2.0)
+        if from_refused:
+            self.screen = "home"
+            self.rebuild()
+
+    def reconnect(self, nick):
+        """O servidor de novo, com outro apelido."""
+        if self.online_given:
+            rename = getattr(self.online, "rename", None)
+            if rename is not None:
+                rename(nick)
+            return
+        if self.online is not None:
+            self.online.stop()
+        self.online = self.fo.Online(nick)
+        self.online.start()
+        self.online.presence(show=self.option_on("show"))
+        self.snap = dict(self.snap, status="connecting")
+
+    def nick_refused(self):
+        """O servidor nao aceitou o apelido novo: volta o de antes."""
+        old, self.renaming = self.renaming, None
+        if old == (self.nick or self.fl.cabinet_name(self.fl.machine_id())):
+            self.cfg.pop("nick", None)
+        else:
+            self.cfg["nick"] = old
+        write_json(CONFIG, self.cfg)
+        self.reconnect(old)
+        self.say("THIS NICKNAME IS NOT ALLOWED", 3.0)
 
     def link_tick(self, now):
         pass                            # (sem o link da rede local)
@@ -413,13 +523,14 @@ class Matchmaker(fefront.Frontend):
             self.screen = "offline"
             return
         if self.online is None:
-            nick = self.nick or self.fl.cabinet_name(self.fl.machine_id())
+            nick = self.my_nick()
             try:
                 self.online = self.fo.Online(nick)
             except OSError:
                 self.offline, self.screen = "server", "offline"
                 return
             self.online.start()
+        self.online.presence(show=self.option_on("show"))      # SHOW MY GAME (vai de novo a cada reconexao)
         self.refresh()
         self.screen = "home"
         self.rebuild()
@@ -608,8 +719,9 @@ class Matchmaker(fefront.Frontend):
         self.pending = {"op": "open", "row": row, "at": time.monotonic(),
                         "game": {"system": g["_system"]["key"], "name": g["Name"], "profile": prof,
                                  "files": files, "rom": rom, "have": True}}
+        # AUTO-ACCEPT desligado: cada um que pede para entrar espera o seu sim (knock).
         self.online.send({"t": "party", "op": "open", "game": row["id"], "emu": self.category()["page"],
-                          "max": prof["max"]})
+                          "max": prof["max"], "approve": not self.option_on("auto")})
         self.enter_room(row)
 
     def join_party(self, row, party):
@@ -657,7 +769,7 @@ class Matchmaker(fefront.Frontend):
         if self.screen != "room" or self.sonar_next is None or now < self.sonar_next:
             return
         self.sonar_next = now + SONAR_EVERY
-        if status != "starting":
+        if status != "starting" and self.option_on("sonar"):
             self.play_sonar()
 
     def pulse(self, now):
@@ -674,6 +786,54 @@ class Matchmaker(fefront.Frontend):
         """Sair da sala (ou da copia do jogo) pergunta antes, com o NO escolhido."""
         self.overlay, self.ov = "leave", {"sel": 1}
         self.sfx.play("alert")
+
+    # ── Quem pede para entrar (AUTO-ACCEPT desligado) ──
+    def on_knock(self, m):
+        """Alguem pede para entrar na sua party: o card dele vai para a fila (a
+        pergunta abre na sala, tick). Com o AUTO-ACCEPT ligado de novo no meio,
+        o sim sai sozinho. knock-gone: ele desistiu (o card sai)."""
+        if m.get("op") == "knock-gone":
+            gone = m.get("who")
+            self.knocks = [k for k in self.knocks if k.get("id") != gone]
+            if self.overlay == "knock" and (self.ov.get("who") or {}).get("id") == gone:
+                self.overlay, self.ov = None, {}
+            return
+        who = m.get("who") or {}
+        if not isinstance(who.get("id"), int) or any(k.get("id") == who["id"] for k in self.knocks):
+            return
+        if self.option_on("auto"):
+            self.answer_knock(who, True)
+            return
+        self.knocks.append(who)
+
+    def answer_knock(self, who, ok):
+        self.knocks = [k for k in self.knocks if k.get("id") != who.get("id")]
+        if self.online is not None:
+            self.online.send({"t": "party", "op": "answer", "who": who["id"], "ok": bool(ok)})
+
+    def knock_act(self, a):
+        """A pergunta com o card: ACCEPT (escolhido) ou DECLINE; o 2 recusa."""
+        if a in ("left", "right", "up", "down"):
+            self.ov["sel"] ^= 1
+        elif a in ("b1", "b2", "esc"):
+            who, ok = self.ov["who"], a == "b1" and self.ov["sel"] == 0
+            self.overlay, self.ov = None, {}
+            self.answer_knock(who, ok)
+            self.say(("LET IN: " if ok else "DECLINED: ") + who.get("nick", "?"), 2.0)
+        return None
+
+    def game_title(self, gid):
+        """O titulo de um jogo pelo id do servidor ("mame:sf2ce"): o da
+        biblioteca quando este gabinete o tem, senao o nome do set."""
+        if not isinstance(gid, str) or ":" not in gid:
+            return None
+        page, name = gid.split(":", 1)
+        for cat in self.cats:
+            if cat["page"] == page:
+                g = next((g for g in self.lib.games(cat) if g["Name"].lower() == name), None)
+                if g is not None:
+                    return self.fd.short_title(g)
+        return name.upper()
 
     def leave_act(self, a):
         if a in ("left", "right", "up", "down"):
@@ -699,10 +859,11 @@ class Matchmaker(fefront.Frontend):
         self.pending = None
         if m.get("op") == "error":
             reasons = {"full": "THE PARTY IS FULL", "closed": "THE PARTY ALREADY STARTED",
-                       "gone": "THE PARTY IS OVER", "nets": "THE SERVER IS FULL, TRY LATER"}
+                       "gone": "THE PARTY IS OVER", "nets": "THE SERVER IS FULL, TRY LATER",
+                       "declined": "THE HOST SAID NO"}
             self.leave_party(reasons.get(m.get("code"), "COULD NOT OPEN THE PARTY"))
             return
-        nick = self.fl.cabinet_name(self.fl.machine_id())
+        nick = self.my_nick()
         relay_only = bool(self.cfg.get("relay_only"))
         self.party = self.mp.OnlineParty(self.online, m, p["game"], os.path.expanduser("~"), nick,
                                          relay_only=relay_only)
@@ -720,7 +881,8 @@ class Matchmaker(fefront.Frontend):
             self.warn(message, 4)
         # Fora da sala: o sonar para e a trilha volta subindo.
         self.sonar_next = None
-        if self.overlay == "leave":
+        self.knocks = []
+        if self.overlay in ("leave", "knock"):
             self.overlay, self.ov = None, {}
         self.music.fade(True, MUSIC_IN)
         back = self.party_back or ("home", None)
@@ -737,7 +899,11 @@ class Matchmaker(fefront.Frontend):
 
     def party_tick(self, now):
         p = self.party
-        if self.pending is not None and now - self.pending["at"] > 12:
+        if self.pending is not None and self.pending.get("waiting"):
+            if now - self.pending["at"] > KNOCK_WAIT:
+                self.leave_party("THE HOST DID NOT ANSWER")      # (o leave tira o pedido)
+                return
+        elif self.pending is not None and now - self.pending["at"] > 12:
             self.leave_party("NO ANSWER FROM THE SERVER")
             return
         if p is None:
@@ -830,8 +996,10 @@ class Matchmaker(fefront.Frontend):
             prof = (self.pending or {}).get("game", {}).get("profile") or {"max": 2}
             rows = [{"kind": "group", "name": "PLAYERS", "count": "1/%d" % prof["max"], "open": True},
                     {"kind": "slot", "number": 1, "player": me, "you": True, "ready": False, "last": True}]
+            waiting = (self.pending or {}).get("waiting")
             return {"game": game, "count": 1, "capacity": prof["max"], "rows": rows, "path": None,
-                    "host": None, "status": "connecting"}
+                    "host": dict(waiting, you=False) if waiting else None,
+                    "status": "knocking" if waiting else "connecting"}
         st = p.state()
         conns = {q.get("id"): q.get("conn") for q in (self.snap.get("rooms") or {}).get(row.get("id")) or []}
         me["addr"] = p.addr
@@ -908,7 +1076,7 @@ class Matchmaker(fefront.Frontend):
         elif a in ("b3", "b6"):
             self.mm_move(-(self.T.HEIGHT // 20) if a == "b3" else self.T.HEIGHT // 20)
         elif a == "tab":
-            self.overlay, self.ov = "options", {"sel": self.fe_options()[0]}
+            self.overlay, self.ov = "options", {"sel": self.tab_rows()[fefront.OPT_MODE]}
         elif a == "b1":
             row = self.mm_rows[self.mm_cursor] if 0 <= self.mm_cursor < len(self.mm_rows) else None
             if row is None:
@@ -932,8 +1100,10 @@ class Matchmaker(fefront.Frontend):
             return "quit"
         if a == "go":
             return None                     # (o PLAY do menu do jogo do frontend: aqui nao ha)
-        if self.overlay == "exit":
-            return self.overlay_act(a)      # a pergunta de sair (a do frontend): YES fecha o Matchmaker
+        if self.overlay in ("exit", "rename"):
+            # a pergunta de sair (a do frontend: YES fecha o Matchmaker) e o
+            # teclado do apelido valem tambem na conexao e no aviso
+            return self.overlay_act(a)
         if self.screen in ("loading", "checking"):
             if a in ("b2", "esc"):
                 self.ask_exit()
@@ -945,12 +1115,20 @@ class Matchmaker(fefront.Frontend):
                 if self.offline_choice == 1:
                     self.ask_exit()
                     return None
+                if self.offline == "nick":
+                    self.open_nick_keyboard()   # o servidor nao aceitou o apelido: outro
+                    return None
                 self.begin_check()
             elif a in ("b2", "esc"):
                 self.ask_exit()
             return None
         if self.overlay == "leave":
             return self.leave_act(a)
+        if self.overlay == "knock":
+            return self.knock_act(a)
+        if self.overlay == "options" and isinstance(self.ov.get("sel"), tuple) and a in ("left", "right", "b1"):
+            self.mm_option_act(self.ov["sel"][1], a)    # uma linha do MATCHMAKER OPTIONS
+            return None
         if self.overlay:
             return self.overlay_act(a)      # o Tab, o guia, os controles, os filtros... (os do frontend)
         if self.card is not None:
@@ -981,10 +1159,19 @@ class Matchmaker(fefront.Frontend):
         self.show_guide()                   # (o que esperava a pergunta de sair fechar)
         take = getattr(self.online, "take", None)
         for m in (take() if take else []):
-            if self.pending is not None and m.get("t") == "party" and m.get("op") in ("opened", "joined", "error"):
+            op = m.get("op") if m.get("t") == "party" else None
+            if self.pending is not None and op == "waiting":
+                # A party de quem pede aprovacao: espera o sim dele (KNOCK_WAIT).
+                self.pending.update(waiting=m.get("host") or {}, at=now)
+            elif self.pending is not None and op in ("opened", "joined", "error"):
                 self.on_party_reply(m)
+            elif op in ("knock", "knock-gone"):
+                self.on_knock(m)
             elif self.party is not None:
                 self.party.handle(m)
+        if self.overlay is None and self.knocks and self.screen in ("room", "transfer"):
+            self.overlay, self.ov = "knock", {"sel": 0, "who": self.knocks[0]}
+            self.sfx.play("alert")
         if self.party is not None or self.pending is not None:
             self.party_tick(now)
         if self.screen == "room":
@@ -996,8 +1183,11 @@ class Matchmaker(fefront.Frontend):
         if changed is not None and changed.is_set():
             changed.clear()
             self.refresh()
-            if self.status() == "refused" and self.screen in ("home", "lobby"):
-                self.offline, self.offline_choice, self.screen = "refused", 0, "offline"
+            if self.status() == "refused" and self.renaming is not None:
+                self.nick_refused()             # o apelido novo nao passou: o de antes
+            elif self.status() == "refused" and self.screen in ("home", "lobby"):
+                code = "nick" if self.snap.get("error") == "nick" else "refused"
+                self.offline, self.offline_choice, self.screen = code, 0, "offline"
             elif self.screen == "home":
                 self.rebuild()
             elif self.screen == "lobby":

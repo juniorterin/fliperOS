@@ -1093,13 +1093,113 @@ def wl_options():
                           d.text((8, 11), "KO", font=f, fill=WHITE + (255,))))
         return I.im
 
+    def big(name):
+        I = Icon()
+        I.paste(face(name).resize((24, 24), Image.NEAREST), (4, 4))
+        return I.im
+
     return [("TROPHY / SKULL", w1, l1), ("CROWN / GRAVE", w2, l2), ("UP / DOWN", w3, l3),
-            ("GLOVE UP / DOWN", w4, l4), ("MEDAL 1 / KO", w5, l5)]
+            ("GLOVE UP / DOWN", w4, l4), ("MEDAL 1 / KO", w5, l5),
+            ("SMILE / FROWN", lambda: big("win"), lambda: big("loss"))]
+
+
+# The record line (matches, wins, losses), chosen by the user on 2026-11-29:
+# the faces (concept 4 of the second round) and the crossed swords (concept 2
+# of ten). Drawn at 12x12, the size of the line, so that nothing blurs. A ramp
+# letter gets a bevel lit from the top left; "e" is the dark of the eyes and
+# the mouth; the outline goes round the whole drawing.
+FACE_SIZE = 12
+FACE_OPTION = 6                         # its place in wl_options()
+FACE_RAMPS = {   # light, base, shadow
+    "g": ((0xA0, 0xFF, 0xB8), (0x50, 0xFA, 0x7B), (0x20, 0x90, 0x40)),
+    "r": ((0xFF, 0xA0, 0xA0), (0xFF, 0x55, 0x55), (0xA8, 0x22, 0x34)),
+    "m": ((0xD0, 0xD4, 0xE0), (0x9C, 0xA2, 0xB6), (0x5C, 0x60, 0x74)),     # the blades
+    "y": ((0xFF, 0xE8, 0x80), (0xF8, 0xC8, 0x30), (0xC0, 0x8A, 0x10)),     # guards, pommels
+    "b": ((0xC8, 0x90, 0x58), (0x9C, 0x60, 0x30), (0x6A, 0x3A, 0x18)),     # the grips
+}
+FACE_DARK = (0x10, 0x10, 0x18)
+SWORD_ROWS = [
+    "............",
+    ".m........m.",
+    ".mm......mm.",
+    "..mm....mm..",
+    "...mm..mm...",
+    "....mmmm....",
+    ".....mm.....",
+    "....mmmm....",
+    ".yyyy..yyyy.",
+    "..bb....bb..",
+    ".yy......yy.",
+    "............",
+]
+FACE_ROWS = {
+    "win": [
+        "............",
+        "...gggggg...",
+        "..gggggggg..",
+        ".gggggggggg.",
+        ".gggeggeggg.",
+        ".gggeggeggg.",
+        ".gggggggggg.",
+        ".ggeggggegg.",
+        ".gggeeeeggg.",
+        "..gggggggg..",
+        "...gggggg...",
+        "............",
+    ],
+    "loss": [
+        "............",
+        "...rrrrrr...",
+        "..rrrrrrrr..",
+        ".rrrrrrrrrr.",
+        ".rrrerrerrr.",
+        ".rrrerrerrr.",
+        ".rrrrrrrrrr.",
+        ".rrreeeerrr.",
+        ".rrerrrrerr.",
+        "..rrrrrrrr..",
+        "...rrrrrr...",
+        "............",
+    ],
+}
+
+
+def face(name):
+    """The win (a smile) or loss (a frown) face, 12x12."""
+    return small_sprite(FACE_ROWS[name])
+
+
+def swords():
+    """The matches played: two crossed swords, 12x12."""
+    return small_sprite(SWORD_ROWS)
+
+
+def small_sprite(rows):
+    """A 12x12 sprite of the record line from its rows of letters."""
+    n = FACE_SIZE
+    at = lambda x, y: rows[y][x] if 0 <= x < n and 0 <= y < n else "."
+    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    for y in range(n):
+        for x in range(n):
+            c = at(x, y)
+            if c in FACE_RAMPS:
+                light, base, dark = FACE_RAMPS[c]
+                if at(x - 1, y) != c or at(x, y - 1) != c:
+                    col = light
+                elif at(x + 1, y) != c or at(x, y + 1) != c:
+                    col = dark
+                else:
+                    col = base
+                im.putpixel((x, y), col + (255,))
+            elif c == "e":
+                im.putpixel((x, y), FACE_DARK + (255,))
+    outline_all(im, FACE_DARK)
+    return im
 
 
 def wl_sheet():
     cw = 128
-    out = Image.new("RGB", (5 * cw + 16, 170), SPACE)
+    out = Image.new("RGB", (len(wl_options()) * cw + 16, 170), SPACE)
     d = ImageDraw.Draw(out)
     d.fontmode = "1"
     d.text((8, 8), "WINS / LOSSES: 5 OPTIONS", font=font(), fill=YELLOW)
@@ -1270,7 +1370,7 @@ def retry_icon(ramp="cyan"):
 
 # What the user chose on 2026-11-27 (fists: fists.py option 3).
 CHOSEN = {"online": 1, "lobby": 5, "replay": 7, "friend": 2, "watch": 4, "wifi": 1, "cable": 1, "ping": 1,
-          "fairplay": 7, "pass": 7, "rom": 10, "wl": 3}
+          "fairplay": 7, "pass": 7, "rom": 10, "wl": FACE_OPTION}
 _OPTS = {"online": online_options, "lobby": lobby_options, "replay": replay_options, "friend": friend_options,
          "watch": watch_options, "wifi": wifi_options, "cable": cable_options, "ping": ping_options,
          "fairplay": fair_options, "pass": pass_options, "rom": rom_options}
@@ -1364,6 +1464,18 @@ def chosen(name, size=32, lit=True):
         return im
     if name == "online":
         im = icons16.globe(size, lit=lit) if size >= 12 else shrink(icons16.globe(24, lit=lit), size, size)
+    elif name in ("win", "loss") and CHOSEN["wl"] == FACE_OPTION:
+        # Drawn at 12: smaller keeps the colours, bigger grows by whole pixels.
+        im = face(name)
+        if size < FACE_SIZE:
+            im = shrink(im, size, size)
+        elif size > FACE_SIZE:
+            k = size // FACE_SIZE
+            big = im.resize((FACE_SIZE * k, FACE_SIZE * k), Image.NEAREST)
+            im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+            im.paste(big, ((size - big.width) // 2, (size - big.height) // 2))
+        _cache[key] = im
+        return im
     elif name in ("win", "loss"):
         _, w, l = wl_options()[CHOSEN["wl"] - 1]
         im = (w if name == "win" else l)()

@@ -4703,10 +4703,25 @@ def draw_options(fe, ui, now):
     for i in range(5):
         lines.append((y, 17, i))
         y += 17
+    # As secoes de um programa feito sobre o frontend, entre as do jogo e as do
+    # frontend: fe.tab_sections() da [(titulo, [chave...])], e cada linha e a
+    # tupla ("row", chave), desenhada por fe.draw_tab_row.
+    firsts = []                      # a primeira linha de cada parte leva o titulo junto
+    for title, keys in (fe.tab_sections() if hasattr(fe, "tab_sections") else []):
+        y += 4
+        lines.append((y, 14, ("title", title)))
+        y += 14
+        for n, key in enumerate(keys):
+            if n == 0:
+                firsts.append(("row", key))
+            lines.append((y, 17, ("row", key)))
+            y += 17
     y += 4
     lines.append((y, 14, "fe-title"))
     y += 14
     shown_opts = fe_options(fe)
+    if shown_opts:
+        firsts.append(shown_opts[0])
     for opt in shown_opts:
         lines.append((y, 17, opt))
         y += 17
@@ -4731,7 +4746,7 @@ def draw_options(fe, ui, now):
             top = ly
             if sel == 0:
                 top = 0
-            elif shown_opts and sel == shown_opts[0]:
+            elif sel in firsts:
                 top = ly - 14
             scroll = min(scroll, top)
             scroll = max(scroll, ly + lh - vh)
@@ -4753,6 +4768,10 @@ def draw_options(fe, ui, now):
                 tiny.text(ui, tiny.fit(g.get("Title") or g["Name"], pw - 20), T.COMMENT, px + 10, sy + 12)
         elif what == "fe-title":
             ui.blit(W.big("FRONTEND OPTIONS", 1, W.LABEL), (px + 10, sy + 2))
+        elif isinstance(what, tuple) and what[0] == "title":
+            ui.blit(W.big(what[1], 1, W.LABEL), (px + 10, sy + 2))
+        elif isinstance(what, tuple):
+            fe.draw_tab_row(ui, what[1], (vx, sy, vw - 8, 16), what == sel, right, now)
         elif what < 5:
             game_option(ui, what, (vx, sy, vw - 8, 16), what == sel, now)
         else:
@@ -5387,7 +5406,9 @@ def draw_classify(fe, ui, now):
 
 
 def draw_rename(fe, ui, now):
-    W.frame(ui, {}, "Rename", [])
+    # Um pedido com "title" e "note" (o apelido do Matchmaker) diz o titulo
+    # dele e a linha de ajuda no lugar do nome original do jogo.
+    W.frame(ui, {}, fe.ov.get("title") or "Rename", [])
     g = fe.game()
     value = fe.ov["value"]
     W.block(ui, (SX, 36, SW, 22), T.BG_DEEP, T.PURPLE)
@@ -5397,7 +5418,14 @@ def draw_rename(fe, ui, now):
         shown = shown[1:]
     w = W.text(ui, shown, T.FG, SX + 8, 43)
     pygame.draw.rect(ui, T.PINK, (SX + 9 + w, 42, 7, 10))
-    tiny.text(ui, tiny.fit("ORIGINAL: " + (g.get("Title") or g["Name"]), SW), T.COMMENT, SX, 62)
+    note = fe.ov.get("note")
+    if note is not None:
+        tiny.text(ui, tiny.fit(note, SW), T.COMMENT, SX, 62)
+        if fe.ov.get("max"):
+            count = "%d/%d" % (len(value), fe.ov["max"])
+            tiny.text(ui, count, T.PINK if len(value) >= fe.ov["max"] else T.COMMENT, SX + SW, 62, right=True)
+    else:
+        tiny.text(ui, tiny.fit("ORIGINAL: " + (g.get("Title") or g["Name"]), SW), T.COMMENT, SX, 62)
     keys = fe.KEYS
     kw, kh = min(28, (SW + 4) // 10), 22   # (em pe, as teclas encolhem)
     kx0 = (WW - 10 * kw) // 2

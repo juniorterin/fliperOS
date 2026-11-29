@@ -53,8 +53,12 @@ def build():
         out["gloves_%d" % h] = at_height(gloves(spark=False), round(h * GLOVE_K))
     for name in ("lobby", "replay", "friend", "watch"):
         out[name + "_32"] = iconlab.chosen(name, 32)
-    for name in ("replay", "watch", "wifi", "cable", "win", "loss", "rom"):
+    for name in ("replay", "watch", "wifi", "cable", "rom"):
         out[name + "_10"] = iconlab.chosen(name, 10)
+    # The record line, at the size it is drawn: matches (the swords), wins and losses (the faces).
+    for name in ("win", "loss"):
+        out[name + "_12"] = iconlab.chosen(name, iconlab.FACE_SIZE)
+    out["matches_12"] = iconlab.swords()
     out["rom_16"] = iconlab.chosen("rom", 16)
     out["pass_16"] = iconlab.chosen("pass", 16)
     out["pass_14"] = iconlab.chosen("pass", 14)

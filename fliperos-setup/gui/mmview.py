@@ -355,8 +355,11 @@ OFFLINE_TEXT = {
     "internet": ("NO INTERNET", ["THE MATCHMAKER ONLY", "WORKS ONLINE."], ["CHECK THE CABLE", "OR THE WI-FI."]),
     "server": ("SERVER OFFLINE", ["THE INTERNET IS FINE,", "BUT THE MATCHMAKER", "SERVER DOES NOT ANSWER."],
                ["TRY AGAIN IN A WHILE."]),
-    "refused": ("NOT ALLOWED", ["THE SERVER DID NOT", "LET THIS CABINET IN."], ["CHANGE THE CABINET", "NAME IN SETUP."]),
+    "refused": ("NOT ALLOWED", ["THE SERVER DID NOT", "LET THIS CABINET IN."], []),
+    "nick": ("NICKNAME REFUSED", ["THE SERVER DID NOT", "ACCEPT THIS NICKNAME."], ["CHOOSE ANOTHER ONE."]),
 }
+# A primeira saida do aviso: tentar de novo, ou (o apelido recusado) escolher outro.
+OFFLINE_FIRST = {"nick": "NICKNAME"}
 OFFLINE_CHOICES = ("retry_32", "back_32")
 OFFLINE_LABELS = ("TRY AGAIN", "BACK")
 
@@ -404,7 +407,10 @@ def draw_offline(mm, ui, now):
         img = icon(name)
         if img is not None:
             ui.blit(img, (x + (size - img.get_width()) // 2, ty + (size - img.get_height()) // 2))
-    centered(ui, OFFLINE_LABELS[mm.offline_choice], T.YELLOW, ty + size + 6)
+    label = OFFLINE_LABELS[mm.offline_choice]
+    if mm.offline_choice == 0:
+        label = OFFLINE_FIRST.get(mm.offline, label)
+    centered(ui, label, T.YELLOW, ty + size + 6)
 
 
 def status_line(mm, ui):
@@ -571,9 +577,11 @@ def slot_row(ui, y, row, on, now):
 
 ROOM_STATUS = {"connecting": ("CONNECTING...", T.CYAN), "fetch": ("GETTING THE ROM", T.ORANGE),
                "waiting": ("WAITING HOST", T.COMMENT), "more": ("WAITING PLAYERS", T.COMMENT),
-               "start": ("1: START", T.GREEN), "failed": ("", T.ORANGE), "closed": ("PARTY OVER", T.ORANGE)}
+               "start": ("1: START", T.GREEN), "failed": ("", T.ORANGE), "closed": ("PARTY OVER", T.ORANGE),
+               "knocking": ("WAITING FOR THE HOST", T.COMMENT)}
 # Os avisos da espera pulsam com o sonar (mm.pulse): do apagado ao aceso.
-PULSING = {"connecting": (T.COMMENT, T.CYAN), "waiting": (T.COMMENT, T.CYAN), "more": (T.COMMENT, T.CYAN)}
+PULSING = {"connecting": (T.COMMENT, T.CYAN), "waiting": (T.COMMENT, T.CYAN), "more": (T.COMMENT, T.CYAN),
+           "knocking": (T.COMMENT, T.CYAN)}
 
 
 def wrap(text, w):
@@ -692,7 +700,42 @@ def draw_transfer(mm, ui, now):
     W.text(ui, "B:CANCEL", T.COMMENT, 14, 226)
 
 
-COUNT_SCALE = 7         # o numero da contagem: a fonte de 8 px, 7 vezes (sem suavizar)
+TAB_LABELS = {"player": "PLAYER", "connection": "CONNECTION", "show": "SHOW MY GAME", "auto": "AUTO-ACCEPT",
+              "relay": "RELAY ONLY", "sonar": "ROOM SONAR"}
+
+
+def tab_row(mm, ui, key, rect, on, right, now):
+    """Uma linha do Tab > MATCHMAKER OPTIONS (feview.draw_options), no visual
+    das do frontend: o rotulo e, na direita, o valor: NICK#tag, a conexao (o
+    icone do cabo ou do Wi-Fi e o ping ao servidor), ou ON/OFF."""
+    import tiny
+    x, y, _, _ = rect
+    feview.option_row(ui, rect, "", on, now)
+    W.text(ui, TAB_LABELS.get(key, key.upper()), T.FG if on else T.COMMENT, x + 8, y + 4)
+    if key == "player":
+        me = mm.snap.get("me") or {}
+        nick = mm.my_nick().upper()
+        tag = "#" + me["tag"] if me.get("tag") and me.get("nick") == nick else ""      # (o novo ainda chegando: sem tag)
+        tw = W.width(tag)
+        W.text(ui, tag, fade(T.CYAN, (0x2C, 0x2C, 0x3C) if on else T.BG_DEEP, 0.55), right, y + 4, right=True)
+        W.text(ui, nick, T.CYAN, right - tw, y + 4, right=True)
+    elif key == "connection":
+        online = mm.status() == "online"
+        rtt = mm.snap.get("rtt")
+        if online and rtt is not None:
+            text, color = "%d MS" % rtt, ping_color(rtt)
+        else:
+            text, color = ("ONLINE" if online else "OFFLINE"), (T.GREEN if online else T.ORANGE)
+        tiny.text(ui, text, color, right, y + 6, right=True)
+        img = icon("wifi_10" if mm.fo.conn_type() == "wifi" else "cable_10")
+        if img is not None:
+            ui.blit(img, (right - tiny.width(text) - 4 - img.get_width(), y + (16 - img.get_height()) // 2))
+    else:
+        lit = mm.option_on(key)
+        feview.chip(ui, right, y, "ON" if lit else "OFF", lit, on)
+
+
+COUNT_SCALE = 7        # o numero da contagem: a fonte de 8 px, 7 vezes (sem suavizar)
 COUNT_FLASH = 0.12      # o numero novo aparece branco por isso (troca de paleta) e depois no degrade
 
 
@@ -730,8 +773,73 @@ def draw_leave(mm, ui, now):
     px, py = (WW - pw) // 2, (HH - ph) // 2
     feview.card(ui, (px, py, pw, ph))
     W.centered(ui, "CLOSE THE PARTY?" if mm.hosting() else "LEAVE THE PARTY?", T.FG, py + 12)
-    W.button(ui, "YES", WW // 2 - 50, py + 40, mm.ov.get("sel") == 0)
-    W.button(ui, "NO", WW // 2 + 50, py + 40, mm.ov.get("sel") == 1)
+    yes_no(ui, ("YES", "NO"), py + 40, mm.ov.get("sel"))
+
+
+def yes_no(ui, labels, y, sel):
+    """O par sim/nao das perguntas do Matchmaker, com os icones que o Setup ja
+    usa para isso: o visto verde (ok) e o X vermelho (cancel)."""
+    for i, (label, icon_name) in enumerate(zip(labels, ("ok", "cancel"))):
+        W.button(ui, label, WW // 2 + (100 * i - 50), y, sel == i, w=88, icon=icon_name)
+
+
+def draw_knock(mm, ui, now):
+    """Alguem pede para entrar na sua party (AUTO-ACCEPT desligado): em cima,
+    o card dele (NICK#tag, cabo ou Wi-Fi e o ping, o ultimo jogo que jogou, as
+    partidas no jogo da party e desde quando esta online); embaixo, ACCEPT ou
+    DECLINE."""
+    import time as _time
+    import tiny
+    who = mm.ov.get("who") or {}
+    cw, ch = 260, 102
+    cx, cy = (WW - cw) // 2, 18
+    feview.card(ui, (cx, cy, cw, ch))
+    nick = (who.get("nick") or "?").upper()
+    x = cx + 10
+    W.text(ui, nick, T.YELLOW, x, cy + 10)
+    W.text(ui, "#" + who.get("tag", ""), fade(T.YELLOW, T.BG_DEEP, 0.55), x + W.width(nick), cy + 10)
+    right = cx + cw - 10
+    rtt = who.get("rtt")
+    ping = "%d MS" % rtt if isinstance(rtt, int) else ""
+    if ping:
+        tiny.text(ui, ping, ping_color(rtt), right, cy + 12, right=True)
+    img = icon("wifi_10" if who.get("conn") == "wifi" else "cable_10")
+    if img is not None:
+        ui.blit(img, (right - (tiny.width(ping) + 4 if ping else 0) - img.get_width(), cy + 10))
+    tiny.text(ui, "LAST PLAYED", T.COMMENT, x, cy + 28)
+    last = mm.game_title(who.get("last_game")) or "NOTHING YET"
+    feview.ticker(ui, feview.text_img(last.upper(), T.CYAN), x, cy + 37, cw - 20, now)    # (o que nao cabe corre)
+    # O recorde e o do jogo da party (o que vale aqui), nunca o total.
+    tiny.text(ui, "RECORD IN THIS GAME", T.COMMENT, x, cy + 56)
+    draw_record(ui, x, cy + 65, who.get("matches") or 0, who.get("wins") or 0, who.get("losses") or 0,
+                T.FG if who.get("matches") else T.COMMENT)
+    since = who.get("since")
+    when = _time.strftime("%Y-%m-%d", _time.localtime(since)) if isinstance(since, int) else "?"
+    tiny.text(ui, "ONLINE SINCE " + when, T.COMMENT, x, cy + 84)
+    # A pergunta, como a de sair.
+    pw, ph = 220, 70
+    px, py = (WW - pw) // 2, cy + ch + 10
+    feview.card(ui, (px, py, pw, ph))
+    question = "LET %s IN?" % nick
+    W.centered(ui, feview.fit(question, pw - 16), T.FG, py + 12)
+    yes_no(ui, ("ACCEPT", "DECLINE"), py + 38, mm.ov.get("sel"))
+
+
+def draw_record(ui, x, y, matches, wins, losses, color):
+    """Partidas, vitorias e derrotas, sempre do mesmo jeito: as espadas
+    cruzadas e o numero de partidas, a carinha verde sorrindo e as vitorias, a
+    vermelha triste e as derrotas (icons/matchmaker/matches_12, win_12,
+    loss_12; sem o icone, a palavra). y e o da linha de texto; devolve a largura."""
+    x0 = x
+    for name, letter, n in (("matches_12", "MATCHES", matches), ("win_12", "W", wins), ("loss_12", "L", losses)):
+        img = icon(name)
+        if img is not None:
+            ui.blit(img, (x, y + 4 - img.get_height() // 2))
+            x += img.get_width() + 2
+        else:
+            x += W.text(ui, letter, color, x, y) + 8
+        x += W.text(ui, str(n), color, x, y) + 16
+    return x - 16 - x0
 
 
 def draw_message(mm, ui, now):
@@ -788,9 +896,9 @@ def draw(mm, now):
         back.blit(ui, (0, 0))
     mm.last_screen = back.copy()
     feview.draw_top(mm, back, now, t)
-    if getattr(mm, "overlay", None) == "leave":
+    if getattr(mm, "overlay", None) in ("leave", "knock"):
         top = pygame.Surface((WW, HH), pygame.SRCALPHA)       # (o escuro e o do draw_top)
-        draw_leave(mm, top, t)
+        (draw_leave if mm.overlay == "leave" else draw_knock)(mm, top, t)
         back.blit(top, (0, 0))
     if mm.screen == "room":
         room = mm.room_view()

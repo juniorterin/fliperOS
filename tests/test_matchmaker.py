@@ -243,11 +243,11 @@ class ProgramTests(unittest.TestCase):
                                            fe.OPT_SOUNDS, fe.OPT_POWER])
         mm.cursor = self.row_of(mm, "mame:garou", online=False)
         mm.act("tab")
-        for _ in range(5):
-            mm.act("down")                            # past the five game options: TRANSITION, not VIEW
+        for _ in range(11):
+            mm.act("down")                            # past the game's and the Matchmaker's: TRANSITION, not VIEW
         self.assertEqual(mm.ov["sel"], fe.OPT_TRANSITION)
         mm.act("up")
-        self.assertEqual(mm.ov["sel"], 4)
+        self.assertEqual(mm.ov["sel"], ("row", "sonar"))
         mm.ov["sel"] = fe.OPT_POWER
         mm.act("down")                                # no COMMERCIAL MODE after POWER: back to the top
         self.assertEqual(mm.ov["sel"], 0)
@@ -264,6 +264,172 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(fe.Frontend.fe_options(plain), list(range(fe.OPT_MODE, fe.OPT_COIN + 1)))
         plain.commercial = False
         self.assertEqual(fe.Frontend.fe_options(plain), list(range(fe.OPT_MODE, fe.OPT_COIN)))
+
+    def test_the_tab_has_a_matchmaker_options_area(self):
+        fe = self.prog.fefront
+        mm = self.make()
+        keys = ["player", "connection", "show", "auto", "relay", "sonar"]
+        self.assertEqual(mm.tab_sections(), [("MATCHMAKER OPTIONS", keys)])
+        rows = mm.tab_rows()
+        self.assertEqual(rows[5:11], [("row", k) for k in keys])
+        self.assertEqual(rows[11], fe.OPT_TRANSITION)
+        mm.cursor = self.row_of(mm, "mame:garou", online=False)
+        mm.act("tab")
+        for _ in range(5):
+            mm.act("down")                                # past the game's options: the player
+        self.assertEqual(mm.ov["sel"], ("row", "player"))
+        mm.draw(time.monotonic())
+        mm.act("b1")                                      # the nickname keyboard
+        self.assertEqual(mm.overlay, "rename")
+        mm.act("b2")
+        mm.overlay, mm.ov = "options", {"sel": ("row", "player")}
+        for _ in range(4):
+            mm.act("down")
+        self.assertEqual((mm.ov["sel"], mm.option_on("relay")), (("row", "relay"), False))
+        mm.act("b1")
+        self.assertTrue(mm.option_on("relay"))
+        self.assertTrue(self.read(self.prog.CONFIG)["relay_only"])
+        mm.act("down")
+        mm.act("left")
+        self.assertFalse(mm.option_on("sonar"))
+        mm.draw(time.monotonic())
+        mm.act("down")                                    # then the frontend's
+        self.assertEqual(mm.ov["sel"], fe.OPT_TRANSITION)
+        mm.act("tab")
+        # With the sonar off the room stays quiet.
+        pings = []
+        mm.play_sonar = lambda: pings.append(1)
+        mm.screen, mm.sonar_next = "room", 0.0
+        mm.sonar_tick(1.0, "more")
+        self.assertEqual(pings, [])
+        # The lobby's Tab opens on the Matchmaker's area.
+        mm.screen = "lobby"
+        mm.lobby_act("tab")
+        self.assertEqual(mm.ov["sel"], ("row", "player"))
+        # The frontend's own Tab has no such area.
+        plain = types.SimpleNamespace(commercial=False)
+        plain.option_count = types.MethodType(fe.Frontend.option_count, plain)
+        plain.fe_options = types.MethodType(fe.Frontend.fe_options, plain)
+        self.assertEqual(fe.Frontend.tab_rows(plain), list(range(fe.OPT_COIN)))
+
+    def test_the_player_picks_a_nickname_up_to_12(self):
+        mm = self.make()
+        self.assertEqual(mm.my_nick(), "FLIPEROS")                      # (none chosen: the cabinet's name)
+        mm.overlay, mm.ov = "options", {"sel": ("row", "player")}
+        mm.act("b1")                                                   # the frontend's Rename keyboard
+        self.assertEqual((mm.overlay, mm.ov["max"], mm.ov["title"]), ("rename", 12, "Nickname"))
+        for _ in range(8):
+            mm.act("backspace")
+        mm.act("char:mango.42-x!")                                     # only letters, digits, space and -
+        self.assertEqual(mm.ov["value"], "MANGO42-X")
+        mm.act("char:abcdefgh")
+        self.assertEqual(mm.ov["value"], "MANGO42-XABC")               # 12 at most
+        mm.draw(time.monotonic())
+        mm.ov["key"] = (4, 2)                                          # SAVE
+        mm.act("b1")
+        self.assertIsNone(mm.overlay)
+        self.assertEqual((mm.my_nick(), self.read(self.prog.CONFIG)["nick"]), ("MANGO42-XABC", "MANGO42-XABC"))
+        self.assertIn(("rename", "MANGO42-XABC"), self.online.sent)    # online again with it
+        # The server refuses it: the one before comes back.
+        self.online.state["status"], self.online.state["error"] = "refused", "nick"
+        self.online.changed.set()
+        mm.tick(time.monotonic())
+        self.assertEqual((mm.my_nick(), mm.screen), ("FLIPEROS", "home"))
+        self.assertNotIn("nick", self.read(self.prog.CONFIG))
+        self.assertEqual(self.online.sent[-1], ("rename", "FLIPEROS"))
+        self.assertIn("NOT ALLOWED", mm.toast[0])
+
+    def test_a_refused_nickname_at_the_start_offers_another(self):
+        mm = self.make()
+        self.online.state["status"], self.online.state["error"] = "refused", "nick"
+        self.online.changed.set()
+        mm.tick(time.monotonic())
+        self.assertEqual((mm.screen, mm.offline), ("offline", "nick"))
+        mm.draw(time.monotonic())
+        mm.act("b1")                                                   # NICKNAME
+        self.assertEqual(mm.overlay, "rename")
+        self.online.state["status"], self.online.state["error"] = "online", None
+        mm.ov["value"], mm.ov["key"] = "KIWI", (4, 2)
+        mm.act("b1")
+        self.assertEqual((mm.screen, mm.my_nick()), ("home", "KIWI"))
+
+    def test_show_my_game_goes_with_the_presence(self):
+        mm = self.make()
+        self.assertIn(("presence", {"show": True}), self.online.sent)      # said on connecting
+        mm.mm_option_act("show", "b1")
+        self.assertEqual(self.online.sent[-1], ("presence", {"show": False}))
+        self.assertIs(self.read(self.prog.CONFIG)["show_game"], False)
+        self.assertFalse(mm.option_on("show"))
+
+    def host_room(self, mm):
+        """This cabinet opens the X-Men party and the server answers."""
+        made = []
+        self.addCleanup(setattr, mm.mp, "OnlineParty", mm.mp.OnlineParty)
+        mm.mp.OnlineParty = self.fake_party_class(made)
+        self.card_on(mm, "mame:xmen")
+        mm.card["sel"] = [t["kind"] for t in mm.card["tiles"]].index("party")
+        mm.act("b1")
+        self.online.inbox = [{"t": "party", "op": "opened", "party": "p3", "addr": "10.207.3.1"}]
+        mm.tick(time.monotonic())
+        return made
+
+    def test_auto_accept_off_shows_the_card_and_the_host_answers(self):
+        mm = self.with_parties(self.make())
+        mm.mm_option_act("auto", "b1")                                  # AUTO-ACCEPT off
+        self.host_room(mm)
+        opened = next(m for k, m in self.online.sent if k == "send" and m.get("op") == "open")
+        self.assertIs(opened["approve"], True)
+        card = {"id": 7, "nick": "GUAVA", "tag": "3mxp", "conn": "wifi", "rtt": 64, "last_game": "mame:kof98",
+                "since": 1795000000, "matches": 0, "wins": 0, "losses": 0}
+        self.online.inbox = [{"t": "party", "op": "knock", "party": "p3", "who": card}]
+        mm.tick(time.monotonic())
+        self.assertEqual((mm.overlay, mm.ov["sel"], mm.ov["who"]["id"]), ("knock", 0, 7))
+        self.assertEqual(mm.game_title("mame:kof98"), "The King of Fighters '98 - The Slugfest")
+        mm.draw(time.monotonic())
+        mm.act("b1")                                                     # ACCEPT
+        self.assertEqual(self.online.sent[-1], ("send", {"t": "party", "op": "answer", "who": 7, "ok": True}))
+        self.assertIsNone(mm.overlay)
+        # One more, declined with 2; one that gives up takes its card away.
+        self.online.inbox = [{"t": "party", "op": "knock", "party": "p3", "who": dict(card, id=8)},
+                             {"t": "party", "op": "knock", "party": "p3", "who": dict(card, id=9)}]
+        mm.tick(time.monotonic())
+        mm.act("b2")
+        self.assertEqual(self.online.sent[-1], ("send", {"t": "party", "op": "answer", "who": 8, "ok": False}))
+        mm.tick(time.monotonic())
+        self.assertEqual(mm.ov["who"]["id"], 9)
+        self.online.inbox = [{"t": "party", "op": "knock-gone", "party": "p3", "who": 9}]
+        mm.tick(time.monotonic())
+        self.assertEqual((mm.overlay, mm.knocks), (None, []))
+        # AUTO-ACCEPT on again: the server is told, and a knock gets in at once.
+        mm.mm_option_act("auto", "b1")
+        self.assertEqual(self.online.sent[-1], ("send", {"t": "party", "op": "approve", "on": False}))
+        self.online.inbox = [{"t": "party", "op": "knock", "party": "p3", "who": dict(card, id=10)}]
+        mm.tick(time.monotonic())
+        self.assertEqual(self.online.sent[-1], ("send", {"t": "party", "op": "answer", "who": 10, "ok": True}))
+        self.assertIsNone(mm.overlay)
+
+    def test_who_knocks_waits_for_the_host(self):
+        mm = self.with_parties(self.make())
+        self.card_on(mm, "mame:sf2ce")
+        mm.act("b1")                                                     # JOIN OTTER#b52c
+        host = {"id": 6, "nick": "OTTER", "tag": "b52c"}
+        self.online.inbox = [{"t": "party", "op": "waiting", "party": "p1", "host": host}]
+        mm.tick(time.monotonic())
+        view = mm.room_view()
+        self.assertEqual((view["status"], view["host"]["nick"]), ("knocking", "OTTER"))
+        mm.draw(time.monotonic())
+        mm.tick(time.monotonic() + 30)                                   # longer than the server's 12 s
+        self.assertEqual(mm.screen, "room")
+        mm.tick(time.monotonic() + self.prog.KNOCK_WAIT + 1)
+        self.assertEqual((mm.screen, mm.message[0]), ("home", "THE HOST DID NOT ANSWER"))
+        self.assertIn(("send", {"t": "party", "op": "leave"}), self.online.sent)
+        # Declined.
+        self.card_on(mm, "mame:sf2ce")
+        mm.act("b1")
+        self.online.inbox = [{"t": "party", "op": "waiting", "party": "p1", "host": host},
+                             {"t": "party", "op": "error", "code": "declined"}]
+        mm.tick(time.monotonic())
+        self.assertEqual((mm.screen, mm.message[0]), ("home", "THE HOST SAID NO"))
 
     def test_the_guide_shows_after_connecting(self):
         mm = self.make("internet", guide=True)
@@ -486,7 +652,8 @@ class ProgramTests(unittest.TestCase):
         mm.card["sel"] = [t["kind"] for t in mm.card["tiles"]].index("party")
         mm.act("b1")
         self.assertEqual(mm.screen, "room")
-        self.assertIn(("send", {"t": "party", "op": "open", "game": "mame:xmen", "emu": "mame", "max": 4}),
+        self.assertIn(("send", {"t": "party", "op": "open", "game": "mame:xmen", "emu": "mame", "max": 4,
+                                  "approve": False}),
                       self.online.sent)
         mm.draw(time.monotonic())
         self.online.inbox = [{"t": "party", "op": "opened", "party": "p3", "addr": "10.207.3.1"}]

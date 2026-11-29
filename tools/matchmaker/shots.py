@@ -230,6 +230,10 @@ class FakeOnline:
         out, self.inbox = getattr(self, "inbox", []), []
         return out
 
+    def rename(self, nick):
+        self.sent.append(("rename", nick))
+        self.state["me"] = dict(self.state["me"], nick=nick)
+
     def start(self):
         pass
 
@@ -415,7 +419,11 @@ def shots(out, art, logos=None):
     save(mm, "20-tab-options")
     mm.ov["sel"] = mm.fe_options()[-1]               # the end of the list: POWER, no commercial mode
     save(mm, "20b-tab-frontend-options")
-    mm.act("tab")
+    mm.ov["sel"] = ("row", "player")                 # the Matchmaker's own area, between the two
+    save(mm, "20c-tab-matchmaker-options")
+    mm.open_nick_keyboard()                          # PLAYER: the nickname, up to 12
+    save(mm, "30-nickname")
+    mm.act("b2")                                     # (closes the keyboard and the Tab)
     mm.act("b5")
     assert mm.overlay == "filter"
     save(mm, "21-filter")
@@ -467,6 +475,11 @@ def shots(out, art, logos=None):
     mm.tick(real_time.monotonic())
     save(mm, "12-offline-refused")
     mm, online = make()
+    online.state["status"], online.state["error"] = "refused", "nick"
+    online.changed.set()
+    mm.tick(real_time.monotonic())
+    save(mm, "31-nickname-refused")
+    mm, online = make()
     mm.overlay = None
     online.state["status"] = "offline"
     online.changed.set()
@@ -497,6 +510,10 @@ def globe_frames(make, out):
     print("globe-frames:", n)
 
 
+KNOCK_CARD = {"id": 7, "nick": "GUAVA", "tag": "3mxp", "conn": "wifi", "rtt": 64, "last_game": "mame:kof98",
+              "since": 1795000000, "record_game": "mame:xmen", "matches": 5, "wins": 3, "losses": 2}
+
+
 XMEN_ROOM = [
     {"id": 4, "nick": "KIWI", "tag": "0f3d", "state": "party", "conn": "wifi", "rtt": 28, "group": "p7",
      "kind": "party", "score": "3/4", "open": True, "host": True},
@@ -521,7 +538,8 @@ def party_shots(prog, make, save, out):
     mm.card["sel"] = next(i for i, t in enumerate(mm.card_tiles()) if t["kind"] == "party")
     mm.act("b1")
     assert mm.screen == "room" and mm.pending["op"] == "open", mm.screen
-    assert ("send", {"t": "party", "op": "open", "game": "mame:xmen", "emu": "mame", "max": 4}) in online.sent
+    assert ("send", {"t": "party", "op": "open", "game": "mame:xmen", "emu": "mame", "max": 4,
+                                  "approve": False}) in online.sent
     save(mm, "14-room-connecting")
     online.state["rooms"]["mame:xmen"] = XMEN_ROOM
     mm.refresh()
@@ -546,6 +564,15 @@ def party_shots(prog, make, save, out):
                                     plan={"n": 3}, left=2.4)
     save(mm, "17-room-starting")
     countdown_frames(mm, out)
+    mm.party.link._lobby = lobby_of(["10.207.3.1", "10.207.3.2"], role="host")
+    mm.overlay, mm.ov = "knock", {"sel": 0, "who": KNOCK_CARD}   # AUTO-ACCEPT off: one asks to come in
+    save(mm, "28-knock-card")
+    mm.overlay, mm.ov = None, {}
+    party, mm.party = mm.party, None
+    mm.pending = {"op": "join", "row": mm.party_row, "at": real_time.monotonic(), "game": {"profile": {"max": 4}},
+                  "waiting": {"id": 4, "nick": "KIWI", "tag": "0f3d"}}
+    save(mm, "29-waiting-for-the-host")
+    mm.pending, mm.party = None, party
     kof = mm.rows[list_row(mm, "mame:kof98")][0]
     mm.party_row = {"id": "mame:kof98", "game": kof, "have": True}
     online.state["rooms"]["mame:kof98"] = [{"id": 1, "nick": "MANGO", "tag": "a7k2", "conn": "cable"}]

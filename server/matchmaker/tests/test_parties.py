@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from websockets.asyncio.client import connect  # noqa: E402
 
 from matchmaker import app, turn  # noqa: E402
-from matchmaker.hub import Hub, Player  # noqa: E402
+from matchmaker.hub import Hub, Player, clean_presence  # noqa: E402
 from matchmaker.parties import Parties, clean_signal  # noqa: E402
 from matchmaker.store import Store  # noqa: E402
 
@@ -108,6 +108,54 @@ class PartyRuleTests(unittest.TestCase):
         self.assertEqual(clean_signal({"key": "k"}), {"key": "k"})
         self.assertIsNone(clean_signal("text"))
         self.assertIsNone(clean_signal({"x": "y" * 2000}))
+
+    # ── AUTO-ACCEPT off: the host lets each one in ──
+    def test_with_approve_one_knocks_and_the_host_answers(self):
+        party, _ = self.parties.open_party(self.a, "mame:sf2ce", "groovymame", 4, approve=True)
+        _, notes = self.parties.join(self.b, party.id)
+        ops = {(who.id, m["op"]) for who, m in notes}
+        self.assertEqual(ops, {(1, "knock"), (2, "waiting")})
+        knock = next(m for who, m in notes if m["op"] == "knock")
+        self.assertEqual((knock["who"]["id"], knock["who"]["nick"]), (2, "P2"))
+        self.assertNotIn(2, party.members)                      # not in yet
+        self.assertEqual(self.parties.join(self.b, party.id), ("busy", []))
+        self.assertEqual(self.parties.answer(self.b, 2, True), [])   # only the host answers
+        notes = self.parties.answer(self.a, 2, True)
+        self.assertEqual({(who.id, m["op"]) for who, m in notes}, {(2, "joined"), (1, "member")})
+        self.assertIn(2, party.members)
+        # Declined.
+        self.parties.join(self.c, party.id)
+        notes = self.parties.answer(self.a, 3, False)
+        self.assertEqual([(who.id, m["op"], m.get("code")) for who, m in notes], [(3, "error", "declined")])
+        self.assertNotIn(3, party.members)
+
+    def test_a_knock_that_goes_away_and_the_host_leaving(self):
+        party, _ = self.parties.open_party(self.a, "mame:sf2ce", "groovymame", 4, approve=True)
+        self.parties.join(self.b, party.id)
+        notes = self.parties.leave(self.b)                      # it gave up
+        self.assertEqual([(who.id, m["op"], m["who"]) for who, m in notes], [(1, "knock-gone", 2)])
+        self.assertEqual(self.parties.answer(self.a, 2, True), [])
+        self.parties.join(self.c, party.id)
+        notes = self.parties.leave(self.a)                      # the host leaves: the knocker hears it
+        self.assertIn((3, "error", "gone"), [(who.id, m["op"], m.get("code")) for who, m in notes])
+        self.assertEqual(self.parties.knocking, {})
+        # Without approve (the default, AUTO-ACCEPT on) it joins at once.
+        party, _ = self.parties.open_party(self.a, "mame:kof98", "groovymame", 2)
+        _, notes = self.parties.join(self.b, party.id)
+        self.assertIn((2, "joined"), [(who.id, m["op"]) for who, m in notes])
+        self.assertTrue(self.parties.set_approve(self.a, True))
+        self.assertFalse(self.parties.set_approve(self.b, True))
+        self.assertTrue(party.approve)
+
+    def test_show_my_game_off_leaves_it_out_of_rooms_and_counts(self):
+        self.hub.update(self.a, {"game": "mame:sf2ce", "state": "idle"})
+        self.hub.update(self.b, {"game": "mame:sf2ce", "state": "idle", "show": False})
+        self.assertEqual(self.hub.counts(), {"mame:sf2ce": {"players": 1, "looking": 0}})
+        self.assertEqual([p["id"] for p in self.hub.room("mame:sf2ce")], [1])
+        self.assertEqual(clean_presence({"show": False, "state": "idle"}), {"show": False, "state": "idle",
+                                                                             "game": None, "emu": None,
+                                                                             "pct": None, "rtt": None})
+        self.assertNotIn("show", clean_presence({"show": "no"}))
 
 
 class FakeCloudflare:
@@ -298,6 +346,32 @@ class PartyServerTests(unittest.IsolatedAsyncioTestCase):
         await self.cabinet("MANGO", secret)
         await self.next_of(guest, "party", "closed")
         self.assertEqual(self.server.parties.by_id, {})
+
+    async def test_a_knock_carries_the_card_and_playing_keeps_the_last_game(self):
+        host, host_id = await self.cabinet("MANGO")
+        guest, guest_id = await self.cabinet("KIWI")
+        self.server.store.played(guest_id, "mame:kof98")          # what it played before
+        self.server.store.add_result(guest_id, "mame:sf2ce", True)   # one win in this game...
+        self.server.store.add_result(guest_id, "mame:kof98", False)  # ...and a loss in another
+        await self.send(host, t="party", op="open", game="mame:sf2ce", emu="groovymame", max=2, approve=True)
+        opened = await self.next_of(host, "party", "opened")
+        await self.send(guest, t="party", op="join", party=opened["party"])
+        waiting = await self.next_of(guest, "party", "waiting")
+        self.assertEqual(waiting["host"]["id"], host_id)
+        knock = await self.next_of(host, "party", "knock")
+        who = knock["who"]
+        self.assertEqual((who["id"], who["nick"], who["last_game"]), (guest_id, "KIWI", "mame:kof98"))
+        # The record is the one of the party's game only.
+        self.assertEqual((who["record_game"], who["wins"], who["losses"], who["matches"]), ("mame:sf2ce", 1, 0, 1))
+        self.assertIsInstance(who["since"], int)
+        await self.send(host, t="party", op="answer", who=guest_id, ok=True)
+        await self.next_of(guest, "party", "joined")
+        await self.send(guest, t="presence", state="playing")
+        for _ in range(100):
+            if (self.server.store.last_played(guest_id) or ("",))[0] == "mame:sf2ce":
+                break
+            await asyncio.sleep(0.02)
+        self.assertEqual(self.server.store.last_played(guest_id)[0], "mame:sf2ce")
 
 
 if __name__ == "__main__":

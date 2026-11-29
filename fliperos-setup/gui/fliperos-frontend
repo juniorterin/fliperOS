@@ -1263,7 +1263,7 @@ class Frontend:
             self.say(MODE_NAMES[self.mode])
         elif a == "tab":
             # Sem jogo na lista, so as opcoes do frontend.
-            self.overlay, self.ov = "options", {"sel": 0 if self.game() else self.fe_options()[0]}
+            self.overlay, self.ov = "options", {"sel": 0 if self.game() else self.tab_rows()[OPT_MODE]}
         return None
 
     def set_mode(self, step):
@@ -1543,6 +1543,12 @@ class Frontend:
         frontend tira as que nao valem nele (feview.draw_options desenha estas)."""
         return list(range(OPT_MODE, self.option_count()))
 
+    def tab_rows(self):
+        """Todas as linhas do Tab, na ordem em que cima e baixo andam: as cinco
+        do jogo e as do frontend. Quem herda o frontend poe as dele no meio
+        (feview.draw_options desenha as secoes de tab_sections)."""
+        return list(range(OPT_MODE)) + self.fe_options()
+
     # ── A dialog dos clones (tela cheia e grade) ──
     def open_clones(self, g, clones):
         """O jogo pai com clones, na tela cheia ou na grade: a dialog com todas as
@@ -1770,7 +1776,7 @@ class Frontend:
             # desligar no jogo, o modo comercial e os minutos de cada ficha.
             sel = self.ov["sel"]
             if a in ("up", "down"):
-                rows = list(range(OPT_MODE)) + self.fe_options()
+                rows = self.tab_rows()
                 at = rows.index(sel) if sel in rows else 0
                 self.ov["sel"] = rows[(at + (1 if a == "down" else -1)) % len(rows)]
             elif sel == OPT_POWER and a in ("left", "right", "b1"):
@@ -2159,10 +2165,25 @@ class Frontend:
 
     KEYS = ["1234567890", "QWERTYUIOP", "ASDFGHJKL-", "ZXCVBNM.:/"]
 
+    def rename_put(self, text):
+        """Junta texto ao que se escreve no teclado do Rename. Um pedido com
+        "allow" (os caracteres aceitos, em maiusculas) e "max" (quantos no
+        maximo), como o apelido do Matchmaker, so leva esses e ate esse tanto."""
+        allow, most = self.ov.get("allow"), self.ov.get("max")
+        if allow is None and most is None:
+            self.ov["value"] += text
+            return
+        for ch in text.upper():
+            if allow is not None and ch not in allow:
+                continue
+            if most is not None and len(self.ov["value"]) >= most:
+                break
+            self.ov["value"] += ch
+
     def rename_act(self, a):
         r, c = self.ov["key"]
         if a.startswith("char:"):
-            self.ov["value"] += a[5:]
+            self.rename_put(a[5:])
         elif a == "backspace":
             self.ov["value"] = self.ov["value"][:-1]
         elif a in ("up", "down"):
@@ -2171,11 +2192,18 @@ class Frontend:
             c = (c + (1 if a == "right" else -1)) % (10 if r < 4 else 3)
         elif a == "b1":
             if r < 4:
-                self.ov["value"] += self.KEYS[r][c]
+                self.rename_put(self.KEYS[r][c])
             elif c == 0:
-                self.ov["value"] += " "
+                self.rename_put(" ")
             elif c == 1:
                 self.ov["value"] = self.ov["value"][:-1]
+            elif self.ov.get("save") is not None:
+                # (um pedido com o que fazer ao salvar: o apelido do Matchmaker)
+                ov = self.ov
+                self.overlay, self.ov = None, {"key": (r, c)}
+                self.input.text = False
+                ov["save"](ov["value"])
+                return None
             else:
                 g = self.game()
                 title = self.ov["value"].strip()

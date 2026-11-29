@@ -3,7 +3,9 @@
 Phase 1 keeps the cabinets (by the hash of their secret, never the secret),
 their NICK#tag, the bans, and when new identities were made from an address
 (a limit against making accounts in a loop). Phase 2 adds the relay
-credentials handed out (turn.py: the month's count against the cap).
+credentials handed out (turn.py: the month's count against the cap) and
+the last game each cabinet played (the card a host sees before letting it
+into a party).
 """
 import sqlite3
 import threading
@@ -42,6 +44,11 @@ CREATE TABLE IF NOT EXISTS turn (
     month TEXT NOT NULL,
     bytes INTEGER NOT NULL,
     reported INTEGER NOT NULL DEFAULT 0,
+    at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS played (
+    cabinet_id INTEGER PRIMARY KEY REFERENCES cabinets (id),
+    game TEXT NOT NULL,
     at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS turn_month ON turn (month);
@@ -117,6 +124,16 @@ class Store:
 
     def row(self, cab_id):
         return self.db.execute("SELECT * FROM cabinets WHERE id = ?", (cab_id,)).fetchone()
+
+    def played(self, cab_id, game):
+        """The game a cabinet started playing now (its last game)."""
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO played VALUES (?, ?, ?)", (cab_id, game, self.clock()))
+
+    def last_played(self, cab_id):
+        """(game, when) of the last game a cabinet played, or None."""
+        row = self.db.execute("SELECT game, at FROM played WHERE cabinet_id = ?", (cab_id,)).fetchone()
+        return (row["game"], row["at"]) if row else None
 
     def seen(self, cab_id, nick):
         """A cabinet that came back: last_seen, and the new nickname if it
