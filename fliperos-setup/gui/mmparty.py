@@ -27,6 +27,15 @@ RTT_DEFAULT = 100       # sem ping nenhum medido, o atraso e o de 100 ms
 MANIFEST_TRIES, MANIFEST_GAP = 8, 1.0
 
 
+def cabinets(profile, take):
+    """Quantos gabinetes cabem na party: o servidor conta gabinetes e a sala,
+    jogadores. Quem abre ocupa take deles (um por controle, felink.max_take_of),
+    e cada um que entra, ao menos um: o que abriu e um por jogador que sobra."""
+    if not (profile or {}).get("netplay"):
+        return profile["max"]
+    return max(2, 1 + (profile.get("players") or profile["max"]) - max(1, take))
+
+
 def fetch_missing(host_ip, home, port=felink.PORT_FILES, progress=None, tries=MANIFEST_TRIES, sleep=time.sleep):
     """Os arquivos do jogo que o anfitriao serve e que este gabinete NAO tem.
     Um que ele ja tem (outra versao da ROM, a BIOS do Neo Geo) nunca e
@@ -144,6 +153,7 @@ class OnlineParty:
         self.files = None               # os arquivos que vem (a tela da copia)
         self.fetching = None
         self.started_at = clock()
+        self.locked = False             # o servidor ja nao deixa entrar mais ninguem (a sala cheia)
 
     def start(self):
         self.tunnel.start(self.members)
@@ -192,6 +202,13 @@ class OnlineParty:
                 self.join_room()
         if self.link and self.stage in ("lobby", "playing"):
             got = self.link.tick(now)
+            if (self.role == "host" and not self.locked and self.link.plan
+                    and not self.link.profile.get("late")):
+                # O plano feito (a sala cheia, ou o START): ninguem mais entra
+                # pelo servidor ja na contagem, nao so quando o jogo abre (quem
+                # chegasse nesses segundos ouviria THE PARTY ALREADY STARTED).
+                self.locked = True
+                self.online.send({"t": "party", "op": "lock", "open": False})
             if got == "launch":
                 self.stage = "playing"
                 self.online.send({"t": "party", "op": "lock", "open": bool(self.link.profile.get("late"))})

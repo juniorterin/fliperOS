@@ -719,9 +719,16 @@ class Matchmaker(fefront.Frontend):
         self.pending = {"op": "open", "row": row, "at": time.monotonic(),
                         "game": {"system": g["_system"]["key"], "name": g["Name"], "profile": prof,
                                  "files": files, "rom": rom, "have": True}}
+        # O servidor conta gabinetes: com dois controles aqui num jogo de 3,
+        # este gabinete e P1 e P2, e so cabe mais um (mmparty.cabinets).
+        try:
+            local = self.fl.local_players()
+        except Exception:
+            local = 1
+        cabinets = self.mp.cabinets(prof, self.fl.max_take_of(prof, local))
         # AUTO-ACCEPT desligado: cada um que pede para entrar espera o seu sim (knock).
         self.online.send({"t": "party", "op": "open", "game": row["id"], "emu": self.category()["page"],
-                          "max": prof["max"], "approve": not self.option_on("auto")})
+                          "max": cabinets, "approve": not self.option_on("auto")})
         self.enter_room(row)
 
     def join_party(self, row, party):
@@ -994,10 +1001,16 @@ class Matchmaker(fefront.Frontend):
         me = dict(self.snap.get("me") or {}, conn=self.fo.conn_type())
         if p is None:
             prof = (self.pending or {}).get("game", {}).get("profile") or {"max": 2}
-            rows = [{"kind": "group", "name": "PLAYERS", "count": "1/%d" % prof["max"], "open": True},
-                    {"kind": "slot", "number": 1, "player": me, "you": True, "ready": False, "last": True}]
+            # Quem abre ja sabe quantos jogadores vai ser (um por controle); quem entra, a sala diz.
+            mine = 1
+            if (self.pending or {}).get("op") == "open":
+                mine = min(prof["max"], self.fl.max_take_of(prof, self.fl.local_players()))
+            rows = [{"kind": "group", "name": "PLAYERS", "count": "%d/%d" % (mine, prof["max"]), "open": True}]
+            rows += [{"kind": "slot", "number": n, "player": me, "you": True, "ready": False}
+                     for n in range(1, mine + 1)]
+            rows[-1]["last"] = True
             waiting = (self.pending or {}).get("waiting")
-            return {"game": game, "count": 1, "capacity": prof["max"], "rows": rows, "path": None,
+            return {"game": game, "count": mine, "capacity": prof["max"], "rows": rows, "path": None,
                     "host": dict(waiting, you=False) if waiting else None,
                     "status": "knocking" if waiting else "connecting"}
         st = p.state()
@@ -1006,14 +1019,24 @@ class Matchmaker(fefront.Frontend):
         everyone = [me] + [dict(q, conn=conns.get(q["id"])) for q in st["tunnel"]["peers"]]
         everyone.sort(key=lambda q: int(q["addr"].rsplit(".", 1)[1]))
         lobby = st["lobby"]
-        in_room = {m["ip"] for m in (lobby or {}).get("members", [])}
-        capacity = p.game["profile"]["max"]
-        rows = [{"kind": "group", "name": "PLAYERS", "count": "%d/%d" % (len(everyone), capacity), "open": True}]
-        for n, q in enumerate(everyone, 1):
+        in_room = {m["ip"]: m for m in (lobby or {}).get("members", [])}
+        prof = p.game["profile"]
+        capacity = prof.get("players") or prof["max"]
+        # Uma linha por jogador do jogo (nao por gabinete): com dois controles,
+        # este gabinete e P1 e P2 (o take dele na sala; antes dela, o que vai ocupar).
+        mine = p.link.take if p.link is not None else self.fl.max_take_of(prof, self.fl.local_players())
+        slots = []
+        for q in everyone:
             you = q is me
-            rows.append({"kind": "slot", "number": n, "player": q, "you": you,
-                         "ready": q["addr"] in in_room or (you and lobby is not None)})
-        for n in range(len(everyone) + 1, capacity + 1):
+            m = in_room.get(q["addr"])
+            take = (m or {}).get("take") or (mine if you else 1)
+            ready = m is not None or (you and lobby is not None)
+            slots.extend({"kind": "slot", "player": q, "you": you, "ready": ready} for _ in range(take))
+        slots = slots[:capacity]
+        rows = [{"kind": "group", "name": "PLAYERS", "count": "%d/%d" % (len(slots), capacity), "open": True}]
+        for n, slot in enumerate(slots, 1):
+            rows.append(dict(slot, number=n))
+        for n in range(len(slots) + 1, capacity + 1):
             rows.append({"kind": "slot", "number": n, "free": True})
         rows[-1]["last"] = True
         host = next((q for q in everyone if q["addr"].endswith(".1")), None)
@@ -1030,7 +1053,7 @@ class Matchmaker(fefront.Frontend):
                 status = "start" if lobby["ready"] and not lobby["fixed"] else "more"
             else:
                 status = "waiting"
-        return {"game": game, "count": len(everyone), "capacity": capacity, "rows": rows, "path": path,
+        return {"game": game, "count": len(slots), "capacity": capacity, "rows": rows, "path": path,
                 "host": dict(host, you=host is me) if host else None, "status": status, "left": left,
                 "message": st["message"],
                 # Que jogador(es) do jogo este gabinete e (a contagem diz).

@@ -254,8 +254,9 @@ def fake_profile(system_key, name, players, local, sets=None):
 
 
 class FakeLink:
-    def __init__(self, lobby):
+    def __init__(self, lobby, take=1):
         self._lobby = lobby
+        self.take = take            # the players this cabinet is in the room (felink.Link.take)
 
     def lobby(self):
         return self._lobby

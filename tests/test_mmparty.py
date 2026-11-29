@@ -172,6 +172,7 @@ class FakeLink:
         self.message = None
         self.profile = None
         self.role = None
+        self.plan = None
 
     def host_game(self, profile, system, name, files, rom=None):
         self.calls.append(("host", name, tuple(files)))
@@ -248,6 +249,30 @@ class OnlinePartyTests(unittest.TestCase):
         self.assertEqual(p.state()["stage"], "closed")
         p.handle({"t": "signal", "from": 7, "data": {}})
         self.assertEqual(self.tunnel.handled, [{"t": "signal", "from": 7, "data": {}}])
+
+    def test_the_full_room_closes_the_party_on_the_server_already_in_the_countdown(self):
+        # Who came in the 3 s of the countdown got THE PARTY ALREADY STARTED:
+        # the server now hears "no more cabinets" as soon as the plan is made.
+        three = dict(LOCKSTEP, max=3, players=3, fixed=False)
+        p = self.party({"op": "opened", "party": "p1", "addr": "10.207.0.1"},
+                       {"system": "mame", "name": "powerdrv", "profile": three, "files": []})
+        p.tick(0)
+        self.assertEqual(p.state()["stage"], "lobby")
+        self.assertFalse([m for m in self.online.sent if m.get("op") == "lock"])
+        self.link.plan = {"n": 2}
+        p.tick(1)
+        p.tick(2)
+        self.assertEqual([m for m in self.online.sent if m.get("op") == "lock"],
+                         [{"t": "party", "op": "lock", "open": False}])
+
+    def test_the_server_counts_cabinets_and_the_room_players(self):
+        three = dict(LOCKSTEP, max=3, players=3, fixed=False)
+        self.assertEqual(felink.max_take_of(three, 2), 2)            # two controls here: P1 and P2
+        self.assertEqual(mmparty.cabinets(three, 2), 2)              # ... so only one more cabinet
+        self.assertEqual(mmparty.cabinets(three, 1), 3)
+        self.assertEqual(felink.max_take_of(LOCKSTEP, 2), 1)         # a 2-player game: one each
+        self.assertEqual(mmparty.cabinets(LOCKSTEP, 1), 2)
+        self.assertEqual(mmparty.cabinets({"max": 4}, 1), 4)         # a link game: one per cabinet
 
     def test_leaving_tells_the_server_and_drops_the_tunnel(self):
         p = self.party({"op": "opened", "party": "p1", "addr": "10.207.0.1"},

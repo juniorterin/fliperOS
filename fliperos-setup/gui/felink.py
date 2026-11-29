@@ -913,6 +913,16 @@ def local_players(path=None, proc=None):
     return max(1, len(active))
 
 
+def max_take_of(profile, local):
+    """Quantos jogadores um gabinete com local controles pode ocupar: no net
+    play, um por controle (no GGPO sem o patch, um so), deixando um jogador a
+    cada gabinete que ainda falta para o minimo; num jogo de link, um."""
+    if not (profile or {}).get("netplay"):
+        return 1
+    room = profile["players"] - (profile.get("min", 2) - 1)
+    return max(1, min(local, profile.get("take") or profile["players"], room))
+
+
 _fbneo = {}
 
 
@@ -1562,13 +1572,9 @@ class Link:
                           state=state, open=1 if late else None)
 
     def max_take(self, profile):
-        """Quantos jogadores este gabinete pode ocupar: no net play, um por
-        controle daqui (no GGPO sem o patch, um so), deixando um jogador a cada
-        gabinete que ainda falta para o minimo; num jogo de link, um."""
-        if not (profile or {}).get("netplay"):
-            return 1
-        room = profile["players"] - (profile.get("min", 2) - 1)
-        return max(1, min(self.local_players, profile.get("take") or profile["players"], room))
+        """Quantos jogadores este gabinete pode ocupar (max_take_of, com os
+        controles dele agora)."""
+        return max_take_of(profile, self.local_players)
 
     def host_game(self, profile, system_key, name, files, rom=None, take=None):
         """Abre a festa deste gabinete (o numero 1) e serve os arquivos do jogo.
