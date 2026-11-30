@@ -1,7 +1,7 @@
 // Bot tradutor do grupo do Telegram (t.me/fliperos15khz), Cloudflare Worker.
 // O Telegram chama este worker por webhook a cada mensagem do grupo; o worker
 // traduz com o Workers AI (m2m100, gratis no plano free) e responde na mensagem:
-//   cada mensagem vai para os outros dois idiomas (pt, en, es).
+//   cada mensagem vai para os outros tres idiomas (pt, en, es, it).
 // Segredos: TELEGRAM_BOT_TOKEN, WEBHOOK_SECRET. Binding AI no wrangler.toml.
 // Variavel opcional: ALLOWED_CHAT (id numerico do grupo; sem ela, qualquer chat).
 // SKIP_TOPICS: topicos sem traducao (o numero no fim do link do topico,
@@ -23,14 +23,16 @@ function clean(text) {
     .trim();
 }
 
-const NAMES = { pt: 'portuguese', en: 'english', es: 'spanish' };
-const FLAGS = { pt: '🇧🇷', en: '🇺🇸', es: '🇪🇸' };
+const NAMES = { pt: 'portuguese', en: 'english', es: 'spanish', it: 'italian' };
+const FLAGS = { pt: '🇧🇷', en: '🇺🇸', es: '🇪🇸', it: '🇮🇹' };
 
-// Palavras que distinguem os tres idiomas; o idioma com mais acertos ganha.
+// Palavras que distinguem os quatro idiomas; o idioma com mais acertos ganha. As do italiano
+// ficam de fora das que o portugues e o espanhol tambem usam (da, del, mi, posso, sempre, quando...).
 const WORDS = {
   pt: 'não nao você voce está esta estou uma com para por que isso também tambem muito obrigado olá ola são sao tem então entao dos das nos mas pra né ne bom vai fazer',
   en: 'the and you are is with for that this have not what how can will just from your they but was it its do does there hello thanks please',
   es: 'el los las una con para pero que está esta estoy muy gracias hola también tambien porque cómo como qué por favor tengo tiene hay y es son del al más mas',
+  it: 'il gli che non per sono sei siamo hanno ho hai abbiamo è molto grazie ciao anche perché perche questo questa questi quello quella della delle dello degli nella nel alla ma io ci di più piu già gia bene fare fatto puoi può voglio vorrei tutto tutti niente qualcosa qualcuno dove funziona gioco giochi scheda allora adesso ancora salve buongiorno prego scusa ragazzi ottimo complimenti',
 };
 const SETS = Object.fromEntries(Object.entries(WORDS).map(([k, v]) => [k, new Set(v.split(' '))]));
 
@@ -38,9 +40,10 @@ function detect(text) {
   const words = clean(text).toLowerCase().split(' ');
   const score = {};
   for (const k in SETS) score[k] = words.filter(w => SETS[k].has(w)).length;
-  // acento exclusivo: ã/õ/ç -> pt, ñ/¿/¡ -> es
+  // acento exclusivo: ã/õ/ç -> pt, ñ/¿/¡ -> es, è/ì/ò/ù (acento grave) -> it
   if (/[ãõç]/i.test(text)) score.pt += 2;
   if (/[ñ¿¡]/.test(text)) score.es += 2;
+  if (/[èìòù]/i.test(text)) score.it += 2;
   const [best, second] = Object.entries(score).sort((a, b) => b[1] - a[1]);
   return best[1] > 0 && best[1] > second[1] ? best[0] : '';
 }

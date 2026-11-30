@@ -25079,6 +25079,62 @@ console.log(JSON.stringify(out));
         self.assertEqual(short('Doom', 1), 'Doom.fliperos-customgame.zip.001')
         self.assertEqual(short('A' * 40), 'A' * 33 + '.fliperos-customgame.zip')
 
+    TRANSLATE_DRIVER = r'''
+import fs from 'node:fs';
+const src = fs.readFileSync(process.argv[2], 'utf8');
+const worker = (await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'))).default;
+const messages = [];
+const calls = [];
+globalThis.fetch = async (url, init) => { messages.push(JSON.parse(init.body)); return { ok: true, text: async () => '' }; };
+const env = { WEBHOOK_SECRET: 's', TELEGRAM_BOT_TOKEN: 'b', SKIP_TOPICS: '578',
+  AI: { run: async (model, args) => { calls.push(args); return { translated_text: '<' + args.target_lang + '>' }; } } };
+async function say(text, topic = 12) {
+  messages.length = 0;
+  calls.length = 0;
+  const jobs = [];
+  const body = { message: { message_id: 9, message_thread_id: topic, is_topic_message: true, chat: { id: -100 },
+    from: { id: 7, first_name: 'Ana' }, text } };
+  await worker.fetch(new Request('https://x/', { method: 'POST', headers: { 'x-telegram-bot-api-secret-token': 's' },
+    body: JSON.stringify(body) }), env, { waitUntil: (p) => jobs.push(p) });
+  await Promise.all(jobs);
+  return { source: [...new Set(calls.map((c) => c.source_lang))], replies: messages.map((m) => m.text) };
+}
+const out = {};
+for (const text of JSON.parse(fs.readFileSync(process.argv[3], 'utf8'))) out[text] = await say(text);
+out.skipped = await say('Ciao ragazzi, qualcuno ha provato FliperOS su una Radeon HD 5450?', 578);
+console.log(JSON.stringify(out));
+'''
+
+    @unittest.skipUnless(shutil.which('node'), 'node is not installed')
+    def test_the_translator_answers_in_the_other_three_languages(self):
+        # O tradutor do grupo fala portugues, ingles, espanhol e italiano: cada mensagem ganha as outras tres, na ordem das
+        # bandeiras. As palavras do italiano nao roubam as frases dos outros (posso, sempre, del...).
+        said = {
+            'italian': ['Ciao ragazzi, qualcuno ha provato FliperOS su una Radeon HD 5450?', 'Grazie mille, adesso funziona tutto bene!',
+                        "Ho installato l'ultima versione ma lo schermo resta nero",
+                        'È possibile usare un monitor a 31 kHz con questo sistema?', 'Funziona anche con la scheda Intel?'],
+            'portuguese': ['Não consigo fazer o jogo abrir, o que eu faço?', 'Sempre que eu ligo o gabinete ele demora muito',
+                           'Posso usar um monitor de 31 kHz com esse sistema?'],
+            'spanish': ['No puedo abrir el juego, ¿qué hago?', 'Mi mueble no reconoce el mando, es un problema del driver?',
+                        'Alguien sabe dónde descargar la BIOS del Naomi?'],
+            'english': ['I installed the latest version but the screen is black', 'Does anyone know where to download the Naomi BIOS?'],
+        }
+        flags = {'portuguese': '🇧🇷', 'english': '🇺🇸', 'spanish': '🇪🇸', 'italian': '🇮🇹'}
+        with tempfile.TemporaryDirectory() as tmp:
+            driver = Path(tmp) / 'driver.mjs'
+            driver.write_text(self.TRANSLATE_DRIVER, encoding='utf-8')
+            sentences = Path(tmp) / 'sentences.json'
+            sentences.write_text(json.dumps([s for group in said.values() for s in group]), encoding='utf-8')
+            result = subprocess.run(['node', str(driver), str(ROOT / 'tools/telegram-translate/worker.js'), str(sentences)],
+                                    capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = json.loads(result.stdout.strip().splitlines()[-1])
+        for lang, group in said.items():
+            reply = '\n\n'.join('%s <%s>' % (flags[other], other) for other in flags if other != lang)
+            for sentence in group:
+                self.assertEqual(out[sentence], {'source': [lang], 'replies': [reply]}, sentence)
+        self.assertEqual(out['skipped'], {'source': [], 'replies': []})     # o topico Files (578) fica sem traducao
+
 class SplashTests(unittest.TestCase):
     THEMES = ROOT / 'config/splashscreen'
 
