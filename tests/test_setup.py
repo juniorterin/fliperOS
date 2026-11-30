@@ -5653,6 +5653,43 @@ class CustomGamesTests(Base):
         self.assertIn("yesno:Doom is installed in PC games. Delete the package Doom.fliperos-customgame.zip?", out)
         self.assertTrue(joined.exists())
 
+    def test_double_click_on_a_part_of_a_rom_package_joins_it_and_opens_the_rom_installer(self):
+        # 2026-11-30: o pacote de ROM (TITULO.fliperos-EMULADOR.zip) tambem vai em partes. Qualquer parte abre o instalador:
+        # as partes se juntam na pasta dos pacotes, e o zip vai ao instalador de ROM (sem grupo), nao ao de jogo de PC.
+        import zipfile
+        media, games, e = self.pkg_env()
+        whole = self.env.dir / "orig" / "Lutas.fliperos-mame.zip"
+        whole.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(whole, "w") as zf:
+            zf.writestr("fliperos-package.cfg", "type=roms\ntarget=mame\ntitle=Lutas\n")
+            zf.writestr("roms/mame/sf2.zip", "x" * 3000)
+        data, parts = self.split_pkg(whole, self.env.dir / "USB")
+        script = """
+            source %s/lib/rompacks.sh
+            source %s/lib/ui.sh
+            source %s/screens/progress.sh
+            source %s/screens/setup-menu.sh
+            ui_msg() { echo "msg:$*"; }
+            ui_bad() { echo "$*"; }
+            ui_yesno() { echo "yesno:$2"; return 0; }
+            screen_custom_group_pick() { echo "group-pick"; return 1; }
+            run_with_progress() { shift 2; "$@" > /dev/null; }
+            screen_rom_install() { echo "rom-install:$1"; }
+            screen_install_packages '%s' '%s'
+            echo "status:$?"
+        """ % (SETUP, SETUP, SETUP, SETUP, parts[2], parts[0])
+        r = self.env.run(script, e)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        joined = self.roms / "custom-packages" / "Lutas.fliperos-mame.zip"
+        self.assertEqual(joined.read_bytes(), data)
+        # Duas partes escolhidas: juntou uma vez so e instalou o pacote de ROM uma vez.
+        self.assertEqual(r.stdout.count("rom-install:%s" % joined), 1, r.stdout)
+        self.assertNotIn("group-pick", r.stdout)
+        self.assertTrue(r.stdout.endswith("status:0\n"), r.stdout)
+        rc, out, err = self.cg_tool(e, "parts", parts[1])
+        self.assertEqual(rc, 0, err)
+        self.assertIn("base=Lutas.fliperos-mame.zip\n", out)
+
     def test_every_part_chosen_together_joins_once_and_a_whole_package_goes_along(self):
         media, games, e = self.pkg_env()
         packages = self.roms / "custom-packages"
@@ -5702,9 +5739,12 @@ class CustomGamesTests(Base):
         self.assertIn("--remove-parts", lib.split("customgames_join() {")[1].split("\n}\n")[0])
         media, games, e = self.pkg_env()
         # customgames_is_part: so o nome de uma parte (tres digitos), qualquer caixa.
+        # As de um pacote de ROM (TITULO.fliperos-EMULADOR.zip.001) tambem.
         for name, expected in (("Pang.fliperos-customgame.zip.001", 0), ("PANG.FLIPEROS-CUSTOMGAME.ZIP.017", 0),
                                ("Pang.fliperos-customgame.zip", 1), ("Pang.fliperos-customgame.zip.01", 1),
-                               ("Pang.fliperos-customgame.zip.0001", 1), ("Pang.zip.001", 1), ("notes.001", 1)):
+                               ("Pang.fliperos-customgame.zip.0001", 1), ("Pang.zip.001", 1), ("notes.001", 1),
+                               ("Lutas.fliperos-mame.zip.001", 0), ("Naves.fliperos-retroarch-fbneo.zip.012", 0),
+                               ("Lutas.fliperos-mame.zip", 1), ("Lutas.fliperos-.zip.001", 1)):
             self.assertEqual(self.env.run('customgames_is_part "$N"', dict(e, N=name)).returncode, expected, name)
         # O comando do Setup que o painel chama: nao e parte, nao existe ou argumento sobrando e 2.
         for args in ("", "/nope.fliperos-customgame.zip.001", "%s extra" % (self.env.dir / "x.fliperos-customgame.zip.001")):
@@ -5784,7 +5824,7 @@ class CustomGamesTests(Base):
         import xml.etree.ElementTree as ET
         root = ET.fromstring(xml)
         self.assertEqual(root.tag, "{http://www.freedesktop.org/standards/shared-mime-info}mime-info")
-        self.assertEqual(len(root), 3)
+        self.assertEqual(len(root), 4)
         # O terceiro: o pacote de ROM (TITULO.fliperos-EMULADOR.zip), um glob mais curto que o do jogo custom.
         self.assertIn('<glob pattern="*.fliperos-*.zip" weight="55"/>', xml)
         self.assertIn('<mime-type type="application/x-fliperos-customgame">', xml)
@@ -5803,9 +5843,20 @@ class CustomGamesTests(Base):
                                ("Pang.fliperos-customgame.zip", False), ("Pang.fliperos-customgame.zip.1", False),
                                ("Pang.fliperos-customgame.zip.abc", False), ("Pang.zip.001", False)):
             self.assertEqual(fnmatch.fnmatchcase(name, glob), expected, name)
+        # O quarto: uma parte de um pacote de ROM dividido (TITULO.fliperos-EMULADOR.zip.001...). O glob do jogo custom
+        # pesa mais (60 contra 55), entao a parte de um jogo de PC continua do segundo tipo.
+        rom_part = [t for t in root if t.get("type") == "application/x-fliperos-rompack-part"][0]
+        glob = rom_part.find("m:glob", ns)
+        self.assertEqual((glob.get("pattern"), glob.get("weight")), ("*.fliperos-*.zip.[0-9][0-9][0-9]", "55"))
+        self.assertEqual(rom_part.find("m:sub-class-of", ns).get("type"), "application/octet-stream")
+        self.assertEqual(rom_part.find("m:icon", ns).get("name"), "application-x-fliperos-customgame")
+        for name, expected in (("Lutas.fliperos-mame.zip.001", True), ("Naves.fliperos-retroarch-fbneo.zip.002", True),
+                               ("Lutas.fliperos-mame.zip", False), ("Lutas.fliperos-mame.zip.01", False)):
+            self.assertEqual(fnmatch.fnmatchcase(name, glob.get("pattern")), expected, name)
+        self.assertEqual(part.find("m:glob", ns).get("weight"), "60")
         entry = (ROOT / "config/applications/fliperos-customgame-install.desktop").read_text()
         self.assertIn("MimeType=application/x-fliperos-customgame;application/x-fliperos-customgame-part;"
-                      "application/x-fliperos-rompack;\n", entry)
+                      "application/x-fliperos-rompack;application/x-fliperos-rompack-part;\n", entry)
         self.assertIn("Terminal=false\n", entry)
         self.assertIn("NoDisplay=true\n", entry)
         self.assertIn("Exec=/opt/fliperos/bin/fliperos-launch setup --install-package %F\n", entry)

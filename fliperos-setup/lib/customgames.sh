@@ -509,10 +509,11 @@ customgames_package_in_folder() {
 }
 
 # customgames_is_part ARQUIVO: e uma parte de um pacote (GAME.fliperos-customgame.zip.001,
-# .002...)? Um pacote maior que o arquivo do plano gratuito do Telegram (2 GB) anda em partes
-# (o painel web as faz, e o robo do grupo as le como um pacote so).
+# .002..., ou a de um pacote de ROM, TITULO.fliperos-EMULADOR.zip.001)? Um pacote maior que o
+# arquivo do plano gratuito do Telegram (2 GB) anda em partes (o painel web as faz, e o robo do
+# grupo as le como um pacote so).
 customgames_is_part() {
-  [[ ${1,,} =~ \.fliperos-customgame\.zip\.[0-9]{3}$ ]]
+  [[ ${1,,} =~ \.fliperos-[a-z0-9][a-z0-9-]*\.zip\.[0-9]{3}$ ]]
 }
 
 # customgames_join PARTE [replace]: junta as partes de um pacote (a PARTE pode ser qualquer uma
@@ -2097,7 +2098,8 @@ customgames_cli() {
       customgames_install_all "$1"
       ;;
     join)
-      # As partes de um pacote (o painel web: o envio de GAME.fliperos-customgame.zip.001, .002...) viram o zip.
+      # As partes de um pacote (o painel web: o envio de GAME.fliperos-customgame.zip.001, .002..., ou as de um pacote
+      # de ROM) viram o zip.
       [[ -f ${1:-} ]] && customgames_is_part "$1" || return 2
       [[ -z ${2:-} || $2 == replace ]] || return 2
       customgames_join "$1" "${2:-}"

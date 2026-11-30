@@ -705,6 +705,42 @@ def indexes(home, t):
     return {kind: [(d, Index(home, d, depth, t)) for d, depth in dirs] for kind, dirs in related_dirs(home, t).items()}
 
 
+def clone_parents(home):
+    """{set: pai} das listas do FliperOS (a coluna CloneOf do formato das
+    romlists do Attract-Mode: o XML do MAME, as edicoes do "+")."""
+    out = {}
+    for path in sorted(glob.glob(os.path.join(home, ".local/share/fliperos/lists/*.txt"))):
+        col, rows = 3, False
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    cols = line.rstrip("\n").split(";")
+                    if line.startswith("#"):
+                        # O cabecalho (antes da primeira linha de jogo) diz onde esta o CloneOf.
+                        head = [c.lstrip("#") for c in cols]
+                        if not rows and "Name" in head:
+                            col = head.index("CloneOf") if "CloneOf" in head else -1
+                        continue
+                    rows = True
+                    if 0 <= col < len(cols) and cols[0] and cols[col] and cols[col] != cols[0]:
+                        out.setdefault(cols[0], cols[col])
+        except OSError:
+            pass
+    return out
+
+
+def media_hits(ix, stem, parents):
+    """A arte do jogo numa pasta de ~/media/TIPO: a dele e, sem nenhuma, a do
+    pai (o frontend mostra a arte do pai num clone sem a dele: fedata.media,
+    o nome e depois o CloneOf). A do pai vai com o nome dele, como esta aqui:
+    quem instala a acha do mesmo jeito."""
+    own = ix.get(stem)
+    if own:
+        return own
+    parent = parents.get(stem)
+    return ix.get(parent) if parent and parent != stem else []
+
+
 def shared_bios(home, t):
     """Os arquivos de BIOS do alvo que nao dependem do jogo: as pastas
     inteiras (bios/dc do Flycast), os firmware do .info do core e os nomes de
@@ -807,15 +843,16 @@ def cmd_targets(args):
     return 0
 
 
-def game_summary(home, t, name, game, idx, has_bios):
+def game_summary(home, t, name, game, idx, has_bios, parents=None):
     files = game_rom_files(home, t, game)
     have = {}
     for kind, lst in idx.items():
-        hits = [p for _, ix in lst for p in ix.get(game["stem"])]
         if kind == "media":
+            # A arte que o frontend mostra: a do jogo, ou a do pai num clone sem a dele.
+            hits = [p for _, ix in lst for p in media_hits(ix, game["stem"], parents or {})]
             have["media"] = sorted({p.split("/")[1] for p in hits})
         else:
-            have[kind] = bool(hits)
+            have[kind] = any(ix.get(game["stem"]) for _, ix in lst)
     if not have.get("save") and t.get("saves_from"):
         stem = game["stem"]
         have["save"] = any(n == stem or n.startswith(stem + ".") for n in batocera_save_names(t))
@@ -836,7 +873,9 @@ def cmd_games(args):
     games = scan_games(home, t)
     if args.media_types:
         # Os tipos de arte (as pastas de ~/media) que algum jogo do alvo tem, um por linha.
-        found = {p.split("/")[1] for _, ix in indexes(home, t)["media"] for g in games.values() for p in ix.get(g["stem"])}
+        parents = clone_parents(home)
+        found = {p.split("/")[1] for _, ix in indexes(home, t)["media"] for g in games.values()
+                 for p in media_hits(ix, g["stem"], parents)}
         order = ["snap", "preview", "logo", "box", "marquee", "dmd", "texto"]
         for m in [m for m in order if m in found] + sorted(found - set(order)):
             print(m)
@@ -848,7 +887,9 @@ def cmd_games(args):
         return 0
     idx = indexes(home, t)
     has_bios = bool(t["bios"] and t["deps"]) or bool(shared_bios(home, t))
-    out = [game_summary(home, t, n, g, idx, has_bios) for n, g in sorted(games.items(), key=lambda kv: kv[0].lower())]
+    parents = clone_parents(home)
+    out = [game_summary(home, t, n, g, idx, has_bios, parents)
+           for n, g in sorted(games.items(), key=lambda kv: kv[0].lower())]
     # Os tipos de arte que os jogos deste alvo tem (cada um uma escolha na tela).
     found = {m for g in out for m in g["has"].get("media", [])}
     order = ["snap", "preview", "logo", "box", "marquee", "dmd", "texto"]
@@ -967,6 +1008,7 @@ def install_group(home, group, entries, t=None):
     makedirs(folder)
     used, count = set(), 0
     media = media_types(home)
+    parents = clone_parents(home)
     for stem, key, rel, title in entries:
         argv = launch_argv(key, stem, real(home, t, rel))
         if argv is None:
@@ -983,14 +1025,19 @@ def install_group(home, group, entries, t=None):
         give(path + ".new")
         os.replace(path + ".new", path)
         count += 1
-        # A arte do jogo, ligada com o nome do .sh (o frontend a procura assim).
+        # A arte do jogo, ligada com o nome do .sh (o frontend a procura assim); a
+        # de um clone sem a dele e a do pai.
         for m in media:
             src_dir = real(home, t, "media/%s/%s" % (m, key))
-            for e in listdir(src_dir):
-                if e.name == stem or e.name.startswith(stem + "."):
+            entries_here = listdir(src_dir)
+            base = stem
+            if not any(e.name == stem or e.name.startswith(stem + ".") for e in entries_here) and parents.get(stem):
+                base = parents[stem]
+            for e in entries_here:
+                if e.name == base or e.name.startswith(base + "."):
                     dst_dir = os.path.join(home, "media", m, "custom", group)
                     makedirs(dst_dir)
-                    dst = os.path.join(dst_dir, name + e.name[len(stem):])
+                    dst = os.path.join(dst_dir, name + e.name[len(base):])
                     if os.path.lexists(dst):
                         if not os.path.islink(dst):
                             continue
@@ -1081,12 +1128,15 @@ def collect(home, t, chosen, kinds, progress, media_sel=None):
     if "save" in kinds:
         add(shared_saves(home, t), "save")
     idx = indexes(home, t)
+    # A arte de um clone sem a dele e a do pai, como o frontend a mostra.
+    parents = clone_parents(home) if "media" in kinds else {}
     for kind in OPTIONAL:
         if kind not in kinds or kind == "bios":
             continue
         for _, ix in idx.get(kind, []):
             for n in chosen:
-                for p in ix.get(games[n]["stem"]):
+                stem = games[n]["stem"]
+                for p in media_hits(ix, stem, parents) if kind == "media" else ix.get(stem):
                     if kind == "media" and media_sel is not None and p.split("/")[1] not in media_sel:
                         continue
                     add(tree(home, p, t), kind)

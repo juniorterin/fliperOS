@@ -118,7 +118,8 @@ async function rpLoad() {
 
 function rpRenderRoms(box) {
   if (rp.el) { rpLoad().catch(() => {}); return; }
-  const input = el("input", { type: "file", multiple: "", hidden: "", accept: ".zip" });
+  // Sem accept: alem do .zip ha as partes de um pacote dividido (.zip.001, .002...), que nenhum filtro de extensao cobre.
+  const input = el("input", { type: "file", multiple: "", hidden: "" });
   input.addEventListener("change", () => {
     const files = [...input.files];
     input.value = "";
@@ -189,8 +190,8 @@ function rpCard(p) {
     tag = p.state === "installed" ? { cls: "ok", text: t("rp_state_installed") }
       : p.state === "partial" ? { cls: "warn", text: t("rp_state_partial") } : { cls: "new", text: t("cg_pkg_state_new") };
     actions.push(main([icon("px-install"), t("cg_install")], () => rpInstall(p)));
-    actions.push(el("a", { class: "icon-btn small cg-ibtn", href: cgDownloadUrl(p.file), download: p.file, title: t("cg_download") + ": " + p.file,
-      "aria-label": t("cg_download") + ": " + p.file }, icon("g-download")));
+    // Baixar: o zip, ou as partes dele quando passa do tamanho de uma parte (rpDownload).
+    actions.push(cgIconButton("g-download", t("cg_download") + ": " + p.file, () => rpDownload(p).catch(() => {})));
     actions.push(cgIconButton("px-remove", t("cg_pkg_delete") + ": " + p.file, () => rpDelete(p).catch(() => {})));
   }
   const card = cgCard({ name: p.title || p.file, file: p.file, snap: media(p.snap), logo: media(p.logo), video: media(p.video),
@@ -244,6 +245,25 @@ async function rpInstall(p) {
   return ok;
 }
 
+// Baixar um pacote: maior que o tamanho de uma parte (o padrao, 2000 MB, o arquivo do plano gratuito do Telegram, ou o
+// que a pessoa escolheu no campo), a janela com as partes, como o Baixar de um jogo de PC (cgPartsBlock); senao o zip.
+async function rpDownload(p) {
+  const parts = await cgPartsInfo(p.file);
+  if (parts) {
+    const dlg = cgDialog();
+    const close = el("button", { type: "button", class: "btn ghost" }, t("close"));
+    close.addEventListener("click", () => dlg.close());
+    dlg.replaceChildren(el("form", { class: "cg-form", method: "dialog" }, el("h3", {}, p.title || p.file), cgPartsBlock(parts),
+      el("footer", {}, close, cgDownloadButton(p.file))));
+    dlg.showModal();
+    return;
+  }
+  const link = el("a", { href: cgDownloadUrl(p.file), download: p.file, hidden: "" });
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
 async function rpDelete(p) {
   if (!(await ask({ title: p.file, text: t("rp_delete_ask").replace("%s", p.file), yes: t("cg_pkg_delete"), danger: true }))) return;
   const res = await api("/api/rompacks/delete", { method: "POST", body: JSON.stringify({ zip: p.zip }) });
@@ -252,32 +272,82 @@ async function rpDelete(p) {
 }
 
 // Enviar: cada TITULO.fliperos-EMULADOR.zip sobe para a pasta dos pacotes e ja
-// pergunta se instala. Um pacote de jogo de PC vai para a aba dele.
+// pergunta se instala. Um pacote de jogo de PC vai para a aba dele. As partes de
+// um pacote dividido (.zip.001, .002...) sobem todas e o gabinete as junta no zip,
+// que se instala como os outros.
+const RP_PART_RE = /^(.+\.fliperos-([a-z0-9][a-z0-9-]*)\.zip)\.(\d{3})$/i;
+
 async function rpUpload(files) {
+  const sets = new Map();
+  const jobs = [];
   for (const file of files) {
     if (/\.fliperos-customgame\.zip(\.\d{3})?$/i.test(file.name)) {
       toast(t("rp_is_pc").replace("%s", file.name), "bad");
+      continue;
+    }
+    const part = RP_PART_RE.exec(file.name);
+    if (part) {
+      const key = part[1].toLowerCase();
+      if (!sets.has(key)) sets.set(key, { zip: part[1], parts: new Map() });
+      sets.get(key).parts.set(parseInt(part[3], 10), file);
       continue;
     }
     if (!rpIsPackage(file.name)) {
       toast(t("rp_name_bad").replace("%s", file.name), "bad");
       continue;
     }
-    const prog = rpProgress(rp.el.progress, t("cg_uploading").replace("%s", file.name));
-    prog.set(0, "0%");
-    const status = await cgPostFile("/api/upload?root=roms&path=custom-packages&name=" + encodeURIComponent(file.name) + "&overwrite=1",
-      file, (frac) => prog.set(frac * 100, Math.round(frac * 100) + "%"));
-    if (status !== 200) {
-      prog.end(false, String(status || "network error"));
-      continue;
-    }
-    prog.end(true, t("cg_zip_sent").replace("%s", file.name));
+    jobs.push({ name: file.name, send: () => rpSendFile(file) });
+  }
+  // As mesmas conferencias das partes de um jogo de PC (cgPartProblems), antes de subir gigabytes.
+  for (const set of sets.values()) {
+    const problems = cgPartProblems(set);
+    if (problems.length) { toast(t("cg_parts_bad").replace("%s", set.zip).replace("%s", problems.join("; ")), "bad"); continue; }
+    jobs.push({ name: set.zip, send: () => rpUploadParts(set) });
+  }
+  for (const job of jobs) {
+    if (!(await job.send())) continue;
     await rpLoad();
-    const p = rp.packages.find((x) => x.file === file.name);
+    const p = rp.packages.find((x) => x.file === job.name);
     if (!p) continue;
-    if (p.state === "bad") { toast(file.name + ": " + (p.why || ""), "bad"); continue; }
+    if (p.state === "bad") { toast(job.name + ": " + (p.why || ""), "bad"); continue; }
     await rpInstall(p);
   }
+}
+
+// rpSendFile: um arquivo (o zip, ou uma parte dele) para a pasta dos pacotes, com a barra.
+async function rpSendFile(file) {
+  const prog = rpProgress(rp.el.progress, t("cg_uploading").replace("%s", file.name));
+  prog.set(0, "0%");
+  const status = await cgPostFile("/api/upload?root=roms&path=custom-packages&name=" + encodeURIComponent(file.name) + "&overwrite=1",
+    file, (frac) => prog.set(frac * 100, Math.round(frac * 100) + "%"));
+  if (status !== 200) {
+    prog.end(false, String(status || "network error"));
+    toast(file.name + ": " + (status || "network error"), "bad");
+    return false;
+  }
+  prog.end(true, t("cg_zip_sent").replace("%s", file.name));
+  return true;
+}
+
+// rpUploadParts: cada parte sobe e o gabinete as junta no zip (/api/customgames/join, fliperos-customgame join: as partes
+// saem). Um zip com esse nome que ja esta na pasta so e trocado se a pessoa disser.
+async function rpUploadParts(set) {
+  for (const [, file] of [...set.parts.entries()].sort((a, b) => a[0] - b[0])) {
+    if (!(await rpSendFile(file))) return false;
+  }
+  const prog = rpProgress(rp.el.progress, t("cg_joining").replace("%s", set.zip));
+  prog.set(0, "…");
+  let task = await rpTask("/api/customgames/join", { zip: set.zip, replace: false }, prog);
+  if (task && task.rc === 3) {
+    if (!(await ask({ title: set.zip, text: t("cg_create_exists").replace("%s", set.zip), yes: t("cg_create_replace"), danger: true }))) {
+      prog.end(false, t("cg_cancel"));
+      return false;
+    }
+    task = await rpTask("/api/customgames/join", { zip: set.zip, replace: true }, prog);
+  }
+  const ok = !!task && task.rc === 0;
+  if (task) prog.end(ok, ok ? t("cg_zip_sent").replace("%s", set.zip) : task.error || task.last || t("task_fail"));
+  return ok;
 }
 
 // ── Create package > ROM ──
@@ -809,7 +879,9 @@ async function rpCreate(replace = false) {
   if (!ok) return;
   c.status.append(el("div", { class: "cg-status ok" }, el("span", {}, t("rp_made_note").replace("%s", zip).replace("%s", cgPackagesWhere()) +
     (body.group ? " " + t("rp_made_group").replace("%s", body.group) : "")),
-    " ", el("a", { class: "btn small", href: cgDownloadUrl(zip), download: zip }, icon("px-install"), t("cg_download"))));
+    " ", cgDownloadButton(zip)));
+  // Maior que o tamanho de uma parte: as partes, com o campo do tamanho de cada uma, como no pacote de jogo de PC.
+  await cgShowParts(c.status, zip);
   rp.highlight = (cg.info && cg.info.packages_dir ? cg.info.packages_dir + "/" : "") + zip;
   if (rp.el) rpLoad().catch(() => {});
   if (body.group) cgLoad().catch(() => {});

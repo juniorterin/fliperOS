@@ -700,11 +700,11 @@ async function cgDownloadGame(game, force) {
     dlg.showModal();
     return;
   }
-  const link = el("a", { href: cgDownloadUrl(zip), download: zip, hidden: "" });
+  const link = el("a", { href: cgDownloadUrl(zip, cgShortZip(zip)), download: cgShortZip(zip), hidden: "" });
   document.body.append(link);
   link.click();
   link.remove();
-  toast(t("cg_pack_downloading").replace("%s", zip), "ok");
+  toast(t("cg_pack_downloading").replace("%s", cgShortZip(zip)), "ok");
 }
 
 // Trocar o jogo pelo que esta no pacote dele (o que se mudou depois de
@@ -919,7 +919,8 @@ function cgPackageCard(p) {
   }
   if (p.state !== "bad") {
     // O zip de um pacote que serve se baixa daqui, para levar a outro FliperOS.
-    const zip = el("a", { class: "icon-btn small cg-ibtn", href: cgDownloadUrl(p.file), download: p.file, title: t("cg_download") + ": " + p.file,
+    const zip = el("a", { class: "icon-btn small cg-ibtn", href: cgDownloadUrl(p.file, cgShortZip(p.file)), download: cgShortZip(p.file),
+      title: t("cg_download") + ": " + p.file,
       "aria-label": t("cg_download") + ": " + p.file }, icon("g-download"));
     actions.push(zip, cgIconButton("px-remove", t("cg_pkg_delete") + ": " + p.file, () => cgDeletePackage(p).catch(() => {})));
   }
@@ -1227,12 +1228,41 @@ async function cgSendFile(file) {
 const cgZipOf = (name) => name.replace(/[^A-Za-z0-9 ._()&+,-]+/g, "_") + CG_SUFFIX;
 // O endereco para baixar um pacote da pasta ~/roms/custom-packages (o
 // /api/download com a raiz roms).
-const cgDownloadUrl = (zip) => "/api/download?root=roms&path=" + encodeURIComponent("custom-packages/" + zip);
+// as: o nome com que o arquivo chega (cgShortZip).
+const cgDownloadUrl = (zip, as) => "/api/download?root=roms&path=" + encodeURIComponent("custom-packages/" + zip) +
+  (as && as !== zip ? "&as=" + encodeURIComponent(as) : "");
+
+// cgShortZip: o nome com que um pacote se baixa. Alguns apps (o Telegram de algumas pessoas) trocam os pontos e hifens de
+// um nome com mais de 57 caracteres por "_" e o gabinete nao reconhece mais o arquivo: um nome assim sai com o do jogo
+// cortado no fim de uma palavra (no gabinete o jogo continua com o nome do .cfg de dentro do zip). parts: o das partes,
+// que ainda levam o .001. O fim .fliperos-ALVO.zip fica o do nome (o de um pacote de ROM, TITULO.fliperos-EMULADOR.zip,
+// tambem); sem ele, o de jogo de PC. A mesma conta do painel (config/fliperos-web, short_package_name).
+const CG_NAME_MAX = 57;
+const CG_NAME_SEP = " ._-";
+function cgShortZip(zip, parts) {
+  const end = /\.fliperos-[a-z0-9][a-z0-9-]*\.zip$/i.exec(zip);
+  const suffix = end && end.index > 0 ? end[0] : ".fliperos-customgame.zip";
+  const stem = end && end.index > 0 ? zip.slice(0, end.index) : zip;
+  const room = CG_NAME_MAX - (parts ? 4 : 0);
+  const fits = (chars) => new TextEncoder().encode(chars.join("") + suffix).length <= room;
+  const chars = Array.from(stem);
+  if (fits(chars)) return stem + suffix;
+  let k = chars.length;
+  while (k > 1 && !fits(chars.slice(0, k))) k--;
+  let cut = chars.slice(0, k);
+  if (!CG_NAME_SEP.includes(chars[k])) {
+    const last = cut.map((c) => CG_NAME_SEP.includes(c)).lastIndexOf(true);
+    if (last > 0) cut = cut.slice(0, last);
+  }
+  while (cut.length && (CG_NAME_SEP + ",(&+").includes(cut[cut.length - 1])) cut.pop();
+  return (cut.length ? cut : chars.slice(0, k)).join("") + suffix;
+}
 
 // cgDownloadButton: o botao Baixar de um pacote feito, para levar o zip a
-// outro FliperOS (a pasta dele, ~/roms/custom-packages).
+// outro FliperOS (a pasta dele, ~/roms/custom-packages), com o nome curto se o dele for comprido.
 function cgDownloadButton(zip) {
-  return el("a", { class: "btn small", href: cgDownloadUrl(zip), download: zip }, icon("px-install"), t("cg_download"));
+  const as = cgShortZip(zip);
+  return el("a", { class: "btn small", href: cgDownloadUrl(zip, as), download: as }, icon("px-install"), t("cg_download"));
 }
 
 // Um pacote maior que o arquivo do plano gratuito do Telegram (2 GB) vai ao grupo em partes (zip.001, .002...): o
@@ -1252,15 +1282,17 @@ async function cgPartsInfo(zip) {
     const res = await api("/api/customgames/package-parts?name=" + encodeURIComponent(zip) + (mb ? "&part=" + mb : ""));
     if (!res.ok) return null;
     const info = await res.json();
-    return info.size > info.default_bytes || info.parts.length || info.too_many ? info : null;
+    return info.size > info.default_bytes || info.parts.length || info.too_many || info.short !== info.name ? info : null;
   } catch (_) {
     return null;
   }
 }
 
 // cgPartsBlock: o campo do tamanho de cada parte (MB), o aviso, um link por parte e como juntar as partes sem o robo; ou que o
-// zip cabe numa parte so, ou que o tamanho escolhido daria partes demais. Mudar o campo refaz o bloco.
+// zip cabe numa parte so, ou que o tamanho escolhido daria partes demais. Mudar o campo refaz o bloco. Um pacote de ROM
+// (rompacks.js) tem as mesmas partes, com o texto dele: o robo do grupo nao le pacotes de ROM, e eles se instalam na aba ROMs.
 function cgPartsBlock(info) {
+  const rom = typeof rpIsPackage === "function" && rpIsPackage(info.name);
   const wrap = el("div", { class: "cg-parts" });
   const input = el("input", { type: "number", min: "1", step: "1", value: String(info.part_mb), class: "cg-partmb",
     "aria-label": t("cg_part_mb_label") });
@@ -1273,23 +1305,40 @@ function cgPartsBlock(info) {
   });
   const field = el("label", { class: "cg-partsize" }, el("span", {}, t("cg_part_mb_label")), input, el("span", { class: "dim" }, "MB"));
   const hint = el("p", { class: "dim" }, t("cg_part_mb_hint"));
+  const note = cgNameNote(info);
   if (info.too_many) {
     wrap.append(el("p", { class: "error" }, t("cg_part_too_many").replace("%s", info.name).replace("%n", info.max_parts)
       .replace("%m", info.min_mb)), field, hint);
     return wrap;
   }
   if (!info.parts.length) {
-    wrap.append(el("p", {}, t("cg_part_fits").replace("%s", info.name).replace("%s", bytes(info.size)).replace("%m", info.part_mb)), field, hint);
+    // Um zip pequeno so com o nome comprido: so o aviso do nome (o tamanho das partes nao vem ao caso).
+    if (info.size <= info.default_bytes) wrap.append(...(note ? [note] : []));
+    else wrap.append(el("p", {}, t("cg_part_fits").replace("%s", info.name).replace("%s", bytes(info.size)).replace("%m", info.part_mb)),
+      ...(note ? [note] : []), field, hint);
     return wrap;
   }
   wrap.append(
-    el("p", {}, t("cg_split_title").replace("%s", info.name).replace("%s", bytes(info.size)).replace("%n", info.parts.length)
+    el("p", {}, t(rom ? "rp_split_title" : "cg_split_title").replace("%s", info.name).replace("%s", bytes(info.size)).replace("%n", info.parts.length)
       .replace("%m", info.part_mb)),
-    field, hint,
+    ...(note ? [note] : []), field, hint,
     el("ol", { class: "cg-parts-list" }, ...info.parts.map((p) =>
       el("li", {}, el("a", { href: p.url, download: p.file }, icon("px-install"), p.file), el("span", { class: "dim" }, " · " + bytes(p.size))))),
-    el("p", { class: "dim" }, t("cg_split_how").replace(/%s/g, info.name)));
+    el("p", { class: "dim" }, t(rom ? "rp_split_how" : "cg_split_how").replace(/%s/g, info.part_short || info.name)));   // o nome com que as partes chegam
   return wrap;
+}
+
+// cgNameNote: o aviso de um nome comprido demais para chegar inteiro ao grupo do Telegram: o zip (ou as partes) se baixa com
+// o nome curto que o painel da (info.short, info.part_short), e o zip inteiro tambem com o nome completo, para quem quiser.
+// null quando o nome ja cabe.
+function cgNameNote(info) {
+  const parts = info.parts.length > 0;
+  const short = parts ? info.part_short : info.short;
+  if (short === info.name) return null;
+  const note = el("p", { class: "cg-name-long" }, t(parts ? "cg_name_long_parts" : "cg_name_long").replace("%m", info.name_max)
+    .replace("%s", short));
+  if (!parts) note.append(" ", el("a", { href: cgDownloadUrl(info.name), download: info.name }, t("cg_download_full")));
+  return note;
 }
 
 // cgShowParts: acrescenta em CONTAINER o bloco das partes do pacote, se ele precisar delas.

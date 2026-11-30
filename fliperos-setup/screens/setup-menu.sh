@@ -1135,19 +1135,13 @@ screen_custom_join() {
 # --install-package). Um so: o grupo (o do jogo, se ja esta instalado, ou o
 # ultimo usado) e a mesma instalacao do Install games. Varios: um grupo para
 # todos, e no fim, se os da pasta dos pacotes saem. Uma parte de um pacote em partes
-# (qualquer uma, .001 ou .003) conta como o pacote: as partes se juntam antes (uma vez
-# por pacote, mesmo com varias escolhidas) e o zip entra como qualquer outro.
-# Status 1: nada foi instalado.
+# (qualquer uma, .001 ou .003; de jogo de PC ou de ROM) conta como o pacote: as partes se
+# juntam antes (uma vez por pacote, mesmo com varias escolhidas) e o zip entra como qualquer
+# outro. Status 1: nada foi instalado.
 screen_install_packages() {
   local title="Install games" zip info name group default total ok=0 out seen j roms=0
   local -a zips=() installed=() joined=()
   for zip in "$@"; do
-    # Um pacote de ROM (TITULO.fliperos-EMULADOR.zip): o instalador dele, que
-    # nao tem grupo (cada arquivo volta ao lugar de onde saiu).
-    if rompack_is_package "$zip"; then
-      [[ -f $zip ]] && screen_rom_install "$(realpath -- "$zip")" && ((roms++))
-      continue
-    fi
     if customgames_is_part "$zip"; then
       [[ -f $zip ]] || continue
       out=$(customgames_tool parts "$zip" 2> /dev/null | sed -n 's/^out=//p')
@@ -1160,12 +1154,18 @@ screen_install_packages() {
       joined+=("$out")
       zip=$CG_JOINED
     fi
+    # Um pacote de ROM (TITULO.fliperos-EMULADOR.zip): o instalador dele, que
+    # nao tem grupo (cada arquivo volta ao lugar de onde saiu).
+    if rompack_is_package "$zip"; then
+      [[ -f $zip ]] && screen_rom_install "$(realpath -- "$zip")" && ((roms++))
+      continue
+    fi
     [[ -f $zip ]] && zips+=("$(realpath -- "$zip")")
   done
   total=${#zips[@]}
   ((total == 0 && roms > 0)) && return 0
   if ((total == 0)); then
-    ui_msg "$title" "$(ui_bad "There is no package to install.")" "" "Double-click a GAME.fliperos-customgame.zip, any part of one (.zip.001, .002...) or a TITLE.fliperos-EMULATOR.zip of ROMs."
+    ui_msg "$title" "$(ui_bad "There is no package to install.")" "" "Double-click a GAME.fliperos-customgame.zip, a TITLE.fliperos-EMULATOR.zip of ROMs or any part of one (.zip.001, .002...)."
     return 1
   fi
   for zip in "${zips[@]}"; do

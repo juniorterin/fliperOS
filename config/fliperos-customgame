@@ -931,9 +931,10 @@ KEY_HEADER = ["# FliperOS: controller to keyboard for this game (on-screen menu 
 # ── Pacotes em partes ──
 # Um pacote maior que o arquivo do plano gratuito do Telegram (2 GB) anda em partes, GAME.fliperos-customgame.zip.001,
 # .002... (o painel web as faz, config/fliperos-web; o robo do grupo as le como um pacote so). Aqui elas voltam a ser o zip:
-# a partir de qualquer uma, o duplo clique no desktop e o envio pelo painel.
+# a partir de qualquer uma, o duplo clique no desktop e o envio pelo painel. Um pacote de ROM (TITULO.fliperos-EMULADOR.zip,
+# config/fliperos-rompack) tambem: as partes dele se juntam igual, na mesma pasta dos pacotes.
 
-PART_RE = re.compile(r"^(.+" + re.escape(SUFFIX) + r")\.(\d{3})$", re.I)
+PART_RE = re.compile(r"^(.+\.fliperos-[a-z0-9][a-z0-9-]*\.zip)\.(\d{3})$", re.I)
 
 
 def part_set(path):
@@ -944,7 +945,7 @@ def part_set(path):
     folder, name = os.path.split(os.path.abspath(path))
     match = PART_RE.match(name)
     if not match:
-        raise Bad("%s is not a part of a package (parts end in %s.001, .002...)" % (name, SUFFIX))
+        raise Bad("%s is not a part of a package (parts end in %s.001 or .fliperos-EMULATOR.zip.001, .002...)" % (name, SUFFIX))
     base, found = match.group(1), {}
     try:
         names = os.listdir(folder)

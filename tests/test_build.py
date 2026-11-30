@@ -11244,7 +11244,7 @@ class WebCustomGamesTests(WebSetupBase):
         self.assertIn('const parts = await cgPartsInfo(zip);', js)
         # O tamanho de cada parte: um campo numerico (MB), guardado no navegador, que vai no pedido e refaz o bloco.
         for needle in ('const CG_PART_MB = "fliperos-cg-part-mb";', '(mb ? "&part=" + mb : "")',
-                       'return info.size > info.default_bytes || info.parts.length || info.too_many ? info : null;',
+                       'return info.size > info.default_bytes || info.parts.length || info.too_many || info.short !== info.name ? info : null;',
                        'type: "number", min: "1", step: "1"', 'wrap.replaceWith(cgPartsBlock(fresh))'):
             self.assertIn(needle, js, needle)
         text = (ROOT / 'config/web/setup-text.js').read_text()
@@ -11254,6 +11254,101 @@ class WebCustomGamesTests(WebSetupBase):
         for needle in ('4000 MB (4 GB)', '2000 MB (2 GB)'):                   # a dica do campo diz os dois limites do Telegram
             self.assertEqual(text.count(needle), 2, needle)
         self.assertIn('.cg-parts-list', (ROOT / 'config/web/setup.css').read_text())
+
+    DRIVER_SHORT = r'''
+const fs = require('node:fs');
+const js = fs.readFileSync(process.argv[2], 'utf8');
+const code = js.slice(js.indexOf('const CG_NAME_MAX'), js.indexOf('// cgDownloadButton:'));
+const cgShortZip = new Function(code + '; return cgShortZip;')();
+const names = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+console.log(JSON.stringify(names.map((n) => [cgShortZip(n, false), cgShortZip(n, true)])));
+'''
+
+    def test_a_package_with_a_long_name_downloads_with_a_short_one(self):
+        # Alguns apps trocam os pontos e hifens de um nome com mais de 57 caracteres por "_" e o gabinete nao reconhece mais
+        # o arquivo: o painel entrega o zip e as partes de um pacote assim com o nome do jogo cortado no fim de uma palavra.
+        import http.client
+        from urllib.parse import quote
+        folder = self.dir / 'roms/custom-packages'
+        folder.mkdir(parents=True, exist_ok=True)
+        long_zip ='COTTOn Rock With You ORIENTAL NIGHT DREAMS.fliperos-customgame.zip'
+        data = bytes(range(256)) * 6                                             # 1536 bytes: em partes (o padrao aqui e 400)
+        for name, body in ((long_zip, data), ('Short Game.fliperos-customgame.zip', b'x' * 100)):
+            (folder / name).write_bytes(body)
+            self.addCleanup((folder / name).unlink)
+        status, info = self.call('GET', '/api/customgames/package-parts?name=' + quote(long_zip))
+        self.assertEqual(status, 200)
+        self.assertEqual((info['short'], info['part_short'], info['name_max']),
+                         ('COTTOn Rock With You ORIENTAL.fliperos-customgame.zip',) * 2 + (57,))
+        self.assertEqual([p['file'] for p in info['parts']],
+                         ['COTTOn Rock With You ORIENTAL.fliperos-customgame.zip.%03d' % n for n in (1, 2, 3, 4)])
+
+        def disposition(url):
+            conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=20)
+            conn.request('GET', url, headers={'Cookie': self.cookie})
+            res = conn.getresponse()
+            res.read()
+            conn.close()
+            return res.status, res.getheader('Content-Disposition')
+
+        # A parte chega com o nome curto; o zip inteiro, com o nome do as= (o curto) ou, sem ele, com o dele.
+        self.assertIn("filename*=UTF-8''" + quote('COTTOn Rock With You ORIENTAL.fliperos-customgame.zip.002'),
+                      disposition(info['parts'][1]['url'])[1])
+        base = '/api/download?root=roms&path=' + quote('custom-packages/' + long_zip)
+        self.assertIn("filename*=UTF-8''" + quote(info['short']), disposition(base + '&as=' + quote(info['short']))[1])
+        self.assertIn("filename*=UTF-8''" + quote(long_zip), disposition(base)[1])
+        for bad in ('../x.zip', 'a/b.zip', '.hidden', 'a\\b.zip', 'x\x01.zip', 'a' * 300):
+            self.assertIn("filename*=UTF-8''" + quote(long_zip), disposition(base + '&as=' + quote(bad))[1], bad)
+        # Um nome que ja cabe fica como esta.
+        short = self.call('GET', '/api/customgames/package-parts?name=Short%20Game.fliperos-customgame.zip')[1]
+        self.assertEqual((short['short'], short['part_short']), ('Short Game.fliperos-customgame.zip',) * 2)
+        # A conta, no painel: no fim de uma palavra, em bytes (acentos contam dois), uma palavra so cortada no meio, sem
+        # deixar um separador no fim.
+        web = load_script('fliperos_web_short', 'config/fliperos-web')
+        cases = [long_zip, 'Short Game.fliperos-customgame.zip', 'Pokémon Mystery Dungeon Explorers of Sky Édition.fliperos-customgame.zip',
+                 'A' * 60 + '.fliperos-customgame.zip', 'Street Fighter (USA, Europe) Champion Edition.fliperos-customgame.zip',
+                 "JoJo's Bizarre Adventure All-Star Battle R.fliperos-customgame.zip"]
+        mine = [[web.short_package_name(n), web.short_package_name(n, parts=True)] for n in cases]
+        for full, part in mine:
+            self.assertLessEqual(len(full.encode('utf-8')), 57)
+            self.assertLessEqual(len(part.encode('utf-8')) + 4, 57)
+            self.assertTrue(full.endswith('.fliperos-customgame.zip') and part.endswith('.fliperos-customgame.zip'))
+        self.assertEqual(mine[2][0], 'Pokémon Mystery Dungeon.fliperos-customgame.zip')
+        self.assertEqual(mine[3][0], 'A' * 33 + '.fliperos-customgame.zip')
+        self.assertEqual(mine[4][1], 'Street Fighter (USA, Europe).fliperos-customgame.zip')
+        self.assertEqual(mine[5][0], "JoJo's Bizarre Adventure All-Star.fliperos-customgame.zip")    # 57: o corte caiu num espaco
+        # Um pacote de ROM (TITULO.fliperos-EMULADOR.zip, que tambem vai em partes) fica com o fim dele: o de jogo de PC por
+        # cima dava "Lutas.fliperos-mame.zip.fliperos-customgame.zip.001", e todo nome parecia comprido demais.
+        roms = ['Lutas.fliperos-mame.zip', 'Street Fighter Alpha 3 Upper Arcade Edition.fliperos-fbneo.zip',
+                'Corridas.FLIPEROS-Genesis-Plus-GX.zip']
+        rom_names = [[web.short_package_name(n), web.short_package_name(n, parts=True)] for n in roms]
+        self.assertEqual(rom_names[0], ['Lutas.fliperos-mame.zip'] * 2)
+        self.assertEqual(rom_names[1], ['Street Fighter Alpha 3 Upper Arcade.fliperos-fbneo.zip',
+                                        'Street Fighter Alpha 3 Upper.fliperos-fbneo.zip'])
+        self.assertEqual(rom_names[2], ['Corridas.FLIPEROS-Genesis-Plus-GX.zip'] * 2)
+        # Um nome sem o fim de pacote ganha o de jogo de PC, como antes.
+        self.assertEqual(web.short_package_name('Jogo'), 'Jogo.fliperos-customgame.zip')
+        # O customgames.js (cgShortZip) faz a mesma conta.
+        if shutil.which('node'):
+            with tempfile.TemporaryDirectory() as tmp:
+                driver, names = Path(tmp) / 'driver.cjs', Path(tmp) / 'names.json'
+                driver.write_text(self.DRIVER_SHORT, encoding='utf-8')
+                names.write_text(json.dumps(cases + roms + ['Jogo']), encoding='utf-8')
+                result = subprocess.run(['node', str(driver), str(ROOT / 'config/web/customgames.js'), str(names)],
+                                        capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout.strip().splitlines()[-1]),
+                             mine + rom_names + [['Jogo.fliperos-customgame.zip'] * 2])
+        # A pagina: todo botao de baixar um pacote usa o nome curto, e o bloco das partes diz por que (nos dois idiomas).
+        js = (ROOT / 'config/web/customgames.js').read_text()
+        for needle in ('const as = cgShortZip(zip);', 'href: cgDownloadUrl(p.file, cgShortZip(p.file)), download: cgShortZip(p.file)',
+                       'href: cgDownloadUrl(zip, cgShortZip(zip)), download: cgShortZip(zip), hidden: ""',
+                       '|| info.short !== info.name ? info : null;', 'const note = cgNameNote(info);'):
+            self.assertIn(needle, js, needle)
+        text = (ROOT / 'config/web/setup-text.js').read_text(encoding='utf-8')
+        for key in ('cg_name_long', 'cg_name_long_parts', 'cg_download_full'):
+            self.assertEqual(len(re.findall(r'(?<!\w)%s: ' % key, text)), 2, key)
+        self.assertIn('.cg-name-long', (ROOT / 'config/web/setup.css').read_text())
 
     def test_the_parts_sent_to_the_panel_are_joined_by_the_setup(self):
         # As partes de um pacote dividido (.zip.001, .002...) sobem pelo /api/upload para a pasta dos pacotes; o painel pede ao
@@ -11289,6 +11384,53 @@ class WebCustomGamesTests(WebSetupBase):
         self.assertNotIn('accept: ".zip"', js)                                 # o seletor deixa escolher as partes (.001...)
         text = (ROOT / 'config/web/setup-text.js').read_text()
         for key in ('cg_parts_missing', 'cg_parts_sizes', 'cg_joining', 'cg_parts_bad'):
+            self.assertEqual(len(re.findall(r'(?<!\w)%s: ' % key, text)), 2, key)       # ingles e portugues
+
+    def test_a_rom_package_goes_in_parts_like_a_pc_game_package(self):
+        # 2026-11-30: o pacote de ROM (TITULO.fliperos-EMULADOR.zip) nao era dividido no tamanho que a pessoa escolhe: o painel
+        # so dava o zip inteiro. As partes, o campo do tamanho e o juntar valem para ele como para o de jogo de PC.
+        folder = self.dir / 'roms/custom-packages'
+        folder.mkdir(parents=True, exist_ok=True)
+        data = bytes(range(256)) * 6                                             # 1536 bytes; a parte padrao aqui e 400
+        (folder / 'Lutas.fliperos-mame.zip').write_bytes(data)
+        self.addCleanup((folder / 'Lutas.fliperos-mame.zip').unlink)
+        status, info = self.call('GET', '/api/customgames/package-parts?name=Lutas.fliperos-mame.zip')
+        self.assertEqual(status, 200, info)
+        self.assertEqual([p['file'] for p in info['parts']], ['Lutas.fliperos-mame.zip.%03d' % n for n in (1, 2, 3, 4)])
+        self.assertEqual(b''.join(self.call('GET', p['url'])[1] for p in info['parts']), data)
+        nine = self.call('GET', '/api/customgames/package-parts?name=Lutas.fliperos-mame.zip&part=9')[1]
+        self.assertEqual([p['size'] for p in nine['parts']], [900, 636])
+        self.assertEqual(b''.join(self.call('GET', p['url'])[1] for p in nine['parts']), data)
+        # As partes enviadas pelo painel: o Setup as junta com o mesmo comando.
+        for n in (1, 2):
+            part = folder / ('Naves.fliperos-retroarch-fbneo.zip.%03d' % n)
+            part.write_bytes(b'x')
+            self.addCleanup(part.unlink)
+        status, task = self.call('POST', '/api/customgames/join', {'zip': 'Naves.fliperos-retroarch-fbneo.zip'})
+        self.assertEqual(status, 200, task)
+        self.assertEqual(self.wait_task(task['id'])['rc'], 0)
+        self.assertEqual((self.dir / 'join.flag').read_text().strip(),
+                         '%s|' % (folder / 'Naves.fliperos-retroarch-fbneo.zip.001'))
+        for name in ('Lutas.fliperos-.zip', 'Lutas.fliperos-MAME.zip', 'Lutas.zip'):
+            self.assertEqual(self.call('GET', '/api/customgames/package-parts?name=' + name)[0], 404, name)
+        # A pagina: o bloco das partes depois de criar o pacote e no Baixar do cartao; as partes soltas na aba ROMs sobem,
+        # sao conferidas antes (as mesmas regras do jogo de PC) e o gabinete as junta e instala.
+        js = (ROOT / 'config/web/rompacks.js').read_text()
+        create = js.split('async function rpCreate(')[1].split('\n}\n')[0]
+        self.assertIn('await cgShowParts(c.status, zip);', create)
+        self.assertIn('const parts = await cgPartsInfo(p.file);', js.split('async function rpDownload(p)')[1].split('\n}\n')[0])
+        self.assertIn('() => rpDownload(p)', js.split('function rpCard(p)')[1].split('\n}\n')[0])
+        upload = js.split('async function rpUpload(files)')[1].split('\n}\n')[0]
+        self.assertIn('const problems = cgPartProblems(set);', upload)
+        self.assertIn('rpUploadParts(set)', upload)
+        self.assertIn('"/api/customgames/join"', js.split('async function rpUploadParts(set)')[1].split('\n}\n')[0])
+        self.assertNotIn('accept: ".zip"', js)
+        cg = (ROOT / 'config/web/customgames.js').read_text()
+        block = cg.split('function cgPartsBlock(info)')[1].split('\n}\n')[0]
+        self.assertIn('rpIsPackage(info.name)', block)
+        self.assertIn('t(rom ? "rp_split_how" : "cg_split_how")', block)
+        text = (ROOT / 'config/web/setup-text.js').read_text()
+        for key in ('rp_split_title', 'rp_split_how'):
             self.assertEqual(len(re.findall(r'(?<!\w)%s: ' % key, text)), 2, key)       # ingles e portugues
 
     DRIVER_PARTS = r'''
@@ -11744,12 +11886,13 @@ console.log(JSON.stringify({
         self.assertIn('const CG_TABS = ["games", "roms", "create"];', js)
         self.assertNotIn('"install"', js.split('const CG_TABS = ')[1].split(';')[0])
         # O pacote feito mostra o link para baixar o zip (/api/download, a raiz roms) e pergunta se instala.
-        self.assertIn('const cgDownloadUrl = (zip) => "/api/download?root=roms&path=" + encodeURIComponent("custom-packages/" + zip);', js)
+        self.assertIn('const cgDownloadUrl = (zip, as) => "/api/download?root=roms&path=" + encodeURIComponent("custom-packages/" + zip) +', js)
         create = js.split('async function cgCreate(')[1].split('\n}\n')[0]
         self.assertIn('cgDownloadButton(zip)', create)
         self.assertIn('await cgOfferInstall([made]);', create)
-        self.assertEqual(js.count('el("a", { class: "btn small", href: cgDownloadUrl(zip), download: zip }'), 1)
-        self.assertIn('href: cgDownloadUrl(p.file), download: p.file', js)        # o zip de um pacote por instalar
+        # Com o nome curto, se o do pacote for comprido (test_a_package_with_a_long_name_downloads_with_a_short_one).
+        self.assertEqual(js.count('el("a", { class: "btn small", href: cgDownloadUrl(zip, as), download: as }'), 1)
+        self.assertIn('href: cgDownloadUrl(p.file, cgShortZip(p.file)), download: cgShortZip(p.file)', js)   # o zip de um pacote por instalar
         text = (ROOT / 'config/web/setup-text.js').read_text()
         for key in ('cg_created_dl', 'cg_download', 'cg_offer_title', 'cg_offer_title_1', 'cg_offer_text', 'cg_offer_yes', 'cg_offer_no'):
             self.assertEqual(len(re.findall(r'(?<!\w)%s: ' % key, text)), 2, key)
@@ -11864,7 +12007,7 @@ console.log(JSON.stringify({
         self.assertIn('--customgames pack PC games Cave Story force\n', log.read_text())
         download = js.split('async function cgDownloadGame(')[1].split('\n}\n')[0]
         self.assertIn('"/api/customgames/pack", { group: game.group, name: game.name, force: !!force }', download)
-        self.assertLess(download.index('/api/customgames/pack'), download.index('cgDownloadUrl(zip)'))
+        self.assertLess(download.index('/api/customgames/pack'), download.index('cgDownloadUrl(zip, cgShortZip(zip))'))
         # Um zip com esse nome que nao e o do jogo (um mais novo esperando): a pessoa decide antes de trocar.
         self.assertLess(download.index('cg_pack_replace_ask'), download.index('/api/customgames/pack'))
         self.assertEqual(len(re.findall(r'(?<!\w)cg_pack_replace_ask: ', (ROOT / 'config/web/setup-text.js').read_text())), 2)
@@ -25056,6 +25199,62 @@ console.log(JSON.stringify(out));
         self.assertEqual(short('Doom', 1), 'Doom.fliperos-customgame.zip.001')
         self.assertEqual(short('A' * 40), 'A' * 33 + '.fliperos-customgame.zip')
 
+    TRANSLATE_DRIVER = r'''
+import fs from 'node:fs';
+const src = fs.readFileSync(process.argv[2], 'utf8');
+const worker = (await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'))).default;
+const messages = [];
+const calls = [];
+globalThis.fetch = async (url, init) => { messages.push(JSON.parse(init.body)); return { ok: true, text: async () => '' }; };
+const env = { WEBHOOK_SECRET: 's', TELEGRAM_BOT_TOKEN: 'b', SKIP_TOPICS: '578',
+  AI: { run: async (model, args) => { calls.push(args); return { translated_text: '<' + args.target_lang + '>' }; } } };
+async function say(text, topic = 12) {
+  messages.length = 0;
+  calls.length = 0;
+  const jobs = [];
+  const body = { message: { message_id: 9, message_thread_id: topic, is_topic_message: true, chat: { id: -100 },
+    from: { id: 7, first_name: 'Ana' }, text } };
+  await worker.fetch(new Request('https://x/', { method: 'POST', headers: { 'x-telegram-bot-api-secret-token': 's' },
+    body: JSON.stringify(body) }), env, { waitUntil: (p) => jobs.push(p) });
+  await Promise.all(jobs);
+  return { source: [...new Set(calls.map((c) => c.source_lang))], replies: messages.map((m) => m.text) };
+}
+const out = {};
+for (const text of JSON.parse(fs.readFileSync(process.argv[3], 'utf8'))) out[text] = await say(text);
+out.skipped = await say('Ciao ragazzi, qualcuno ha provato FliperOS su una Radeon HD 5450?', 578);
+console.log(JSON.stringify(out));
+'''
+
+    @unittest.skipUnless(shutil.which('node'), 'node is not installed')
+    def test_the_translator_answers_in_the_other_three_languages(self):
+        # O tradutor do grupo fala portugues, ingles, espanhol e italiano: cada mensagem ganha as outras tres, na ordem das
+        # bandeiras. As palavras do italiano nao roubam as frases dos outros (posso, sempre, del...).
+        said = {
+            'italian': ['Ciao ragazzi, qualcuno ha provato FliperOS su una Radeon HD 5450?', 'Grazie mille, adesso funziona tutto bene!',
+                        "Ho installato l'ultima versione ma lo schermo resta nero",
+                        'È possibile usare un monitor a 31 kHz con questo sistema?', 'Funziona anche con la scheda Intel?'],
+            'portuguese': ['Não consigo fazer o jogo abrir, o que eu faço?', 'Sempre que eu ligo o gabinete ele demora muito',
+                           'Posso usar um monitor de 31 kHz com esse sistema?'],
+            'spanish': ['No puedo abrir el juego, ¿qué hago?', 'Mi mueble no reconoce el mando, es un problema del driver?',
+                        'Alguien sabe dónde descargar la BIOS del Naomi?'],
+            'english': ['I installed the latest version but the screen is black', 'Does anyone know where to download the Naomi BIOS?'],
+        }
+        flags = {'portuguese': '🇧🇷', 'english': '🇺🇸', 'spanish': '🇪🇸', 'italian': '🇮🇹'}
+        with tempfile.TemporaryDirectory() as tmp:
+            driver = Path(tmp) / 'driver.mjs'
+            driver.write_text(self.TRANSLATE_DRIVER, encoding='utf-8')
+            sentences = Path(tmp) / 'sentences.json'
+            sentences.write_text(json.dumps([s for group in said.values() for s in group]), encoding='utf-8')
+            result = subprocess.run(['node', str(driver), str(ROOT / 'tools/telegram-translate/worker.js'), str(sentences)],
+                                    capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = json.loads(result.stdout.strip().splitlines()[-1])
+        for lang, group in said.items():
+            reply = '\n\n'.join('%s <%s>' % (flags[other], other) for other in flags if other != lang)
+            for sentence in group:
+                self.assertEqual(out[sentence], {'source': [lang], 'replies': [reply]}, sentence)
+        self.assertEqual(out['skipped'], {'source': [], 'replies': []})     # o topico Files (578) fica sem traducao
+
 class SplashTests(unittest.TestCase):
     THEMES = ROOT / 'config/splashscreen'
 
@@ -32784,6 +32983,54 @@ class RomPackTests(unittest.TestCase):
             self.assertFalse((dst / ('media/preview/%s.mp4' % base)).is_symlink())
             self.assertIn('retroarch/snes9x\tChrono Trigger (USA)\tTitle\tChrono Trigger\n',
                           (dst / '.config/fliperos/game-meta.tsv').read_text())
+
+    def test_a_clone_without_its_own_art_takes_the_parents_like_the_frontend(self):
+        # 2026-11-30: o pacote de um clone sem arte propria ia sem arte nenhuma, e o frontend mostra a do pai (o nome e depois
+        # o CloneOf, fedata.media). No gabinete, 27 clones do Model 2 e 3 e 8 do MAME 2010 saiam assim.
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / 'src', Path(tmp) / 'dst'
+            for rel in ('roms/model3/eca.zip', 'roms/model3/ecaj.zip', 'roms/model3/scud.zip'):
+                self.put(src, rel, rel)
+            for rel, data in (('media/snap/model3/eca.png', 'eca-snap'), ('media/preview/model3/eca.mp4', 'eca-video'),
+                              ('media/logo/model3/eca.png', 'eca-logo'), ('media/logo/model3/ecaj.png', 'ecaj-logo'),
+                              ('media/snap/model3/scud.png', 'scud-snap')):
+                self.put(src, rel, data)
+            romlist = ('#Name;Title;Emulator;CloneOf;Year\neca;Emergency Call Ambulance;Model 3;;1999\n'
+                       'ecaj;Emergency Call Ambulance (Japan);Model 3;eca;1999\nscud;Scud Race;Model 3;;1996\n')
+            self.put(src, '.local/share/fliperos/lists/Model 3.txt', romlist)
+            games = {g['name']: g for g in json.loads(self.run_tool(src, 'games', 'keisho').stdout)['games']}
+            # O que o frontend mostra do clone: a imagem e o video do pai, e o logo dele mesmo.
+            self.assertEqual(games['ecaj']['has']['media'], ['logo', 'preview', 'snap'])
+            self.assertEqual(games['scud']['has']['media'], ['snap'])
+            self.assertEqual(self.run_tool(src, 'games', 'keisho', '--media-types').stdout.split(), ['snap', 'preview', 'logo'])
+            done = self.run_tool(src, 'create', '--target', 'keisho', '--title', 'Ambulancia', '--game', 'ecaj',
+                                 '--group', 'Ambulancia')
+            self.assertEqual(done.returncode, 0, done.stderr)
+            zpath = src / 'pk' / 'Ambulancia.fliperos-keisho.zip'
+            with zipfile.ZipFile(zpath) as zf:
+                names = set(zf.namelist())
+            # A arte do pai vai com o nome dele, onde ela esta (quem instala a acha pelo CloneOf, como aqui); o logo do
+            # proprio clone vence o do pai.
+            self.assertEqual(names, {'fliperos-package.cfg', 'roms/model3/ecaj.zip', 'media/snap/model3/eca.png',
+                                     'media/preview/model3/eca.mp4', 'media/logo/model3/ecaj.png'})
+            # So a arte pedida, tambem a do pai.
+            self.assertEqual(self.run_tool(src, 'create', '--target', 'keisho', '--title', 'So', '--game', 'ecaj',
+                                           '--kinds', 'media:preview').returncode, 0)
+            with zipfile.ZipFile(src / 'pk' / 'So.fliperos-keisho.zip') as zf:
+                self.assertEqual(set(zf.namelist()), {'fliperos-package.cfg', 'roms/model3/ecaj.zip',
+                                                      'media/preview/model3/eca.mp4'})
+            # O grupo: o clone aparece com a arte do pai, com o nome do .sh.
+            group = src / 'media/snap/custom/Ambulancia/Emergency Call Ambulance (Japan).png'
+            self.assertEqual(os.readlink(group), str(src / 'media/snap/model3/eca.png'))
+            self.assertEqual(os.readlink(src / 'media/logo/custom/Ambulancia/Emergency Call Ambulance (Japan).png'),
+                             str(src / 'media/logo/model3/ecaj.png'))
+            # Quem instala, com a lista do Model 3 (o XML do MAME diz o pai), tem a mesma arte no grupo.
+            self.put(dst, '.local/share/fliperos/lists/Model 3.txt', romlist)
+            done = self.run_tool(dst, 'install', str(zpath))
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual((dst / 'media/snap/model3/eca.png').read_text(), 'eca-snap')
+            self.assertEqual(os.readlink(dst / 'media/preview/custom/Ambulancia/Emergency Call Ambulance (Japan).mp4'),
+                             str(dst / 'media/preview/model3/eca.mp4'))
 
     def test_the_installer_refuses_paths_outside_the_game_folders(self):
         with tempfile.TemporaryDirectory() as tmp:

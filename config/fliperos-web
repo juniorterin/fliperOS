@@ -3500,6 +3500,55 @@ def package_part_name(zip_name, number):
     return "%s.%03d" % (zip_name, number)
 
 
+def splittable_package(name):
+    """O nome e de um pacote que vai em partes: o de jogo de PC (GAME.fliperos-customgame.zip) ou o de ROM
+    (TITULO.fliperos-EMULADOR.zip, ROMPACK_NAME). As partes dos dois se juntam igual (fliperos-customgame join)."""
+    return name.lower().endswith(CUSTOMGAME_SUFFIX) or bool(ROMPACK_NAME.match(name))
+
+
+def package_stem(name):
+    """O nome do pacote sem o fim .fliperos-ALVO.zip (o titulo das tarefas)."""
+    return re.sub(r"\.fliperos-[a-z0-9][a-z0-9-]*\.zip$", "", name, flags=re.I) or name
+
+
+# O nome de arquivo mais comprido que chega inteiro ao grupo do Telegram, em bytes: alguns apps trocam os pontos e hifens de
+# um nome maior por "_" (dos pacotes do grupo, os que chegaram certos tinham ate 57 caracteres e os trocados, de 65 a 71), e
+# o gabinete nao reconhece o arquivo. O mesmo numero no robo (tools/telegram-customgame.py, NAME_MAX) e no Worker.
+PACKAGE_NAME_MAX = 57
+PACKAGE_NAME_SEPARATORS = " ._-"
+# O fim do nome de um pacote: .fliperos-customgame.zip ou o .fliperos-EMULADOR.zip de um pacote de ROM (package_stem).
+PACKAGE_SUFFIX_RE = re.compile(r"\.fliperos-[a-z0-9][a-z0-9-]*\.zip$", re.I)
+
+
+def short_package_name(zip_name, parts=False):
+    """O nome com que o painel entrega um pacote (parts: as partes, que levam mais o .001): o mesmo, se cabe em
+    PACKAGE_NAME_MAX; senao o nome do jogo cortado no fim de uma palavra (se der) ate caber. No gabinete o jogo continua com
+    o nome dele (o do .cfg de dentro do zip). O fim .fliperos-ALVO.zip fica o do nome (o de jogo de PC ou o de um pacote
+    de ROM, TITULO.fliperos-EMULADOR.zip, como no package_stem); um nome sem ele ganha o de jogo de PC. O customgames.js
+    (cgShortZip) faz a mesma conta."""
+    match = PACKAGE_SUFFIX_RE.search(zip_name)
+    if match and match.start() > 0:
+        stem, suffix = zip_name[:match.start()], match.group(0)
+    else:
+        stem, suffix = zip_name, CUSTOMGAME_SUFFIX
+    room = PACKAGE_NAME_MAX - (4 if parts else 0)
+
+    def fits(text):
+        return len((text + suffix).encode("utf-8")) <= room
+
+    if fits(stem):
+        return stem + suffix
+    k = len(stem)
+    while k > 1 and not fits(stem[:k]):
+        k -= 1
+    cut = stem[:k]
+    if stem[k] not in PACKAGE_NAME_SEPARATORS:
+        last = max(cut.rfind(c) for c in PACKAGE_NAME_SEPARATORS)
+        if last > 0:
+            cut = cut[:last]
+    return (cut.rstrip(PACKAGE_NAME_SEPARATORS + ",(&+") or stem[:k]) + suffix
+
+
 def stage_dir():
     # Fora da home: o painel roda como root, e um ~/.cache criado por ele
     # seria do root (os programas do jogador nao gravariam nele). Criada
@@ -4472,7 +4521,12 @@ class Handler(BaseHTTPRequestHandler):
             path = file_path((query.get("root") or [""])[0], (query.get("path") or [""])[0])
             if not path or not os.path.isfile(path):
                 return self.send(404, {"error": "no such file"})
-            return self.send_file(path)
+            # as=NOME: o nome com que o arquivo chega (um pacote de nome comprido sai com um curto: short_package_name).
+            name = (query.get("as") or [""])[0]
+            if not name or os.path.basename(name) != name or "\\" in name or name.startswith(".") or \
+                    any(ord(c) < 32 for c in name) or len(name.encode("utf-8")) > 255:
+                name = None
+            return self.send_file(path, name)
         if url.path == "/api/tasks":
             return self.send(200, {"tasks": self.panel.tasks.all(), "background": background(self.panel.downloader)})
         if url.path == "/api/task":
@@ -5874,7 +5928,7 @@ class Handler(BaseHTTPRequestHandler):
             # parte para baixar (package-part, um pedaco do zip da pasta dos pacotes).
             name = (query.get("name") or [""])[0]
             path = os.path.join(customgame_packages_dir(), name)
-            if os.path.basename(name) != name or not name.lower().endswith(CUSTOMGAME_SUFFIX) or not os.path.isfile(path) \
+            if os.path.basename(name) != name or not splittable_package(name) or not os.path.isfile(path) \
                     or not inside(path, customgame_packages_dir()):
                 return self.send(404, {"error": "no such package"})
             size = os.path.getsize(path)
@@ -5889,12 +5943,17 @@ class Handler(BaseHTTPRequestHandler):
             part = part_mb * PACKAGE_PART_UNIT
             too_many = package_part_count(size, part) > PACKAGE_MAX_PARTS
             parts = [] if too_many else package_parts(size, part)
+            # Um nome comprido demais para chegar inteiro ao grupo: o zip e as partes saem com um nome curto (short e
+            # part_short; o jogo nao muda de nome), e a pagina diz por que.
+            part_zip = short_package_name(name, parts=True)
             if url.path == "/api/customgames/package-parts":
                 return self.send(200, {
                     "name": name, "size": size, "part_mb": part_mb, "default_mb": PACKAGE_PART_MB,
                     "default_bytes": PACKAGE_PART_MB * PACKAGE_PART_UNIT, "min_mb": package_min_part_mb(size),
                     "max_parts": PACKAGE_MAX_PARTS, "too_many": too_many, "part_size": parts[0][1] if parts else 0,
-                    "parts": [{"n": n, "file": package_part_name(name, n), "size": length,
+                    "short": short_package_name(name), "part_short": part_zip, "name_max": PACKAGE_NAME_MAX,
+                    "name_bytes": len(name.encode("utf-8")),
+                    "parts": [{"n": n, "file": package_part_name(part_zip, n), "size": length,
                                "url": "/api/customgames/package-part?name=%s&n=%d&part=%d" % (quote(name), n, part_mb)}
                               for n, (_, length) in enumerate(parts, 1)]})
             try:
@@ -5904,7 +5963,7 @@ class Handler(BaseHTTPRequestHandler):
             if not 1 <= number <= len(parts):
                 return self.send(404, {"error": "no such part"})
             start, length = parts[number - 1]
-            return self.send_slice(path, start, length, package_part_name(name, number))
+            return self.send_slice(path, start, length, package_part_name(part_zip, number))
         try:
             return self.send(200, customgames_info())
         except (OSError, subprocess.SubprocessError) as exc:
@@ -6085,11 +6144,11 @@ class Handler(BaseHTTPRequestHandler):
             # viram o zip e saem. zip: o nome do zip; replace: troca um que ja existe (o Setup devolve 3 sem isso).
             zip_name = str(data.get("zip", ""))
             part = os.path.join(customgame_packages_dir(), zip_name + ".001")
-            if os.path.basename(zip_name) != zip_name or not zip_name.lower().endswith(CUSTOMGAME_SUFFIX) \
+            if os.path.basename(zip_name) != zip_name or not splittable_package(zip_name) \
                     or not os.path.isfile(part) or not inside(part, customgame_packages_dir()):
                 return self.send(400, {"error": "no parts of %s in %s" % (zip_name, customgame_packages_shown())})
             argv = [SETUP, "--customgames", "join", part] + (["replace"] if data.get("replace") else [])
-            title = "Join the parts of %s" % zip_name[:-len(CUSTOMGAME_SUFFIX)]
+            title = "Join the parts of %s" % package_stem(zip_name)
         elif action == "pack":
             # O pacote do jogo instalado, com o que ele tem agora; em dia, nao e refeito (force refaz).
             argv, title = [SETUP, "--customgames", "pack", group, name] + (["force"] if data.get("force") else []), \
@@ -6226,9 +6285,9 @@ class Handler(BaseHTTPRequestHandler):
         give_to_player(target)
         return self.send(200, {"name": name, "size": size})
 
-    def send_file(self, path):
+    def send_file(self, path, name=None):
         size = os.path.getsize(path)
-        name = os.path.basename(path)
+        name = name or os.path.basename(path)
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Length", str(size))

@@ -42,4 +42,16 @@
     <generic-icon name="package-x-generic"/>
     <glob pattern="*.fliperos-*.zip" weight="55"/>
   </mime-type>
+  <!--
+    O quarto e uma parte de um pacote de ROM dividido (TITULO.fliperos-EMULADOR.zip.001...): o
+    mesmo instalador junta as partes e instala o pacote. O glob do jogo custom (60) vence este.
+  -->
+  <mime-type type="application/x-fliperos-rompack-part">
+    <comment>FliperOS ROM package, one part of a split file</comment>
+    <comment xml:lang="pt-BR">Parte de um pacote de ROMs do FliperOS (arquivo dividido)</comment>
+    <sub-class-of type="application/octet-stream"/>
+    <icon name="application-x-fliperos-customgame"/>
+    <generic-icon name="package-x-generic"/>
+    <glob pattern="*.fliperos-*.zip.[0-9][0-9][0-9]" weight="55"/>
+  </mime-type>
 </mime-info>

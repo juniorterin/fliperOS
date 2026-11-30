@@ -513,6 +513,8 @@ pre.whatsnew { max-height: 70vh; overflow: auto; white-space: pre-wrap; }
 .cg-partsize { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; }
 .cg-partmb { width: 110px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; }
 .cg-parts .error { color: var(--red, #ff6b6b); }
+/* O nome comprido demais para chegar inteiro ao grupo: o arquivo sai com um nome curto. */
+.cg-name-long { padding-left: 10px; border-left: 3px solid var(--orange); word-break: break-word; }
 .cg-testact svg.g { width: 12px; height: 12px; }
 .cg-capmsg { font-size: 13px; color: var(--muted); }
 .cg-capshots { display: flex; flex-wrap: wrap; gap: 10px; }
