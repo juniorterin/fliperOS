@@ -9940,9 +9940,9 @@ class OsdX11Tests(unittest.TestCase):
         client = (ROOT / 'config/fliperos-x11-client').read_text()
         line = 'FLIPEROS_GAME_PID=$PPID env -u LD_PRELOAD "$osd_x11" < /dev/null > /dev/null 2>&1 &'
         self.assertIn(line, client)
-        # No X do jogo, antes do Switchres; nao no passo do --scale.
+        # No X do jogo, antes do Switchres; nao no passo do --fit.
         self.assertLess(client.index(line), client.index('exec /usr/local/bin/switchres'))
-        self.assertGreater(client.index(line), client.index('if [[ ${1:-} == --scale ]]'))
+        self.assertGreater(client.index(line), client.index('if [[ ${1:-} == --fit ]]'))
         self.assertRegex(ROOTFS, r' fliperos-osd-x11[ \w\\\n-]*; do')
 
     def test_gun_flash_settings_and_guns_like_the_layer(self):
@@ -10397,37 +10397,72 @@ class DeflickerTests(unittest.TestCase):
                 'FLIPEROS_WINE_RENDERER_BIN': str(Path(tmp) / 'none')})[0])
 
     def test_screen_bigger_than_the_mode_scales_down(self):
-        # O 240p hack (FLIPEROS_X11_SCREEN do fliperos-x11-run): o Switchres
-        # abre o proprio client com --scale antes do jogo, e so com a tela pedida.
+        # O 240p hack (FLIPEROS_X11_SCREEN do fliperos-x11-run) e todo programa de --mode (FLIPEROS_X11_FIT): o
+        # Switchres abre o proprio client com --fit (a tela esperada e o modo pedido) antes do jogo.
         launch = self.client_launch(['wine', 'k.exe'], extra={'FLIPEROS_RES_H': '240', 'FLIPEROS_X11_SCREEN': '640x480'})[0]
-        self.assertTrue(launch.startswith('client --scale 1x2 env FLIPEROS_VK_FPS=1 '), launch)
-        self.assertNotIn('--scale', self.client_launch(['wine', 'k.exe'], extra={'FLIPEROS_RES_H': '240'})[0])
+        self.assertTrue(launch.startswith('client --fit 640x480 640x240 env FLIPEROS_VK_FPS=1 '), launch)
+        self.assertNotIn('--fit', self.client_launch(['wine', 'k.exe'], extra={'FLIPEROS_RES_H': '240'})[0])
         launch = self.client_launch(['myprog'], extra={'FLIPEROS_RES_W': '2560', 'FLIPEROS_RES_H': '240',
                                                        'FLIPEROS_X11_SCREEN': '640x480'})[0]
-        self.assertTrue(launch.startswith('client --scale 0.25x2 '), launch)
-        # O passo: xrandr --scale na saida do Setup, o picom com vsync (sem a
-        # camada) e o programa.
+        self.assertTrue(launch.startswith('client --fit 640x480 2560x240 '), launch)
+        launch = self.client_launch(['myprog'], extra={'FLIPEROS_RES_W': '1024', 'FLIPEROS_RES_H': '768',
+                                                       'FLIPEROS_X11_FIT': '1024x768'})[0]
+        self.assertTrue(launch.startswith('client --fit 1024x768 1024x768 '), launch)
+        # A tela do 240p hack vale no lugar da do --mode.
+        launch = self.client_launch(['myprog'], extra={'FLIPEROS_RES_H': '240', 'FLIPEROS_X11_SCREEN': '640x480',
+                                                       'FLIPEROS_X11_FIT': '640x240'})[0]
+        self.assertTrue(launch.startswith('client --fit 640x480 640x240 '), launch)
+        # O passo: o modo de verdade pelo xrandr (o que o Switchres fez); com menos linhas ou menos largura
+        # que a tela esperada, xrandr --scale na saida do Setup e o picom com vsync (sem a camada), depois o
+        # programa. Com o modo maior (as linhas dobradas a 31 kHz) ou igual, so o programa: ampliar deixa o
+        # tubo preto. Sem o xrandr dizer o modo, a conta usa o pedido.
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             bin_dir = tmp / 'bin'
             bin_dir.mkdir()
-            for tool in ('xrandr', 'picom'):
-                (bin_dir / tool).write_text('#!/bin/sh\necho "%s $* PRELOAD=${LD_PRELOAD:-}" >> %s/log\n' % (tool, tmp))
-                (bin_dir / tool).chmod(0o755)
+            (bin_dir / 'xrandr').write_text(
+                '#!/bin/sh\nif [ "$1" = --current ]; then\n  [ -s %s/current ] && cat %s/current\n  exit 0\nfi\n'
+                'echo "xrandr $* PRELOAD=${LD_PRELOAD:-}" >> %s/log\n' % (tmp, tmp, tmp))
+            (bin_dir / 'picom').write_text('#!/bin/sh\necho "picom $* PRELOAD=${LD_PRELOAD:-}" >> %s/log\n' % tmp)
             (bin_dir / 'pgrep').write_text('#!/bin/sh\nexit 1\n')
-            (bin_dir / 'pgrep').chmod(0o755)
+            for tool in ('xrandr', 'picom', 'pgrep'):
+                (bin_dir / tool).chmod(0o755)
             (tmp / 'fliperos.conf').write_text('connector=VGA-1\n')
             client = (ROOT / 'config/fliperos-x11-client').read_text().replace('/etc/fliperos/fliperos.conf',
                                                                                str(tmp / 'fliperos.conf'))
             (tmp / 'client').write_text(client)
             env = dict(os.environ, PATH='%s:%s' % (bin_dir, os.environ['PATH']), LD_PRELOAD='')
-            out = subprocess.run(['bash', str(tmp / 'client'), '--scale', '1x2', 'echo', 'GAME'],
-                                 capture_output=True, text=True, env=env).stdout
+            header = ('Screen 0: minimum 8 x 8, current {0} x {1}, maximum 16384 x 16384\n'
+                      'HDMI-1 disconnected (normal left inverted right x axis y axis)\n'
+                      'VGA-1 connected primary {0}x{1}+0+0 (normal left inverted right x axis y axis) 0mm x 0mm\n'
+                      '   {0}x{1}_60.00  60.00*\n')
+            for want, asked, real, scale in (('640x480', '640x240', '', '1x2'),             # 15 kHz, sem o xrandr dizer
+                                             ('640x480', '640x240', '640x240', '1x2'),      # o 240p hack no tubo
+                                             ('640x480', '2560x240', '2560x240', '1x2'),    # na super resolucao
+                                             ('640x480', '640x240', '1280x480', None),      # 31 kHz: linhas dobradas
+                                             ('1024x768', '1024x768', '1024x480', '1x1.6'),  # 31 kHz: ate 480 linhas
+                                             ('800x600', '800x600', '800x496', '1x1.20968'),  # 15 kHz: 496 entrelacadas
+                                             ('800x600', '800x600', '1024x768', None),      # tri-sync: 1024x768i
+                                             ('640x480', '640x480', '640x480', None)):
+                (tmp / 'log').write_text('')
+                (tmp / 'current').write_text(header.format(*real.split('x')) if real else '')
+                out = subprocess.run(['bash', str(tmp / 'client'), '--fit', want, asked, 'echo', 'GAME'],
+                                     capture_output=True, text=True, env=env).stdout
+                time.sleep(0.3)
+                self.assertEqual(out.strip(), 'GAME', (want, real))
+                log = (tmp / 'log').read_text()
+                if scale:
+                    self.assertIn('xrandr --output VGA-1 --scale %s PRELOAD' % scale, log, (want, real))
+                    self.assertIn('picom --backend glx --vsync PRELOAD=\n', log, (want, real))
+                else:
+                    self.assertEqual(log, '', (want, real))
+            # A saida do Setup vale; sem ela, a primeira ligada.
+            (tmp / 'fliperos.conf').write_text('')
+            (tmp / 'current').write_text(header.format('1024', '480'))
+            (tmp / 'log').write_text('')
+            subprocess.run(['bash', str(tmp / 'client'), '--fit', '1024x768', '1024x768', 'true'], env=env)
             time.sleep(0.3)
-            self.assertEqual(out.strip(), 'GAME')
-            log = (tmp / 'log').read_text()
-            self.assertIn('xrandr --output VGA-1 --scale 1x2', log)
-            self.assertIn('picom --backend glx --vsync PRELOAD=\n', log)
+            self.assertIn('xrandr --output VGA-1 --scale 1x1.6 ', (tmp / 'log').read_text())
 
     def test_16_9_crop_shows_the_middle_of_a_wide_screen(self):
         # O "16:9 crop" (crop169=1 no cfg do jogo custom): o fliperos-x11-run poe a tela
@@ -10441,13 +10476,14 @@ class DeflickerTests(unittest.TestCase):
         self.assertNotIn('--crop', self.client_launch(['myprog'], extra={'FLIPEROS_RES_W': '640', 'FLIPEROS_RES_H': '480',
                                                                          'FLIPEROS_X11_CROP': '1'})[0])
         self.assertTrue(self.client_launch(['myprog'], extra={'FLIPEROS_RES_H': '240', 'FLIPEROS_X11_SCREEN': '640x480'})[0]
-                        .startswith('client --scale 1x2 '))
+                        .startswith('client --fit 640x480 640x240 '))
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             bin_dir = tmp / 'bin'
             bin_dir.mkdir()
             for tool in ('xrandr', 'picom'):
-                (bin_dir / tool).write_text('#!/bin/sh\necho "%s $*" >> %s/log\n' % (tool, tmp))
+                (bin_dir / tool).write_text('#!/bin/sh\n[ "$1" = --current ] && exit 0\necho "%s $*" >> %s/log\n'
+                                            % (tool, tmp))
                 (bin_dir / tool).chmod(0o755)
             (bin_dir / 'pgrep').write_text('#!/bin/sh\nexit 1\n')
             (bin_dir / 'pgrep').chmod(0o755)
@@ -10476,6 +10512,17 @@ class DeflickerTests(unittest.TestCase):
                                   'echo CROP=${FLIPEROS_CROP169:-none}'], capture_output=True, text=True, env=env).stdout
             self.assertEqual(out.strip(), 'CROP=none')
             self.assertNotIn('--setmonitor', (tmp / 'log').read_text())
+            # O recorte no modo de verdade: a 31 kHz o Switchres fez 1280x480 do 640x240 pedido, e o
+            # transform do pedido (3.0 na vertical) mostraria so a metade de cima.
+            (bin_dir / 'xrandr').write_text(
+                '#!/bin/sh\nif [ "$1" = --current ]; then\n'
+                '  echo "VGA-1 connected primary 1280x480+0+0 (normal left inverted right x axis y axis) 0mm x 0mm"\n'
+                '  exit 0\nfi\necho "xrandr $*" >> %s/log\n' % tmp)
+            (tmp / 'log').write_text('')
+            subprocess.run(['bash', str(tmp / 'client'), '--crop', '1280x720', '640x240', 'true'], env=env)
+            time.sleep(0.3)
+            self.assertIn('xrandr --fb 1280x720 --output VGA-1 --transform 0.750000,0,160.0000,0,1.500000,0,0,0,1 ',
+                          (tmp / 'log').read_text())
         # O x11-run: so um jogo custom (fliperos-customgame run CFG) com crop169=1 no cfg ganha a tela 16:9.
         run = (ROOT / 'config/fliperos-x11-run').read_text()
         self.assertIn("grep -qiE '^crop169=(1|on|yes|true)[[:space:]]*$' \"$3\"", run)
@@ -17158,7 +17205,8 @@ class EmulatorModeTests(unittest.TestCase):
                                            'echo "ARGS=$*"\necho "APP=$FLIPEROS_DEFLICKER_APP"\n'
                                            'echo "WINE=${FLIPEROS_USES_WINE:-}"\n'
                                            'echo "PRELOAD=${LD_PRELOAD:-}"\n'
-                                           'echo "SCREEN=${FLIPEROS_X11_SCREEN:-}"\n')
+                                           'echo "SCREEN=${FLIPEROS_X11_SCREEN:-}"\n'
+                                           'echo "FIT=${FLIPEROS_X11_FIT:-}"\n')
             for prog in ('flycast', 'dolphin-emu', 'pcsx2', 'pcsx2x6', 'myprog', 'hypseus',
                          'fightcade', 'sm2-emu', 'keisho', 'fliperos-model3', 'duckstation', 'openbor'):
                 (bin_dir / prog).write_text('#!/bin/sh\n')
@@ -17319,6 +17367,94 @@ class EmulatorModeTests(unittest.TestCase):
             # Sem switchres.ini: como antes.
             extra = {'FLIPEROS_SWITCHRES_INI': str(Path(tmp) / 'nao-existe.ini')}
             self.assertIn('MODE=640 240 60', self.run_x11(['flycast'], extra=extra).stdout)
+
+    @staticmethod
+    def fake_switchres(path, monitor):
+        """Um switchres de mentira que so calcula (--calc), com os numeros do Switchres 2.2.1 de verdade
+        (medidos num container em 2026-11-30): o arcade_31 dobra as linhas e a largura de ate 288 linhas
+        (640x240 -> 1280x480, 25,45 MHz no 640x480) e corta em 480; o arcade_15 corta em 496 entrelacadas;
+        o vesa_480 faz o 640x480 a 23,86 MHz. Grava o pedido e o dotclock_min do ini que recebeu em path.log."""
+        path.write_text(r'''#!/bin/bash
+echo "$1 $2 $3 $4 dotclock_min=$(awk '$1 == "dotclock_min" { print $2 }' "$5") monitor=$(awk '$1 == "monitor" { print $2 }' "$5") $6" >> "%s.log"
+w=$1 h=$2 r=$3 monitor=%s
+case $monitor in
+  arcade_31 | vesa_480)
+    khz=31.5; [[ $monitor == vesa_480 ]] && khz=29.82
+    if ((h <= 288)); then w=$((w * 2)) h=$((h * 2)); elif ((h > 480)); then h=480; fi ;;
+  arcade_15) khz=15.66; ((h > 496)) && h=496 ;;
+esac
+clock=$(awk -v w=$w -v k=$khz -v m=$monitor 'BEGIN { printf "%%f", m == "vesa_480" ? w * 1.25 * k / 1000 : w * 1.2625 * k / 1000 }')
+echo "Switchres: Calculating best video mode for ${1}x${2}@$r orientation: normal"
+echo "Switchres: Modeline \"${w}x${h}_60 ${khz}KHz 60.000000Hz\" $clock $w 664 760 808 $h 491 493 525   -hsync -vsync"
+''' % (path, monitor))
+        path.chmod(0o755)
+
+    def test_31khz_monitor_and_super_resolution_follow_the_switchres_mode(self):
+        # Um monitor de 31 kHz dobra as linhas e a largura de um modo de 240 linhas: o 640x240 (o 240p dos jogos
+        # custom, pixel largo) vira 640x480 direto, e a tela do 240p hack (640x480) sai; o 320x240 e o 384x224 ficam
+        # (o Switchres os dobra no mesmo 4:3). No tubo de 15 kHz, nada muda.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            sr = tmp / 'switchres'
+            ini = tmp / 'switchres.ini'
+            ini.write_text('monitor arcade_31\ndotclock_min 0\n')
+            extra = {'FLIPEROS_SWITCHRES': str(sr), 'FLIPEROS_SWITCHRES_INI': str(ini)}
+            self.fake_switchres(sr, 'arcade_31')
+            out = self.run_x11(['--mode', '640x240@60', '--app', 'custom_g_a', 'myprog'], frequency='31k', extra=extra).stdout
+            self.assertIn('MODE=640 480 60', out)
+            self.assertIn('FIT=640x480\n', out)
+            out = self.run_x11(['--mode', '640x240@60/640x480', 'myprog'], frequency='31k', extra=extra).stdout
+            self.assertIn('MODE=640 480 60', out)
+            self.assertIn('SCREEN=\n', out)
+            for mode, expect in (('320x240@60', 'MODE=320 240 60'), ('384x224@59.6', 'MODE=384 224 59.6'),
+                                 ('640x480@60', 'MODE=640 480 60'), ('1024x768@60', 'MODE=1024 768 60')):
+                out = self.run_x11(['--mode', mode, 'myprog'], frequency='31k', extra=extra).stdout
+                self.assertIn(expect, out, mode)
+                self.assertIn('FIT=%s\n' % mode.split('@')[0], out, mode)
+            # O Switchres e perguntado no monitor do Setup (uma copia do ini), sem o dotclock minimo da placa: o
+            # do ini vence o --dotclock_min da linha de comando.
+            self.assertIn('640 240 60 --ini dotclock_min=0 monitor=arcade_31 --calc', (tmp / 'switchres.log').read_text())
+            # Um emulador da tabela nao tem tela esperada (enche o modo sozinho).
+            self.assertIn('FIT=\n', self.run_x11(['flycast'], frequency='31k', extra=extra).stdout)
+            # A super resolucao (dotclock_min 25) so alarga o que o monitor faz abaixo do minimo: o 640x480 de
+            # 31 kHz (25,45 MHz) fica, e o 640x240 que vira 640x480 tambem; o Flycast da tabela tambem.
+            ini.write_text('monitor arcade_31\ndotclock_min 25.0\nsuper_width 2560\n')
+            (tmp / 'switchres.log').unlink()
+            self.run_x11(['--mode', '640x240@60', 'myprog'], frequency='31k', extra=extra)
+            self.assertIn('dotclock_min=0 monitor=arcade_31', (tmp / 'switchres.log').read_text())
+            self.assertIn('dotclock_min 25.0', ini.read_text())
+            out = self.run_x11(['--mode', '640x240@60', 'myprog'], frequency='31k', extra=extra).stdout
+            self.assertIn('MODE=640 480 60', out)
+            self.assertIn('FIT=640x480\n', out)
+            self.assertIn('MODE=640 480 60', self.run_x11(['flycast'], frequency='31k', extra=extra).stdout)
+            self.assertIn('MODE=1024 768 60', self.run_x11(['--mode', '1024x768@60', 'myprog'], frequency='31k',
+                                                           extra=extra).stdout)
+            # O 640x480 do VGA (23,86 MHz) fica abaixo: a super resolucao entra, e a tela esperada e a pedida.
+            self.fake_switchres(sr, 'vesa_480')
+            out = self.run_x11(['--mode', '640x480@60', 'myprog'], frequency='31k', extra=extra).stdout
+            self.assertIn('MODE=2560 480 60', out)
+            self.assertIn('FIT=640x480\n', out)
+            # O 320x240, que o VGA dobra: 2560x480 direto (2560x240 o Switchres dobraria para 5120x480).
+            out = self.run_x11(['--mode', '320x240@60', 'myprog'], frequency='31k', extra=extra).stdout
+            self.assertIn('MODE=2560 480 60', out)
+            self.assertIn('FIT=320x240\n', out)
+            # Tubo de 15 kHz: o 640x240 fica (13 MHz, abaixo do minimo: 2560), o hack tambem.
+            self.fake_switchres(sr, 'arcade_15')
+            out = self.run_x11(['--mode', '640x240@60/640x480', 'myprog'], extra=extra).stdout
+            self.assertIn('MODE=2560 240 60', out)
+            self.assertIn('FIT=640x240\n', out)
+            ini.write_text('monitor arcade_15\ndotclock_min 0\n')
+            out = self.run_x11(['--mode', '640x240@60/640x480', 'myprog'], extra=extra).stdout
+            self.assertIn('MODE=640 240 60', out)
+            self.assertIn('SCREEN=640x480\n', out)
+            # Sem o Switchres (ou sem resposta dele): como antes.
+            sr.write_text('#!/bin/sh\nexit 1\n')
+            ini.write_text('monitor arcade_31\ndotclock_min 25.0\n')
+            self.assertIn('MODE=2560 240 60', self.run_x11(['--mode', '640x240@60', 'myprog'], frequency='31k',
+                                                           extra=extra).stdout)
+            extra['FLIPEROS_SWITCHRES'] = str(tmp / 'nao-existe')
+            self.assertIn('MODE=2560 240 60', self.run_x11(['--mode', '640x240@60', 'myprog'], frequency='31k',
+                                                           extra=extra).stdout)
 
     def test_gpufit_runs_for_programs_that_dont_fill_the_mode(self):
         # O fliperos-gpufit confere cada jogo que nao enche o modo sozinho; o

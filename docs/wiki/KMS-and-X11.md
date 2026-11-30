@@ -94,6 +94,8 @@ In a frontend, the emulator's command becomes `/opt/fliperos/bin/fliperos-x11-ru
 
 Intel cards, and NVIDIA cards that didn't pass the low resolution test, can't make the ~12 MHz pixel clock of a 640x240 mode at 15 kHz ([Video cards](Video-cards.md)). They get **super resolutions**: the same lines and frequencies, with the pixels thinner. `fliperos-x11-run` then asks for 2560 pixels across (Flycast `rend.ScreenStretching=800`, Supermodel `-res=2560,240`, Hypseus `-x 2560`), and RetroArch draws at 2560 too. On the tube the picture is the same.
 
+Only a mode that the monitor makes under the card's minimum grows: `fliperos-x11-run` asks Switchres first. On a 31 kHz monitor 640x480 is already 25.45 MHz, so it opens as it is, and a 240-line mode that the monitor doubles goes to 2560x480 at once (not 2560x240, which Switchres would double again into 5120x480).
+
 ## Nothing on screen but the game
 
 The output of X, Switchres and the emulator goes to `/opt/fliperos/logs/<program>.log` (the last run of each), so the screen stays clean between the frontend and the game. **Setup > System > Debug mode** shows everything ([System Setup](Setup-System.md#debug-mode)).
@@ -103,7 +105,7 @@ The mouse cursor only appears in emulators with a mouse UI (PCSX2, Dolphin, Flyc
 ## How it works
 
 - `fliperos-kms-run PROGRAM [ARGS]` runs the program on the console. For RetroArch it adds the FliperOS settings (`--appendconfig` with `/etc/fliperos/retroarch/*.cfg`) on top of the user's.
-- `fliperos-x11-run [--mode WxH@HZ] [--app NAME] [--wine] PROGRAM [ARGS]` reads the mode by the program's name in `emulator-modes.conf` (`config/fliperos-emulator-modes.conf`; a program not there gets 320x240@60), starts Xorg with the Switchres modeline, and runs the program through `fliperos-x11-client`, which applies the colour, starts openbox (it fits the full-screen window on each mode switch, as in GroovyArcade's `galauncher.xinitrc`) and loads the flicker filter layers. On a card without low dotclocks, `/etc/switchres.ini` has `dotclock_min 25.0` and the width becomes `super_width` (2560).
+- `fliperos-x11-run [--mode WxH@HZ] [--app NAME] [--wine] PROGRAM [ARGS]` reads the mode by the program's name in `emulator-modes.conf` (`config/fliperos-emulator-modes.conf`; a program not there gets 320x240@60), starts Xorg with the Switchres modeline, and runs the program through `fliperos-x11-client`, which applies the colour, starts openbox (it fits the full-screen window on each mode switch, as in GroovyArcade's `galauncher.xinitrc`) and loads the flicker filter layers. On a card without low dotclocks, `/etc/switchres.ini` has `dotclock_min 25.0` and the width becomes `super_width` (2560) when the monitor's own mode is under it (`switchres --calc` with a copy of the ini at `dotclock_min 0`). A wide-pixel mode that the monitor can only line-double (640x240 at 31 kHz) is asked as 640x480. A program given `--mode` expects a screen of that size: when Switchres makes fewer lines (more than 480 at 31 kHz), the client's `--fit` step scales a screen of the asked size down into the real mode.
 - Both wrappers also start what every game gets: the marquee events, the achievements watcher, the cloud backup watcher, the controller light, the power key game file and the play statistics.
 - `fliperos-launch NAME` is what the desktop's Games menu runs: it saves the request, closes the desktop, and `fliperos-session` opens the emulator, then the desktop again.
 - More on the wrappers: [Architecture](Architecture.md#launch-commands-and-wrappers).

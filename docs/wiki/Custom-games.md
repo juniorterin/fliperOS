@@ -337,6 +337,23 @@ Each game opens in its own Xorg, in its video mode (`fliperos-x11-run --mode`): 
 
 **240p hack (Mugen)** is for a Windows game that only opens full screen at 640x480, like M.U.G.E.N with `GameWidth = 640` and `GameHeight = 480`: in plain 240p it shows a white screen with "Error detected" (`mugen.log`: `trying 640x480x16 mode ... failed`), because the Wine of PortProton only offers modes up to the size of the screen. With the hack the tube stays at 640x240 (true 240p, no flicker), the X screen is 640x480 scaled down to it (`xrandr --scale 1x2`, mode `640x240@60/640x480` in the `.cfg`), and picom with vsync stops the tearing of games that draw through X without OpenGL (M.U.G.E.N with `RenderMode = System`). A game that opens at 320x240 or 640x240 by itself stays in plain 240p or `320x240@60`.
 
+### On a 31 kHz monitor
+
+The mode names are a tube's, but no setting changes for another monitor: Switchres makes each mode for the monitor chosen in the Setup, at the refresh rate asked for. What the game gets:
+
+| In the `.cfg` | 15 kHz tube | 31 kHz (`arcade_31`, VGA) | Tri-sync (`arcade_15_25_31`) |
+|---|---|---|---|
+| `240p` | 640x240 | 640x480 | 640x240 at 15 kHz |
+| `240p-hack` | 640x240, the game sees 640x480 | 640x480 | 640x240, the game sees 640x480 |
+| `480i` | 640x480 interlaced | 640x480 | 640x480 at 31 kHz |
+| `320x240@60` | 320x240 | 640x480, lines and width doubled | 320x240 at 15 kHz |
+| `1024x768@60` | 1024x496 interlaced, the game sees 1024x768 | 1024x480, the game sees 1024x768 | 1024x768 interlaced at 25 kHz |
+
+- **Few lines:** a monitor that can't show them doubles them, and Switchres doubles the width too: 640x240 would become 1280x480, a screen where a 640x480 game opens narrow or in a corner. For a mode with wide pixels, like 240p, `fliperos-x11-run` asks for 640x480 straight away, which is also the screen the 240p hack gives the game on a tube.
+- **More lines than the monitor makes** (over 480 at 31 kHz, 496 interlaced at 15 kHz): the game still gets a screen of the size it asked for, scaled down into the real mode, as in the 240p hack. Wine offers a game no mode bigger than the screen, so a Windows game that only opens at 1024x768 needs it.
+- **A card without low dotclocks** (super resolution): the width only grows when the monitor's own mode is under the card's minimum. A 640x480 at 31 kHz (25.45 MHz) opens as it is; on a 15 kHz tube everything goes on to 2560 wide.
+- The numbers come from Switchres 2.2.1, the version in the image; this has not been seen on a 31 kHz monitor yet.
+
 ### 16:9 crop
 
 For a game that only runs in a widescreen (16:9) picture. Without it, such a game on a 4:3 tube comes out squeezed or with black bars. With **16:9 crop** on, the game opens in a 16:9 X screen (1280x720, `FLIPEROS_CROP_SCREEN` changes it) and the tube shows only the middle of it, in 4:3: the full height, nothing squeezed, the sides of the picture cut off (`xrandr --transform`, the same mechanism as the 240p hack's scale; the crop wins over the 240p hack when both are set).
@@ -439,7 +456,7 @@ Changing the video mode or the information in the Setup rewrites the script, so 
 | `fliperos-portproton-curl` | the curl of PortProton's downloads, over https |
 | `fliperos-buttons gamekeys KEY` | the controller as a keyboard; its socket `$XDG_RUNTIME_DIR/fliperos-gamekeys/sock` answers the on-screen menu (`reload`, `mute`, `unmute`, `capture SECONDS`) and exits with the game |
 | `fliperos-squashgames` | `pack`, `unpack`, `remove`, `list`, `mount-all`, `umount-all` (as root) |
-| `fliperos-x11-run`, `fliperos-x11-client` | the game's own Xorg in its video mode, with the flicker filter and the on-screen menu |
+| `fliperos-x11-run`, `fliperos-x11-client` | the game's own Xorg in its video mode, with the flicker filter and the on-screen menu. `fliperos-x11-run` asks Switchres (`--calc`, a copy of `/etc/switchres.ini` with `dotclock_min 0`) which mode the monitor gets, and passes the size the game expects (`FLIPEROS_X11_FIT`); after the switch, the client's `--fit` step reads the real mode with `xrandr` and scales a bigger screen down into it |
 
 The System Update rewrites every entry's script (`customgames_refresh`), and gives a `.cfg` to the entries made by command before packages existed.
 
