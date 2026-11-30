@@ -88,6 +88,9 @@ lightgun=${FLIPEROS_LIGHTGUN:-/opt/fliperos/bin/fliperos-lightgun}
 guns=""
 [[ -x $lightgun ]] && guns=$("$lightgun" guns 2> /dev/null)
 
+# O --mode da linha de comando (um jogo custom, um programa qualquer): o
+# programa espera uma tela desse tamanho. Os da tabela enchem o modo sozinhos.
+explicit_mode=$mode
 if [[ -z $mode ]]; then
   column=3
   # O setup grava "15k" (e versoes antigas "15"). Comparar so com "15" fazia
@@ -136,6 +139,44 @@ if [[ -n ${BASH_REMATCH[4]} ]]; then
 else
   unset FLIPEROS_X11_SCREEN
 fi
+sr_ini=${FLIPEROS_SWITCHRES_INI:-/etc/switchres.ini}
+# sr_native LARGURA ALTURA HZ: o modo que o Switchres faz para este pedido no
+# monitor do Setup (o switchres.ini), sem o dotclock minimo da placa:
+# "LARGURA ALTURA DOTCLOCK". Vazio sem o Switchres, ou sem modo. O
+# dotclock_min do ini vale por cima do --dotclock_min da linha de comando (o
+# 2.2.1), entao vai uma copia do ini com ele em 0.
+switchres_bin=${FLIPEROS_SWITCHRES:-/usr/local/bin/switchres}
+sr_native() {
+  [[ -x $switchres_bin && -f $sr_ini ]] || return 0
+  local ini
+  ini=$(mktemp "${TMPDIR:-/tmp}/fliperos-switchres.XXXXXX") || return 0
+  awk '$1 == "dotclock_min" { print "\tdotclock_min 0"; next } { print }' "$sr_ini" > "$ini" 2> /dev/null
+  timeout 10 "$switchres_bin" "$1" "$2" "$3" --ini "$ini" --calc < /dev/null 2>&1 |
+    awk -F'"' '/Modeline/ { n = split($3, f, " "); if (n >= 6) print f[2], f[6], f[1]; exit }' || true
+  rm -f "$ini"
+}
+# Um monitor que nao faz poucas linhas (31 kHz, VGA, LCD) recebe do Switchres
+# as linhas dobradas e a largura junto: 640x240 vira 1280x480 (o Switchres
+# 2.2.1 no arcade_31). Num modo de pixel largo, como o 240p dos jogos custom
+# (640x240, que o tubo de 15 kHz mostra em 4:3), o programa veria uma tela de
+# 1280x480, e um jogo de 640x480 abriria estreito ou num canto. Pede direto as
+# linhas dobradas na mesma largura: 640x480, o VGA de verdade. E a tela que o
+# 240p hack dava ao jogo no tubo, entao a tela do hack sai.
+if ((FLIPEROS_RES_W >= 2 * FLIPEROS_RES_H)); then
+  read -r _ native_h _ < <(sr_native "$FLIPEROS_RES_W" "$FLIPEROS_RES_H" "$FLIPEROS_RES_HZ") || native_h=""
+  if [[ $native_h =~ ^[0-9]+$ ]] && ((native_h >= 2 * FLIPEROS_RES_H)); then
+    FLIPEROS_RES_H=$((FLIPEROS_RES_H * 2))
+    [[ ${FLIPEROS_X11_SCREEN:-} != "${FLIPEROS_RES_W}x$FLIPEROS_RES_H" ]] || unset FLIPEROS_X11_SCREEN
+  fi
+fi
+# O tamanho que um programa de --mode espera (o fliperos-x11-client confere o
+# modo que o Switchres fez: com menos linhas, a tela do X fica deste tamanho,
+# reduzida nele).
+if [[ -n $explicit_mode ]]; then
+  export FLIPEROS_X11_FIT=${FLIPEROS_RES_W}x$FLIPEROS_RES_H
+else
+  unset FLIPEROS_X11_FIT
+fi
 # O "16:9 crop" de um jogo custom (crop169=1 no .cfg dele, o 3o argumento de
 # "fliperos-customgame run CFG"): o jogo ve uma tela 16:9 (FLIPEROS_CROP_SCREEN,
 # 1280x720) e o tubo mostra so o meio dela, em 4:3, sem espremer a imagem (o
@@ -158,12 +199,23 @@ fi
 # linhas e frequencias ficam. Com o minimo de uma NVIDIA no nouveau (o degrau
 # do grid, abaixo de 25) faz aqui a mesma dobra do Switchres, so quando o
 # modo fica abaixo dele: 640x240 (13 MHz) fica, 320x240 (6,5 MHz) vira 640.
-sr_ini=${FLIPEROS_SWITCHRES_INI:-/etc/switchres.ini}
+# A super resolucao so entra quando o modo do monitor fica abaixo do minimo:
+# o 640x480 de 31 kHz (25,45 MHz no arcade_31) a placa ja faz, e alargado
+# daria ao jogo uma tela de 2560x480 a toa (o Switchres ainda dobrava a
+# largura dos de 240 linhas: 5120x480).
 requested_w=$FLIPEROS_RES_W
 read -r dotclock_min super_width < <(awk '$1 == "dotclock_min" { d = $2 } $1 == "super_width" { s = $2 }
   END { print d + 0, (s + 0 > 0 ? int(s) : 2560) }' "$sr_ini" 2> /dev/null) || dotclock_min=0
 if awk -v d="${dotclock_min:-0}" 'BEGIN { exit !(d >= 25) }'; then
-  ((FLIPEROS_RES_W < super_width)) && FLIPEROS_RES_W=$super_width
+  read -r _ native_h native_clock < <(sr_native "$FLIPEROS_RES_W" "$FLIPEROS_RES_H" "$FLIPEROS_RES_HZ") ||
+    native_h="" native_clock=""
+  if ! awk -v c="${native_clock:-x}" -v d="$dotclock_min" 'BEGIN { exit !(c ~ /^[0-9.]+$/ && c + 0 >= d + 0) }'; then
+    ((FLIPEROS_RES_W < super_width)) && FLIPEROS_RES_W=$super_width
+    # Num monitor que dobra as linhas (o 320x240 vira 640x480 no VGA), as
+    # linhas dobradas ja na largura da super resolucao: 2560x480, e nao o
+    # 2560x240 que o Switchres dobraria de novo para 5120x480.
+    [[ ! $native_h =~ ^[0-9]+$ ]] || ((native_h < 2 * FLIPEROS_RES_H)) || FLIPEROS_RES_H=$native_h
+  fi
 elif [[ ${dotclock_min:-0} != 0 ]]; then
   # O pixel clock do Switchres: a largura com uns 30% de apagamento, vezes a
   # frequencia horizontal do monitor (15,66 kHz no de 15 kHz).
