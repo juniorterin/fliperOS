@@ -93,6 +93,9 @@ SHOTS = [
     ("custom-fluxo-editar-pc", "#system/setup/games/custom", 1440, 900, 1, False, False, "cg-flow-edit"),
     ("custom-fluxo-baixar-pc", "#system/setup/games/custom", 1440, 900, 1, False, False, "cg-flow-download"),
     ("custom-fluxo-lote-pc", "#system/setup/games/custom", 1440, 900, 1, False, False, "cg-flow-many"),
+    ("custom-nome-longo-partes-pc", "#system/setup/games/custom", 1440, 900, 1, False, False, "cg-long-name-parts"),
+    ("custom-nome-longo-partes-celular", "#system/setup/games/custom", 390, 844, 2, True, False, "cg-long-name-parts"),
+    ("custom-nome-longo-pc", "#system/setup/games/custom", 1440, 900, 1, False, False, "cg-long-name"),
     ("custom-criar-pc", "#system/setup/games/custom", 1440, 900, 1, False, True, "cg-tab-create"),
     ("custom-criar-celular", "#system/setup/games/custom", 390, 844, 2, True, False, "cg-tab-create"),
     ("custom-previa-pc", "#system/setup/games/custom", 1440, 900, 1, False, False, "cg-create-preview"),
@@ -711,6 +714,20 @@ def main():
             # O fluxo de baixar o pacote: a tarefa pack e o download (a barra de progresso no alto da pagina).
             browser.js("cgShowTab('games'); void cgDownloadGame(cg.info.games.find((g) => g.platform === 'windows'))")
             browser.wait(2)
+        elif action in ("cg-long-name-parts", "cg-long-name"):
+            # Baixar um pacote de nome comprido (o dialogo do cgDownloadGame): em partes ou inteiro, o aviso do nome curto.
+            browser.js("(() => { const z = 'COTTOn Rock With You ORIENTAL NIGHT DREAMS.fliperos-customgame.zip',"
+                       " s = 'COTTOn Rock With You ORIENTAL.fliperos-customgame.zip', mb = 1048576;"
+                       " const info = {name: z, part_mb: 2000, default_mb: 2000, default_bytes: 2000 * mb, min_mb: 6, max_parts: 999,"
+                       " too_many: false, short: s, part_short: s, name_max: 57, name_bytes: 66, size: 300 * mb, part_size: 0, parts: []};"
+                       " if (%s) Object.assign(info, {size: 4800 * mb, part_size: 2000 * mb, parts: [1, 2, 3].map((n) =>"
+                       " ({n, file: s + '.00' + n, size: (n < 3 ? 2000 : 800) * mb, url: '#'}))});"
+                       " cgShowTab('games'); const dlg = cgDialog();"
+                       " const close = el('button', {type: 'button', class: 'btn ghost'}, t('close'));"
+                       " dlg.replaceChildren(el('form', {class: 'cg-form', method: 'dialog'}, el('h3', {}, 'COTTOn Rock With You ORIENTAL NIGHT DREAMS'),"
+                       " cgPartsBlock(info), el('footer', {}, close, cgDownloadButton(z)))); dlg.showModal(); })()"
+                       % ("true" if action == "cg-long-name-parts" else "false"))
+            browser.wait(1.5)
         elif action == "cg-flow-many":
             # O fluxo de criar varios: confere, cria (a tarefa) e pergunta se instala.
             browser.js("cgShowTab('create'); cgCreateMode('many'); cg.rows = %s.slice(0, 2).map((r) => cgNewRow(r)); cgTableDraw();"

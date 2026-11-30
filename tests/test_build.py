@@ -11248,7 +11248,7 @@ class WebCustomGamesTests(WebSetupBase):
         self.assertIn('const parts = await cgPartsInfo(zip);', js)
         # O tamanho de cada parte: um campo numerico (MB), guardado no navegador, que vai no pedido e refaz o bloco.
         for needle in ('const CG_PART_MB = "fliperos-cg-part-mb";', '(mb ? "&part=" + mb : "")',
-                       'return info.size > info.default_bytes || info.parts.length || info.too_many ? info : null;',
+                       'return info.size > info.default_bytes || info.parts.length || info.too_many || info.short !== info.name ? info : null;',
                        'type: "number", min: "1", step: "1"', 'wrap.replaceWith(cgPartsBlock(fresh))'):
             self.assertIn(needle, js, needle)
         text = (ROOT / 'config/web/setup-text.js').read_text()
@@ -11258,6 +11258,101 @@ class WebCustomGamesTests(WebSetupBase):
         for needle in ('4000 MB (4 GB)', '2000 MB (2 GB)'):                   # a dica do campo diz os dois limites do Telegram
             self.assertEqual(text.count(needle), 2, needle)
         self.assertIn('.cg-parts-list', (ROOT / 'config/web/setup.css').read_text())
+
+    DRIVER_SHORT = r'''
+const fs = require('node:fs');
+const js = fs.readFileSync(process.argv[2], 'utf8');
+const code = js.slice(js.indexOf('const CG_NAME_MAX'), js.indexOf('// cgDownloadButton:'));
+const cgShortZip = new Function(code + '; return cgShortZip;')();
+const names = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+console.log(JSON.stringify(names.map((n) => [cgShortZip(n, false), cgShortZip(n, true)])));
+'''
+
+    def test_a_package_with_a_long_name_downloads_with_a_short_one(self):
+        # Alguns apps trocam os pontos e hifens de um nome com mais de 57 caracteres por "_" e o gabinete nao reconhece mais
+        # o arquivo: o painel entrega o zip e as partes de um pacote assim com o nome do jogo cortado no fim de uma palavra.
+        import http.client
+        from urllib.parse import quote
+        folder = self.dir / 'roms/custom-packages'
+        folder.mkdir(parents=True, exist_ok=True)
+        long_zip ='COTTOn Rock With You ORIENTAL NIGHT DREAMS.fliperos-customgame.zip'
+        data = bytes(range(256)) * 6                                             # 1536 bytes: em partes (o padrao aqui e 400)
+        for name, body in ((long_zip, data), ('Short Game.fliperos-customgame.zip', b'x' * 100)):
+            (folder / name).write_bytes(body)
+            self.addCleanup((folder / name).unlink)
+        status, info = self.call('GET', '/api/customgames/package-parts?name=' + quote(long_zip))
+        self.assertEqual(status, 200)
+        self.assertEqual((info['short'], info['part_short'], info['name_max']),
+                         ('COTTOn Rock With You ORIENTAL.fliperos-customgame.zip',) * 2 + (57,))
+        self.assertEqual([p['file'] for p in info['parts']],
+                         ['COTTOn Rock With You ORIENTAL.fliperos-customgame.zip.%03d' % n for n in (1, 2, 3, 4)])
+
+        def disposition(url):
+            conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=20)
+            conn.request('GET', url, headers={'Cookie': self.cookie})
+            res = conn.getresponse()
+            res.read()
+            conn.close()
+            return res.status, res.getheader('Content-Disposition')
+
+        # A parte chega com o nome curto; o zip inteiro, com o nome do as= (o curto) ou, sem ele, com o dele.
+        self.assertIn("filename*=UTF-8''" + quote('COTTOn Rock With You ORIENTAL.fliperos-customgame.zip.002'),
+                      disposition(info['parts'][1]['url'])[1])
+        base = '/api/download?root=roms&path=' + quote('custom-packages/' + long_zip)
+        self.assertIn("filename*=UTF-8''" + quote(info['short']), disposition(base + '&as=' + quote(info['short']))[1])
+        self.assertIn("filename*=UTF-8''" + quote(long_zip), disposition(base)[1])
+        for bad in ('../x.zip', 'a/b.zip', '.hidden', 'a\\b.zip', 'x\x01.zip', 'a' * 300):
+            self.assertIn("filename*=UTF-8''" + quote(long_zip), disposition(base + '&as=' + quote(bad))[1], bad)
+        # Um nome que ja cabe fica como esta.
+        short = self.call('GET', '/api/customgames/package-parts?name=Short%20Game.fliperos-customgame.zip')[1]
+        self.assertEqual((short['short'], short['part_short']), ('Short Game.fliperos-customgame.zip',) * 2)
+        # A conta, no painel: no fim de uma palavra, em bytes (acentos contam dois), uma palavra so cortada no meio, sem
+        # deixar um separador no fim.
+        web = load_script('fliperos_web_short', 'config/fliperos-web')
+        cases = [long_zip, 'Short Game.fliperos-customgame.zip', 'Pokémon Mystery Dungeon Explorers of Sky Édition.fliperos-customgame.zip',
+                 'A' * 60 + '.fliperos-customgame.zip', 'Street Fighter (USA, Europe) Champion Edition.fliperos-customgame.zip',
+                 "JoJo's Bizarre Adventure All-Star Battle R.fliperos-customgame.zip"]
+        mine = [[web.short_package_name(n), web.short_package_name(n, parts=True)] for n in cases]
+        for full, part in mine:
+            self.assertLessEqual(len(full.encode('utf-8')), 57)
+            self.assertLessEqual(len(part.encode('utf-8')) + 4, 57)
+            self.assertTrue(full.endswith('.fliperos-customgame.zip') and part.endswith('.fliperos-customgame.zip'))
+        self.assertEqual(mine[2][0], 'Pokémon Mystery Dungeon.fliperos-customgame.zip')
+        self.assertEqual(mine[3][0], 'A' * 33 + '.fliperos-customgame.zip')
+        self.assertEqual(mine[4][1], 'Street Fighter (USA, Europe).fliperos-customgame.zip')
+        self.assertEqual(mine[5][0], "JoJo's Bizarre Adventure All-Star.fliperos-customgame.zip")    # 57: o corte caiu num espaco
+        # Um pacote de ROM (TITULO.fliperos-EMULADOR.zip, que tambem vai em partes) fica com o fim dele: o de jogo de PC por
+        # cima dava "Lutas.fliperos-mame.zip.fliperos-customgame.zip.001", e todo nome parecia comprido demais.
+        roms = ['Lutas.fliperos-mame.zip', 'Street Fighter Alpha 3 Upper Arcade Edition.fliperos-fbneo.zip',
+                'Corridas.FLIPEROS-Genesis-Plus-GX.zip']
+        rom_names = [[web.short_package_name(n), web.short_package_name(n, parts=True)] for n in roms]
+        self.assertEqual(rom_names[0], ['Lutas.fliperos-mame.zip'] * 2)
+        self.assertEqual(rom_names[1], ['Street Fighter Alpha 3 Upper Arcade.fliperos-fbneo.zip',
+                                        'Street Fighter Alpha 3 Upper.fliperos-fbneo.zip'])
+        self.assertEqual(rom_names[2], ['Corridas.FLIPEROS-Genesis-Plus-GX.zip'] * 2)
+        # Um nome sem o fim de pacote ganha o de jogo de PC, como antes.
+        self.assertEqual(web.short_package_name('Jogo'), 'Jogo.fliperos-customgame.zip')
+        # O customgames.js (cgShortZip) faz a mesma conta.
+        if shutil.which('node'):
+            with tempfile.TemporaryDirectory() as tmp:
+                driver, names = Path(tmp) / 'driver.cjs', Path(tmp) / 'names.json'
+                driver.write_text(self.DRIVER_SHORT, encoding='utf-8')
+                names.write_text(json.dumps(cases + roms + ['Jogo']), encoding='utf-8')
+                result = subprocess.run(['node', str(driver), str(ROOT / 'config/web/customgames.js'), str(names)],
+                                        capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout.strip().splitlines()[-1]),
+                             mine + rom_names + [['Jogo.fliperos-customgame.zip'] * 2])
+        # A pagina: todo botao de baixar um pacote usa o nome curto, e o bloco das partes diz por que (nos dois idiomas).
+        js = (ROOT / 'config/web/customgames.js').read_text()
+        for needle in ('const as = cgShortZip(zip);', 'href: cgDownloadUrl(p.file, cgShortZip(p.file)), download: cgShortZip(p.file)',
+                       'href: cgDownloadUrl(zip, cgShortZip(zip)), download: cgShortZip(zip), hidden: ""',
+                       '|| info.short !== info.name ? info : null;', 'const note = cgNameNote(info);'):
+            self.assertIn(needle, js, needle)
+        text = (ROOT / 'config/web/setup-text.js').read_text(encoding='utf-8')
+        for key in ('cg_name_long', 'cg_name_long_parts', 'cg_download_full'):
+            self.assertEqual(len(re.findall(r'(?<!\w)%s: ' % key, text)), 2, key)
+        self.assertIn('.cg-name-long', (ROOT / 'config/web/setup.css').read_text())
 
     def test_the_parts_sent_to_the_panel_are_joined_by_the_setup(self):
         # As partes de um pacote dividido (.zip.001, .002...) sobem pelo /api/upload para a pasta dos pacotes; o painel pede ao
@@ -11795,12 +11890,13 @@ console.log(JSON.stringify({
         self.assertIn('const CG_TABS = ["games", "roms", "create"];', js)
         self.assertNotIn('"install"', js.split('const CG_TABS = ')[1].split(';')[0])
         # O pacote feito mostra o link para baixar o zip (/api/download, a raiz roms) e pergunta se instala.
-        self.assertIn('const cgDownloadUrl = (zip) => "/api/download?root=roms&path=" + encodeURIComponent("custom-packages/" + zip);', js)
+        self.assertIn('const cgDownloadUrl = (zip, as) => "/api/download?root=roms&path=" + encodeURIComponent("custom-packages/" + zip) +', js)
         create = js.split('async function cgCreate(')[1].split('\n}\n')[0]
         self.assertIn('cgDownloadButton(zip)', create)
         self.assertIn('await cgOfferInstall([made]);', create)
-        self.assertEqual(js.count('el("a", { class: "btn small", href: cgDownloadUrl(zip), download: zip }'), 1)
-        self.assertIn('href: cgDownloadUrl(p.file), download: p.file', js)        # o zip de um pacote por instalar
+        # Com o nome curto, se o do pacote for comprido (test_a_package_with_a_long_name_downloads_with_a_short_one).
+        self.assertEqual(js.count('el("a", { class: "btn small", href: cgDownloadUrl(zip, as), download: as }'), 1)
+        self.assertIn('href: cgDownloadUrl(p.file, cgShortZip(p.file)), download: cgShortZip(p.file)', js)   # o zip de um pacote por instalar
         text = (ROOT / 'config/web/setup-text.js').read_text()
         for key in ('cg_created_dl', 'cg_download', 'cg_offer_title', 'cg_offer_title_1', 'cg_offer_text', 'cg_offer_yes', 'cg_offer_no'):
             self.assertEqual(len(re.findall(r'(?<!\w)%s: ' % key, text)), 2, key)
@@ -11915,7 +12011,7 @@ console.log(JSON.stringify({
         self.assertIn('--customgames pack PC games Cave Story force\n', log.read_text())
         download = js.split('async function cgDownloadGame(')[1].split('\n}\n')[0]
         self.assertIn('"/api/customgames/pack", { group: game.group, name: game.name, force: !!force }', download)
-        self.assertLess(download.index('/api/customgames/pack'), download.index('cgDownloadUrl(zip)'))
+        self.assertLess(download.index('/api/customgames/pack'), download.index('cgDownloadUrl(zip, cgShortZip(zip))'))
         # Um zip com esse nome que nao e o do jogo (um mais novo esperando): a pessoa decide antes de trocar.
         self.assertLess(download.index('cg_pack_replace_ask'), download.index('/api/customgames/pack'))
         self.assertEqual(len(re.findall(r'(?<!\w)cg_pack_replace_ask: ', (ROOT / 'config/web/setup-text.js').read_text())), 2)
