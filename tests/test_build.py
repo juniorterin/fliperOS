@@ -11295,6 +11295,53 @@ class WebCustomGamesTests(WebSetupBase):
         for key in ('cg_parts_missing', 'cg_parts_sizes', 'cg_joining', 'cg_parts_bad'):
             self.assertEqual(len(re.findall(r'(?<!\w)%s: ' % key, text)), 2, key)       # ingles e portugues
 
+    def test_a_rom_package_goes_in_parts_like_a_pc_game_package(self):
+        # 2026-11-30: o pacote de ROM (TITULO.fliperos-EMULADOR.zip) nao era dividido no tamanho que a pessoa escolhe: o painel
+        # so dava o zip inteiro. As partes, o campo do tamanho e o juntar valem para ele como para o de jogo de PC.
+        folder = self.dir / 'roms/custom-packages'
+        folder.mkdir(parents=True, exist_ok=True)
+        data = bytes(range(256)) * 6                                             # 1536 bytes; a parte padrao aqui e 400
+        (folder / 'Lutas.fliperos-mame.zip').write_bytes(data)
+        self.addCleanup((folder / 'Lutas.fliperos-mame.zip').unlink)
+        status, info = self.call('GET', '/api/customgames/package-parts?name=Lutas.fliperos-mame.zip')
+        self.assertEqual(status, 200, info)
+        self.assertEqual([p['file'] for p in info['parts']], ['Lutas.fliperos-mame.zip.%03d' % n for n in (1, 2, 3, 4)])
+        self.assertEqual(b''.join(self.call('GET', p['url'])[1] for p in info['parts']), data)
+        nine = self.call('GET', '/api/customgames/package-parts?name=Lutas.fliperos-mame.zip&part=9')[1]
+        self.assertEqual([p['size'] for p in nine['parts']], [900, 636])
+        self.assertEqual(b''.join(self.call('GET', p['url'])[1] for p in nine['parts']), data)
+        # As partes enviadas pelo painel: o Setup as junta com o mesmo comando.
+        for n in (1, 2):
+            part = folder / ('Naves.fliperos-retroarch-fbneo.zip.%03d' % n)
+            part.write_bytes(b'x')
+            self.addCleanup(part.unlink)
+        status, task = self.call('POST', '/api/customgames/join', {'zip': 'Naves.fliperos-retroarch-fbneo.zip'})
+        self.assertEqual(status, 200, task)
+        self.assertEqual(self.wait_task(task['id'])['rc'], 0)
+        self.assertEqual((self.dir / 'join.flag').read_text().strip(),
+                         '%s|' % (folder / 'Naves.fliperos-retroarch-fbneo.zip.001'))
+        for name in ('Lutas.fliperos-.zip', 'Lutas.fliperos-MAME.zip', 'Lutas.zip'):
+            self.assertEqual(self.call('GET', '/api/customgames/package-parts?name=' + name)[0], 404, name)
+        # A pagina: o bloco das partes depois de criar o pacote e no Baixar do cartao; as partes soltas na aba ROMs sobem,
+        # sao conferidas antes (as mesmas regras do jogo de PC) e o gabinete as junta e instala.
+        js = (ROOT / 'config/web/rompacks.js').read_text()
+        create = js.split('async function rpCreate(')[1].split('\n}\n')[0]
+        self.assertIn('await cgShowParts(c.status, zip);', create)
+        self.assertIn('const parts = await cgPartsInfo(p.file);', js.split('async function rpDownload(p)')[1].split('\n}\n')[0])
+        self.assertIn('() => rpDownload(p)', js.split('function rpCard(p)')[1].split('\n}\n')[0])
+        upload = js.split('async function rpUpload(files)')[1].split('\n}\n')[0]
+        self.assertIn('const problems = cgPartProblems(set);', upload)
+        self.assertIn('rpUploadParts(set)', upload)
+        self.assertIn('"/api/customgames/join"', js.split('async function rpUploadParts(set)')[1].split('\n}\n')[0])
+        self.assertNotIn('accept: ".zip"', js)
+        cg = (ROOT / 'config/web/customgames.js').read_text()
+        block = cg.split('function cgPartsBlock(info)')[1].split('\n}\n')[0]
+        self.assertIn('rpIsPackage(info.name)', block)
+        self.assertIn('t(rom ? "rp_split_how" : "cg_split_how")', block)
+        text = (ROOT / 'config/web/setup-text.js').read_text()
+        for key in ('rp_split_title', 'rp_split_how'):
+            self.assertEqual(len(re.findall(r'(?<!\w)%s: ' % key, text)), 2, key)       # ingles e portugues
+
     DRIVER_PARTS = r'''
 const fs = require('node:fs');
 const js = fs.readFileSync(process.argv[2], 'utf8');
@@ -32863,6 +32910,54 @@ class RomPackTests(unittest.TestCase):
             self.assertFalse((dst / ('media/preview/%s.mp4' % base)).is_symlink())
             self.assertIn('retroarch/snes9x\tChrono Trigger (USA)\tTitle\tChrono Trigger\n',
                           (dst / '.config/fliperos/game-meta.tsv').read_text())
+
+    def test_a_clone_without_its_own_art_takes_the_parents_like_the_frontend(self):
+        # 2026-11-30: o pacote de um clone sem arte propria ia sem arte nenhuma, e o frontend mostra a do pai (o nome e depois
+        # o CloneOf, fedata.media). No gabinete, 27 clones do Model 2 e 3 e 8 do MAME 2010 saiam assim.
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / 'src', Path(tmp) / 'dst'
+            for rel in ('roms/model3/eca.zip', 'roms/model3/ecaj.zip', 'roms/model3/scud.zip'):
+                self.put(src, rel, rel)
+            for rel, data in (('media/snap/model3/eca.png', 'eca-snap'), ('media/preview/model3/eca.mp4', 'eca-video'),
+                              ('media/logo/model3/eca.png', 'eca-logo'), ('media/logo/model3/ecaj.png', 'ecaj-logo'),
+                              ('media/snap/model3/scud.png', 'scud-snap')):
+                self.put(src, rel, data)
+            romlist = ('#Name;Title;Emulator;CloneOf;Year\neca;Emergency Call Ambulance;Model 3;;1999\n'
+                       'ecaj;Emergency Call Ambulance (Japan);Model 3;eca;1999\nscud;Scud Race;Model 3;;1996\n')
+            self.put(src, '.local/share/fliperos/lists/Model 3.txt', romlist)
+            games = {g['name']: g for g in json.loads(self.run_tool(src, 'games', 'keisho').stdout)['games']}
+            # O que o frontend mostra do clone: a imagem e o video do pai, e o logo dele mesmo.
+            self.assertEqual(games['ecaj']['has']['media'], ['logo', 'preview', 'snap'])
+            self.assertEqual(games['scud']['has']['media'], ['snap'])
+            self.assertEqual(self.run_tool(src, 'games', 'keisho', '--media-types').stdout.split(), ['snap', 'preview', 'logo'])
+            done = self.run_tool(src, 'create', '--target', 'keisho', '--title', 'Ambulancia', '--game', 'ecaj',
+                                 '--group', 'Ambulancia')
+            self.assertEqual(done.returncode, 0, done.stderr)
+            zpath = src / 'pk' / 'Ambulancia.fliperos-keisho.zip'
+            with zipfile.ZipFile(zpath) as zf:
+                names = set(zf.namelist())
+            # A arte do pai vai com o nome dele, onde ela esta (quem instala a acha pelo CloneOf, como aqui); o logo do
+            # proprio clone vence o do pai.
+            self.assertEqual(names, {'fliperos-package.cfg', 'roms/model3/ecaj.zip', 'media/snap/model3/eca.png',
+                                     'media/preview/model3/eca.mp4', 'media/logo/model3/ecaj.png'})
+            # So a arte pedida, tambem a do pai.
+            self.assertEqual(self.run_tool(src, 'create', '--target', 'keisho', '--title', 'So', '--game', 'ecaj',
+                                           '--kinds', 'media:preview').returncode, 0)
+            with zipfile.ZipFile(src / 'pk' / 'So.fliperos-keisho.zip') as zf:
+                self.assertEqual(set(zf.namelist()), {'fliperos-package.cfg', 'roms/model3/ecaj.zip',
+                                                      'media/preview/model3/eca.mp4'})
+            # O grupo: o clone aparece com a arte do pai, com o nome do .sh.
+            group = src / 'media/snap/custom/Ambulancia/Emergency Call Ambulance (Japan).png'
+            self.assertEqual(os.readlink(group), str(src / 'media/snap/model3/eca.png'))
+            self.assertEqual(os.readlink(src / 'media/logo/custom/Ambulancia/Emergency Call Ambulance (Japan).png'),
+                             str(src / 'media/logo/model3/ecaj.png'))
+            # Quem instala, com a lista do Model 3 (o XML do MAME diz o pai), tem a mesma arte no grupo.
+            self.put(dst, '.local/share/fliperos/lists/Model 3.txt', romlist)
+            done = self.run_tool(dst, 'install', str(zpath))
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual((dst / 'media/snap/model3/eca.png').read_text(), 'eca-snap')
+            self.assertEqual(os.readlink(dst / 'media/preview/custom/Ambulancia/Emergency Call Ambulance (Japan).mp4'),
+                             str(dst / 'media/preview/model3/eca.mp4'))
 
     def test_the_installer_refuses_paths_outside_the_game_folders(self):
         with tempfile.TemporaryDirectory() as tmp:

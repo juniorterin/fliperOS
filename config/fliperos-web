@@ -3500,6 +3500,17 @@ def package_part_name(zip_name, number):
     return "%s.%03d" % (zip_name, number)
 
 
+def splittable_package(name):
+    """O nome e de um pacote que vai em partes: o de jogo de PC (GAME.fliperos-customgame.zip) ou o de ROM
+    (TITULO.fliperos-EMULADOR.zip, ROMPACK_NAME). As partes dos dois se juntam igual (fliperos-customgame join)."""
+    return name.lower().endswith(CUSTOMGAME_SUFFIX) or bool(ROMPACK_NAME.match(name))
+
+
+def package_stem(name):
+    """O nome do pacote sem o fim .fliperos-ALVO.zip (o titulo das tarefas)."""
+    return re.sub(r"\.fliperos-[a-z0-9][a-z0-9-]*\.zip$", "", name, flags=re.I) or name
+
+
 def stage_dir():
     # Fora da home: o painel roda como root, e um ~/.cache criado por ele
     # seria do root (os programas do jogador nao gravariam nele). Criada
@@ -5874,7 +5885,7 @@ class Handler(BaseHTTPRequestHandler):
             # parte para baixar (package-part, um pedaco do zip da pasta dos pacotes).
             name = (query.get("name") or [""])[0]
             path = os.path.join(customgame_packages_dir(), name)
-            if os.path.basename(name) != name or not name.lower().endswith(CUSTOMGAME_SUFFIX) or not os.path.isfile(path) \
+            if os.path.basename(name) != name or not splittable_package(name) or not os.path.isfile(path) \
                     or not inside(path, customgame_packages_dir()):
                 return self.send(404, {"error": "no such package"})
             size = os.path.getsize(path)
@@ -6085,11 +6096,11 @@ class Handler(BaseHTTPRequestHandler):
             # viram o zip e saem. zip: o nome do zip; replace: troca um que ja existe (o Setup devolve 3 sem isso).
             zip_name = str(data.get("zip", ""))
             part = os.path.join(customgame_packages_dir(), zip_name + ".001")
-            if os.path.basename(zip_name) != zip_name or not zip_name.lower().endswith(CUSTOMGAME_SUFFIX) \
+            if os.path.basename(zip_name) != zip_name or not splittable_package(zip_name) \
                     or not os.path.isfile(part) or not inside(part, customgame_packages_dir()):
                 return self.send(400, {"error": "no parts of %s in %s" % (zip_name, customgame_packages_shown())})
             argv = [SETUP, "--customgames", "join", part] + (["replace"] if data.get("replace") else [])
-            title = "Join the parts of %s" % zip_name[:-len(CUSTOMGAME_SUFFIX)]
+            title = "Join the parts of %s" % package_stem(zip_name)
         elif action == "pack":
             # O pacote do jogo instalado, com o que ele tem agora; em dia, nao e refeito (force refaz).
             argv, title = [SETUP, "--customgames", "pack", group, name] + (["force"] if data.get("force") else []), \

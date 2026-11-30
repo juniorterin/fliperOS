@@ -1259,8 +1259,10 @@ async function cgPartsInfo(zip) {
 }
 
 // cgPartsBlock: o campo do tamanho de cada parte (MB), o aviso, um link por parte e como juntar as partes sem o robo; ou que o
-// zip cabe numa parte so, ou que o tamanho escolhido daria partes demais. Mudar o campo refaz o bloco.
+// zip cabe numa parte so, ou que o tamanho escolhido daria partes demais. Mudar o campo refaz o bloco. Um pacote de ROM
+// (rompacks.js) tem as mesmas partes, com o texto dele: o robo do grupo nao le pacotes de ROM, e eles se instalam na aba ROMs.
 function cgPartsBlock(info) {
+  const rom = typeof rpIsPackage === "function" && rpIsPackage(info.name);
   const wrap = el("div", { class: "cg-parts" });
   const input = el("input", { type: "number", min: "1", step: "1", value: String(info.part_mb), class: "cg-partmb",
     "aria-label": t("cg_part_mb_label") });
@@ -1283,12 +1285,12 @@ function cgPartsBlock(info) {
     return wrap;
   }
   wrap.append(
-    el("p", {}, t("cg_split_title").replace("%s", info.name).replace("%s", bytes(info.size)).replace("%n", info.parts.length)
+    el("p", {}, t(rom ? "rp_split_title" : "cg_split_title").replace("%s", info.name).replace("%s", bytes(info.size)).replace("%n", info.parts.length)
       .replace("%m", info.part_mb)),
     field, hint,
     el("ol", { class: "cg-parts-list" }, ...info.parts.map((p) =>
       el("li", {}, el("a", { href: p.url, download: p.file }, icon("px-install"), p.file), el("span", { class: "dim" }, " · " + bytes(p.size))))),
-    el("p", { class: "dim" }, t("cg_split_how").replace(/%s/g, info.name)));
+    el("p", { class: "dim" }, t(rom ? "rp_split_how" : "cg_split_how").replace(/%s/g, info.name)));
   return wrap;
 }
 
