@@ -5,13 +5,25 @@ Responde a cada mensagem do grupo com a tradução para os outros três idiomas
 espanhol e italiano, italiano vira português, inglês e espanhol, e assim por
 diante. Mensagens curtas, só links,
 comandos e mensagens de bots são ignoradas. Roda como Cloudflare Worker
-(grátis, sempre ligado) e traduz com o Workers AI.
+(grátis, sempre ligado) e traduz com o Workers AI (Gemma 4).
 
 ## Uma vez só
 
-1. Nada a contratar: a tradução usa o Workers AI (modelo m2m100) da própria
-   conta Cloudflare, dentro da cota gratuita. O idioma é detectado por
-   palavras comuns; mensagem ambígua fica sem tradução.
+1. Nada a contratar: a tradução usa o Workers AI da própria conta Cloudflare,
+   dentro da cota gratuita. Um modelo de linguagem, o Gemma 4 26B
+   (`@cf/google/gemma-4-26b-a4b-it`), reconhece o idioma e traduz para os
+   outros três numa chamada só, no tom de quem escreveu, com os termos do
+   fliperama (gabinete/cabinet/mueble/cabinato, controle/controller/mando);
+   nomes de jogos, comandos e links ficam como estão. Uma mensagem em outro
+   idioma fica sem tradução. Cada mensagem gasta uns 470 tokens de entrada e
+   110 de saída (uns 7 neurons): a cota gratuita, de 10 mil neurons por dia,
+   cobre mais de mil mensagens por dia. O Gemma responde em ~2 s, mas às
+   vezes uma chamada empaca por 25 s: sem resposta em 6 s, sai uma segunda
+   chamada junto (até três), e vale a primeira que responder. Um idioma que
+   ele deixa vazio (raro) sai do m2m100. Se nenhuma chamada servir em 18 s, o
+   m2m100 traduz tudo como antes, com o idioma achado por palavras comuns (o
+   log do Worker diz o motivo: `npx wrangler tail`). Para trocar o modelo ou o
+   texto que ele recebe: `LLM` e `LLM_PROMPT` no `worker.js`.
 2. No @BotFather, no mesmo bot que posta as versões: `/setprivacy` > Disable,
    para ele ler todas as mensagens (como administrador do grupo ele já lê).
 3. Deploy (precisa de Node e de uma conta Cloudflare):
