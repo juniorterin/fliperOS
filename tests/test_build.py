@@ -25230,7 +25230,10 @@ const messages = [];
 const calls = [];
 let llm = null;   // o que o Gemma responde (uma funcao; lancar = o modelo falhou); queue: as proximas chamadas, uma a uma
 let queue = [];
-globalThis.fetch = async (url, init) => { messages.push(JSON.parse(init.body)); return { ok: true, text: async () => '' }; };
+globalThis.fetch = async (url, init) => {
+  messages.push(JSON.parse(init.body));
+  return { ok: true, text: async () => '', json: async () => ({ ok: true, result: { message_id: 1000 + messages.length } }) };
+};
 console.error = () => {};
 const env = { WEBHOOK_SECRET: 's', TELEGRAM_BOT_TOKEN: 'b', SKIP_TOPICS: '578',
   AI: { run: async (model, args) => {
@@ -25367,6 +25370,195 @@ console.log(JSON.stringify(out));
         'english': ['I installed the latest version but the screen is black', 'Does anyone know where to download the Naomi BIOS?'],
     }
     FALLBACK_SENTENCES = sum(FALLBACK_SAID.values(), [])
+
+    BRIDGE_DRIVER = r'''
+import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+const src = fs.readFileSync(process.argv[2], 'utf8');
+const worker = (await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'))).default;
+// O D1 de mentira: o mesmo SQL, num sqlite em memoria.
+function d1() {
+  const db = new DatabaseSync(':memory:');
+  const stmt = (sql, args = []) => ({
+    bind: (...a) => stmt(sql, a),
+    run: async () => { db.prepare(sql).run(...args); return { success: true }; },
+    first: async () => db.prepare(sql).get(...args) ?? null,
+    all: async () => ({ results: db.prepare(sql).all(...args) }),
+  });
+  return { prepare: (sql) => stmt(sql), batch: async (list) => { const out = []; for (const s of list) out.push(await s.run()); return out; } };
+}
+// O Gemma de mentira: o idioma vem de LANGS (o texto -> idioma; fora dela, "other"); a traducao e "[idioma] texto".
+const LANGS = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+let aiCalls = 0;
+const ai = { run: async (model, args) => {
+  aiCalls++;
+  if (model.includes('m2m100')) return { translated_text: '<' + args.target_lang + '>' };
+  const text = args.messages[1].content.replace(/^<<<\n/, '').replace(/\n>>>$/, '');
+  const lang = LANGS[text] || 'other';
+  const reply = { lang };
+  for (const l of ['pt', 'en', 'es', 'it']) reply[l] = lang === 'other' || l === lang ? '' : '[' + l + '] ' + text;
+  return { choices: [{ message: { content: JSON.stringify(reply) } }] };
+} };
+const calls = [];
+const failures = {};
+let nextId = 5000;
+globalThis.fetch = async (url, init) => {
+  const u = String(url);
+  const body = JSON.parse(init.body);
+  const m = u.startsWith('https://api.github.com/') ? 'github' : u.split('/').pop();
+  const call = { m };
+  const fields = { chat: body.chat_id, topic: body.message_thread_id, text: body.text, caption: body.caption, html: body.parse_mode,
+    reply: body.reply_parameters && body.reply_parameters.message_id, copy: body.from_chat_id !== undefined ? body.message_id : undefined,
+    edit: m.startsWith('edit') ? body.message_id : undefined };
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined) call[k] = v;
+  calls.push(call);
+  const f = failures[m] && failures[m].shift();
+  if (f) return { ok: false, status: f.status, json: async () => f.json, text: async () => JSON.stringify(f.json) };
+  if (m === 'github') return { ok: true, status: 204, json: async () => ({}), text: async () => '' };
+  if (m.startsWith('edit')) return { ok: true, status: 200, json: async () => ({ ok: true, result: true }) };
+  call.id = ++nextId;
+  return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id: call.id } }) };
+};
+console.error = () => {};
+const T = { pt: 2372, en: 2377, es: 2374, it: 2381 };
+const base = { WEBHOOK_SECRET: 's', TELEGRAM_BOT_TOKEN: 'b', SKIP_TOPICS: '578', BRIDGE_CHAT: 'fliperos15khz',
+  BRIDGE_TOPICS: 'pt:2372,en:2377,es:2374,it:2381', AI: ai };
+let env = Object.assign({ BRIDGE: d1() }, base);
+let id = 100;
+function message(topic, extra = {}) {
+  const m = { message_id: ++id, chat: { id: -1001, username: 'fliperos15khz', type: 'supergroup', is_forum: true },
+    from: { id: 7, first_name: 'Mario', last_name: 'Rossi' } };
+  if (topic) Object.assign(m, { message_thread_id: topic, is_topic_message: true, reply_to_message: { message_id: topic } });
+  return Object.assign(m, extra);
+}
+async function send(update) {
+  calls.length = 0;
+  aiCalls = 0;
+  const jobs = [];
+  await worker.fetch(new Request('https://x/', { method: 'POST', headers: { 'x-telegram-bot-api-secret-token': 's' },
+    body: JSON.stringify(update) }), env, { waitUntil: (p) => jobs.push(p) });
+  await Promise.all(jobs);
+  return { calls: calls.slice(), ai: aiCalls };
+}
+const say = async (m) => Object.assign({ id: m.message_id }, await send({ message: m }));
+const out = {};
+// Texto em italiano no topico italiano; ingles no topico italiano; uma resposta, no topico em portugues, a copia do primeiro.
+out.it = await say(message(T.it, { text: 'Ciao a tutti' }));
+out.en_in_it = await say(message(T.it, { text: 'Hello everyone' }));
+const ptCopy = out.it.calls.find((c) => c.topic === T.pt).id;
+out.reply = await say(message(T.pt, { text: 'Olá Mario', reply_to_message: { message_id: ptCopy } }));
+// Foto com legenda, figurinha, mensagem curta, outro idioma.
+out.photo = await say(message(T.es, { photo: [{ file_id: 'P' }], caption: 'Hola a todos' }));
+out.sticker = await say(message(T.en, { sticker: { file_id: 'S' } }));
+out.short = await say(message(T.pt, { text: 'ok 👍' }));
+out.french = await say(message(T.pt, { text: 'Bonjour à tous' }));
+// Edicoes: as copias e a traducao no proprio topico mudam junto.
+const edited = (m, text) => send({ edited_message: Object.assign(message(T.it, { text }), { message_id: m.id, edit_date: 1 }) });
+out.edit_it = await edited(out.it, 'Ciao a tutti, ciao');
+out.edit_en = await edited(out.en_in_it, 'Hello everyone again');
+// Nada de ponte: comando, mensagem de servico, mensagem de robo, topico Files.
+out.command = await say(message(T.it, { text: '/start' }));
+out.service = await say(message(T.it, { forum_topic_edited: { name: 'Italiano' } }));
+out.bot = await say(message(T.it, { text: 'Ciao a tutti', from: { id: 9, is_bot: true, first_name: 'Bot' } }));
+out.files = await say(message(578, { text: 'Ciao a tutti' }));
+// O resto do grupo continua com as tres traducoes numa resposta; editada, a resposta muda (nao sai outra).
+const general = message(0, { text: 'Olá pessoal' });
+out.general = await say(general);
+out.general_edit = await send({ edited_message: Object.assign({}, general, { text: 'Olá pessoal de novo', edit_date: 1 }) });
+out.topic999 = await say(message(999, { text: 'Olá pessoal' }));
+// Os mesmos numeros de topico em outro grupo nao sao a ponte.
+out.other_chat = await say(message(T.it, { text: 'Ciao a tutti', chat: { id: -2002, username: 'outro', type: 'supergroup' } }));
+// 429: espera o retry_after e manda de novo; figurinha que nao encaminha vai copiada.
+failures.sendMessage = [{ status: 429, json: { ok: false, error_code: 429, parameters: { retry_after: 0.01 } } }];
+out.throttled = await say(message(T.it, { text: 'Ciao a tutti' }));
+failures.forwardMessage = [{ status: 400, json: { ok: false, description: 'Bad Request: message can\'t be forwarded' } }];
+out.unforwardable = await say(message(T.en, { sticker: { file_id: 'S' } }));
+// Um pacote num topico de idioma vai aos outros topicos e o robo dos pacotes faz o card (o GitHub e chamado).
+Object.assign(env, { GITHUB_TOKEN: 't', GITHUB_REPO: 'o/r' });
+out.package = await say(message(T.pt, { document: { file_id: 'Z', file_name: 'Game.fliperos-customgame.zip', file_size: 10 } }));
+// Sem o D1: a ponte funciona, sem a resposta na copia certa.
+env = Object.assign({}, base);
+const first = await say(message(T.it, { text: 'Ciao a tutti' }));
+out.no_db = await say(message(T.pt, { text: 'Olá Mario', reply_to_message: { message_id: first.calls[0].id } }));
+console.log(JSON.stringify(out));
+'''
+
+    @unittest.skipUnless(shutil.which('node'), 'node is not installed')
+    def test_the_language_topics_are_bridged(self):
+        # Os topicos de idioma do grupo (BRIDGE_TOPICS) sao uma ponte: o que se escreve num aparece traduzido nos outros tres,
+        # com a bandeira de onde veio e o nome de quem escreveu. O D1 (aqui um sqlite do node) guarda as copias.
+        if subprocess.run(['node', '-e', "require('node:sqlite')"], capture_output=True).returncode:
+            self.skipTest('node without node:sqlite')
+        langs = {'Ciao a tutti': 'it', 'Ciao a tutti, ciao': 'it', 'Hello everyone': 'en', 'Hello everyone again': 'en',
+                 'Olá Mario': 'pt', 'Hola a todos': 'es', 'Olá pessoal': 'pt', 'Olá pessoal de novo': 'pt'}
+        with tempfile.TemporaryDirectory() as tmp:
+            driver = Path(tmp) / 'driver.mjs'
+            driver.write_text(self.BRIDGE_DRIVER, encoding='utf-8')
+            table = Path(tmp) / 'langs.json'
+            table.write_text(json.dumps(langs, ensure_ascii=False), encoding='utf-8')
+            result = subprocess.run(['node', str(driver), str(ROOT / 'tools/telegram-translate/worker.js'), str(table)],
+                                    capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = json.loads(result.stdout.strip().splitlines()[-1])
+        pt, en, es, it = 2372, 2377, 2374, 2381
+        head = '🇮🇹 <b>Mario Rossi</b>\n'
+        strip = lambda calls: [{k: v for k, v in c.items() if k != 'id'} for c in calls]
+        # Italiano no topico italiano: so as tres copias, uma por topico, traduzidas.
+        self.assertEqual(strip(out['it']['calls']), [
+            {'m': 'sendMessage', 'chat': -1001, 'topic': pt, 'text': head + '[pt] Ciao a tutti', 'html': 'HTML'},
+            {'m': 'sendMessage', 'chat': -1001, 'topic': en, 'text': head + '[en] Ciao a tutti', 'html': 'HTML'},
+            {'m': 'sendMessage', 'chat': -1001, 'topic': es, 'text': head + '[es] Ciao a tutti', 'html': 'HTML'}])
+        # Ingles no topico italiano: ali so a traducao em italiano (resposta), e no topico ingles o texto como veio.
+        self.assertEqual(strip(out['en_in_it']['calls']), [
+            {'m': 'sendMessage', 'chat': -1001, 'topic': it, 'text': '🇮🇹 [it] Hello everyone', 'reply': out['en_in_it']['id']},
+            {'m': 'sendMessage', 'chat': -1001, 'topic': pt, 'text': head + '[pt] Hello everyone', 'html': 'HTML'},
+            {'m': 'sendMessage', 'chat': -1001, 'topic': en, 'text': head + 'Hello everyone', 'html': 'HTML'},
+            {'m': 'sendMessage', 'chat': -1001, 'topic': es, 'text': head + '[es] Hello everyone', 'html': 'HTML'}])
+        # A resposta a copia em portugues vira, em cada topico, resposta a mensagem certa (no italiano, a original).
+        copy_in = {c['topic']: c['id'] for c in out['it']['calls']}
+        replies = {c['topic']: c.get('reply') for c in out['reply']['calls']}
+        self.assertEqual(replies, {en: copy_in[en], es: copy_in[es], it: out['it']['id']})
+        self.assertEqual(out['reply']['calls'][0]['text'], '🇧🇷 <b>Mario Rossi</b>\n[en] Olá Mario')
+        # A foto vai copiada com a legenda traduzida; a figurinha, encaminhada; o curto e o frances, como vieram, sem IA no curto.
+        self.assertEqual(strip(out['photo']['calls']), [
+            {'m': 'copyMessage', 'chat': -1001, 'topic': t, 'copy': out['photo']['id'], 'html': 'HTML',
+             'caption': '🇪🇸 <b>Mario Rossi</b>\n[%s] Hola a todos' % l} for l, t in (('pt', pt), ('en', en), ('it', it))])
+        self.assertEqual(strip(out['sticker']['calls']), [
+            {'m': 'forwardMessage', 'chat': -1001, 'topic': t, 'copy': out['sticker']['id']} for t in (pt, es, it)])
+        self.assertEqual([c['text'] for c in out['short']['calls']], ['🇧🇷 <b>Mario Rossi</b>\nok 👍'] * 3)
+        self.assertEqual(out['short']['ai'], 0)
+        self.assertEqual([c['text'] for c in out['french']['calls']], ['🇧🇷 <b>Mario Rossi</b>\nBonjour à tous'] * 3)
+        # Editar edita as copias (e a traducao no proprio topico), sem mandar nada novo.
+        self.assertEqual(strip(out['edit_it']['calls']), [
+            {'m': 'editMessageText', 'chat': -1001, 'edit': copy_in[t], 'html': 'HTML', 'text': head + '[%s] Ciao a tutti, ciao' % l}
+            for l, t in (('pt', pt), ('en', en), ('es', es))])
+        edits = {c['edit']: c['text'] for c in out['edit_en']['calls']}
+        first = {c['topic']: c['id'] for c in out['en_in_it']['calls']}
+        self.assertEqual(edits, {first[it]: '🇮🇹 [it] Hello everyone again', first[pt]: head + '[pt] Hello everyone again',
+                                 first[en]: head + 'Hello everyone again', first[es]: head + '[es] Hello everyone again'})
+        self.assertTrue(all(c['m'] == 'editMessageText' for c in out['edit_en']['calls']))
+        for case in ('command', 'service', 'bot', 'files'):
+            self.assertEqual(out[case]['calls'], [], case)
+        # O resto do grupo: uma resposta com as tres traducoes; editada, a mesma resposta muda.
+        general = out['general']['calls']
+        self.assertEqual(strip(general), [{'m': 'sendMessage', 'chat': -1001, 'reply': out['general']['id'],
+                                           'text': '🇺🇸 [en] Olá pessoal\n\n🇪🇸 [es] Olá pessoal\n\n🇮🇹 [it] Olá pessoal'}])
+        self.assertEqual(strip(out['general_edit']['calls']), [
+            {'m': 'editMessageText', 'chat': -1001, 'edit': general[0]['id'],
+             'text': '🇺🇸 [en] Olá pessoal de novo\n\n🇪🇸 [es] Olá pessoal de novo\n\n🇮🇹 [it] Olá pessoal de novo'}])
+        self.assertEqual([(c['topic'], c['reply']) for c in out['topic999']['calls']], [(999, out['topic999']['id'])])
+        self.assertEqual(strip(out['other_chat']['calls']), [
+            {'m': 'sendMessage', 'chat': -2002, 'topic': it, 'reply': out['other_chat']['id'],
+             'text': '🇧🇷 [pt] Ciao a tutti\n\n🇺🇸 [en] Ciao a tutti\n\n🇪🇸 [es] Ciao a tutti'}])
+        # O 429 espera e manda de novo (as outras copias, que saem juntas, nao esperam); a figurinha que nao encaminha vai copiada.
+        self.assertEqual([c['topic'] for c in out['throttled']['calls']], [pt, en, es, pt])
+        self.assertEqual([(c['m'], c['topic']) for c in out['unforwardable']['calls']],
+                         [('forwardMessage', pt), ('forwardMessage', es), ('forwardMessage', it), ('copyMessage', pt)])
+        # O pacote: as tres copias e o chamado ao GitHub.
+        self.assertEqual([c['m'] for c in out['package']['calls']], ['copyMessage'] * 3 + ['github'])
+        # Sem o D1, as copias saem, sem resposta.
+        self.assertEqual([c.get('reply') for c in out['no_db']['calls']], [None] * 3)
+        self.assertEqual(len(out['no_db']['calls']), 3)
 
 class SplashTests(unittest.TestCase):
     THEMES = ROOT / 'config/splashscreen'

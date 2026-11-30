@@ -15,6 +15,11 @@ SKIP_TOPICS = "578"
 # .fliperos-customgame.zip ao grupo (precisa do secret GITHUB_TOKEN; sem ele os
 # pacotes nao sao tratados)
 GITHUB_REPO = "juniorterin/fliperOS"
+# Ponte entre os topicos de idioma do grupo: o que se escreve num aparece traduzido nos
+# outros, com o nome de quem escreveu. idioma:topico, o topico e o numero no fim do link
+# dele (t.me/fliperos15khz/NUMERO). O grupo e o nome dele no link (ou o id numerico).
+BRIDGE_CHAT = "fliperos15khz"
+BRIDGE_TOPICS = "pt:2372,en:2377,es:2374,it:2381"
 
 # Pacotes maiores que 2 GB (o arquivo do plano gratuito do Telegram) chegam em partes
 # (JOGO.fliperos-customgame.zip.001, .002...). O KV guarda as partes ate a ultima chegar:
@@ -24,3 +29,13 @@ GITHUB_REPO = "juniorterin/fliperOS"
 [[kv_namespaces]]
 binding = "PARTS"
 id = "a0fa4aa0a41f4d33af0855f5c160707d"
+
+# A ponte guarda qual mensagem e copia de qual (respostas e edicoes seguem nos outros
+# topicos). Um D1, e nao o KV, porque o KV gratis aceita so 1000 escritas por dia e cada
+# mensagem da ponte grava 4 ou 5 linhas. Criado em 2026-11-30 (npx wrangler d1 create
+# fliperos-telegram-bridge); a tabela o proprio Worker cria. Sem o binding, a ponte
+# funciona sem respostas e edicoes.
+[[d1_databases]]
+binding = "BRIDGE"
+database_name = "fliperos-telegram-bridge"
+database_id = "dbf3beb7-7d95-4e11-adec-70b7e9ddbd3f"

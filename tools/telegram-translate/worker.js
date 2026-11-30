@@ -7,6 +7,8 @@
 // Variavel opcional: ALLOWED_CHAT (id numerico do grupo; sem ela, qualquer chat).
 // SKIP_TOPICS: topicos sem traducao (o numero no fim do link do topico,
 // t.me/fliperos15khz/NUMERO), separados por virgula.
+// BRIDGE_CHAT + BRIDGE_TOPICS: os topicos de idioma do grupo (um por idioma), ligados por uma ponte: o que se escreve num
+// aparece traduzido nos outros (bridgeMessage, mais abaixo). D1 BRIDGE: qual mensagem e copia de qual (respostas, edicoes).
 // Pacotes de jogo custom (.fliperos-customgame.zip): vao ao GitHub, que posta os
 // dados no topico Files (dispatchPackage, mais abaixo). Os que vem em partes (.zip.001,
 // .002...) esperam no KV PARTS ate a ultima e vao juntos (collectPart). Um nome quase certo (os pontos e hifens
@@ -384,37 +386,281 @@ async function warnBadName(env, msg) {
   return true;
 }
 
-async function handle(env, msg) {
-  if (await dispatchPackage(env, msg)) return;
-  if (await collectPart(env, msg)) return;
-  if (await warnBadName(env, msg)) return;
+// tg: uma chamada a Bot API, com o resultado. O grupo aceita uns 20 envios do robo por minuto: num 429 com espera curta, o
+// robo espera e tenta de novo (ate duas vezes), dentro dos 30 s do waitUntil.
+async function tg(env, method, body) {
+  for (let attempt = 0; ; attempt++) {
+    const r = await fetch('https://api.telegram.org/bot' + env.TELEGRAM_BOT_TOKEN + '/' + method, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.ok) return j.result;
+    const wait = j.parameters && j.parameters.retry_after;
+    if (r.status === 429 && wait && wait <= 8 && attempt < 2) {
+      await new Promise(resolve => setTimeout(resolve, wait * 1000));
+      continue;
+    }
+    throw new Error(method + ' ' + r.status + ' ' + (j.description || ''));
+  }
+}
+
+// translateAll: o idioma e as traducoes de um texto (Gemma, com o m2m100 nos buracos ou no lugar dele), ou null (curto
+// demais, ou nenhum dos dois achou o idioma).
+async function translateAll(env, text) {
+  if (clean(text).length < MIN_LETTERS) return null;
+  const llm = await translateLlm(env, text);
+  return llm ? fillGaps(env, text, llm) : translateFallback(env, text);
+}
+
+// textIn: o texto no idioma l: a traducao, ou o original (mensagem curta, em outro idioma, ou ja no idioma l).
+function textIn(done, text, l) {
+  if (!done || !NAMES[done.src] || done.src === l) return text;
+  return done.out[l] || text;
+}
+
+// cut: o texto cabendo em n unidades UTF-16 (o que o Telegram conta), sem partir um emoji.
+function cut(s, n) {
+  if (s.length <= n) return s;
+  let t = s.slice(0, n - 1);
+  if (/[\uD800-\uDBFF]$/.test(t)) t = t.slice(0, -1);
+  return t + '…';
+}
+
+// Ponte entre os topicos de idioma do grupo. BRIDGE_TOPICS (wrangler.toml) diz o topico de cada idioma, "pt:2372,en:2377,..."
+// (o numero no fim do link do topico), no grupo BRIDGE_CHAT. O que alguem escreve num desses topicos aparece nos outros,
+// traduzido, com a bandeira do topico de onde veio e o nome de quem escreveu; uma mensagem num idioma que nao e o do topico
+// ganha ali mesmo so a traducao para o idioma do topico. Texto vai como mensagem; foto, video, audio e arquivo com
+// copyMessage e a legenda traduzida; figurinha, enquete e o resto, encaminhados (o Telegram mostra de quem e). Uma resposta
+// sai como resposta a copia certa em cada topico, e uma edicao edita as copias: o D1 BRIDGE guarda qual mensagem e copia de
+// qual (sem ele a ponte funciona, sem respostas e edicoes). As copias e as traducoes nunca voltam ao robo (o Telegram nao
+// entrega as mensagens do proprio robo).
+function bridgeTopics(env, msg) {
+  const want = String(env.BRIDGE_CHAT || '').replace(/^@/, '').toLowerCase();
+  if (!want || (String(msg.chat.id) !== want && String(msg.chat.username || '').toLowerCase() !== want)) return null;
+  const topics = {};
+  for (const item of String(env.BRIDGE_TOPICS || '').split(',')) {
+    const [lang, topic] = item.split(':').map(x => (x || '').trim());
+    if (NAMES[lang] && /^\d+$/.test(topic)) topics[lang] = Number(topic);
+  }
+  return Object.keys(topics).length > 1 ? topics : null;
+}
+
+function topicLang(topics, msg) {
+  if (!topics || !msg.is_topic_message) return '';
+  return Object.keys(topics).find(l => topics[l] === msg.message_thread_id) || '';
+}
+
+const ready = new WeakMap();
+async function bridgeDb(env) {
+  if (!env.BRIDGE) return null;
+  if (!ready.has(env.BRIDGE)) {
+    ready.set(env.BRIDGE, env.BRIDGE.batch([
+      env.BRIDGE.prepare('CREATE TABLE IF NOT EXISTS bridge_messages (chat_id INTEGER NOT NULL, msg_id INTEGER NOT NULL, ' +
+        'grp TEXT NOT NULL, kind TEXT NOT NULL, lang TEXT, at INTEGER, PRIMARY KEY (chat_id, msg_id))'),
+      env.BRIDGE.prepare('CREATE INDEX IF NOT EXISTS bridge_messages_grp ON bridge_messages (grp)'),
+    ]).catch((e) => { ready.delete(env.BRIDGE); throw e; }));
+  }
+  await ready.get(env.BRIDGE);
+  return env.BRIDGE;
+}
+
+// As linhas do D1: cada mensagem (a original, kind "orig", e cada copia: "text", "caption", "forward", ou "reply", a
+// traducao respondida no proprio topico) com o grupo dela (grp, "chat:mensagem" da original) e o idioma. Uma falha do D1 so
+// vai ao log: a ponte segue.
+async function saveRows(env, rows) {
+  try {
+    const db = await bridgeDb(env);
+    if (!db || !rows.length) return;
+    const at = Date.now();
+    await db.batch(rows.map(r => db.prepare('INSERT OR REPLACE INTO bridge_messages (chat_id, msg_id, grp, kind, lang, at) ' +
+      'VALUES (?, ?, ?, ?, ?, ?)').bind(r.chat_id, r.msg_id, r.grp, r.kind, r.lang || '', at)));
+  } catch (e) {
+    console.error('bridge db save: ' + String(e));
+  }
+}
+
+async function rowsOf(env, grp) {
+  try {
+    const db = await bridgeDb(env);
+    if (!db) return [];
+    return (await db.prepare('SELECT chat_id, msg_id, kind, lang FROM bridge_messages WHERE grp = ?').bind(grp).all()).results || [];
+  } catch (e) {
+    console.error('bridge db read: ' + String(e));
+    return [];
+  }
+}
+
+// rowsOfMessage: as copias do grupo a que uma mensagem pertence (a original ou qualquer copia dela).
+async function rowsOfMessage(env, chatId, msgId) {
+  try {
+    const db = await bridgeDb(env);
+    if (!db) return [];
+    const row = await db.prepare('SELECT grp FROM bridge_messages WHERE chat_id = ? AND msg_id = ?').bind(chatId, msgId).first();
+    return row ? rowsOf(env, row.grp) : [];
+  } catch (e) {
+    console.error('bridge db read: ' + String(e));
+    return [];
+  }
+}
+
+function senderName(msg) {
+  if (msg.sender_chat) return msg.author_signature || msg.sender_chat.title || '';
+  const from = msg.from || {};
+  return [from.first_name, from.last_name].filter(Boolean).join(' ') || from.username || '?';
+}
+
+const CAPTIONED = ['photo', 'video', 'animation', 'document', 'audio', 'voice'];
+const FORWARDED = ['sticker', 'video_note', 'poll', 'location', 'venue', 'contact', 'dice', 'story', 'game'];
+function contentKind(msg) {
+  if (msg.text) return 'text';
+  if (CAPTIONED.some(k => msg[k])) return 'caption';
+  if (FORWARDED.some(k => msg[k])) return 'forward';
+  return ''; // mensagens de servico (topico criado, alguem entrou...) ficam de fora
+}
+
+// copyText: o texto de uma copia: "🇮🇹 <b>Mario</b>" e, embaixo, o texto no idioma do topico (cabe no limite do Telegram:
+// 4096 numa mensagem, 1024 numa legenda).
+function copyText(lang, msg, body, kind) {
+  const head = FLAGS[lang] + ' <b>' + escapeHtml(cut(senderName(msg), 64)) + '</b>';
+  return body ? head + '\n' + escapeHtml(cut(body, kind === 'text' ? 3900 : 900)) : head;
+}
+
+async function sendCopy(env, msg, topic, kind, text, replyTo) {
+  const base = { chat_id: msg.chat.id, message_thread_id: topic };
+  if (replyTo) base.reply_parameters = { message_id: replyTo, allow_sending_without_reply: true };
+  const from = { from_chat_id: msg.chat.id, message_id: msg.message_id };
+  if (kind === 'text') return (await tg(env, 'sendMessage', Object.assign({ text, parse_mode: 'HTML' }, base))).message_id;
+  if (kind === 'caption') return (await tg(env, 'copyMessage', Object.assign({ caption: text, parse_mode: 'HTML' }, base, from))).message_id;
+  try {
+    return (await tg(env, 'forwardMessage', Object.assign({ chat_id: msg.chat.id, message_thread_id: topic }, from))).message_id;
+  } catch (e) {
+    return (await tg(env, 'copyMessage', Object.assign({}, base, from))).message_id;
+  }
+}
+
+async function bridgeMessage(env, msg, topics, lang) {
+  const kind = contentKind(msg);
+  const text = msg.text || msg.caption || '';
+  if (!kind || text.startsWith('/') || (msg.from && msg.from.is_bot)) return;
+  const done = text ? await translateAll(env, text) : null;
+  const grp = msg.chat.id + ':' + msg.message_id;
+  const rows = [{ chat_id: msg.chat.id, msg_id: msg.message_id, grp, kind: 'orig', lang }];
+  // Num forum toda mensagem "responde" a abertura do topico: so uma resposta de verdade vira resposta nas copias.
+  const to = msg.reply_to_message && msg.reply_to_message.message_id !== msg.message_thread_id ? msg.reply_to_message.message_id : 0;
+  const replied = to ? await rowsOfMessage(env, msg.chat.id, to) : [];
+  const replyIn = (l) => {
+    const mine = replied.filter(r => r.lang === l);
+    const pick = mine.find(r => r.kind !== 'reply') || mine[0];
+    return pick ? pick.msg_id : 0;
+  };
+  const jobs = [];
+  if (done && NAMES[done.src] && done.src !== lang && done.out[lang]) {
+    jobs.push(tg(env, 'sendMessage', {
+      chat_id: msg.chat.id,
+      message_thread_id: topics[lang],
+      text: cut(FLAGS[lang] + ' ' + done.out[lang], 4096),
+      reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true },
+      link_preview_options: { is_disabled: true },
+    }).then(r => { rows.push({ chat_id: msg.chat.id, msg_id: r.message_id, grp, kind: 'reply', lang }); },
+      e => console.error('bridge reply ' + lang + ': ' + String(e))));
+  }
+  for (const l of Object.keys(topics)) {
+    if (l === lang) continue;
+    const body = kind === 'forward' ? '' : copyText(lang, msg, textIn(done, text, l), kind);
+    jobs.push(sendCopy(env, msg, topics[l], kind, body, replyIn(l)).then(
+      id => { rows.push({ chat_id: msg.chat.id, msg_id: id, grp, kind, lang: l }); },
+      e => console.error('bridge ' + lang + '>' + l + ': ' + String(e))));
+  }
+  await Promise.all(jobs);
+  await saveRows(env, rows);
+}
+
+// Uma mensagem editada num topico da ponte: as copias e a traducao no proprio topico mudam junto.
+async function bridgeEdit(env, msg, topics, lang) {
+  const text = msg.text || msg.caption || '';
+  const rows = (await rowsOf(env, msg.chat.id + ':' + msg.message_id)).filter(r => ['text', 'caption', 'reply'].includes(r.kind));
+  if (!rows.length) return;
+  const done = text ? await translateAll(env, text) : null;
+  await Promise.all(rows.map((r) => {
+    let call;
+    if (r.kind === 'reply') {
+      if (!done || !NAMES[done.src] || done.src === r.lang || !done.out[r.lang]) return null;
+      call = tg(env, 'editMessageText', { chat_id: r.chat_id, message_id: r.msg_id, text: cut(FLAGS[r.lang] + ' ' + done.out[r.lang], 4096),
+        link_preview_options: { is_disabled: true } });
+    } else if (r.kind === 'text') {
+      call = tg(env, 'editMessageText', { chat_id: r.chat_id, message_id: r.msg_id, parse_mode: 'HTML',
+        text: copyText(lang, msg, textIn(done, text, r.lang), 'text') });
+    } else {
+      call = tg(env, 'editMessageCaption', { chat_id: r.chat_id, message_id: r.msg_id, parse_mode: 'HTML',
+        caption: copyText(lang, msg, textIn(done, text, r.lang), 'caption') });
+    }
+    return call.catch(e => { if (!/not modified/i.test(String(e))) console.error('bridge edit: ' + String(e)); });
+  }));
+}
+
+// O resto do grupo: a mensagem ganha uma resposta com as tres traducoes. Editada, a resposta que ela ja tinha muda junto (o
+// D1 guarda qual e; sem ele, ou sem resposta antes, sai uma nova).
+async function translateHere(env, msg, edited) {
   const text = msg.text || msg.caption || '';
   if (!text || text.startsWith('/') || (msg.from && msg.from.is_bot)) return;
   if (env.ALLOWED_CHAT && String(msg.chat.id) !== String(env.ALLOWED_CHAT)) return;
   const skip = String(env.SKIP_TOPICS || '').split(',').map(x => x.trim()).filter(Boolean);
   if (msg.is_topic_message && skip.includes(String(msg.message_thread_id))) return;
-  if (clean(text).length < MIN_LETTERS) return;
-
-  const llm = await translateLlm(env, text);
-  const done = llm ? await fillGaps(env, text, llm) : await translateFallback(env, text);
+  const done = await translateAll(env, text);
   if (!done) return;
   const parts = Object.keys(NAMES).filter(l => l !== done.src && done.out[l]).map(l => FLAGS[l] + ' ' + done.out[l]);
   if (!parts.length) return;
-
+  const reply = cut(parts.join('\n\n'), 4096);
+  const grp = msg.chat.id + ':' + msg.message_id;
+  const before = edited ? (await rowsOf(env, grp)).find(r => r.kind === 'reply') : null;
+  if (before) {
+    await tg(env, 'editMessageText', { chat_id: before.chat_id, message_id: before.msg_id, text: reply,
+      link_preview_options: { is_disabled: true } }).catch(e => { if (!/not modified/i.test(String(e))) throw e; });
+    return;
+  }
   const body = {
     chat_id: msg.chat.id,
-    text: parts.join('\n\n').slice(0, 4000),
-    reply_to_message_id: msg.message_id,
-    allow_sending_without_reply: true,
+    text: reply,
+    reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true },
     link_preview_options: { is_disabled: true },
   };
   if (msg.is_topic_message && msg.message_thread_id) body.message_thread_id = msg.message_thread_id;
-  const r = await fetch('https://api.telegram.org/bot' + env.TELEGRAM_BOT_TOKEN + '/sendMessage', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (!r.ok) throw new Error('sendMessage ' + r.status + ' ' + await r.text());
+  const sent = await tg(env, 'sendMessage', body);
+  await saveRows(env, [{ chat_id: msg.chat.id, msg_id: sent.message_id, grp, kind: 'reply', lang: '' }]);
+}
+
+function isPackageDoc(msg) {
+  const name = (msg.document && msg.document.file_name) || '';
+  return PACKAGE_NAME.test(name) || PART_NAME.test(name) || LOOSE_NAME.test(name);
+}
+
+async function packages(env, msg) {
+  if (await dispatchPackage(env, msg)) return;
+  if (await collectPart(env, msg)) return;
+  if (await warnBadName(env, msg)) return;
+}
+
+async function handle(env, msg, edited) {
+  const topics = bridgeTopics(env, msg);
+  const lang = topicLang(topics, msg);
+  if (lang) {
+    // Um pacote mandado num topico de idioma tambem vai aos outros topicos, e o robo dos pacotes faz o card no Files.
+    try {
+      await (edited ? bridgeEdit : bridgeMessage)(env, msg, topics, lang);
+    } catch (e) {
+      console.error('bridge: ' + String(e));
+    }
+    if (!edited && isPackageDoc(msg)) await packages(env, msg);
+    return;
+  }
+  // Pacotes: so a mensagem nova (editar a legenda de um zip nao faz outro card), e a legenda de um pacote nao se traduz.
+  if (isPackageDoc(msg)) {
+    if (!edited) await packages(env, msg);
+    return;
+  }
+  await translateHere(env, msg, edited);
 }
 
 export default {
@@ -425,7 +671,7 @@ export default {
     }
     const update = await request.json();
     const msg = update.message || update.edited_message;
-    if (msg) ctx.waitUntil(handle(env, msg).catch(e => console.error(String(e))));
+    if (msg && msg.chat) ctx.waitUntil(handle(env, msg, !update.message).catch(e => console.error(String(e))));
     return new Response('ok');
   },
 };

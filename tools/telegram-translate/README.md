@@ -48,6 +48,36 @@ Para um tópico ficar sem tradução (como Files/Arquivos), ponha o número do
 fim do link dele (`t.me/fliperos15khz/NUMERO`) em `SKIP_TOPICS` no
 wrangler.toml, separado por vírgula, e rode `npx wrangler deploy`.
 
+## Ponte entre os tópicos de idioma
+
+O grupo tem um tópico por idioma: 🇧🇷 2372, 🇺🇸 2377, 🇪🇸 2374 e 🇮🇹 2381 (o número
+no fim do link, `t.me/fliperos15khz/NUMERO`). O que alguém escreve num deles aparece
+nos outros três, traduzido, com a bandeira do tópico de onde veio e o nome de quem
+escreveu (`🇮🇹 **Mario Rossi**` e, embaixo, o texto). Cada tópico só tem o próprio
+idioma: uma mensagem em inglês no tópico italiano ganha ali só a tradução em
+italiano, e no tópico inglês aparece como foi escrita. Mensagem curta (`ok 👍`) ou em
+outro idioma vai como veio.
+
+- Foto, vídeo, áudio e arquivo vão copiados, com a legenda traduzida; figurinha,
+  enquete, localização e o resto vão encaminhados (o Telegram mostra de quem é).
+  Comandos, mensagens de robôs e avisos do grupo ficam de fora. Um álbum chega
+  foto por foto.
+- Uma resposta sai como resposta à mensagem certa em cada tópico, e uma mensagem
+  editada edita as cópias. Para isso o Worker guarda qual mensagem é cópia de qual no
+  D1 `fliperos-telegram-bridge` (binding `BRIDGE`; a tabela ele mesmo cria). Sem o
+  D1 a ponte funciona, sem respostas e edições.
+- Um pacote de jogo mandado num tópico de idioma também vai aos outros, e o robô dos
+  pacotes faz o card no Files como sempre.
+- O Telegram deixa um robô mandar umas 20 mensagens por minuto num grupo, e cada
+  mensagem da ponte vira três (ou quatro). Numa conversa muito rápida o Telegram pede
+  para esperar: até 8 s o robô espera e manda; mais que isso, a cópia se perde (o log
+  diz: `npx wrangler tail`).
+- O resto do grupo continua com as três traduções numa resposta. Agora uma mensagem
+  editada muda a resposta que já tinha, em vez de ganhar outra.
+
+Para mudar os tópicos: `BRIDGE_TOPICS` (`idioma:tópico`) e `BRIDGE_CHAT` (o nome do
+grupo no link) no wrangler.toml, e `npx wrangler deploy`.
+
 ## Pacotes de jogo custom (o robô do tópico Files)
 
 O mesmo worker avisa o GitHub quando alguém manda um `JOGO.fliperos-customgame.zip`
