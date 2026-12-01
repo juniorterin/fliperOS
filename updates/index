@@ -122,3 +122,4 @@
 119	08100b62dc6a0b7d0c85160f5beccecfc7067520	a0b8442e53fa2aa1ac1e4d31cb71d25e214f4b79c136a2d525a20df59f42d808	no	The GunCon in PC games: screen flash and BepInEx mods, and a Batocera disk's art in the frontends
 120	596f86330feda2592ee94e2da081568872ff774f	b3a5ef9cd9f8a0277deb6d0224a92588e7be8555d8dd3739e8a028a9540ed68c	no	Custom games on a 31 kHz monitor: 240p at 640x480, and a game bigger than the monitor opens
 121	d79fb3d0ea05b4f2e82f44cdc1ddaac55885d170	ee61471010de94f488244c4d69d48bf806ddf0c96e7678f3dcc654004d61fc38	no	ROM packages in parts, a clone's parent art, and short names for long packages
+122	5a3da1ed627759ca32f1d085ceca18c2f73ac75c	d8f019fc9b500c0026973ea817fb48d84019c14b996134e9e58cb7ed6c38a58c	no	ROM packages: the art the frontends show and what each emulator needs
