@@ -18,7 +18,13 @@ rompack_kinds() {
   local m
   printf '%s\n' "bios|BIOS and parent sets the games need"
   while IFS= read -r m; do
-    [[ -n $m ]] && printf 'media:%s|%s (~/media/%s)\n' "$m" "${ROMPACK_MEDIA_LABELS[$m]:-$m}" "$m"
+    [[ -n $m ]] || continue
+    # Os tipos que so o ES-DE tem (es-de/miximages...): ~/media/.es-de/<sistema>/<tipo>.
+    if [[ $m == es-de/* ]]; then
+      printf 'media:%s|ES-DE: %s (~/media/.es-de)\n' "$m" "${m#es-de/}"
+    else
+      printf 'media:%s|%s (~/media/%s)\n' "$m" "${ROMPACK_MEDIA_LABELS[$m]:-$m}" "$m"
+    fi
   done < <(rompack_tool games "$1" --media-types 2>> "${FLIPEROS_LOG:-/dev/null}")
   printf '%s\n' "nvram|Memory (NVRAM): settings, scores, unlocks" "save|Saves and save states" "cheats|Cheats" \
     "config|Game settings and button remaps"

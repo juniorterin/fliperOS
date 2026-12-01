@@ -44,6 +44,12 @@ atalho (link) e nenhum arquivo especial.
 
 O mesmo nome de pasta de ~/roms vale em ~/media/<tipo>: a arte de
 ~/roms/retroarch/fbneo/sf2.zip esta em ~/media/snap/retroarch/fbneo/sf2.png.
+A arte e procurada como os frontends a procuram (media_places): pela chave
+do sistema nos frontends (o OpenBOR do core AnyBOR e "openbor", a do
+scraper_detect), o nome do jogo e depois o do pai (o CloneOf); num arcade, a
+de ~/media/<tipo>/mame que o Attract-Mode tambem mostra; e os tipos que so o
+ES-DE tem (~/media/.es-de/<sistema>/miximages...). A do MAME vai no pacote
+com a chave do jogo, onde todos os frontends de quem instala a acham.
 
 Os consoles do Batocera filesystem em uso (~/.config/fliperos/batocera.list,
 fliperos-setup/lib/batocera.sh: um disco ou uma pasta da rede com
@@ -98,7 +104,14 @@ OPTIONAL = KINDS[1:]
 # Onde o instalador grava (a partir da home), e o tipo de cada um.
 PREFIXES = (("roms/", "roms"), ("bios/", "bios"), ("media/", "media"), ("nvram/", "nvram"), ("save/", "save"),
             ("cheats/", "cheats"), (".mame/cfg/", "config"), (".mame/hiscore/", "config"), (".hbmame/cfg/", "config"),
-            (".config/retroarch/config/", "config"))
+            (".config/retroarch/config/", "config"), (".mame/artwork/", "bios"), (".hbmame/artwork/", "bios"))
+# A chave do sistema nos frontends (scraper_detect) de uma pasta de jogos que tem
+# outro nome: o OpenBOR abre no core AnyBOR, mas a lista, a arte e os metadados
+# dele sao do sistema "openbor" (~/roms/openbor/Paks, fliperos-openbor-meta).
+FRONTEND_KEYS = {"retroarch/anybor": "openbor"}
+# A arte que so o ES-DE tem (MediaDirectory/<sistema>/<tipo>, lib/frontends.sh):
+# a pasta das que os links levam a ~/media e, num disco sem links, a de dentro.
+MEDIA_LINKS_HOME = os.path.join(".local", "share", "fliperos", "media-links")
 # O que nao e jogo numa pasta de ROMs.
 SKIP_NAMES = {"_info.txt", ".netboot", "Thumbs.db", "desktop.ini", ".DS_Store"}
 # O que o Batocera poe ao lado dos jogos de um console: a lista e a arte dele (o
@@ -230,8 +243,11 @@ def is_arcade(rdir):
 
 
 def target(tid, label, roms, **kw):
+    # samples/artwork: as pastas dos samples (os sons) e da artwork (as molduras, os
+    # paineis dos jogos de LCD) de cada set, <set>.zip ou <set>/, que o emulador le.
     t = {"id": tid, "label": label, "roms": roms, "bios": [], "bios_files": [], "bios_globs": [], "deps": "",
-         "nvram": [], "save": [], "save_all": [], "cheats": [], "config": [], "companions": [], "depth": 1}
+         "nvram": [], "save": [], "save_all": [], "cheats": [], "config": [], "companions": [], "depth": 1,
+         "samples": [], "artwork": [], "config_depth": None, "save_depth": None}
     t.update(kw)
     return t
 
@@ -240,19 +256,29 @@ def all_targets(home):
     """Os alvos: os emuladores do FliperOS e cada core do RetroArch com pasta
     em ~/roms/retroarch. Caminhos a partir da home."""
     out = [
+        # O samplepath e o artpath do mame.ini (config/mame.ini).
         target("mame", "GroovyMAME", ["roms/mame"], bios=["bios/mame"], deps="groovymame", nvram=["nvram/mame"],
-               save=["save/mame"], cheats=["cheats/mame"], config=[".mame/cfg", ".mame/hiscore"]),
+               save=["save/mame"], cheats=["cheats/mame"], config=[".mame/cfg", ".mame/hiscore"],
+               samples=["roms/mame/samples"], artwork=[".mame/artwork"]),
+        # O do paths.ini do hbgroovymame (packaging/assets/hbgroovymame).
         target("hbmame", "HBMAME (hbgroovymame)", ["roms/hbmame"], bios=["bios/hbmame", "bios/mame"], deps="groovymame",
-               nvram=["nvram/hbmame"], save=["save/hbmame"], cheats=["cheats/hbmame"], config=[".hbmame/cfg"]),
+               nvram=["nvram/hbmame"], save=["save/hbmame"], cheats=["cheats/hbmame"], config=[".hbmame/cfg"],
+               samples=["roms/hbmame/samples"], artwork=[".hbmame/artwork"]),
+        # Os cartoes de memoria do Dreamcast (vmu_save_*.bin) sao de todos os jogos dele.
         target("flycast", "Flycast (Dreamcast, Naomi, Atomiswave)", ["roms/dreamcast", "roms/naomi", "roms/naomi2",
                                                                      "roms/atomiswave"],
-               bios_files=["bios/dc"], nvram=["nvram/flycast"], cheats=["cheats/flycast"]),
+               bios_files=["bios/dc"], nvram=["nvram/flycast"], cheats=["cheats/flycast"],
+               vmu=("roms/dreamcast", "nvram/flycast/vmu_save_*")),
+        # Os save states de cada jogo ficam em states/ (config/fliperos-roms).
         target("keisho", "Keisho (Sega Model 2 and 3)", ["roms/model2", "roms/model3"], bios=["bios/mame"],
-               deps="groovymame", nvram=["nvram/model2", "nvram/model3"]),
+               deps="groovymame", nvram=["nvram/model2", "nvram/model3"],
+               save=["nvram/model2/states", "nvram/model3/states"]),
         target("odin", "Odin (Sega Hikaru, Gaelco 3D)", ["roms/odin"], bios_files=["bios/odin"], nvram=["nvram/odin"],
                save=["save/odin"]),
         target("pcsx2", "PCSX2 (PlayStation 2)", ["roms/ps2"], bios_files=["bios/ps2"], save_all=["save/ps2"],
                cheats=[]),
+        # O .acgame diz o dongle (save/namco2x6, sem ele o jogo nao abre) e a memoria
+        # (nvram/namco2x6/<gameid>.bin), com nomes que nao sao o do jogo: namco_files.
         target("pcsx2x6", "PCSX2x6 (Namco System 246/256)", ["roms/namco2x6"], bios_files=["bios/namco2x6"],
                nvram=["nvram/namco2x6"], save=["save/namco2x6"]),
         target("duckstation", "DuckStation (PlayStation)", ["roms/ps1"],
@@ -267,22 +293,56 @@ def all_targets(home):
         cores = sorted(e.name for e in os.scandir(base) if e.is_dir() and not e.name.startswith("."))
     except OSError:
         cores = []
+    # Os paks do OpenBOR na pasta que o frontend le, mesmo sem a do core.
+    if "anybor" not in cores and anybor_dirs(home)[0].startswith("roms/openbor/"):
+        cores.append("anybor")
     out += [retroarch_target(home, core) for core in cores]
     return out + batocera_targets(home, out)
 
 
+def anybor_dirs(home):
+    """As pastas dos paks do OpenBOR (core AnyBOR): a que o frontend le
+    (~/roms/openbor/Paks, scraper_detect; quem instala os recebe nela) e a do
+    core, se for outra (o ~/roms/openbor que ficou pasta, sem o link para
+    retroarch/anybor). Sem nenhum Paks/, a pasta do core."""
+    out, seen = [], set()
+    for rel in ("roms/openbor/Paks", "roms/retroarch/anybor/Paks"):
+        full = os.path.join(home, rel)
+        if os.path.isdir(full) and os.path.realpath(full) not in seen:
+            seen.add(os.path.realpath(full))
+            out.append(rel)
+    return out or ["roms/retroarch/anybor"]
+
+
 def retroarch_target(home, core):
     name, firmware, _, _ = core_info(core)
-    roms = "roms/retroarch/" + core
-    # O OpenBOR (core AnyBOR): os jogos em Paks/, o que o motor grava em Saves/.
-    if os.path.isdir(os.path.join(home, roms, "Paks")):
-        roms += "/Paks"
+    roms, extra = ["roms/retroarch/" + core], []
+    # O OpenBOR (core AnyBOR): os jogos em Paks/, o que o motor grava em Saves/ ao lado.
+    if core == "anybor":
+        roms = anybor_dirs(home)
+        seen = set()
+        for r in roms:
+            saves = os.path.dirname(r) + "/Saves" if r.endswith("/Paks") else r + "/Saves"
+            if os.path.realpath(os.path.join(home, saves)) not in seen:
+                seen.add(os.path.realpath(os.path.join(home, saves)))
+                extra.append(saves)
     deps = "mame2010" if core == "mame2010" else ("groovymame" if re.match(r"^(mame|fbneo|fbalpha)", core) else "")
-    return target("retroarch-" + core, "RetroArch: " + name, [roms],
+    # Os samples e a artwork dos cores de MAME e do FBNeo: na pasta deles dentro do
+    # system_directory (~/bios/fbneo/samples, ~/bios/mame2003-plus/artwork...).
+    support = {}
+    if deps:
+        for kind in ("samples", "artwork"):
+            support[kind] = sorted(os.path.relpath(p, home).replace(os.sep, "/")
+                                   for p in glob.glob(os.path.join(home, "bios", "*", kind)) +
+                                   glob.glob(os.path.join(home, "bios", kind)) if os.path.isdir(p))
+    # Os saves (save/retroarch/<core>, os do MAME 2010 em MAME 2010/mame2010/cfg...) e os
+    # ajustes (config/<core>/<jogo>.cfg, os remapeamentos em config/remaps/<core>/) ficam
+    # em subpastas.
+    return target("retroarch-" + core, "RetroArch: " + name, roms,
                   bios=["bios/mame"] if deps else [], bios_files=["bios/" + f for f in firmware], deps=deps,
-                  nvram=["nvram/retroarch/" + core], save=["save/retroarch"],
-                  save_extra=["roms/retroarch/anybor/Saves"] if core == "anybor" else [],
-                  cheats=["cheats/retroarch"], config=[".config/retroarch/config"], depth=2)
+                  nvram=["nvram/retroarch/" + core], save=["save/retroarch"], save_extra=extra,
+                  cheats=["cheats/retroarch"], config=[".config/retroarch/config"], depth=2, save_depth=4,
+                  config_depth=3, **support)
 
 
 # ── Os consoles do Batocera filesystem ──
@@ -397,7 +457,8 @@ def batocera_targets(home, base):
             if not re.match(r"^[A-Za-z0-9_.+-]+$", core):
                 continue
             base_t, detail = retroarch_target(home, core), core_info(core)[2]
-            rdir = "roms/retroarch/anybor/Paks" if core == "anybor" else "roms/retroarch/" + core
+            # O OpenBOR vai para a pasta que o frontend de quem instala le.
+            rdir = "roms/openbor/Paks" if core == "anybor" else "roms/retroarch/" + core
             if CORE_EXTS.get(core):
                 exts = CORE_EXTS[core] | {".zip", ".7z"}
         else:
@@ -513,12 +574,13 @@ def find_target(home, tid):
 
 def media_key(roms_dir):
     """A pasta de ~/media/<tipo> de uma pasta de ROMs (roms/mame -> mame; o
-    Paks/ do OpenBOR nao conta)."""
+    Paks/ do OpenBOR nao conta), que e a chave do sistema nos frontends: a do
+    core AnyBOR e "openbor" (FRONTEND_KEYS)."""
     key = roms_dir[len("roms/"):] if roms_dir.startswith("roms/") else roms_dir
     for tail in ("/Paks", "/roms"):
         if key.endswith(tail):
             key = key[: -len(tail)]
-    return key
+    return FRONTEND_KEYS.get(key, key)
 
 
 def media_types(home):
@@ -594,7 +656,9 @@ def scan_games(home, t):
     quando dois jogos dariam o mesmo nome em pastas diferentes."""
     games = {}
     for rdir in t["roms"]:
-        entries = [e for e in listdir(real(home, t, rdir)) if not not_a_game(e.name)]
+        # A pasta dos samples do MAME (roms/mame/samples) nao e um jogo.
+        support = {s.rsplit("/", 1)[1] for s in t.get("samples", []) if s.rsplit("/", 1)[0] == rdir}
+        entries = [e for e in listdir(real(home, t, rdir)) if not not_a_game(e.name) and e.name not in support]
         by_stem = {}
         for e in entries:
             try:
@@ -666,14 +730,16 @@ def game_rom_files(home, t, game):
 class Index:
     """Os nomes de uma pasta por nome de jogo: o arquivo sf2.png, o
     sf2.zip.nvmem e a pasta sf2/ sao do jogo sf2. Com depth 2, tambem os das
-    subpastas (os saves do RetroArch ficam numa pasta por core)."""
+    subpastas (os saves do RetroArch ficam numa pasta por core), com 3 os das
+    subpastas delas (config/remaps/<core>/<jogo>.rmp) e assim por diante."""
 
     def __init__(self, home, rel, depth=1, t=None):
         self.map = {}
-        dirs = [rel]
-        if depth > 1:
-            dirs += [rel + "/" + e.name for e in listdir(real(home, t, rel))
+        dirs, level = [rel], [rel]
+        for _ in range(depth - 1):
+            level = [d + "/" + e.name for d in level for e in listdir(real(home, t, d))
                      if e.is_dir(follow_symlinks=False) and not e.name.startswith(".")]
+            dirs += level
         for d in dirs:
             for e in listdir(real(home, t, d)):
                 if e.name in SKIP_NAMES:
@@ -693,16 +759,115 @@ class Index:
 
 def related_dirs(home, t):
     """{tipo: [(pasta, profundidade)]} das pastas onde ha arquivos com o nome
-    do jogo."""
-    out = {"nvram": [(d, 1) for d in t["nvram"]], "save": [(d, t["depth"]) for d in t["save"]] +
-           [(d, 1) for d in t.get("save_extra", [])], "cheats": [(d, t["depth"]) for d in t["cheats"]],
-           "config": [(d, t["depth"]) for d in t["config"]]}
-    out["media"] = [("media/%s/%s" % (m, media_key(r)), 1) for m in media_types(home) for r in t["roms"]]
-    return out
+    do jogo (a arte tem a busca dela, MediaFinder)."""
+    save_depth, config_depth = t.get("save_depth") or t["depth"], t.get("config_depth") or t["depth"]
+    return {"nvram": [(d, 1) for d in t["nvram"]], "save": [(d, save_depth) for d in t["save"]] +
+            [(d, 1) for d in t.get("save_extra", [])], "cheats": [(d, t["depth"]) for d in t["cheats"]],
+            "config": [(d, config_depth) for d in t["config"]]}
 
 
 def indexes(home, t):
     return {kind: [(d, Index(home, d, depth, t)) for d, depth in dirs] for kind, dirs in related_dirs(home, t).items()}
+
+
+# ── A arte, como os frontends a procuram ──
+
+# Os tipos em que o Attract-Mode procura tambem na pasta do MAME, num arcade que
+# nao e o MAME (as linhas artwork do scraper_attract_prepare).
+AM_MAME_TYPES = ("snap", "preview", "logo", "box", "marquee")
+
+def esde_system_dir(home, key):
+    """A pasta do sistema KEY (retroarch/fbneo -> retroarch-fbneo) no
+    MediaDirectory do ES-DE: ~/media/.es-de ou, num disco sem links, a de
+    dentro (media_links_root de lib/scraper.sh)."""
+    name = key.replace("/", "-")
+    for root in (os.path.join(home, "media", ".es-de"), os.path.join(home, MEDIA_LINKS_HOME, ".es-de")):
+        if os.path.isdir(os.path.join(root, name)):
+            return os.path.join(root, name)
+    return None
+
+
+def media_places(home, t, rdir):
+    """[(tipo, pasta no pacote, pasta de verdade)] onde os frontends procuram
+    a arte dos jogos de RDIR, na ordem:
+    - ~/media/TIPO/CHAVE, a do FliperOS (o frontend dele, o painel, os links do
+      ES-DE e do Attract-Mode), a CHAVE do frontend (media_key); num console do
+      Batocera filesystem, os atalhos para a arte dele (t["src"]);
+    - num arcade que nao e o MAME, ~/media/TIPO/mame: o Attract-Mode tambem a
+      mostra (scraper_attract_prepare). No pacote ela vai com a CHAVE do jogo;
+    - os tipos que so o ES-DE tem, pastas de verdade em .es-de/SISTEMA
+      (miximages, fanart, titlescreens, manuals...): es-de/TIPO."""
+    key = media_key(rdir)
+    out = []
+    for m in media_types(home):
+        pkg = "media/%s/%s" % (m, key)
+        out.append((m, pkg, real(home, t, pkg)))
+        if key != "mame" and m in AM_MAME_TYPES and is_arcade(rdir):
+            out.append((m, pkg, os.path.join(home, "media", m, "mame")))
+    sysdir = esde_system_dir(home, system_key(t, rdir) if t else key)
+    if sysdir:
+        for e in sorted(listdir(sysdir), key=lambda e: e.name):
+            if not e.name.startswith(".") and e.is_dir(follow_symlinks=False):
+                out.append(("es-de/" + e.name, "media/.es-de/%s/%s" % (key.replace("/", "-"), e.name), e.path))
+    return out
+
+
+# As informacoes do Arcade Database que o painel e o frontend salvam
+# (fliperos-web GameInfo): ~/media/info/PASTA/SET.IDIOMA.json, uma por idioma, o
+# nome do set com o que nao e letra, numero, ponto, _ ou - trocado por _. Sao do
+# set (o clone tem as dele).
+INFO_TYPE = "info"
+INFO_NAME_BAD = re.compile(r"[^A-Za-z0-9._-]")
+
+
+class MediaFinder:
+    """A arte de cada jogo, como os frontends a acham (web.media_file): o
+    arquivo com o nome do jogo e, sem nenhum, o do pai (o CloneOf), em cada
+    tipo a primeira pasta de media_places que tem algum. Cada pasta e lida uma
+    vez."""
+
+    def __init__(self, home, t, parents=None):
+        self.home, self.t = home, t
+        self.parents = clone_parents(home) if parents is None else parents
+        self.places, self.names = {}, {}
+
+    def listing(self, folder, info=False):
+        """{nome sem a extensao: [arquivos]} de uma pasta de arte (na das
+        informacoes, sem o .IDIOMA.json)."""
+        if (folder, info) not in self.names:
+            out = {}
+            for e in listdir(folder):
+                if e.name.startswith(".") or e.name in SKIP_NAMES:
+                    continue
+                try:
+                    if e.is_dir():
+                        continue
+                except OSError:
+                    continue
+                name = os.path.splitext(e.name)[0]
+                if info and e.name.endswith(".json"):
+                    name = os.path.splitext(name)[0]
+                out.setdefault(name, []).append(e.name)
+            self.names[(folder, info)] = out
+        return self.names[(folder, info)]
+
+    def hits(self, rdir, stem):
+        """{tipo: [(caminho no pacote, arquivo de verdade, nome achado)]}."""
+        if rdir not in self.places:
+            self.places[rdir] = media_places(self.home, self.t, rdir)
+        parent = self.parents.get(stem)
+        art = [stem] + ([parent] if parent and parent != stem else [])
+        out = {}
+        for m, pkg, folder in self.places[rdir]:
+            if m in out:
+                continue
+            info = m == INFO_TYPE
+            have = self.listing(folder, info)
+            for name in [INFO_NAME_BAD.sub("_", stem)] if info else art:
+                if have.get(name):
+                    out[m] = [(pkg + "/" + f, os.path.join(folder, f), name) for f in sorted(have[name])]
+                    break
+        return out
 
 
 def clone_parents(home):
@@ -729,16 +894,66 @@ def clone_parents(home):
     return out
 
 
-def media_hits(ix, stem, parents):
-    """A arte do jogo numa pasta de ~/media/TIPO: a dele e, sem nenhuma, a do
-    pai (o frontend mostra a arte do pai num clone sem a dele: fedata.media,
-    o nome e depois o CloneOf). A do pai vai com o nome dele, como esta aqui:
-    quem instala a acha do mesmo jeito."""
-    own = ix.get(stem)
-    if own:
-        return own
-    parent = parents.get(stem)
-    return ix.get(parent) if parent and parent != stem else []
+# Os nomes de cada pasta de samples e de artwork, lidos uma vez.
+SUPPORT_NAMES = {}
+
+
+def support_files(home, t, stem, parents, deps=()):
+    """Os samples (os sons) e a artwork (as molduras, o painel de um jogo de
+    LCD) do set, do pai e dos sets de que ele precisa (DEPS), que o emulador
+    acha pelo nome do set: <nome>.zip, .7z ou a pasta <nome>/. Vao como BIOS
+    (o que o jogo precisa): [(caminho no pacote, tamanho, tipo)]."""
+    out = []
+    names = [stem] + [n for n in [parents.get(stem)] + sorted(deps) if n and n != stem]
+    for d in t.get("samples", []) + t.get("artwork", []):
+        full = real(home, t, d)
+        if full not in SUPPORT_NAMES:
+            SUPPORT_NAMES[full] = {e.name.lower(): e.name for e in listdir(full)}
+        have = SUPPORT_NAMES[full]
+        for n in names:
+            for cand in (n + ".zip", n + ".7z", n):
+                if cand.lower() in have:
+                    out += [(p, s, "bios") for p, s in tree(home, d + "/" + have[cand.lower()], t)]
+    return out
+
+
+def acgame_fields(path):
+    """{chave: valor} de um .acgame do PCSX2x6 (nome=valor, sem as secoes)."""
+    out = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f.read(1 << 16).splitlines():
+                key, sep, value = line.partition("=")
+                if sep and not line.startswith(("#", ";", "[")):
+                    out.setdefault(key.strip().lower(), value.strip())
+    except OSError:
+        pass
+    return out
+
+
+def namco_files(home, t, game):
+    """O dongle, os cartoes e a memoria de um jogo do Namco System 246/256
+    (PCSX2x6), com os nomes do .acgame, que nao sao o do jogo: o dongle
+    (dongle=, em save/namco2x6, e a copia de como veio em originals/; sem ele
+    o jogo nao abre), os cartoes (card=) e a memoria
+    (nvram/namco2x6/<gameid>.bin): [(caminho no pacote, tamanho, tipo)]."""
+    out = []
+    for n in game["entries"]:
+        if not n.lower().endswith(".acgame"):
+            continue
+        f = acgame_fields(real(home, t, game["dir"] + "/" + n))
+        files = [f.get("dongle", "")] + [v for k, v in f.items() if k == "card" or re.match(r"^card\d*$", k)]
+        for name in files:
+            if not name or "/" in name or "\\" in name or name.startswith("."):
+                continue
+            for rel in ("save/namco2x6/" + name, "save/namco2x6/originals/" + name):
+                out += [(p, s, "save") for p, s in tree(home, rel, t)]
+        gid = f.get("gameid", "")
+        if re.match(r"^[A-Za-z0-9_-]+$", gid):
+            for e in listdir(real(home, t, "nvram/namco2x6")):
+                if os.path.splitext(e.name)[0] == gid:
+                    out += [(p, s, "nvram") for p, s in tree(home, "nvram/namco2x6/" + e.name, t)]
+    return out
 
 
 def shared_bios(home, t):
@@ -754,10 +969,17 @@ def shared_bios(home, t):
     return files
 
 
-def shared_saves(home, t):
+def shared_saves(home, t, dirs=None):
+    """Os saves de todos os jogos do alvo: os cartoes de memoria do PCSX2 e,
+    com um jogo de Dreamcast (DIRS: as pastas dos jogos do pacote), os do
+    Flycast."""
     files = []
     for d in t["save_all"]:
         files += [(p, s) for p, s in tree(home, d) if not p.endswith("/_info.txt")]
+    vmu = t.get("vmu")
+    if vmu and (dirs is None or vmu[0] in dirs):
+        for p in sorted(glob.glob(os.path.join(home, vmu[1]))):
+            files += tree(home, os.path.relpath(p, home).replace(os.sep, "/"))
     return files
 
 
@@ -843,16 +1065,20 @@ def cmd_targets(args):
     return 0
 
 
-def game_summary(home, t, name, game, idx, has_bios, parents=None):
+MEDIA_ORDER = ["snap", "preview", "logo", "box", "marquee", "dmd", "texto"]
+
+
+def media_order(found):
+    return [m for m in MEDIA_ORDER if m in found] + sorted(found - set(MEDIA_ORDER))
+
+
+def game_summary(home, t, name, game, idx, has_bios, finder):
     files = game_rom_files(home, t, game)
-    have = {}
-    for kind, lst in idx.items():
-        if kind == "media":
-            # A arte que o frontend mostra: a do jogo, ou a do pai num clone sem a dele.
-            hits = [p for _, ix in lst for p in media_hits(ix, game["stem"], parents or {})]
-            have["media"] = sorted({p.split("/")[1] for p in hits})
-        else:
-            have[kind] = any(ix.get(game["stem"]) for _, ix in lst)
+    have = {kind: any(ix.get(game["stem"]) for _, ix in lst) for kind, lst in idx.items()}
+    # A arte que os frontends mostram: a do jogo, ou a do pai num clone sem a dele.
+    have["media"] = sorted(finder.hits(game["dir"], game["stem"]))
+    for _, _, kind in namco_files(home, t, game):
+        have[kind] = True
     if not have.get("save") and t.get("saves_from"):
         stem = game["stem"]
         have["save"] = any(n == stem or n.startswith(stem + ".") for n in batocera_save_names(t))
@@ -873,11 +1099,9 @@ def cmd_games(args):
     games = scan_games(home, t)
     if args.media_types:
         # Os tipos de arte (as pastas de ~/media) que algum jogo do alvo tem, um por linha.
-        parents = clone_parents(home)
-        found = {p.split("/")[1] for _, ix in indexes(home, t)["media"] for g in games.values()
-                 for p in media_hits(ix, g["stem"], parents)}
-        order = ["snap", "preview", "logo", "box", "marquee", "dmd", "texto"]
-        for m in [m for m in order if m in found] + sorted(found - set(order)):
+        finder = MediaFinder(home, t)
+        found = {m for g in games.values() for m in finder.hits(g["dir"], g["stem"])}
+        for m in media_order(found):
             print(m)
         return 0
     if args.text:
@@ -887,13 +1111,11 @@ def cmd_games(args):
         return 0
     idx = indexes(home, t)
     has_bios = bool(t["bios"] and t["deps"]) or bool(shared_bios(home, t))
-    parents = clone_parents(home)
-    out = [game_summary(home, t, n, g, idx, has_bios, parents)
+    finder = MediaFinder(home, t)
+    out = [game_summary(home, t, n, g, idx, has_bios, finder)
            for n, g in sorted(games.items(), key=lambda kv: kv[0].lower())]
     # Os tipos de arte que os jogos deste alvo tem (cada um uma escolha na tela).
-    found = {m for g in out for m in g["has"].get("media", [])}
-    order = ["snap", "preview", "logo", "box", "marquee", "dmd", "texto"]
-    media = [m for m in order if m in found] + sorted(found - set(order))
+    media = media_order({m for g in out for m in g["has"].get("media", [])})
     json.dump({"target": t["id"], "label": t["label"], "folders": t.get("shown", t["roms"]), "games": out,
                "arcade": any(is_arcade(r) for r in t["roms"]), "media_types": media,
                "kinds": list(KINDS), "shared_save": bool(shared_saves(home, t))}, sys.stdout, ensure_ascii=False)
@@ -930,6 +1152,9 @@ def launch_argv(key, stem, path):
         return [X11, by_name[key], stem]
     if key in by_file:
         return [X11] + by_file[key] + [path]
+    # O OpenBOR abre no core AnyBOR (a linha openbor do scraper_attract_emulator).
+    if key == "openbor":
+        key = "retroarch/anybor"
     if key.startswith("retroarch/"):
         return [KMS, "retroarch", "-L", os.path.join(RA_CORES, key[len("retroarch/"):] + "_libretro.so"), path]
     return None
@@ -1007,8 +1232,7 @@ def install_group(home, group, entries, t=None):
     folder = os.path.join(home, "roms", "custom", group)
     makedirs(folder)
     used, count = set(), 0
-    media = media_types(home)
-    parents = clone_parents(home)
+    finder = MediaFinder(home, t)
     for stem, key, rel, title in entries:
         argv = launch_argv(key, stem, real(home, t, rel))
         if argv is None:
@@ -1025,32 +1249,29 @@ def install_group(home, group, entries, t=None):
         give(path + ".new")
         os.replace(path + ".new", path)
         count += 1
-        # A arte do jogo, ligada com o nome do .sh (o frontend a procura assim); a
-        # de um clone sem a dele e a do pai.
-        for m in media:
-            src_dir = real(home, t, "media/%s/%s" % (m, key))
-            entries_here = listdir(src_dir)
-            base = stem
-            if not any(e.name == stem or e.name.startswith(stem + ".") for e in entries_here) and parents.get(stem):
-                base = parents[stem]
-            for e in entries_here:
-                if e.name == base or e.name.startswith(base + "."):
-                    dst_dir = os.path.join(home, "media", m, "custom", group)
-                    makedirs(dst_dir)
-                    dst = os.path.join(dst_dir, name + e.name[len(base):])
-                    if os.path.lexists(dst):
-                        if not os.path.islink(dst):
-                            continue
-                        os.remove(dst)
-                    # Dos atalhos para a arte do Batocera (refeitos quando ela muda): o arquivo de verdade.
-                    target = e.path
-                    if e.is_symlink() and src_dir.startswith(batocera_media_root(home) + os.sep):
-                        target = os.readlink(e.path)
-                    os.symlink(target, dst)
-                    try:
-                        os.lchown(dst, *(owner() or (-1, -1)))
-                    except OSError:
-                        pass
+        # A arte do jogo, ligada com o nome do .sh (o frontend a procura assim), a
+        # que os frontends mostram dele (MediaFinder): a de um clone sem a dele e a
+        # do pai. Os tipos do ES-DE nao tem pasta no grupo.
+        for m, hits in finder.hits(rel.rsplit("/", 1)[0], stem).items():
+            if m.startswith("es-de/"):
+                continue
+            for _, full, base in hits:
+                dst_dir = os.path.join(home, "media", m, "custom", group)
+                makedirs(dst_dir)
+                dst = os.path.join(dst_dir, name + os.path.basename(full)[len(base):])
+                if os.path.lexists(dst):
+                    if not os.path.islink(dst):
+                        continue
+                    os.remove(dst)
+                # Dos atalhos para a arte do Batocera (refeitos quando ela muda): o arquivo de verdade.
+                target = full
+                if os.path.islink(full) and full.startswith(batocera_media_root(home) + os.sep):
+                    target = os.readlink(full)
+                os.symlink(target, dst)
+                try:
+                    os.lchown(dst, *(owner() or (-1, -1)))
+                except OSError:
+                    pass
     return count
 
 
@@ -1115,31 +1336,49 @@ def collect(home, t, chosen, kinds, progress, media_sel=None):
 
     for n in chosen:
         add(game_rom_files(home, t, games[n]), "roms")
+    finder = MediaFinder(home, t)
     if "bios" in kinds:
+        deps = set()
         if t["deps"]:
             deps = mame_dependencies(t["deps"], [games[n]["stem"] for n in chosen], progress)
             if deps is None:
                 notes.append("the BIOS and parent sets could not be found out (no MAME game list here)")
+                deps = set()
             elif deps:
                 roms, bios = dependency_files(home, t, deps)
                 add(roms, "roms")
                 add(bios, "bios")
         add(shared_bios(home, t), "bios")
+        # Os samples e a artwork de cada jogo (do pai e dos sets de que ele precisa tambem).
+        for n in chosen:
+            for p, s, kind in support_files(home, t, games[n]["stem"], finder.parents, deps):
+                add([(p, s)], kind)
     if "save" in kinds:
-        add(shared_saves(home, t), "save")
+        add(shared_saves(home, t, {games[n]["dir"] for n in chosen}), "save")
+    # O dongle, os cartoes e a memoria de um jogo do Namco System 246/256 (os nomes do .acgame).
+    for n in chosen:
+        for p, s, kind in namco_files(home, t, games[n]):
+            if kind in kinds:
+                add([(p, s)], kind)
     idx = indexes(home, t)
-    # A arte de um clone sem a dele e a do pai, como o frontend a mostra.
-    parents = clone_parents(home) if "media" in kinds else {}
     for kind in OPTIONAL:
-        if kind not in kinds or kind == "bios":
+        if kind not in kinds or kind in ("bios", "media"):
             continue
         for _, ix in idx.get(kind, []):
             for n in chosen:
-                stem = games[n]["stem"]
-                for p in media_hits(ix, stem, parents) if kind == "media" else ix.get(stem):
-                    if kind == "media" and media_sel is not None and p.split("/")[1] not in media_sel:
-                        continue
+                for p in ix.get(games[n]["stem"]):
                     add(tree(home, p, t), kind)
+    # A arte que os frontends mostram de cada jogo (MediaFinder): a de um clone sem a
+    # dele e a do pai; a que vem de outra pasta (a do MAME, num arcade) vai com a
+    # chave do jogo (t["map"]: o caminho no pacote -> o arquivo).
+    if "media" in kinds:
+        for n in chosen:
+            for m, hits in finder.hits(games[n]["dir"], games[n]["stem"]).items():
+                if media_sel is not None and m not in media_sel:
+                    continue
+                for pkg, full, _ in hits:
+                    t.setdefault("map", {})[pkg] = full
+                    add(tree(home, pkg, t), "media")
     # Os saves que o Batocera fez, depois dos daqui (o mesmo nome no pacote: vale o daqui).
     if "save" in kinds and t.get("saves_from"):
         src, dest = t["saves_from"]

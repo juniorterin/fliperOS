@@ -53,8 +53,14 @@ function rpKinds() {
 }
 
 const rpKindLabel = (k) => (k.startsWith("media:") ? rpMediaLabel(k.slice(6)) : t("rp_kind_" + k));
-const rpKindHint = (k) => (k.startsWith("media:") ? t("rp_media_hint").replace("%s", "~/media/" + k.slice(6)) : t("rp_kind_hint_" + k));
-const rpMediaLabel = (m) => { const s = t("rp_media_" + m); return s === "rp_media_" + m || !s ? m : s; };
+// Os tipos que so o ES-DE tem (es-de/miximages...) ficam em ~/media/.es-de/<sistema>/.
+const rpMediaPath = (m) => (m.startsWith("es-de/") ? "~/media/.es-de/…/" + m.slice(6) : "~/media/" + m);
+const rpKindHint = (k) => (k.startsWith("media:") ? t("rp_media_hint").replace("%s", rpMediaPath(k.slice(6))) : t("rp_kind_hint_" + k));
+const rpMediaLabel = (m) => {
+  if (m.startsWith("es-de/")) return "ES-DE: " + m.slice(6);
+  const s = t("rp_media_" + m);
+  return s === "rp_media_" + m || !s ? m : s;
+};
 
 function rpProgress(box, label) {
   const bar = meter(0);
