@@ -33032,6 +33032,155 @@ class RomPackTests(unittest.TestCase):
             self.assertEqual(os.readlink(dst / 'media/preview/custom/Ambulancia/Emergency Call Ambulance (Japan).mp4'),
                              str(dst / 'media/preview/model3/eca.mp4'))
 
+    def test_an_openbor_package_takes_the_art_the_frontend_shows_under_openbor(self):
+        # 2026-12-01: um pacote do AnyBOR (25 paks, 5,9 GB) saiu sem arte nenhuma. O frontend, o scraper e o
+        # fliperos-openbor-meta guardam a arte do OpenBOR em ~/media/TIPO/openbor (a chave do sistema, scraper_detect), e
+        # o pacote procurava em ~/media/TIPO/retroarch/anybor. No gabinete .241 o ~/roms/openbor tinha ficado pasta (com o
+        # Paks/ vazio) e os paks em ~/roms/retroarch/anybor/Paks.
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / 'src', Path(tmp) / 'dst'
+            for rel, data in (('roms/retroarch/anybor/Paks/Gunman.pak', 'pak'), ('roms/retroarch/anybor/Saves/Gunman.cfg', 'cfg'),
+                              ('roms/retroarch/anybor/Saves/default.cfg', 'all'), ('roms/openbor/Paks/_info.txt', 'info'),
+                              ('media/snap/openbor/Gunman.png', 'snap'), ('media/texto/openbor/Gunman.txt', 'text'),
+                              ('media/snap/retroarch/anybor/_info.txt', 'info')):
+                self.put(src, rel, data)
+            self.put(src, '.config/fliperos/game-meta.tsv', 'openbor\tGunman\tTitle\tGunman Clive\n')
+            self.put(src, '.local/share/fliperos/lists/OpenBOR.txt', '#Name;Title;Emulator\nGunman;Gunman Clive;OpenBOR\n')
+            games = json.loads(self.run_tool(src, 'games', 'retroarch-anybor').stdout)
+            self.assertEqual(games['media_types'], ['snap', 'texto'])
+            game = games['games'][0]
+            self.assertEqual((game['name'], game['key'], game['has']['media'], game['has']['save'], game['group_ok']),
+                             ('Gunman', 'openbor', ['snap', 'texto'], True, True))
+            self.assertEqual(self.run_tool(src, 'games', 'retroarch-anybor', '--media-types').stdout.split(), ['snap', 'texto'])
+            done = self.run_tool(src, 'create', '--target', 'retroarch-anybor', '--title', 'Beat', '--game', 'Gunman',
+                                 '--group', 'Beat')
+            self.assertEqual(done.returncode, 0, done.stderr)
+            zpath = src / 'pk' / 'Beat.fliperos-retroarch-anybor.zip'
+            with zipfile.ZipFile(zpath) as zf:
+                names = set(zf.namelist())
+                cfg = zf.read('fliperos-package.cfg').decode()
+            self.assertEqual(names, {'fliperos-package.cfg', 'roms/retroarch/anybor/Paks/Gunman.pak',
+                                     'roms/retroarch/anybor/Saves/Gunman.cfg', 'media/snap/openbor/Gunman.png',
+                                     'media/texto/openbor/Gunman.txt'})
+            self.assertIn('meta=openbor\tGunman\tTitle\tGunman Clive\n', cfg)
+            # O grupo abre o pak no core AnyBOR, com a arte do OpenBOR.
+            self.assertIn('anybor_libretro.so', (src / 'roms/custom/Beat/Gunman Clive.sh').read_text())
+            self.assertEqual(os.readlink(src / 'media/snap/custom/Beat/Gunman Clive.png'), str(src / 'media/snap/openbor/Gunman.png'))
+            done = self.run_tool(dst, 'install', str(zpath))
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual((dst / 'media/snap/openbor/Gunman.png').read_text(), 'snap')
+            self.assertTrue((dst / 'roms/custom/Beat/Gunman Clive.sh').exists())
+            # Com o ~/roms/openbor como o fliperos-roms o deixa (um link para retroarch/anybor), o pak vai para a pasta que
+            # o frontend le, e a mesma pasta nao conta duas vezes.
+            other = Path(tmp) / 'linked'
+            self.put(other, 'roms/retroarch/anybor/Paks/Moonblade.pak', 'pak2')
+            self.put(other, 'media/logo/openbor/Moonblade.png', 'logo')
+            (other / 'roms/openbor').symlink_to('retroarch/anybor')
+            games = json.loads(self.run_tool(other, 'games', 'retroarch-anybor').stdout)
+            self.assertEqual([(g['name'], g['folder'], g['has']['media']) for g in games['games']],
+                             [('Moonblade', 'roms/openbor/Paks', ['logo'])])
+            self.assertEqual(self.run_tool(other, 'create', '--target', 'retroarch-anybor', '--title', 'M', '--game',
+                                           'Moonblade').returncode, 0)
+            with zipfile.ZipFile(other / 'pk' / 'M.fliperos-retroarch-anybor.zip') as zf:
+                self.assertEqual(set(zf.namelist()), {'fliperos-package.cfg', 'roms/openbor/Paks/Moonblade.pak',
+                                                      'media/logo/openbor/Moonblade.png'})
+
+    def test_the_art_is_found_like_the_frontends_find_it(self):
+        # O nome exato do jogo (o "Dr" nao leva a arte do "Dr. Mario (USA)"); num arcade que nao e o MAME, a arte de
+        # ~/media/TIPO/mame que o Attract-Mode tambem mostra, no pacote com a chave do jogo; e os tipos que so o ES-DE
+        # tem (pastas de verdade em ~/media/.es-de/SISTEMA; as que sao links levam a ~/media e ja contam).
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / 'src', Path(tmp) / 'dst'
+            for rel, data in (('roms/naomi/ikaruga.zip', 'rom'), ('roms/naomi/mvsc2.zip', 'rom'),
+                              ('media/snap/mame/ikaruga.png', 'mame-snap'), ('media/logo/naomi/ikaruga.png', 'own-logo'),
+                              ('media/logo/mame/ikaruga.png', 'mame-logo'), ('media/snap/naomi/mvsc2.png', 'own-snap'),
+                              ('media/.es-de/naomi/miximages/ikaruga.png', 'mix'),
+                              # As informacoes do Arcade Database (SET.IDIOMA.json) sao do set, sem a pasta do MAME.
+                              ('media/info/naomi/ikaruga.en.json', '{}'), ('media/info/naomi/ikaruga.pt.json', '{}'),
+                              ('media/info/mame/mvsc2.en.json', '{}'),
+                              ('roms/retroarch/fceumm/Dr. Mario (USA).nes', 'rom'), ('roms/retroarch/fceumm/Dr.nes', 'rom'),
+                              ('media/snap/retroarch/fceumm/Dr. Mario (USA).png', 'drm')):
+                self.put(src, rel, data)
+            (src / 'media/.es-de/naomi/screenshots').symlink_to('../../snap/naomi')
+            games = {g['name']: g for g in json.loads(self.run_tool(src, 'games', 'flycast').stdout)['games']}
+            self.assertEqual(games['ikaruga']['has']['media'], ['es-de/miximages', 'info', 'logo', 'snap'])
+            self.assertEqual(games['mvsc2']['has']['media'], ['snap'])
+            self.assertEqual(self.run_tool(src, 'games', 'flycast', '--media-types').stdout.split(),
+                             ['snap', 'logo', 'es-de/miximages', 'info'])
+            done = self.run_tool(src, 'create', '--target', 'flycast', '--title', 'Naomi', '--game', 'ikaruga',
+                                 '--game', 'mvsc2')
+            self.assertEqual(done.returncode, 0, done.stderr)
+            zpath = src / 'pk' / 'Naomi.fliperos-flycast.zip'
+            with zipfile.ZipFile(zpath) as zf:
+                names = set(zf.namelist())
+                self.assertEqual(zf.read('media/snap/naomi/ikaruga.png'), b'mame-snap')
+                # A propria vence a do MAME.
+                self.assertEqual(zf.read('media/logo/naomi/ikaruga.png'), b'own-logo')
+            self.assertEqual(names, {'fliperos-package.cfg', 'roms/naomi/ikaruga.zip', 'roms/naomi/mvsc2.zip',
+                                     'media/snap/naomi/ikaruga.png', 'media/logo/naomi/ikaruga.png',
+                                     'media/.es-de/naomi/miximages/ikaruga.png', 'media/snap/naomi/mvsc2.png',
+                                     'media/info/naomi/ikaruga.en.json', 'media/info/naomi/ikaruga.pt.json'})
+            done = self.run_tool(dst, 'install', str(zpath))
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual((dst / 'media/.es-de/naomi/miximages/ikaruga.png').read_text(), 'mix')
+            # So a arte do ES-DE pedida.
+            self.assertEqual(self.run_tool(src, 'create', '--target', 'flycast', '--title', 'Mix', '--game', 'ikaruga',
+                                           '--kinds', 'media:es-de/miximages').returncode, 0)
+            with zipfile.ZipFile(src / 'pk' / 'Mix.fliperos-flycast.zip') as zf:
+                self.assertEqual(set(zf.namelist()), {'fliperos-package.cfg', 'roms/naomi/ikaruga.zip',
+                                                      'media/.es-de/naomi/miximages/ikaruga.png'})
+            nes = {g['name']: g for g in json.loads(self.run_tool(src, 'games', 'retroarch-fceumm').stdout)['games']}
+            self.assertEqual((nes['Dr']['has']['media'], nes['Dr. Mario (USA)']['has']['media']), ([], ['snap']))
+
+    def test_each_emulator_takes_the_files_its_games_need(self):
+        # Os arquivos que o emulador acha por outro nome ou noutra pasta: os samples e a artwork do MAME (e a pasta dos
+        # samples nao e um jogo), o dongle e a memoria do Namco 246/256 (os nomes do .acgame), os save states do Keisho, os
+        # remapeamentos e os saves do RetroArch nas subpastas, e os cartoes de memoria do Dreamcast.
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / 'src', Path(tmp) / 'dst'
+            acgame = '[game]\nname=Tekken 5\ngameid=TEK51\nplatform=256\n\n[data]\nsubdir=TK5_A\nelf=boot.elf\ndongle=TEK51_A.ps2\n'
+            for rel, data in (('roms/mame/dkong.zip', 'rom'), ('roms/mame/samples/dkong.zip', 'snd'),
+                              ('.mame/artwork/dkong.zip', 'art'), ('roms/namco2x6/TK5_A.acgame', acgame),
+                              ('roms/namco2x6/TK5_A/boot.elf', 'elf'), ('save/namco2x6/TEK51_A.ps2', 'dongle'),
+                              ('save/namco2x6/originals/TEK51_A.ps2', 'dongle0'), ('nvram/namco2x6/TEK51.bin', 'nv'),
+                              ('roms/model2/daytona.zip', 'rom'), ('nvram/model2/states/daytona.sta', 'state'),
+                              ('roms/retroarch/snes9x/Mario.sfc', 'rom'), ('.config/retroarch/config/remaps/Snes9x/Mario.rmp', 'rmp'),
+                              ('save/retroarch/Mario.srm', 'srm'), ('roms/retroarch/mame2010/sf2.zip', 'rom'),
+                              ('save/retroarch/MAME 2010/mame2010/cfg/sf2.cfg', 'cfg'),
+                              ('roms/dreamcast/Sonic.gdi', 'gdi'), ('roms/naomi/mvsc2.zip', 'rom'),
+                              ('nvram/flycast/vmu_save_A1.bin', 'vmu')):
+                self.put(src, rel, data)
+            self.assertEqual([ln.split('|')[0] for ln in self.run_tool(src, 'games', 'mame', '--text').stdout.splitlines()],
+                             ['dkong'])
+            namco = json.loads(self.run_tool(src, 'games', 'pcsx2x6').stdout)['games'][0]
+            self.assertTrue(namco['has']['save'] and namco['has']['nvram'])
+
+            def packed(target, *games):
+                argv = ['create', '--target', target, '--title', target + '-' + games[0]]
+                for g in games:
+                    argv += ['--game', g]
+                done = self.run_tool(src, *argv)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                with zipfile.ZipFile(src / 'pk' / ('%s-%s.fliperos-%s.zip' % (target, games[0], target))) as zf:
+                    return set(zf.namelist()) - {'fliperos-package.cfg'}
+
+            self.assertEqual(packed('mame', 'dkong'), {'roms/mame/dkong.zip', 'roms/mame/samples/dkong.zip',
+                                                       '.mame/artwork/dkong.zip'})
+            self.assertEqual(packed('pcsx2x6', 'TK5_A'), {'roms/namco2x6/TK5_A.acgame', 'roms/namco2x6/TK5_A/boot.elf',
+                                                          'save/namco2x6/TEK51_A.ps2', 'save/namco2x6/originals/TEK51_A.ps2',
+                                                          'nvram/namco2x6/TEK51.bin'})
+            self.assertEqual(packed('keisho', 'daytona'), {'roms/model2/daytona.zip', 'nvram/model2/states/daytona.sta'})
+            self.assertEqual(packed('retroarch-snes9x', 'Mario'), {'roms/retroarch/snes9x/Mario.sfc', 'save/retroarch/Mario.srm',
+                                                                   '.config/retroarch/config/remaps/Snes9x/Mario.rmp'})
+            self.assertEqual(packed('retroarch-mame2010', 'sf2'), {'roms/retroarch/mame2010/sf2.zip',
+                                                                   'save/retroarch/MAME 2010/mame2010/cfg/sf2.cfg'})
+            self.assertEqual(packed('flycast', 'Sonic'), {'roms/dreamcast/Sonic.gdi', 'nvram/flycast/vmu_save_A1.bin'})
+            self.assertEqual(packed('flycast', 'mvsc2'), {'roms/naomi/mvsc2.zip'})
+            # Quem instala recebe a artwork do MAME no lugar dela.
+            done = self.run_tool(dst, 'install', str(src / 'pk' / 'mame-dkong.fliperos-mame.zip'))
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual((dst / '.mame/artwork/dkong.zip').read_text(), 'art')
+
     def test_the_installer_refuses_paths_outside_the_game_folders(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
