@@ -243,7 +243,7 @@ class ProgramTests(unittest.TestCase):
                                            fe.OPT_SOUNDS, fe.OPT_POWER])
         mm.cursor = self.row_of(mm, "mame:garou", online=False)
         mm.act("tab")
-        for _ in range(11):
+        for _ in range(12):
             mm.act("down")                            # past the game's and the Matchmaker's: TRANSITION, not VIEW
         self.assertEqual(mm.ov["sel"], fe.OPT_TRANSITION)
         mm.act("up")
@@ -268,11 +268,11 @@ class ProgramTests(unittest.TestCase):
     def test_the_tab_has_a_matchmaker_options_area(self):
         fe = self.prog.fefront
         mm = self.make()
-        keys = ["player", "connection", "show", "auto", "relay", "sonar"]
+        keys = ["player", "pin", "connection", "show", "auto", "relay", "sonar"]
         self.assertEqual(mm.tab_sections(), [("MATCHMAKER OPTIONS", keys)])
         rows = mm.tab_rows()
-        self.assertEqual(rows[5:11], [("row", k) for k in keys])
-        self.assertEqual(rows[11], fe.OPT_TRANSITION)
+        self.assertEqual(rows[5:12], [("row", k) for k in keys])
+        self.assertEqual(rows[12], fe.OPT_TRANSITION)
         mm.cursor = self.row_of(mm, "mame:garou", online=False)
         mm.act("tab")
         for _ in range(5):
@@ -283,7 +283,7 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(mm.overlay, "rename")
         mm.act("b2")
         mm.overlay, mm.ov = "options", {"sel": ("row", "player")}
-        for _ in range(4):
+        for _ in range(5):
             mm.act("down")
         self.assertEqual((mm.ov["sel"], mm.option_on("relay")), (("row", "relay"), False))
         mm.act("b1")
@@ -676,6 +676,69 @@ class ProgramTests(unittest.TestCase):
         return Party
 
     # ── The favourites of the Matchmaker and the notice of a party in one ──
+    # ── The backup PIN: the online identity sealed for the cloud (feident.py) ──
+    def fake_ident(self, mm, pending=False):
+        class WrongPin(Exception):
+            pass
+        ident = types.SimpleNamespace(PIN_LEN=6, WrongPin=WrongPin, saved=[], pending=[pending],
+                                      available=lambda: True, pin_ok=lambda p: len(p) == 6 and p.isdigit())
+        ident.save = lambda secret, pin: ident.saved.append((secret, pin))
+        ident.has_pin = lambda: bool(ident.saved)
+        ident.pending_restore = lambda: ident.pending[0]
+
+        def restore(pin):
+            if pin != "482913":
+                raise WrongPin()
+            ident.pending[0] = False
+            return "ab" * 32
+        ident.restore = restore
+        self.addCleanup(setattr, mm, "ident", mm.ident)
+        mm.ident = ident
+        return ident
+
+    def test_the_backup_pin_seals_this_cabinets_identity(self):
+        mm = self.make()
+        ident = self.fake_ident(mm)
+        self.online.secret = "cd" * 32
+        mm.act("tab")
+        mm.ov["sel"] = ("row", "pin")
+        mm.draw(time.monotonic())                                            # NOT SET
+        mm.act("b1")
+        self.assertEqual((mm.overlay, mm.ov["allow"], mm.ov["max"]), ("rename", "0123456789", 6))
+        mm.ov["save"]("12345")                                              # too short
+        self.assertEqual(mm.toast[0], "THE PIN IS 6 NUMBERS")
+        mm.ov["save"]("482913")
+        self.assertEqual(ident.saved, [("cd" * 32, "482913")])
+        self.assertTrue(mm.toast[0].startswith("BACKUP PIN SAVED"))
+
+    def test_a_reinstalled_cabinet_asks_the_pin_before_making_a_new_id(self):
+        mm = self.make()
+        ident = self.fake_ident(mm, pending=True)
+        made = []
+        self.addCleanup(setattr, mm.fo, "Online", mm.fo.Online)
+        mm.fo.Online = lambda nick: made.append(nick) or self.shots.FakeOnline()
+        mm.online = None
+        mm.result = "ok"
+        mm.finish_check()
+        self.assertEqual((mm.screen, made), ("restore", []))                # no new identity yet
+        mm.draw(time.monotonic())
+        mm.act("b1")                                                        # TYPE THE PIN
+        self.assertEqual(mm.overlay, "rename")
+        save = mm.ov["save"]
+        save("000000")
+        self.assertEqual((mm.toast[0], mm.screen), ("WRONG PIN", "restore"))
+        save("482913")
+        self.assertEqual((mm.screen, len(made)), ("home", 1))               # the same player again, online
+        # NEW ID: a new player (the backup stays where it is).
+        mm2 = self.make()
+        self.fake_ident(mm2, pending=True)
+        mm2.online = None
+        mm2.result = "ok"
+        mm2.finish_check()
+        mm2.act("right")
+        mm2.act("b1")
+        self.assertEqual(mm2.screen, "home")
+
     def test_the_matchmaker_keeps_its_own_favourites_up_to_fifty(self):
         mm = self.make()
         mm.cursor = self.row_of(mm, "mame:sf2ce", online=False)

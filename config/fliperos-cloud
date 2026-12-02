@@ -131,14 +131,16 @@ pairs() {
 
 # O que nao sobe nem desce (regras de filtro do rclone; sem a barra do
 # comeco, valem em qualquer pasta): o que se baixa ou se refaz (cores, temas,
-# arte, videos, caches, logs, travas) e os segredos do proprio backup. Com a
-# barra, so naquele lugar: os recordes do MAME vao em hiscores/, os
+# arte, videos, caches, logs, travas) e os segredos do proprio backup e do
+# Matchmaker (o online.key: a identidade online sobe selada com o PIN, no
+# online.fpo, fliperos-setup/gui/feident.py). Com a barra, so naquele
+# lugar: os recordes do MAME vao em hiscores/, os
 # detectores do Versus e o patch do KOF vem de novo do sistema e da rede, e o
 # estado do scraper e do gabinete (as ROMs daqui que ele ja tentou) e muda o
 # tempo todo enquanto ele roda (o rclone recusava: "md5 hash differ"). O
 # "system/**" (a pasta de BIOS do RetroArch) fica no filter_write, depois do
 # Downloader, que mora em config/system/.
-EXCLUDES=(cloud.conf google-oauth.conf .google-oauth-tried '*.part' '*.lock'
+EXCLUDES=(cloud.conf google-oauth.conf .google-oauth-tried online.key online.key.tmp '*.part' '*.lock'
   'cores/**' 'assets/**' 'thumbnails/**' 'shaders/**' 'overlays/**' 'database/**' 'downloads/**' 'logs/**' '*.log'
   'cache/**' 'Cache/**' 'layouts/**' 'scraped/**' 'snap/**' 'downloaded_media/**' 'themes/**' 'artwork/**'
   'Paks/**' '*.zip' '*.7z' '*.chd' '*.iso'

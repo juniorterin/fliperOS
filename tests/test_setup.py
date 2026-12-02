@@ -8645,6 +8645,10 @@ class CloudTests(unittest.TestCase):
         (etc / "retroarch").mkdir()
         (etc / "retroarch/retroarch.cfg").write_text("menu_driver = rgui\n")
         (dl / "x.part").write_text("partial")
+        # A identidade online: so selada com o PIN (online.fpo); o segredo em claro fica.
+        (self.home / ".config/fliperos").mkdir(parents=True, exist_ok=True)
+        (self.home / ".config/fliperos/online.key").write_text("ab" * 32 + "\n")
+        (self.home / ".config/fliperos/online.fpo").write_text('{"v": 1}\n')
         restore = self.dir / "restore"
         restore.write_text("#!/bin/sh\necho \"$*\" >> %s/restored\n" % self.dir)
         restore.chmod(0o755)
@@ -8662,6 +8666,8 @@ class CloudTests(unittest.TestCase):
         self.assertTrue((far / "system/downloader/chds.magnet").is_file())
         self.assertTrue((far / "system/etc/buttons.map").is_file())
         self.assertTrue((far / "system/etc/retroarch/retroarch.cfg").is_file())
+        self.assertTrue((far / "fliperos/online.fpo").is_file())
+        self.assertFalse((far / "fliperos/online.key").exists())
         # O que se baixa ou se refaz nao sobe, nem o que e da imagem; os
         # recordes do MAME vao so em hiscores/; uma pasta dentro de outra
         # (as estatisticas, o cfg do MAME) nao sobe duas vezes.

@@ -84,10 +84,14 @@ PULSE_STEPS = 5                  # os degraus de cor do aviso da sala pulsando c
 # joga), AUTO-ACCEPT (quem pede entra direto; desligado, voce aceita ou nao,
 # vendo o card dele), so pelo relay (o IP fica escondido; a ROM nao vem) e o
 # sonar da sala.
-MM_OPTIONS = ("player", "connection", "show", "auto", "relay", "sonar")
+MM_OPTIONS = ("player", "pin", "connection", "show", "auto", "relay", "sonar")
 KNOCK_WAIT = 60.0               # quem pediu para entrar espera o sim do anfitriao ate isso
 NICK_MAX = 12                    # o apelido: ate 12 (o NICK_MAX do servidor, server/matchmaker/matchmaker/identity.py)
 NICK_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -"
+# O PIN do backup da identidade online (feident.py): 6 algarismos que selam o
+# segredo do gabinete no online.fpo, que vai na nuvem; num gabinete
+# reinstalado (o online.fpo sem o online.key) ele traz o jogador de volta.
+PIN_CHARS = "0123456789"
 # Os favoritos do Matchmaker sao dele (no matchmaker.json, {id, system, name}),
 # nao os do frontend: ate FAV_MAX. O grupo FAVOURITES daqui e os avisos de
 # party usam esses; o servidor sabe deles (feonline.favourites) e avisa quando
@@ -216,7 +220,10 @@ class Matchmaker(fefront.Frontend):
         import mmparty
         import mmplay
         import mmview
+        import feident
         self.fl, self.fo, self.md, self.mp, self.play_mod, self.mmv = felink, feonline, mmdata, mmparty, mmplay, mmview
+        self.ident = feident
+        self.restore_sel = 0
         self.cfg = read_json(CONFIG)
         self.library = library
         self.netplay_core = netplay_core or felink.netplay_core
@@ -418,6 +425,66 @@ class Matchmaker(fefront.Frontend):
                 self.online.send({"t": "party", "op": "approve", "on": not on})
         elif key == "player" and a == "b1":
             self.open_nick_keyboard()
+        elif key == "pin" and a == "b1":
+            self.open_pin_keyboard()
+
+    # ── O PIN do backup (a identidade online na nuvem, feident.py) ──
+    def open_pin_keyboard(self, restore=False):
+        """O teclado (o do Rename) so com algarismos, ate 6: o PIN novo, ou
+        (restore) o do backup que desceu da nuvem."""
+        if not self.ident.available():
+            self.say("THE BACKUP PIN NEEDS AN UPDATE", 2.4)
+            return
+        self.overlay, self.ov = "rename", {
+            "value": "", "key": (0, 0), "allow": PIN_CHARS, "max": self.ident.PIN_LEN,
+            "title": "Backup PIN" if not restore else "Your backup PIN",
+            "note": "THE PIN OF THIS PLAYER'S BACKUP" if restore else "6 NUMBERS: YOUR ONLINE ID ON A NEW CABINET",
+            "save": self.try_restore if restore else self.set_pin}
+        self.input.text = True
+
+    def set_pin(self, value):
+        """O PIN novo: o segredo deste gabinete selado no online.fpo (o backup o leva)."""
+        if not self.ident.pin_ok(value):
+            self.say("THE PIN IS 6 NUMBERS", 2.4)
+            return
+        secret = getattr(self.online, "secret", None) or self.fo.load_secret(create=False)
+        if not secret:
+            self.say("CONNECT ONCE FIRST", 2.4)
+            return
+        try:
+            self.ident.save(secret, value)
+        except (OSError, ValueError):
+            self.say("COULD NOT SAVE THE PIN", 2.4)
+            return
+        self.say("BACKUP PIN SAVED: THE CLOUD BACKUP TAKES IT", 2.4)
+
+    def try_restore(self, value):
+        """O PIN do backup: o segredo de volta e o Matchmaker segue conectando."""
+        try:
+            self.ident.restore(value)
+        except self.ident.WrongPin:
+            self.say("WRONG PIN", 2.4)
+            return
+        except (OSError, ValueError):
+            self.say("THE BACKUP FILE IS DAMAGED", 2.4)
+            return
+        self.say("WELCOME BACK", 2.0)
+        self.result = "ok"
+        self.finish_check()
+
+    def restore_act(self, a):
+        """A tela do backup: TYPE THE PIN ou NEW ID (um jogador novo; o do backup fica la)."""
+        if a in ("left", "right", "up", "down"):
+            self.restore_sel ^= 1
+        elif a == "b1" and self.restore_sel == 0:
+            self.open_pin_keyboard(restore=True)
+        elif a == "b1":
+            self.restore_skip = True
+            self.result = "ok"
+            self.finish_check()
+        elif a in ("b2", "esc"):
+            self.ask_exit()
+        return None
 
     # ── O apelido online ──
     def my_nick(self):
@@ -692,6 +759,10 @@ class Matchmaker(fefront.Frontend):
         if result != "ok":
             self.offline, self.offline_choice = result if result in self.mmv.OFFLINE_TEXT else "server", 0
             self.screen = "offline"
+            return
+        if self.online is None and not getattr(self, "restore_skip", False) and self.ident.pending_restore():
+            # Um gabinete reinstalado: a identidade online veio no backup (selada com o PIN).
+            self.screen, self.restore_sel = "restore", 0
             return
         if self.online is None:
             nick = self.my_nick()
@@ -1902,6 +1973,8 @@ class Matchmaker(fefront.Frontend):
             return self.swipe_act(a)
         if self.screen == "result":
             return self.outcome_act(a)
+        if self.screen == "restore":
+            return self.restore_act(a)
         if a == "start":
             return None                     # (so o modo lista)
         if self.picking and self.strip is None and a == "down":

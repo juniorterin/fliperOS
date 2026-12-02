@@ -765,7 +765,7 @@ def draw_transfer(mm, ui, now):
     W.text(ui, "B:CANCEL", T.COMMENT, 14, 226)
 
 
-TAB_LABELS = {"player": "PLAYER", "connection": "CONNECTION", "show": "SHOW MY GAME", "auto": "AUTO-ACCEPT",
+TAB_LABELS = {"player": "PLAYER", "pin": "BACKUP PIN", "connection": "CONNECTION", "show": "SHOW MY GAME", "auto": "AUTO-ACCEPT",
               "relay": "RELAY ONLY", "sonar": "ROOM SONAR"}
 
 
@@ -784,6 +784,14 @@ def tab_row(mm, ui, key, rect, on, right, now):
         tw = W.width(tag)
         W.text(ui, tag, fade(T.CYAN, (0x2C, 0x2C, 0x3C) if on else T.BG_DEEP, 0.55), right, y + 4, right=True)
         W.text(ui, nick, T.CYAN, right - tw, y + 4, right=True)
+    elif key == "pin":
+        if not mm.ident.available():
+            text, color = "NEEDS AN UPDATE", T.COMMENT
+        elif mm.ident.has_pin():
+            text, color = "SET", T.GREEN
+        else:
+            text, color = "NOT SET", T.ORANGE
+        W.text(ui, text, color, right, y + 4, right=True)
     elif key == "connection":
         online = mm.status() == "online"
         rtt = mm.snap.get("rtt")
@@ -1452,8 +1460,27 @@ def draw_result(mm, ui, now):
     yes_no(ui, ("REMATCH", "BACK"), 190, v["sel"])
 
 
+def draw_restore(mm, ui, now):
+    """Um gabinete reinstalado com a identidade online no backup (o online.fpo
+    sem o online.key): o PIN a traz de volta (o mesmo NICK#tag e a ficha), ou
+    um jogador novo."""
+    ui.fill(T.SPACE)
+    draw_title(mm, ui)
+    pw, ph = 280, 132
+    px, py = (WW - pw) // 2, 52
+    feview.card(ui, (px, py, pw, ph))
+    shadowed(ui, "YOUR ONLINE ID", T.YELLOW, WW // 2, py + 12, 2)
+    shadowed(ui, "IS IN THE CLOUD BACKUP", T.YELLOW, WW // 2, py + 34)
+    for i, line in enumerate(("TYPE ITS PIN AND THIS CABINET", "IS THE SAME PLAYER AGAIN:",
+                              "THE NAME, THE TAG AND THE RECORD.")):
+        W.centered(ui, line, T.FG, py + 54 + 12 * i)
+    for i, (label, icon_name) in enumerate((("TYPE THE PIN", "ok"), ("NEW ID", "cancel"))):
+        W.button(ui, label, WW // 2 + (124 * i - 62), py + ph - 26, mm.restore_sel == i, w=116, icon=icon_name)
+
+
 SCREENS = {"checking": draw_checking, "loading": draw_checking, "offline": draw_offline, "lobby": draw_lobby,
-           "room": draw_room, "transfer": draw_transfer, "swipe": draw_swipe, "result": draw_result}
+           "room": draw_room, "transfer": draw_transfer, "swipe": draw_swipe, "result": draw_result,
+           "restore": draw_restore}
 
 
 def draw(mm, now):

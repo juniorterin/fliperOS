@@ -558,6 +558,7 @@ def shots(out, art, logos=None):
     save(mm, "13-home-reconnecting")
     party_shots(prog, make, save, out)
     duel_shots(prog, make, save, out)
+    pin_shots(make, save)
     switch_frames(prog, make, out)
     globe_frames(make, out)
 
@@ -729,6 +730,33 @@ def swipe_shots(prog, mm, out, save):
     online.state["looking"] = looking
     mm.refresh()
     mm.swipe_down = None
+
+
+def pin_shots(make, save):
+    """The backup PIN (feident.py): its row in the Tab, the keyboard, and the
+    screen of a reinstalled cabinet whose online identity came in the backup."""
+    import types
+    mm, online = make()
+    mm.overlay = None
+    to_page(mm, "mame")
+    state = {"pin": False}
+    mm.ident = types.SimpleNamespace(PIN_LEN=6, available=lambda: True, has_pin=lambda: state["pin"],
+                                     pin_ok=lambda p: len(p) == 6, pending_restore=lambda: True)
+    mm.act("tab")
+    mm.ov["sel"] = ("row", "pin")
+    save(mm, "54-tab-backup-pin-not-set")
+    state["pin"] = True
+    save(mm, "54b-tab-backup-pin-set")
+    mm.act("b1")
+    mm.ov["value"] = "4829"
+    save(mm, "54c-backup-pin-keyboard")
+    mm.overlay, mm.ov = None, {}
+    mm.online, mm.result = None, "ok"
+    mm.finish_check()
+    assert mm.screen == "restore", mm.screen
+    save(mm, "55-restore-from-the-backup")
+    mm.restore_sel = 1
+    save(mm, "55b-restore-new-id")
 
 
 def duel_shots(prog, make, save, out):
