@@ -1397,7 +1397,10 @@ def draw_duel(mm, back, now):
 VERDICT = {"win": ("YOU WIN!", T.GREEN), "lose": ("YOU LOSE", T.RED), "draw": ("DRAW", T.YELLOW),
            "none": ("NO RESULT", T.COMMENT)}
 COUNTED = {"wait": ("COUNTING...", T.COMMENT), "counted": ("COUNTED IN YOUR RECORD", T.GREEN),
-           "partial": ("NOT ALL COUNTED: THE CABINETS DISAGREE", T.ORANGE), "none": ("NOTHING TO COUNT", T.COMMENT)}
+           "partial": ("NOT ALL COUNTED: THE CABINETS DISAGREE", T.ORANGE), "none": ("NOTHING TO COUNT", T.COMMENT),
+           "builds": ("NOT COUNTED: NOT THE SAME EMULATOR", T.ORANGE),
+           "desync": ("NOT COUNTED: THE GAMES LOST SYNC", T.ORANGE),
+           "cap": ("TODAY'S LIMIT WITH THIS PLAYER", T.ORANGE)}
 
 
 def draw_result(mm, ui, now):

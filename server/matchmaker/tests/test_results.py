@@ -114,6 +114,70 @@ class ResultFlowTests(unittest.TestCase):
         self.assertEqual(self.results.rematch(player(99, "LYNX"), party.id)[0][1]["code"], "gone")
 
 
+class FairPlayTests(ResultFlowTests):
+    """Phase 4: the same build, the same game (the lockstep's sums), the daily
+    cap between two players, and the ledger of what counted."""
+
+    def setUp(self):
+        super().setUp()
+        from matchmaker import ledger, profile
+        self.ledger_mod = ledger
+        self.signer = profile.Signer()
+        self.ledger = ledger.Ledger(self.store, self.signer)
+        self.results.ledger = self.ledger
+        self.wall = [1_800_000_000.0]
+        self.results.wall = lambda: self.wall[0]
+        self.store.clock = lambda: self.wall[0]
+
+    def settle(self, fights_a, fights_b, ft=0, **kw):
+        party = self.duel(ft=ft)
+        self.results.report(self.a, party.id, fights_a, kw.get("check_a"), kw.get("build_a"))
+        notes = self.results.report(self.b, party.id, fights_b, kw.get("check_b"), kw.get("build_b"))
+        self.parties.leave(self.a)
+        self.parties.leave(self.b)
+        return next(m for who, m in notes if who is self.a)
+
+    def test_different_builds_count_nothing(self):
+        msg = self.settle([1, 2], [1, 2], build_a="a" * 64, build_b="b" * 64)
+        self.assertEqual((msg["status"], msg["matches"]), ("builds", []))
+        msg = self.settle([1, 2], [1, 2], build_a="a" * 64, build_b="a" * 64)
+        self.assertEqual((msg["status"], len(msg["matches"])), ("counted", 2))
+        self.assertIsNone(results.clean_build("not hex"))
+
+    def test_a_frame_with_two_sums_is_a_desync_and_counts_nothing(self):
+        same = [[540, "3591a0dd"], [1140, "86b7808a"]]
+        msg = self.settle([1], [1], check_a=same, check_b=same + [[1740, "1f77c7f0"]])
+        self.assertEqual(msg["status"], "counted")                  # (the frames both have agree)
+        msg = self.settle([1], [1], check_a=same, check_b=[[540, "3591a0dd"], [1140, "deadbeef"]])
+        self.assertEqual((msg["status"], msg["matches"]), ("desync", []))
+        self.assertEqual(results.clean_check([[1, "ab"], [True, "ab"], [2, "zz"], "x", [3]]), {1: "ab"})
+
+    def test_two_players_count_at_most_the_daily_cap(self):
+        msg = self.settle([1] * (results.PAIR_DAY_MAX - 2), [1] * (results.PAIR_DAY_MAX - 2))
+        self.assertEqual(len(msg["matches"]), results.PAIR_DAY_MAX - 2)
+        msg = self.settle([2] * 5, [2] * 5)
+        self.assertEqual((msg["status"], len(msg["matches"])), ("cap", 2))
+        msg = self.settle([2], [2])
+        self.assertEqual((msg["status"], msg["matches"]), ("cap", []))
+        self.wall[0] += 86401                                      # the next day
+        self.assertEqual(self.settle([2], [2])["status"], "counted")
+
+    def test_the_ledger_chains_and_signs_what_counted(self):
+        self.assertEqual(self.ledger.head()["n"], 0)
+        self.settle([1, 2, 1], [1, 2, 1], build_a="c" * 64, build_b="c" * 64)
+        head = self.ledger.head()
+        self.assertEqual(head["n"], 3)
+        public = self.signer.public_info()["public"]
+        self.assertTrue(self.ledger_mod.verify(self.store, public, head["hash"]))
+        row = json.loads(self.store.db.execute("SELECT match FROM ledger WHERE id = 1").fetchone()["match"])
+        self.assertEqual((row["game"], row["ft"], row["builds"]), ("mame:sf2ce", 0, ["c" * 64, "c" * 64]))
+        # A match changed in the database (or one taken out): the chain no longer checks out.
+        self.store.db.execute("UPDATE ledger SET match = replace(match, '\"score\":[1,0]', '\"score\":[0,1]') "
+                              "WHERE id = 1")
+        self.assertFalse(self.ledger_mod.verify(self.store, public))
+        self.assertFalse(self.ledger_mod.verify(self.store, public, "0" * 64))
+
+
 class ResultServerTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         loop = asyncio.get_running_loop()

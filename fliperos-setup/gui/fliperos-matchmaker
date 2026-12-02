@@ -137,6 +137,14 @@ SEEN_MAX, FIST_KEEP = 1000, 600.0
 # manda as lutas ao servidor (que so conta o que os dois gabinetes disserem
 # igual) e mostra o resultado, com REMATCH (de novo, os lados trocados).
 DUEL_RESULT, VERSUS_FEED = "fliperos-duel.result", "fliperos-versus.feed"
+# O FairPlay do resultado: o build (sha256 do binario do emulador, ou do core
+# do RetroArch, e dos arquivos do plugin do placar) e as ultimas CHECKS somas
+# do lockstep ([quadro, soma] a cada 60 quadros) vao com as lutas; o servidor
+# nao conta builds diferentes nem um quadro com duas somas.
+LOCKSTEP_LOG = os.path.join(os.path.expanduser("~"), ".cache", "fliperos", "party-mame", "lockstep.log")
+VERSUS_PLUGIN = "/usr/local/share/fliperos/mame-plugins/fliperos-versus"
+LIBEXEC = "/usr/local/libexec"
+CHECKS = 64
 ESC_TWIN = 0.05         # o "esc" que vem colado ao botao 2 e o mesmo aperto do Esc do teclado
 
 
@@ -152,6 +160,53 @@ def read_fights(path):
     except OSError:
         pass
     return out
+
+
+def read_checks(path, most=CHECKS):
+    """As ultimas somas do lockstep ("... frame N sum HEX ..."): [[N, "hex"], ...]."""
+    out = []
+    try:
+        with open(path, encoding="ascii", errors="replace") as f:
+            for line in f:
+                m = re.search(r"\bframe (\d+) sum ([0-9a-f]{1,32})\b", line)
+                if m:
+                    out.append([int(m.group(1)), m.group(2)])
+    except OSError:
+        pass
+    return out[-most:]
+
+
+def build_of(argv):
+    """O sha256 do que joga: o binario de verdade do emulador (o do
+    /usr/local/libexec atras do atalho, ou o core -L do RetroArch) e os
+    arquivos do plugin do placar. None sem binario achado."""
+    import hashlib
+    import shutil
+    files = []
+    if "-L" in argv[:-1]:
+        files.append(argv[argv.index("-L") + 1])
+    else:
+        for arg in argv:
+            name = os.path.basename(arg)
+            if name in ("groovymame", "hbgroovymame"):
+                real = os.path.join(LIBEXEC, name)
+                files.append(real if os.path.isfile(real) else (shutil.which(name) or ""))
+                break
+    if not files or not os.path.isfile(files[0]):
+        return None
+    if os.path.isdir(VERSUS_PLUGIN):
+        files += sorted(os.path.join(VERSUS_PLUGIN, f) for f in os.listdir(VERSUS_PLUGIN))
+    total = hashlib.sha256()
+    for path in files:
+        h = hashlib.sha256()
+        try:
+            with open(path, "rb") as f:
+                for block in iter(lambda: f.read(1 << 20), b""):
+                    h.update(block)
+        except OSError:
+            continue
+        total.update(os.path.basename(path).encode() + b"\0" + h.digest())
+    return total.hexdigest()
 
 
 def duel_score(fights, ft):
@@ -1686,6 +1741,12 @@ class Matchmaker(fefront.Frontend):
                 pass
         game = os.path.splitext(os.path.basename(argv[-1]))[0]
         try:
+            os.unlink(LOCKSTEP_LOG)                 # (as somas sao as deste jogo)
+        except OSError:
+            pass
+        self.duel_build = {}
+        threading.Thread(target=lambda: self.duel_build.update(build=build_of(argv)), daemon=True).start()
+        try:
             proc = subprocess.Popen([path, "tally", source, game, out] + ([core] if core else []),
                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, start_new_session=True)
@@ -1726,7 +1787,9 @@ class Matchmaker(fefront.Frontend):
             rival = last.get("p2") if (last.get("p1") or {}).get("id") == me else last.get("p1")
         rival = dict(rival or {"nick": names[1 if side == 1 else 0], "tag": ""})
         if self.online is not None:
-            self.online.send({"t": "duel", "op": "result", "party": party.party_id, "fights": fights})
+            self.online.send({"t": "duel", "op": "result", "party": party.party_id, "fights": fights,
+                              "check": read_checks(LOCKSTEP_LOG),
+                              "build": (getattr(self, "duel_build", None) or {}).get("build")})
         self.outcome = {"party": party.party_id, "game": g, "ft": ft, "side": side, "fights": fights,
                         "names": names[:2], "rival": rival, "since": time.monotonic(), "server": None,
                         "me": False, "them": False, "sel": 0}
@@ -1763,6 +1826,8 @@ class Matchmaker(fefront.Frontend):
         srv = o["server"]
         if srv is None:
             counted = "wait"
+        elif srv.get("status") in ("builds", "desync", "cap"):
+            counted = srv["status"]             # o FairPlay: outro emulador, os jogos separados, o limite do dia
         elif srv.get("agreed", 0) < max(len(o["fights"]), srv.get("fights", 0)):
             counted = "partial"
         else:

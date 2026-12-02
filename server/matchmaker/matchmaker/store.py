@@ -71,6 +71,14 @@ CREATE TABLE IF NOT EXISTS matches (
     at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS matches_pair ON matches (p1, p2);
+CREATE TABLE IF NOT EXISTS ledger (
+    id INTEGER PRIMARY KEY,
+    prev TEXT NOT NULL,
+    hash TEXT NOT NULL,
+    match TEXT NOT NULL,
+    sig TEXT NOT NULL,
+    at REAL NOT NULL
+);
 CREATE INDEX IF NOT EXISTS turn_month ON turn (month);
 CREATE INDEX IF NOT EXISTS turn_cabinet ON turn (cabinet_id, at);
 """
@@ -146,10 +154,19 @@ class Store:
         """A duel's match both cabinets agreed on (results.py): in the matches
         table (the score between two players) and in both records."""
         with self.lock:
-            self.db.execute("INSERT INTO matches (game, p1, p2, winner, score1, score2, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                            (game, p1, p2, winner, score1, score2, self.clock()))
+            at = self.clock()
+            cur = self.db.execute("INSERT INTO matches (game, p1, p2, winner, score1, score2, at) "
+                                  "VALUES (?, ?, ?, ?, ?, ?, ?)", (game, p1, p2, winner, score1, score2, at))
         self.add_result(p1, game, winner == p1)
         self.add_result(p2, game, winner == p2)
+        return {"id": cur.lastrowid, "game": game, "p1": p1, "p2": p2, "winner": winner,
+                "score": [score1, score2], "at": round(at, 3)}
+
+    def pair_since(self, a, b, since):
+        """The matches between two players since a time (the daily cap of results.py)."""
+        row = self.db.execute("SELECT COUNT(*) AS n FROM matches WHERE ((p1 = ? AND p2 = ?) OR (p1 = ? AND p2 = ?)) "
+                              "AND at >= ?", (a, b, b, a, since)).fetchone()
+        return row["n"]
 
     def row(self, cab_id):
         return self.db.execute("SELECT * FROM cabinets WHERE id = ?", (cab_id,)).fetchone()

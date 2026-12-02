@@ -8,6 +8,7 @@ Cloudflare's).
 
     GET /health   -> 200 "ok"
     GET /pubkey   -> the public key the profiles are signed with ({"kid", "alg", "public"})
+    GET /ledger   -> the head of the ledger of matches ({"n", "hash", "sig", "kid"}; ledger.py)
     GET /ws       -> the WebSocket (one JSON object per message)
 
 Client to server:
@@ -22,7 +23,8 @@ Client to server:
                            the player is free, each is a duel card of it, duels.py)
     {"t": "cards", "page": "mame"}                 (the duel cards of the page's games)
     {"t": "duel", "op": "fist", "to": 9, "game": "mame:sf2ce"}   (a fist bump; two that meet are a duel)
-    {"t": "duel", "op": "result", "party": "p2a", "fights": [1, 2, 1]}
+    {"t": "duel", "op": "result", "party": "p2a", "fights": [1, 2, 1], "build": "<sha256>",
+     "check": [[1200, "9f3a..."], ...]}   (build: what played; check: the lockstep's [frame, sum])
                           (after a duel's game: the side that won each fight; results.py counts what
                            both cabinets say alike)
     {"t": "duel", "op": "rematch", "party": "p2a"}  (the duel again; both asked: the sides swapped)
@@ -65,7 +67,8 @@ Server to client:
                                    (the two fist bumps met: P1 gets "opened", P2 "joined"; the FT
                                     of the card the first fist bump went to)
     {"t": "duel", "op": "result", "party": "p2a", "game", "ft", "p1": 7, "p2": 9,
-     "matches": [{"winner": 7, "score": [5, 3]}], "agreed": 8, "fights": 8}   (what counted; a new profile follows)
+     "matches": [{"winner": 7, "score": [5, 3]}], "agreed": 8, "fights": 8,
+     "status": "counted" | "nothing" | "builds" | "desync" | "cap"}   (what counted; a new profile follows)
     {"t": "duel", "op": "rematch", "party": "p2a", "from": {player}}   (the other one wants a rematch)
     {"t": "duel", "op": "rematch-sent", "party": "p2a"}
     {"t": "duel", "op": "error", "code": "gone" | "busy"}
@@ -88,12 +91,13 @@ from websockets.exceptions import ConnectionClosed
 from . import identity, profile
 from .hub import Hub, Player, clean_favourites, clean_presence, EMU, GAME
 from .duels import Duels, clean_duels
+from .ledger import GENESIS, Ledger
 from .results import Results
 from .parties import Parties, clean_signal
 from .turn import Turn, TurnError
 from .store import Store
 
-LEDGER_GENESIS = "0" * 64      # the ledger's head before any match (phase 4 chains the matches)
+LEDGER_GENESIS = GENESIS        # the ledger's head before any match (ledger.py chains the matches)
 
 PROTOCOL = 1
 HELLO_TIMEOUT = 10.0
@@ -112,11 +116,12 @@ class Server:
         self.turn = turn or Turn.from_env(self.store, os.environ)
         self.clock = clock
         self.duels = Duels(self.hub, self.parties, clock, self.duel_card)
-        self.results = Results(self.hub, self.parties, self.duels, self.store, clock,
-                               after=lambda p: [(p, {"t": "profile", "profile": self.signed_profile(p.id)})])
         self.signer = signer or profile.Signer.from_env()
         if self.signer.ephemeral:
             log.warning("MATCHMAKER_SIGNING_KEY not set: profiles signed with a throwaway key")
+        self.ledger = Ledger(self.store, self.signer)
+        self.results = Results(self.hub, self.parties, self.duels, self.store, clock, ledger=self.ledger,
+                               after=lambda p: [(p, {"t": "profile", "profile": self.signed_profile(p.id)})])
 
     def card(self, player, game=None):
         """What a host sees of one who knocks at its party: the player (NICK#tag,
@@ -151,7 +156,7 @@ class Server:
 
     def signed_profile(self, cab_id):
         version, record = self.store.record(cab_id)
-        return self.signer.sign(profile.payload(self.store.row(cab_id), record, version, LEDGER_GENESIS))
+        return self.signer.sign(profile.payload(self.store.row(cab_id), record, version, self.ledger.head()["hash"]))
 
     def client_ip(self, ws):
         headers = ws.request.headers if ws.request else {}
@@ -254,7 +259,8 @@ class Server:
                     if msg.get("op") == "fist":
                         await self.notify(self.duels.fist(player, msg.get("to"), msg.get("game")))
                     elif msg.get("op") == "result":
-                        await self.notify(self.results.report(player, msg.get("party"), msg.get("fights")))
+                        await self.notify(self.results.report(player, msg.get("party"), msg.get("fights"),
+                                                              msg.get("check"), msg.get("build")))
                     elif msg.get("op") == "rematch":
                         await self.notify(self.results.rematch(player, msg.get("party")))
                 elif kind == "party":
@@ -353,6 +359,8 @@ def http_for(server):
             return connection.respond(HTTPStatus.OK, "ok\n")
         if request.path == "/pubkey":
             return connection.respond(HTTPStatus.OK, json.dumps(server.signer.public_info()) + "\n")
+        if request.path == "/ledger":
+            return connection.respond(HTTPStatus.OK, json.dumps(server.ledger.head()) + "\n")
         if request.path != "/ws":
             return connection.respond(HTTPStatus.NOT_FOUND, "not found\n")
         return None

@@ -1119,8 +1119,11 @@ class ProgramTests(unittest.TestCase):
         lob = {"first": 2, "members": [{"name": "MANGO", "first": 1}, {"name": "BIGBLUE", "first": 2}]}
         mm.last_duel = {"game": None, "p1": {"id": 21, "nick": "MANGO", "tag": "a7k2"}, "p2": dict(self.shots.ME)}
         mm.show_outcome(self.outcome_party(3), mm.page_ids()["mame:sf2ce"], [1, 2, 2, 1, 2], lob)
-        self.assertEqual(self.online.sent[-1], ("send", {"t": "duel", "op": "result", "party": "d7",
-                                                         "fights": [1, 2, 2, 1, 2]}))
+        sent = self.online.sent[-1][1]
+        self.assertEqual({k: sent[k] for k in ("t", "op", "party", "fights")},
+                         {"t": "duel", "op": "result", "party": "d7", "fights": [1, 2, 2, 1, 2]})
+        self.assertIn("check", sent)                                          # (the FairPlay goes along)
+        self.assertIn("build", sent)
         self.assertEqual(mm.screen, "result")
         v = mm.outcome_view()
         self.assertEqual((v["verdict"], v["score"], v["counted"]), ("win", (3, 2), "wait"))   # P2 got to 3 first
@@ -1142,6 +1145,37 @@ class ProgramTests(unittest.TestCase):
         mm.act("right")
         mm.act("b1")                                                            # BACK
         self.assertEqual((mm.screen, mm.outcome), ("home", None))
+
+    def test_fairplay_the_lockstep_sums_and_the_build_go_with_the_fights(self):
+        tmp = tempfile.mkdtemp()
+        log = os.path.join(tmp, "lockstep.log")
+        with open(log, "w") as f:
+            f.write("f 539 16.7\n71817418.3 frame 540 sum 3591a0dda6c908ef (2.0 ms)\nnoise\n"
+                    "71827486.6 frame 1140 sum 86b7808a5e24ef08 (2.0 ms)\n")
+        self.assertEqual(self.prog.read_checks(log), [[540, "3591a0dda6c908ef"], [1140, "86b7808a5e24ef08"]])
+        self.assertEqual(self.prog.read_checks(log, 1), [[1140, "86b7808a5e24ef08"]])
+        self.assertEqual(self.prog.read_checks(os.path.join(tmp, "missing")), [])
+        core = os.path.join(tmp, "fbneo_libretro.so")
+        with open(core, "wb") as f:
+            f.write(b"core one")
+        argv = ["fliperos-kms-run", "retroarch", "-L", core, "/roms/sf2.zip"]
+        one = self.prog.build_of(argv)
+        self.assertRegex(one, r"^[0-9a-f]{64}$")
+        self.assertEqual(self.prog.build_of(argv), one)
+        with open(core, "wb") as f:
+            f.write(b"core two")                                              # another build: another hash
+        self.assertNotEqual(self.prog.build_of(argv), one)
+        self.assertIsNone(self.prog.build_of(["fliperos-kms-run", "flycast", "x.zip"]))
+        # The server's FairPlay answer on the result screen.
+        mm = self.make()
+        lob = {"first": 1, "members": [{"name": "BIGBLUE", "first": 1}, {"name": "KIWI", "first": 2}]}
+        for status in ("builds", "desync", "cap"):
+            mm.show_outcome(self.outcome_party(3), mm.page_ids()["mame:sf2ce"], [1, 1, 1], lob)
+            self.online.inbox = [{"t": "duel", "op": "result", "party": "d7", "matches": [], "agreed": 3,
+                                  "fights": 3, "status": status}]
+            mm.tick(time.monotonic())
+            self.assertEqual(mm.outcome_view()["counted"], status)
+            mm.draw(time.monotonic())
 
     def test_free_play_shows_the_totals_and_what_did_not_count(self):
         mm = self.make()
