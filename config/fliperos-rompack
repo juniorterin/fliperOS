@@ -233,6 +233,15 @@ DOC_EXTS = (".txt", ".pdf", ".nfo", ".md", ".htm", ".html", ".url", ".jpg", ".jp
 # MAME (genero, jogadores, botoes, controle, clones) so valem nelas.
 ARCADE_KEYS = ("mame", "hbmame", "naomi", "naomi2", "atomiswave", "model2", "model3", "odin")
 ARCADE_SYSTEMIDS = ("mame", "hbmame", "fb_alpha")
+# Os arcades do Flycast, uma pasta cada (config/fliperos-roms).
+FLYCAST_ARCADES = (("naomi", "Sega Naomi"), ("naomi2", "Sega Naomi 2"), ("atomiswave", "Sammy Atomiswave"))
+# As BIOS deles e o sistema de cada uma (o FLYCAST_BIOS do fliperos-romclean;
+# vale o de la quando ele esta): o sistema de um set e o da primeira BIOS na
+# cadeia de romof. Uma BIOS nunca e um jogo.
+FLYCAST_BIOS = {
+    "awbios": "atomiswave", "naomi2": "naomi2", "naomi": "naomi", "naomigd": "naomi", "hod2bios": "naomi",
+    "f355bios": "naomi", "f355dlx": "naomi", "airlbios": "naomi", "segasp": "systemsp",
+}
 
 
 def is_arcade(rdir):
@@ -245,9 +254,11 @@ def is_arcade(rdir):
 def target(tid, label, roms, **kw):
     # samples/artwork: as pastas dos samples (os sons) e da artwork (as molduras, os
     # paineis dos jogos de LCD) de cada set, <set>.zip ou <set>/, que o emulador le.
+    # devices: os dispositivos do XML (device_ref) vao como dependencia; flycast: o
+    # sistema do Flycast da pasta (so os sets dele).
     t = {"id": tid, "label": label, "roms": roms, "bios": [], "bios_files": [], "bios_globs": [], "deps": "",
          "nvram": [], "save": [], "save_all": [], "cheats": [], "config": [], "companions": [], "depth": 1,
-         "samples": [], "artwork": [], "config_depth": None, "save_depth": None}
+         "samples": [], "artwork": [], "config_depth": None, "save_depth": None, "devices": True, "flycast": ""}
     t.update(kw)
     return t
 
@@ -264,15 +275,27 @@ def all_targets(home):
         target("hbmame", "HBMAME (hbgroovymame)", ["roms/hbmame"], bios=["bios/hbmame", "bios/mame"], deps="groovymame",
                nvram=["nvram/hbmame"], save=["save/hbmame"], cheats=["cheats/hbmame"], config=[".hbmame/cfg"],
                samples=["roms/hbmame/samples"], artwork=[".hbmame/artwork"]),
-        # Os cartoes de memoria do Dreamcast (vmu_save_*.bin) sao de todos os jogos dele.
-        target("flycast", "Flycast (Dreamcast, Naomi, Atomiswave)", ["roms/dreamcast", "roms/naomi", "roms/naomi2",
-                                                                     "roms/atomiswave"],
-               bios_files=["bios/dc"], nvram=["nvram/flycast"], cheats=["cheats/flycast"],
+        # Um alvo por sistema, como nos frontends (um sistema por pasta): um pacote
+        # de Naomi so com os jogos da pasta naomi. Os cartoes de memoria do
+        # Dreamcast (vmu_save_*.bin) sao de todos os jogos dele.
+        target("flycast-dreamcast", "Flycast (Sega Dreamcast)", ["roms/dreamcast"],
+               bios_globs=["bios/dc/dc_*", "bios/dc/DC_*"], nvram=["nvram/flycast"], cheats=["cheats/flycast"],
                vmu=("roms/dreamcast", "nvram/flycast/vmu_save_*")),
+    ]
+    # Naomi, Naomi 2 e Atomiswave: so os sets daquele sistema (flycast_filter, a
+    # BIOS da cadeia de romof, como o romlist dos frontends: a pasta pode ter o
+    # romset inteiro do Flycast). O pai de um clone e a BIOS de cada jogo, pelo
+    # XML do MAME (sem os dispositivos, que o Flycast nao usa).
+    for system, label in FLYCAST_ARCADES:
+        out.append(target("flycast-" + system, "Flycast (%s)" % label, ["roms/" + system], bios=["bios/dc"],
+                          deps="groovymame", devices=False, flycast=system, nvram=["nvram/flycast"],
+                          cheats=["cheats/flycast"]))
+    out += [
         # Os save states de cada jogo ficam em states/ (config/fliperos-roms).
-        target("keisho", "Keisho (Sega Model 2 and 3)", ["roms/model2", "roms/model3"], bios=["bios/mame"],
-               deps="groovymame", nvram=["nvram/model2", "nvram/model3"],
-               save=["nvram/model2/states", "nvram/model3/states"]),
+        target("keisho-model2", "Keisho (Sega Model 2)", ["roms/model2"], bios=["bios/mame"], deps="groovymame",
+               nvram=["nvram/model2"], save=["nvram/model2/states"]),
+        target("keisho-model3", "Keisho (Sega Model 3)", ["roms/model3"], bios=["bios/mame"], deps="groovymame",
+               nvram=["nvram/model3"], save=["nvram/model3/states"]),
         target("odin", "Odin (Sega Hikaru, Gaelco 3D)", ["roms/odin"], bios_files=["bios/odin"], nvram=["nvram/odin"],
                save=["save/odin"]),
         target("pcsx2", "PCSX2 (PlayStation 2)", ["roms/ps2"], bios_files=["bios/ps2"], save_all=["save/ps2"],
@@ -684,7 +707,7 @@ def scan_games(home, t):
             if key in games:
                 key = "%s (%s)" % (stem, media_key(rdir))
             games[key] = {"dir": rdir, "stem": stem, "entries": sorted(names)}
-    return games
+    return flycast_filter(t, games)
 
 
 def tree(home, rel, t=None):
@@ -993,46 +1016,103 @@ def romclean():
     return mod
 
 
-def mame_dependencies(kind, names, progress):
-    """Os sets de que os jogos precisam (o pai, a BIOS e os dispositivos),
-    pelo XML do MAME do alvo (o do cache do ROM cleaner; sem ele, o -listxml,
-    que leva um minuto). None: nao deu para saber."""
-    if not names or not os.path.exists(ROMCLEAN):
-        return None
+# (alvo, lendo o -listxml) -> (modulo, sets): o XML e lido uma vez por processo.
+_MACHINES = {}
+
+
+def mame_machines(kind, progress=None):
+    """(o modulo do fliperos-romclean, {set: dados}) do XML do MAME do alvo: o
+    do cache do ROM cleaner (o que os frontends usam para as listas); sem ele,
+    com PROGRESS (fazendo o pacote), o -listxml, que leva um minuto. (None,
+    None): nao deu para saber."""
+    slow = progress is not None
+    for k in ((kind, False), (kind, True)):
+        if k in _MACHINES and (_MACHINES[k][1] is not None or k == (kind, slow)):
+            return _MACHINES[k]
+    key = (kind, slow)
+    _MACHINES[key] = (None, None)
+    if not os.path.exists(ROMCLEAN):
+        return _MACHINES[key]
     try:
         mod = romclean()
     except Exception:  # noqa: BLE001 - um romclean quebrado nao para o pacote
-        return None
+        return _MACHINES[key]
     a = argparse.Namespace(xml=None, xml_command=None, cache=None)
     if kind == "mame2010":
         if not os.path.exists(MAME2010_XML):
-            return None
+            return _MACHINES[key]
         a.xml, a.cache = MAME2010_XML, os.path.join(ROMCLEAN_CACHE, "romclean-mame2010.json")
     else:
         caches = sorted(glob.glob(os.path.join(ROMCLEAN_CACHE, "romclean-groovymame-*.json")), key=os.path.getmtime)
         if caches:
             a.cache = caches[-1]
         else:
-            progress.step(0.03, "Reading the MAME game list (about a minute)")
-            a.xml_command = GROOVYMAME + " -listxml"
+            if not slow:
+                return _MACHINES[key]
             if not any(os.access(os.path.join(p, GROOVYMAME), os.X_OK) for p in os.environ.get("PATH", "").split(":")) \
                     and not os.access(GROOVYMAME, os.X_OK):
-                return None
+                return _MACHINES[key]
+            progress.step(0.03, "Reading the MAME game list (about a minute)")
+            a.xml_command = GROOVYMAME + " -listxml"
     try:
-        machines = mod.load_machines(a)
+        _MACHINES[key] = (mod, mod.load_machines(a))
     except SystemExit:
-        return None
+        pass
     except Exception:  # noqa: BLE001
+        pass
+    return _MACHINES[key]
+
+
+def mame_dependencies(kind, names, progress, devices=True):
+    """Os sets de que os jogos precisam (o pai, a BIOS e, com DEVICES, os
+    dispositivos), pelo XML do MAME do alvo. None: nao deu para saber."""
+    if not names:
+        return None
+    mod, machines = mame_machines(kind, progress)
+    if machines is None:
         return None
     lower = {n.lower() for n in names}
-    return {d for d in mod.dependencies(machines, lower) if d not in lower}
+    return {d for d in mod.dependencies(machines, lower, (lambda d: True) if devices else (lambda d: False))
+            if d not in lower}
+
+
+def flycast_filter(t, games):
+    """Numa pasta de arcade do Flycast (naomi, naomi2, atomiswave), so os
+    jogos daquele sistema, como o romlist dos frontends (fliperos-romclean
+    romlist --system ...|naomi): nem as BIOS e os dispositivos, nem os sets de
+    outro sistema, pela BIOS da cadeia de romof (a pasta pode ter o romset
+    inteiro do Flycast). O set que o XML nao conhece fica; sem o XML (o cache
+    que as listas dos frontends deixam), saem so as BIOS do Flycast."""
+    system = t.get("flycast")
+    if not system:
+        return games
+    mod, machines = mame_machines("groovymame")
+    bios = getattr(mod, "FLYCAST_BIOS", None) or FLYCAST_BIOS
+    out = {}
+    for name, game in games.items():
+        stem = game["stem"].lower()
+        if stem in bios:
+            continue
+        m = (machines or {}).get(stem)
+        if m is not None:
+            if m.get("isbios") or m.get("isdevice"):
+                continue
+            chain, parent = [stem], m.get("romof")
+            while parent and parent not in chain and len(chain) < 9:
+                chain.append(parent)
+                parent = (machines.get(parent) or {}).get("romof")
+            if next((bios[n] for n in chain if n in bios), None) != system:
+                continue
+        out[name] = game
+    return out
 
 
 def dependency_files(home, t, deps):
     """Onde cada set dependente esta: nas pastas de ROMs do alvo (o pai de um
-    clone vai como ROM) ou nas de BIOS (vai como BIOS)."""
+    clone vai como ROM) ou nas de BIOS (vai como BIOS). O Flycast so as acha
+    na pasta do jogo e na das BIOS dele, nunca na do MAME."""
     roms, bios = [], []
-    places = [(d, roms) for d in t["roms"]] + [(d, bios) for d in t["bios"] + ["roms/mame"]]
+    places = [(d, roms) for d in t["roms"]] + [(d, bios) for d in t["bios"] + ([] if t["flycast"] else ["roms/mame"])]
     for dep in sorted(deps):
         for d, where in places:
             hit = [e.name for e in listdir(real(home, t, d))
@@ -1340,7 +1420,7 @@ def collect(home, t, chosen, kinds, progress, media_sel=None):
     if "bios" in kinds:
         deps = set()
         if t["deps"]:
-            deps = mame_dependencies(t["deps"], [games[n]["stem"] for n in chosen], progress)
+            deps = mame_dependencies(t["deps"], [games[n]["stem"] for n in chosen], progress, t["devices"])
             if deps is None:
                 notes.append("the BIOS and parent sets could not be found out (no MAME game list here)")
                 deps = set()

@@ -32753,11 +32753,12 @@ class RomPackTests(unittest.TestCase):
 
     TOOL = ROOT / 'config/fliperos-rompack'
 
-    def run_tool(self, home, *args, packages=None):
+    def run_tool(self, home, *args, packages=None, extra_env=None):
         env = dict(os.environ, FLIPEROS_ROMPACK_HOME=str(home), FLIPEROS_USER='nobody-rompack',
                    FLIPEROS_ROMCLEAN='/nonexistent', FLIPEROS_CORE_INFO=str(home / 'info'),
                    FLIPEROS_BATOCERA_MEDIA_TOOL=str(ROOT / 'config/fliperos-batocera-media'))
         env.pop('FLIPEROS_BATOCERA_MEDIA', None)
+        env.update(extra_env or {})
         return subprocess.run([sys.executable, str(self.TOOL), '--packages', str(packages or home / 'pk')] + list(args),
                               capture_output=True, text=True, env=env)
 
@@ -32998,15 +32999,15 @@ class RomPackTests(unittest.TestCase):
             romlist = ('#Name;Title;Emulator;CloneOf;Year\neca;Emergency Call Ambulance;Model 3;;1999\n'
                        'ecaj;Emergency Call Ambulance (Japan);Model 3;eca;1999\nscud;Scud Race;Model 3;;1996\n')
             self.put(src, '.local/share/fliperos/lists/Model 3.txt', romlist)
-            games = {g['name']: g for g in json.loads(self.run_tool(src, 'games', 'keisho').stdout)['games']}
+            games = {g['name']: g for g in json.loads(self.run_tool(src, 'games', 'keisho-model3').stdout)['games']}
             # O que o frontend mostra do clone: a imagem e o video do pai, e o logo dele mesmo.
             self.assertEqual(games['ecaj']['has']['media'], ['logo', 'preview', 'snap'])
             self.assertEqual(games['scud']['has']['media'], ['snap'])
-            self.assertEqual(self.run_tool(src, 'games', 'keisho', '--media-types').stdout.split(), ['snap', 'preview', 'logo'])
-            done = self.run_tool(src, 'create', '--target', 'keisho', '--title', 'Ambulancia', '--game', 'ecaj',
+            self.assertEqual(self.run_tool(src, 'games', 'keisho-model3', '--media-types').stdout.split(), ['snap', 'preview', 'logo'])
+            done = self.run_tool(src, 'create', '--target', 'keisho-model3', '--title', 'Ambulancia', '--game', 'ecaj',
                                  '--group', 'Ambulancia')
             self.assertEqual(done.returncode, 0, done.stderr)
-            zpath = src / 'pk' / 'Ambulancia.fliperos-keisho.zip'
+            zpath = src / 'pk' / 'Ambulancia.fliperos-keisho-model3.zip'
             with zipfile.ZipFile(zpath) as zf:
                 names = set(zf.namelist())
             # A arte do pai vai com o nome dele, onde ela esta (quem instala a acha pelo CloneOf, como aqui); o logo do
@@ -33014,9 +33015,9 @@ class RomPackTests(unittest.TestCase):
             self.assertEqual(names, {'fliperos-package.cfg', 'roms/model3/ecaj.zip', 'media/snap/model3/eca.png',
                                      'media/preview/model3/eca.mp4', 'media/logo/model3/ecaj.png'})
             # So a arte pedida, tambem a do pai.
-            self.assertEqual(self.run_tool(src, 'create', '--target', 'keisho', '--title', 'So', '--game', 'ecaj',
+            self.assertEqual(self.run_tool(src, 'create', '--target', 'keisho-model3', '--title', 'So', '--game', 'ecaj',
                                            '--kinds', 'media:preview').returncode, 0)
-            with zipfile.ZipFile(src / 'pk' / 'So.fliperos-keisho.zip') as zf:
+            with zipfile.ZipFile(src / 'pk' / 'So.fliperos-keisho-model3.zip') as zf:
                 self.assertEqual(set(zf.namelist()), {'fliperos-package.cfg', 'roms/model3/ecaj.zip',
                                                       'media/preview/model3/eca.mp4'})
             # O grupo: o clone aparece com a arte do pai, com o nome do .sh.
@@ -33102,15 +33103,15 @@ class RomPackTests(unittest.TestCase):
                               ('media/snap/retroarch/fceumm/Dr. Mario (USA).png', 'drm')):
                 self.put(src, rel, data)
             (src / 'media/.es-de/naomi/screenshots').symlink_to('../../snap/naomi')
-            games = {g['name']: g for g in json.loads(self.run_tool(src, 'games', 'flycast').stdout)['games']}
+            games = {g['name']: g for g in json.loads(self.run_tool(src, 'games', 'flycast-naomi').stdout)['games']}
             self.assertEqual(games['ikaruga']['has']['media'], ['es-de/miximages', 'info', 'logo', 'snap'])
             self.assertEqual(games['mvsc2']['has']['media'], ['snap'])
-            self.assertEqual(self.run_tool(src, 'games', 'flycast', '--media-types').stdout.split(),
+            self.assertEqual(self.run_tool(src, 'games', 'flycast-naomi', '--media-types').stdout.split(),
                              ['snap', 'logo', 'es-de/miximages', 'info'])
-            done = self.run_tool(src, 'create', '--target', 'flycast', '--title', 'Naomi', '--game', 'ikaruga',
+            done = self.run_tool(src, 'create', '--target', 'flycast-naomi', '--title', 'Naomi', '--game', 'ikaruga',
                                  '--game', 'mvsc2')
             self.assertEqual(done.returncode, 0, done.stderr)
-            zpath = src / 'pk' / 'Naomi.fliperos-flycast.zip'
+            zpath = src / 'pk' / 'Naomi.fliperos-flycast-naomi.zip'
             with zipfile.ZipFile(zpath) as zf:
                 names = set(zf.namelist())
                 self.assertEqual(zf.read('media/snap/naomi/ikaruga.png'), b'mame-snap')
@@ -33124,9 +33125,9 @@ class RomPackTests(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertEqual((dst / 'media/.es-de/naomi/miximages/ikaruga.png').read_text(), 'mix')
             # So a arte do ES-DE pedida.
-            self.assertEqual(self.run_tool(src, 'create', '--target', 'flycast', '--title', 'Mix', '--game', 'ikaruga',
+            self.assertEqual(self.run_tool(src, 'create', '--target', 'flycast-naomi', '--title', 'Mix', '--game', 'ikaruga',
                                            '--kinds', 'media:es-de/miximages').returncode, 0)
-            with zipfile.ZipFile(src / 'pk' / 'Mix.fliperos-flycast.zip') as zf:
+            with zipfile.ZipFile(src / 'pk' / 'Mix.fliperos-flycast-naomi.zip') as zf:
                 self.assertEqual(set(zf.namelist()), {'fliperos-package.cfg', 'roms/naomi/ikaruga.zip',
                                                       'media/.es-de/naomi/miximages/ikaruga.png'})
             nes = {g['name']: g for g in json.loads(self.run_tool(src, 'games', 'retroarch-fceumm').stdout)['games']}
@@ -33169,17 +33170,94 @@ class RomPackTests(unittest.TestCase):
             self.assertEqual(packed('pcsx2x6', 'TK5_A'), {'roms/namco2x6/TK5_A.acgame', 'roms/namco2x6/TK5_A/boot.elf',
                                                           'save/namco2x6/TEK51_A.ps2', 'save/namco2x6/originals/TEK51_A.ps2',
                                                           'nvram/namco2x6/TEK51.bin'})
-            self.assertEqual(packed('keisho', 'daytona'), {'roms/model2/daytona.zip', 'nvram/model2/states/daytona.sta'})
+            self.assertEqual(packed('keisho-model2', 'daytona'), {'roms/model2/daytona.zip', 'nvram/model2/states/daytona.sta'})
             self.assertEqual(packed('retroarch-snes9x', 'Mario'), {'roms/retroarch/snes9x/Mario.sfc', 'save/retroarch/Mario.srm',
                                                                    '.config/retroarch/config/remaps/Snes9x/Mario.rmp'})
             self.assertEqual(packed('retroarch-mame2010', 'sf2'), {'roms/retroarch/mame2010/sf2.zip',
                                                                    'save/retroarch/MAME 2010/mame2010/cfg/sf2.cfg'})
-            self.assertEqual(packed('flycast', 'Sonic'), {'roms/dreamcast/Sonic.gdi', 'nvram/flycast/vmu_save_A1.bin'})
-            self.assertEqual(packed('flycast', 'mvsc2'), {'roms/naomi/mvsc2.zip'})
+            self.assertEqual(packed('flycast-dreamcast', 'Sonic'), {'roms/dreamcast/Sonic.gdi', 'nvram/flycast/vmu_save_A1.bin'})
+            self.assertEqual(packed('flycast-naomi', 'mvsc2'), {'roms/naomi/mvsc2.zip'})
             # Quem instala recebe a artwork do MAME no lugar dela.
             done = self.run_tool(dst, 'install', str(src / 'pk' / 'mame-dkong.fliperos-mame.zip'))
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertEqual((dst / '.mame/artwork/dkong.zip').read_text(), 'art')
+
+    def test_each_flycast_system_lists_only_its_own_games(self):
+        # 2026-12-02: um usuario queria um pacote de Naomi e a lista do Flycast trazia junto os jogos das pastas dreamcast,
+        # naomi2 e atomiswave (e, com o romset inteiro do Flycast numa pasta so, cada jogo uma vez por pasta). Agora um alvo
+        # por sistema, e Naomi, Naomi 2 e Atomiswave so com os sets daquele sistema (a BIOS da cadeia de romof, como o
+        # romlist dos frontends); o Keisho tambem, um para o Model 2 e um para o Model 3.
+        with tempfile.TemporaryDirectory() as tmp:
+            home, cache = Path(tmp) / 'home', Path(tmp) / 'cache'
+            # Uma pasta com o romset inteiro do Flycast, e as outras duas sao ela (os links do ROM cleaner).
+            for rel in ('roms/naomi/mvsc2.zip', 'roms/naomi/mvsc2u.zip', 'roms/naomi/beachspi.zip', 'roms/naomi/mslug6.zip',
+                        'roms/naomi/naomi.zip', 'roms/naomi/awbios.zip', 'roms/naomi/x76f100.zip', 'roms/naomi/myhack.zip',
+                        'roms/dreamcast/Sonic.gdi', 'bios/dc/dc_boot.bin', 'bios/dc/dc_flash.bin', 'bios/dc/naomi2.zip',
+                        'roms/mame/x76f100.zip', 'roms/model2/daytona.zip', 'roms/model3/scud.zip'):
+                self.put(home, rel, rel)
+            (home / 'roms/naomi2').symlink_to('naomi')
+            (home / 'roms/atomiswave').symlink_to('naomi')
+            game = {'cloneof': '', 'romof': '', 'isbios': False, 'isdevice': False, 'devices': []}
+            machines = {'naomi': dict(game, isbios=True), 'naomi2': dict(game, isbios=True),
+                        'awbios': dict(game, isbios=True), 'x76f100': dict(game, isdevice=True),
+                        'mvsc2': dict(game, romof='naomi', devices=['x76f100']),
+                        'mvsc2u': dict(game, cloneof='mvsc2', romof='mvsc2', devices=['x76f100']),
+                        'beachspi': dict(game, romof='naomi2'), 'mslug6': dict(game, romof='awbios')}
+            fmt = re.search(r'^CACHE_FORMAT = (\d+)', (ROOT / 'config/fliperos-romclean').read_text(), re.M).group(1)
+            cache.mkdir()
+            (cache / 'romclean-groovymame-0.289.json').write_text(json.dumps({'format': int(fmt), 'machines': machines}))
+            xml = {'FLIPEROS_ROMCLEAN': str(ROOT / 'config/fliperos-romclean'), 'ROMCLEAN_CACHE': str(cache)}
+            targets = {t['id']: t for t in json.loads(self.run_tool(home, 'targets', extra_env=xml).stdout)}
+            self.assertNotIn('flycast', targets)
+            self.assertNotIn('keisho', targets)
+            self.assertEqual({k: (targets[k]['label'], targets[k]['games']) for k in targets if k.startswith(('flycast', 'keisho'))},
+                             {'flycast-dreamcast': ('Flycast (Sega Dreamcast)', 1), 'flycast-naomi': ('Flycast (Sega Naomi)', 3),
+                              'flycast-naomi2': ('Flycast (Sega Naomi 2)', 2),
+                              'flycast-atomiswave': ('Flycast (Sammy Atomiswave)', 2),
+                              'keisho-model2': ('Keisho (Sega Model 2)', 1), 'keisho-model3': ('Keisho (Sega Model 3)', 1)})
+            self.assertEqual(targets['flycast-naomi']['name'], 'TITLE.fliperos-flycast-naomi.zip')
+
+            def names(target, env=xml):
+                return [g['name'] for g in json.loads(self.run_tool(home, 'games', target, extra_env=env).stdout)['games']]
+
+            # As BIOS e os dispositivos nunca sao jogos; o set que o XML nao conhece fica, como no romlist do frontend (aqui
+            # as tres pastas sao a mesma, entao ele esta nas tres).
+            self.assertEqual(names('flycast-naomi'), ['mvsc2', 'mvsc2u', 'myhack'])
+            self.assertEqual(names('flycast-naomi2'), ['beachspi', 'myhack'])
+            self.assertEqual(names('flycast-atomiswave'), ['mslug6', 'myhack'])
+            self.assertEqual(names('flycast-dreamcast'), ['Sonic'])
+            # Sem o XML (sem a lista do frontend), so as BIOS do Flycast saem.
+            self.assertEqual(names('flycast-naomi', {}), ['beachspi', 'mslug6', 'mvsc2', 'mvsc2u', 'myhack', 'x76f100'])
+
+            def packed(target, title, *games):
+                argv = ['create', '--target', target, '--title', title]
+                for g in games:
+                    argv += ['--game', g]
+                done = self.run_tool(home, *argv, extra_env=xml)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                with zipfile.ZipFile(home / 'pk' / ('%s.fliperos-%s.zip' % (title, target))) as zf:
+                    return set(zf.namelist()) - {'fliperos-package.cfg'}
+
+            # O clone leva o pai e a BIOS (a da pasta do jogo), nunca o dispositivo nem o que e de outro sistema.
+            self.assertEqual(packed('flycast-naomi', 'Marvel', 'mvsc2u'),
+                             {'roms/naomi/mvsc2u.zip', 'roms/naomi/mvsc2.zip', 'roms/naomi/naomi.zip'})
+            self.assertEqual(packed('flycast-naomi2', 'Beach', 'beachspi'), {'roms/naomi2/beachspi.zip', 'bios/dc/naomi2.zip'})
+            self.assertEqual(packed('flycast-dreamcast', 'Sonic', 'Sonic'),
+                             {'roms/dreamcast/Sonic.gdi', 'bios/dc/dc_boot.bin', 'bios/dc/dc_flash.bin'})
+            # Um jogo de outro sistema nao entra num pacote de Naomi.
+            done = self.run_tool(home, 'create', '--target', 'flycast-naomi', '--title', 'Mix', '--game', 'beachspi',
+                                 extra_env=xml)
+            self.assertEqual(done.returncode, 1)
+            self.assertIn('beachspi', done.stderr)
+            # Um pacote feito antes, com o Flycast inteiro num alvo so, ainda instala.
+            old = Path(tmp) / 'Old.fliperos-flycast.zip'
+            with zipfile.ZipFile(old, 'w') as zf:
+                zf.writestr('fliperos-package.cfg', 'type=roms\ntarget=flycast\ntitle=Old\n')
+                zf.writestr('roms/naomi/old.zip', 'old')
+            dst = Path(tmp) / 'dst'
+            done = self.run_tool(dst, 'install', str(old))
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual((dst / 'roms/naomi/old.zip').read_text(), 'old')
 
     def test_the_installer_refuses_paths_outside_the_game_folders(self):
         with tempfile.TemporaryDirectory() as tmp:
