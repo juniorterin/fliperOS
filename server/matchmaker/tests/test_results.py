@@ -1,0 +1,179 @@
+"""Tests of a duel's result (phase 3): only what both cabinets say alike
+counts (each fight in free play, each series that reached the FT otherwise),
+and the rematch with the sides swapped; on their own and then on a real
+server with WebSocket clients.
+
+    docker run --rm -v "$PWD:/w" -w /w/server/matchmaker python:3.12-slim \\
+        sh -c "pip install -q -r requirements.txt && python -m unittest discover -s tests -v"
+"""
+import asyncio
+import json
+import os
+import secrets
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+from websockets.asyncio.client import connect  # noqa: E402
+
+from matchmaker import app, results  # noqa: E402
+from matchmaker.duels import Duels  # noqa: E402
+from matchmaker.hub import Hub, Player  # noqa: E402
+from matchmaker.parties import Parties  # noqa: E402
+from matchmaker.store import Store  # noqa: E402
+
+
+class ResultRuleTests(unittest.TestCase):
+    def test_both_reports_alike_from_the_start_is_what_counts(self):
+        self.assertEqual(results.agreed([1, 2, 1, 1], [1, 2, 1]), [1, 2, 1])      # one left earlier
+        self.assertEqual(results.agreed([1, 2, 2], [1, 1, 2]), [1])               # out of sync after the first
+        self.assertEqual(results.agreed([], [1]), [])
+        self.assertIsNone(results.clean_fights([1, 3]))
+        self.assertIsNone(results.clean_fights([1, True]))
+        self.assertIsNone(results.clean_fights("12"))
+        self.assertIsNone(results.clean_fights([1] * (results.FIGHTS_MAX + 1)))
+        self.assertEqual(results.clean_fights([2, 1]), [2, 1])
+
+    def test_free_play_counts_each_fight_and_a_ft_each_series(self):
+        self.assertEqual(results.matches_of([1, 2, 1], 0), [(1, 1, 0), (2, 0, 1), (1, 1, 0)])
+        # FT3: 3-1 for P1, then 2-3 for P2; the third series, left halfway, is nothing.
+        fights = [1, 2, 1, 1] + [2, 1, 2, 1, 2] + [1, 1]
+        self.assertEqual(results.matches_of(fights, 3), [(1, 3, 1), (2, 2, 3)])
+        self.assertEqual(results.matches_of([1, 1], 3), [])
+
+
+def player(n, nick):
+    return Player(n, nick, "000%d" % n, None)
+
+
+class ResultFlowTests(unittest.TestCase):
+    def setUp(self):
+        self.t = [1000.0]
+        self.hub = Hub()
+        self.parties = Parties(self.hub)
+        self.store = Store(":memory:", clock=lambda: self.t[0])
+        self.a_id, _, _ = self.store.register("a" * 64, "MANGO", "10.0.0.1")
+        self.b_id, _, _ = self.store.register("b" * 64, "KIWI", "10.0.0.2")
+        self.a, self.b = player(self.a_id, "MANGO"), player(self.b_id, "KIWI")
+        for p in (self.a, self.b):
+            self.hub.join(p)
+        self.duels = Duels(self.hub, self.parties, lambda: self.t[0], lambda p, g, v=None: dict(p.public(), game=g))
+        self.after = []
+        self.results = results.Results(self.hub, self.parties, self.duels, self.store, lambda: self.t[0],
+                                       after=lambda p: self.after.append(p.id) or [])
+
+    def duel(self, ft=3):
+        party, _ = self.parties.open_party(self.a, "mame:sf2ce", "mame", 2, ft=ft, fans=False)
+        self.parties.admit(party, self.b)
+        self.results.track(party)                    # (the game started: app.py, on "playing")
+        return party
+
+    def test_the_matches_both_agree_on_go_in_the_records(self):
+        party = self.duel(ft=3)
+        self.assertEqual(self.results.report(self.a, party.id, [1, 1, 2, 1, 2, 2]), [])   # one report: waits
+        notes = self.results.report(self.b, party.id, [1, 1, 2, 1, 2, 2, 2])            # (B saw one more)
+        msg = next(m for who, m in notes if who is self.a)
+        self.assertEqual((msg["op"], msg["agreed"], msg["fights"]), ("result", 6, 7))
+        self.assertEqual(msg["matches"], [{"winner": self.a_id, "score": [3, 1]}])      # 2-2 of the next: not yet
+        self.assertEqual(self.store.record(self.a_id)[1], {"mame:sf2ce": {"w": 1, "l": 0}})
+        self.assertEqual(self.store.record(self.b_id)[1], {"mame:sf2ce": {"w": 0, "l": 1}})
+        self.assertEqual(self.store.head_to_head(self.a_id, self.b_id), [1, 0])
+        self.assertEqual(sorted(self.after), sorted([self.a_id, self.b_id]))           # the new profiles
+        self.assertEqual(self.results.report(self.a, party.id, [1]), [])                # once only
+
+    def test_free_play_counts_every_fight_and_a_stranger_cannot_report(self):
+        party = self.duel(ft=0)
+        stranger = player(99, "LYNX")
+        self.hub.join(stranger)
+        self.assertEqual(self.results.report(stranger, party.id, [1]), [])
+        self.assertEqual(self.results.report(self.a, "p404", [1]), [])
+        self.results.report(self.a, party.id, [2, 2, 1])
+        notes = self.results.report(self.b, party.id, [2, 2, 1])
+        self.assertEqual(len(next(m for who, m in notes if who is self.b)["matches"]), 3)
+        self.assertEqual(self.store.record(self.b_id)[1], {"mame:sf2ce": {"w": 2, "l": 1}})
+
+    def test_a_report_that_never_comes_counts_nothing(self):
+        party = self.duel(ft=3)
+        self.results.report(self.a, party.id, [1, 1, 1])
+        self.t[0] += results.KEEP + 1
+        self.assertEqual(self.results.report(self.b, party.id, [1, 1, 1]), [])
+        self.assertEqual(self.store.record(self.a_id)[1], {})
+
+    def test_the_rematch_swaps_the_sides(self):
+        party = self.duel(ft=5)
+        self.parties.leave(self.a)                   # the game is over: both out of the party
+        self.parties.leave(self.b)
+        notes = self.results.rematch(self.b, party.id)
+        self.assertEqual([(who.id, m["op"]) for who, m in notes],
+                         [(self.a_id, "rematch"), (self.b_id, "rematch-sent")])
+        notes = self.results.rematch(self.a, party.id)
+        start = next(m for who, m in notes if m.get("op") == "start")
+        self.assertEqual((start["p1"]["id"], start["p2"]["id"], start["ft"]), (self.b_id, self.a_id, 5))
+        self.assertIs(self.parties.party_of(self.b).host, self.b)
+        self.assertEqual(self.results.rematch(player(99, "LYNX"), party.id)[0][1]["code"], "gone")
+
+
+class ResultServerTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        loop = asyncio.get_running_loop()
+        ready = loop.create_future()
+        self.task = asyncio.create_task(app.run("127.0.0.1", 0, ":memory:", ready))
+        self.server, ws_server = await asyncio.wait_for(ready, 5)
+        self.url = "ws://127.0.0.1:%d/ws" % ws_server.sockets[0].getsockname()[1]
+        self.open_ws = []
+
+    async def asyncTearDown(self):
+        for ws in self.open_ws:
+            await ws.close()
+        self.task.cancel()
+        try:
+            await self.task
+        except asyncio.CancelledError:
+            pass
+
+    async def cabinet(self, nick):
+        ws = await connect(self.url, additional_headers={"CF-Connecting-IP": "10.3.%d.1" % secrets.randbelow(250)})
+        await ws.send(json.dumps({"t": "hello", "v": 1, "secret": secrets.token_hex(32), "nick": nick}))
+        welcome = await self.next_of(ws, "welcome")
+        self.open_ws.append(ws)
+        return ws, welcome["id"]
+
+    async def next_of(self, ws, kind, op=None, timeout=3.0):
+        async def find():
+            while True:
+                msg = json.loads(await ws.recv())
+                if msg.get("t") == kind and (op is None or msg.get("op") == op):
+                    return msg
+        return await asyncio.wait_for(find(), timeout)
+
+    async def send(self, ws, **msg):
+        await ws.send(json.dumps(msg))
+
+    async def test_a_duel_ends_both_report_and_the_record_counts(self):
+        mango, mango_id = await self.cabinet("MANGO")
+        kiwi, kiwi_id = await self.cabinet("KIWI")
+        await self.send(mango, t="favourites", games=["mame:sf2ce"], duels={"mame:sf2ce": 0})
+        await self.send(kiwi, t="ping", n=1)
+        await self.next_of(kiwi, "pong")
+        await self.send(kiwi, t="duel", op="fist", to=mango_id, game="mame:sf2ce")
+        await self.next_of(mango, "duel", "fist")
+        await self.send(mango, t="duel", op="fist", to=kiwi_id, game="mame:sf2ce")
+        opened = await self.next_of(kiwi, "party", "opened")
+        await self.next_of(mango, "party", "joined")
+        for ws in (kiwi, mango):
+            await self.send(ws, t="presence", state="playing")
+        await self.send(kiwi, t="ping", n=2)                 # (the presence is in before the reports)
+        await self.next_of(kiwi, "pong")
+        await self.send(kiwi, t="duel", op="result", party=opened["party"], fights=[1, 2, 1])
+        await self.send(mango, t="duel", op="result", party=opened["party"], fights=[1, 2, 1])
+        result = await self.next_of(mango, "duel", "result")
+        self.assertEqual(([m["winner"] for m in result["matches"]], result["ft"]), ([kiwi_id, mango_id, kiwi_id], 0))
+        profile = await self.next_of(mango, "profile")
+        record = json.loads(profile["profile"]["payload"])
+        self.assertIn("mame:sf2ce", json.dumps(record))
+        self.assertEqual(self.server.store.head_to_head(kiwi_id, mango_id), [2, 1])
+
+
+if __name__ == "__main__":
+    unittest.main()

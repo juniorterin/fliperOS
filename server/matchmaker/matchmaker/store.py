@@ -142,6 +142,15 @@ class Store:
                             (cab_id, version + 1, json.dumps(rec, sort_keys=True)))
             return version + 1, rec
 
+    def add_match(self, game, p1, p2, winner, score1, score2):
+        """A duel's match both cabinets agreed on (results.py): in the matches
+        table (the score between two players) and in both records."""
+        with self.lock:
+            self.db.execute("INSERT INTO matches (game, p1, p2, winner, score1, score2, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            (game, p1, p2, winner, score1, score2, self.clock()))
+        self.add_result(p1, game, winner == p1)
+        self.add_result(p2, game, winner == p2)
+
     def row(self, cab_id):
         return self.db.execute("SELECT * FROM cabinets WHERE id = ?", (cab_id,)).fetchone()
 

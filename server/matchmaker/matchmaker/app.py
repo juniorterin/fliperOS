@@ -22,6 +22,10 @@ Client to server:
                            the player is free, each is a duel card of it, duels.py)
     {"t": "cards", "page": "mame"}                 (the duel cards of the page's games)
     {"t": "duel", "op": "fist", "to": 9, "game": "mame:sf2ce"}   (a fist bump; two that meet are a duel)
+    {"t": "duel", "op": "result", "party": "p2a", "fights": [1, 2, 1]}
+                          (after a duel's game: the side that won each fight; results.py counts what
+                           both cabinets say alike)
+    {"t": "duel", "op": "rematch", "party": "p2a"}  (the duel again; both asked: the sides swapped)
     {"t": "ping", "n": 1}
     {"t": "party", "op": "open", "game": "mame:sf2ce", "emu": "groovymame", "max": 4, "approve": false,
      "ft": 5}                      (approve: the host lets each one in; its AUTO-ACCEPT off. ft: a duel,
@@ -60,6 +64,10 @@ Server to client:
     {"t": "duel", "op": "start", "game": "mame:sf2ce", "ft": 7, "p1": {player}, "p2": {player}}
                                    (the two fist bumps met: P1 gets "opened", P2 "joined"; the FT
                                     of the card the first fist bump went to)
+    {"t": "duel", "op": "result", "party": "p2a", "game", "ft", "p1": 7, "p2": 9,
+     "matches": [{"winner": 7, "score": [5, 3]}], "agreed": 8, "fights": 8}   (what counted; a new profile follows)
+    {"t": "duel", "op": "rematch", "party": "p2a", "from": {player}}   (the other one wants a rematch)
+    {"t": "duel", "op": "rematch-sent", "party": "p2a"}
     {"t": "duel", "op": "error", "code": "gone" | "busy"}
     {"t": "party", "op": "favourite", "party": "p2a", "game": "mame:sf2ce", "emu": "mame", "host": {player},
      "places": "1/4", "max": 4, "approve": false}   (a party opened in one of the player's favourites)
@@ -80,6 +88,7 @@ from websockets.exceptions import ConnectionClosed
 from . import identity, profile
 from .hub import Hub, Player, clean_favourites, clean_presence, EMU, GAME
 from .duels import Duels, clean_duels
+from .results import Results
 from .parties import Parties, clean_signal
 from .turn import Turn, TurnError
 from .store import Store
@@ -103,6 +112,8 @@ class Server:
         self.turn = turn or Turn.from_env(self.store, os.environ)
         self.clock = clock
         self.duels = Duels(self.hub, self.parties, clock, self.duel_card)
+        self.results = Results(self.hub, self.parties, self.duels, self.store, clock,
+                               after=lambda p: [(p, {"t": "profile", "profile": self.signed_profile(p.id)})])
         self.signer = signer or profile.Signer.from_env()
         if self.signer.ephemeral:
             log.warning("MATCHMAKER_SIGNING_KEY not set: profiles signed with a throwaway key")
@@ -231,6 +242,8 @@ class Server:
                         fields.pop("emu", None)
                     playing = fields.get("state") == "playing" and player.info["state"] != "playing"
                     self.hub.update(player, fields)
+                    if playing and self.parties.party_of(player) is not None:
+                        self.results.track(self.parties.party_of(player))   # a duel's game: its result counts
                     if playing and player.info["game"]:
                         self.store.played(player.id, player.info["game"])    # its last game (the card)
                         await player.send({"t": "history", "games": self.store.history(player.id)})
@@ -240,6 +253,10 @@ class Server:
                 elif kind == "duel":
                     if msg.get("op") == "fist":
                         await self.notify(self.duels.fist(player, msg.get("to"), msg.get("game")))
+                    elif msg.get("op") == "result":
+                        await self.notify(self.results.report(player, msg.get("party"), msg.get("fights")))
+                    elif msg.get("op") == "rematch":
+                        await self.notify(self.results.rematch(player, msg.get("party")))
                 elif kind == "party":
                     await self.party(player, msg)
                 elif kind == "signal":
