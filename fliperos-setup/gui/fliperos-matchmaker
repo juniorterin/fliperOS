@@ -100,12 +100,39 @@ RECENT_MAX = 50
 # mais que NOTICE_STALE s (numa sala, numa copia) ja nao vale.
 NOTICE_TIME, NOTICE_STALE = 3.0, 20.0
 NOTICE_SCREENS = ("home", "lobby")
-# O FT (first to) de uma party num jogo com placar versus (um detector do
-# Fightcade ou a tabela do fliperos-versus): de FT_MIN a FT_MAX, um versus de
-# dois. Cada gabinete conta no marquee dele, pelo arquivo da partida
-# (fliperos-versus.ft, o mesmo do Jogar FT do painel) com o lado dele.
+# O DUEL: num jogo com placar versus (um detector do Fightcade ou a tabela do
+# fliperos-versus) a party e um versus de dois em FT (first to) de FT_MIN a
+# FT_MAX, ou FT_FREE: jogo livre, sem fim, contando as vitorias e derrotas.
+# Num jogo assim nao ha party comum. Cada gabinete conta no marquee dele, pelo
+# arquivo da partida (fliperos-versus.ft, o mesmo do Jogar FT do painel).
 FT_MIN, FT_MAX, FT_FIRST = 3, 15, 5
+FT_FREE = 0
+FT_STEPS = (FT_FREE,) + tuple(range(FT_MIN, FT_MAX + 1))      # o que o seletor do FT percorre
 FT_FILE = "fliperos-versus.ft"
+# As cartas do duelo (o swipe): embaixo da tira dos sistemas fica a fileira
+# DUEL (como a PHYSICAL MEDIA do frontend). Parado nela SWIPE_WAIT s, a tela
+# das cartas sobe (SWIPE_RISE s, em degraus inteiros): esquerda passa, direita
+# da o punho (a carta sai em SWIPE_OUT s, inclinando), baixo mostra o perfil e
+# cima volta a lista dos jogos.
+SWIPE_WAIT, SWIPE_RISE, SWIPE_OUT = 2.0, 0.35, 0.32
+# As cartas sao os favoritos com FT de quem esta livre no Matchmaker (o
+# servidor manda as da pagina a cada CARDS_EVERY s). Um punho numa carta chama
+# o dono dela (o aviso DUEL ou LATER); dois punhos que se encontram sao o
+# duelo, uma party de dois no FT da carta que o servidor abre: antes da sala,
+# a tela DUEL! por DUEL_TIME s. A ordem de uma volta (rank): quem deu o punho
+# aqui, as cartas nunca vistas (selo NEW), os jogos favoritos deste gabinete,
+# os semelhantes a eles (mmdata.similarity, a conta do Arcadeflow), o resto;
+# e o menor ping. Vistas todas, o baralho recomeca. SEEN_MAX cartas vistas
+# ficam no matchmaker.json; uma carta que levou o punho daqui nao volta por
+# FIST_KEEP s (o tempo do punho no servidor).
+CARDS_EVERY, DUEL_TIME, DUEL_FT = 3.0, 2.6, 5
+SEEN_MAX, FIST_KEEP = 1000, 600.0
+ESC_TWIN = 0.05         # o "esc" que vem colado ao botao 2 e o mesmo aperto do Esc do teclado
+
+
+def card_key(card):
+    """Uma carta: o jogo e o dono ("mame:sf2ce@21"; quem tem mais favoritos tem mais cartas)."""
+    return "%s@%s" % (card.get("game"), card.get("id"))
 
 
 def read_json(path):
@@ -144,6 +171,7 @@ class Matchmaker(fefront.Frontend):
     LAN_LINK = False                 # o link da rede local e do frontend; aqui, o tunel da party
     MEDIA = False                    # a midia fisica tambem
     GROUP_NAMES = {ONLINE: "ONLINE NOW"}
+    STRIP_ROW = True                 # a fileira DUEL embaixo da tira dos sistemas (feview.draw_ribbon)
     EXIT_QUESTION = "LEAVE THE MATCHMAKER?"   # a pergunta de sair (feview.draw_exit)
 
     def __init__(self, args, library=None, online=None, check=None, netplay_core=None, nick=None):
@@ -184,6 +212,14 @@ class Matchmaker(fefront.Frontend):
         self.sonar, self.sonar_next = None, None     # (o som carregado, o volume dele), o proximo ping
         self.renaming = None            # o apelido de antes, enquanto o servidor confere o novo
         self.knocks = []                # os cards de quem pede para entrar na sua party (AUTO-ACCEPT desligado)
+        self.swipe = None               # a tela das cartas: {"page", "since", "out", "info", "gone"}
+        self.swipe_down = None          # (o ultimo quadro das cartas, quando) descendo ao voltar a lista
+        self.fists_in = {}              # id -> a carta de quem deu o punho neste gabinete (WANTS A DUEL)
+        self.fists_out = {}             # card_key -> quando este gabinete deu o punho nela
+        self.seen = {k for k in self.cfg.get("seen") or [] if isinstance(k, str)}   # as cartas ja vistas
+        self.cards_next = 0.0           # quando pedir as cartas de novo (nas cartas)
+        self.duel = None                # a tela DUEL!: {"since", "p1", "p2", "game", "ft"}
+        self.strip_at = 0.0             # quando a fileira DUEL ganhou o foco (as cartas sobem SWIPE_WAIT s depois)
         self.ft_cache = {}              # (sistema, jogo) -> o jogo tem placar versus (ft_ok)
         self.versus = None              # o fliperos-versus carregado (versus_module); False se nao ha
         self.fav_notices = []               # os avisos de party num favorito, na fila: [(mensagem, quando chegou)]
@@ -250,7 +286,8 @@ class Matchmaker(fefront.Frontend):
 
     # ── Os favoritos do Matchmaker (ate FAV_MAX) ──
     def favs(self):
-        """[{id, system, name}], o mais novo antes."""
+        """[{id, system, name, ft?, meta?}], o mais novo antes. ft: o FT do duelo
+        (um jogo com placar versus): o favorito e uma carta de duelo."""
         out = self.cfg.get("favourites")
         return [f for f in out if isinstance(f, dict) and f.get("system") and f.get("name")] \
             if isinstance(out, list) else []
@@ -258,14 +295,20 @@ class Matchmaker(fefront.Frontend):
     def fav_pairs(self):
         return {(f["system"], f["name"]) for f in self.favs()}
 
-    def set_fav(self, game, on):
-        """O que a biblioteca chama (o toggle_fav do frontend): grava no matchmaker.json e conta ao servidor."""
+    def set_fav(self, game, on, ft=None):
+        """O que a biblioteca chama (o toggle_fav do frontend): grava no
+        matchmaker.json e conta ao servidor. ft: o FT escolhido (um jogo com
+        placar versus), e o favorito vira carta de duelo; meta: o que o
+        semelhante compara, para quando a pagina dele nao esta aberta."""
         key = (game["_system"]["key"], game["Name"])
         favs = [f for f in self.favs() if (f["system"], f["name"]) != key]
         if on:
             if len(favs) >= FAV_MAX:
                 return game.get("Favourite") == "1"
-            favs.insert(0, {"id": self.gid_of(game), "system": key[0], "name": key[1]})
+            fav = {"id": self.gid_of(game), "system": key[0], "name": key[1]}
+            if ft is not None:
+                fav.update(ft=ft, meta=self.game_meta(game))
+            favs.insert(0, fav)
         self.cfg["favourites"] = favs
         write_json(CONFIG, self.cfg)
         if on:
@@ -277,7 +320,9 @@ class Matchmaker(fefront.Frontend):
 
     def send_favourites(self):
         if self.online is not None:
-            self.online.favourites([f["id"] for f in self.favs() if f.get("id")][:FAV_MAX])
+            favs = [f for f in self.favs() if f.get("id")][:FAV_MAX]
+            self.online.favourites([f["id"] for f in favs],
+                                   {f["id"]: f["ft"] for f in favs if isinstance(f.get("ft"), int)})
 
     def romlists(self, lib):
         """As paginas (mmdata.pages) como romlists do frontend: os jogos de
@@ -427,7 +472,18 @@ class Matchmaker(fefront.Frontend):
         if g is not None and g.get("Favourite") != "1" and len(self.favs()) >= FAV_MAX:
             self.say("%d FAVOURITES AT MOST" % FAV_MAX, 2.4)
             return False
+        if g is not None and g.get("Favourite") != "1" and self.ft_ok(g):
+            # Um jogo com placar: o favorito e uma carta de duelo, no FT que se escolhe agora.
+            self.open_ft(None, None, fav=g)
+            return None
         return super().toggle_fav()
+
+    def game_meta(self, g, system=None):
+        """O que o semelhante (mmdata.similarity) compara de um jogo."""
+        g = g or {}
+        return {"Title": g.get("Title") or g.get("Name") or "", "Series": g.get("Series") or "",
+                "Category": g.get("Category") or "", "Manufacturer": g.get("Manufacturer") or "",
+                "System": system or (g.get("_system") or {}).get("key") or ""}
 
     def marquee_logo(self, name, before, step):
         """O marquee recebe o logotipo do sistema da pagina, nao o nome do emulador."""
@@ -492,9 +548,9 @@ class Matchmaker(fefront.Frontend):
         filtering = name.lower() != "all games" or bool(self.ctrl)
         prefix = cat["page"] + ":"
         live = sorted(((gid, c) for gid, c in (self.snap.get("counts") or {}).items()
-                       if gid.startswith(prefix) and c.get("players")
+                       if gid.startswith(prefix) and (c.get("players") or c.get("looking"))
                        and (gid in shown if gid in ids else not filtering)),
-                      key=lambda x: (-x[1].get("players", 0), x[0]))
+                      key=lambda x: (-x[1].get("players", 0), -x[1].get("looking", 0), x[0]))
         rows = [(None, 0, ("group", ONLINE, len(live)))]
         if ONLINE in self.groups_open:
             rows.extend((ids.get(gid) or self.missing_game(gid), 0, ("in", ONLINE)) for gid, _ in live)
@@ -568,7 +624,7 @@ class Matchmaker(fefront.Frontend):
             return w, lambda ui, right, y, on: mmv.rom_tail(ui, right, y), T.COMMENT
         c = self.counts_of(game)
         players, looking = c.get("players", 0), c.get("looking", 0)
-        if not players:
+        if not players and not looking:
             return None
         w = mmv.counts_width(players, looking)
         return w, lambda ui, right, y, on: mmv.counts_tail(ui, right, y, players, looking), T.YELLOW
@@ -706,7 +762,9 @@ class Matchmaker(fefront.Frontend):
 
     def open_parties(self, gid):
         """As parties abertas de um jogo, na sala dele (o servidor): [{id, host,
-        used, max}], a mais cheia antes."""
+        used, max}], na ordem do JOIN: o menor ping do anfitriao antes (pela
+        faixa das barrinhas, mmview.ping_level), depois a mais cheia, depois
+        o ping exato."""
         rooms = self.snap.get("rooms") or {}
         groups = {}
         for p in rooms.get(gid) or []:
@@ -721,28 +779,34 @@ class Matchmaker(fefront.Frontend):
                 used, total = len(members), len(members) + 1
             if used < total:
                 out.append({"id": pid, "host": host, "used": used, "max": total, "ft": host.get("ft")})
-        out.sort(key=lambda p: (-p["used"], p["host"].get("nick", "")))
+        def order(p):
+            rtt = p["host"].get("rtt")
+            exact = rtt if isinstance(rtt, (int, float)) and not isinstance(rtt, bool) else float("inf")
+            return (self.mmv.ping_level(rtt), -p["used"], exact, p["host"].get("nick", ""))
+        out.sort(key=order)
         return out
 
     def card_tiles(self):
-        """JOIN (a party aberta mais cheia), ONLINE PARTY (este gabinete tem o
-        jogo e ele tem party online) e LOBBY."""
+        """QUICK JOIN (a party aberta de menor ping e, nele, a mais cheia); num
+        jogo com placar versus, DUEL (a party de dois no FT que se escolhe);
+        num jogo sem, ONLINE PARTY; e LOBBY. DUEL e ONLINE PARTY so com o jogo
+        aqui e com party online para ele."""
         c = self.card
         tiles = []
         parties = self.open_parties(c["id"])
         if parties:
             p = parties[0]
             tag = "%s#%s" % (p["host"].get("nick", "?"), p["host"].get("tag", ""))
-            ft = " FT%d" % p["ft"] if p.get("ft") else ""
-            tiles.append({"kind": "join", "label": "JOIN " + tag + ft, "party": p,
+            ft = " " + self.mmv.ft_label(p["ft"]) if p.get("ft") is not None else ""
+            tiles.append({"kind": "join", "label": "QUICK JOIN" + ft, "party": p, "host": tag,
                           "slots": (p["used"], p["max"], (p["used"] + 1, 1))})
         prof = self.party_profile(c["game"]) if c["have"] else None
-        if prof:
+        if prof and self.ft_ok(c["game"]):
+            # DUEL: a party de dois no FT (o numero escolhido em seguida, ft_act; 0 e jogo livre).
+            tiles.append({"kind": "ft", "label": "DUEL", "profile": prof, "slots": (1, 2, (1, 1))})
+        elif prof:
             tiles.append({"kind": "party", "label": "ONLINE PARTY", "profile": prof,
                           "slots": (1, prof["max"], (1, 1))})
-        if prof and self.ft_ok(c["game"]):
-            # FIRST TO: a party de dois em FT (o numero escolhido em seguida, ft_act).
-            tiles.append({"kind": "ft", "label": "FIRST TO", "profile": prof, "slots": (1, 2, (1, 1))})
         tiles.append({"kind": "lobby", "label": "LOBBY"})
         c["tiles"] = tiles
         c["sel"] = max(0, min(c.get("sel", 0), len(tiles) - 1))
@@ -790,25 +854,34 @@ class Matchmaker(fefront.Frontend):
                     self.versus = False
         return self.versus or None
 
-    def open_ft(self, row, prof):
-        """O numero do FT, antes de abrir a party: o ultimo escolhido (ou FT_FIRST)."""
+    def open_ft(self, row, prof, fav=None):
+        """O FT do DUEL: antes de abrir a party (row, prof) ou ao favoritar um
+        jogo com placar (fav: o jogo; o favorito vira carta de duelo nesse FT).
+        Comeca no ultimo escolhido (ou FT_FIRST)."""
         n = self.cfg.get("ft")
-        n = n if isinstance(n, int) and FT_MIN <= n <= FT_MAX else FT_FIRST
-        self.overlay, self.ov = "ft", {"n": n, "row": row, "prof": prof, "lo": FT_MIN, "hi": FT_MAX}
+        n = n if n in FT_STEPS else FT_FIRST
+        self.overlay, self.ov = "ft", {"n": n, "row": row, "prof": prof, "fav": fav, "lo": FT_FREE, "hi": FT_MAX}
 
     def ft_act(self, a):
-        """Esquerda/baixo diminui, direita/cima aumenta (FT_MIN a FT_MAX); 1 abre a party, 2 volta."""
+        """Esquerda/baixo diminui, direita/cima aumenta (FT_STEPS: 0 e o jogo
+        livre, depois FT_MIN a FT_MAX); 1 abre a party (ou grava o favorito), 2 volta."""
         ov = self.ov
+        at = FT_STEPS.index(ov["n"]) if ov["n"] in FT_STEPS else FT_STEPS.index(FT_FIRST)
         if a in ("left", "down"):
-            ov["n"] = max(FT_MIN, ov["n"] - 1)
+            ov["n"] = FT_STEPS[max(0, at - 1)]
         elif a in ("right", "up"):
-            ov["n"] = min(FT_MAX, ov["n"] + 1)
+            ov["n"] = FT_STEPS[min(len(FT_STEPS) - 1, at + 1)]
         elif a == "b1":
-            n, row, prof = ov["n"], ov["row"], ov["prof"]
+            n, row, prof, fav = ov["n"], ov["row"], ov["prof"], ov.get("fav")
             self.overlay, self.ov = None, {}
             self.cfg["ft"] = n
             write_json(CONFIG, self.cfg)
-            self.host_party(row, prof, ft=n)
+            if fav is not None:
+                self.set_fav(fav, True, ft=n)
+                self.say("FAVOURITE: DUEL CARD %s" % self.mmv.ft_label(n), 2.0)
+                self.rebuild(keep=fav["Name"])          # o grupo FAVOURITES acompanha
+            else:
+                self.host_party(row, prof, ft=n)
         elif a in ("b2", "esc"):
             self.overlay, self.ov = None, {}
         return None
@@ -820,7 +893,7 @@ class Matchmaker(fefront.Frontend):
         caminho, ou None (uma party sem FT)."""
         n = (p.game or {}).get("ft")
         lob = p.link.lobby() if p.link is not None else None
-        if not n or not lob:
+        if n is None or not lob:
             return None
         members = sorted(lob.get("members") or [], key=lambda m: m.get("first", m.get("number", 0)))
         names = [re.sub(r"[^A-Za-z0-9 -]", "", m.get("name") or "")[:12] for m in members] + ["", ""]
@@ -833,6 +906,250 @@ class Matchmaker(fefront.Frontend):
         except OSError:
             return None
         return path
+
+    # ── As cartas do duelo (o swipe) ──
+    def ribbon_page(self):
+        """A pagina sob a tira dos sistemas (a que a tira aponta, nao a da lista)."""
+        return self.cats[(self.cat + self.pick) % len(self.cats)] if self.cats else None
+
+    def looking_count(self, page):
+        """Quantos procuram duelo nos jogos da pagina (o servidor conta)."""
+        prefix = page + ":"
+        return sum(c.get("looking", 0) for gid, c in (self.snap.get("counts") or {}).items()
+                   if gid.startswith(prefix))
+
+    def strip_act(self, a):
+        """A fileira DUEL: para cima volta a tira, o 1 abre as cartas ja, o 2 fecha tudo."""
+        if a == "up":
+            self.strip = None
+            self.pick_at = time.monotonic()
+        elif a == "b2":
+            self.strip = None
+            self.cancel_pick()
+        elif a == "b1":
+            self.open_swipe()
+        return None
+
+    def draw_strip_row(self, ui, now):
+        self.mmv.draw_strip_row(self, ui, now)
+
+    def open_swipe(self, now=None):
+        """As cartas sobem: a pagina sob a tira vira a da lista e a tela das cartas entra por baixo."""
+        now = time.monotonic() if now is None else now
+        page = (self.ribbon_page() or {}).get("page")
+        under = getattr(self, "last_screen", None)  # a lista como estava: as cartas sobem por cima dela
+        self.strip = None
+        self.pick_category(now=True)        # (a pagina sob a tira passa a ser a da lista, a tira some)
+        self.ribbon_until = now
+        self.swipe = {"page": page, "since": now, "out": None, "info": False, "gone": set(), "order": [],
+                      "under": under.copy() if under is not None else None}
+        self.screen = "swipe"
+        self.cards_next = 0.0               # as cartas desta pagina ja (tick)
+
+    def close_swipe(self):
+        """Para cima nas cartas: a lista dos jogos de volta, e a tela das cartas
+        desce por cima dela (o ultimo quadro, de 8 em 8 pixels, em SWIPE_RISE s)."""
+        last = getattr(self, "last_screen", None)
+        self.swipe_down = (last.copy(), time.monotonic()) if last is not None else None
+        self.swipe = None
+        self.screen = "home"
+        self.rebuild()
+
+    def swipe_cards(self):
+        """As cartas desta pagina (o servidor diz: "cards"; e quem deu o punho
+        aqui, WANTS A DUEL), na ordem da volta (deck_order), sem as que ja
+        passaram nela. Passadas todas, o baralho recomeca."""
+        sw = self.swipe
+        if sw is None:
+            return []
+        me = (self.snap.get("me") or {}).get("id")
+        prefix = (sw.get("page") or "") + ":"
+        wants = [dict(c, wants=True) for c in self.fists_in.values()]
+        keys = {card_key(c) for c in wants}
+        pool = wants + [c for c in self.snap.get("looking") or [] if isinstance(c, dict) and card_key(c) not in keys]
+        now = time.monotonic()
+        pool = [c for c in pool if str(c.get("game", "")).startswith(prefix) and c.get("id") != me
+                and (c.get("wants") or now - self.fists_out.get(card_key(c), -FIST_KEEP) >= FIST_KEEP)]
+        left = [c for c in pool if card_key(c) not in sw["gone"]]
+        if not left and pool:
+            sw["gone"], sw["order"] = set(), []       # todas passaram: o baralho recomeca (as novas antes)
+            left = pool
+        return self.deck_order(left)
+
+    def deck_order(self, cards):
+        """A ordem fica a mesma na volta (a carta de cima nao troca sozinha).
+        As que chegam no meio dela: quem deu o punho aqui e as nunca vistas
+        (NEW) entram logo atras da de cima, na ordem delas; as ja vistas, no fim."""
+        order = self.swipe["order"]
+        known = set(order)
+        fresh = self.rank([c for c in cards if card_key(c) not in known])
+        start = not order
+        here = {card_key(c) for c in cards}
+        top = next((i for i, k in enumerate(order) if k in here), len(order) - 1)
+        at = top + 1                                  # (as que ja passaram ficam antes dela na lista)
+        for c in fresh:
+            if not start and (c.get("wants") or not self.card_seen(c)):
+                order.insert(at, card_key(c))
+                at += 1
+            else:
+                order.append(card_key(c))
+        pos = {k: i for i, k in enumerate(order)}
+        return sorted(cards, key=lambda c: pos[card_key(c)])
+
+    def rank(self, cards):
+        """A ordem de uma volta: quem deu o punho aqui; as nunca vistas (NEW);
+        em cada parte, os jogos favoritos deste gabinete, os semelhantes a eles
+        (mmdata.similarity, a conta do Arcadeflow; o mais parecido antes), o
+        resto; e o menor ping."""
+        favs = self.fav_meta()
+        ids = self.page_ids()
+
+        def key(c):
+            gid = c.get("game")
+            group, score = 0, 0.0
+            if gid not in favs:
+                meta = self.game_meta(ids.get(gid) or self.missing_game(gid) if ":" in str(gid) else None)
+                score = max((self.md.similarity(f, meta) for f in favs.values()), default=0.0)
+                group = 1 if score >= self.md.SIMILAR_MIN else 2
+            rtt = c.get("rtt")
+            return (not c.get("wants"), card_key(c) in self.seen, group, -score,
+                    rtt if isinstance(rtt, int) else 1 << 30, c.get("nick") or "", str(gid))
+        return sorted(cards, key=key)
+
+    def fav_meta(self):
+        """{id: o que o semelhante compara} dos favoritos deste gabinete (o jogo
+        da pagina aberta, ou o meta que o favorito guardou)."""
+        ids = self.page_ids()
+        out = {}
+        for f in self.favs():
+            g = ids.get(f.get("id"))
+            meta = self.game_meta(g, f.get("system")) if g is not None else f.get("meta")
+            out[f.get("id")] = meta if isinstance(meta, dict) else {"Title": f.get("name") or "",
+                                                                     "System": f.get("system") or ""}
+        return out
+
+    def card_seen(self, card):
+        """A carta ja foi vista (sem o selo NEW)."""
+        return card_key(card) in self.seen
+
+    def see(self, card):
+        """A carta foi vista (passou ou levou o punho): o selo NEW sai dela, no matchmaker.json."""
+        k = card_key(card)
+        if k in self.seen:
+            return
+        self.seen.add(k)
+        kept = [x for x in self.cfg.get("seen") or [] if isinstance(x, str)] + [k]
+        self.cfg["seen"] = kept[-SEEN_MAX:]
+        write_json(CONFIG, self.cfg)
+
+    def send_fist(self, card):
+        """O punho na carta: chama o dono dela para o duelo no FT dela."""
+        if self.online is None or not isinstance(card.get("id"), int):
+            return
+        self.fists_out[card_key(card)] = time.monotonic()
+        self.online.send({"t": "duel", "op": "fist", "to": card["id"], "game": card.get("game")})
+
+    def swipe_game(self, card):
+        """O jogo que a carta quer: o daqui, ou o que este gabinete nao tem."""
+        gid = card.get("game") or ""
+        return self.page_ids().get(gid) or (self.missing_game(gid) if ":" in gid else None)
+
+    def swipe_act(self, a):
+        """Esquerda passa, direita (ou 1) da o punho, baixo abre o perfil, cima
+        (ou 2) fecha o perfil ou volta a lista. A carta que sai termina de sair antes."""
+        sw = self.swipe
+        if sw is None:
+            return None
+        if a in ("up", "b2", "esc"):                # (voltar vale ate com a carta saindo)
+            if sw["info"]:
+                sw["info"] = False
+            else:
+                self.close_swipe()
+            return None
+        if sw["out"] is not None:
+            return None
+        cards = self.swipe_cards()
+        if a == "down" and cards:
+            sw["info"] = True
+        elif a in ("left", "right", "b1") and cards:
+            card, duel = cards[0], a != "left"
+            g = self.swipe_game(card)
+            if duel and not card.get("wants") and (g is None or g.get("_missing")):
+                # O primeiro punho faz o P1, que abre a party e serve a ROM: sem o
+                # jogo, so o punho de volta (o dele primeiro, e a ROM vem dele).
+                self.warn("YOU DON'T HAVE THIS GAME", 2.5)
+                return None
+            sw["out"] = {"card": dict(card, new=card_key(card) not in self.seen), "dir": 1 if duel else -1,
+                         "at": time.monotonic()}
+            sw["info"] = False
+            sw["gone"].add(card_key(card))
+            self.see(card)
+            if duel:
+                self.sfx.play("alert")
+                self.send_fist(card)
+            else:
+                self.fists_in.pop(card.get("id"), None)     # passou quem queria duelo: o aviso some
+        return None
+
+    # ── O duelo: os punhos que chegam e a tela DUEL! ──
+    def on_duel_msg(self, m, now):
+        op = m.get("op")
+        if op == "fist":
+            ft = m.get("ft") if isinstance(m.get("ft"), int) and not isinstance(m.get("ft"), bool) else DUEL_FT
+            card = dict(m.get("from") or {}, game=m.get("game"), ft=ft)
+            if not isinstance(card.get("id"), int):
+                return
+            self.fists_in[card["id"]] = card
+            if self.screen != "swipe":
+                # Fora das cartas: o aviso (um de cada vez, como o de party num favorito).
+                self.fav_notices.append(({"kind": "fist", "party": "fist-%d" % card["id"], "game": card["game"],
+                                          "host": card, "places": None, "ft": ft}, now))
+        elif op == "fist-gone":
+            gone = m.get("from")
+            self.fists_in.pop(gone, None)
+            self.fav_notices = [(n, at) for n, at in self.fav_notices if n.get("party") != "fist-%s" % gone]
+            if self.fav_notice is not None and self.fav_notice["msg"].get("party") == "fist-%s" % gone:
+                self.fav_notice = None
+        elif op == "sent":
+            self.warn("FIST SENT: WAITING FOR THEIRS", 2.0)
+        elif op == "error":
+            self.warn("THEY ARE NOT LOOKING ANYMORE" if m.get("code") == "gone" else "YOU ARE IN A PARTY")
+        elif op == "start":
+            self.on_duel_start(m, now)
+
+    def on_duel_start(self, m, now):
+        """Os dois punhos se encontraram: a sala do duelo (uma party de dois em
+        FT5 que o servidor abriu, P1 e quem deu o primeiro punho) por baixo da
+        tela DUEL!. O "opened" (P1) ou "joined" (P2) do servidor vem em seguida."""
+        gid = m.get("game") or ""
+        page = gid.split(":", 1)[0]
+        p1, p2 = m.get("p1") or {}, m.get("p2") or {}
+        if not self.go_page(page):
+            self.online.send({"t": "party", "op": "leave"})
+            return
+        g = self.page_ids().get(gid) or self.missing_game(gid)
+        row = {"id": gid, "game": g, "have": not g.get("_missing")}
+        prof = self.party_profile(g, 2)
+        if prof is None:
+            self.online.send({"t": "party", "op": "leave"})
+            self.warn("THIS GAME HAS NO ONLINE PARTY HERE")
+            return
+        prof = dict(prof, max=2, players=2)
+        host = p1.get("id") == self.me_id()
+        files = self.game_files(g) if host and row["have"] else []
+        rom = (self.lib.rom_files(g) or [None])[0] if row["have"] else None
+        ft = m.get("ft") if isinstance(m.get("ft"), int) else DUEL_FT
+        self.pending = {"op": "duel", "row": row, "at": time.monotonic(),
+                        "game": {"system": g["_system"]["key"], "name": g["Name"], "profile": prof,
+                                 "files": files, "rom": rom, "have": row["have"], "ft": ft}}
+        self.swipe, self.card = None, None
+        self.fists_in.clear()
+        self.fav_notices = [(n, at) for n, at in self.fav_notices if n.get("kind") != "fist"]
+        self.fav_notice = None
+        self.overlay, self.ov = None, {}
+        self.enter_room(row)
+        self.duel = {"since": now, "p1": p1, "p2": p2, "game": gid, "ft": ft}
+        self.sfx.play("alert")
 
     def open_card(self, row):
         self.card = {"row": row, "id": row["id"], "game": row["game"], "have": row["have"], "sel": 0}
@@ -885,7 +1202,7 @@ class Matchmaker(fefront.Frontend):
         g = row["game"]
         files = self.game_files(g)
         rom = (self.lib.rom_files(g) or [None])[0]
-        if ft:
+        if ft is not None:
             prof = dict(prof, max=2, players=2)
         self.pending = {"op": "open", "row": row, "at": time.monotonic(),
                         "game": {"system": g["_system"]["key"], "name": g["Name"], "profile": prof,
@@ -893,7 +1210,7 @@ class Matchmaker(fefront.Frontend):
         # AUTO-ACCEPT desligado: cada um que pede para entrar espera o seu sim (knock).
         msg = {"t": "party", "op": "open", "game": row["id"], "emu": self.category()["page"],
                "max": prof["max"], "approve": not self.option_on("auto")}
-        if ft:
+        if ft is not None:
             msg["ft"] = ft
         self.online.send(msg)
         self.enter_room(row)
@@ -1025,9 +1342,12 @@ class Matchmaker(fefront.Frontend):
                 return
 
     def notice_act(self, a):
-        """1 entra na party do aviso; 2 o dispensa (o proximo da fila vem)."""
+        """1 entra na party do aviso (ou, num punho recebido, da o punho de
+        volta: o duelo); 2 o dispensa (o proximo da fila vem)."""
         m, self.fav_notice = self.fav_notice["msg"], None
-        if a == "b1":
+        if a == "b1" and m.get("kind") == "fist":
+            self.send_fist(m["host"])
+        elif a == "b1":
             self.notice_join(m)
 
     def notice_join(self, m):
@@ -1105,7 +1425,7 @@ class Matchmaker(fefront.Frontend):
         nick = self.my_nick()
         relay_only = bool(self.cfg.get("relay_only"))
         ft = m.get("ft")
-        if isinstance(ft, int) and not isinstance(ft, bool) and FT_MIN <= ft <= FT_MAX:
+        if isinstance(ft, int) and not isinstance(ft, bool) and ft in FT_STEPS:
             p["game"]["ft"] = ft                # quem entra fica sabendo do FT pelo servidor
         self.party = self.mp.OnlineParty(self.online, m, p["game"], os.path.expanduser("~"), nick,
                                          relay_only=relay_only)
@@ -1350,8 +1670,17 @@ class Matchmaker(fefront.Frontend):
     def act(self, a):
         if a == "quit":
             return "quit"
+        # O Esc de um teclado chega duas vezes (feinput): a funcao dele (o
+        # botao 2) e o "esc". Aqui os dois fazem o mesmo: o segundo abriria e
+        # fecharia a pergunta de sair na hora, ou fecharia o perfil e as cartas.
+        if a == "b2":
+            self.b2_at = time.monotonic()
+        elif a == "esc" and time.monotonic() - getattr(self, "b2_at", -1.0) < ESC_TWIN:
+            return None
         if a == "go":
             return None                     # (o PLAY do menu do jogo do frontend: aqui nao ha)
+        if self.duel is not None:
+            return None                     # a tela DUEL! passa sozinha (um botao nao sai da sala sem querer)
         if self.overlay in ("exit", "rename"):
             # a pergunta de sair (a do frontend: YES fecha o Matchmaker) e o
             # teclado do apelido valem tambem na conexao e no aviso
@@ -1396,8 +1725,15 @@ class Matchmaker(fefront.Frontend):
             return None
         if self.screen == "lobby":
             return self.lobby_act(a)
+        if self.screen == "swipe":
+            return self.swipe_act(a)
         if a == "start":
             return None                     # (so o modo lista)
+        if self.picking and self.strip is None and a == "down":
+            # Da tira dos sistemas, para baixo: a fileira DUEL (como a da
+            # midia fisica do frontend); parado nela, as cartas sobem.
+            self.strip, self.strip_at = 0, time.monotonic()
+            return None
         # O inicio e a lista do frontend: o 1 que la abre o menu do jogo
         # (PLAY, estrela, +) aqui abre o cartao online dele.
         r = super().act(a)
@@ -1409,12 +1745,25 @@ class Matchmaker(fefront.Frontend):
         return r
 
     def tick(self, now):
+        if self.picking and self.strip == 0 and now - self.strip_at >= SWIPE_WAIT:
+            self.open_swipe(now)            # parado na fileira DUEL: as cartas sobem
+        if self.swipe is not None and self.swipe["out"] is not None \
+                and now - self.swipe["out"]["at"] >= SWIPE_OUT:
+            self.swipe["out"] = None        # a carta que saiu acabou de sair: a de baixo fica
+        if self.screen == "swipe" and self.online is not None and now >= self.cards_next:
+            self.online.send({"t": "cards", "page": self.swipe["page"]})   # quem procura duelo, de novo
+            self.cards_next = now + CARDS_EVERY
+        if self.duel is not None and now - self.duel["since"] >= DUEL_TIME:
+            self.duel = None                # a tela DUEL! acabou: a sala do duelo fica
         if self.screen == "checking" and self.worker is not None and not self.worker.is_alive():
             self.worker = None
             self.finish_check()
         self.show_guide()                   # (o que esperava a pergunta de sair fechar)
         take = getattr(self.online, "take", None)
         for m in (take() if take else []):
+            if m.get("t") == "duel":
+                self.on_duel_msg(m, now)        # os punhos e o duelo
+                continue
             op = m.get("op") if m.get("t") == "party" else None
             if self.pending is not None and op == "waiting":
                 # A party de quem pede aprovacao: espera o sim dele (KNOCK_WAIT).
@@ -1489,11 +1838,22 @@ class Matchmaker(fefront.Frontend):
                 top = self.pg.Surface((self.T.WIDTH, self.T.HEIGHT), self.pg.SRCALPHA)
                 self.mmv.draw_ft(self, top, now - self.start)
                 self.back.blit(top, (0, 0))
+            if self.swipe_down is not None:
+                # Voltando das cartas: a tela delas desce por cima da lista, de 8 em 8 pixels.
+                frame, at = self.swipe_down
+                k = (now - at) / SWIPE_RISE
+                if k >= 1.0:
+                    self.swipe_down = None
+                else:
+                    self.back.blit(frame, (0, (round(max(0.0, k) * self.T.HEIGHT) // 8) * 8))
         if self.fav_notice is not None:
             # O aviso de party num favorito, por cima do inicio ou do lobby.
             top = self.pg.Surface((self.T.WIDTH, self.T.HEIGHT), self.pg.SRCALPHA)
             self.mmv.draw_notice(self, top, now)
             self.back.blit(top, (0, 0))
+        if self.duel is not None:
+            # DUEL!: as luvas entram e se tocam, os dois nomes, o jogo e o FT (a sala por baixo).
+            self.mmv.draw_duel(self, self.back, now)
 
     def run(self, keys=()):
         try:

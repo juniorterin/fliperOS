@@ -152,10 +152,11 @@ class Online:
         self.ws = None
         self.thread = None
         self.state = {"status": "connecting", "error": None, "me": None, "profile": None, "verified": None,
-                      "counts": {}, "rooms": {}, "rtt": None, "history": []}
+                      "counts": {}, "rooms": {}, "rtt": None, "history": [], "looking": [], "looking_page": None}
         self.presence_fields = {"state": "idle"}
         self.watching = None
         self.fav_games = None           # os favoritos do Matchmaker (favourites), de novo a cada conexao
+        self.fav_duels = {}             # os que sao cartas de duelo: {id: ft}
         self.changed = threading.Event()
         self.inbox = collections.deque(maxlen=512)
 
@@ -185,12 +186,14 @@ class Online:
         self.watching = game
         self._send({"t": "watch", "game": game})
 
-    def favourites(self, games):
+    def favourites(self, games, duels=None):
         """Os jogos favoritos do Matchmaker (ids, ate FAV_MAX): uma party que
-        abre num deles chega como aviso ("favourite"). O servidor nao os
-        guarda: vao de novo a cada reconexao."""
+        abre num deles chega como aviso ("favourite"). duels: {id: ft} dos
+        que tem placar versus, as cartas de duelo deste gabinete (0 e jogo
+        livre). O servidor nao os guarda: vao de novo a cada reconexao."""
         self.fav_games = list(games)[:FAV_MAX]
-        self._send({"t": "favourites", "games": self.fav_games})
+        self.fav_duels = {g: ft for g, ft in (duels or {}).items() if g in self.fav_games}
+        self._send({"t": "favourites", "games": self.fav_games, "duels": self.fav_duels})
 
     def send(self, msg):
         """Uma mensagem da party online ao servidor (sem conexao, ela se perde)."""
@@ -234,7 +237,7 @@ class Online:
         if self.watching:
             self.watch(self.watching)
         if self.fav_games is not None:
-            self.favourites(self.fav_games)
+            self.favourites(self.fav_games, self.fav_duels)
         next_ping, n, sent_at = self.clock(), 0, {}
         while not self.stopped.is_set():
             now = self.clock()
@@ -261,12 +264,17 @@ class Online:
                 self.changed.set()
             elif kind == "profile":
                 self._set(profile=msg.get("profile"), verified=verify_profile(msg.get("profile") or {}))
+            elif kind == "cards":
+                # Quem procura duelo nos jogos de uma pagina (as cartas do Matchmaker).
+                players = msg.get("players")
+                self._set(looking=[p for p in players if isinstance(p, dict)] if isinstance(players, list) else [],
+                          looking_page=msg.get("page"))
             elif kind == "history":
                 # Os ultimos jogos diferentes jogados online (o RECENT do Matchmaker), o mais novo antes.
                 games = msg.get("games")
                 self._set(history=[g for g in games if isinstance(g, str)][:HISTORY_MAX]
                           if isinstance(games, list) else [])
-            elif kind in ("party", "signal", "turn"):
+            elif kind in ("party", "signal", "turn", "duel"):
                 self.inbox.append(msg)
                 self.changed.set()
         return True

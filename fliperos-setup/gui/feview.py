@@ -4334,7 +4334,10 @@ def draw_ribbon(fe, ui, now):
     band_y, band_h = 70, 104
     # Com drives de midia fisica, o mesmo recipiente leva as duas fileiras (a
     # dos sistemas e, logo abaixo, a PHYSICAL MEDIA), so com a borda de fora.
-    box_h = STRIP_Y + STRIP_H - band_y if getattr(fe, "devices", None) else band_h
+    # Um programa feito sobre o frontend pode ter a fileira dele ali
+    # (STRIP_ROW e draw_strip_row: o DUEL do Matchmaker).
+    two = getattr(fe, "devices", None) or getattr(fe, "STRIP_ROW", False)
+    box_h = STRIP_Y + STRIP_H - band_y if two else band_h
     W.block(ui, (0, band_y, WW, box_h), T.BG_DEEP, None)
     pygame.draw.line(ui, T.PINK, (0, band_y), (WW, band_y))
     pygame.draw.line(ui, T.PINK, (0, band_y + box_h - 1), (WW, band_y + box_h - 1))
@@ -5753,7 +5756,11 @@ def swap_icon(ui, cx, cy, on, icon):
 def draw_media_strip(fe, ui, now):
     """A fileira PHYSICAL MEDIA embaixo da tira de romlists, com a seta que
     pisca na tira (para baixo) ou na fileira (para cima, de volta). Cada
-    azulejo diz se tem disco ou cartucho."""
+    azulejo diz se tem disco ou cartucho. Um programa com a fileira dele
+    (draw_strip_row) a desenha no lugar."""
+    own = getattr(fe, "draw_strip_row", None)
+    if own is not None:
+        return own(ui, now)
     devices = getattr(fe, "devices", None) or []
     if not devices:
         return

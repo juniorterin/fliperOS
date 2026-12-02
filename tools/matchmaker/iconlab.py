@@ -1197,6 +1197,17 @@ def star():
     return small_sprite(STAR_ROWS)
 
 
+def ft_badge():
+    """FIRST TO (the game card's tile; the duel keeps the gloves): FT on a
+    purple badge, the letters white over a dark drop. Option 1 of five
+    (scratchpad ftconcepts), until the user picks one."""
+    f = ImageFont.truetype(os.path.join(HERE, "..", "..", "fliperos-setup", "gui", "fonts", "PressStart2P-Regular.ttf"), 8)
+    I = Icon().rrect((1, 6, 30, 25), 4, "purple")
+    I.flat(lambda d: (d.text((9, 13), "FT", font=f, fill=RAMPS["dark"][0] + (255,)),
+                      d.text((8, 12), "FT", font=f, fill=WHITE + (255,))))
+    return I.im
+
+
 def small_sprite(rows):
     """A 12x12 sprite of the record line from its rows of letters."""
     n = FACE_SIZE

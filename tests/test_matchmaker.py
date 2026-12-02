@@ -612,12 +612,44 @@ class ProgramTests(unittest.TestCase):
     def test_the_card_joins_the_fullest_open_party_opens_one_or_shows_the_lobby(self):
         mm = self.with_parties(self.make())
         self.assertEqual(self.card_on(mm, "mame:sf2ce"), ["join", "party", "lobby"])
-        self.assertEqual(mm.card["tiles"][0]["label"], "JOIN OTTER#b52c")
+        self.assertEqual((mm.card["tiles"][0]["label"], mm.card["tiles"][0]["host"]), ("QUICK JOIN", "OTTER#b52c"))
         self.assertEqual(mm.card["tiles"][0]["slots"], (2, 4, (3, 1)))
         mm.draw(time.monotonic())
         mm.act("b2")
         self.assertIsNone(mm.card)
         self.assertEqual(self.online.sent[-1], ("watch", None))
+
+    def test_join_takes_the_lowest_ping_then_the_fullest_party(self):
+        # The host's ping by the bars' bands (green up to 40 ms, yellow 80,
+        # orange 130, red): the lowest band first; in a band, the fullest; then the exact ping.
+        def party(pid, nick, rtt, used, total=4):
+            return {"id": 30 + len(nick), "nick": nick, "tag": "t%s" % pid, "state": "party", "rtt": rtt,
+                    "group": pid, "kind": "party", "score": "%d/%d" % (used, total), "open": True, "host": True}
+        mm = self.make()
+        self.online.state["rooms"]["mame:sf2ce"] = [
+            party("p1", "FULL", 120, 3),          # orange, fuller
+            party("p2", "NEAR", 35, 1),           # green, emptier
+            party("p3", "NEARFULL", 38, 2),       # green, fuller: the one
+            party("p4", "NEAREST", 12, 2),        # green, as full, lower ping: before it
+            party("p5", "NOPING", None, 3)]       # no ping known: last
+        mm.refresh()
+        self.assertEqual([p["host"]["nick"] for p in mm.open_parties("mame:sf2ce")],
+                         ["NEAREST", "NEARFULL", "NEAR", "FULL", "NOPING"])
+        self.assertEqual([mm.mmv.ping_level(ms) for ms in (40, 41, 80, 130, 131, None)], [0, 1, 1, 2, 3, 4])
+
+    def test_a_game_with_duel_cards_only_is_online_now_with_the_gloves(self):
+        # Nobody plays it, but someone can be called to a duel there (a duel
+        # card): it is in ONLINE NOW, the row shows the gloves and how many.
+        mm = self.make()
+        self.online.state["counts"] = dict(self.shots.COUNTS, **{"mame:garou": {"players": 0, "looking": 2}})
+        mm.refresh()
+        mm.rebuild()
+        at = self.row_of(mm, "mame:garou")
+        self.assertEqual(mm.rows[at][2], ("in", self.prog.ONLINE))
+        w, _, _ = mm.row_side(mm.rows[at][0], 0, mm.rows[at][2])
+        self.assertEqual(w, mm.mmv.counts_width(0, 2))
+        mm.cursor = at
+        mm.draw(time.monotonic())
 
     def test_a_game_without_an_online_party_has_only_the_lobby(self):
         mm = self.make()                                      # no lockstep GroovyMAME here
@@ -665,26 +697,301 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(len(mm.favs()), 49)
         self.assertNotIn("mame:sf2ce", self.online.sent[-1][1])
 
-    # ── FIRST TO: a party of two in FT, in a game with a versus scoreboard ──
-    def test_first_to_is_a_tile_only_in_games_with_a_scoreboard_and_picks_three_to_fifteen(self):
+    # ── The duel cards (the swipe), from the DUEL row under the system strip ──
+    def test_down_from_the_strip_is_the_duel_row_and_two_seconds_bring_the_cards(self):
+        mm = self.make()
+        self.online.state["looking"] = json.loads(json.dumps(self.shots.LOOKING))
+        mm.refresh()
+        mm.act("right")
+        mm.act("left")                                              # the strip up, on this page
+        self.assertTrue(mm.picking)
+        mm.act("down")                                              # the DUEL row (like PHYSICAL MEDIA)
+        self.assertEqual(mm.strip, 0)
+        mm.draw(time.monotonic())
+        mm.tick(mm.strip_at + 1.0)
+        self.assertEqual(mm.screen, "home")                         # 1 s on it: not yet
+        mm.act("up")                                                # back to the strip
+        self.assertEqual((mm.strip, mm.picking), (None, True))
+        mm.act("down")
+        mm.tick(mm.strip_at + self.prog.SWIPE_WAIT + 0.01)          # 2 s: the cards come up
+        self.assertEqual((mm.screen, mm.swipe["page"]), ("swipe", "mame"))
+        self.assertEqual([c["nick"] for c in mm.swipe_cards()], ["MANGO", "KIWI", "LYNX"])
+        mm.draw(time.monotonic())
+        mm.act("down")                                              # the profile
+        self.assertTrue(mm.swipe["info"])
+        mm.draw(time.monotonic())
+        mm.act("up")                                                # back to the card
+        self.assertFalse(mm.swipe["info"])
+        mm.act("left")                                              # PASS
+        self.assertEqual([c["nick"] for c in mm.swipe_cards()], ["KIWI", "LYNX"])
+        mm.act("right")                                             # (the card still going out: nothing)
+        self.assertEqual(len(mm.swipe_cards()), 2)
+        mm.tick(mm.swipe["out"]["at"] + self.prog.SWIPE_OUT + 0.01)
+        mm.act("right")                                             # DUEL
+        self.assertEqual([c["nick"] for c in mm.swipe_cards()], ["LYNX"])
+        mm.draw(time.monotonic())
+        mm.tick(mm.swipe["out"]["at"] + self.prog.SWIPE_OUT + 0.01)
+        mm.act("up")                                                # back to the list of games
+        self.assertEqual((mm.screen, mm.swipe), ("home", None))
+        self.assertIsNotNone(mm.swipe_down)                         # (the cards slide down over it)
+        mm.draw(time.monotonic())
+
+    def test_the_keyboard_esc_is_one_press_not_two(self):
+        # feinput sends the Esc of a keyboard as its function (b2) and "esc":
+        # one press opens the leave question and it stays; on the cards, it
+        # closes the profile only. A lone "esc" (Esc not bound to b2) still works.
+        mm = self.with_parties(self.make())
+        self.card_on(mm, "mame:sf2ce")
+        mm.card["sel"] = [t["kind"] for t in mm.card_tiles()].index("party")
+        mm.act("b1")
+        self.assertEqual(mm.screen, "room")
+        mm.act("b2")
+        mm.act("esc")
+        self.assertEqual(mm.overlay, "leave")
+        mm.overlay, mm.ov = None, {}
+        mm.b2_at = -1.0
+        mm.act("esc")
+        self.assertEqual(mm.overlay, "leave")
+        mm.leave_party()
+        self.looking(mm)
+        mm.open_swipe()
+        mm.act("down")
+        mm.act("b2")
+        mm.act("esc")
+        self.assertEqual((mm.screen, mm.swipe["info"]), ("swipe", False))
+
+    def looking(self, mm, *extra):
+        self.online.state["looking"] = list(extra) + json.loads(json.dumps(self.shots.LOOKING))
+        mm.refresh()
+
+    # ── The duel: the fists, the notice of one, DUEL! and the room of two ──
+    def test_a_favourite_with_a_scoreboard_asks_its_ft_and_is_a_duel_card(self):
+        # Favouriting a game with a versus scoreboard asks the FT of its duels
+        # (0 free play, 3..15): the favourite is then this cabinet's duel card
+        # there (the server gets {id: ft}). BACK: not a favourite. A game
+        # without a scoreboard is a plain favourite.
+        mm = self.make()
+        mm.ft_cache[("mame", "sf2ce")] = True
+        mm.ft_cache[("mame", "kof98")] = True
+        mm.cursor = self.row_of(mm, "mame:sf2ce", online=False)
+        self.assertIsNone(mm.toggle_fav())
+        self.assertEqual((mm.overlay, mm.ov["n"], mm.ov["fav"]["Name"]), ("ft", self.prog.FT_FIRST, "sf2ce"))
+        mm.draw(time.monotonic())
+        mm.act("right")
+        mm.act("right")
+        mm.act("b1")
+        fav = self.read(self.prog.CONFIG)["favourites"][0]
+        self.assertEqual((fav["id"], fav["ft"], fav["meta"]["Manufacturer"]), ("mame:sf2ce", 7, "Capcom"))
+        self.assertEqual(self.online.sent[-1], ("favourites", ["mame:sf2ce"]))
+        self.assertEqual(self.online.duels, {"mame:sf2ce": 7})
+        self.assertEqual(mm.toast[0], "FAVOURITE: DUEL CARD FT7")
+        mm.cursor = self.row_of(mm, "mame:kof98", online=False)
+        mm.toggle_fav()
+        mm.act("b2")                                                            # BACK: not a favourite
+        self.assertEqual([f["id"] for f in mm.favs()], ["mame:sf2ce"])
+        mm.cursor = self.row_of(mm, "mame:kof98", online=False)
+        mm.toggle_fav()
+        for _ in range(5):
+            mm.act("left")                                                      # down to 0: free play
+        mm.act("b1")
+        self.assertEqual(self.online.duels, {"mame:sf2ce": 7, "mame:kof98": 0})
+        mm.ft_cache[("mame", "xmen")] = False
+        mm.cursor = self.row_of(mm, "mame:xmen", online=False)
+        self.assertTrue(mm.toggle_fav())                                        # no scoreboard: no FT, no card
+        self.assertNotIn("mame:xmen", self.online.duels)
+        self.assertIsNone(mm.overlay)
+
+    def test_a_right_swipe_calls_the_card_owner_and_its_card_waits(self):
+        mm = self.with_parties(self.make())
+        self.looking(mm)
+        mm.open_swipe()
+        mm.tick(time.monotonic())
+        self.assertEqual(self.online.sent[-1], ("send", {"t": "cards", "page": "mame"}))   # the cards, now
+        mm.act("right")
+        self.assertEqual(self.online.sent[-1], ("send", {"t": "duel", "op": "fist", "to": 21, "game": "mame:sf2ce"}))
+        self.assertFalse([f for kind, f in self.online.sent if kind == "presence" and f.get("state") == "looking"])
+        self.online.inbox = [{"t": "duel", "op": "sent", "to": 21, "game": "mame:sf2ce", "ft": 5}]
+        mm.tick(time.monotonic())
+        self.assertEqual(mm.message[0], "FIST SENT: WAITING FOR THEIRS")
+        mm.draw(time.monotonic())
+        self.online.inbox = [{"t": "duel", "op": "error", "code": "gone"}]
+        mm.tick(time.monotonic())
+        self.assertEqual(mm.message[0], "THEY ARE NOT LOOKING ANYMORE")
+        # The deck starts again when all were seen, without the one that has this cabinet's fist.
+        for _ in range(2):
+            mm.tick(mm.swipe["out"]["at"] + self.prog.SWIPE_OUT + 0.01)
+            mm.act("left")
+        mm.tick(mm.swipe["out"]["at"] + self.prog.SWIPE_OUT + 0.01)
+        self.assertEqual([c["nick"] for c in mm.swipe_cards()], ["KIWI", "LYNX"])
+        mm.act("up")
+        self.assertEqual(mm.screen, "home")
+
+    def test_the_deck_is_favourites_then_similar_then_ping_new_first_and_again(self):
+        # A round: the cabinet's favourite games, the games like them
+        # (Arcadeflow's count: the same category is 12, enough), the rest; in
+        # each, the lowest ping. A card never seen has NEW and, arriving in the
+        # middle of a round, comes right after the top one. All passed: the
+        # deck starts again (all seen: no NEW); opened later, a new one first.
+        mm = self.make()
+        mm.page_ids()["mame:samsho2"]["Category"] = "Fighter / Weapon"     # (the others: Fighter / Versus)
+        self.addCleanup(mm.page_ids()["mame:samsho2"].__setitem__, "Category", "Fighter / Versus")
+        mm.cfg["favourites"] = [{"id": "mame:sf2ce", "system": "mame", "name": "sf2ce", "ft": 5}]
+
+        def card(n, nick, game, rtt):
+            return {"id": n, "nick": nick, "tag": "t%d" % n, "conn": "cable", "rtt": rtt, "game": game, "ft": 5}
+        self.online.state["looking"] = [card(23, "LYNX", "mame:samsho2", 112), card(22, "KIWI", "mame:kof98", 64),
+                                        card(24, "OTTER", "mame:sf2ce", 90), card(21, "MANGO", "mame:sf2ce", 28),
+                                        card(25, "ZEBRA", "mame:samsho2", 20)]
+        mm.refresh()
+        mm.open_swipe()
+
+        def nicks():
+            return [c["nick"] for c in mm.swipe_cards()]
+
+        def pass_top():
+            mm.act("left")
+            mm.tick(mm.swipe["out"]["at"] + self.prog.SWIPE_OUT + 0.01)
+        self.assertEqual(nicks(), ["MANGO", "OTTER", "KIWI", "ZEBRA", "LYNX"])
+        self.assertFalse(mm.card_seen(mm.swipe_cards()[0]))                    # NEW
+        mm.draw(time.monotonic())
+        pass_top()
+        self.online.state["looking"].append(card(26, "NEWBIE", "mame:samsho2", 200))
+        mm.refresh()
+        self.assertEqual(nicks(), ["OTTER", "NEWBIE", "KIWI", "ZEBRA", "LYNX"])  # new: right after the top
+        for _ in range(5):
+            pass_top()
+        self.assertEqual(nicks(), ["MANGO", "OTTER", "KIWI", "ZEBRA", "LYNX", "NEWBIE"])   # again
+        self.assertTrue(all(mm.card_seen(c) for c in mm.swipe_cards()))
+        self.assertIn("mame:sf2ce@21", self.read(self.prog.CONFIG)["seen"])
+        mm.draw(time.monotonic())
+        mm.close_swipe()
+        self.online.state["looking"].append(card(27, "FRESH", "mame:samsho2", 300))
+        mm.refresh()
+        mm.open_swipe()
+        self.assertEqual(nicks()[:2], ["FRESH", "MANGO"])
+
+    def test_no_first_fist_for_a_game_this_cabinet_lacks(self):
+        # The first fist makes P1, who opens the party and serves the ROM.
+        mm = self.with_parties(self.make())
+        otter = {"id": 30, "nick": "OTTER", "tag": "b52c", "conn": "cable", "rtt": 10, "game": "mame:rbff2"}
+        self.looking(mm, otter)
+        mm.open_swipe()
+        self.assertEqual(mm.swipe_cards()[0]["nick"], "OTTER")
+        mm.act("right")
+        self.assertEqual(mm.message[0], "YOU DON'T HAVE THIS GAME")
+        self.assertIsNone(mm.swipe["out"])
+        self.assertFalse([m for kind, m in self.online.sent if kind == "send" and m.get("op") == "fist"])
+        # Their fist first: then the fist back is fine (they host and the ROM comes from them).
+        self.online.inbox = [{"t": "duel", "op": "fist", "game": "mame:rbff2", "from": otter}]
+        mm.tick(time.monotonic())
+        self.assertTrue(mm.swipe_cards()[0].get("wants"))
+        mm.draw(time.monotonic())
+        mm.act("right")
+        self.assertEqual(self.online.sent[-1], ("send", {"t": "duel", "op": "fist", "to": 30, "game": "mame:rbff2"}))
+
+    def test_a_fist_is_a_notice_outside_the_cards_and_the_first_card_inside(self):
+        mm = self.with_parties(self.make())
+        self.looking(mm)
+        kiwi = self.shots.LOOKING[1]
+        t0 = time.monotonic()
+        self.online.inbox = [{"t": "duel", "op": "fist", "game": "mame:kof98", "from": dict(kiwi)}]
+        mm.tick(t0)
+        n = mm.fav_notice["msg"]
+        self.assertEqual((n["kind"], n["host"]["nick"], n["ft"]), ("fist", "KIWI", self.prog.DUEL_FT))
+        mm.draw(t0 + 0.5)
+        mm.act("b1")                                                           # DUEL: the fist back
+        self.assertIsNone(mm.fav_notice)
+        self.assertEqual(self.online.sent[-1], ("send", {"t": "duel", "op": "fist", "to": 22, "game": "mame:kof98"}))
+        # On the cards, who already sent a fist comes first, marked (and only once).
+        mm.open_swipe()
+        cards = mm.swipe_cards()
+        self.assertEqual([(c["nick"], bool(c.get("wants"))) for c in cards],
+                         [("KIWI", True), ("MANGO", False), ("LYNX", False)])
+        mm.draw(time.monotonic())
+        # A fist that comes while on the cards is no notice (the card is there).
+        self.online.inbox = [{"t": "duel", "op": "fist", "game": "mame:sf2ce", "from": dict(self.shots.LOOKING[0])}]
+        mm.tick(time.monotonic())
+        self.assertEqual(mm.fav_notices, [])
+        # They stopped looking: the mark goes (their card may stay, as a plain one).
+        self.online.inbox = [{"t": "duel", "op": "fist-gone", "from": 22}, {"t": "duel", "op": "fist-gone", "from": 21}]
+        mm.tick(time.monotonic())
+        self.assertFalse([c for c in mm.swipe_cards() if c.get("wants")])
+        # A notice still waiting goes with its fist too.
+        mm.close_swipe()
+        self.online.inbox = [{"t": "duel", "op": "fist", "game": "mame:sf2ce", "from": dict(self.shots.LOOKING[0])},
+                             self.favourite_note("p1", "mame:xmen")]
+        mm.tick(time.monotonic())
+        self.assertEqual(mm.fav_notice["msg"]["kind"], "fist")
+        self.online.inbox = [{"t": "duel", "op": "fist-gone", "from": 21}]
+        mm.tick(time.monotonic())
+        self.assertEqual(mm.fav_notice["msg"]["party"], "p1")                 # the next one
+
+    def test_the_duel_starts_the_room_of_two_in_ft5_under_the_duel_screen(self):
+        mm = self.with_parties(self.make())
+        made = []
+        self.addCleanup(setattr, mm.mp, "OnlineParty", mm.mp.OnlineParty)
+        mm.mp.OnlineParty = self.fake_party_class(made)
+        self.looking(mm)
+        mm.open_swipe()
+        me = dict(self.shots.ME)
+        mango = {k: self.shots.LOOKING[0][k] for k in ("id", "nick", "tag")}
+        t0 = time.monotonic()
+        self.online.inbox = [{"t": "duel", "op": "fist", "game": "mame:sf2ce", "from": dict(self.shots.LOOKING[0])},
+                             {"t": "duel", "op": "start", "game": "mame:sf2ce", "ft": 5, "p1": me, "p2": mango}]
+        mm.tick(t0)
+        self.assertEqual((mm.screen, mm.swipe, mm.pending["op"]), ("room", None, "duel"))
+        self.assertEqual((mm.pending["game"]["ft"], mm.pending["game"]["profile"]["max"]), (5, 2))
+        self.assertEqual(mm.fists_in, {})
+        self.assertEqual(mm.duel["p1"]["id"], me["id"])
+        self.assertIn(("presence", {"state": "party", "game": "mame:sf2ce", "emu": "mame", "pct": None}),
+                      self.online.sent)
+        for k in (0.0, 0.2, 0.4, 0.8, 1.5):
+            mm.draw(t0 + k)                                                    # the gloves, DUEL!, the names
+        self.assertIsNone(mm.act("b2"))                                         # DUEL! on screen: no leaving
+        self.assertIsNone(mm.overlay)
+        mm.tick(t0 + self.prog.DUEL_TIME + 0.01)
+        self.assertIsNone(mm.duel)                                              # the room of the duel stays
+        self.online.inbox = [{"t": "party", "op": "opened", "party": "d1", "addr": "10.207.4.1", "ft": 5,
+                              "members": []}]
+        mm.tick(time.monotonic())
+        self.assertEqual((len(made), made[0][1]["ft"]), (1, 5))
+        mm.draw(time.monotonic())
+
+    def test_a_duel_in_a_game_this_cabinet_has_no_party_for_is_left(self):
+        mm = self.make()                                                       # no online profile here
+        self.online.inbox = [{"t": "duel", "op": "start", "game": "mame:sf2ce", "ft": 5,
+                              "p1": {"id": 21, "nick": "MANGO", "tag": "a7k2"}, "p2": dict(self.shots.ME)}]
+        mm.tick(time.monotonic())
+        self.assertEqual(self.online.sent[-1], ("send", {"t": "party", "op": "leave"}))
+        self.assertIsNone(mm.duel)
+        self.assertEqual(mm.screen, "home")
+
+    # ── DUEL: in a game with a versus scoreboard, the party is a duel of two in FT ──
+    def test_a_game_with_a_scoreboard_has_duel_not_party_with_ft_free_or_three_to_fifteen(self):
         mm = self.with_parties(self.make())
         self.addCleanup(setattr, mm.mp, "OnlineParty", mm.mp.OnlineParty)
         mm.mp.OnlineParty = self.fake_party_class([])
         mm.ft_cache[("mame", "xmen")] = False
-        self.assertNotIn("ft", self.card_on(mm, "mame:xmen"))                 # no scoreboard: no FT
+        kinds = self.card_on(mm, "mame:xmen")
+        self.assertIn("party", kinds)                                           # no scoreboard: a party
+        self.assertNotIn("ft", kinds)
         mm.close_card()
         mm.ft_cache[("mame", "sf2ce")] = True                                   # (fliperos-versus has)
         kinds = self.card_on(mm, "mame:sf2ce")
-        self.assertEqual(kinds[-2:], ["ft", "lobby"])
-        mm.card["sel"] = kinds.index("ft")
+        self.assertEqual(kinds, ["join", "ft", "lobby"])                        # no ONLINE PARTY: DUEL
+        self.assertEqual(mm.card["tiles"][1]["label"], "DUEL")
+        mm.card["sel"] = 1
         mm.act("b1")
         self.assertEqual((mm.overlay, mm.ov["n"]), ("ft", self.prog.FT_FIRST))
         for _ in range(20):
             mm.act("left")
-        self.assertEqual(mm.ov["n"], 3)                                         # not under 3
+        self.assertEqual(mm.ov["n"], 0)                                         # down to 0: free play
+        mm.draw(time.monotonic())
+        mm.act("right")
+        self.assertEqual(mm.ov["n"], 3)                                         # then 3
         for _ in range(20):
             mm.act("right")
-        self.assertEqual(mm.ov["n"], 15)                                        # nor over 15
+        self.assertEqual(mm.ov["n"], 15)                                        # not over 15
         mm.act("down")
         mm.draw(time.monotonic())
         mm.act("b1")
@@ -692,6 +999,15 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual((opened["ft"], opened["max"], mm.screen), (14, 2, "room"))
         self.assertEqual(self.read(self.prog.CONFIG)["ft"], 14)                 # the next FT starts from it
         self.assertEqual(mm.pending["game"]["ft"], 14)
+        mm.leave_party()
+        self.card_on(mm, "mame:sf2ce")
+        mm.card["sel"] = 1
+        mm.act("b1")
+        for _ in range(20):
+            mm.act("left")
+        mm.act("b1")
+        opened = [m for kind, m in self.online.sent if kind == "send" and m.get("op") == "open"][-1]
+        self.assertEqual((opened["ft"], opened["max"], mm.pending["game"]["ft"]), (0, 2, 0))   # free play
 
     def test_the_guest_learns_the_ft_and_each_cabinet_writes_its_side(self):
         mm = self.with_parties(self.make())
@@ -721,6 +1037,17 @@ class ProgramTests(unittest.TestCase):
             self.assertEqual(f.read(), "versus_ft=7\nversus_p1=MANGO\nversus_p2=BIG BLUE\nversus_side=2\n"
                                        "versus_game=sf2ce\n")
         self.assertIsNone(mm.write_ft(types.SimpleNamespace(game={}, link=None), {"Name": "sf2ce"}))
+        party0 = types.SimpleNamespace(game={"ft": 0}, link=types.SimpleNamespace(lobby=lambda: lobby))
+        os.environ["XDG_RUNTIME_DIR"] = run
+        try:
+            path = mm.write_ft(party0, {"Name": "sf2ce"})               # free play: the marquee counts, no end
+        finally:
+            if old is None:
+                del os.environ["XDG_RUNTIME_DIR"]
+            else:
+                os.environ["XDG_RUNTIME_DIR"] = old
+        with open(path, encoding="utf-8") as f:
+            self.assertTrue(f.read().startswith("versus_ft=0\n"))
 
     def test_recent_is_the_last_games_played_online(self):
         # The server's history (the newest first, up to 50): on each page, its

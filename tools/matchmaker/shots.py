@@ -71,6 +71,20 @@ FOUR_PLAYERS = {"name": "4 Players", "rules": [{"field": "Players", "op": "equal
                 "reverse": False, "limit": 0}
 # The cabinet's last games online (the server's history, the newest first): the RECENT group.
 HISTORY = ["mame:xmen", "flycast:mvsc2", "mame:samsho2", "mame:sf2ce"]
+# Who looks for a duel (the swipe cards): the game each one wants, the
+# connection, the record in that game and in all, the games played online and
+# the score against this cabinet.
+LOOKING = [
+    {"id": 21, "nick": "MANGO", "tag": "a7k2", "conn": "cable", "rtt": 28, "game": "mame:sf2ce", "ft": 5,
+     "record": {"matches": 46, "wins": 34, "losses": 12}, "all": {"matches": 308, "wins": 210, "losses": 98},
+     "history": ["mame:sf2ce", "mame:kof98", "mame:garou", "mame:samsho2"], "vs": [3, 5]},
+    {"id": 22, "nick": "KIWI", "tag": "0f3d", "conn": "wifi", "rtt": 64, "game": "mame:kof98", "ft": 0,
+     "record": {"matches": 12, "wins": 5, "losses": 7}, "all": {"matches": 40, "wins": 22, "losses": 18},
+     "history": ["mame:kof98"], "vs": [0, 0]},
+    {"id": 23, "nick": "LYNX", "tag": "9q2m", "conn": "cable", "rtt": 112, "game": "mame:samsho2", "ft": 7,
+     "record": {"matches": 0, "wins": 0, "losses": 0}, "all": {"matches": 3, "wins": 1, "losses": 2},
+     "history": [], "vs": [1, 0]},
+]
 COUNTS = {
     "mame:sf2ce": {"players": 8, "looking": 3}, "mame:kof98": {"players": 3, "looking": 1},
     "mame:xmen": {"players": 3, "looking": 0}, "mame:rbff2": {"players": 2, "looking": 1},
@@ -225,8 +239,9 @@ class FakeOnline:
         if game:
             self.state["rooms"][game] = ROOM
 
-    def favourites(self, games):
+    def favourites(self, games, duels=None):
         self.sent.append(("favourites", list(games)))
+        self.duels = dict(duels or {})          # (the duel cards: {id: ft})
 
     def send(self, msg):
         self.sent.append(("send", msg))
@@ -324,6 +339,7 @@ def make_program(prog, art=None, check="ok", status="online", nick="BIGBLUE"):
     """The Matchmaker with the fake library and session, drawn without video."""
     online = FakeOnline(status)
     online.state["history"] = list(HISTORY)          # the prints show RECENT with the last games online
+    online.state["looking"] = copy.deepcopy(LOOKING)  # and who looks for a duel (the swipe cards)
     mm = prog.Matchmaker(types.SimpleNamespace(shot="x"), library=fake_library(art), online=online,
                          check=lambda: check, netplay_core=lambda k: k == "retroarch/fbneo", nick=nick)
     return mm, online
@@ -466,21 +482,26 @@ def shots(out, art, logos=None):
     mm.fav_notice = {"msg": note, "since": t, "until": t + prog.NOTICE_TIME}
     save(mm, "32b-favourite-notice-first-to", t + 0.8)
     mm.fav_notice = None
-    # FIRST TO: in a game with a versus scoreboard (fliperos-versus has), a tile
-    # of its own and then the N, from 3 to 15 (left less, right more).
+    # DUEL: in a game with a versus scoreboard (fliperos-versus has) the party
+    # is a duel of two (no ONLINE PARTY), and then the FT: 0 free play, 3 to 15.
     mm.ft_cache[("mame", "sf2ce")] = True
     mm.cursor = online_row(mm, "mame:sf2ce")
     mm.act("b1")
     mm.refresh()
     mm.card["sel"] = [tl["kind"] for tl in mm.card_tiles()].index("ft")
-    save(mm, "34-card-first-to")
+    save(mm, "34-card-duel")
     mm.act("b1")
     assert mm.overlay == "ft", mm.overlay
     mm.act("right")
     mm.act("right")
-    save(mm, "35-first-to-number")
+    save(mm, "35-duel-ft-number")
+    for _ in range(6):
+        mm.act("left")
+    assert mm.ov["n"] == 0, mm.ov
+    save(mm, "35b-duel-free-play")
     mm.act("b2")                                     # back: no party
     del mm.ft_cache[("mame", "sf2ce")]               # (the shots after it see the card as before)
+    swipe_shots(prog, mm, out, save)
     mm.cursor = online_row(mm, "mame:sf2ce")
     mm.act("b1")
     assert mm.card is not None and ("watch", "mame:sf2ce") in online.sent, online.sent
@@ -536,6 +557,7 @@ def shots(out, art, logos=None):
     mm.cursor = online_row(mm, "mame:sf2ce")
     save(mm, "13-home-reconnecting")
     party_shots(prog, make, save, out)
+    duel_shots(prog, make, save, out)
     switch_frames(prog, make, out)
     globe_frames(make, out)
 
@@ -649,6 +671,110 @@ def party_shots(prog, make, save, out):
     save(mm, "19-needs-the-rom")
 
 
+def frames_of(mm, out, folder, t0, seconds, fps=30, tick=False):
+    """The frames of an animation, mm.draw(t) from t0 for seconds (tick too, if asked)."""
+    import pygame
+    path = os.path.join(out, folder)
+    os.makedirs(path, exist_ok=True)
+    n = int(seconds * fps) + 1
+    for i in range(n):
+        t = t0 + i / fps
+        if tick:
+            mm.tick(t)
+        mm.draw(t)
+        img = pygame.transform.scale(mm.back, (mm.back.get_width() * SCALE, mm.back.get_height() * SCALE))
+        pygame.image.save(img, os.path.join(path, "%03d.png" % i))
+    print(folder + ":", n)
+
+
+def swipe_shots(prog, mm, out, save):
+    """The duel cards: the DUEL row under the system strip (the frontend's
+    PHYSICAL MEDIA row), the bar of the 2 s, the cards coming up, the card, the
+    profile, a PASS and a DUEL going out to the side, and nobody left."""
+    t = real_time.monotonic()
+    mm.act("right")
+    mm.act("left")                                   # the strip up, on this page
+    assert mm.picking and mm.pick == 0, (mm.picking, mm.pick)
+    save(mm, "40-strip-duel-row", t + 0.1)
+    mm.act("down")
+    assert mm.strip == 0
+    mm.strip_at = t
+    save(mm, "41-duel-row-focus", t + 1.0)
+    mm.tick(t + prog.SWIPE_WAIT + 0.01)              # 2 s on the row: the cards come up
+    assert mm.screen == "swipe", mm.screen
+    start = mm.swipe["since"]
+    frames_of(mm, out, "swipe-rise-frames", start, prog.SWIPE_RISE + 0.2)
+    save(mm, "42-swipe-card", start + 1.0)
+    mm.act("down")
+    assert mm.swipe["info"]
+    save(mm, "43-swipe-profile", start + 1.2)
+    mm.act("up")
+    mm.act("left")                                   # PASS: the card goes out to the left
+    mm.swipe["out"]["at"] = start + 2.0
+    frames_of(mm, out, "swipe-pass-frames", start + 2.0, prog.SWIPE_OUT + 0.25, tick=True)
+    mm.act("right")                                  # DUEL: out to the right
+    mm.swipe["out"]["at"] = start + 3.0
+    frames_of(mm, out, "swipe-duel-frames", start + 3.0, prog.SWIPE_OUT + 0.25, tick=True)
+    mm.draw(start + 4.0)                             # (LYNX on top)
+    mm.act("up")                                     # back to the list: the cards slide down over it
+    assert mm.screen == "home" and mm.swipe_down is not None, mm.screen
+    mm.swipe_down = (mm.swipe_down[0], start + 5.0)
+    frames_of(mm, out, "swipe-down-frames", start + 5.0, prog.SWIPE_RISE + 0.2)
+    online = mm.online                               # nobody looking: the empty screen
+    looking, online.state["looking"] = online.state["looking"], []
+    mm.refresh()
+    mm.open_swipe(start + 7.0)
+    save(mm, "46-swipe-nobody", start + 8.0)
+    mm.act("up")
+    online.state["looking"] = looking
+    mm.refresh()
+    mm.swipe_down = None
+
+
+def duel_shots(prog, make, save, out):
+    """The duel: the DUEL tile of the card (in a game with a scoreboard), the
+    card of who already sent a fist (WANTS A DUEL), the notice of a fist
+    outside the cards, and DUEL! when the two fists meet (frame by frame)."""
+    mm, online = make()
+    mm.overlay = None
+    to_page(mm, "mame")
+    online.state["looking"] = copy.deepcopy(LOOKING)
+    mm.refresh()
+    mm.ft_cache[("mame", "sf2ce")] = True
+    mm.cursor = list_row(mm, "mame:sf2ce")           # the favourite (4): a game with a scoreboard asks its FT
+    mm.toggle_fav()
+    assert mm.overlay == "ft" and mm.ov.get("fav") is not None, mm.overlay
+    mm.act("right")
+    mm.act("right")
+    save(mm, "48-favourite-duel-card-ft")
+    mm.act("b2")
+    t = real_time.monotonic()
+    kiwi = dict(LOOKING[1])
+    online.inbox = [{"t": "duel", "op": "fist", "game": "mame:kof98", "ft": 7, "from": kiwi}]
+    mm.tick(t)
+    assert mm.fav_notice and mm.fav_notice["msg"]["kind"] == "fist", mm.fav_notice
+    save(mm, "50-fist-notice", t + 0.8)
+    mm.fav_notice = None
+    mm.open_swipe(t)
+    assert mm.swipe_cards()[0].get("wants")
+    save(mm, "49-swipe-wants-a-duel", t + 1.0)
+    save(mm, "49b-swipe-wants-a-duel-blink", t + 1.4)
+    me = {k: ME[k] for k in ("id", "nick", "tag")}
+    mango = {k: LOOKING[0][k] for k in ("id", "nick", "tag")}
+    t0 = 5000.0
+    online.inbox = [{"t": "duel", "op": "start", "game": "mame:sf2ce", "ft": 7, "p1": me, "p2": mango}]
+    mm.tick(t0)
+    assert mm.duel is not None and mm.screen == "room", (mm.duel, mm.screen)
+    frames_of(mm, out, "duel-frames", t0, prog.DUEL_TIME)
+    save(mm, "51-duel", t0 + 1.2)
+    mm.duel = dict(mm.duel, p1=mango, p2=me)          # the other side: MANGO sent the first fist (P1)
+    save(mm, "51b-duel-p2", t0 + 1.2)
+    mm.duel = dict(mm.duel, ft=0)                     # a free play duel: no end
+    save(mm, "51d-duel-free-play", t0 + 1.2)
+    mm.duel = None
+    save(mm, "52-duel-room", t0 + 3.0)
+
+
 def countdown_frames(mm, out):
     """The room full: the countdown in the middle and, at the end, the TV switching off (30 fps)."""
     import pygame
@@ -745,7 +871,12 @@ def make_gif(out):
     sheet.save(os.path.join(out, "14-page-switch-frames.png"))
     print(gif, len(images), "frames")
     for folder, name, ms in (("globe-frames", "25-title-globe.gif", 125), ("pulse-frames", "26-room-pulse.gif", 100),
-                              ("countdown-frames", "27-room-countdown.gif", 33)):
+                              ("countdown-frames", "27-room-countdown.gif", 33),
+                              ("swipe-rise-frames", "41b-swipe-rise.gif", 33),
+                              ("swipe-pass-frames", "44-swipe-pass.gif", 33),
+                              ("swipe-duel-frames", "45-swipe-duel.gif", 33),
+                              ("swipe-down-frames", "47-swipe-down.gif", 33),
+                              ("duel-frames", "51c-duel.gif", 33)):
         path = os.path.join(out, folder)
         if not os.path.isdir(path):
             continue

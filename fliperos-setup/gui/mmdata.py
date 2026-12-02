@@ -117,3 +117,33 @@ def lobby_rows(players, opened=None, open_subs=None):
 
 def tag_of(p):
     return "%s#%s" % (p.get("nick", "?"), p.get("tag", ""))
+
+
+# Os jogos semelhantes, a conta do "Similar Games" do Arcadeflow (layout.nut:
+# similarmenu e simtitle): cada campo igual (e nao vazio) soma o peso dele, e
+# o nome soma SIMILAR_NAME vezes a parte das palavras em comum (so o que vem
+# antes de "(" ou "["); SIMILAR_MIN ou mais e semelhante. O "sistema arcade"
+# do Arcadeflow vem do scraper dele: aqui fica vazio, e campo vazio nao soma.
+SIMILAR_FIELDS = (("Title", 100), ("Series", 18), ("Category", 12), ("Manufacturer", 3), ("ArcadeSystem", 2),
+                  ("System", 1))
+SIMILAR_NAME, SIMILAR_MIN = 6, 12
+
+
+def title_words(title):
+    """As palavras do nome antes de "(" ou "[", em minusculas."""
+    return re.split(r"[(\[]", title or "", maxsplit=1)[0].lower().split()
+
+
+def simtitle(a, b):
+    """A parte das palavras em comum de dois nomes (0 a 1)."""
+    wa, wb = title_words(a), title_words(b)
+    if not wa and not wb:
+        return 0.0
+    return sum(1 for w in wa if w in wb) * 2.0 / (len(wa) + len(wb))
+
+
+def similarity(a, b):
+    """O quanto o jogo b se parece com o a (dicts com Title, Series, Category,
+    Manufacturer, ArcadeSystem e System): os pontos do Arcadeflow."""
+    score = sum(w for f, w in SIMILAR_FIELDS if (b.get(f) or "") != "" and b.get(f) == a.get(f))
+    return score + SIMILAR_NAME * simtitle(a.get("Title"), b.get("Title"))

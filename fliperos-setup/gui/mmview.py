@@ -76,14 +76,70 @@ def fade(color, bg, k):
     return tuple(round(c * k + b * (1 - k)) for c, b in zip(color[:3], bg[:3]))
 
 
+PING_STEPS = (40, 80, 130)     # as faixas do ping (ms): verde, amarelo, laranja; acima, vermelho
+
+
+def ping_level(ms):
+    """A faixa do ping: 0 (verde) a 3 (vermelho); 4 sem ping conhecido."""
+    if not isinstance(ms, (int, float)) or isinstance(ms, bool):
+        return len(PING_STEPS) + 1
+    return next((i for i, top in enumerate(PING_STEPS) if ms <= top), len(PING_STEPS))
+
+
 def ping_icon(ms):
     if ms is None:
         return None
-    return icon("ping_%d" % (4 if ms <= 40 else 3 if ms <= 80 else 2 if ms <= 130 else 1))
+    return icon("ping_%d" % (4 - ping_level(ms)))
 
 
 def ping_color(ms):
-    return T.GREEN if ms <= 40 else T.YELLOW if ms <= 80 else T.ORANGE if ms <= 130 else T.RED
+    return (T.GREEN, T.YELLOW, T.ORANGE, T.RED)[min(3, ping_level(ms))]
+
+
+def ft_label(ft):
+    """O FT de um duelo como aparece: FT7, ou FREE (o 0: jogo livre, sem fim)."""
+    return "FREE" if ft == 0 else "FT%d" % (ft if isinstance(ft, int) else 5)
+
+
+def tri(ui, x, y, d, color, h=7):
+    """Uma seta triangular de pixels inteiros (nitida no tubo), h de altura
+    (impar): d "left", "right", "up" ou "down"; (x, y) o canto de cima a
+    esquerda. Devolve a largura."""
+    n = h // 2 + 1
+    for i in range(n):
+        if d in ("left", "right"):
+            col = x + (i if d == "left" else n - 1 - i)
+            pygame.draw.line(ui, color, (col, y + n - 1 - i), (col, y + n - 1 + i))
+        else:
+            row = y + (i if d == "up" else n - 1 - i)
+            pygame.draw.line(ui, color, (x + n - 1 - i, row), (x + n - 1 + i, row))
+    return n if d in ("left", "right") else h
+
+
+def hint_line(ui, items, cx, y, color, small=False, arrow=None):
+    """A linha das dicas com setas em vez de palavras: items [(seta, texto,
+    seta_depois)]; as setas na cor do sistema (arrow, rosa), o texto em color,
+    centrada em cx. small: a fonte pequena (tiny)."""
+    import tiny
+    arrow = arrow or T.PINK
+    width, text = (tiny.width, tiny.text) if small else (W.width, W.text)
+    h = 5 if small else 7
+    gap, sep = 3, 14
+
+    def tri_w(d):
+        return h // 2 + 1 if d in ("left", "right") else h
+    total = sum(tri_w(d) + gap + width(t) for d, t, _ in items) + sep * (len(items) - 1)
+    x = cx - total // 2
+    for d, t, after in items:
+        if not after:
+            dy = (h - (h // 2 + 1)) // 2 if d in ("up", "down") else 0
+            x += tri(ui, x, y + dy, d, arrow, h) + gap
+        text(ui, t, color, x, y)
+        x += width(t)
+        if after:
+            x += gap
+            x += tri(ui, x, y, d, arrow, h)
+        x += sep
 
 
 def person(ui, x, y, color):
@@ -148,6 +204,8 @@ def group_row(ui, y, row, on, now):
 # quantos jogam; o jogo que o gabinete nao tem, a seta de baixar.
 def counts_width(players, looking):
     gloves = icon("gloves_10") if looking else None
+    if not players:                                   # so cartas de duelo: as luvas e quantas
+        return (gloves.get_width() + 2 if gloves is not None else 0) + 8 * len(str(looking))
     return (gloves.get_width() + 2 if gloves is not None else 0) + 10 + 8 * len(str(players))
 
 
@@ -155,6 +213,9 @@ def counts_tail(ui, right, y, players, looking):
     x = right - counts_width(players, looking)
     if looking:
         x += mid(ui, icon("gloves_10"), x, y + 2) + 2
+    if not players:
+        W.text(ui, str(looking), T.PINK, x, y + 2)
+        return
     person(ui, x, y + 2, T.CYAN)
     W.text(ui, str(players), T.CYAN, x + 10, y + 2)
 
@@ -273,9 +334,10 @@ def online_panel(mm, ui, game, px, y, counts):
         W.text(ui, "CABINET", T.ORANGE, px, y + 10)
         y += 24
     players, looking = counts.get("players", 0), counts.get("looking", 0)
-    if players:
-        x = px + blit_w(ui, icon("online_14"), px, y) + 4
-        W.text(ui, str(players), T.CYAN, x, y + 3)
+    if players or looking:
+        # (so cartas de duelo, ninguem jogando: o globo apagado e as luvas)
+        x = px + blit_w(ui, icon("online_14" if players else "online_dim_14"), px, y) + 4
+        W.text(ui, str(players), T.CYAN if players else T.COMMENT, x, y + 3)
         x += 8 * len(str(players)) + 10
         if looking:
             gl = icon("gloves_14")
@@ -482,10 +544,10 @@ def path_icon(ui, x, y, path):
 
 
 def card_tile_icon(ui, kind, cx, cy, on, now):
-    """O icone de um azulejo do cartao do jogo: JOIN (o globo aceso), ONLINE
-    PARTY (o globo apagado com o + verde), FIRST TO (as luvas do duelo) e
-    LOBBY (o ringue)."""
-    name = {"join": "online_32", "party": "online_dim_32", "ft": "gloves_tile", "lobby": "lobby_32"}.get(kind)
+    """O icone de um azulejo do cartao do jogo: QUICK JOIN (o globo aceso),
+    ONLINE PARTY (o globo apagado com o + verde), DUEL (o selo FT: a party
+    num jogo com placar) e LOBBY (o ringue)."""
+    name = {"join": "online_32", "party": "online_dim_32", "ft": "ft_tile", "lobby": "lobby_32"}.get(kind)
     img = icon(name) if name else None
     if img is not None:
         ui.blit(img, (cx - img.get_width() // 2, cy - img.get_height() // 2))
@@ -509,7 +571,7 @@ def draw_card(mm, ui, now):
     px, py = (WW - pw) // 2, (HH - ph) // 2 - 4
     feview.dim(ui, 150)
     feview.card(ui, (px, py, pw, ph))
-    W.text(ui, feview.fit(title_of(c["game"]), pw - 16), T.YELLOW, px + 8, py + 8)
+    feview.ticker(ui, feview.text_img(title_of(c["game"]).upper(), T.YELLOW), px + 8, py + 8, pw - 16, now)  # (corre)
     tx0 = px + (pw - (n * size + (n - 1) * gap)) // 2
     ty = py + 24
     for i, t in enumerate(tiles):
@@ -632,8 +694,8 @@ def draw_room(mm, ui, now):
         W.text(s, places, T.GREEN, px + 14, y + 2)
         path_icon(s, px + 14 + W.width(places) + 8, y + 2, room.get("path"))
         y += 20
-        if room.get("ft"):
-            W.text(s, "FIRST TO %d" % room["ft"], T.CYAN, px, y)    # a party em FT (o placar conta no marquee)
+        if room.get("ft") is not None:
+            W.text(s, "DUEL " + ft_label(room["ft"]), T.CYAN, px, y)    # um duelo (o placar conta no marquee)
             y += 16
         if room.get("host"):
             W.text(s, "HOST", T.COMMENT, px, y)
@@ -904,15 +966,17 @@ FT_W, FT_H = 220, 104          # (a largura das perguntas da sala: os botoes cab
 
 
 def draw_ft(mm, ui, now):
-    """O numero do FIRST TO, antes de abrir a party: o N grande entre as
-    setas (esquerda diminui, direita aumenta; a seta do limite apagada), de
-    ov["lo"] a ov["hi"]; 1 abre a party, 2 volta."""
+    """O FT do DUEL, antes de abrir a party (OPEN) ou ao favoritar um jogo com
+    placar (DUEL CARD, SAVE): o N grande entre as setas (esquerda diminui,
+    direita aumenta; a seta do limite apagada), de ov["lo"] a ov["hi"]; o 0 e
+    o jogo livre, sem fim. 1 confirma, 2 volta."""
     import tiny
     ov = mm.ov
-    n, lo, hi = ov.get("n", 5), ov.get("lo", 3), ov.get("hi", 15)
+    n, lo, hi = ov.get("n", 5), ov.get("lo", 0), ov.get("hi", 15)
+    fav = ov.get("fav") is not None
     px, py = (WW - FT_W) // 2, (HH - FT_H) // 2
     feview.card(ui, (px, py, FT_W, FT_H))
-    W.centered(ui, "FIRST TO", T.YELLOW, py + 10)
+    W.centered(ui, "DUEL CARD: FIRST TO" if fav else "DUEL: FIRST TO", T.YELLOW, py + 10)
     img = W.big(str(n), 4, W.MARQUEE)
     x, y = (WW - img.get_width()) // 2, py + 26
     ui.blit(W.big(str(n), 4, [T.PURPLE]), (x + 2, y + 2))
@@ -922,9 +986,9 @@ def draw_ft(mm, ui, now):
         tip = WW // 2 + side * (reach + 22)
         base = tip - side * 9
         pygame.draw.polygon(ui, T.PINK if live else T.LINE, [(tip, cy), (base, cy - 9), (base, cy + 9)])
-    hint = "FROM %d TO %d" % (lo, hi)
-    tiny.text(ui, hint, T.COMMENT, (WW - tiny.width(hint)) // 2, y + img.get_height() + 5)
-    yes_no(ui, ("OPEN", "BACK"), py + FT_H - 30, 0)
+    hint = "FREE PLAY, NO END" if n == 0 else "0 IS FREE PLAY"
+    tiny.text(ui, hint, T.CYAN if n == 0 else T.COMMENT, (WW - tiny.width(hint)) // 2, y + img.get_height() + 5)
+    yes_no(ui, ("SAVE" if fav else "OPEN", "BACK"), py + FT_H - 30, 0)
 
 
 NOTICE_W, NOTICE_H, NOTICE_Y = 264, 76, 26
@@ -940,26 +1004,31 @@ def draw_notice(mm, ui, now):
     if not n:
         return
     m = n["msg"]
+    fist = m.get("kind") == "fist"           # um punho recebido: quem quer duelo, em que jogo, FT5
     x, y = (WW - NOTICE_W) // 2, NOTICE_Y
     feview.card(ui, (x, y, NOTICE_W, NOTICE_H))
-    star = icon("fav_12")                    # (a estrela de pixel: o poligono entorta nesse tamanho)
-    if star is not None:
-        ui.blit(star, (x + 7, y + 4))
-    tiny.text(ui, "PARTY IN A FAVOURITE", T.COMMENT, x + 22, y + 8)
+    mark = icon("gloves_14" if fist else "fav_12")   # (a estrela de pixel: o poligono entorta nesse tamanho)
+    if mark is not None:
+        ui.blit(mark, (x + 7, y + 4 + (12 - mark.get_height()) // 2))
+    tiny.text(ui, "WANTS A DUEL" if fist else "DUEL IN A FAVOURITE" if m.get("ft") is not None
+              else "PARTY IN A FAVOURITE", T.COMMENT,
+              x + 10 + (mark.get_width() if mark is not None else 12), y + 8)
     places = m.get("places") or ""
     right = x + NOTICE_W - 10
-    if places:
+    if fist:
+        W.text(ui, ft_label(m.get("ft")), T.CYAN, right, y + 6, right=True)
+    elif places:
         W.text(ui, places, T.GREEN, right, y + 6, right=True)
         feview.person_icon(ui, right - W.width(places) - 13, y + 4, True)
-        if m.get("ft"):                          # uma party em FT: o N antes das vagas
-            W.text(ui, "FT%d" % m["ft"], T.CYAN, right - W.width(places) - 18, y + 6, right=True)
+        if m.get("ft") is not None:              # um duelo: o FT antes das vagas
+            W.text(ui, ft_label(m["ft"]), T.CYAN, right - W.width(places) - 18, y + 6, right=True)
     host = m.get("host") or {}
     nick = (host.get("nick") or "?").upper()
     W.text(ui, nick, T.YELLOW, x + 10, y + 20)
     W.text(ui, "#" + host.get("tag", ""), fade(T.YELLOW, T.BG_DEEP, 0.55), x + 10 + W.width(nick), y + 20)
     title = (mm.game_title(m.get("game")) or "").upper()
     feview.ticker(ui, feview.text_img(title, T.CYAN), x + 10, y + 32, NOTICE_W - 20, now - mm.start)
-    yes_no(ui, ("JOIN", "CANCEL"), y + 46, 0)
+    yes_no(ui, ("DUEL", "LATER") if fist else ("JOIN", "CANCEL"), y + 46, 0)
     # O tempo que falta: a barra esvazia da direita para a esquerda, em pixels inteiros.
     span = max(0.001, n["until"] - n["since"])
     bw = NOTICE_W - 20
@@ -982,8 +1051,337 @@ def draw_message(mm, ui, now):
         W.text(ui, ln, T.ORANGE, (WW - W.width(ln)) // 2, y + 5 + i * 11)
 
 
+# ── O duelo: a fileira DUEL embaixo da tira e as cartas (o swipe) ──
+SWIPE_WAIT, SWIPE_RISE, SWIPE_OUT = 2.0, 0.35, 0.32     # (os do fliperos-matchmaker)
+CARD_W, CARD_H = 168, 190
+CARD_Y = 24
+
+
+def draw_strip_row(mm, ui, now):
+    """A fileira DUEL embaixo da tira dos sistemas (a PHYSICAL MEDIA do
+    frontend): as luvas e quantos procuram duelo nos jogos da pagina sob a
+    tira. Com o foco nela, a tira apaga, a seta para cima pisca e a barra
+    enche em SWIPE_WAIT s: cheia, as cartas sobem."""
+    import tiny
+    band_y, band_h = 70, 104
+    focus = getattr(mm, "strip", None) is not None
+    if focus:
+        shadow = pygame.Surface((WW, band_h - 2), pygame.SRCALPHA)
+        shadow.fill(T.SPACE + (130,))
+        ui.blit(shadow, (0, band_y + 1))
+    blink = int(now * 2.5) % 2 == 0
+    if not focus and blink:
+        feview.arrow(ui, WW // 2, band_y + band_h - 7, (0, 1), T.PINK, 4)
+    y0 = feview.STRIP_Y
+    tiny.centered(ui, "ONLINE DUEL", T.CYAN if focus else T.COMMENT, WW // 2, y0 + 3)
+    if focus and blink:
+        feview.arrow(ui, WW // 2, y0 - 1, (0, -1), T.PINK, 3)
+    tw, th = 46, 32
+    x, y = (WW - tw) // 2, y0 + 10
+    if focus:
+        feview.tile_frame(ui, (x, y, tw, th), True, now)
+        pygame.draw.rect(ui, T.PINK, (x, y, tw, th), 2)
+    else:
+        W.block(ui, (x, y, tw, th), T.BG, None)
+        pygame.draw.rect(ui, T.LINE, (x, y, tw, th), 1)
+    gloves = icon("gloves_tile")
+    if gloves is not None:
+        ui.blit(gloves, (x + (tw - gloves.get_width()) // 2, y + (th - gloves.get_height()) // 2))
+    page = (mm.ribbon_page() or {}).get("page") or ""
+    n = mm.looking_count(page)
+    tiny.centered(ui, "%d LOOKING" % n if n else "NOBODY LOOKING", T.GREEN if n else T.COMMENT, WW // 2,
+                  y + th + 3)
+    if focus:
+        # O tempo ate as cartas subirem: a barra enche (o loader de toda espera).
+        k = min(1.0, max(0.0, (getattr(mm, "abs_now", 0.0) - mm.strip_at) / SWIPE_WAIT))
+        pygame.draw.rect(ui, T.LINE, (x, y + th + 10, tw, 2))
+        pygame.draw.rect(ui, T.PINK, (x, y + th + 10, round(tw * k), 2))
+
+
+def swipe_card(mm, card, now):
+    """Uma carta: a arte do jogo que a pessoa quer com o logo, o NICK#tag
+    grande, a conexao e o ping, e o recorde no jogo e no total (as espadas e
+    as carinhas, draw_record). Uma Surface com a sombra roxa."""
+    s = pygame.Surface((CARD_W + 2, CARD_H + 2), pygame.SRCALPHA)
+    W.block(s, (0, 0, CARD_W, CARD_H), T.BG_DEEP, T.PURPLE)
+    g = mm.swipe_game(card)
+    art_h = 104
+    shot = None
+    if g is not None and not g.get("_missing") and g.get("_system"):
+        try:
+            shot = feview.picture(mm, g, CARD_W - 4, art_h)
+        except Exception:
+            shot = None
+    if shot is not None:
+        feview.blit_center(s, shot, 2, 2, CARD_W - 4, art_h)
+    else:
+        s.fill(T.BG, (2, 2, CARD_W - 4, art_h))
+    logo = None
+    if g is not None and not g.get("_missing") and g.get("_system"):
+        try:
+            logo = feview.image(mm, feview.media(mm, g, "logo"), CARD_W - 40, 26)
+        except Exception:
+            logo = None
+    wants = card.get("wants")               # ja deu o punho neste gabinete: a faixa WANTS A DUEL em cima
+    if logo is not None:
+        feview.blit_center(s, logo, 2, 18 if wants else 6, CARD_W - 4, 26)
+    if wants:
+        s.fill(T.PINK, (2, 2, CARD_W - 4, 13))
+        gl = icon("gloves_10")
+        label = "WANTS A DUEL"
+        lx = (CARD_W - W.width(label) - (gl.get_width() + 4 if gl is not None else 0)) // 2
+        if gl is not None:
+            s.blit(gl, (lx, 2 + (13 - gl.get_height()) // 2))
+            lx += gl.get_width() + 4
+        W.text(s, label, T.BG_DEEP, lx, 5)
+    # O apelido grande sobre o pe da arte, a tag pequena e apagada ao lado.
+    nick = (card.get("nick") or "?").upper()
+    scale = 2 if W.width(nick) * 2 + W.width("#" + card.get("tag", "")) <= CARD_W - 12 else 1
+    big = W.big(nick, scale, [T.FG])
+    ny = art_h - big.get_height() - 2
+    s.blit(W.big(nick, scale, [T.PURPLE]), (8 + 1, ny + 1))
+    s.blit(big, (8, ny))
+    W.text(s, "#" + card.get("tag", ""), fade(T.CYAN, T.BG_DEEP, 0.4), 8 + big.get_width() + 2,
+           ny + big.get_height() - 8)
+    y = art_h + 10
+    wifi = card.get("conn") == "wifi"
+    img = icon("wifi_10" if wifi else "cable_10")
+    if img is not None:
+        s.blit(img, (8, y))
+    W.text(s, "WI-FI" if wifi else "CABLE", T.GREEN, 22, y + 1)
+    rtt = card.get("rtt")
+    if isinstance(rtt, int):
+        ms = "%dMS" % rtt
+        W.text(s, ms, ping_color(rtt), CARD_W - 8, y + 1, right=True)
+        bars = ping_icon(rtt)
+        if bars is not None:
+            s.blit(bars, (CARD_W - 10 - W.width(ms) - bars.get_width(), y))
+    # O recorde: o nome da linha em cima e as espadas e as carinhas embaixo (cabe com 3 algarismos).
+    for i, (label, rec) in enumerate((("IN THIS GAME", card.get("record") or {}), ("IN ALL", card.get("all") or {}))):
+        ry = y + 18 + i * 28
+        W.text(s, label, T.COMMENT, 8, ry)
+        if i == 0 and card.get("ft") is not None:
+            W.text(s, ft_label(card["ft"]), T.CYAN, CARD_W - 8, ry, right=True)    # o FT do duelo dessa carta
+        draw_record(s, 8, ry + 12, rec.get("matches") or 0, rec.get("wins") or 0, rec.get("losses") or 0,
+                    T.FG if rec.get("matches") else T.COMMENT)
+    if card.get("new"):
+        # O selo NEW: a carta nunca vista (sai quando ela passa ou leva o punho).
+        nw = W.width("NEW") + 6
+        ny0 = 17 if wants else 4
+        s.fill(T.PURPLE, (CARD_W - nw - 3, ny0 + 1, nw, 11))
+        s.fill(T.GREEN, (CARD_W - nw - 4, ny0, nw, 11))
+        W.text(s, "NEW", T.BG_DEEP, CARD_W - nw - 1, ny0 + 2)
+    # A moldura: a de quem quer duelo pisca em degraus (rosa e amarelo, troca de paleta).
+    frame = T.YELLOW if wants and int(now * 2.5) % 2 else T.PINK
+    pygame.draw.rect(s, frame, (0, 0, CARD_W, CARD_H), 3 if wants else 2)
+    return s
+
+
+def swipe_button(ui, cx, cy, kind, label, color, now):
+    """O botao redondo do lado da carta: o X do PASS ou as luvas do DUEL, e o nome embaixo."""
+    pygame.draw.circle(ui, T.PURPLE, (cx + 2, cy + 2), 21)
+    pygame.draw.circle(ui, T.BG_DEEP, (cx, cy), 21)
+    pygame.draw.circle(ui, color, (cx, cy), 21, 2)
+    img = icon("pass_16" if kind == "pass" else "gloves_14")
+    if img is not None:
+        ui.blit(img, (cx - img.get_width() // 2, cy - img.get_height() // 2))
+    # O nome com a seta do lado (a cor do sistema), a sombra de 1 pixel no nome.
+    after = kind != "pass"
+    word = label.strip("<>")
+    w = W.width(word) + 3 + 4
+    x = cx - w // 2
+    if not after:
+        x += tri(ui, x, cy + 26, "left", T.PINK) + 3
+    W.text(ui, word, TEXT_SHADOW, x + 1, cy + 27)
+    W.text(ui, word, color, x, cy + 26)
+    if after:
+        tri(ui, x + W.width(word) + 3, cy + 26, "right", T.PINK)
+
+
+def draw_swipe(mm, ui, now):
+    """As cartas: no fundo, a arte do jogo da carta de cima (apagada); a pilha
+    no meio (duas atras, deslocadas); o PASS a esquerda e o DUEL a direita;
+    embaixo, o que cima e baixo fazem. A tela entra subindo (SWIPE_RISE s, de
+    8 em 8 pixels) e a carta que sai vai para o lado inclinando, com o
+    carimbo PASS ou DUEL. Com o perfil aberto (baixo), o perfil por cima."""
+    import tiny
+    sw = mm.swipe or {}
+    t_abs = getattr(mm, "abs_now", 0.0)
+    cards = mm.swipe_cards()
+    layer = pygame.Surface((WW, HH))                 # (opaca: sobe por cima da lista)
+    layer.fill(T.SPACE)
+    top = cards[0] if cards else None
+    g = mm.swipe_game(top) if top else None
+    if g is not None and not g.get("_missing") and g.get("_system"):
+        try:
+            bg = feview.picture(mm, g, WW, HH)
+        except Exception:
+            bg = None
+        if bg is not None:
+            feview.blit_center(layer, bg, 0, 0, WW, HH)
+            feview.dim(layer, 190)
+    # O nome do jogo com a sombra: no meio se cabe, correndo se nao cabe.
+    title = (title_of(g) if g is not None else "ONLINE DUEL").upper()
+    img = feview.text_img(title, T.YELLOW)
+    name = pygame.Surface((img.get_width() + 1, img.get_height() + 1), pygame.SRCALPHA)
+    name.blit(feview.text_img(title, TEXT_SHADOW), (1, 1))
+    name.blit(img, (0, 0))
+    feview.ticker(layer, name, max(8, (WW - name.get_width()) // 2), 8, WW - 16, now)
+    cx = (WW - CARD_W) // 2
+    for k in (2, 1):                                   # a pilha: as cartas de baixo, deslocadas
+        if len(cards) > k:
+            W.block(layer, (cx + 3 * k, CARD_Y + 3 * k, CARD_W, CARD_H), T.BG_DEEP, None)
+            pygame.draw.rect(layer, T.LINE, (cx + 3 * k, CARD_Y + 3 * k, CARD_W, CARD_H), 1)
+    if top is not None:
+        top = dict(top, new=not mm.card_seen(top))
+        layer.blit(swipe_card(mm, top, now), (cx, CARD_Y))
+    out = sw.get("out")
+    if top is not None or out is not None:            # (antes da carta que sai: ela voa por cima)
+        swipe_button(layer, 34, CARD_Y + CARD_H // 2, "pass", "<PASS", T.RED, now)
+        swipe_button(layer, WW - 34, CARD_Y + CARD_H // 2, "duel", "DUEL>", T.GREEN, now)
+    else:
+        W.centered(layer, "NOBODY LOOKING", T.FG, 100)
+        W.centered(layer, "FOR A DUEL HERE NOW", T.COMMENT, 114)
+    if out is not None:
+        # A carta que saiu: de 24 em 24 pixels para o lado, inclinando e caindo um pouco, com o carimbo.
+        step = min(8, int(max(0.0, t_abs - out["at"]) / SWIPE_OUT * 8))
+        card = swipe_card(mm, out["card"], now)
+        d = out["dir"]
+        stamp_text, stamp_color = ("DUEL", T.GREEN) if d > 0 else ("PASS", T.RED)
+        stamp = W.big(stamp_text, 2, [stamp_color])
+        sx, sy = (CARD_W - stamp.get_width()) // 2, 40
+        pygame.draw.rect(card, stamp_color, (sx - 6, sy - 6, stamp.get_width() + 12, stamp.get_height() + 12), 2)
+        card.blit(stamp, (sx, sy))
+        card = pygame.transform.rotate(card, -d * 3 * step)
+        layer.blit(card, (cx + d * 24 * step - (card.get_width() - CARD_W) // 2, CARD_Y + 2 * step))
+    if sw.get("info") and top is not None:
+        draw_profile(mm, layer, top, now)            # (o perfil tem a dica dele)
+    else:
+        items = [("down", "PROFILE", False), ("up", "GAMES", False)] if top is not None else [("up", "GAMES", False)]
+        hint_line(layer, items, WW // 2, HH - 9, T.COMMENT, small=True)
+    # A tela subindo ao entrar: de 8 em 8 pixels.
+    k = min(1.0, max(0.0, (t_abs - sw.get("since", t_abs)) / SWIPE_RISE))
+    dy = (round((1.0 - k) * HH) // 8) * 8
+    under = sw.get("under")
+    if dy and under is not None:
+        ui.blit(under, (0, 0))                       # a lista dos jogos, parada embaixo
+    else:
+        ui.fill(T.SPACE)
+    ui.blit(layer, (0, dy))
+
+
+def draw_profile(mm, ui, card, now):
+    """O perfil (baixo na carta): NICK#tag, a conexao e o ping; os jogos que a
+    pessoa jogou online (os logos, do historico dela no servidor); o placar
+    contra voce; as partidas online."""
+    px, py, pw, ph = 12, 12, WW - 24, HH - 24
+    feview.card(ui, (px, py, pw, ph))
+    nick = (card.get("nick") or "?").upper()
+    big = W.big(nick, 2, [T.FG])
+    ui.blit(W.big(nick, 2, [T.PURPLE]), (px + 11, py + 11))
+    ui.blit(big, (px + 10, py + 10))
+    W.text(ui, "#" + card.get("tag", ""), T.CYAN, px + 12 + big.get_width(), py + 18)
+    rtt = card.get("rtt")
+    right = px + pw - 10
+    if isinstance(rtt, int):
+        ms = "%dMS" % rtt
+        W.text(ui, ms, ping_color(rtt), right, py + 14, right=True)
+        bars = ping_icon(rtt)
+        if bars is not None:
+            ui.blit(bars, (right - W.width(ms) - 2 - bars.get_width(), py + 13))
+    y = py + 38
+    W.text(ui, "PLAYS ONLINE", T.COMMENT, px + 10, y)
+    y += 12
+    games = [gid for gid in card.get("history") or []][:4]
+    lw = (pw - 20 - 3 * 6) // 4
+    for i, gid in enumerate(games):
+        bx = px + 10 + i * (lw + 6)
+        pygame.draw.rect(ui, T.LINE, (bx, y, lw, 26), 1)
+        g = mm.page_ids().get(gid)
+        logo = None
+        if g is not None:
+            try:
+                logo = feview.image(mm, feview.media(mm, g, "logo"), lw - 6, 22)
+            except Exception:
+                logo = None
+        if logo is not None:
+            feview.blit_center(ui, logo, bx + 3, y + 2, lw - 6, 22)
+        else:
+            name = feview.fit((mm.game_title(gid) or gid).upper(), lw - 6)
+            W.text(ui, name, T.FG, bx + 3, y + 9)
+    if not games:
+        W.text(ui, "NOTHING YET", T.COMMENT, px + 10, y + 9)
+    y += 40
+    W.text(ui, "AGAINST YOU", T.COMMENT, px + 10, y)
+    mine, theirs = (list(card.get("vs") or (0, 0)) + [0, 0])[:2]
+    x = px + 10
+    x += W.text(ui, "YOU", T.PINK, x, y + 12) + 8
+    x += W.text(ui, "%d - %d" % (mine, theirs), T.FG, x, y + 12) + 8
+    W.text(ui, nick, T.YELLOW, x, y + 12)
+    y += 32
+    W.text(ui, "MATCHES ONLINE", T.COMMENT, px + 10, y)
+    W.text(ui, str((card.get("all") or {}).get("matches") or 0), T.FG, px + 10, y + 12)
+    hint_line(ui, [("up", "CARD", False), ("left", "PASS", False), ("right", "DUEL", True)], WW // 2, py + ph - 16,
+              T.COMMENT)
+
+
+def shadowed(ui, text, color, cx, y, scale=1):
+    """Um texto centrado em cx com a sombra roxa de 1 pixel (a do DUEL! dos desenhos)."""
+    if scale > 1:
+        img, sh = W.big(text, scale, [color]), W.big(text, scale, [TEXT_SHADOW])
+        x = cx - img.get_width() // 2
+        ui.blit(sh, (x + scale // 2 + 1, y + scale // 2 + 1))
+        ui.blit(img, (x, y))
+        return
+    x = cx - W.width(text) // 2
+    W.text(ui, text, TEXT_SHADOW, x + 1, y + 1)
+    W.text(ui, text, color, x, y)
+
+
+def draw_duel(mm, back, now):
+    """A tela DUEL! (o desenho 09 da fase 0), por cima da sala do duelo: as
+    luvas entram das bordas e se tocam no meio com o clarao (draw_bump), DUEL!
+    aparece em cima, e embaixo os dois nomes (o P1 a esquerda, o da luva
+    vermelha; este gabinete em rosa, YOU), o logotipo do jogo e o FT."""
+    d = mm.duel
+    since = now - d["since"]
+    touch = len(BUMP_IN) * BUMP_STEP
+    back.fill(T.SPACE)
+    top = pygame.Surface((WW, HH), pygame.SRCALPHA)
+    if draw_bump(top, since, 1.0):
+        back.fill(BUMP_TINT)
+    if since >= touch + 0.1:
+        shadowed(top, "DUEL!", T.PINK, WW // 2, 8, 3)
+    if since >= touch + 0.3:
+        me = mm.me_id()
+        for cx, p in ((WW // 4, d.get("p1") or {}), (3 * WW // 4, d.get("p2") or {})):
+            if p.get("id") == me:
+                shadowed(top, "YOU", T.PINK, cx, 108)
+                continue
+            # NICK#tag: o apelido em maiusculas e a tag em minusculas, apagada (como na carta).
+            tag = "#" + p.get("tag", "")
+            nick = feview.fit((p.get("nick") or "?").upper(), 150 - W.width(tag))
+            x = cx - (W.width(nick) + W.width(tag)) // 2
+            for text, color in ((nick, T.YELLOW), (tag, fade(T.YELLOW, T.SPACE, 0.55))):
+                W.text(top, text, TEXT_SHADOW, x + 1, 109)
+                x += W.text(top, text, color, x, 108)
+        g = mm.page_ids().get(d.get("game") or "")
+        logo = None
+        if g is not None:
+            try:
+                logo = feview.image(mm, feview.media(mm, g, "logo"), 170, 44)
+            except Exception:
+                logo = None
+        if logo is not None:
+            feview.blit_center(top, logo, 0, 126, WW, 44)
+        else:
+            shadowed(top, (mm.game_title(d.get("game")) or "").upper()[:36], T.CYAN, WW // 2, 142)
+        shadowed(top, "FREE PLAY" if d.get("ft") == 0 else ft_label(d.get("ft")), T.CYAN, WW // 2, 186, 2)
+    back.blit(top, (0, 0))
+
+
 SCREENS = {"checking": draw_checking, "loading": draw_checking, "offline": draw_offline, "lobby": draw_lobby,
-           "room": draw_room, "transfer": draw_transfer}
+           "room": draw_room, "transfer": draw_transfer, "swipe": draw_swipe}
 
 
 def draw(mm, now):
