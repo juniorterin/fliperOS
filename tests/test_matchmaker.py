@@ -211,7 +211,8 @@ class ProgramTests(unittest.TestCase):
     def test_pages_are_the_emulators_with_the_system_logo_and_online_now_on_top(self):
         mm = self.make()
         self.assertEqual([p["name"] for p in mm.cats], ["GROOVYMAME", "FLYCAST", "FBNEO"])
-        self.assertEqual([p["logo"] for p in mm.cats], ["MAME", "Naomi", "FinalBurn Neo"])
+        # One system: its logo; several (Naomi and Atomiswave on the Flycast page): the emulator's name.
+        self.assertEqual([p["logo"] for p in mm.cats], ["MAME", "FLYCAST", "FinalBurn Neo"])
         self.assertEqual(mm.view.cat_logo(mm.category()), "MAME")
         self.assertEqual(mm.screen, "home")
         self.assertEqual(self.ids(mm)[:5], ["@online", "mame:sf2ce", "mame:kof98", "mame:xmen", "mame:rbff2"])

@@ -469,13 +469,16 @@ class Matchmaker(fefront.Frontend):
 
     def romlists(self, lib):
         """As paginas (mmdata.pages) como romlists do frontend: os jogos de
-        todos os sistemas dela ("parts"), o nome do emulador e o logotipo do
-        primeiro sistema."""
+        todos os sistemas dela ("parts"), o nome do emulador e o logotipo: o do
+        sistema, numa pagina de um so; o nome do emulador escrito, numa que junta
+        varios (a do Flycast: Naomi, Atomiswave e Dreamcast; o logotipo do
+        primeiro poria o Soul Calibur no Atomiswave)."""
         out = []
         for p in self.md.pages(lib.systems, self.netplay_core):
-            first = p["systems"][0]
+            logos = {s.get("name") or s.get("key", "") for s in p["systems"]}
+            logo = logos.pop() if len(logos) == 1 else p["name"]
             out.append({"key": PAGE + p["key"], "page": p["key"], "name": p["name"],
-                        "logo": first.get("name") or first.get("key", ""), "parts": p["systems"],
+                        "logo": logo, "parts": p["systems"],
                         "arcade": any(s.get("arcade") for s in p["systems"]),
                         "exe": p["exe"], "args": p["args"]})
         return out
