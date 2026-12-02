@@ -24,10 +24,15 @@ Client to server:
     {"t": "cards", "page": "mame"}                 (the duel cards of the page's games)
     {"t": "duel", "op": "fist", "to": 9, "game": "mame:sf2ce"}   (a fist bump; two that meet are a duel)
     {"t": "duel", "op": "result", "party": "p2a", "fights": [1, 2, 1], "build": "<sha256>",
-     "check": [[1200, "9f3a..."], ...]}   (build: what played; check: the lockstep's [frame, sum])
+     "check": [[1200, "9f3a..."], ...], "quit": "me" | "them" | null}
+                          (build: what played; check: the lockstep's [frame, sum]; quit: who closed
+                           the game, this cabinet or the other, when it knows: one who leaves a
+                           FT halfway loses it, results.py)
                           (after a duel's game: the side that won each fight; results.py counts what
                            both cabinets say alike)
     {"t": "duel", "op": "rematch", "party": "p2a"}  (the duel again; both asked: the sides swapped)
+    {"t": "report", "who": 9, "reason": "cheat" | "quit" | "name"}
+                          (FairPlay v2: one it played a duel with lately; the admin reads them, admin.py)
     {"t": "ping", "n": 1}
     {"t": "party", "op": "open", "game": "mame:sf2ce", "emu": "groovymame", "max": 4, "approve": false,
      "ft": 5}                      (approve: the host lets each one in; its AUTO-ACCEPT off. ft: a duel,
@@ -47,6 +52,8 @@ Server to client:
     {"t": "history", "games": ["mame:sf2ce", ...]}   (its last 50 different games online, the newest first:
                                                       after the profile, and again when it starts one)
     {"t": "error", "code": "banned" | "nick" | "secret" | "signups" | "hello" | "version"}
+                          (banned also brings "until": when it ends, epoch seconds, or null: for good;
+                           a ban made while it is online closes its connection, then this)
     {"t": "counts", "games": {"mame:sf2ce": {"players": 5, "looking": 2}}}
     {"t": "room", "game": "mame:sf2ce", "players": [...]}
     {"t": "pong", "n": 1}
@@ -68,10 +75,13 @@ Server to client:
                                     of the card the first fist bump went to)
     {"t": "duel", "op": "result", "party": "p2a", "game", "ft", "p1": 7, "p2": 9,
      "matches": [{"winner": 7, "score": [5, 3]}], "agreed": 8, "fights": 8,
-     "status": "counted" | "nothing" | "builds" | "desync" | "cap"}   (what counted; a new profile follows)
+     "status": "counted" | "nothing" | "builds" | "desync" | "cap", "forfeit": 9 | null}
+                          (what counted; a new profile follows. forfeit: who left halfway and lost
+                           the last match by that, which has "forfeit" too)
     {"t": "duel", "op": "rematch", "party": "p2a", "from": {player}}   (the other one wants a rematch)
     {"t": "duel", "op": "rematch-sent", "party": "p2a"}
     {"t": "duel", "op": "error", "code": "gone" | "busy"}
+    {"t": "report", "op": "sent" | "error", "code": "again" | "limit" | "stranger" | "bad"}
     {"t": "party", "op": "favourite", "party": "p2a", "game": "mame:sf2ce", "emu": "mame", "host": {player},
      "places": "1/4", "max": 4, "approve": false}   (a party opened in one of the player's favourites)
     {"t": "party", "op": "error", "code": "gone" | "full" | "closed" | "busy" | "nets" | "bad" | "declined"}
@@ -95,7 +105,7 @@ from .ledger import GENESIS, Ledger
 from .results import Results
 from .parties import Parties, clean_signal
 from .turn import Turn, TurnError
-from .store import Store
+from .store import REPORT_REASONS, Store
 
 LEDGER_GENESIS = GENESIS        # the ledger's head before any match (ledger.py chains the matches)
 
@@ -104,6 +114,8 @@ HELLO_TIMEOUT = 10.0
 SIGNUPS_PER_HOUR = 5          # new identities from one address
 RATE, BURST = 20.0, 40.0      # messages per second a connection may send
 TICK = 0.5                    # how often counts and rooms go out
+BAN_CHECK = 15.0              # how often the players online are checked against the bans (admin.py)
+BANNED_CLOSE = 4003           # the close code of a connection whose cabinet was just banned
 
 log = logging.getLogger("matchmaker")
 
@@ -135,7 +147,8 @@ class Server:
         here = record.get(game) or {} if game else {}
         wins, losses = here.get("w", 0), here.get("l", 0)
         out.update(last_game=last[0] if last else None, since=int(row["created"]) if row else None,
-                   record_game=game, wins=wins, losses=losses, matches=wins + losses)
+                   record_game=game, wins=wins, losses=losses, matches=wins + losses,
+                   standing=self.store.standing(player.id))
         return out
 
     def duel_card(self, player, game, viewer=None):
@@ -151,7 +164,8 @@ class Server:
         out.update(game=game, record={"matches": w + l, "wins": w, "losses": l},
                    all={"matches": aw + al, "wins": aw, "losses": al},
                    history=self.store.history(player.id)[:4],
-                   vs=self.store.head_to_head(viewer.id, player.id) if viewer is not None else [0, 0])
+                   vs=self.store.head_to_head(viewer.id, player.id) if viewer is not None else [0, 0],
+                   standing=self.store.standing(player.id))
         return out
 
     def signed_profile(self, cab_id):
@@ -187,15 +201,18 @@ class Server:
         except ValueError:
             await self.send(ws, {"t": "error", "code": "secret"})
             return None
+        ban = self.store.banned(khash)
+        if ban:
+            await self.send(ws, {"t": "error", "code": "banned", "until": ban["until"]})
+            return None
+        row = self.store.find(khash)
         try:
-            nick = identity.clean_nick(msg.get("nick"))
+            # (a nickname the admin forced is the one it plays with: what it says does not matter)
+            nick = identity.clean_nick(msg.get("nick"), self.store.words()) if not (row and row["nick_lock"]) \
+                else row["nick_lock"]
         except ValueError:
             await self.send(ws, {"t": "error", "code": "nick"})
             return None
-        if self.store.banned(khash):
-            await self.send(ws, {"t": "error", "code": "banned"})
-            return None
-        row = self.store.find(khash)
         if row is None:
             ip = self.client_ip(ws)
             if self.store.signups_since(ip, 3600) >= SIGNUPS_PER_HOUR:
@@ -209,6 +226,8 @@ class Server:
         async def send(m, ws=ws):
             await self.send(ws, m)
         player = Player(cab_id, nick, tag, send)
+        player.key_hash = khash
+        player.ws = ws
         if msg.get("conn") in ("cable", "wifi"):
             player.info["conn"] = msg["conn"]
         await self.send(ws, {"t": "welcome", "id": cab_id, "nick": nick, "tag": tag})
@@ -260,9 +279,11 @@ class Server:
                         await self.notify(self.duels.fist(player, msg.get("to"), msg.get("game")))
                     elif msg.get("op") == "result":
                         await self.notify(self.results.report(player, msg.get("party"), msg.get("fights"),
-                                                              msg.get("check"), msg.get("build")))
+                                                              msg.get("check"), msg.get("build"), msg.get("quit")))
                     elif msg.get("op") == "rematch":
                         await self.notify(self.results.rematch(player, msg.get("party")))
+                elif kind == "report":
+                    await player.send(self.report(player, msg))
                 elif kind == "party":
                     await self.party(player, msg)
                 elif kind == "signal":
@@ -292,6 +313,29 @@ class Server:
             if self.hub.players.get(player.id) is player:
                 await self.notify(self.parties.leave(player) + self.duels.withdraw(player))
             self.hub.leave(player)
+
+    def report(self, player, msg):
+        """A player reports another it played a duel with lately (FairPlay v2)."""
+        who, reason = msg.get("who"), msg.get("reason")
+        if not isinstance(who, int) or isinstance(who, bool) or who == player.id or reason not in REPORT_REASONS:
+            return {"t": "report", "op": "error", "code": "bad"}
+        if not self.results.met(player.id, who):
+            return {"t": "report", "op": "error", "code": "stranger"}
+        target = self.hub.players.get(who)
+        game = target.info.get("game") if target is not None else None
+        got = self.store.add_report(player.id, who, reason, game)
+        if got != "sent":
+            return {"t": "report", "op": "error", "code": got}
+        log.info("report: %s reported %s (%s)", player.id, who, reason)
+        return {"t": "report", "op": "sent", "who": who}
+
+    async def kick_banned(self):
+        """The players online whose cabinet the admin just banned: out."""
+        for player in list(self.hub.players.values()):
+            ws = getattr(player, "ws", None)
+            if ws is not None and getattr(player, "key_hash", None) and self.store.banned(player.key_hash):
+                log.info("banned while online: %s", player.id)
+                await ws.close(BANNED_CLOSE, "banned")
 
     async def notify(self, notes):
         for who, msg in notes:
@@ -343,13 +387,18 @@ class Server:
         await player.send({"t": "turn", "ice": ice})
 
     async def ticker(self):
+        checked = self.clock()
         while True:
             await asyncio.sleep(TICK)
             await self.flush()
+            if self.clock() - checked >= BAN_CHECK:
+                checked = self.clock()
+                await self.kick_banned()
 
     async def flush(self):
         for player, msg in self.hub.flush():
             await player.send(msg)
+        await self.notify(self.results.tick())     # the duels whose other cabinet went silent
 
 
 def http_for(server):

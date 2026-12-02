@@ -204,6 +204,16 @@ class OnlinePartyTests(unittest.TestCase):
         p.start()
         return p
 
+    def test_a_duel_locks_the_game_and_a_party_does_not(self):
+        game = {"system": "mame", "name": "sf2ce", "profile": dict(LOCKSTEP), "files": []}
+        self.link_commands = []
+        for ft, locked in ((3, True), (0, True), (None, False)):
+            p = self.party({"op": "opened", "party": "p1", "addr": "10.207.0.1"}, dict(game, ft=ft))
+            self.link.command = lambda base, link=self.link: self.link_commands.append(link.fairplay) or base
+            p.link = self.link
+            p.command(["groovymame", "sf2ce"])
+            self.assertEqual(self.link_commands[-1], locked)
+
     def test_the_host_opens_the_room_once_the_tunnel_is_up(self):
         p = self.party({"op": "opened", "party": "p1", "addr": "10.207.0.1"},
                        {"system": "mame", "name": "sf2ce", "profile": dict(LOCKSTEP), "files": ["roms/mame/sf2ce.zip"]})

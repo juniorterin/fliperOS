@@ -13,6 +13,32 @@ The server opens no UDP port. The cabinets find their public address with Cloudf
 - **Counts and rooms** go out at most every half second.
 - **The signed profile (the "ficha"):** right after `welcome` (and on `{"t": "profile"}`) the server sends the player's profile: id, `NICK#tag`, the key's hash, wins and losses per game and in all, a version that only grows, and the ledger's head, as canonical JSON signed with **Ed25519** (`matchmaker/profile.py`). The private key is only in the server's environment (`MATCHMAKER_SIGNING_KEY`, made on the server itself and never printed); `GET /pubkey` gives the public key (`kid`, `public`), which FliperOS carries to check the profiles. The cabinet keeps the profile in its cloud backup encrypted (AES-256-GCM, a key from its secret), next to its secret sealed with its PIN (Argon2id). No GitHub secret is involved.
 
+## FairPlay
+
+- **v1:** a duel's result counts only when both cabinets report the same fights, the same build (the emulator, the score plugin) and no lockstep frame with two sums. At most 20 matches a day count between the same two players. Each match that counts goes into the chained, signed ledger (`GET /ledger`).
+- **v2:**
+  - **Leaving halfway:** whoever leaves a FT halfway, while not ahead, loses that series (`matches.forfeit`). The quitter comes from the reports' `quit` or their order. A cabinet that goes silent loses after 60 s (`results.py`).
+  - **Reports:** players report others they played with lately, and the server keeps the reports.
+  - **Bans:** a ban can have an end. A cabinet banned while online is dropped within 15 s.
+  - **Nicknames:** the filter undoes leet and repeated letters and checks whole words, plus the admin's own words (`identity.py`). The admin can also force a nickname on a cabinet.
+
+### Admin CLI
+
+Run it inside the container: the Terminal of the `matchmaker` service in Coolify, or `docker exec -it <container> ...`. It works on the live database (SQLite WAL) without stopping the server.
+
+```
+python -m matchmaker.admin reports                 # open reports, by player (--all: the closed too)
+python -m matchmaker.admin player KIWI#0f3d        # record, standing, reports, last matches
+python -m matchmaker.admin ban KIWI#0f3d --days 7 --reason cheat   (no --days: for good)
+python -m matchmaker.admin unban 42
+python -m matchmaker.admin close --player 42       # reports read
+python -m matchmaker.admin nick 42 PLAYER          # the nickname it plays with (--free: its own again)
+python -m matchmaker.admin words add BADWORD       # more of the nickname filter
+python -m matchmaker.admin ledger                  # checks the chain and the signatures
+```
+
+The standing is WARNED once 3 different players reported a cabinet in 30 days, NEW under 10 matches, and GOOD otherwise.
+
 ## Tests
 
 ```

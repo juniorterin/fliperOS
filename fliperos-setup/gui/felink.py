@@ -818,8 +818,26 @@ def link_args(profile, plan, number):
 
 MAME_PARTY_DELAY = 0
 
+# O FairPlay v2 num duelo online (Link.fairplay): o GroovyMAME sem truques
+# (-nocheat, sem os plugins cheat e autofire) e, no default.cfg da pasta da
+# party, as teclas da interface que mudam o jogo de um lado so sem atalho
+# (salvar e carregar o estado, pausa, avanco rapido, voltar, o truque, o
+# reset): o lockstep seguiria, mas os dois jogos ja nao seriam o mesmo.
+MAME_FAIRPLAY_ARGS = ["-nocheat", "-noplugin", "cheat", "-noplugin", "autofire", "-norewind"]
+MAME_FAIRPLAY_KEYS = ("UI_SAVE_STATE", "UI_LOAD_STATE", "UI_SAVE_STATE_QUICK", "UI_LOAD_STATE_QUICK", "UI_PAUSE",
+                      "UI_PAUSE_SINGLE", "UI_REWIND_SINGLE", "UI_FAST_FORWARD", "UI_THROTTLE", "UI_FRAMESKIP_DEC",
+                      "UI_FRAMESKIP_INC", "UI_TOGGLE_CHEAT", "UI_RESET_MACHINE", "UI_SOFT_RESET")
 
-def mame_lockstep_args(profile, plan, number, home):
+
+def mame_fairplay_cfg(keys=MAME_FAIRPLAY_KEYS):
+    """O default.cfg do duelo: as teclas da interface acima sem atalho."""
+    ports = "".join('            <port type="%s">\n                <newseq type="standard">NONE</newseq>\n'
+                    '            </port>\n' % k for k in keys)
+    return ('<?xml version="1.0"?>\n<mameconfig version="10">\n    <system name="default">\n'
+            '        <input>\n%s        </input>\n    </system>\n</mameconfig>\n' % ports)
+
+
+def mame_lockstep_args(profile, plan, number, home, fairplay=False):
     """A party do GroovyMAME com o lockstep patch: uma pasta so dela
     (~/.cache/fliperos/party-mame) com o fliperos-lockstep.ini no cfg (o que o
     patch le: este gabinete, todos na ordem, os jogadores daqui) e a NVRAM
@@ -827,7 +845,8 @@ def mame_lockstep_args(profile, plan, number, home):
     do jogo (sem o cfg de cada um; o mapeamento do painel e o ctrlr, que
     fica), a mesma hora (-rtc), sem o hiscore (que escreve na memoria do jogo)
     e sem o autosave. Sem atraso de entrada: no cabo o controle dos outros
-    chega no mesmo quadro."""
+    chega no mesmo quadro. fairplay (um duelo online): sem truques, sem
+    estados salvos, sem pausa nem avanco rapido (MAME_FAIRPLAY_ARGS)."""
     import shutil
     base = os.path.join(home, ".cache", "fliperos", "party-mame")
     shutil.rmtree(base, ignore_errors=True)
@@ -841,8 +860,13 @@ def mame_lockstep_args(profile, plan, number, home):
         f.write("transport=native\nme=%d\npeers=%s\nplayers=%s\ndelay=%d\nport=%d\nlog=%s\n" % (
             number, ",".join(m["ip"] for m in members), ",".join(str(p) for p in range(first, first + take)),
             plan.get("input_delay") or MAME_PARTY_DELAY, profile["port"], os.path.join(base, "lockstep.log")))
-    return ["-cfg_directory", cfg, "-nvram_directory", nvram, "-noplugin", "hiscore", "-noautosave",
+    args = ["-cfg_directory", cfg, "-nvram_directory", nvram, "-noplugin", "hiscore", "-noautosave",
             "-rtc", plan.get("rtc") or time.strftime("%Y%m%d%H%M%S")]
+    if fairplay:
+        with open(os.path.join(cfg, "default.cfg"), "w") as f:
+            f.write(mame_fairplay_cfg())
+        args += MAME_FAIRPLAY_ARGS
+    return args
 
 
 def sm2_keys(profile, plan, number, ip):
@@ -1121,14 +1145,33 @@ netplay_max_connections = "%d"
 """
 
 
-def netplay_cfg(profile, slots, delay=None):
+# O FairPlay v2 do RetroArch num duelo online: sem carregar estado (nem o
+# automatico), sem voltar, sem avanco rapido, camera lenta, pausa ou truques,
+# pelas teclas (as tres formas de cada atalho) e pelo Quick Menu.
+NETPLAY_FAIRPLAY_OFF = ("savestate_auto_load", "savestate_auto_save", "rewind_enable", "netplay_allow_pausing",
+                        "apply_cheats_after_load", "apply_cheats_after_toggle", "quick_menu_show_save_load_state",
+                        "quick_menu_show_undo_save_load_state", "quick_menu_show_cheats")
+NETPLAY_FAIRPLAY_KEYS = ("load_state", "save_state", "rewind", "hold_fast_forward", "toggle_fast_forward",
+                         "hold_slowmotion", "toggle_slowmotion", "pause_toggle", "frame_advance", "cheat_toggle",
+                         "cheat_index_plus", "cheat_index_minus", "reset")
+
+
+def netplay_fairplay():
+    return ("".join('%s = "false"\n' % k for k in NETPLAY_FAIRPLAY_OFF)
+            + "".join('input_%s%s = "nul"\n' % (k, t) for k in NETPLAY_FAIRPLAY_KEYS for t in ("", "_btn", "_axis")))
+
+
+def netplay_cfg(profile, slots, delay=None, fairplay=False):
     """A config do net play deste gabinete: a de cima e os jogadores que ele
     ocupa (netplay_request_device_pN), um por controle configurado. delay: o
-    atraso de entrada da party online (o RetroArch refaz o resto)."""
+    atraso de entrada da party online (o RetroArch refaz o resto). fairplay
+    (um duelo online): NETPLAY_FAIRPLAY_*."""
     text = NETPLAY_CFG % profile["max"]
     if delay:
         text = text.replace('netplay_input_latency_frames_min = "0"',
                             'netplay_input_latency_frames_min = "%d"' % delay)
+    if fairplay:
+        text += netplay_fairplay()
     return text + "".join('netplay_request_device_p%d = "true"\n' % k for k in slots)
 
 
@@ -1473,6 +1516,7 @@ class Link:
         self.plan = self.number = None
         self.launch_at = None
         self.undo = []
+        self.fairplay = False         # um duelo online: o jogo travado (FairPlay v2; o Matchmaker liga)
         self.message = None
 
     # ── Ligar e desligar ──
@@ -1717,14 +1761,15 @@ class Link:
         if prof.get("lockstep"):
             # O GroovyMAME do lockstep patch: as opcoes antes do nome do jogo.
             argv = list(base)
-            return argv[:-1] + mame_lockstep_args(prof, plan, number, self.home) + argv[-1:]
+            return argv[:-1] + mame_lockstep_args(prof, plan, number, self.home, self.fairplay) + argv[-1:]
         if prof.get("netplay"):
             # O net play nao tem NVRAM por numero: o RetroArch com o que a festa pede.
             cfg = os.path.join(self.home, ".config", "fliperos", "netplay.cfg")
             os.makedirs(os.path.dirname(cfg), exist_ok=True)
             me = self.mine(plan, number)
             with open(cfg, "w") as f:
-                f.write(netplay_cfg(prof, range(me["first"], me["first"] + me["take"]), plan.get("input_delay")))
+                f.write(netplay_cfg(prof, range(me["first"], me["first"] + me["take"]), plan.get("input_delay"),
+                                    self.fairplay))
             return netplay_command(prof, plan, number, self.rom, self.name, cfg)
         argv = command(prof, base, plan, number, self.game)
         items = [(dest, origin) for origin, dest in nvram_files(prof, number, self.home)]

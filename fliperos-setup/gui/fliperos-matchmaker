@@ -145,6 +145,11 @@ LOCKSTEP_LOG = os.path.join(os.path.expanduser("~"), ".cache", "fliperos", "part
 VERSUS_PLUGIN = "/usr/local/share/fliperos/mame-plugins/fliperos-versus"
 LIBEXEC = "/usr/local/libexec"
 CHECKS = 64
+# O FairPlay v2: a denuncia de quem se jogou um duelo (o servidor guarda, o
+# admin le) e os motivos, na ordem da lista.
+REPORT_REASONS = (("cheat", "CHEATING"), ("quit", "LEFT ON PURPOSE"), ("name", "OFFENSIVE NAME"))
+REPORT_ANSWERS = {"sent": "REPORT SENT", "again": "YOU REPORTED THEM TODAY", "limit": "TOO MANY REPORTS TODAY",
+                  "stranger": "YOU DID NOT PLAY THEM", "bad": "COULD NOT REPORT"}
 ESC_TWIN = 0.05         # o "esc" que vem colado ao botao 2 e o mesmo aperto do Esc do teclado
 
 
@@ -209,6 +214,20 @@ def build_of(argv):
     return total.hexdigest()
 
 
+def read_quit(path):
+    """Quem fechou o jogo do duelo, pelo log do lockstep: "them" (o outro saiu
+    ou parou de responder: "the party ended ..."), "me" (o jogo daqui fechou
+    sem isso: o "end" do lockstep) ou None (sem log: o RetroArch)."""
+    try:
+        with open(path, encoding="ascii", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return None
+    if "the party ended at frame" in text:
+        return "them"
+    return "me" if re.search(r"(^|\s)end: \d+ frames", text) else None
+
+
 def duel_score(fights, ft):
     """O placar de um duelo pelas lutas: (series [(lado, v1, v2)], [vitorias de 1, de 2]
     no fim). Num FT N cada serie que chegou a N; no jogo livre (0), cada luta."""
@@ -265,6 +284,7 @@ class Matchmaker(fefront.Frontend):
     LAN_LINK = False                 # o link da rede local e do frontend; aqui, o tunel da party
     MEDIA = False                    # a midia fisica tambem
     GROUP_NAMES = {ONLINE: "ONLINE NOW"}
+    REPORT_REASONS = REPORT_REASONS  # (os motivos da denuncia: o mmview desenha)
     STRIP_ROW = True                 # a fileira DUEL embaixo da tira dos sistemas (feview.draw_ribbon)
     EXIT_QUESTION = "LEAVE THE MATCHMAKER?"   # a pergunta de sair (feview.draw_exit)
 
@@ -1789,10 +1809,11 @@ class Matchmaker(fefront.Frontend):
         if self.online is not None:
             self.online.send({"t": "duel", "op": "result", "party": party.party_id, "fights": fights,
                               "check": read_checks(LOCKSTEP_LOG),
-                              "build": (getattr(self, "duel_build", None) or {}).get("build")})
+                              "build": (getattr(self, "duel_build", None) or {}).get("build"),
+                              "quit": read_quit(LOCKSTEP_LOG)})
         self.outcome = {"party": party.party_id, "game": g, "ft": ft, "side": side, "fights": fights,
                         "names": names[:2], "rival": rival, "since": time.monotonic(), "server": None,
-                        "me": False, "them": False, "sel": 0}
+                        "me": False, "them": False, "sel": 0, "reported": None}
         if self.picking:
             self.cancel_pick()
         self.strip, self.ribbon_until = None, 0.0     # (a tela inteira e do resultado: sem a tira)
@@ -1824,8 +1845,19 @@ class Matchmaker(fefront.Frontend):
             verdict = ("none" if not o["fights"] else "win" if score[0] > score[1]
                        else "lose" if score[0] < score[1] else "draw")
         srv = o["server"]
+        me_id = self.me_id()
+        left = (srv or {}).get("forfeit")
+        if left is not None and o["ft"]:
+            # Alguem saiu no meio de uma serie e a perdeu por isso: o placar dela.
+            fm = next((m for m in reversed(srv.get("matches") or []) if m.get("forfeit") == left), None)
+            if fm is not None:
+                s1, s2 = fm.get("score") or (0, 0)
+                score = mine((s1, s2))
+                verdict = "lose" if left == me_id else "win"
         if srv is None:
             counted = "wait"
+        elif left is not None:
+            counted = "you_left" if left == me_id else "they_left"
         elif srv.get("status") in ("builds", "desync", "cap"):
             counted = srv["status"]             # o FairPlay: outro emulador, os jogos separados, o limite do dia
         elif srv.get("agreed", 0) < max(len(o["fights"]), srv.get("fights", 0)):
@@ -1833,14 +1865,20 @@ class Matchmaker(fefront.Frontend):
         else:
             counted = "counted" if srv.get("matches") else "none"
         return {"verdict": verdict, "score": score, "series": tally, "counted": counted, "ft": o["ft"],
-                "rival": o["rival"], "game": o["game"], "me": o["me"], "them": o["them"], "sel": o["sel"]}
+                "rival": o["rival"], "game": o["game"], "me": o["me"], "them": o["them"], "sel": o["sel"],
+                "reported": o.get("reported"), "can_report": isinstance((o["rival"] or {}).get("id"), int),
+                "report_text": REPORT_ANSWERS.get(o.get("reported"), "SENDING THE REPORT...")
+                if o.get("reported") else None}
 
     def outcome_act(self, a):
         """O resultado: esquerda e direita escolhem, 1 confirma (REMATCH pede o
-        duelo de novo; BACK volta a lista), 2 volta."""
+        duelo de novo; BACK volta a lista; REPORT abre os motivos), 2 volta."""
         o = self.outcome
         if a in ("left", "right", "up", "down"):
-            o["sel"] ^= 1
+            o["sel"] = (o["sel"] + (-1 if a in ("left", "up") else 1)) % 3
+        elif a == "b1" and o["sel"] == 2:
+            if o.get("reported") is None and isinstance((o["rival"] or {}).get("id"), int):
+                self.overlay, self.ov = "report", {"sel": 0, "who": o["rival"]}
         elif a == "b1" and o["sel"] == 0:
             if not o["me"] and self.online is not None:
                 self.online.send({"t": "duel", "op": "rematch", "party": o["party"]})
@@ -1849,6 +1887,30 @@ class Matchmaker(fefront.Frontend):
         elif a in ("b1", "b2", "esc"):
             self.close_outcome()
         return None
+
+    def report_act(self, a):
+        """Os motivos da denuncia: cima e baixo escolhem, 1 manda, 2 desiste."""
+        ov = self.ov
+        if a in ("up", "down", "left", "right"):
+            ov["sel"] = (ov["sel"] + (-1 if a in ("up", "left") else 1)) % len(REPORT_REASONS)
+        elif a == "b1":
+            who = (ov.get("who") or {}).get("id")
+            if self.online is not None and isinstance(who, int):
+                self.online.send({"t": "report", "who": who, "reason": REPORT_REASONS[ov["sel"]][0]})
+                if self.outcome is not None:
+                    self.outcome["reported"] = "wait"
+            self.overlay, self.ov = None, {}
+        elif a in ("b2", "esc"):
+            self.overlay, self.ov = None, {}
+        return None
+
+    def on_report_msg(self, m):
+        """A resposta da denuncia: mandada, ou por que nao (uma linha da tela do resultado)."""
+        code = "sent" if m.get("op") == "sent" else m.get("code") or "bad"
+        if self.outcome is not None:
+            self.outcome["reported"] = code
+        else:
+            self.warn(REPORT_ANSWERS.get(code, REPORT_ANSWERS["bad"]), 2.5)
 
     def close_outcome(self):
         old = self.last_screen_or_none()
@@ -2018,6 +2080,8 @@ class Matchmaker(fefront.Frontend):
             return self.leave_act(a)
         if self.overlay == "ft":
             return self.ft_act(a)
+        if self.overlay == "report":
+            return self.report_act(a)
         if self.overlay == "knock":
             return self.knock_act(a)
         if self.overlay == "options" and isinstance(self.ov.get("sel"), tuple) and a in ("left", "right", "b1"):
@@ -2077,6 +2141,9 @@ class Matchmaker(fefront.Frontend):
             if m.get("t") == "duel":
                 self.on_duel_msg(m, now)        # os punhos e o duelo
                 continue
+            if m.get("t") == "report":
+                self.on_report_msg(m)           # a denuncia (FairPlay v2)
+                continue
             op = m.get("op") if m.get("t") == "party" else None
             if self.pending is not None and op == "waiting":
                 # A party de quem pede aprovacao: espera o sim dele (KNOCK_WAIT).
@@ -2107,7 +2174,7 @@ class Matchmaker(fefront.Frontend):
             if self.status() == "refused" and self.renaming is not None:
                 self.nick_refused()             # o apelido novo nao passou: o de antes
             elif self.status() == "refused" and self.screen in ("home", "lobby"):
-                code = "nick" if self.snap.get("error") == "nick" else "refused"
+                code = self.snap.get("error") if self.snap.get("error") in ("nick", "banned") else "refused"
                 self.offline, self.offline_choice, self.screen = code, 0, "offline"
             elif self.screen == "home":
                 self.rebuild()

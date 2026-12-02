@@ -228,7 +228,7 @@ class Online:
                             "conn": conn_type()}))
         first = json.loads(ws.recv(timeout=10) or "{}")
         if first.get("t") == "error":
-            self._set(status="refused", error=first.get("code"))
+            self._set(status="refused", error=first.get("code"), until=first.get("until"))
             return False                       # nao adianta tentar de novo (banido, apelido...)
         if first.get("t") != "welcome":
             raise fews.Closed("no welcome")
@@ -274,7 +274,7 @@ class Online:
                 games = msg.get("games")
                 self._set(history=[g for g in games if isinstance(g, str)][:HISTORY_MAX]
                           if isinstance(games, list) else [])
-            elif kind in ("party", "signal", "turn", "duel"):
+            elif kind in ("party", "signal", "turn", "duel", "report"):
                 self.inbox.append(msg)
                 self.changed.set()
         return True

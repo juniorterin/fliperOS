@@ -419,7 +419,16 @@ OFFLINE_TEXT = {
                ["TRY AGAIN IN A WHILE."]),
     "refused": ("NOT ALLOWED", ["THE SERVER DID NOT", "LET THIS CABINET IN."], []),
     "nick": ("NICKNAME REFUSED", ["THE SERVER DID NOT", "ACCEPT THIS NICKNAME."], ["CHOOSE ANOTHER ONE."]),
+    "banned": ("BANNED", ["THIS CABINET CANNOT", "PLAY ONLINE FOR NOW."], []),
 }
+
+
+def banned_until(until):
+    """A linha do fim do banimento: UNTIL 2026-12-09 (no relogio daqui), ou FOR GOOD."""
+    import time as _time
+    if not isinstance(until, (int, float)) or isinstance(until, bool):
+        return "FOR GOOD."
+    return "UNTIL " + _time.strftime("%Y-%m-%d %H:%M", _time.localtime(until))
 # A primeira saida do aviso: tentar de novo, ou (o apelido recusado) escolher outro.
 OFFLINE_FIRST = {"nick": "NICKNAME"}
 OFFLINE_CHOICES = ("retry_32", "back_32")
@@ -434,6 +443,8 @@ def draw_offline(mm, ui, now):
     dark.fill(tuple(T.SPACE[:3]) + (150,))
     ui.blit(dark, (0, 0))
     title, lines, hint = OFFLINE_TEXT.get(mm.offline, OFFLINE_TEXT["server"])
+    if mm.offline == "banned":
+        hint = [banned_until((getattr(mm, "snap", None) or {}).get("until"))]
     w = min(240, WW - 16)
     x0, y0, h = (WW - w) // 2, 24, 190
     W.block(ui, (x0, y0, w, h), T.BG_DEEP, T.PURPLE)
@@ -1400,7 +1411,9 @@ COUNTED = {"wait": ("COUNTING...", T.COMMENT), "counted": ("COUNTED IN YOUR RECO
            "partial": ("NOT ALL COUNTED: THE CABINETS DISAGREE", T.ORANGE), "none": ("NOTHING TO COUNT", T.COMMENT),
            "builds": ("NOT COUNTED: NOT THE SAME EMULATOR", T.ORANGE),
            "desync": ("NOT COUNTED: THE GAMES LOST SYNC", T.ORANGE),
-           "cap": ("TODAY'S LIMIT WITH THIS PLAYER", T.ORANGE)}
+           "cap": ("TODAY'S LIMIT WITH THIS PLAYER", T.ORANGE),
+           "they_left": ("THEY LEFT: THE WIN IS YOURS", T.GREEN),
+           "you_left": ("YOU LEFT: COUNTED AS A LOSS", T.RED)}
 
 
 def draw_result(mm, ui, now):
@@ -1460,7 +1473,35 @@ def draw_result(mm, ui, now):
             shadowed(ui, "%s WANTS A REMATCH" % who, T.PINK, WW // 2, 168)
     elif v["me"]:
         shadowed(ui, "REMATCH: WAITING FOR %s" % who, T.CYAN, WW // 2, 168)
-    yes_no(ui, ("REMATCH", "BACK"), 190, v["sel"])
+    # A resposta da denuncia, se houve (verde: mandada).
+    if v.get("report_text"):
+        shadowed(ui, v["report_text"], T.GREEN if v["reported"] == "sent" else T.COMMENT
+                 if v["reported"] == "wait" else T.ORANGE, WW // 2, 152)
+    # REMATCH, BACK e REPORT (a denuncia: o admin le; uma por dia a cada jogador).
+    report = "REPORTED" if v.get("reported") else "REPORT"
+    for i, (label, icon_name) in enumerate((("REMATCH", "ok"), ("BACK", "cancel"), (report, "alert"))):
+        W.button(ui, label, WW // 2 + (100 * i - 100), 190, v["sel"] == i, w=88, icon=icon_name)
+
+
+REPORT_W, REPORT_H = 220, 120
+
+
+def draw_report(mm, ui, now):
+    """A denuncia, por cima do resultado: quem, os motivos (um por linha, o
+    escolhido aceso) e o aviso de que o admin le. 1 manda, 2 desiste."""
+    import tiny
+    reasons = mm.REPORT_REASONS
+    who = mm.ov.get("who") or {}
+    px, py = (WW - REPORT_W) // 2, (HH - REPORT_H) // 2
+    feview.card(ui, (px, py, REPORT_W, REPORT_H))
+    nick, tag = (who.get("nick") or "?").upper(), ("#" + who["tag"]) if who.get("tag") else ""
+    x = (WW - W.width("REPORT ") - W.width(nick) - W.width(tag)) // 2
+    for t, c in (("REPORT ", T.YELLOW), (nick, T.FG), (tag, fade(T.FG, T.BG_DEEP, 0.55))):
+        x += W.text(ui, t, c, x, py + 10)
+    for i, (_, label) in enumerate(reasons):
+        W.button(ui, label, WW // 2, py + 26 + i * 24, mm.ov.get("sel", 0) == i, w=180)
+    hint = "THE ADMIN READS EVERY REPORT"
+    tiny.text(ui, hint, T.COMMENT, (WW - tiny.width(hint)) // 2, py + REPORT_H - 14)
 
 
 def draw_restore(mm, ui, now):
@@ -1521,9 +1562,9 @@ def draw(mm, now):
         back.blit(ui, (0, 0))
     mm.last_screen = back.copy()
     feview.draw_top(mm, back, now, t)
-    if getattr(mm, "overlay", None) in ("leave", "knock", "ft"):
+    if getattr(mm, "overlay", None) in ("leave", "knock", "ft", "report"):
         top = pygame.Surface((WW, HH), pygame.SRCALPHA)       # (o escuro e o do draw_top)
-        {"leave": draw_leave, "knock": draw_knock, "ft": draw_ft}[mm.overlay](mm, top, t)
+        {"leave": draw_leave, "knock": draw_knock, "ft": draw_ft, "report": draw_report}[mm.overlay](mm, top, t)
         back.blit(top, (0, 0))
     if mm.screen == "room":
         room = mm.room_view()

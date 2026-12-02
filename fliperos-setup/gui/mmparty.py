@@ -251,6 +251,8 @@ class OnlineParty:
         self.stage = "lobby"
 
     def command(self, base):
+        # Num duelo (a party com FT): o jogo travado, o FairPlay v2 (felink).
+        self.link.fairplay = (self.game or {}).get("ft") is not None
         return self.link.command(base)
 
     def finish(self, stage, message=None):

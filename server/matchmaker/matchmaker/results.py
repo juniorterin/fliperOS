@@ -23,6 +23,18 @@ were not the same game any more: lost sync, or one was changed), and nothing
 counts. Between the same two players at most PAIR_DAY_MAX matches count in a
 day (no farming wins on a friend). Each match that counts goes in the ledger
 (ledger.py), chained and signed.
+
+FairPlay v2: one who leaves a duel halfway loses it. In a FT (not free play),
+a series left with a fight in it and the one who left not ahead in it (leaving
+while ahead only gives that series up) is a match lost by the one who left
+(matches.forfeit). Who left: the report says it ("quit": "me", this cabinet
+closed the game; "them", the other one did: the lockstep's log tells), and
+without that, the one whose report came QUIT_GAP seconds before the other's
+(RetroArch goes on alone when the other leaves). A cabinet that never reports
+(it went off, its cable came out) and is not playing FORFEIT_WAIT seconds
+after the other's report has left: tick() settles it with the one report
+(only the series left halfway counts then, nothing the absent one did not say).
+A duel shorter than MIN_PLAY has nobody leaving it.
 """
 import re
 import time
@@ -31,6 +43,9 @@ KEEP = 900.0            # seconds a duel waits for its reports and its rematch
 FIGHTS_MAX = 500        # fights of one duel (a free play evening is long, not endless)
 CHECKS_MAX = 64         # [frame, sum] pairs of one report
 PAIR_DAY_MAX = 20       # matches between the same two players that count in a day
+FORFEIT_WAIT = 60.0     # seconds after one report before the other, gone and silent, has left
+QUIT_GAP = 10.0         # without a word on who left: the report this much earlier is the one who left
+MIN_PLAY = 30.0         # seconds of game before leaving it means losing it
 BUILD = re.compile(r"^[0-9a-f]{64}$")
 SUM = re.compile(r"^[0-9a-f]{1,32}$")
 
@@ -87,6 +102,47 @@ def matches_of(fights, ft):
     return out
 
 
+def tail(fights, ft):
+    """[wins of side 1, of side 2] of the series left halfway at the end."""
+    wins = [0, 0]
+    for side in fights:
+        wins[side - 1] += 1
+        if wins[side - 1] >= ft:
+            wins = [0, 0]
+    return wins
+
+
+def forfeit_of(fights, ft, left):
+    """The match the side that left loses: (winner side, score1, score2), or
+    None (free play, no fight in the series left halfway, or it was ahead)."""
+    if not ft or left not in (1, 2):
+        return None
+    wins = tail(fights, ft)
+    if not sum(wins) or wins[left - 1] > wins[2 - left]:
+        return None
+    return 3 - left, wins[0], wins[1]
+
+
+def clean_quit(value):
+    return value if value in ("me", "them") else None
+
+
+def who_left(ra, rb):
+    """The side (1 or 2) that left, from both reports; None if unknown or they disagree."""
+    sides = set()
+    if ra["quit"] == "me" or rb["quit"] == "them":
+        sides.add(1)
+    if rb["quit"] == "me" or ra["quit"] == "them":
+        sides.add(2)
+    if sides:
+        return sides.pop() if len(sides) == 1 else None
+    if rb["at"] - ra["at"] >= QUIT_GAP:
+        return 1
+    if ra["at"] - rb["at"] >= QUIT_GAP:
+        return 2
+    return None
+
+
 class Results:
     def __init__(self, hub, parties, duels, store, clock, after=None, ledger=None, wall=time.time):
         self.hub, self.parties, self.duels, self.store, self.clock = hub, parties, duels, store, clock
@@ -109,48 +165,95 @@ class Results:
         self._alive(self.clock())
         other = next(p for p, _ in party.members.values() if p is not party.host)
         self.games[party.id] = {"game": party.game, "ft": party.ft, "p1": party.host.id, "p2": other.id,
-                                "at": self.clock(), "reports": {}, "done": False, "rematch": set()}
+                                "at": self.clock(), "started": self.clock(), "reports": {}, "done": False,
+                                "rematch": set()}
+
+    def met(self, a, b):
+        """Two players played a duel together lately (one may report the other)."""
+        if any({a, b} == {d["p1"], d["p2"]} for d in self.games.values()):
+            return True
+        return self.store.pair_since(a, b, self.wall() - 86400) > 0
 
     def _duel_of(self, player, pid):
         d = self.games.get(pid) if isinstance(pid, str) else None
         return d if d is not None and player.id in (d["p1"], d["p2"]) else None
 
-    def report(self, player, pid, fights, check=None, build=None):
-        """One cabinet's fights (and its FairPlay: build, check). When both
-        reported: the matches that count. [(player, message)]."""
+    def report(self, player, pid, fights, check=None, build=None, quit=None):
+        """One cabinet's fights (and its FairPlay: build, check; quit: who
+        left, as it saw it). When both reported: the matches that count.
+        [(player, message)]."""
         self._alive(self.clock())
         d = self._duel_of(player, pid)
         fights = clean_fights(fights)
         if d is None or fights is None or d["done"] or player.id in d["reports"]:
             return []
-        d["reports"][player.id] = {"fights": fights, "check": clean_check(check), "build": clean_build(build)}
+        d["reports"][player.id] = {"fights": fights, "check": clean_check(check), "build": clean_build(build),
+                                   "quit": clean_quit(quit), "at": self.clock()}
         d["at"] = self.clock()
         if len(d["reports"]) < 2:
             return []
+        return self._settle(pid, d)
+
+    def tick(self):
+        """The duels whose other cabinet went silent: one report for
+        FORFEIT_WAIT seconds and the other not playing (gone, or out of the
+        game without a word). [(player, message)]."""
+        now = self.clock()
+        notes = []
+        for pid, d in list(self.games.items()):
+            if d["done"] or len(d["reports"]) != 1:
+                continue
+            (cab, rep), = d["reports"].items()
+            other = self.hub.players.get(d["p2"] if cab == d["p1"] else d["p1"])
+            if now - rep["at"] >= FORFEIT_WAIT and (other is None or other.info.get("state") != "playing"):
+                notes += self._settle(pid, d)
+        return notes
+
+    def _settle(self, pid, d):
         d["done"] = True
-        ra, rb = d["reports"][d["p1"]], d["reports"][d["p2"]]
-        a, b = ra["fights"], rb["fights"]
-        same = agreed(a, b)
-        found = matches_of(same, d["ft"])
-        status = "counted" if found else "nothing"
-        if ra["build"] and rb["build"] and ra["build"] != rb["build"]:
-            found, status = [], "builds"          # not the same emulator, plugin or detector
-        elif desynced(ra["check"], rb["check"]):
-            found, status = [], "desync"          # the two games were not the same game any more
+        ra, rb = d["reports"].get(d["p1"]), d["reports"].get(d["p2"])
+        forfeit = None
+        if ra is not None and rb is not None:
+            a, b = ra["fights"], rb["fights"]
+            same = agreed(a, b)
+            found = matches_of(same, d["ft"])
+            status = "counted" if found else "nothing"
+            if ra["build"] and rb["build"] and ra["build"] != rb["build"]:
+                found, status = [], "builds"          # not the same emulator, plugin or detector
+            elif desynced(ra["check"], rb["check"]):
+                found, status = [], "desync"          # the two games were not the same game any more
+            else:
+                forfeit = self._forfeit(d, same, who_left(ra, rb))
+        else:
+            # One report only: the other went silent. Only the series it left halfway.
+            mine = ra or rb
+            a = b = same = mine["fights"]
+            side = 1 if ra is not None else 2
+            left = side if mine["quit"] == "me" else 3 - side
+            found, status = [], "nothing"
+            forfeit = self._forfeit(d, same, left)
+        if forfeit is not None:
+            found, status = found + [forfeit[0]], "counted"
+            forfeit = forfeit[1]
         day = self.wall() - 86400
         room = max(0, PAIR_DAY_MAX - self.store.pair_since(d["p1"], d["p2"], day))
         if len(found) > room:
             found, status = found[:room], "cap"
+            forfeit = None                          # (it was the last one: cut)
         out = []
-        for side, s1, s2 in found:
+        for i, (side, s1, s2) in enumerate(found):
             winner = d["p1"] if side == 1 else d["p2"]
-            match = self.store.add_match(d["game"], d["p1"], d["p2"], winner, s1, s2)
+            left = forfeit if forfeit is not None and i == len(found) - 1 else None
+            match = self.store.add_match(d["game"], d["p1"], d["p2"], winner, s1, s2, forfeit=left)
             if self.ledger is not None:
-                self.ledger.append(dict(match, ft=d["ft"], builds=[ra["build"], rb["build"]]))
-            out.append({"winner": winner, "score": [s1, s2]})
+                self.ledger.append(dict(match, ft=d["ft"], builds=[(ra or {}).get("build"), (rb or {}).get("build")]))
+            item = {"winner": winner, "score": [s1, s2]}
+            if left is not None:
+                item["forfeit"] = left
+            out.append(item)
         msg = {"t": "duel", "op": "result", "party": pid, "game": d["game"], "ft": d["ft"], "p1": d["p1"],
                "p2": d["p2"], "matches": out, "agreed": len(same), "fights": max(len(a), len(b)),
-               "status": status}
+               "status": status, "forfeit": forfeit}
         notes = []
         for cab in (d["p1"], d["p2"]):
             p = self.hub.players.get(cab)
@@ -159,6 +262,15 @@ class Results:
                 if out:
                     notes += self.after(p)
         return notes
+
+    def _forfeit(self, d, fights, left):
+        """(the match, the id of who left) of a duel left halfway, or None."""
+        if left is None or self.clock() - d.get("started", d["at"]) < MIN_PLAY:
+            return None
+        match = forfeit_of(fights, d["ft"], left)
+        if match is None:
+            return None
+        return match, d["p1"] if left == 1 else d["p2"]
 
     def rematch(self, player, pid):
         """Asks for a rematch of a duel; both asked: the duel again, sides swapped."""

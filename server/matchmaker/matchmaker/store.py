@@ -7,6 +7,12 @@ credentials handed out (turn.py: the month's count against the cap) and
 the last game each cabinet played (the card a host sees before letting it
 into a party), with the history of its last HISTORY_MAX different games
 online (the Matchmaker's RECENT).
+
+FairPlay v2 adds bans with an end (until; none: for good), the reports one
+player makes of another it played, the admin's blocked words (more of the
+nickname filter, identity.py), a nickname the admin forced on a cabinet
+(nick_lock: it plays with that one whatever its cabinet name), and the
+player who left a match that it lost by that (matches.forfeit).
 """
 import sqlite3
 import threading
@@ -79,9 +85,30 @@ CREATE TABLE IF NOT EXISTS ledger (
     sig TEXT NOT NULL,
     at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY,
+    reporter INTEGER NOT NULL REFERENCES cabinets (id),
+    target INTEGER NOT NULL REFERENCES cabinets (id),
+    reason TEXT NOT NULL,
+    game TEXT,
+    at REAL NOT NULL,
+    closed REAL
+);
+CREATE INDEX IF NOT EXISTS reports_target ON reports (target, at);
+CREATE INDEX IF NOT EXISTS reports_reporter ON reports (reporter, at);
+CREATE TABLE IF NOT EXISTS words (
+    word TEXT PRIMARY KEY,
+    at REAL NOT NULL
+);
 CREATE INDEX IF NOT EXISTS turn_month ON turn (month);
 CREATE INDEX IF NOT EXISTS turn_cabinet ON turn (cabinet_id, at);
 """
+# Columns that came after a table was made: (table, column, declaration).
+COLUMNS = (("bans", "until", "REAL"), ("cabinets", "nick_lock", "TEXT"), ("matches", "forfeit", "INTEGER"))
+REPORT_REASONS = ("cheat", "quit", "name")
+REPORTS_DAY = 10            # reports one player may make in a day
+REPORT_DAYS = 30            # how far back a player's reports count (its standing)
+WARNED = 3                  # different players who reported one: it is WARNED (the admin looks)
 
 
 class Store:
@@ -91,6 +118,10 @@ class Store:
         if path != ":memory:":
             self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
+        for table, column, decl in COLUMNS:
+            have = {r["name"] for r in self.db.execute("PRAGMA table_info(%s)" % table)}
+            if column not in have:
+                self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, decl))
         self.lock = threading.Lock()
         self.clock = clock
 
@@ -98,11 +129,91 @@ class Store:
         return self.db.execute("SELECT * FROM cabinets WHERE key_hash = ?", (khash,)).fetchone()
 
     def banned(self, khash):
-        return self.db.execute("SELECT 1 FROM bans WHERE key_hash = ?", (khash,)).fetchone() is not None
+        """The ban in force of a key ({"reason", "until"}; until None: for good), or None."""
+        row = self.db.execute("SELECT reason, until FROM bans WHERE key_hash = ?", (khash,)).fetchone()
+        if row is None or (row["until"] is not None and row["until"] <= self.clock()):
+            return None
+        return {"reason": row["reason"], "until": row["until"]}
 
-    def ban(self, khash, reason):
+    def ban(self, khash, reason, until=None):
         with self.lock:
-            self.db.execute("INSERT OR REPLACE INTO bans VALUES (?, ?, ?)", (khash, reason, self.clock()))
+            self.db.execute("INSERT OR REPLACE INTO bans (key_hash, reason, created, until) VALUES (?, ?, ?, ?)",
+                            (khash, reason, self.clock(), until))
+
+    def unban(self, khash):
+        with self.lock:
+            return self.db.execute("DELETE FROM bans WHERE key_hash = ?", (khash,)).rowcount == 1
+
+    # -- FairPlay v2: the admin's words, the forced nickname, the reports --
+    def words(self):
+        return [r["word"] for r in self.db.execute("SELECT word FROM words ORDER BY word")]
+
+    def add_word(self, word):
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO words VALUES (?, ?)", (word.upper(), self.clock()))
+
+    def del_word(self, word):
+        with self.lock:
+            return self.db.execute("DELETE FROM words WHERE word = ?", (word.upper(),)).rowcount == 1
+
+    def lock_nick(self, cab_id, nick):
+        """The nickname a cabinet plays with whatever it says (None: its own
+        again, on its next connection). (nick, tag), or None: no such cabinet."""
+        with self.lock:
+            row = self.db.execute("SELECT * FROM cabinets WHERE id = ?", (cab_id,)).fetchone()
+            if row is None:
+                return None
+            tag = row["tag"]
+            if nick:
+                taken = self.db.execute("SELECT id FROM cabinets WHERE nick = ? AND tag = ? AND id != ?",
+                                        (nick, tag, cab_id)).fetchone()
+                if taken:
+                    tag = self._free_tag(row["key_hash"], nick, cab_id)
+                self.db.execute("UPDATE cabinets SET nick = ?, tag = ?, nick_lock = ? WHERE id = ?",
+                                (nick, tag, nick, cab_id))
+            else:
+                self.db.execute("UPDATE cabinets SET nick_lock = NULL WHERE id = ?", (cab_id,))
+            return (nick or row["nick"]), tag
+
+    def add_report(self, reporter, target, reason, game=None):
+        """One player reports another: "sent", "again" (it did today already)
+        or "limit" (REPORTS_DAY reports today)."""
+        with self.lock:
+            day = self.clock() - 86400
+            again = self.db.execute("SELECT 1 FROM reports WHERE reporter = ? AND target = ? AND at > ?",
+                                    (reporter, target, day)).fetchone()
+            if again:
+                return "again"
+            n = self.db.execute("SELECT COUNT(*) FROM reports WHERE reporter = ? AND at > ?",
+                                (reporter, day)).fetchone()[0]
+            if n >= REPORTS_DAY:
+                return "limit"
+            self.db.execute("INSERT INTO reports (reporter, target, reason, game, at) VALUES (?, ?, ?, ?, ?)",
+                            (reporter, target, reason, game, self.clock()))
+            return "sent"
+
+    def reporters(self, target, days=REPORT_DAYS):
+        """How many different players reported one in the last days."""
+        return self.db.execute("SELECT COUNT(DISTINCT reporter) FROM reports WHERE target = ? AND at > ?",
+                               (target, self.clock() - days * 86400)).fetchone()[0]
+
+    def standing(self, cab_id):
+        """The FairPlay standing: "warned" (WARNED players reported it in
+        REPORT_DAYS days), "new" (under 10 matches) or "good"."""
+        if self.reporters(cab_id) >= WARNED:
+            return "warned"
+        n = self.db.execute("SELECT COUNT(*) FROM matches WHERE p1 = ? OR p2 = ?", (cab_id, cab_id)).fetchone()[0]
+        return "new" if n < 10 else "good"
+
+    def close_reports(self, target=None, ids=()):
+        """The admin read them: closed (all of a player, or by id). How many."""
+        with self.lock:
+            now = self.clock()
+            if target is not None:
+                return self.db.execute("UPDATE reports SET closed = ? WHERE target = ? AND closed IS NULL",
+                                       (now, target)).rowcount
+            return sum(self.db.execute("UPDATE reports SET closed = ? WHERE id = ? AND closed IS NULL",
+                                       (now, i)).rowcount for i in ids)
 
     def signups_since(self, ip, seconds):
         row = self.db.execute("SELECT COUNT(*) FROM signups WHERE ip = ? AND at > ?",
@@ -150,17 +261,22 @@ class Store:
                             (cab_id, version + 1, json.dumps(rec, sort_keys=True)))
             return version + 1, rec
 
-    def add_match(self, game, p1, p2, winner, score1, score2):
+    def add_match(self, game, p1, p2, winner, score1, score2, forfeit=None):
         """A duel's match both cabinets agreed on (results.py): in the matches
-        table (the score between two players) and in both records."""
+        table (the score between two players) and in both records. forfeit:
+        the one who left it halfway (and lost it by that)."""
         with self.lock:
             at = self.clock()
-            cur = self.db.execute("INSERT INTO matches (game, p1, p2, winner, score1, score2, at) "
-                                  "VALUES (?, ?, ?, ?, ?, ?, ?)", (game, p1, p2, winner, score1, score2, at))
+            cur = self.db.execute("INSERT INTO matches (game, p1, p2, winner, score1, score2, at, forfeit) "
+                                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                  (game, p1, p2, winner, score1, score2, at, forfeit))
         self.add_result(p1, game, winner == p1)
         self.add_result(p2, game, winner == p2)
-        return {"id": cur.lastrowid, "game": game, "p1": p1, "p2": p2, "winner": winner,
-                "score": [score1, score2], "at": round(at, 3)}
+        out = {"id": cur.lastrowid, "game": game, "p1": p1, "p2": p2, "winner": winner,
+               "score": [score1, score2], "at": round(at, 3)}
+        if forfeit is not None:
+            out["forfeit"] = forfeit
+        return out
 
     def pair_since(self, a, b, since):
         """The matches between two players since a time (the daily cap of results.py)."""
@@ -202,9 +318,11 @@ class Store:
 
     def seen(self, cab_id, nick):
         """A cabinet that came back: last_seen, and the new nickname if it
-        changed (the tag stays unless another cabinet has it with that name)."""
+        changed (the tag stays unless another cabinet has it with that name).
+        A nickname the admin forced (nick_lock) wins over the one it says."""
         with self.lock:
             row = self.db.execute("SELECT * FROM cabinets WHERE id = ?", (cab_id,)).fetchone()
+            nick = row["nick_lock"] or nick
             tag = row["tag"]
             if nick != row["nick"]:
                 taken = self.db.execute("SELECT id FROM cabinets WHERE nick = ? AND tag = ? AND id != ?",

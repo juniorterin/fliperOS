@@ -1177,6 +1177,110 @@ class ProgramTests(unittest.TestCase):
             self.assertEqual(mm.outcome_view()["counted"], status)
             mm.draw(time.monotonic())
 
+    def test_fairplay2_who_left_goes_with_the_fights_and_the_forfeit_shows(self):
+        tmp = tempfile.mkdtemp()
+        log = os.path.join(tmp, "lockstep.log")
+        with open(log, "w") as f:
+            f.write("12.0 native lockstep: game sf2ce\n99.0 frame 540 sum 3591a0dd (2.0 ms)\n")
+        self.assertIsNone(self.prog.read_quit(log))                           # (still playing)
+        with open(log, "a") as f:
+            f.write("2000.5 end: 5000 frames, 3 waited over 1 ms, 9 ms waiting in all, worst 2.0 ms, 0 resends\n")
+        self.assertEqual(self.prog.read_quit(log), "me")                      # this cabinet closed it
+        with open(log, "w") as f:
+            f.write("1999.0 the party ended at frame 4990: the other cabinet left\n2000.5 end: 4990 frames\n")
+        self.assertEqual(self.prog.read_quit(log), "them")
+        self.assertIsNone(self.prog.read_quit(os.path.join(tmp, "missing")))  # RetroArch: no log
+        mm = self.make()
+        self.online.state["me"] = dict(self.shots.ME)
+        mm.refresh()
+        lob = {"first": 1, "members": [{"name": "BIGBLUE", "first": 1}, {"name": "KIWI", "first": 2}]}
+        mm.last_duel = {"game": None, "p1": dict(self.shots.ME), "p2": {"id": 31, "nick": "KIWI", "tag": "0f3d"}}
+        mm.show_outcome(self.outcome_party(3), mm.page_ids()["mame:sf2ce"], [2, 1], lob)
+        self.assertIn("quit", self.online.sent[-1][1])
+        self.assertEqual(mm.outcome_view()["verdict"], "none")                # FT3 not reached here
+        # KIWI left at 1-1: the series is ours, and the screen says why.
+        self.online.inbox = [{"t": "duel", "op": "result", "party": "d7", "agreed": 2, "fights": 2,
+                              "status": "counted", "forfeit": 31,
+                              "matches": [{"winner": 99, "score": [1, 1], "forfeit": 31}]}]
+        mm.tick(time.monotonic())
+        v = mm.outcome_view()
+        self.assertEqual((v["verdict"], v["score"], v["counted"]), ("win", (1, 1), "they_left"))
+        mm.draw(time.monotonic())
+        # The one who left sees the loss.
+        mm.show_outcome(self.outcome_party(3), mm.page_ids()["mame:sf2ce"], [2, 2], lob)
+        self.online.inbox = [{"t": "duel", "op": "result", "party": "d7", "agreed": 2, "fights": 2,
+                              "status": "counted", "forfeit": 99,
+                              "matches": [{"winner": 31, "score": [0, 2], "forfeit": 99}]}]
+        mm.tick(time.monotonic())
+        v = mm.outcome_view()
+        self.assertEqual((v["verdict"], v["score"], v["counted"]), ("lose", (0, 2), "you_left"))
+        mm.draw(time.monotonic())
+
+    def test_fairplay2_report_the_rival_from_the_result(self):
+        mm = self.make()
+        lob = {"first": 1, "members": [{"name": "BIGBLUE", "first": 1}, {"name": "KIWI", "first": 2}]}
+        mm.last_duel = {"game": None, "p1": dict(self.shots.ME), "p2": {"id": 31, "nick": "KIWI", "tag": "0f3d"}}
+        mm.show_outcome(self.outcome_party(3), mm.page_ids()["mame:sf2ce"], [1, 1, 1], lob)
+        self.assertTrue(mm.outcome_view()["can_report"])
+        mm.act("left")                                                        # REMATCH -> REPORT (wraps)
+        self.assertEqual(mm.outcome["sel"], 2)
+        mm.act("b1")
+        self.assertEqual(mm.overlay, "report")
+        mm.draw(time.monotonic())
+        mm.act("down")                                                        # LEFT ON PURPOSE
+        mm.act("b1")
+        self.assertEqual(self.online.sent[-1], ("send", {"t": "report", "who": 31, "reason": "quit"}))
+        self.assertIsNone(mm.overlay)
+        self.online.inbox = [{"t": "report", "op": "sent", "who": 31}]
+        mm.tick(time.monotonic())
+        self.assertEqual((mm.outcome_view()["reported"], mm.outcome_view()["report_text"]), ("sent", "REPORT SENT"))
+        mm.draw(time.monotonic())
+        mm.act("b1")                                                          # once: it only says so
+        self.assertIsNone(mm.overlay)
+        self.assertEqual(len([m for k, m in self.online.sent if k == "send" and m.get("t") == "report"]), 1)
+        # Turned down by the server: why.
+        mm.on_report_msg({"t": "report", "op": "error", "code": "again"})
+        self.assertIn("TODAY", mm.outcome_view()["report_text"])
+        # 2 gives up the reasons without sending.
+        mm.outcome["reported"] = None
+        mm.act("b1")
+        mm.act("b2")
+        self.assertIsNone(mm.overlay)
+        self.assertEqual(len([m for k, m in self.online.sent if k == "send" and m.get("t") == "report"]), 1)
+
+    def test_fairplay2_a_banned_cabinet_sees_until_when(self):
+        mm = self.make()
+        self.online.state.update(status="refused", error="banned", until=1_900_000_000)
+        self.online.changed.set()
+        mm.tick(time.monotonic())
+        self.assertEqual((mm.screen, mm.offline), ("offline", "banned"))
+        self.assertTrue(mm.mmv.banned_until(1_900_000_000).startswith("UNTIL 20"))
+        self.assertEqual(mm.mmv.banned_until(None), "FOR GOOD.")
+        mm.draw(time.monotonic())
+
+    def test_fairplay2_a_duel_locks_the_game(self):
+        fl = self.make().fl
+        home = tempfile.mkdtemp()
+        plan = {"members": [{"number": 1, "ip": "10.207.0.1"}, {"number": 2, "ip": "10.207.0.2"}], "rtc": "20260101"}
+        prof = {"port": 55440, "max": 2}
+        free = fl.mame_lockstep_args(prof, plan, 1, home)
+        self.assertNotIn("-nocheat", free)
+        args = fl.mame_lockstep_args(prof, plan, 1, home, fairplay=True)
+        for opt in ("-nocheat", "-norewind"):
+            self.assertIn(opt, args)
+        self.assertIn("cheat", args[args.index("-noplugin", args.index("hiscore")):])
+        cfg = args[args.index("-cfg_directory") + 1]
+        with open(os.path.join(cfg, "default.cfg")) as f:
+            text = f.read()
+        for key in ("UI_SAVE_STATE", "UI_LOAD_STATE", "UI_PAUSE", "UI_FAST_FORWARD", "UI_TOGGLE_CHEAT"):
+            self.assertIn('<port type="%s">' % key, text)
+        self.assertEqual(text.count("<newseq type=\"standard\">NONE</newseq>"), len(fl.MAME_FAIRPLAY_KEYS))
+        net = fl.netplay_cfg(prof, [1], fairplay=True)
+        for line in ('savestate_auto_load = "false"', 'netplay_allow_pausing = "false"', 'input_load_state = "nul"',
+                     'input_load_state_btn = "nul"', 'input_rewind_axis = "nul"', 'input_cheat_toggle = "nul"'):
+            self.assertIn(line, net)
+        self.assertNotIn("input_load_state", fl.netplay_cfg(prof, [1]))
+
     def test_free_play_shows_the_totals_and_what_did_not_count(self):
         mm = self.make()
         lob = {"first": 1, "members": [{"name": "BIGBLUE", "first": 1}, {"name": "KIWI", "first": 2}]}

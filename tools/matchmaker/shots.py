@@ -550,6 +550,12 @@ def shots(out, art, logos=None):
     save(mm, "31-nickname-refused")
     mm, online = make()
     mm.overlay = None
+    online.state.update(status="refused", error="banned", until=real_time.time() + 7 * 86400)
+    online.changed.set()
+    mm.tick(real_time.monotonic())
+    save(mm, "12b-offline-banned")
+    mm, online = make()
+    mm.overlay = None
     online.state["status"] = "offline"
     online.changed.set()
     mm.tick(real_time.monotonic())
@@ -823,6 +829,26 @@ def duel_shots(prog, make, save, out):
     mm.show_outcome(party, sf2ce, [2, 2, 1], lob)
     mm.outcome["server"] = {"matches": [], "agreed": 3, "fights": 3}
     save(mm, "53e-result-no-result", 6000.2)
+    # FairPlay v2: who left a FT halfway (not ahead) loses that series.
+    mm.show_outcome(party, sf2ce, [2, 1, 2], lob)
+    mm.outcome["server"] = {"matches": [{"winner": me["id"], "score": [1, 2], "forfeit": mango["id"]}],
+                            "agreed": 3, "fights": 3, "status": "counted", "forfeit": mango["id"]}
+    save(mm, "53f-result-they-left", 6000.2)
+    mm.show_outcome(party, sf2ce, [1, 2, 1], lob)          # (behind 1-2 here, and this cabinet left)
+    mm.outcome["server"] = {"matches": [{"winner": mango["id"], "score": [2, 1], "forfeit": me["id"]}],
+                            "agreed": 3, "fights": 3, "status": "counted", "forfeit": me["id"]}
+    save(mm, "53g-result-you-left", 6000.2)
+    # The report: REPORT on the right, its reasons, then REPORTED.
+    mm.outcome["server"] = {"matches": [], "agreed": 3, "fights": 3, "status": "nothing"}
+    mm.outcome["sel"] = 2
+    save(mm, "53h-result-report", 6000.2)
+    mm.act("b1")
+    assert mm.overlay == "report", mm.overlay
+    mm.act("down")
+    save(mm, "53i-report-reasons", 6000.2)
+    mm.act("b1")
+    mm.on_report_msg({"t": "report", "op": "sent", "who": mango["id"]})
+    save(mm, "53j-result-reported", 6000.2)
     mm.close_outcome()
 
 

@@ -15,9 +15,49 @@ NICK_MAX = 12
 _NICK = re.compile(r"^[A-Z0-9](?:[A-Z0-9 -]{0,%d})$" % (NICK_MAX - 1))
 _SECRET = re.compile(r"^[0-9a-f]{64}$")
 
-# Words a nickname may not contain (checked without spaces and dashes). A
-# short list on purpose: the admin bans the rest by key.
-BLOCKED = ("FUCK", "SHIT", "NAZI", "PORRA", "CARALHO", "BUCETA", "VIADO", "PUTA")
+# The nickname filter (FairPlay v2). The nickname is read in a few forms:
+# upper case with the digits that pass for letters turned back (0 O, 1 I, 3 E,
+# 4 A, 5 S, 7 T, 8 B, 9 G: a nickname has no other signs), and with a letter said many
+# times said once and said twice (FUUUCK is FUCK, NIGGGER is NIGGER).
+# SUBSTRINGS may not appear in any form (spaces and dashes out); WORDS (short
+# ones, that live inside innocent words: PUTA in COMPUTADOR) may not be one of
+# the nickname's words nor the whole of it. The admin adds more words in the
+# database (admin.py words add), checked like SUBSTRINGS.
+SUBSTRINGS = (
+    # English
+    "FUCK", "SHIT", "CUNT", "NIGGER", "NIGGA", "FAGGOT", "WHORE", "BITCH", "HITLER", "NAZI", "RAPIST", "PORN",
+    # Portuguese
+    "PORRA", "CARALHO", "BUCETA", "BOCETA", "PUNHETA", "ARROMBAD", "CUZAO", "MERDA", "PIROCA", "XERECA",
+    "VAGABUNDA", "PUTINHA", "FILHADAPUTA", "VIADINHO", "BAITOLA",
+    # Spanish
+    "PENDEJO", "CABRON", "MARICON", "HIJODEPUTA", "CHINGA", "GILIPOLLAS",
+    # Italian
+    "CAZZO", "VAFFANCULO", "STRONZO", "MINCHIA", "PUTTANA", "FROCIO",
+)
+WORDS = ("PUTA", "PUTO", "PUTAS", "VIADO", "CU", "FDP", "VSF", "PQP", "TNC", "CONO", "FAG", "ASS", "DICK",
+         "COCK", "SEX", "KKK", "PAU", "ROLA")
+_LEET = str.maketrans("01345789", "OIEASTBG")
+_REPEAT = re.compile(r"(.)\1+")
+_REPEAT3 = re.compile(r"(.)\1\1+")
+
+
+def forms(text):
+    """The forms a filter reads (letters only): leet undone, then with the
+    repeats said once and said twice."""
+    flat = re.sub(r"[^A-Z]", "", (text or "").upper().translate(_LEET))
+    return {flat, _REPEAT.sub(r"\1", flat), _REPEAT3.sub(r"\1\1", flat)}
+
+
+def blocked(nick, extra=()):
+    """The nickname says one of the blocked words (extra: the admin's ones)."""
+    words = set()
+    for word in re.split(r"[ -]+", nick or ""):
+        words |= forms(word)
+    whole = forms(nick)
+    if any(w in words | whole for w in WORDS):
+        return True
+    bad = [w for w in (re.sub(r"[^A-Z]", "", str(x).upper()) for x in tuple(SUBSTRINGS) + tuple(extra)) if w]
+    return any(w in f for w in bad for f in whole)
 
 
 def key_hash(secret):
@@ -46,13 +86,11 @@ def tags_for(khash):
         n += 1
 
 
-def clean_nick(nick):
-    """The nickname as the server keeps it, or ValueError("nick")."""
+def clean_nick(nick, extra=()):
+    """The nickname as the server keeps it, or ValueError("nick") (not the
+    form of a cabinet name, or a blocked word; extra: the admin's words)."""
     nick = re.sub(r"\s+", " ", (nick or "").strip().upper())
-    if not _NICK.match(nick):
-        raise ValueError("nick")
-    flat = re.sub(r"[ -]", "", nick)
-    if any(word in flat for word in BLOCKED):
+    if not _NICK.match(nick) or blocked(nick, extra):
         raise ValueError("nick")
     return nick
 
