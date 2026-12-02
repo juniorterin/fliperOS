@@ -1,10 +1,10 @@
 {
   "_": "Os textos do botão Compartilhar. Cada texto é uma lista de linhas e tem de ocupar o máximo da rede (de 95% do limite até o limite, scripts/check-share.mjs confere). {url} vira o endereço do site no idioma do texto e {version} a versão atual (FLIPEROS_VERSION). Depois de CADA update novo: reler os textos, pôr a novidade no lugar da antiga e subir o número abaixo (o check compara com updates/index; tools/make-update.sh roda a checagem). Os limites de cada rede estão em src/lib/share.ts.",
-  "update": 122,
+  "update": 123,
   "texts": {
     "en-US": {
       "x": [
-        "FliperOS {version}: free, open-source arcade Linux built for CRT. True 15 kHz on AMD, Switchres, GroovyMAME, RetroArch, Flycast and more, with a web panel for your phone. New: ROM packages carry all the art each frontend shows.",
+        "FliperOS {version}: free, open-source arcade Linux built for CRT. True 15 kHz on AMD, Switchres, GroovyMAME, RetroArch, Flycast and more, with a web panel for your phone. New: ROM packages per system: Naomi, Atomiswave, Dreamcast.",
         "{url} #retrogaming #CRT #arcade"
       ],
       "instagram": [
@@ -27,7 +27,7 @@
         "📀 CDs, DVDs and cartridges from a drive or the Open Source Cartridge Reader",
         "",
         "New in the latest updates:",
-        "⭐ ROM packages with all the art the frontends show, MAME samples and Namco dongles, in parts",
+        "⭐ ROM packages per system (Naomi, Naomi 2, Atomiswave, Dreamcast), with the art the frontends show",
         "⭐ PC games on a 31 kHz monitor: 240p opens at 640x480, and a game bigger than the monitor still opens",
         "⭐ GunCon 2 in Windows games: the screen flash on each shot, and mods like BepInEx load by themselves",
         "",
@@ -144,7 +144,7 @@
         "• SSH on from the first boot: ssh fliperos@fliperos.local",
         "",
         "⭐ NEW IN THE LATEST UPDATES",
-        "• ROM packages with all the art the frontends show, MAME samples and Namco dongles, in parts",
+        "• ROM packages per system (Naomi apart from Atomiswave and Dreamcast), with the frontends' art",
         "• PC games on a 31 kHz monitor: 240p opens at 640x480, and a game bigger than the monitor fits on it",
         "• GunCon 2 in Windows games: the screen flash on each shot, and mods like BepInEx load by themselves",
         "• Batocera disk: its own art, videos and game data in the frontends and the ROM packages",
@@ -156,7 +156,7 @@
     },
     "pt-BR": {
       "x": [
-        "FliperOS {version}: Linux arcade gratuito e aberto, feito para CRT. 15 kHz real em AMD, Switchres, GroovyMAME, RetroArch, Flycast e mais, com painel web para o celular. Novo: pacotes de ROM com a arte que o frontend mostra.",
+        "FliperOS {version}: Linux arcade gratuito e aberto, feito para CRT. 15 kHz real em AMD, Switchres, GroovyMAME, RetroArch, Flycast e mais, com painel web para o celular. Novo: pacotes de ROM por sistema: Naomi, Atomiswave e Dreamcast.",
         "{url} #retrogaming #CRT #arcade"
       ],
       "instagram": [
@@ -179,7 +179,7 @@
         "📀 CDs, DVDs e cartuchos por um drive ou pelo Open Source Cartridge Reader",
         "",
         "Novidades dos últimos updates:",
-        "⭐ Pacotes de ROM com a arte que os frontends mostram, os samples do MAME e o dongle do Namco",
+        "⭐ Pacotes de ROM por sistema (Naomi, Naomi 2, Atomiswave, Dreamcast), com a arte dos frontends",
         "⭐ Jogos de PC num monitor de 31 kHz: o 240p abre em 640x480, e um jogo maior que o monitor também abre",
         "⭐ GunCon 2 nos jogos de Windows: o flash da tela a cada tiro, e mods como o BepInEx carregam sozinhos",
         "",
@@ -296,7 +296,7 @@
         "• SSH ligado desde o primeiro boot: ssh fliperos@fliperos.local",
         "",
         "⭐ NOVIDADES DOS ÚLTIMOS UPDATES",
-        "• Pacotes de ROM com a arte dos frontends, samples do MAME e dongle do Namco",
+        "• Pacotes de ROM por sistema: Naomi, Atomiswave e Dreamcast separados",
         "• Jogos de PC num monitor de 31 kHz: o 240p abre em 640x480, e um jogo maior que o monitor cabe nele",
         "• GunCon 2 nos jogos de Windows: o flash da tela a cada tiro, e mods como o BepInEx carregam sozinhos",
         "• Disco do Batocera: a arte, os vídeos e os dados dos jogos nos frontends e nos pacotes de ROM",
