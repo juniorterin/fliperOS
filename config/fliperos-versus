@@ -41,6 +41,7 @@
 #   fliperos-versus has SOURCE GAME          status 0 se ha placar para o jogo (SOURCE: mame | retroarch | model2)
 #   fliperos-versus run SOURCE GAME [PID]    o placar no LED ate o jogo (o processo PID) fechar
 #   fliperos-versus watch SOURCE GAME        mostra cada valor quando muda (para conferir um jogo)
+#   fliperos-versus tally SOURCE GAME OUT [PID]  cada luta ganha num arquivo (o duelo online do Matchmaker)
 #   fliperos-versus fetch                    baixa os detectores do Fightcade (de novo: atualiza)
 import io
 import os
@@ -690,9 +691,47 @@ def watch(source, game, core=''):
     return 0
 
 
+# tally: as lutas de um duelo online (o Matchmaker), com ou sem marquee: cada
+# vitoria vira uma linha "win LADO VITORIAS1 VITORIAS2" no arquivo OUT, ate o
+# jogo (PID) fechar ou o processo ser parado. O Matchmaker le o arquivo no fim
+# e conta ao servidor, que so conta o que os dois gabinetes disserem igual.
+def tally(source, game, pid, out, core=''):
+    tables = read_tables()
+    fields, names = fields_of(source, game, tables, core)
+    if not fields:
+        return 1
+    t = Tally(fields)
+    if not t.counted():
+        return 1
+    detector = detector_of(source, game, tables, core) if fields.get('wins1', 0) is None else None
+    last = [0, 0]
+    with open(out, 'w', encoding='ascii') as f:
+        f.write('start %s\n' % game)
+        f.flush()
+        for item in source_of(source, fields, pid, detector):
+            if item is None or not t.update(*item):
+                continue
+            # (o jogo que zerou a contagem dele: a sessao segue de onde esta)
+            last = [min(last[0], t.wins[0]), min(last[1], t.wins[1])]
+            for side in (0, 1):
+                while t.wins[side] > last[side]:
+                    last[side] += 1
+                    f.write('win %d %d %d\n' % (side + 1, last[0], last[1]))
+                    f.flush()
+    return 0
+
+
 def main(argv):
     if len(argv) == 2 and argv[1] == 'fetch':
         return fetch()
+    if len(argv) >= 5 and argv[1] == 'tally' and argv[2] in ('mame', 'retroarch', 'model2'):
+        rest = [a for a in argv[5:] if not a.isdigit()]
+        core = os.path.basename(rest[0]).replace('_libretro.so', '') if rest else ''
+        pid = next((int(a) for a in argv[5:] if a.isdigit()), 0)
+        try:
+            return tally(argv[2], argv[3], pid, argv[4], core)
+        except KeyboardInterrupt:
+            return 0
     if len(argv) >= 4 and argv[2] in ('mame', 'retroarch', 'model2'):
         # O core do RetroArch: o nome do arquivo, com ou sem pasta e "_libretro.so".
         rest = [a for a in argv[4:] if not a.isdigit()]
@@ -709,6 +748,7 @@ def main(argv):
     sys.stderr.write('usage: fliperos-versus has mame|retroarch|model2 GAME [CORE]\n'
                      '       fliperos-versus run mame|retroarch|model2 GAME [PID] [CORE]\n'
                      '       fliperos-versus watch mame|retroarch|model2 GAME [CORE]\n'
+                     '       fliperos-versus tally mame|retroarch|model2 GAME OUT [PID] [CORE]\n'
                      '       fliperos-versus fetch\n')
     return 1
 

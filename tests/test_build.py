@@ -20605,6 +20605,26 @@ class VersusTests(unittest.TestCase):
         text = self.SCRIPT.read_text()
         self.assertNotIn('socket', text[text.index('def mame_source'):text.index('class Detector')])
 
+    def test_tally_writes_each_fight_won_for_the_matchmakers_duel(self):
+        # Um duelo online (o Matchmaker): cada luta ganha numa linha do arquivo,
+        # sem nada no marquee; para quando o jogo fecha.
+        feed = self.serve_mame(['mame_start = sf2ce', 'fliperos_rounds1 = 1', 'fliperos_rounds1 = 2',
+                                'fliperos_rounds1 = 0', 'fliperos_rounds2 = 1', 'fliperos_rounds2 = 2',
+                                'fliperos_rounds2 = 0', 'fliperos_rounds1 = 2', 'fliperos_rounds1 = 0',
+                                'mame_stop = 1'])
+        game = subprocess.Popen(['/bin/sleep', '60'])
+        self.addCleanup(game.wait)
+        self.addCleanup(game.kill)
+        out = self.tmp / 'duel.result'
+        proc = subprocess.run([sys.executable, str(self.SCRIPT), 'tally', 'mame', 'sf2ce', str(out), str(game.pid)],
+                              env=dict(self.env, VERSUS_FEED=feed), timeout=30)
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(out.read_text().splitlines(), ['start sf2ce', 'win 1 1 0', 'win 2 1 1', 'win 1 2 1'])
+        self.assertFalse(self.events.exists())                      # (o marquee e do "run")
+        # Sem placar no jogo: nada a contar.
+        self.assertEqual(subprocess.run([sys.executable, str(self.SCRIPT), 'tally', 'mame', 'kof98', str(out)],
+                                        env=self.env, timeout=30).returncode, 1)
+
     def test_model2_rounds_come_from_the_emulators_outputs(self):
         # Os jogos sao os do games.xml do SM2-Emu com P1_Wins e P2_Wins; o
         # doa.zip abre como a revisao "doaa", um clone dele.
@@ -20725,7 +20745,10 @@ class VersusTests(unittest.TestCase):
         self.assertEqual(json.loads((ROOT / 'config/mame-plugins/fliperos-versus/plugin.json').read_text())
                          ['plugin']['name'], 'fliperos-versus')
         gm = (ROOT / 'config/fliperos-groovymame').read_text()
-        self.assertIn('"$panel" panel && "$versus" has mame "${game##*/}"; then', gm)
+        self.assertIn('{ [[ -f $duel_file ]] || { [[ -x $panel ]] && "$panel" panel; }; } &&\n'
+                      '  "$versus" has mame "${game##*/}"; then', gm)
+        # Num duelo do Matchmaker (o arquivo da partida) o placar e lido sem painel tambem.
+        self.assertIn('duel_file=${FLIPEROS_VERSUS_FT:-${XDG_RUNTIME_DIR:-/tmp}/fliperos-versus.ft}', gm)
         # O share e a pasta do usuario sao os do groovymame (/usr/local/share/groovymame, ~/.mame) ou, no
         # hbgroovymame, os dele (config/fliperos-groovymame, o nome decide).
         self.assertIn('set -- -plugin hiscore,fliperos-versus \\\n'
@@ -20734,6 +20757,7 @@ class VersusTests(unittest.TestCase):
         self.assertIn('userdir=$HOME/.mame\n', gm)
         kms = (ROOT / 'config/fliperos-kms-run').read_text()
         self.assertIn('"$versus" has retroarch "${game%.*}" "$core"; then', kms)
+        self.assertIn('{ [[ -f ${FLIPEROS_VERSUS_FT:-${XDG_RUNTIME_DIR:-/tmp}/fliperos-versus.ft} ]] ||', kms)
         # O SM2-Emu publica os rounds: a porta abre para o placar, e o leitor e a fonte "model2".
         self.assertIn('"$versus" has model2 "${game%.zip}"; }; then',
                       (ROOT / 'config/fliperos-x11-run').read_text())

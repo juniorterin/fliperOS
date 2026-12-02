@@ -773,6 +773,29 @@ def duel_shots(prog, make, save, out):
     save(mm, "51d-duel-free-play", t0 + 1.2)
     mm.duel = None
     save(mm, "52-duel-room", t0 + 3.0)
+    # After the duel's game: the result (the fights of the tally), the
+    # server's count, the rematch. P2 here (MANGO sent the first fist).
+    import types
+    sf2ce = mm.page_ids()["mame:sf2ce"]
+    lob = {"first": 2, "members": [{"name": "MANGO", "first": 1}, {"name": "BIGBLUE", "first": 2}]}
+    party = types.SimpleNamespace(party_id="d7", game={"ft": 5}, host={"id": 21}, link=None)
+    mm.last_duel = {"game": "mame:sf2ce", "p1": mango, "p2": me}
+    mm.show_outcome(party, sf2ce, [1, 2, 2, 1, 2, 1, 2, 2], lob)
+    save(mm, "53-result-win-counting", 6000.3)
+    mm.outcome["server"] = {"matches": [{"winner": me["id"]}], "agreed": 8, "fights": 8}
+    mm.outcome["them"] = True
+    save(mm, "53b-result-counted-rematch", 6000.2)
+    mm.outcome["me"], mm.outcome["them"], mm.outcome["sel"] = True, False, 0
+    save(mm, "53c-result-waiting-rematch", 6000.2)
+    party.game = {"ft": 0}
+    mm.show_outcome(party, sf2ce, [1, 1, 2, 1, 1, 2, 1], lob)
+    mm.outcome["server"] = {"matches": [{}] * 4, "agreed": 4, "fights": 7}
+    save(mm, "53d-result-free-play-partial", 6000.2)
+    party.game = {"ft": 5}
+    mm.show_outcome(party, sf2ce, [2, 2, 1], lob)
+    mm.outcome["server"] = {"matches": [], "agreed": 3, "fights": 3}
+    save(mm, "53e-result-no-result", 6000.2)
+    mm.close_outcome()
 
 
 def countdown_frames(mm, out):

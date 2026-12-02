@@ -190,7 +190,11 @@ if [[ "$(basename -- "$1")" == retroarch ]]; then
       done
     } > "$joypads" 2> /dev/null && appendconfig+="|$joypads"
   fi
-  if [[ -f $versus_cfg && -x $versus && -x $pixelcade ]] && "$pixelcade" panel &&
+  # (num duelo do Matchmaker, o arquivo da partida: com ou sem painel, o
+  # placar e o resultado que vai ao servidor)
+  if [[ -f $versus_cfg && -x $versus ]] &&
+    { [[ -f ${FLIPEROS_VERSUS_FT:-${XDG_RUNTIME_DIR:-/tmp}/fliperos-versus.ft} ]] ||
+      { [[ -x $pixelcade ]] && "$pixelcade" panel; }; } &&
     "$versus" has retroarch "${game%.*}" "$core"; then
     appendconfig+="|$versus_cfg"
   fi

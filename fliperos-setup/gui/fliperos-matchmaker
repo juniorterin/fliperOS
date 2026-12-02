@@ -40,6 +40,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -127,7 +128,41 @@ SWIPE_WAIT, SWIPE_RISE, SWIPE_OUT = 2.0, 0.35, 0.32
 # FIST_KEEP s (o tempo do punho no servidor).
 CARDS_EVERY, DUEL_TIME, DUEL_FT = 3.0, 2.6, 5
 SEEN_MAX, FIST_KEEP = 1000, 600.0
+# O resultado de um duelo: enquanto o jogo roda, o fliperos-versus tally (com
+# ou sem marquee) escreve cada luta ganha em DUEL_RESULT; no fim o Matchmaker
+# manda as lutas ao servidor (que so conta o que os dois gabinetes disserem
+# igual) e mostra o resultado, com REMATCH (de novo, os lados trocados).
+DUEL_RESULT, VERSUS_FEED = "fliperos-duel.result", "fliperos-versus.feed"
 ESC_TWIN = 0.05         # o "esc" que vem colado ao botao 2 e o mesmo aperto do Esc do teclado
+
+
+def read_fights(path):
+    """As lutas do tally ("win LADO V1 V2" por linha): [o lado que ganhou cada uma]."""
+    out = []
+    try:
+        with open(path, encoding="ascii", errors="replace") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) >= 2 and parts[0] == "win" and parts[1] in ("1", "2"):
+                    out.append(int(parts[1]))
+    except OSError:
+        pass
+    return out
+
+
+def duel_score(fights, ft):
+    """O placar de um duelo pelas lutas: (series [(lado, v1, v2)], [vitorias de 1, de 2]
+    no fim). Num FT N cada serie que chegou a N; no jogo livre (0), cada luta."""
+    if not ft:
+        return [(side, int(side == 1), int(side == 2)) for side in fights], \
+            [fights.count(1), fights.count(2)]
+    series, wins = [], [0, 0]
+    for side in fights:
+        wins[side - 1] += 1
+        if wins[side - 1] >= ft:
+            series.append((side, wins[0], wins[1]))
+            wins = [0, 0]
+    return series, wins
 
 
 def card_key(card):
@@ -224,6 +259,7 @@ class Matchmaker(fefront.Frontend):
         self.versus = None              # o fliperos-versus carregado (versus_module); False se nao ha
         self.fav_notices = []               # os avisos de party num favorito, na fila: [(mensagem, quando chegou)]
         self.fav_notice = None              # o da tela: {"msg", "since", "until"}
+        self.outcome = None                 # a tela do resultado de um duelo (show_outcome)
         self.worker = None
         self.result = None
         super().__init__(args)
@@ -1110,6 +1146,13 @@ class Matchmaker(fefront.Frontend):
             self.fav_notices = [(n, at) for n, at in self.fav_notices if n.get("party") != "fist-%s" % gone]
             if self.fav_notice is not None and self.fav_notice["msg"].get("party") == "fist-%s" % gone:
                 self.fav_notice = None
+        elif op == "result" and self.outcome is not None and m.get("party") == self.outcome["party"]:
+            self.outcome["server"] = m                  # o que contou (os dois gabinetes igual)
+        elif op == "rematch" and self.outcome is not None and m.get("party") == self.outcome["party"]:
+            self.outcome["them"] = True                 # o outro quer a revanche
+            self.sfx.play("alert")
+        elif op == "rematch-sent" and self.outcome is not None:
+            self.outcome["me"] = True
         elif op == "sent":
             self.warn("FIST SENT: WAITING FOR THEIRS", 2.0)
         elif op == "error":
@@ -1144,11 +1187,13 @@ class Matchmaker(fefront.Frontend):
                                  "files": files, "rom": rom, "have": row["have"], "ft": ft}}
         self.swipe, self.card = None, None
         self.fists_in.clear()
+        self.outcome = None                 # (uma revanche: o resultado de antes sai)
         self.fav_notices = [(n, at) for n, at in self.fav_notices if n.get("kind") != "fist"]
         self.fav_notice = None
         self.overlay, self.ov = None, {}
         self.enter_room(row)
         self.duel = {"since": now, "p1": p1, "p2": p2, "game": gid, "ft": ft}
+        self.last_duel = self.duel              # (quem e o outro, para a tela do resultado)
         self.sfx.play("alert")
 
     def open_card(self, row):
@@ -1508,6 +1553,7 @@ class Matchmaker(fefront.Frontend):
         argv = p.command(base)
         # Em FT: o arquivo da partida antes do jogo (o marquee abre no placar).
         ft_path = self.write_ft(p, g)
+        tally = self.start_tally(argv) if ft_path else None     # (um duelo: as lutas, para o resultado)
         self.online.presence(state="playing", pct=None)
         self.remember()
         self.sonar_next = None
@@ -1546,7 +1592,134 @@ class Matchmaker(fefront.Frontend):
             self.sonar = None              # (o mixer foi fechado para o jogo: o som e carregado de novo)
             self.sfx.play("close")
             self.last_input = time.monotonic()
+        fights = self.stop_tally(tally)
+        lob = p.link.lobby() if p.link is not None else None
         self.leave_party()
+        if tally is not None:
+            self.show_outcome(p, g, fights, lob)
+
+    def start_tally(self, argv):
+        """O fliperos-versus tally do duelo, aberto antes do jogo: (processo,
+        arquivo), ou None (sem placar para o jogo). O feed de um jogo de antes
+        sai antes (sem o PID do jogo, o tally ficaria com ele)."""
+        source, core = self.fd.web.versus_source(argv)
+        path = getattr(self.fd.web, "VERSUS", "")
+        if not source or not path or not os.access(path, os.X_OK):
+            return None
+        run = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+        out = os.path.join(run, DUEL_RESULT)
+        for old in (out, os.path.join(run, VERSUS_FEED)):
+            try:
+                os.unlink(old)
+            except OSError:
+                pass
+        game = os.path.splitext(os.path.basename(argv[-1]))[0]
+        try:
+            proc = subprocess.Popen([path, "tally", source, game, out] + ([core] if core else []),
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError:
+            return None
+        return proc, out
+
+    def stop_tally(self, tally):
+        """O tally parado e as lutas que ele viu; None sem tally."""
+        if tally is None:
+            return None
+        proc, out = tally
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        return read_fights(out)
+
+    def show_outcome(self, party, g, fights, lob):
+        """Depois do jogo de um duelo: as lutas vao ao servidor (o resultado conta
+        quando os dois gabinetes disserem igual) e a tela do resultado abre:
+        quem ganhou pelo placar daqui, REMATCH ou BACK."""
+        fights = fights or []
+        ft = (party.game or {}).get("ft") or 0
+        members = sorted((lob or {}).get("members") or [], key=lambda m: m.get("first", m.get("number", 0)))
+        side = (lob or {}).get("first") or 1
+        names = [m.get("name") or "?" for m in members][:2] + ["?", "?"]
+        # O outro (NICK#tag): na sala do jogo (a party dele), no DUEL! de antes ou, sem nada, o nome do lobby.
+        me = self.me_id()
+        gid = (self.party_row or {}).get("id")
+        room = (self.snap.get("rooms") or {}).get(gid) or []
+        rival = next((q for q in room if q.get("group") == party.party_id and q.get("id") != me), None)
+        last = getattr(self, "last_duel", None) or {}
+        if rival is None and last.get("game") == gid:
+            rival = last.get("p2") if (last.get("p1") or {}).get("id") == me else last.get("p1")
+        rival = dict(rival or {"nick": names[1 if side == 1 else 0], "tag": ""})
+        if self.online is not None:
+            self.online.send({"t": "duel", "op": "result", "party": party.party_id, "fights": fights})
+        self.outcome = {"party": party.party_id, "game": g, "ft": ft, "side": side, "fights": fights,
+                        "names": names[:2], "rival": rival, "since": time.monotonic(), "server": None,
+                        "me": False, "them": False, "sel": 0}
+        if self.picking:
+            self.cancel_pick()
+        self.strip, self.ribbon_until = None, 0.0     # (a tela inteira e do resultado: sem a tira)
+        self.screen = "result"
+
+    def outcome_view(self):
+        """O que a tela do resultado mostra, do lado deste gabinete: verdict
+        (win, lose, draw ou none), score (meu, dele), series (ganhas,
+        perdidas, com mais de uma serie) e counted (wait: o servidor ainda nao
+        respondeu; counted; partial: os gabinetes nao disseram tudo igual;
+        none: nada a contar, o FT nao chegou)."""
+        o = self.outcome
+        series, wins = duel_score(o["fights"], o["ft"])
+        me = o["side"] - 1
+
+        def mine(pair):
+            return pair[me], pair[1 - me]
+        tally = None
+        if o["ft"]:
+            if series:
+                side, s1, s2 = series[-1]
+                verdict, score = ("win" if side == o["side"] else "lose"), mine((s1, s2))
+            else:
+                verdict, score = "none", mine(wins)
+            won = sum(1 for s in series if s[0] == o["side"])
+            tally = (won, len(series) - won) if len(series) > 1 else None
+        else:
+            score = mine(wins)
+            verdict = ("none" if not o["fights"] else "win" if score[0] > score[1]
+                       else "lose" if score[0] < score[1] else "draw")
+        srv = o["server"]
+        if srv is None:
+            counted = "wait"
+        elif srv.get("agreed", 0) < max(len(o["fights"]), srv.get("fights", 0)):
+            counted = "partial"
+        else:
+            counted = "counted" if srv.get("matches") else "none"
+        return {"verdict": verdict, "score": score, "series": tally, "counted": counted, "ft": o["ft"],
+                "rival": o["rival"], "game": o["game"], "me": o["me"], "them": o["them"], "sel": o["sel"]}
+
+    def outcome_act(self, a):
+        """O resultado: esquerda e direita escolhem, 1 confirma (REMATCH pede o
+        duelo de novo; BACK volta a lista), 2 volta."""
+        o = self.outcome
+        if a in ("left", "right", "up", "down"):
+            o["sel"] ^= 1
+        elif a == "b1" and o["sel"] == 0:
+            if not o["me"] and self.online is not None:
+                self.online.send({"t": "duel", "op": "rematch", "party": o["party"]})
+                o["me"] = True
+                self.sfx.play("alert")
+        elif a in ("b1", "b2", "esc"):
+            self.close_outcome()
+        return None
+
+    def close_outcome(self):
+        old = self.last_screen_or_none()
+        self.outcome = None
+        self.screen = "home"
+        self.rebuild()
+        self.doors(-1, old)
 
     def find_game(self, name):
         """O jogo na pagina de novo (o que a party acabou de copiar)."""
@@ -1727,6 +1900,8 @@ class Matchmaker(fefront.Frontend):
             return self.lobby_act(a)
         if self.screen == "swipe":
             return self.swipe_act(a)
+        if self.screen == "result":
+            return self.outcome_act(a)
         if a == "start":
             return None                     # (so o modo lista)
         if self.picking and self.strip is None and a == "down":

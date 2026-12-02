@@ -1009,6 +1009,93 @@ class ProgramTests(unittest.TestCase):
         opened = [m for kind, m in self.online.sent if kind == "send" and m.get("op") == "open"][-1]
         self.assertEqual((opened["ft"], opened["max"], mm.pending["game"]["ft"]), (0, 2, 0))   # free play
 
+    # ── The result of a duel: the fights, the report, the screen, the rematch ──
+    def test_the_score_of_a_duel_by_its_fights(self):
+        self.assertEqual(self.prog.duel_score([1, 2, 1], 0), ([(1, 1, 0), (2, 0, 1), (1, 1, 0)], [2, 1]))
+        self.assertEqual(self.prog.duel_score([1, 2, 1, 1, 2, 2], 3), ([(1, 3, 1)], [0, 2]))
+        out = tempfile.mkdtemp()
+        path = os.path.join(out, "r")
+        with open(path, "w") as f:
+            f.write("start sf2ce\nwin 1 1 0\nwin 2 1 1\nnoise\nwin 9 1 1\n")
+        self.assertEqual(self.prog.read_fights(path), [1, 2])
+        self.assertEqual(self.prog.read_fights(os.path.join(out, "missing")), [])
+
+    def test_the_tally_runs_with_the_duels_game_and_its_fights_come_back(self):
+        mm = self.make()
+        tmp = tempfile.mkdtemp()
+        script = os.path.join(tmp, "fliperos-versus")
+        with open(script, "w") as f:
+            f.write('#!/bin/sh\n[ "$1" = tally ] || exit 1\nprintf "start %s\\nwin 2 0 1\\nwin 1 1 1\\n" "$3" > "$4"\n'
+                    'exec sleep 30\n')
+        os.chmod(script, 0o755)
+        self.addCleanup(setattr, mm.fd.web, "VERSUS", mm.fd.web.VERSUS)
+        mm.fd.web.VERSUS = script
+        old = os.environ.get("XDG_RUNTIME_DIR")
+        os.environ["XDG_RUNTIME_DIR"] = tmp
+        self.addCleanup(lambda: os.environ.__setitem__("XDG_RUNTIME_DIR", old) if old is not None
+                        else os.environ.pop("XDG_RUNTIME_DIR", None))
+        with open(os.path.join(tmp, "fliperos-versus.feed"), "w") as f:
+            f.write("mame_start = kof98\nfliperos_wins1 = 3\n")            # a game of before, no mame_stop
+        tally = mm.start_tally(["fliperos-kms-run", "groovymame", "-rompath", "x", "sf2ce"])
+        self.assertIsNotNone(tally)
+        self.assertFalse(os.path.exists(os.path.join(tmp, "fliperos-versus.feed")))    # (not counted again)
+        for _ in range(50):
+            if os.path.exists(tally[1]) and "win 1" in open(tally[1]).read():
+                break
+            time.sleep(0.05)
+        self.assertEqual(mm.stop_tally(tally), [2, 1])
+        self.assertIsNotNone(tally[0].poll())                                 # stopped with the game
+        self.assertIsNone(mm.start_tally(["fliperos-kms-run", "flycast", "game.zip"]))   # no score there
+        self.assertIsNone(mm.stop_tally(None))
+
+    def outcome_party(self, ft):
+        return types.SimpleNamespace(party_id="d7", game={"ft": ft}, host={"id": 21, "nick": "MANGO"}, link=None)
+
+    def test_after_a_duel_the_fights_go_to_the_server_and_the_result_shows(self):
+        mm = self.make()
+        lob = {"first": 2, "members": [{"name": "MANGO", "first": 1}, {"name": "BIGBLUE", "first": 2}]}
+        mm.last_duel = {"game": None, "p1": {"id": 21, "nick": "MANGO", "tag": "a7k2"}, "p2": dict(self.shots.ME)}
+        mm.show_outcome(self.outcome_party(3), mm.page_ids()["mame:sf2ce"], [1, 2, 2, 1, 2], lob)
+        self.assertEqual(self.online.sent[-1], ("send", {"t": "duel", "op": "result", "party": "d7",
+                                                         "fights": [1, 2, 2, 1, 2]}))
+        self.assertEqual(mm.screen, "result")
+        v = mm.outcome_view()
+        self.assertEqual((v["verdict"], v["score"], v["counted"]), ("win", (3, 2), "wait"))   # P2 got to 3 first
+        mm.draw(time.monotonic())
+        # The server answers: the five fights alike, the series counted.
+        self.online.inbox = [{"t": "duel", "op": "result", "party": "d7", "matches": [{"winner": 99}],
+                              "agreed": 5, "fights": 5}]
+        mm.tick(time.monotonic())
+        self.assertEqual(mm.outcome_view()["counted"], "counted")
+        # The other one asks for a rematch: it shows; REMATCH asks too.
+        self.online.inbox = [{"t": "duel", "op": "rematch", "party": "d7", "from": {"id": 21}}]
+        mm.tick(time.monotonic())
+        self.assertTrue(mm.outcome_view()["them"])
+        mm.draw(time.monotonic())
+        mm.act("b1")
+        self.assertEqual(self.online.sent[-1], ("send", {"t": "duel", "op": "rematch", "party": "d7"}))
+        mm.act("b1")                                                            # (once only)
+        self.assertEqual(len([m for k, m in self.online.sent if k == "send" and m.get("op") == "rematch"]), 1)
+        mm.act("right")
+        mm.act("b1")                                                            # BACK
+        self.assertEqual((mm.screen, mm.outcome), ("home", None))
+
+    def test_free_play_shows_the_totals_and_what_did_not_count(self):
+        mm = self.make()
+        lob = {"first": 1, "members": [{"name": "BIGBLUE", "first": 1}, {"name": "KIWI", "first": 2}]}
+        mm.show_outcome(self.outcome_party(0), mm.page_ids()["mame:sf2ce"], [2, 2, 1, 2], lob)
+        v = mm.outcome_view()
+        self.assertEqual((v["verdict"], v["score"], v["rival"]["nick"]), ("lose", (1, 3), "KIWI"))
+        self.online.inbox = [{"t": "duel", "op": "result", "party": "d7", "matches": [{}, {}], "agreed": 2,
+                              "fights": 4}]
+        mm.tick(time.monotonic())
+        self.assertEqual(mm.outcome_view()["counted"], "partial")             # the cabinets disagreed after 2
+        mm.draw(time.monotonic())
+        mm.show_outcome(self.outcome_party(5), mm.page_ids()["mame:sf2ce"], [1, 1], lob)
+        self.assertEqual(mm.outcome_view()["verdict"], "none")                # FT5 not reached
+        mm.act("b2")
+        self.assertEqual(mm.screen, "home")
+
     def test_the_guest_learns_the_ft_and_each_cabinet_writes_its_side(self):
         mm = self.with_parties(self.make())
         made = []

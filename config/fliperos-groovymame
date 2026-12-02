@@ -218,13 +218,17 @@ fi
 # plugin fliperos-versus le o placar da memoria e o escreve num arquivo que o
 # fliperos-versus acompanha. O -plugin e o -pluginspath da linha de comando
 # trocam os do mame.ini, entao o hiscore e as pastas de la vao junto (o
-# plugin e do FliperOS, fora da pasta que o build do GroovyMAME recria).
+# plugin e do FliperOS, fora da pasta que o build do GroovyMAME recria). Num
+# duelo do Matchmaker (o arquivo da partida, fliperos-versus.ft) o placar e
+# lido com ou sem painel: e dele que sai o resultado que vai ao servidor.
 versus=${FLIPEROS_VERSUS:-/opt/fliperos/bin/fliperos-versus}
 panel=${FLIPEROS_PIXELCADE:-/opt/fliperos/bin/fliperos-pixelcade}
 plugins=${FLIPEROS_MAME_PLUGINS:-/usr/local/share/fliperos/mame-plugins}
+duel_file=${FLIPEROS_VERSUS_FT:-${XDG_RUNTIME_DIR:-/tmp}/fliperos-versus.ft}
 game=${*: -1}
-if opens_video "$@" && [[ $game != -* && " $* " != *" -plugin "* && -x $versus && -x $panel ]] &&
-  "$panel" panel && "$versus" has mame "${game##*/}"; then
+if opens_video "$@" && [[ $game != -* && " $* " != *" -plugin "* && -x $versus ]] &&
+  { [[ -f $duel_file ]] || { [[ -x $panel ]] && "$panel" panel; }; } &&
+  "$versus" has mame "${game##*/}"; then
   set -- -plugin hiscore,fliperos-versus \
     -pluginspath "$share/plugins;$plugins;$userdir/plugins" "$@"
 fi

@@ -824,7 +824,7 @@ BUMP_SMALL = (18, 30)
 TEXT_SHADOW = (0x6A, 0x4C, 0x9C)       # a sombra de 1 pixel dos textos sobre a contagem (a do DUEL! dos desenhos)
 
 
-def draw_bump(surf, since, beat):
+def draw_bump(surf, since, beat, y0=None):
     """As duas luvas da contagem em surf, since segundos depois da sala encher
     (beat: quanto ja passou do segundo de agora). True no clarao do toque."""
     left_img, right_img = icon("bump_left"), icon("bump_right")
@@ -843,14 +843,15 @@ def draw_bump(surf, since, beat):
             away = BUMP_RECOIL
         elif since > 1.0 and beat < 2 * BUMP_BEAT:
             rays = BUMP_SMALL
-    cx, cy = WW // 2, BUMP_Y + left_img.get_height() // 2
+    y0 = BUMP_Y if y0 is None else y0
+    cx, cy = WW // 2, y0 + left_img.get_height() // 2
     if rays:
         # Atras das luvas (como a faisca do par): so o que passa delas aparece.
         r0, r1 = rays
         for dx, dy in ((0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)):
             pygame.draw.line(surf, color, (cx + dx * r0, cy + dy * r0), (cx + dx * r1, cy + dy * r1), 2)
-    surf.blit(left_img, (cx - BUMP_GAP // 2 - left_img.get_width() - away, BUMP_Y))
-    surf.blit(right_img, (cx + BUMP_GAP // 2 + away, BUMP_Y))
+    surf.blit(left_img, (cx - BUMP_GAP // 2 - left_img.get_width() - away, y0))
+    surf.blit(right_img, (cx + BUMP_GAP // 2 + away, y0))
     return flash
 
 
@@ -1338,6 +1339,10 @@ def shadowed(ui, text, color, cx, y, scale=1):
     W.text(ui, text, color, x, y)
 
 
+# A tela DUEL! vai de 8 a 202 (o DUEL! ao FT): DUEL_DY a desce ate o meio da altura.
+DUEL_DY = (HH - 202 - 8) // 2
+
+
 def draw_duel(mm, back, now):
     """A tela DUEL! (o desenho 09 da fase 0), por cima da sala do duelo: as
     luvas entram das bordas e se tocam no meio com o clarao (draw_bump), DUEL!
@@ -1348,23 +1353,24 @@ def draw_duel(mm, back, now):
     touch = len(BUMP_IN) * BUMP_STEP
     back.fill(T.SPACE)
     top = pygame.Surface((WW, HH), pygame.SRCALPHA)
-    if draw_bump(top, since, 1.0):
+    dy = DUEL_DY                    # (tudo centrado na altura da tela)
+    if draw_bump(top, since, 1.0, BUMP_Y + dy):
         back.fill(BUMP_TINT)
     if since >= touch + 0.1:
-        shadowed(top, "DUEL!", T.PINK, WW // 2, 8, 3)
+        shadowed(top, "DUEL!", T.PINK, WW // 2, 8 + dy, 3)
     if since >= touch + 0.3:
         me = mm.me_id()
         for cx, p in ((WW // 4, d.get("p1") or {}), (3 * WW // 4, d.get("p2") or {})):
             if p.get("id") == me:
-                shadowed(top, "YOU", T.PINK, cx, 108)
+                shadowed(top, "YOU", T.PINK, cx, 108 + dy)
                 continue
             # NICK#tag: o apelido em maiusculas e a tag em minusculas, apagada (como na carta).
             tag = "#" + p.get("tag", "")
             nick = feview.fit((p.get("nick") or "?").upper(), 150 - W.width(tag))
             x = cx - (W.width(nick) + W.width(tag)) // 2
             for text, color in ((nick, T.YELLOW), (tag, fade(T.YELLOW, T.SPACE, 0.55))):
-                W.text(top, text, TEXT_SHADOW, x + 1, 109)
-                x += W.text(top, text, color, x, 108)
+                W.text(top, text, TEXT_SHADOW, x + 1, 109 + dy)
+                x += W.text(top, text, color, x, 108 + dy)
         g = mm.page_ids().get(d.get("game") or "")
         logo = None
         if g is not None:
@@ -1373,15 +1379,81 @@ def draw_duel(mm, back, now):
             except Exception:
                 logo = None
         if logo is not None:
-            feview.blit_center(top, logo, 0, 126, WW, 44)
+            feview.blit_center(top, logo, 0, 126 + dy, WW, 44)
         else:
-            shadowed(top, (mm.game_title(d.get("game")) or "").upper()[:36], T.CYAN, WW // 2, 142)
-        shadowed(top, "FREE PLAY" if d.get("ft") == 0 else ft_label(d.get("ft")), T.CYAN, WW // 2, 186, 2)
+            shadowed(top, (mm.game_title(d.get("game")) or "").upper()[:36], T.CYAN, WW // 2, 142 + dy)
+        shadowed(top, "FREE PLAY" if d.get("ft") == 0 else ft_label(d.get("ft")), T.CYAN, WW // 2, 186 + dy, 2)
     back.blit(top, (0, 0))
 
 
+VERDICT = {"win": ("YOU WIN!", T.GREEN), "lose": ("YOU LOSE", T.RED), "draw": ("DRAW", T.YELLOW),
+           "none": ("NO RESULT", T.COMMENT)}
+COUNTED = {"wait": ("COUNTING...", T.COMMENT), "counted": ("COUNTED IN YOUR RECORD", T.GREEN),
+           "partial": ("NOT ALL COUNTED: THE CABINETS DISAGREE", T.ORANGE), "none": ("NOTHING TO COUNT", T.COMMENT)}
+
+
+def draw_result(mm, ui, now):
+    """O resultado de um duelo, depois do jogo: no fundo a arte do jogo
+    apagada; o jogo e o FT; quem ganhou, grande; YOU e o placar e o outro;
+    as series (mais de uma num FT); se o servidor contou; a revanche; e
+    REMATCH ou BACK."""
+    v = mm.outcome_view()
+    g = v["game"]
+    ui.fill(T.SPACE)
+    if g is not None and not g.get("_missing") and g.get("_system"):
+        try:
+            bg = feview.picture(mm, g, WW, HH)
+        except Exception:
+            bg = None
+        if bg is not None:
+            feview.blit_center(ui, bg, 0, 0, WW, HH)
+            feview.dim(ui, 200)
+    title = (title_of(g) if g is not None else "DUEL").upper()
+    img = feview.text_img(title, T.YELLOW)
+    name = pygame.Surface((img.get_width() + 1, img.get_height() + 1), pygame.SRCALPHA)
+    name.blit(feview.text_img(title, TEXT_SHADOW), (1, 1))
+    name.blit(img, (0, 0))
+    feview.ticker(ui, name, max(8, (WW - name.get_width()) // 2), 8, WW - 16, now)
+    shadowed(ui, "DUEL " + ("FREE PLAY" if v["ft"] == 0 else ft_label(v["ft"])), T.CYAN, WW // 2, 22)
+    text, color = VERDICT[v["verdict"]]
+    # Quem ganhou numa caixa: o fundo escuro com a sombra roxa e a borda na cor dele.
+    bw = W.big(text, 3, [color]).get_width() + 20
+    box = ((WW - bw) // 2, 34, bw, 34)
+    W.block(ui, box, T.BG_DEEP, T.PURPLE)
+    pygame.draw.rect(ui, color, box, 2)
+    shadowed(ui, text, color, WW // 2, 40, 3)
+    # O placar e, embaixo, YOU e o outro (o NICK#tag inteiro cabe: 12 letras e a tag).
+    mine, theirs = v["score"]
+    shadowed(ui, "%d - %d" % (mine, theirs), T.FG, WW // 2, 72, 3)
+    rival = v["rival"] or {}
+    shadowed(ui, "YOU", T.PINK, WW // 4, 102)
+    tag = "#" + rival.get("tag", "") if rival.get("tag") else ""
+    nick = (rival.get("nick") or "?").upper()
+    x = 3 * WW // 4 - (W.width(nick) + W.width(tag)) // 2
+    for t, c in ((nick, T.YELLOW), (tag, fade(T.YELLOW, T.SPACE, 0.55))):
+        W.text(ui, t, TEXT_SHADOW, x + 1, 103)
+        x += W.text(ui, t, c, x, 102)
+    y = 120
+    if v["series"]:
+        won, lost = v["series"]
+        shadowed(ui, "SERIES %d - %d" % (won, lost), T.CYAN, WW // 2, y)
+        y += 14
+    text, color = COUNTED[v["counted"]]
+    if v["counted"] == "wait" and int(now * 2) % 2:
+        color = fade(color, T.SPACE, 0.5)               # (o servidor ainda vai responder)
+    shadowed(ui, text, color, WW // 2, y + 4)
+    # A revanche: quem ja pediu.
+    who = (rival.get("nick") or "?").upper()
+    if v["them"] and not v["me"]:
+        if int(now * 2.5) % 2 == 0:
+            shadowed(ui, "%s WANTS A REMATCH" % who, T.PINK, WW // 2, 168)
+    elif v["me"]:
+        shadowed(ui, "REMATCH: WAITING FOR %s" % who, T.CYAN, WW // 2, 168)
+    yes_no(ui, ("REMATCH", "BACK"), 190, v["sel"])
+
+
 SCREENS = {"checking": draw_checking, "loading": draw_checking, "offline": draw_offline, "lobby": draw_lobby,
-           "room": draw_room, "transfer": draw_transfer, "swipe": draw_swipe}
+           "room": draw_room, "transfer": draw_transfer, "swipe": draw_swipe, "result": draw_result}
 
 
 def draw(mm, now):
