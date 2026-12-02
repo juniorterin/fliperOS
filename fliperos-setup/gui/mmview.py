@@ -399,6 +399,84 @@ def draw_title(mm, ui, cat=None):
         feview.title_logo(s, feview.cat_logo(cat) if cat else name, feview.title_mark(mm), name)
 
 
+# Os icones chapados, como os do frontend (feview.back_icon, reset_icon...):
+# uma cor so (a do azulejo aceso, ou COMMENT apagado), desenhados no tamanho
+# de uso (k: 1 = 12 px, 2 = 24 px), sem ampliar (a ampliacao borrava as pontas).
+def _retry(leaf, c, k):
+    o, r, w = 8 * k, 5 * k, 2 * k
+    pygame.draw.circle(leaf, c, (o, o), r, w)
+    # A abertura em cima a direita, e a ponta subindo para ela.
+    pygame.draw.polygon(leaf, (0, 0, 0, 0), [(o, o), (o, 0), (o + 8 * k, 0), (o + 8 * k, o - k)])
+    tip = o + r - w // 2
+    pygame.draw.polygon(leaf, c, [(tip - 3 * k, o - k), (tip + 3 * k, o - k), (tip, o - 5 * k)])
+
+
+def _back(leaf, c, k):
+    o = 8 * k
+    pygame.draw.polygon(leaf, c, [(o - 6 * k, o), (o - k, o - 5 * k), (o - k, o + 5 * k)])
+    leaf.fill(c, (o - k, o - 2 * k, 7 * k, 4 * k))
+
+
+def _report(leaf, c, k):
+    o = 8 * k
+    pygame.draw.polygon(leaf, c, [(o, o - 6 * k), (o + 6 * k, o + 5 * k), (o - 6 * k, o + 5 * k)])
+    leaf.fill((0, 0, 0, 0), (o - k // 2, o - 2 * k, max(1, k), 4 * k))
+    leaf.fill((0, 0, 0, 0), (o - k // 2, o + 3 * k, max(1, k), max(1, k)))
+
+
+def _close(leaf, c, k):
+    o = 8 * k
+    pygame.draw.line(leaf, c, (o - 4 * k, o - 4 * k), (o + 4 * k, o + 4 * k), 3 * k)
+    pygame.draw.line(leaf, c, (o - 4 * k, o + 4 * k), (o + 4 * k, o - 4 * k), 3 * k)
+
+
+FLAT = {"retry": _retry, "back": _back, "report": _report, "close": _close}
+
+
+def flat_icon(ui, name, cx, cy, color, scale=2):
+    """Um icone chapado (FLAT) centrado em (cx, cy), no tamanho scale."""
+    leaf = pygame.Surface((16 * scale, 16 * scale), pygame.SRCALPHA)
+    FLAT[name](leaf, color, scale)
+    ui.blit(leaf, (cx - leaf.get_width() // 2, cy - leaf.get_height() // 2))
+
+
+def flat_tiles(ui, tiles, sel, y, now, size=36, gap=12):
+    """Azulejos como os do menu do jogo do frontend: [(icone, cor acesa,
+    rotulo)]; o escolhido com a borda rosa e o brilho, o icone na cor dele, e
+    o rotulo dele embaixo, em amarelo."""
+    x0 = (WW - (len(tiles) * size + (len(tiles) - 1) * gap)) // 2
+    for i, (name, color, _) in enumerate(tiles):
+        x, on = x0 + i * (size + gap), sel == i
+        feview.tile_frame(ui, (x, y, size, size), on, now)
+        pygame.draw.rect(ui, T.PINK if on else T.LINE, (x, y, size, size), 2 if on else 1)
+        flat_icon(ui, name, x + size // 2, y + size // 2, color if on else T.COMMENT)
+    centered(ui, tiles[sel][2], T.YELLOW, y + size + 5)
+
+
+def art_base(mm, ui, g, title, now, alpha=222):
+    """A base do resultado e da copia do jogo: a arte do jogo bem apagada no
+    fundo e, em cima, a faixa do titulo (escura, com a linha rosa e a sombra
+    roxa embaixo; o nome corre se nao cabe)."""
+    ui.fill(T.SPACE)
+    if g is not None and not g.get("_missing") and g.get("_system"):
+        try:
+            bg = feview.picture(mm, g, WW, HH)
+        except Exception:
+            bg = None
+        if bg is not None:
+            feview.blit_center(ui, bg, 0, 0, WW, HH)
+    feview.dim(ui, alpha)
+    ui.fill(T.BG_DEEP, (0, 0, WW, 20))
+    ui.fill(T.PINK, (0, 20, WW, 1))
+    ui.fill(T.PURPLE, (0, 21, WW, 1))
+    title = (title or "").upper()
+    img = feview.text_img(title, T.YELLOW)
+    name = pygame.Surface((img.get_width() + 1, img.get_height() + 1), pygame.SRCALPHA)
+    name.blit(feview.text_img(title, TEXT_SHADOW), (1, 1))
+    name.blit(img, (0, 0))
+    feview.ticker(ui, name, max(8, (WW - name.get_width()) // 2), 6, WW - 16, now)
+
+
 def centered(ui, s, color, y):
     W.text(ui, s, color, (WW - W.width(s)) // 2, y)
 
@@ -406,9 +484,7 @@ def centered(ui, s, color, y):
 def draw_checking(mm, ui, now):
     """Ao abrir: a internet e o servidor sendo conferidos."""
     draw_title(mm, ui)
-    globe = icon("online_32")
-    if globe is not None:
-        ui.blit(globe, ((WW - globe.get_width()) // 2, HH // 2 - 40))
+    feview.globe_icon(ui, WW // 2, HH // 2 - 24, 14, True)
     dots = int(now * 3) % 4
     centered(ui, "CONNECTING" + "." * dots + " " * (3 - dots), T.CYAN, HH // 2 + 4)
 
@@ -431,7 +507,9 @@ def banned_until(until):
     return "UNTIL " + _time.strftime("%Y-%m-%d %H:%M", _time.localtime(until))
 # A primeira saida do aviso: tentar de novo, ou (o apelido recusado) escolher outro.
 OFFLINE_FIRST = {"nick": "NICKNAME"}
-OFFLINE_CHOICES = ("retry_32", "back_32")
+OFFLINE_CHOICES = ("retry", "back")
+OFFLINE_COLORS = (T.CYAN, T.PINK)
+GREEN_DIM_GLOBE = (0x3C, 0x6E, 0x50)       # (o globo apagado do aviso: um pouco mais claro que o GREEN_DIM)
 OFFLINE_LABELS = ("TRY AGAIN", "BACK")
 
 
@@ -449,20 +527,16 @@ def draw_offline(mm, ui, now):
     x0, y0, h = (WW - w) // 2, 24, 190
     W.block(ui, (x0, y0, w, h), T.BG_DEEP, T.PURPLE)
     pygame.draw.rect(ui, T.PINK, (x0, y0, w, h), 1)
-    globe, cross = icon("online_dim_32"), icon("pass_14")
-    gy = y0 + 12
-    if globe is not None:
-        gx = (WW - globe.get_width()) // 2
-        ui.blit(globe, (gx, gy))
-        if cross is not None:
-            ui.blit(cross, (gx + globe.get_width() - cross.get_width() + 1,
-                            gy + globe.get_height() - cross.get_height() + 1))
+    gx, gy = WW // 2, y0 + 25
+    feview.globe_icon(ui, gx, gy, 13, False, GREEN_DIM_GLOBE)
+    W.block(ui, (gx + 6, gy + 3, 13, 13), T.BG_DEEP, None)
+    flat_icon(ui, "close", gx + 12, gy + 9, T.RED, 1)
     big = W.big(title, 2, [T.ORANGE, T.ORANGE, T.YELLOW])
     shadow = W.big(title, 2, [T.PURPLE])
     bx = (WW - big.get_width()) // 2
-    ui.blit(shadow, (bx + 1, y0 + 41))
-    ui.blit(big, (bx, y0 + 40))
-    y = y0 + 64
+    ui.blit(shadow, (bx + 1, y0 + 47))
+    ui.blit(big, (bx, y0 + 46))
+    y = y0 + 70
     for ln in lines:
         centered(ui, ln, T.ORANGE, y)
         y += 12
@@ -476,10 +550,8 @@ def draw_offline(mm, ui, now):
         x = tx + i * (size + gap)
         on = mm.offline_choice == i
         feview.tile_frame(ui, (x, ty, size, size), on, now)
-        pygame.draw.rect(ui, T.PINK if on else T.LINE, (x, ty, size, size), 1)
-        img = icon(name)
-        if img is not None:
-            ui.blit(img, (x + (size - img.get_width()) // 2, ty + (size - img.get_height()) // 2))
+        pygame.draw.rect(ui, T.PINK if on else T.LINE, (x, ty, size, size), 2 if on else 1)
+        flat_icon(ui, name, x + size // 2, ty + size // 2, OFFLINE_COLORS[i] if on else T.COMMENT)
     label = OFFLINE_LABELS[mm.offline_choice]
     if mm.offline_choice == 0:
         label = OFFLINE_FIRST.get(mm.offline, label)
@@ -735,45 +807,44 @@ def draw_transfer(mm, ui, now):
     os arquivos. B cancela (sai da party)."""
     tr = mm.transfer_view()
     g = tr["game"]
-    shot = None
-    if g is not None and not g.get("_missing") and g.get("_system"):
-        try:
-            shot = feview.picture(mm, g, WW, HH)
-        except Exception:
-            shot = None
-    if shot is not None:
-        feview.blit_center(ui, shot, 0, 0, WW, HH)
-    feview.dim(ui, 205)
-    centered(ui, feview.fit(title_of(g), WW - 16), T.YELLOW, 14)
-    feview.cabinet_icon(ui, 62, 40, 26, 36, True)
-    feview.cabinet_icon(ui, 232, 40, 26, 36, False)
-    pygame.draw.rect(ui, T.PINK, (229, 37, 33, 43), 1)
+    art_base(mm, ui, g, title_of(g), now)
+    feview.card(ui, (14, 30, WW - 28, 170))
+    shadowed(ui, "COPYING THE GAME", T.CYAN, WW // 2, 38)
+    feview.cabinet_icon(ui, 62, 52, 26, 36, True)
+    feview.cabinet_icon(ui, 232, 52, 26, 36, False)
+    pygame.draw.rect(ui, T.PINK, (229, 49, 33, 43), 1)
     host = tr.get("host") or {}
     name = tag_text(host, 120)
-    W.text(ui, name, T.FG, 75 - W.width(name) // 2, 84)
-    W.text(ui, "YOU", T.PINK, 245 - W.width("YOU") // 2, 84)
-    mid(ui, icon("wifi_10" if host.get("conn") == "wifi" else "cable_10"), 70, 96)
-    mid(ui, icon("wifi_10" if tr.get("my_conn") == "wifi" else "cable_10"), 240, 96)
+    W.text(ui, name, T.FG, 75 - W.width(name) // 2, 96)
+    W.text(ui, "YOU", T.PINK, 245 - W.width("YOU") // 2, 96)
+    mid(ui, icon("wifi_10" if host.get("conn") == "wifi" else "cable_10"), 70, 108)
+    mid(ui, icon("wifi_10" if tr.get("my_conn") == "wifi" else "cable_10"), 240, 108)
     lit = int(now * 6) % 7
     for i in range(6):
-        feview.play_icon(ui, 118 + i * 16, 58, T.GREEN if i < lit else feview.GREEN_DIM, 0.6)
+        feview.play_icon(ui, 118 + i * 16, 70, T.GREEN if i < lit else feview.GREEN_DIM, 0.6)
     done, total = tr.get("progress") or (0, 0)
     pct = int(100 * done / total) if total else 0
-    W.block(ui, (34, 112, 252, 16), T.BG_DEEP, None)
-    pygame.draw.rect(ui, T.LINE, (34, 112, 252, 16), 1)
+    W.block(ui, (34, 124, 252, 16), T.SPACE, None)
+    pygame.draw.rect(ui, T.LINE, (34, 124, 252, 16), 1)
     if pct:
-        ui.fill(T.GREEN, (36, 114, round(248 * pct / 100), 12))
-    centered(ui, "%d%%  %s/%s MB" % (pct, mb(done), mb(total)) if total else "...", T.FG, 136)
+        ui.fill(T.GREEN, (36, 126, round(248 * pct / 100), 12))
+    centered(ui, "%d%%  %s/%s MB" % (pct, mb(done), mb(total)) if total else "...", T.FG, 146)
     speed = tr.get("speed")
     text = "DIRECT %s MB/S" % mb(speed) if speed else "DIRECT"
     w = 16 + W.width(text)
     x = (WW - w) // 2
-    direct_icon(ui, x, 150)
-    W.text(ui, text, T.GREEN, x + 16, 150)
-    for i, f in enumerate((tr.get("files") or [])[-2:]):
-        base = os.path.basename(f)
-        W.text(ui, base, T.COMMENT, (WW - W.width(base)) // 2, 170 + i * 12)
-    W.text(ui, "B:CANCEL", T.COMMENT, 14, 226)
+    direct_icon(ui, x, 160)
+    W.text(ui, text, T.GREEN, x + 16, 160)
+    import tiny
+    files = "  ".join(os.path.basename(f) for f in (tr.get("files") or [])[-2:]).upper()
+    if files:
+        tiny.text(ui, files, T.COMMENT, (WW - tiny.width(files)) // 2, 180)
+    # Embaixo, a faixa como a de cima, com o 2 CANCEL.
+    ui.fill(T.PURPLE, (0, HH - 22, WW, 1))
+    ui.fill(T.PINK, (0, HH - 21, WW, 1))
+    ui.fill(T.BG_DEEP, (0, HH - 20, WW, 20))
+    flat_icon(ui, "back", 20, HH - 10, T.PINK, 1)
+    W.text(ui, "2 CANCEL", T.FG, 30, HH - 14)
 
 
 TAB_LABELS = {"player": "PLAYER", "pin": "BACKUP PIN", "connection": "CONNECTION", "show": "SHOW MY GAME", "auto": "AUTO-ACCEPT",
@@ -1423,64 +1494,56 @@ def draw_result(mm, ui, now):
     REMATCH ou BACK."""
     v = mm.outcome_view()
     g = v["game"]
-    ui.fill(T.SPACE)
-    if g is not None and not g.get("_missing") and g.get("_system"):
-        try:
-            bg = feview.picture(mm, g, WW, HH)
-        except Exception:
-            bg = None
-        if bg is not None:
-            feview.blit_center(ui, bg, 0, 0, WW, HH)
-            feview.dim(ui, 200)
-    title = (title_of(g) if g is not None else "DUEL").upper()
-    img = feview.text_img(title, T.YELLOW)
-    name = pygame.Surface((img.get_width() + 1, img.get_height() + 1), pygame.SRCALPHA)
-    name.blit(feview.text_img(title, TEXT_SHADOW), (1, 1))
-    name.blit(img, (0, 0))
-    feview.ticker(ui, name, max(8, (WW - name.get_width()) // 2), 8, WW - 16, now)
-    shadowed(ui, "DUEL " + ("FREE PLAY" if v["ft"] == 0 else ft_label(v["ft"])), T.CYAN, WW // 2, 22)
+    art_base(mm, ui, g, title_of(g) if g is not None else "DUEL", now)
+    cx0, cy0, cw, ch = 14, 28, WW - 28, 146
+    feview.card(ui, (cx0, cy0, cw, ch))
+    head = "DUEL " + ("FREE PLAY" if v["ft"] == 0 else ft_label(v["ft"]))
+    if v["series"]:
+        head += "  SERIES %d-%d" % v["series"]
+    shadowed(ui, head, T.CYAN, WW // 2, cy0 + 7)
     text, color = VERDICT[v["verdict"]]
-    # Quem ganhou numa caixa: o fundo escuro com a sombra roxa e a borda na cor dele.
-    bw = W.big(text, 3, [color]).get_width() + 20
-    box = ((WW - bw) // 2, 34, bw, 34)
-    W.block(ui, box, T.BG_DEEP, T.PURPLE)
-    pygame.draw.rect(ui, color, box, 2)
-    shadowed(ui, text, color, WW // 2, 40, 3)
-    # O placar e, embaixo, YOU e o outro (o NICK#tag inteiro cabe: 12 letras e a tag).
+    shadowed(ui, text, color, WW // 2, cy0 + 20, 3)
+    bw = W.big(text, 3, [color]).get_width()
+    ui.fill(color, ((WW - bw) // 2, cy0 + 47, bw, 2))
+    # As duas colunas: o nome em cima, o placar grande embaixo (o de quem
+    # ganhou na cor do resultado), e quem ja pediu a revanche.
     mine, theirs = v["score"]
-    shadowed(ui, "%d - %d" % (mine, theirs), T.FG, WW // 2, 72, 3)
     rival = v["rival"] or {}
-    shadowed(ui, "YOU", T.PINK, WW // 4, 102)
+    left, right = WW // 2 - 72, WW // 2 + 72
+    shadowed(ui, "YOU", T.PINK, left, cy0 + 58)
     tag = "#" + rival.get("tag", "") if rival.get("tag") else ""
     nick = (rival.get("nick") or "?").upper()
-    x = 3 * WW // 4 - (W.width(nick) + W.width(tag)) // 2
-    for t, c in ((nick, T.YELLOW), (tag, fade(T.YELLOW, T.SPACE, 0.55))):
-        W.text(ui, t, TEXT_SHADOW, x + 1, 103)
-        x += W.text(ui, t, c, x, 102)
-    y = 120
-    if v["series"]:
-        won, lost = v["series"]
-        shadowed(ui, "SERIES %d - %d" % (won, lost), T.CYAN, WW // 2, y)
-        y += 14
-    text, color = COUNTED[v["counted"]]
-    if v["counted"] == "wait" and int(now * 2) % 2:
-        color = fade(color, T.SPACE, 0.5)               # (o servidor ainda vai responder)
-    shadowed(ui, text, color, WW // 2, y + 4)
-    # A revanche: quem ja pediu.
+    x = right - (W.width(nick) + W.width(tag)) // 2
+    for t, c in ((nick, T.YELLOW), (tag, fade(T.YELLOW, T.BG_DEEP, 0.55))):
+        W.text(ui, t, TEXT_SHADOW, x + 1, cy0 + 59)
+        x += W.text(ui, t, c, x, cy0 + 58)
+    win = v["verdict"] in ("win", "lose")
+    shadowed(ui, str(mine), color if win and v["verdict"] == "win" else T.FG, left, cy0 + 72, 4)
+    shadowed(ui, str(theirs), color if win and v["verdict"] == "lose" else T.FG, right, cy0 + 72, 4)
+    shadowed(ui, "VS", T.COMMENT, WW // 2, cy0 + 84)
     who = (rival.get("nick") or "?").upper()
     if v["them"] and not v["me"]:
         if int(now * 2.5) % 2 == 0:
-            shadowed(ui, "%s WANTS A REMATCH" % who, T.PINK, WW // 2, 168)
+            shadowed(ui, "WANTS A REMATCH", T.PINK, right, cy0 + 108)
     elif v["me"]:
-        shadowed(ui, "REMATCH: WAITING FOR %s" % who, T.CYAN, WW // 2, 168)
+        shadowed(ui, "REMATCH ASKED", T.CYAN, left, cy0 + 108)
+        shadowed(ui, "WAITING...", T.COMMENT, right, cy0 + 108)
+    # Se contou: a pilula embaixo do cartao, com a borda na cor do que diz.
+    text, scolor = COUNTED[v["counted"]]
+    if v["counted"] == "wait" and int(now * 2) % 2:
+        scolor = fade(scolor, T.BG_DEEP, 0.5)               # (o servidor ainda vai responder)
+    pw = W.width(text) + 16
+    pill = ((WW - pw) // 2, cy0 + ch - 22, pw, 14)
+    ui.fill(T.SPACE, pill)
+    pygame.draw.rect(ui, scolor, pill, 1)
+    W.text(ui, text, scolor, (WW - W.width(text)) // 2, cy0 + ch - 19)
     # A resposta da denuncia, se houve (verde: mandada).
     if v.get("report_text"):
         shadowed(ui, v["report_text"], T.GREEN if v["reported"] == "sent" else T.COMMENT
-                 if v["reported"] == "wait" else T.ORANGE, WW // 2, 152)
-    # REMATCH, BACK e REPORT (a denuncia: o admin le; uma por dia a cada jogador).
+                 if v["reported"] == "wait" else T.ORANGE, WW // 2, cy0 + ch + 5)
     report = "REPORTED" if v.get("reported") else "REPORT"
-    for i, (label, icon_name) in enumerate((("REMATCH", "ok"), ("BACK", "cancel"), (report, "alert"))):
-        W.button(ui, label, WW // 2 + (100 * i - 100), 190, v["sel"] == i, w=88, icon=icon_name)
+    flat_tiles(ui, (("retry", T.GREEN, "REMATCH"), ("back", T.PINK, "BACK"), ("report", T.ORANGE, report)),
+               v["sel"], 190, now, size=30, gap=14)
 
 
 REPORT_W, REPORT_H = 220, 120
