@@ -4,16 +4,22 @@
 # dele) com o ONLINE NOW no alto.
 #
 # Paginas por emulador ou core, nunca por console ou "arcade": GroovyMAME
-# (pasta mame), hbgroovymame (hbmame), Flycast (Naomi, Naomi 2 e Atomiswave
-# juntos) e cada core do RetroArch que faz net play ("deterministic", o
+# (pasta mame), hbgroovymame (hbmame), Flycast (Naomi, Naomi 2, Atomiswave e
+# Dreamcast juntos) e cada core do RetroArch que faz net play ("deterministic", o
 # rollback do proprio RetroArch).
 
 import re
+import zlib
 
 GAME_ID = re.compile(r"^[a-z0-9_.-]{1,24}:[a-z0-9_.-]{1,40}$")
 PRETTY = {"fbneo": "FBNEO", "snes9x": "SNES9X", "genesis_plus_gx": "GENESIS PLUS GX", "fceumm": "FCEUMM",
           "mgba": "MGBA", "pcsx_rearmed": "PCSX REARMED"}
-FLYCAST_SYSTEMS = ("naomi", "naomi2", "atomiswave")
+FLYCAST_SYSTEMS = ("naomi", "naomi2", "atomiswave", "dreamcast")
+# Os jogos de console sem nome de set (o Dreamcast: "Marvel vs. Capcom 2 (USA)"):
+# o id vem do nome do arquivo em minusculas, o resto vira "_"; comprido, os
+# primeiros 33 e um pedaco do crc32 do nome inteiro (USA e Japan nao se juntam).
+SLUG_SYSTEMS = ("dreamcast",)
+SLUG_MAX = 40
 
 
 def page_of(system, netplay_core=None, dojo=False):
@@ -50,9 +56,22 @@ def pages(systems, netplay_core=None, dojo=False):
     return [found[k] for k in head + rest]
 
 
+def slug(name):
+    """O nome de um jogo de console como id (SLUG_SYSTEMS); o mesmo slug de volta igual."""
+    s = re.sub(r"[^a-z0-9.-]+", "_", (name or "").lower()).strip("_")
+    if len(s) > SLUG_MAX:
+        s = "%s-%06x" % (s[:SLUG_MAX - 7].rstrip("_"), zlib.crc32(s.encode()) & 0xFFFFFF)
+    return s
+
+
 def game_id(page_key, game):
-    """O id que o servidor conhece ("mame:sf2ce"), ou None se o nome nao serve."""
-    gid = "%s:%s" % (page_key, (game.get("Name") or "").lower())
+    """O id que o servidor conhece ("mame:sf2ce"), ou None se o nome nao serve.
+    Um jogo do Dreamcast tem o slug do nome do arquivo ("flycast:marvel_vs._capcom_2_usa")."""
+    name = (game.get("Name") or "").lower()
+    system = game.get("_system") or {}
+    if (system.get("emu") or system.get("key")) in SLUG_SYSTEMS:
+        name = slug(name)
+    gid = "%s:%s" % (page_key, name)
     return gid if GAME_ID.match(gid) else None
 
 

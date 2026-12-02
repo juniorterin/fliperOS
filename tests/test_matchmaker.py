@@ -55,6 +55,18 @@ class PagesTests(unittest.TestCase):
         self.assertEqual(mmdata.game_id("mame", {"Name": "sf2ce"}), "mame:sf2ce")
         self.assertIsNone(mmdata.game_id("mame", {"Name": "Bad Name!"}))
 
+    def test_dreamcast_is_on_the_flycast_page_with_its_file_name_as_id(self):
+        dc = {"key": "dreamcast"}
+        self.assertEqual(mmdata.page_of(dc), ("flycast", "FLYCAST"))
+        self.assertEqual(mmdata.game_id("flycast", {"Name": "Marvel vs. Capcom 2 (USA)", "_system": dc}),
+                         "flycast:marvel_vs._capcom_2_usa")
+        usa = mmdata.game_id("flycast", {"Name": "Capcom vs. SNK 2 - Mark of the Millennium 2001 (USA)", "_system": dc})
+        jpn = mmdata.game_id("flycast", {"Name": "Capcom vs. SNK 2 - Mark of the Millennium 2001 (Japan)", "_system": dc})
+        self.assertNotEqual(usa, jpn)                                  # long: cut, with a piece of the crc
+        self.assertEqual(len(usa.split(":")[1]), mmdata.SLUG_MAX)
+        # A cabinet without the game sees the id as the name: the same id again.
+        self.assertEqual(mmdata.game_id("flycast", {"Name": usa.split(":")[1], "_system": {"key": "naomi"}}), usa)
+
 
 class LobbyRowsTests(unittest.TestCase):
     PLAYERS = [
@@ -1257,6 +1269,22 @@ class ProgramTests(unittest.TestCase):
         self.assertTrue(mm.mmv.banned_until(1_900_000_000).startswith("UNTIL 20"))
         self.assertEqual(mm.mmv.banned_until(None), "FOR GOOD.")
         mm.draw(time.monotonic())
+
+    def test_a_disc_image_takes_its_tracks_along(self):
+        tmp = tempfile.mkdtemp()
+        gdi = os.path.join(tmp, "MvC2.gdi")
+        with open(gdi, "w") as f:
+            f.write('3\n1 0 4 2352 track01.bin 0\n2 756 0 2352 "track 02.raw" 0\n3 45000 4 2352 track03.bin 0\n')
+        for name in ("track01.bin", "track 02.raw", "track03.bin"):
+            open(os.path.join(tmp, name), "wb").close()
+        self.assertEqual([os.path.basename(p) for p in self.prog.disc_tracks(gdi)],
+                         ["track01.bin", "track 02.raw", "track03.bin"])
+        cue = os.path.join(tmp, "Game.cue")
+        with open(cue, "w") as f:
+            f.write('FILE "Game (Track 1).bin" BINARY\n  TRACK 01 MODE1/2352\nFILE missing.bin BINARY\n')
+        open(os.path.join(tmp, "Game (Track 1).bin"), "wb").close()
+        self.assertEqual([os.path.basename(p) for p in self.prog.disc_tracks(cue)], ["Game (Track 1).bin"])
+        self.assertEqual(self.prog.disc_tracks(os.path.join(tmp, "game.chd")), [])
 
     def test_fairplay2_a_duel_locks_the_game(self):
         fl = self.make().fl

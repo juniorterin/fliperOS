@@ -1380,6 +1380,47 @@ class NetplayTests(unittest.TestCase):
             self.assertFalse(Path(data, "ggisuka.zip.nvmem2").exists())   # this cabinet had none
             self.assertEqual(sorted(p.name for p in data.iterdir()), ["ggisuka.zip.eeprom", "ggisuka.zip.nvmem"])
 
+    def test_dreamcast_gets_flycast_ggpo_too_with_two_players_when_the_list_does_not_say(self):
+        prof = felink.netplay_profile("dreamcast", "Marvel vs. Capcom 2 (USA)", "", 2)
+        self.assertEqual((prof["emulator"], prof["players"], prof["port"]), ("flycast", 2, 19713))
+        self.assertTrue(prof["ggpo"])
+        self.assertIsNone(felink.netplay_profile("dreamcast", "Shenmue (USA)", "1", 2))     # one player: no party
+        self.assertIsNone(felink.netplay_profile("naomi", "kofnw", "", 2))                 # (an arcade set still needs it)
+        self.assertTrue(felink.is_dreamcast({"systems": ["naomi"]}, "/r/dreamcast/MvC2.gdi"))   # who came without it
+        self.assertFalse(felink.is_dreamcast({"systems": ["naomi"]}, "/r/naomi/mvsc2.zip"))
+
+    def test_a_dreamcast_party_starts_from_a_factory_console_and_blank_vmus(self):
+        # GGPO checks the console's memory and the VMUs on the Dreamcast: in the
+        # party they are put aside, the per-game VMU is off, and all comes back.
+        with tempfile.TemporaryDirectory() as home:
+            data = Path(home, ".local", "share", "flycast")
+            data.mkdir(parents=True)
+            for name, body in (("dc_nvmem.bin", b"flash"), ("vmu_save_A1.bin", b"vmu"),
+                               ("T1212N_vmu_save_A1.bin", b"game vmu"), ("mvsc2.zip.nvmem", b"naomi")):
+                Path(data, name).write_bytes(body)
+            prof = felink.netplay_profile("naomi", "Marvel vs. Capcom 2 (USA)", "2", 2)   # (the page's system)
+            link = felink.Link(home, wire=LOOP, ident="aaa")
+            link.profile, link.game, link.number = prof, "Marvel vs. Capcom 2 (USA)", 2
+            link.plan = felink.make_plan(prof, [{"number": 1, "name": "A", "ip": "10.0.0.1"},
+                                                {"number": 2, "name": "B", "ip": "10.0.0.2"}])
+            argv = link.command(["/opt/fliperos/bin/fliperos-kms-run", "flycast", "/r/dreamcast/MvC2.gdi"])
+            self.assertEqual(argv[-1], "/r/dreamcast/MvC2.gdi")
+            self.assertIn("config:PerGameVmu=no", argv[-2])
+            self.assertIn("network:ActAsServer=no,network:server=10.0.0.1", argv[-2])
+            self.assertEqual(sorted(p.name for p in data.iterdir()),
+                             ["T1212N_vmu_save_A1.bin", "dc_nvmem.bin.solo", "mvsc2.zip.nvmem", "vmu_save_A1.bin.solo"])
+            Path(data, "dc_nvmem.bin").write_bytes(b"party flash")
+            Path(data, "vmu_save_A1.bin").write_bytes(b"party vmu")
+            Path(data, "vmu_save_A2.bin").write_bytes(b"party vmu 2")
+            link.leave()
+            self.assertEqual(Path(data, "dc_nvmem.bin").read_bytes(), b"flash")
+            self.assertEqual(Path(data, "vmu_save_A1.bin").read_bytes(), b"vmu")
+            self.assertFalse(Path(data, "vmu_save_A2.bin").exists())
+        # A Naomi party never gets the VMU option.
+        naomi = felink.netplay_profile("naomi", "mvsc2", "2", 2)
+        plan = felink.make_plan(naomi, [{"number": i, "name": "C%d" % i, "ip": "10.0.0.%d" % i} for i in (1, 2)])
+        self.assertNotIn("PerGameVmu", felink.command(naomi, ["flycast", "/r/mvsc2.zip"], plan, 1, "mvsc2")[-2])
+
     def test_with_the_prediction_limit_the_party_runs_in_lockstep(self):
         # The lockstep patch (0005): one frame of input delay and at most two of prediction (the
         # limit must be above the delay, or nobody sends their own input).

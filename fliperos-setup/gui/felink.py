@@ -52,11 +52,16 @@ PORT_PRESENCE, PORT_PARTY, PORT_FILES = 55436, 55437, 55438
 # (config/fliperos-fbneo).
 PORT_NETPLAY = 55435
 # O Flycast tem o net play dele, o GGPO (rollback, UDP 19713), nos jogos de
-# Naomi e Atomiswave: dois jogadores, um em cada gabinete. Com o patch do
-# FliperOS (packaging/patches/flycast, network:GGPOPeers), de dois a quatro
-# gabinetes e ate quatro jogadores, cada gabinete com os seus controles.
+# Naomi, Atomiswave e Dreamcast: dois jogadores, um em cada gabinete. Com o
+# patch do FliperOS (packaging/patches/flycast, network:GGPOPeers), de dois a
+# quatro gabinetes e ate quatro jogadores, cada gabinete com os seus controles.
+# No Dreamcast o GGPO confere tambem a memoria do console (dc_nvmem.bin) e os
+# VMUs: na party todos partem dos de fabrica (flycast_saves), com o VMU A1
+# comum a todos os jogos (PerGameVmu desligado: o nome do de cada jogo vem do
+# disco). O relogio o Flycast ja fixa no GGPO.
 PORT_GGPO = 19713
-GGPO_SYSTEMS = ("naomi", "naomi2", "atomiswave")
+GGPO_SYSTEMS = ("naomi", "naomi2", "atomiswave", "dreamcast")
+DC_PLAYERS = 2          # um jogo do Dreamcast sem o numero de jogadores na lista: dois
 FLYCAST = os.environ.get("FLIPEROS_FLYCAST", "/usr/local/bin/flycast")
 # O Dolphin (GameCube e Wii, ~/roms/dolphin) com o patch do FliperOS
 # (config/dolphin-patches: --netplay host|join): ate quatro gabinetes, um
@@ -779,6 +784,8 @@ def link_args(profile, plan, number):
         delay = online if online is not None else (1 if lockstep else 0)
         opts = ("network:GGPO=yes,network:ActAsServer=%s,network:server=%s,network:GGPODelay=%d,"
                 "network:EnableUPnP=no" % ("yes" if number == 1 else "no", other, delay))
+        if is_dreamcast(profile):
+            opts += ",config:PerGameVmu=no"        # (os VMUs de fabrica de flycast_saves)
         if lockstep:
             opts += ",network:GGPOMaxPrediction=2"
         if profile.get("party"):
@@ -1086,11 +1093,13 @@ def netplay_profile(system_key, name, players, local, sets=None):
     andando, como o net play do RetroArch deixa; o GGPO e o Dolphin precisam
     de todos no comeco. Um console do Batocera filesystem vale pelo que o
     abre (emulator_key)."""
+    system_key = emulator_key(system_key)
     try:
         n = int(players)
     except (TypeError, ValueError):
-        return None
-    system_key = emulator_key(system_key)
+        if (system_key or "").split("/")[0] != "dreamcast":
+            return None
+        n = DC_PLAYERS
     if (system_key or "").split("/")[0] in GGPO_SYSTEMS:
         if n < 2:
             return None
@@ -1263,10 +1272,28 @@ FLYCAST_DATA = os.environ.get("FLIPEROS_FLYCAST_DATA")
 FLYCAST_SAVES = (".nvmem", ".nvmem2", ".eeprom")
 
 
-def flycast_saves(home, rom):
+DC_VMUS = tuple("vmu_save_%s%d.bin" % (port, slot) for port in "ABCD" for slot in (1, 2))
+
+
+DC_EXTS = (".gdi", ".cdi", ".chd", ".cue")   # (o Naomi GD e um .zip com a pasta do CHD)
+
+
+def is_dreamcast(profile, rom=None):
+    """Um jogo do Dreamcast: pelo sistema do perfil ou, de quem entrou sem o
+    jogo (o perfil saiu da pagina), pela imagem do disco."""
+    if any((s or "").split("/")[0] == "dreamcast" for s in (profile or {}).get("systems") or ()):
+        return True
+    return bool(rom) and rom.lower().endswith(DC_EXTS)
+
+
+def flycast_saves(home, rom, dreamcast=False):
     """A memoria salva de um jogo no Flycast (a pasta de dados dele, que no
-    FliperOS e ~/nvram/flycast): NOME_DO_ARQUIVO.nvmem, .nvmem2 e .eeprom."""
+    FliperOS e ~/nvram/flycast): NOME_DO_ARQUIVO.nvmem, .nvmem2 e .eeprom; no
+    Dreamcast, a memoria do console (dc_nvmem.bin) e os VMUs comuns (DC_VMUS;
+    na party o PerGameVmu fica desligado, link_args)."""
     data = FLYCAST_DATA or os.path.join(home, ".local", "share", "flycast")
+    if dreamcast:
+        return [os.path.join(data, name) for name in ("dc_nvmem.bin",) + DC_VMUS]
     name = os.path.basename(rom.rstrip("/"))
     return [os.path.join(data, name + ext) for ext in FLYCAST_SAVES]
 
@@ -1752,7 +1779,10 @@ class Link:
             # difere, e a sessao nao comecava ("Peer verification failed").
             # Na party, todos comecam da memoria de fabrica; a de cada um vai
             # para .solo e volta no fim (leave, ou recover depois de uma queda).
-            self.undo.append(place_files(self.home, [(p, None) for p in flycast_saves(self.home, base[-1])]))
+            if is_dreamcast(prof, base[-1]):
+                prof = dict(prof, systems=["dreamcast"])     # (link_args: os VMUs de fabrica)
+            saves = flycast_saves(self.home, base[-1], is_dreamcast(prof))
+            self.undo.append(place_files(self.home, [(p, None) for p in saves]))
             return command(prof, base, plan, number, self.game)
         if prof.get("dolphin"):
             # O net play do Dolphin: o comando do jogo com as opcoes dele, sem

@@ -228,6 +228,31 @@ def read_quit(path):
     return "me" if re.search(r"(^|\s)end: \d+ frames", text) else None
 
 
+def disc_tracks(path):
+    """Os arquivos que a imagem de um disco cita, na pasta dela: as faixas de
+    um .gdi ("1 0 4 2352 track01.bin 0", o nome entre aspas se tem espaco)
+    e os FILE de um .cue. Os que nao existem ficam de fora."""
+    low = path.lower()
+    if not low.endswith((".gdi", ".cue")):
+        return []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read(65536)
+    except OSError:
+        return []
+    if low.endswith(".gdi"):
+        names = re.findall(r'(?m)^\s*\d+\s+\d+\s+\d+\s+\d+\s+("[^"]+"|\S+)\s+-?\d+', text)
+    else:
+        names = re.findall(r'(?mi)^\s*FILE\s+("[^"]+"|\S+)', text)
+    folder = os.path.dirname(path)
+    out = []
+    for name in names:
+        full = os.path.join(folder, name.strip('"'))
+        if os.path.isfile(full) and full not in out:
+            out.append(full)
+    return out
+
+
 def duel_score(fights, ft):
     """O placar de um duelo pelas lutas: (series [(lado, v1, v2)], [vitorias de 1, de 2]
     no fim). Num FT N cada serie que chegou a N; no jogo livre (0), cada luta."""
@@ -1376,9 +1401,11 @@ class Matchmaker(fefront.Frontend):
     # ── A party online ──
     def game_files(self, g):
         """Os arquivos que a party serve a quem entra sem o jogo: o dele, o pai
-        (num clone) e os extras do perfil (como o link_files do frontend)."""
+        (num clone), as faixas de um disco (.gdi, .cue: disc_tracks) e os
+        extras do perfil (como o link_files do frontend)."""
         system = g["_system"]
         paths = list(self.lib.rom_files(g))
+        paths += [t for p in list(paths) for t in disc_tracks(p)]
         parent = g.get("CloneOf")
         for ext in (system.get("extensions") or [".zip"]) if parent else ():
             path = os.path.join(system["folder"], parent + ext)
