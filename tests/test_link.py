@@ -1406,6 +1406,9 @@ class NetplayTests(unittest.TestCase):
             argv = link.command(["/opt/fliperos/bin/fliperos-kms-run", "flycast", "/r/dreamcast/MvC2.gdi"])
             self.assertEqual(argv[-1], "/r/dreamcast/MvC2.gdi")
             self.assertIn("config:PerGameVmu=no", argv[-2])
+            self.assertIn("config:Dreamcast.Region=1,config:Dreamcast.Broadcast=0,config:Dreamcast.Language=1", argv[-2])
+            # The same ports on every cabinet: a controller with one VMU per player, the rest empty.
+            self.assertIn("input:device2=0,input:device2.1=1,input:device2.2=10,input:device3=10", argv[-2])
             self.assertIn("network:ActAsServer=no,network:server=10.0.0.1", argv[-2])
             self.assertEqual(sorted(p.name for p in data.iterdir()),
                              ["T1212N_vmu_save_A1.bin", "dc_nvmem.bin.solo", "mvsc2.zip.nvmem", "vmu_save_A1.bin.solo"])

@@ -62,6 +62,22 @@ PORT_NETPLAY = 55435
 PORT_GGPO = 19713
 GGPO_SYSTEMS = ("naomi", "naomi2", "atomiswave", "dreamcast")
 DC_PLAYERS = 2          # um jogo do Dreamcast sem o numero de jogadores na lista: dois
+DC_PARTY_CONFIG = ("config:PerGameVmu=no,config:Dreamcast.Region=1,config:Dreamcast.Broadcast=0,"
+                   "config:Dreamcast.Language=1,network:ISPUsername=flycast1")
+# Os aparelhos das portas tambem entram na conferencia (os dados de cada VMU
+# ligado): na party, um controle com um VMU por jogador e o resto vazio, igual
+# em todos (o gabinete pode ter controles e VMUs a mais na config dele).
+DC_CONTROLLER, DC_VMU, DC_NONE = 0, 1, 10        # (MapleDeviceType do Flycast)
+
+
+def dc_party_config(players):
+    """As opcoes do -config de uma party de Dreamcast (DC_PARTY_CONFIG e as portas)."""
+    ports = []
+    for i in range(1, 5):
+        on = i <= players
+        ports.append("input:device%d=%d,input:device%d.1=%d,input:device%d.2=%d" % (
+            i, DC_CONTROLLER if on else DC_NONE, i, DC_VMU if on else DC_NONE, i, DC_NONE))
+    return DC_PARTY_CONFIG + "," + ",".join(ports)
 FLYCAST = os.environ.get("FLIPEROS_FLYCAST", "/usr/local/bin/flycast")
 # O Dolphin (GameCube e Wii, ~/roms/dolphin) com o patch do FliperOS
 # (config/dolphin-patches: --netplay host|join): ate quatro gabinetes, um
@@ -785,7 +801,10 @@ def link_args(profile, plan, number):
         opts = ("network:GGPO=yes,network:ActAsServer=%s,network:server=%s,network:GGPODelay=%d,"
                 "network:EnableUPnP=no" % ("yes" if number == 1 else "no", other, delay))
         if is_dreamcast(profile):
-            opts += ",config:PerGameVmu=no"        # (os VMUs de fabrica de flycast_saves)
+            # Os VMUs de fabrica (flycast_saves) e, fixos, o que o Flycast escreve
+            # na memoria do console antes de o GGPO a conferir: a regiao, o
+            # sistema de TV, a lingua e o nome do provedor (os de fabrica dele).
+            opts += "," + dc_party_config(sum(m.get("take", 1) for m in plan["members"]))
         if lockstep:
             opts += ",network:GGPOMaxPrediction=2"
         if profile.get("party"):
