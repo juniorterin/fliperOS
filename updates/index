@@ -124,3 +124,4 @@
 121	d79fb3d0ea05b4f2e82f44cdc1ddaac55885d170	ee61471010de94f488244c4d69d48bf806ddf0c96e7678f3dcc654004d61fc38	no	ROM packages in parts, a clone's parent art, and short names for long packages
 122	5a3da1ed627759ca32f1d085ceca18c2f73ac75c	d8f019fc9b500c0026973ea817fb48d84019c14b996134e9e58cb7ed6c38a58c	no	ROM packages: the art the frontends show and what each emulator needs
 123	bc393b56e279130adb43a188d3f2bfb1186657f4	8674e8f9957c9f9379d94b9d9c96ade6a5054d7bb6daaac7d7a56f6fb307e97c	no	ROM packages: one line per system, Naomi apart from Atomiswave and Dreamcast
+124	704e91073e0c54c1235de6a21c982391c9d1043d	a6605b8a0c6c0b87e7d581ee855a3108eadd4f944f026629b2454366c5fe52a9	no	FliperOS Matchmaker: online duels and parties, rollback in GroovyMAME, Dreamcast online
