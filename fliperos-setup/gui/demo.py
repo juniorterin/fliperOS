@@ -411,7 +411,7 @@ def system():
         ("services", "Services", "SSH, network share, Wi-Fi: at boot, after boot or off."),
         ("quirks", "Quirks (USB device fixes)", "Kernel fixes for a USB device read wrong: encoders, guns, disks."),
         ("password", "Password", "The password of the fliperos user: login, SSH and network share."),
-        ("update", "System Update", "Download and install the updates of all packages."),
+        ("update", "System Update", "The FliperOS updates and the updates of all packages."),
         ("version", "FliperOS version", "Choose the update to use: an earlier one or the newest."),
         ("whatsnew", "What's new", "The changelog of each FliperOS version and the updates installed."),
         ("debug", "Debug mode (off)", "Show boot and emulator messages on screen to find a problem."),

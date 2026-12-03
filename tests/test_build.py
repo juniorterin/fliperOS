@@ -22717,6 +22717,70 @@ class GuiMenuIconTests(unittest.TestCase):
         self.assertEqual(missing, {}, 'draw these in gui/theme.py, or alias them to an existing icon')
 
 
+class PagerRpgTests(unittest.TestCase):
+    """O What's new (ui_pager ... rpg): o texto corre letra a letra, uma
+    pagina da caixa por vez, como o dialogo de um RPG."""
+    GUI = ROOT / "fliperos-setup/gui"
+
+    def test_wiring(self):
+        ui = (ROOT / "fliperos-setup/lib/ui.sh").read_text()
+        self.assertIn('ui_gui_call pager "$1" "$content" "${3:-}" "${4:-}"', ui)
+        serve = (self.GUI / "serve.py").read_text()
+        self.assertIn('rpg=a[3:4] == ["rpg"]', serve)
+        for path in ("screens/patches.sh", "screens/whatsnew.sh"):
+            for line in (ROOT / "fliperos-setup" / path).read_text().splitlines():
+                if "ui_pager \"What's new" in line:
+                    self.assertTrue(line.rstrip().endswith(" inicio rpg"), line)
+
+    @unittest.skipUnless(importlib.util.find_spec("pygame"), "sem o pygame")
+    def test_types_skips_and_turns_pages(self):
+        os.environ["SDL_VIDEODRIVER"] = "dummy"
+        os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
+        sys.path.insert(0, str(self.GUI))
+        try:
+            import pygame
+            pygame.init()
+            import widgets
+            content = "Update 124: FliperOS Matchmaker\n\n" + "\n".join("- line %d" % i for i in range(30)) + "\n\n"
+            pager = widgets.Pager("WHAT'S NEW", content, True, rpg=True)
+            self.assertEqual(pager.top, 0)
+            self.assertIn(0, pager.heads)
+            self.assertNotIn(2, pager.heads)
+            self.assertEqual(pager.lines[-1], "- line 29")      # sem as vazias do fim
+            # Comeca vazia e corre com o tempo.
+            self.assertTrue(pager.typing())
+            pager.typing_from -= 0.1
+            self.assertEqual(pager.tick(), "redraw")
+            self.assertTrue(0 < pager.shown < pager.page_chars())
+            surf = pygame.Surface((widgets.T.WIDTH, widgets.T.HEIGHT), pygame.SRCALPHA)
+            pager.draw(surf, {})
+            # O botao com o texto correndo mostra a pagina toda; depois, a proxima.
+            self.assertIsNone(pager.key("enter"))
+            self.assertFalse(pager.typing())
+            self.assertEqual(pager.tick(), "redraw")           # a setinha da proxima pisca
+            self.assertIsNone(pager.key("enter"))
+            self.assertEqual(pager.top, pager.ROWS)
+            self.assertTrue(pager.typing())
+            # Para cima volta uma pagina, ja inteira.
+            pager.key("up")
+            self.assertEqual(pager.top, 0)
+            self.assertFalse(pager.typing())
+            pager.draw(surf, {})
+            # Na ultima pagina, inteira, o Enter sai; o Esc sai sempre.
+            pager.key("down")
+            pager.key("down")
+            self.assertEqual(pager.key("enter"), ("back", None))
+            self.assertEqual(widgets.Pager("X", content, True, rpg=True).key("esc"), ("back", None))
+            # Sem rpg, o de sempre: tudo a vista e a rolagem por linha.
+            plain = widgets.Pager("LOG", content, True)
+            self.assertFalse(plain.typing())
+            self.assertIsNone(plain.tick())
+            plain.key("down")
+            self.assertEqual(plain.top, 1)
+        finally:
+            sys.path.remove(str(self.GUI))
+
+
 class SlotGridTests(unittest.TestCase):
     """Map controllers: as oito vagas de player em cartoes, duas por linha, com o desenho minimalista do controle e o
     nome que corre no cartao escolhido (gui/widgets.py SlotGrid)."""

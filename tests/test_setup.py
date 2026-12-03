@@ -10897,6 +10897,7 @@ class RomCleanerTests(Base):
 
     def update_screen(self, check, plan, apply_rc=0, script="", notes=""):
         calls = self.env.dir / "upd.calls"
+        calls.unlink(missing_ok=True)
         self.env.stub("fliperos-update", """
             echo "$*" >> %s
             out=""
@@ -10916,6 +10917,7 @@ class RomCleanerTests(Base):
             ui_msg() { printf 'msg:%%s\\n' "$*"; }
             ui_yesno() { return 1; }
             ui_pager() { echo "pager:$1:$(cat "$2")"; }
+            ui_info() { :; }
             run_with_progress() { shift 2; "$@" > /dev/null; }
         """ % (SETUP, SETUP, SETUP) + script, dict(self.vars, PATCH_BIN=str(self.env.bin / "fliperos-update")))
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -10926,56 +10928,135 @@ class RomCleanerTests(Base):
         out, calls = self.update_screen("", "", script="ui_menu() { echo menu >&2; }; screen_update_check")
         self.assertNotIn("menu", out)
         self.assertEqual(calls, "check\n")
-        # Com um: os titulos, os arquivos mudados aqui e "Agora nao".
-        plan = "pending=2\nchanged=9\nexact=yes\n" + "".join("local\t/etc/f%d\n" % i for i in range(8))
-        out, calls = self.update_screen("1\tno\tFix menu\n2\tyes\tNew core\n", plan, script="""
+        # Com dois: uma tela so, com os titulos e os tres botoes. Nada e
+        # baixado antes de escolher (nem as notas, nem o ensaio).
+        out, calls = self.update_screen("1\tno\tFix menu\n2\tyes\tNew core\n", "", script="""
             ui_menu() {
-              printf 'text:%%s\\n' "$2" >&2
-              printf 'item:%%s\\n' "${@:4}" >&2
-              echo x >> "$PATCH_BACKUPS.menus"
-              [[ $(wc -l < "$PATCH_BACKUPS.menus") == 1 ]] && echo files || echo later
+              printf 'text:%s\\n' "$2" >&2
+              printf 'item:%s\\n' "${@:4}" >&2
+              echo later
             }
-            PATCH_BACKUPS=%s/backups
             screen_update_check
-        """ % self.env.dir)
-        self.assertIn("2 part(s), applied in order", out)
-        self.assertIn("  1. Fix menu", out)
-        self.assertIn("  /etc/f5", out)
-        self.assertNotIn("  /etc/f6\n", out.split("pager:")[0])
-        self.assertIn("...and 2 more (View the files)", out)
-        self.assertIn("pager:Files the update replaces:/etc/f0", out)
-        self.assertNotIn("What's new", out)
-        self.assertNotIn("item:notes", out)
+        """)
+        # Curto, para caber no tubo: os titulos ficam no "Read what changes".
+        self.assertIn("text:FliperOS updates 1 to 2 are ready. The computer restarts at the end.\n", out)
+        self.assertNotIn("Fix menu", out)
+        self.assertIn("item:apply|Install now", out)
+        self.assertIn("item:notes|Read what changes", out)
         self.assertIn("item:later|Not now (installs when the cabinet powers off)", out)
-        self.assertNotIn("apply", calls)
-        # Aplicar: o update roda e diz como ficou.
-        out, calls = self.update_screen("1\tno\tFix menu\n", "pending=1\nchanged=0\nexact=yes\n",
-                                        script='ui_menu() { echo "$2" >&2; echo apply; }; screen_update_check')
-        self.assertIn("No file changed on this machine is replaced.", out)
+        self.assertNotIn("pager:", out)
+        self.assertEqual(calls, "check\n")
+        # Instalar: a tela, uma barra (sem o ensaio antes) e o fim.
+        out, calls = self.update_screen("1\tno\tFix menu\n", "", script="""
+            ui_menu() { echo "menu:$2" >&2; echo apply; }
+            screen_update_check
+        """)
+        self.assertIn("menu:FliperOS update 1 is ready.\n", out)
+        self.assertEqual(out.count("menu:"), 1)
+        self.assertNotIn("restarts", out)
+        self.assertEqual([c.split()[0] for c in calls.splitlines()], ["check", "apply"])
         self.assertIn("apply --progress --result", calls)
         self.assertIn("msg:FliperOS update FliperOS is up to date (update 1).", out)
-        out, _ = self.update_screen("1\tno\tFix\n", "pending=1\n", apply_rc=1,
+        self.assertIn("Setup > System > What's new", out)
+        out, _ = self.update_screen("1\tno\tFix\n", "", apply_rc=1,
                                     script="ui_menu() { echo apply; }; screen_update_check")
         self.assertIn("The update did not finish.", out)
+        self.assertNotIn("up to date", out)
 
-    def test_update_screen_shows_the_changelog_first(self):
-        # O que muda vem antes da pergunta, com rolagem, e pode ser lido de
-        # novo pelo menu.
-        out, calls = self.update_screen("1\tno\tFix menu\n", "pending=1\nchanged=0\nexact=yes\n",
+    def test_update_screen_reads_the_notes_only_when_asked(self):
+        # As notas vem pelo botao (uma vez so, mesmo lidas duas vezes) e a
+        # mesma tela volta para instalar.
+        out, calls = self.update_screen("1\tno\tFix menu\n", "",
                                         notes="Update 1: Fix menu\n\n- The grid keeps its place.\n", script="""
+            ui_info() { echo "info:$2"; }
             ui_menu() {
-              printf 'item:%%s\\n' "${@:4}" >&2
               echo x >> "$PATCH_BACKUPS.menus"
-              [[ $(wc -l < "$PATCH_BACKUPS.menus") == 1 ]] && echo notes || echo later
+              case $(wc -l < "$PATCH_BACKUPS.menus") in 1 | 2) echo notes ;; *) echo apply ;; esac
             }
             PATCH_BACKUPS=%s/backups
             screen_update_check
         """ % self.env.dir)
         self.assertEqual(out.count("pager:What's new in this FliperOS update:Update 1: Fix menu"), 2)
         self.assertIn("- The grid keeps its place.", out)
-        self.assertLess(out.index("pager:What's new"), out.index("item:apply|Apply now"))
-        self.assertIn("item:notes|Read what changes", out)
-        self.assertEqual(calls.splitlines()[:2], ["check", "notes"])
+        self.assertEqual(out.count("info:Reading what changes..."), 1)
+        self.assertEqual([c.split()[0] for c in calls.splitlines()], ["check", "notes", "apply"])
+        self.assertIn("up to date (update 1)", out)
+        # Sem as notas (a rede caiu): ao menos os titulos.
+        out, _ = self.update_screen("1\tno\tFix menu\n", "", script="""
+            ui_info() { :; }
+            ui_menu() {
+              echo x >> "$PATCH_BACKUPS.menus2"
+              [[ $(wc -l < "$PATCH_BACKUPS.menus2") == 1 ]] && echo notes || echo later
+            }
+            PATCH_BACKUPS=%s/backups
+            screen_update_check
+        """ % self.env.dir)
+        self.assertIn("pager:What's new in this FliperOS update:Update 1: Fix menu", out)
+
+    def test_update_done_does_not_repeat_whats_new_or_the_reload_notice(self):
+        # Depois do update desta tela: o What's new fica visto com a versao do
+        # Setup novo em disco, e o Setup reabre sem o aviso "was updated".
+        d = self.env.dir / "newsetup"
+        d.mkdir()
+        (d / "fliperos-setup").write_text("#!/bin/bash\nFLIPEROS_SETUP_VERSION=9.9\n")
+        out, _ = self.update_screen("", "", script="""
+            whatsnew_seen() { echo "seen:$FLIPEROS_SETUP_VERSION"; }
+            SETUP_DIR=%s FLIPEROS_SETUP_VERSION=1.0
+            update_done_quiet
+            echo "quiet:$SETUP_JUST_UPDATED version:$FLIPEROS_SETUP_VERSION"
+        """ % d)
+        self.assertIn("seen:9.9", out)
+        self.assertIn("quiet:1 version:1.0", out)
+        menu = (SETUP / "screens" / "main-menu.sh").read_text()
+        reload = menu.split("screen_reload_if_updated() {")[1].split("\n}\n")[0]
+        self.assertIn('[[ -n ${SETUP_JUST_UPDATED:-} ]] ||\n    ui_msg "FliperOS Setup" "FliperOS Setup was updated', reload)
+        # A troca de versao tambem.
+        screen = (SETUP / "screens" / "patches.sh").read_text()
+        goto = screen.split("screen_update_version() {")[1]
+        self.assertIn('rm -f "$result"\n    update_done_quiet\n', goto)
+
+    def test_system_update_installs_fliperos_and_the_packages_in_one_bar(self):
+        # Setup > System > System Update: os updates do FliperOS na mesma tela
+        # do boot, com os pacotes na mesma barra; sem nenhum, so os pacotes.
+        r = self.env.run("""
+            source %s/lib/ui.sh
+            source %s/screens/progress.sh
+            source %s/screens/setup-menu.sh
+            is_live() { return 1; }
+            ui_info() { :; }
+            ui_yesno() { echo "yesno:$2"; return 1; }
+            screen_update_install() { echo "install:$2:$1"; }
+            patch_pending() { printf '7\\tno\\tFix\\n'; }
+            screen_update
+            patch_pending() { :; }
+            screen_update
+            patch_pending() { return 1; }
+            screen_update
+            is_live() { return 0; }
+            screen_update
+        """ % (SETUP, SETUP, SETUP))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = r.stdout.splitlines()
+        self.assertEqual(lines, ["install:packages:7\tno\tFix",
+                                 "yesno:FliperOS is up to date. Download and install the updates of all packages now?",
+                                 "yesno:Download and install the updates of all packages now?",
+                                 "yesno:Download and install the updates of all packages now?"])
+        # A barra: o FliperOS ate 60%, os pacotes de 60 a 100; uma falha no
+        # primeiro para tudo.
+        out = self.env.out("""
+            patch_apply() { printf '@step 50 Copying files\\n@msg hi\\n@step 100 Update 7 applied\\n'; }
+            update_run() { printf '@step 2 Updating the package lists\\n@pct 50\\n@step 100 System up to date\\n'; }
+            update_all /dev/null
+        """).splitlines()
+        self.assertEqual(out, ["@step 30 Copying files", "@msg hi", "@step 60 Update 7 applied",
+                               "@step 60 Updating the package lists", "@pct 80", "@step 100 System up to date"])
+        r = self.env.run("""
+            patch_apply() { echo '@fail x|broken'; return 1; }
+            update_run() { echo ran; }
+            update_all /dev/null
+        """)
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("ran", r.stdout)
 
     def version_screen(self, versions, script, goto_rc=0, goto_out="back\t61\tyes\t/b\tScanlines\nlevel=61\n"):
         calls = self.env.dir / "ver.calls"
@@ -12171,6 +12252,7 @@ class ReloadTests(Base):
         reload = menu.split("screen_reload_if_updated() {")[1].split("\n}\n")[0]
         self.assertIn('$(setup_stamp) != "$SETUP_STAMP"', reload)
         self.assertIn('exec "$SETUP_DIR/fliperos-setup" "${SETUP_ARGS[@]}"', reload)
+        self.assertIn("SETUP_JUST_UPDATED", reload)
         # No comeco dos dois menus do sistema instalado.
         for path, name in (("main-menu.sh", "screen_main_menu"), ("setup-menu.sh", "screen_setup_menu"),
                            ("setup-menu.sh", "screen_setup_games"), ("setup-menu.sh", "screen_setup_system")):

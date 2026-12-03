@@ -1031,8 +1031,10 @@ ui_qr_wait() {
   return "$rc"
 }
 
-# ui_pager TITULO ARQUIVO [inicio] mostra o fim de um arquivo longo (log)
-# com rolagem; com "inicio", o comeco (uma lista). O conteudo vai como
+# ui_pager TITULO ARQUIVO [inicio] [rpg] mostra o fim de um arquivo longo
+# (log) com rolagem; com "inicio", o comeco (uma lista). Com "rpg" (o What's
+# new), na interface grafica o texto corre letra a letra, uma pagina por vez,
+# como o dialogo de um RPG. O conteudo vai como
 # argumento (ate 128 KB): a entrada padrao do gum tem de ser o teclado.
 ui_pager() {
   local content
@@ -1042,7 +1044,7 @@ ui_pager() {
     content=$(tail -n 400 "$2" 2> /dev/null)
   fi
   if ui_gui_alive; then
-    ui_gui_call pager "$1" "$content" "${3:-}"
+    ui_gui_call pager "$1" "$content" "${3:-}" "${4:-}"
     return 0
   fi
   ui_size

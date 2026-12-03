@@ -97,6 +97,18 @@ update_heal_sources() {
   return 0
 }
 
+# update_all RESULTADO: os updates do FliperOS (patch_apply, ate 60% da
+# barra) e depois os pacotes (update_run), numa barra so: o Setup > System >
+# System Update com updates do FliperOS pendentes.
+update_all() {
+  local rc
+  patch_apply "$1" | ev_scale 0 60
+  rc=${PIPESTATUS[0]}
+  ((rc == 0)) || return "$rc"
+  update_run | ev_scale 60 100
+  return "${PIPESTATUS[0]}"
+}
+
 # update_run atualiza o sistema falando com a tela por eventos.
 update_run() {
   local rc

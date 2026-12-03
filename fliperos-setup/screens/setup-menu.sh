@@ -229,7 +229,7 @@ screen_setup_system() {
       "quirks|Quirks (USB device fixes)|Kernel fixes for a USB device read wrong: encoders, guns, disks." \
       "password|Password|The password of the fliperos user: login, SSH and network share." \
       "cabinetname|Cabinet name|The name the other cabinets see in party and link play." \
-      "update|System Update|Download and install the updates of all packages." \
+      "update|System Update|The FliperOS updates and the updates of all packages." \
       "version|FliperOS version|Choose the update to use: an earlier one or the newest." \
       "whatsnew|What's new|The changelog of each FliperOS version and the updates installed." \
       "debug|Debug mode ($(debug_enabled && echo on || echo off))|Show boot and emulator messages on screen to find a problem." \
@@ -2888,7 +2888,23 @@ screen_cabinet_name() {
 # ── Atualizacao ──────────────────────────────────────────────────
 
 screen_update() {
-  ui_yesno "System Update" "Download and install the updates of all packages now?" yes || return 0
+  local list="" ask="Download and install the updates of all packages now?"
+  # Os updates do FliperOS primeiro, na mesma tela do boot, e os pacotes na
+  # mesma barra (update_all). Sem nenhum (ou na midia de instalacao), so os
+  # pacotes.
+  if ! is_live; then
+    ui_info "System Update" "Checking for updates..."
+    if list=$(patch_pending 2> /dev/null); then
+      ask="FliperOS is up to date. $ask"
+    else
+      list=""
+    fi
+  fi
+  if [[ -n $list ]]; then
+    screen_update_install "$list" packages
+    return 0
+  fi
+  ui_yesno "System Update" "$ask" yes || return 0
   if run_with_progress "System Update" "" update_run; then
     ui_msg "System Update" "The system is up to date."
   fi

@@ -523,7 +523,7 @@ class Server:
             action, _ = self.ask(screen, cmd)
             return {"select": 0, "timeout": 124}.get(action, 1), ""
         if cmd == "pager":
-            self.ask(W.Pager(plain(a[0]), plain(a[1]), a[2] == "inicio"), cmd)
+            self.ask(W.Pager(plain(a[0]), plain(a[1]), a[2] == "inicio", rpg=a[3:4] == ["rpg"]), cmd)
             return 0, ""
         if cmd == "progress":
             # titulo, alvo, porcento, etapa, rodape, estilo, mensagens...

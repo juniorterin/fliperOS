@@ -11,7 +11,7 @@ screen_whatsnew_check() {
   whatsnew_text > "$text"
   if [[ -s $text ]]; then
     log_info "What's new: FliperOS $FLIPEROS_SETUP_VERSION, update $(whatsnew_level)"
-    ui_pager "What's new in FliperOS" "$text" inicio
+    ui_pager "What's new in FliperOS" "$text" inicio rpg
   fi
   rm -f "$text"
   whatsnew_seen
@@ -24,7 +24,7 @@ screen_whatsnew() {
   text=$(mktemp)
   whatsnew_text all > "$text"
   if [[ -s $text ]]; then
-    ui_pager "What's new in FliperOS" "$text" inicio
+    ui_pager "What's new in FliperOS" "$text" inicio rpg
   else
     ui_msg "What's new in FliperOS" "This is FliperOS $FLIPEROS_SETUP_VERSION." "The changelog is not on this system."
   fi

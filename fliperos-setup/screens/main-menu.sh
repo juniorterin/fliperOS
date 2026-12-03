@@ -43,7 +43,10 @@ screen_reload_if_updated() {
   [[ -n ${SETUP_STAMP:-} && $(setup_stamp) != "$SETUP_STAMP" ]] || return 0
   [[ -x $SETUP_DIR/fliperos-setup ]] || return 0
   log_info "fliperos-setup foi atualizado com a tela aberta: reabrindo"
-  ui_msg "FliperOS Setup" "FliperOS Setup was updated while it was open." "" "It reopens now, with the new version."
+  # Pelo update desta mesma tela (update_done_quiet): reabre sem perguntar
+  # nada, a pessoa ja viu "up to date".
+  [[ -n ${SETUP_JUST_UPDATED:-} ]] ||
+    ui_msg "FliperOS Setup" "FliperOS Setup was updated while it was open." "" "It reopens now, with the new version."
   restore_terminal
   exec "$SETUP_DIR/fliperos-setup" "${SETUP_ARGS[@]}"
 }

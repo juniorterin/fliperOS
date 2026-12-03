@@ -24,6 +24,10 @@ CONTENT_Y = 40
 # Ate quantos itens um menu vai no carrossel de azulejos (mais, na lista): o
 # Setup > Games > Frontend inteiro cabe (os frontends, Add e Edit a custom).
 CAROUSEL_MAX = 14
+# Os menus principais (o do gabinete e o da midia de instalacao): so eles tem
+# a linha de placar (rede, disco) e o uso da rede. Um titulo que so comeca
+# com "FliperOS" ("FliperOS update") nao: o texto dele ia por cima.
+MAIN_MENUS = ("FliperOS", "FliperOS Setup")
 # A altura de uma linha do paragraph().
 TEXT_ROW = 12
 
@@ -568,7 +572,7 @@ class Menu(Animated):
 
     def draw_carousel(self, surf, ctx):
         frame(surf, ctx, self.title, [("< >", "SELECT"), ("ENTER", "OK"), ("ESC", "BACK")],
-              score=self.title.startswith("FliperOS"))
+              score=self.title in MAIN_MENUS)
         n = len(self.entries)
         notes = self.notes()
         # Com mais de uma linha de texto em cima, o carrossel encolhe: o
@@ -666,7 +670,7 @@ class Menu(Animated):
             for i in range(n):
                 color = T.PINK if i == self.cursor else T.LINE
                 pygame.draw.rect(surf, color, (T.WIDTH // 2 - n * 5 + 2 + i * 10, T.HEIGHT - 40, 6, 6))
-        if self.title.startswith("FliperOS"):
+        if self.title in MAIN_MENUS:
             # O uso da rede, a esquerda dos pontos.
             net_usage(surf, T.SAFE_X, T.HEIGHT - 41, T.WIDTH // 2 - n * 5 - 8)
         if self.title == "FliperOS" and ctx.get("version"):
@@ -2727,13 +2731,79 @@ class Pager:
 
     ROWS, COLS = 17, 36
     BULLET = re.compile(r"\s*(?:[-*]|\d+\.)\s+")
+    # rpg: o texto corre letra a letra, uma pagina da caixa por vez, como o
+    # dialogo de um RPG (o What's new). Letras por segundo; uma linha vazia
+    # conta como uma letra.
+    CPS = 80
+    _drawn = 0.0                # Animated.tick (a setinha piscando)
+    # Os titulos do What's new (lib/whatsnew.sh e as notas do fliperos-update):
+    # "Update 124: ...", "- 124. ...", "FliperOS 0.31", "This is FliperOS ...".
+    HEAD = re.compile(r"(Update \d+:|- \d+\. |FliperOS \d|This is FliperOS|Updates installed:)")
 
-    def __init__(self, title, content, start=False):
+    def __init__(self, title, content, start=False, rpg=False):
         self.title = title
         self.lines = []
+        # As linhas (ja quebradas) do titulo de cada update: no rpg, amarelas.
+        self.heads = set()
         for line in content.split("\n"):
-            self.lines += self.fold(line.expandtabs(4).rstrip())
-        self.top = 0 if start else max(0, len(self.lines) - self.ROWS)
+            folded = self.fold(line.expandtabs(4).rstrip())
+            if self.HEAD.match(line):
+                self.heads.update(range(len(self.lines), len(self.lines) + len(folded)))
+            self.lines += folded
+        self.rpg = rpg
+        if rpg:
+            # Some as linhas vazias do fim: a ultima pagina nao fica vazia.
+            while self.lines and not self.lines[-1].strip():
+                self.lines.pop()
+            self.top = 0
+            self.typing_from = time.monotonic()
+            self.shown = 0
+        else:
+            self.top = 0 if start else max(0, len(self.lines) - self.ROWS)
+
+    def page(self):
+        return self.lines[self.top:self.top + self.ROWS]
+
+    def page_chars(self):
+        return sum(max(1, len(line)) for line in self.page())
+
+    def typing(self):
+        return self.rpg and self.shown < self.page_chars()
+
+    def turn(self, top):
+        """Vai para a pagina que comeca em top, e ela corre de novo."""
+        self.top = top
+        self.typing_from = time.monotonic()
+        self.shown = 0
+
+    def tick(self):
+        if not self.rpg:
+            return None
+        if self.typing():
+            self.shown = min(self.page_chars(), int((time.monotonic() - self.typing_from) * self.CPS))
+            return "redraw"
+        # A setinha da proxima pagina pisca.
+        if self.top + self.ROWS < len(self.lines):
+            return Animated.tick(self)
+        return None
+
+    def rpg_key(self, k):
+        """Como num RPG: o botao com o texto correndo mostra a pagina toda;
+        com ela inteira, vai para a proxima (na ultima, sai). Para cima volta
+        uma pagina, ja inteira."""
+        if k == "esc":
+            return ("back", None)
+        if k in ("enter", "down", "right", "pgdn"):
+            if self.typing():
+                self.shown = self.page_chars()
+            elif self.top + self.ROWS < len(self.lines):
+                self.turn(self.top + self.ROWS)
+            elif k == "enter":
+                return ("back", None)
+        elif k in ("up", "left", "pgup") and self.top > 0:
+            self.top = max(0, self.top - self.ROWS)
+            self.shown = self.page_chars()
+        return None
 
     @classmethod
     def fold(cls, line):
@@ -2754,6 +2824,8 @@ class Pager:
         return out
 
     def key(self, k):
+        if self.rpg:
+            return self.rpg_key(k)
         last = max(0, len(self.lines) - self.ROWS)
         step = {"up": -1, "down": 1, "pgup": -self.ROWS, "pgdn": self.ROWS, "left": -self.ROWS,
                 "right": self.ROWS}.get(k)
@@ -2764,6 +2836,9 @@ class Pager:
         return None
 
     def draw(self, surf, ctx):
+        if self.rpg:
+            self.draw_rpg(surf, ctx)
+            return
         frame(surf, ctx, self.title, [("UP DOWN", "SCROLL"), ("ENTER", "BACK")])
         pygame.draw.rect(surf, T.BG_DEEP, (T.SAFE_X - 4, 34, T.SAFE_W + 8, self.ROWS * 10 + 6))
         for i, line in enumerate(self.lines[self.top:self.top + self.ROWS]):
@@ -2774,6 +2849,29 @@ class Pager:
             size = max(8, h * self.ROWS // len(self.lines))
             pos = (h - size) * self.top // (len(self.lines) - self.ROWS)
             pygame.draw.rect(surf, T.PINK, (T.SAFE_X + T.SAFE_W + 1, 37 + pos, 2, size))
+
+    def draw_rpg(self, surf, ctx):
+        more = self.top + self.ROWS < len(self.lines)
+        action = "SKIP" if self.typing() else ("NEXT" if more else "OK")
+        frame(surf, ctx, self.title, [("ENTER", action), ("ESC", "BACK")])
+        box = (T.SAFE_X - 4, 34, T.SAFE_W + 8, self.ROWS * 10 + 6)
+        pygame.draw.rect(surf, T.BG_DEEP, box)
+        # A moldura da caixa de dialogo: rosa, com o fio roxo por dentro.
+        pygame.draw.rect(surf, T.PINK, box, 1)
+        pygame.draw.rect(surf, T.PURPLE, (box[0] + 2, box[1] + 2, box[2] - 4, box[3] - 4), 1)
+        left = self.shown
+        for i, line in enumerate(self.page()):
+            if left <= 0:
+                break
+            part = line[:left]
+            left -= max(1, len(line))
+            # O titulo de cada update em amarelo, como o nome de quem fala.
+            color = T.YELLOW if self.top + i in self.heads else T.FG
+            text(surf, part, color, T.SAFE_X, 38 + i * 10)
+        if not self.typing() and more and int(time.monotonic() * 3) % 2 == 0:
+            # A setinha da proxima pagina, no canto da caixa.
+            x, y = box[0] + box[2] - 12, box[1] + box[3] - 9
+            pygame.draw.polygon(surf, T.PINK, [(x, y), (x + 6, y), (x + 3, y + 4)])
 
 
 class Live:

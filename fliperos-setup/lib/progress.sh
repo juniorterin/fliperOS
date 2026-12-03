@@ -20,6 +20,26 @@ ev_pct() {
   printf '@pct %s\n' "$1"
 }
 
+# ev_scale DE ATE: um filtro que poe o @step/@pct de uma operacao (0 a 100)
+# no trecho DE..ATE da barra, para duas operacoes numa barra so (update_all).
+ev_scale() {
+  local from=$1 to=$2 line rest pct
+  while IFS= read -r line; do
+    case $line in
+      "@step "*)
+        rest=${line#@step }
+        pct=${rest%% *}
+        [[ $pct =~ ^[0-9]+$ ]] && line="@step $((from + pct * (to - from) / 100))${rest#"$pct"}"
+        ;;
+      "@pct "*)
+        pct=${line#@pct }
+        [[ $pct =~ ^[0-9]+$ ]] && line="@pct $((from + pct * (to - from) / 100))"
+        ;;
+    esac
+    printf '%s\n' "$line"
+  done
+}
+
 ev_msg() {
   printf '@msg %s\n' "$*"
   log_info "progresso: $*"
