@@ -826,8 +826,8 @@ class Matchmaker(fefront.Frontend):
         return []
 
     def row_side(self, game, level, extra):
-        """A ponta direita da linha: as luvas (alguem procura duelo), o boneco e
-        quantos jogam; o jogo que este gabinete nao tem, a seta de baixar."""
+        """A ponta direita da linha: o boneco e quantos jogam (so cartas de
+        duelo: quantas, em rosa); o jogo que este gabinete nao tem, a seta de baixar."""
         if level or self.gid_of(game) is None:
             return None
         mmv, T = self.mmv, self.T
@@ -838,8 +838,11 @@ class Matchmaker(fefront.Frontend):
         players, looking = c.get("players", 0), c.get("looking", 0)
         if not players and not looking:
             return None
+        # O numero na coluna do de ONLINE NOW e RECENT (lx + lw - 6); com a
+        # estrela do favorito ali, antes dela.
+        shift = 0 if game.get("Favourite") == "1" else 6
         w = mmv.counts_width(players, looking)
-        return w, lambda ui, right, y, on: mmv.counts_tail(ui, right, y, players, looking), T.YELLOW
+        return w, lambda ui, right, y, on: mmv.counts_tail(ui, right + shift, y, players, looking), T.YELLOW
 
     def list_panel(self, ui, game, x, y, now):
         """No painel, depois dos icones do jogo: quantos estao online e

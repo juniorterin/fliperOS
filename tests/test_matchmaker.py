@@ -688,9 +688,9 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(prober.handled, [{"t": "probe", "from": 32, "data": {}}])
         self.assertEqual(mm.snap["looking"][0]["rtt"], 95)
 
-    def test_a_game_with_duel_cards_only_is_online_now_with_the_gloves(self):
+    def test_a_game_with_duel_cards_only_is_online_now_with_how_many(self):
         # Nobody plays it, but someone can be called to a duel there (a duel
-        # card): it is in ONLINE NOW, the row shows the gloves and how many.
+        # card): it is in ONLINE NOW, the row shows how many (no gloves).
         mm = self.make()
         self.online.state["counts"] = dict(self.shots.COUNTS, **{"mame:garou": {"players": 0, "looking": 2}})
         mm.refresh()

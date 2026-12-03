@@ -200,24 +200,18 @@ def group_row(ui, y, row, on, now):
 
 
 # A ponta direita de um jogo na lista do inicio (a do frontend, feview.list_row,
-# pelo row_side do Matchmaker): as luvas (alguem procura duelo), o boneco e
-# quantos jogam; o jogo que o gabinete nao tem, a seta de baixar.
+# pelo row_side do Matchmaker): o boneco e quantos jogam (so cartas de duelo,
+# ninguem jogando: quantas, em rosa); o jogo que o gabinete nao tem, a seta de
+# baixar. As luvas ficam so no painel.
 def counts_width(players, looking):
-    gloves = icon("gloves_10") if looking else None
-    if not players:                                   # so cartas de duelo: as luvas e quantas
-        return (gloves.get_width() + 2 if gloves is not None else 0) + 8 * len(str(looking))
-    return (gloves.get_width() + 2 if gloves is not None else 0) + 10 + 8 * len(str(players))
+    return 10 + 8 * len(str(players or looking))
 
 
 def counts_tail(ui, right, y, players, looking):
     x = right - counts_width(players, looking)
-    if looking:
-        x += mid(ui, icon("gloves_10"), x, y + 2) + 2
-    if not players:
-        W.text(ui, str(looking), T.PINK, x, y + 2)
-        return
-    person(ui, x, y + 2, T.CYAN)
-    W.text(ui, str(players), T.CYAN, x + 10, y + 2)
+    color = T.CYAN if players else T.PINK
+    person(ui, x, y + 2, color)
+    W.text(ui, str(players or looking), color, x + 10, y + 2)
 
 
 def rom_width():
@@ -326,7 +320,8 @@ def art_box(mm, ui, game):
 def online_panel(mm, ui, game, px, y, counts):
     """No painel da lista do inicio (feview.draw_list, pelo list_panel do
     Matchmaker), depois dos icones do jogo: sem o jogo aqui, o aviso; quantos
-    estao online (o globo) e procuram duelo (as luvas); a conexao caida.
+    estao online (o globo) e procuram duelo (as luvas), ou nada sem ninguem; a
+    conexao caida.
     Devolve a altura usada."""
     top = y
     if game.get("_missing"):
@@ -345,10 +340,7 @@ def online_panel(mm, ui, game, px, y, counts):
                 ui.blit(gl, (x, y + (14 - gl.get_height()) // 2))
                 x += gl.get_width() + 4
             W.text(ui, str(looking), T.PINK, x, y + 3)
-    else:
-        blit(ui, icon("online_dim_14"), px, y)
-        W.text(ui, "NOBODY", T.COMMENT, px + 18, y + 3)
-    y += 18
+        y += 18
     if mm.status() != "online":
         W.text(ui, "RECONNECTING", T.ORANGE, px, y)
         y += 12
