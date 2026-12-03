@@ -53,10 +53,10 @@ index cf0e07e4..88ed615c 100644
  	// internal helpers
  	void init_port_types();
 diff --git a/src/emu/lockstep.cpp b/src/emu/lockstep.cpp
-index 7c783687..46e73f88 100755
+index 7c783687..ed20e3cc 100755
 --- a/src/emu/lockstep.cpp
 +++ b/src/emu/lockstep.cpp
-@@ -23,13 +23,34 @@
+@@ -23,6 +23,25 @@
      transport=native:
        me=1, peers=10.0.0.5,10.0.0.6, players=1, delay=1, port=55440, log=FILE
  
@@ -82,16 +82,15 @@ index 7c783687..46e73f88 100755
  ***************************************************************************/
  
  #include "emu.h"
- #include "lockstep.h"
+@@ -30,6 +49,7 @@
  
  #include "emuopts.h"
-+#include "emusync.h"         // (GroovyMAME: the sound sync before a state is kept)
  
 +#include <algorithm>
  #include <atomic>
  #include <cstdarg>
  #include <chrono>
-@@ -63,7 +84,8 @@ typedef int sock_t;
+@@ -63,7 +83,8 @@ typedef int sock_t;
  
  namespace {
  
@@ -101,7 +100,7 @@ index 7c783687..46e73f88 100755
  constexpr double RESEND_MS = 15.0;       // while waiting, send again
  constexpr double TIMEOUT_MS = 10000.0;   // no frame from a peer: the party is over
  constexpr double START_TIMEOUT_MS = 60000.0;
-@@ -96,6 +118,14 @@ public:
+@@ -96,6 +117,16 @@ public:
  		m_me = std::stoi(conf.count("me") ? conf["me"] : "1");
  		m_delay = std::stoi(conf.count("delay") ? conf["delay"] : "1");
  		m_port = std::stoi(conf.count("port") ? conf["port"] : "55440");
@@ -109,14 +108,43 @@ index 7c783687..46e73f88 100755
 +		m_mode = mode == "rollback" ? MODE_ROLLBACK : mode == "synctest" ? MODE_SYNCTEST : MODE_LOCKSTEP;
 +		m_window = std::clamp(std::stoi(conf.count("window") ? conf["window"] : "8"), 1, 30);
 +		m_check = std::max(1, std::stoi(conf.count("check") ? conf["check"] : std::to_string(m_window)));
-+		m_random = conf.count("random") && conf["random"] == "1";   // tests: made-up bits (coins, start, moves)
++		// tests: made-up bits. random=1: every bit at random every frame (the worst case);
++		// random=2: like a person (a coin and start every 30 s, then moves held a few frames)
++		m_random = conf.count("random") ? std::atoi(conf["random"].c_str()) : 0;
 +		m_seed = 12345 + 7777 * u64(m_me);
 +		if (conf.count("dump") && conf.count("log"))
 +			m_dump = conf["log"];      // tests: the states of the sums next to the log (FILE.N.state, FILE.items)
  		std::set<int> mine;
  		std::istringstream players(conf.count("players") ? conf["players"] : std::to_string(m_me));
  		for (std::string p; std::getline(players, p, ','); )
-@@ -167,8 +197,26 @@ public:
+@@ -106,7 +137,7 @@ public:
+ 		// the ports and which bits belong to this machine's players
+ 		for (auto &port : machine.ioport().ports())
+ 		{
+-			u32 mask_mine = 0, mask_all = 0;
++			u32 mask_mine = 0, mask_all = 0, mask_coin = 0, mask_start = 0;
+ 			for (ioport_field &field : port.second->fields())
+ 			{
+ 				if (field.is_analog())
+@@ -117,10 +148,17 @@ public:
+ 				mask_all |= field.mask();
+ 				if (mine.count(p))
+ 					mask_mine |= field.mask();
++				std::string const token = machine.ioport().input_type_to_token(field.type(), field.player());
++				if (!token.compare(0, 4, "COIN"))
++					mask_coin |= field.mask();
++				else if (!token.compare(0, 5, "START"))
++					mask_start |= field.mask();
+ 			}
+ 			m_ports.push_back(port.second.get());
+ 			m_mine.push_back(mask_mine);
+ 			m_all.push_back(mask_all);
++			m_coin.push_back(mask_coin);
++			m_start.push_back(mask_start);
+ 		}
+ 
+ 		// the network: UDP on port + this machine's number
+@@ -167,8 +205,26 @@ public:
  			pe.heard = now_ms();
  			m_peers.push_back(pe);
  		}
@@ -143,7 +171,7 @@ index 7c783687..46e73f88 100755
  		for (size_t i = 0; i < m_ports.size(); i++)
  			say("port %s: all %08x mine %08x", m_ports[i]->tag(), m_all[i], m_mine[i]);
  
-@@ -185,6 +233,10 @@ public:
+@@ -185,6 +241,10 @@ public:
  		closesocket(m_sock);
  		say("end: %d frames, %d waited over 1 ms, %.0f ms waiting in all, worst %.1f ms, %d resends",
  				m_frames, m_waits, m_waited, m_worst, m_resends);
@@ -154,7 +182,7 @@ index 7c783687..46e73f88 100755
  		if (m_log)
  			std::fclose(m_log);
  	}
-@@ -194,9 +246,14 @@ public:
+@@ -194,9 +254,14 @@ public:
  		if (m_over || m_machine.paused())
  			return;
  		attotime const t = m_machine.time();
@@ -170,7 +198,16 @@ index 7c783687..46e73f88 100755
  		int const f = ++m_frame;
  		double const tn = now_ms();
  		double const dt = tn - m_t_prev;
-@@ -331,7 +388,7 @@ private:
+@@ -206,6 +271,8 @@ public:
+ 		std::vector<u32> bits(m_ports.size());
+ 		for (size_t i = 0; i < m_ports.size(); i++)
+ 			bits[i] = m_ports[i]->live().digital & m_mine[i];
++		if (m_random)
++			made_up(f, bits);
+ 		m_own[f] = bits;
+ 		while (!m_own.empty() && m_own.begin()->first < f - HISTORY - m_delay)
+ 			m_own.erase(m_own.begin());
+@@ -331,7 +398,7 @@ private:
  	void send_frames(int f)
  	{
  		std::string frames;
@@ -179,7 +216,7 @@ index 7c783687..46e73f88 100755
  		{
  			frames += util::string_format("|%d", it->first);
  			for (size_t i = 0; i < it->second.size(); i++)
-@@ -395,7 +452,7 @@ private:
+@@ -395,7 +462,7 @@ private:
  				if (std::sscanf(chunk + 1, "%d", &frame) != 1)
  					continue;
  				auto const key = std::make_pair(who, frame);
@@ -188,10 +225,36 @@ index 7c783687..46e73f88 100755
  					continue;
  				std::vector<u32> values;
  				char const *s = std::strchr(chunk + 1, ' ');
-@@ -413,6 +470,412 @@ private:
+@@ -413,6 +480,444 @@ private:
  		}
  	}
  
++	// tests: this machine's bits made up (random=1 or 2)
++	void made_up(int f, std::vector<u32> &bits)
++	{
++		auto next = [this] () {
++			m_seed = m_seed * 6364136223846793005ULL + 1442695040888963407ULL;
++			return u32(m_seed >> 32);
++		};
++		if (m_random == 1)
++		{
++			for (size_t i = 0; i < bits.size(); i++)
++				bits[i] = next() & m_mine[i];
++			return;
++		}
++		int const phase = f % 1800;
++		bool const coin = phase >= 60 && phase < 66, start = phase >= 180 && phase < 186;
++		if (f >= m_hold_until)
++		{
++			m_held.assign(bits.size(), 0);
++			for (size_t i = 0; i < bits.size(); i++)
++				m_held[i] = next() & next() & m_mine[i] & ~m_coin[i] & ~m_start[i];   // (a few at a time)
++			m_hold_until = f + 6 + int(next() % 25);
++		}
++		for (size_t i = 0; i < bits.size(); i++)
++			bits[i] = coin ? m_coin[i] & m_mine[i] : start ? m_start[i] & m_mine[i] : m_held[i];
++	}
++
 +	// ---- rollback and synctest ----
 +
 +	virtual bool resimulating() const override { return m_resim_to >= 0; }
@@ -213,14 +276,9 @@ index 7c783687..46e73f88 100755
 +		m_t_prev = tn;
 +		std::vector<u32> bits(m_ports.size());
 +		for (size_t i = 0; i < m_ports.size(); i++)
-+		{
 +			bits[i] = m_ports[i]->live().digital & m_mine[i];
-+			if (m_random)
-+			{
-+				m_seed = m_seed * 6364136223846793005ULL + 1442695040888963407ULL;
-+				bits[i] = u32(m_seed >> 32) & m_mine[i];
-+			}
-+		}
++		if (m_random)
++			made_up(f, bits);
 +		m_own[f] = bits;
 +		while (!m_own.empty() && m_own.begin()->first < f - m_history - m_delay - m_window)
 +			m_own.erase(m_own.begin());
@@ -423,16 +481,33 @@ index 7c783687..46e73f88 100755
 +		return util::string_format("%d items: ", total) + out;
 +	}
 +
-+	// the parts of a save state that are the game: every item but the Lua
-+	// engine's timer (the plugins', outside the emulation) and where each timer
-+	// sits in the scheduler's pool (m_index: the order each machine made them
-+	// in, not the game). The frames emulated again are drawn too (only not
-+	// shown): what a driver works out while drawing stays as the first time.
-+	static bool volatile_item(char const *name)
++	// the parts of a save state that are the game, for the sums: every item
++	// but the Lua engine's timer (the plugins', outside the emulation), where
++	// each timer sits in the scheduler's pool (m_index: the order each machine
++	// made them in) and the sound: the chips make their samples when asked, so
++	// how far each had gone when a state was kept depends on the machine (with
++	// or without sound, GroovyMAME's audio throttle), not on the game. A game
++	// that parts ways shows in its CPUs, memory and video. The frames emulated
++	// again are drawn too (only not shown): what a driver works out while
++	// drawing stays as the first time.
++	bool volatile_item(char const *name)
 +	{
 +		size_t const n = std::strlen(name);
-+		return !std::strncmp(name, "timer/lua_engine", 16)
-+				|| (!std::strncmp(name, "timer/", 6) && n > 8 && !std::strcmp(name + n - 8, "/m_index"));
++		if (!std::strncmp(name, "timer/lua_engine", 16) || !std::strncmp(name, "stream.", 7)
++				|| !std::strcmp(name, "global/0/m_last_sync_time.seconds")
++				|| !std::strcmp(name, "global/0/m_last_sync_time.attoseconds")
++				|| (!std::strncmp(name, "timer/", 6) && n > 8 && !std::strcmp(name + n - 8, "/m_index")))
++			return true;
++		if (m_sound_tags.empty())
++		{
++			for (device_sound_interface &sound : sound_interface_enumerator(m_machine.root_device()))
++				m_sound_tags.insert(sound.device().tag());
++			m_sound_tags.insert("");                       // (built)
++		}
++		// "Device name/:tag/0/item": the device's tag is between the first two slashes
++		char const *a = std::strchr(name, '/');
++		char const *b = a ? std::strchr(a + 1, '/') : nullptr;
++		return a && b && m_sound_tags.count(std::string(a + 1, b));
 +	}
 +
 +	u64 slot_hash(int k)
@@ -490,12 +565,6 @@ index 7c783687..46e73f88 100755
 +			return;
 +		m_boundary = false;
 +		int const k = m_rframe;
-+		// the sound streams up to now before the state is kept: the chips make
-+		// their samples lazily, so how far each one had gone depended on the
-+		// machine (with or without sound, the audio throttle) and two machines'
-+		// states of one frame differed. At a frame boundary it is the same sync
-+		// frame_update does (no extra sound; the frames emulated again send none).
-+		m_machine.sound().update(0, m_machine.sync().audio_throttle_target());
 +		bool const saved = save_slot(k);
 +		if (m_resim_to >= 0)
 +		{
@@ -601,7 +670,7 @@ index 7c783687..46e73f88 100755
  	// a checksum of the main CPU's RAM, to compare machines
  	u64 checksum()
  	{
-@@ -434,6 +897,22 @@ private:
+@@ -434,6 +939,25 @@ private:
  
  	running_machine &m_machine;
  	int m_me = 1, m_delay = 1, m_port = 55440;
@@ -615,8 +684,11 @@ index 7c783687..46e73f88 100755
 +	std::map<int, u64> m_first_hash;                // synctest: each frame's state the first time
 +	std::map<int, std::vector<u8>> m_first_buf;     // (and the state itself, to name what differs)
 +	std::vector<std::pair<size_t, size_t>> m_hash_ranges;   // what of a state the sums take (slot_hash)
++	std::set<std::string> m_sound_tags;             // the sound devices (left out of the sums)
 +	int m_rframe = -1, m_resim_to = -1, m_conf = -1, m_logged = 0;
-+	bool m_boundary = false, m_random = false;
++	bool m_boundary = false;
++	int m_random = 0, m_hold_until = 0;
++	std::vector<u32> m_coin, m_start, m_held;
 +	std::string m_dump;
 +	u64 m_seed = 12345;
 +	int m_rollbacks = 0, m_resim_frames = 0, m_depth_max = 0, m_saves = 0, m_lost = 0, m_desyncs = 0;
