@@ -15,7 +15,8 @@
 # Conectado, aparece o guia dos controles (o do frontend).
 #
 # Uma pagina por emulador ou core que joga online (GROOVYMAME, HBGROOVYMAME,
-# FLYCAST, os cores do RetroArch com net play), cada uma com o logotipo do
+# os cores do RetroArch com net play) e, do Flycast, uma por sistema (NAOMI, NAOMI 2,
+# ATOMISWAVE, DREAMCAST), cada uma com o logotipo do
 # sistema dela. No alto da lista, o grupo ONLINE NOW (os jogos com gente, os
 # que este gabinete nao tem tambem); cada jogo leva o globo (aceso com gente
 # online) e, na ponta, as luvas (alguem procura duelo) e quantos jogam. O 1

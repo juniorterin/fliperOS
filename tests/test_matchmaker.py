@@ -38,14 +38,11 @@ def deterministic(key):
 
 
 class PagesTests(unittest.TestCase):
-    def test_one_page_per_emulator_or_core_never_per_console(self):
+    def test_one_page_per_emulator_or_core_and_one_per_flycast_system(self):
         pages = mmdata.pages(SYSTEMS, deterministic)
-        self.assertEqual([p["name"] for p in pages], ["GROOVYMAME", "HBGROOVYMAME", "FLYCAST", "FBNEO"])
-        flycast = pages[2]
-        self.assertEqual([s["key"] for s in flycast["systems"]], ["naomi", "atomiswave"])
-
-    def test_dojo_names_the_flycast_page(self):
-        self.assertEqual(mmdata.page_of({"key": "naomi2"}, dojo=True), ("flycast", "FLYCAST DOJO"))
+        self.assertEqual([p["name"] for p in pages], ["GROOVYMAME", "HBGROOVYMAME", "NAOMI", "ATOMISWAVE", "FBNEO"])
+        self.assertEqual([s["key"] for s in pages[2]["systems"]], ["naomi"])
+        self.assertEqual(mmdata.page_of({"key": "naomi2"}), ("naomi2", "NAOMI 2"))
 
     def test_cores_without_rollback_and_other_emulators_are_left_out(self):
         self.assertIsNone(mmdata.page_of({"key": "retroarch/mame2010"}, deterministic))
@@ -55,17 +52,17 @@ class PagesTests(unittest.TestCase):
         self.assertEqual(mmdata.game_id("mame", {"Name": "sf2ce"}), "mame:sf2ce")
         self.assertIsNone(mmdata.game_id("mame", {"Name": "Bad Name!"}))
 
-    def test_dreamcast_is_on_the_flycast_page_with_its_file_name_as_id(self):
+    def test_dreamcast_has_its_page_with_the_file_name_as_id(self):
         dc = {"key": "dreamcast"}
-        self.assertEqual(mmdata.page_of(dc), ("flycast", "FLYCAST"))
-        self.assertEqual(mmdata.game_id("flycast", {"Name": "Marvel vs. Capcom 2 (USA)", "_system": dc}),
-                         "flycast:marvel_vs._capcom_2_usa")
-        usa = mmdata.game_id("flycast", {"Name": "Capcom vs. SNK 2 - Mark of the Millennium 2001 (USA)", "_system": dc})
-        jpn = mmdata.game_id("flycast", {"Name": "Capcom vs. SNK 2 - Mark of the Millennium 2001 (Japan)", "_system": dc})
+        self.assertEqual(mmdata.page_of(dc), ("dreamcast", "DREAMCAST"))
+        self.assertEqual(mmdata.game_id("dreamcast", {"Name": "Marvel vs. Capcom 2 (USA)", "_system": dc}),
+                         "dreamcast:marvel_vs._capcom_2_usa")
+        usa = mmdata.game_id("dreamcast", {"Name": "Capcom vs. SNK 2 - Mark of the Millennium 2001 (USA)", "_system": dc})
+        jpn = mmdata.game_id("dreamcast", {"Name": "Capcom vs. SNK 2 - Mark of the Millennium 2001 (Japan)", "_system": dc})
         self.assertNotEqual(usa, jpn)                                  # long: cut, with a piece of the crc
         self.assertEqual(len(usa.split(":")[1]), mmdata.SLUG_MAX)
         # A cabinet without the game sees the id as the name: the same id again.
-        self.assertEqual(mmdata.game_id("flycast", {"Name": usa.split(":")[1], "_system": {"key": "naomi"}}), usa)
+        self.assertEqual(mmdata.game_id("dreamcast", {"Name": usa.split(":")[1], "_system": {"key": "naomi"}}), usa)
 
 
 class LobbyRowsTests(unittest.TestCase):
@@ -210,9 +207,8 @@ class ProgramTests(unittest.TestCase):
     # ── The frontend, inherited ──
     def test_pages_are_the_emulators_with_the_system_logo_and_online_now_on_top(self):
         mm = self.make()
-        self.assertEqual([p["name"] for p in mm.cats], ["GROOVYMAME", "FLYCAST", "FBNEO"])
-        # One system: its logo; several (Naomi and Atomiswave on the Flycast page): the emulator's name.
-        self.assertEqual([p["logo"] for p in mm.cats], ["MAME", "FLYCAST", "FinalBurn Neo"])
+        self.assertEqual([p["name"] for p in mm.cats], ["GROOVYMAME", "NAOMI", "ATOMISWAVE", "FBNEO"])
+        self.assertEqual([p["logo"] for p in mm.cats], ["MAME", "Naomi", "Atomiswave", "FinalBurn Neo"])
         self.assertEqual(mm.view.cat_logo(mm.category()), "MAME")
         self.assertEqual(mm.screen, "home")
         self.assertEqual(self.ids(mm)[:5], ["@online", "mame:sf2ce", "mame:kof98", "mame:xmen", "mame:rbff2"])
@@ -505,17 +501,17 @@ class ProgramTests(unittest.TestCase):
         self.assertTrue(mm.picking)
         self.assertEqual(mm.category()["name"], "GROOVYMAME")       # the strip moves first
         mm.act("b1")
-        self.assertEqual(mm.category()["name"], "FLYCAST")
-        self.assertEqual(self.ids(mm)[:2], ["@online", "flycast:mvsc2"])
+        self.assertEqual(mm.category()["name"], "NAOMI")
+        self.assertEqual(self.ids(mm)[:2], ["@online", "naomi:mvsc2"])
         self.assertEqual(mm.cursor, 1)                      # a new page: on its fullest online game
         mm.show_clones = False
         mm.remember()
         fe, own = self.read(self.fe_config), self.read(self.prog.CONFIG)
         self.assertEqual((fe["category"], fe["mode"], fe["clones"]), ("@arcade", "flow", False))
-        self.assertEqual(own["category"], "@mm/flycast")
+        self.assertEqual(own["category"], "@mm/naomi")
         self.assertNotIn("controls", own)
         again = self.make()
-        self.assertEqual(again.category()["name"], "FLYCAST")
+        self.assertEqual(again.category()["name"], "NAOMI")
 
     def test_without_internet_the_warning_then_try_again(self):
         mm = self.make("internet")
@@ -1371,7 +1367,7 @@ class ProgramTests(unittest.TestCase):
         # games that are here, in that order; another page's and a game this
         # cabinet does not have stay out.
         mm = self.make()
-        self.online.state["history"] = ["mame:xmen", "flycast:mvsc2", "mame:nothere", "mame:sf2ce"]
+        self.online.state["history"] = ["mame:xmen", "naomi:mvsc2", "mame:nothere", "mame:sf2ce"]
         mm.refresh()
         mm.groups_open.add("recent")
         mm.rebuild()

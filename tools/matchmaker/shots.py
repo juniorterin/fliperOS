@@ -70,7 +70,7 @@ ALL_GAMES = {"name": "All Games", "rules": [], "sort_by": "", "reverse": False, 
 FOUR_PLAYERS = {"name": "4 Players", "rules": [{"field": "Players", "op": "equals", "what": "4"}], "sort_by": "",
                 "reverse": False, "limit": 0}
 # The cabinet's last games online (the server's history, the newest first): the RECENT group.
-HISTORY = ["mame:xmen", "flycast:mvsc2", "mame:samsho2", "mame:sf2ce"]
+HISTORY = ["mame:xmen", "naomi:mvsc2", "mame:samsho2", "mame:sf2ce"]
 # Who looks for a duel (the swipe cards): the game each one wants, the
 # connection, the record in that game and in all, the games played online and
 # the score against this cabinet.
@@ -88,7 +88,7 @@ LOOKING = [
 COUNTS = {
     "mame:sf2ce": {"players": 8, "looking": 3}, "mame:kof98": {"players": 3, "looking": 1},
     "mame:xmen": {"players": 3, "looking": 0}, "mame:rbff2": {"players": 2, "looking": 1},
-    "flycast:mvsc2": {"players": 4, "looking": 2},
+    "naomi:mvsc2": {"players": 4, "looking": 2},
 }
 ME = {"id": 99, "nick": "BIGBLUE", "tag": "x1y2"}
 ROOM = [
@@ -532,8 +532,8 @@ def shots(out, art, logos=None):
     save(mm, "08-page-switch-ribbon")
     mm.act("b1")
     mm.ribbon_until = 0
-    mm.cursor = online_row(mm, "flycast:mvsc2")
-    save(mm, "09-home-flycast")
+    mm.cursor = online_row(mm, "naomi:mvsc2")
+    save(mm, "09-home-naomi")
     for i, check in enumerate(("internet", "server")):
         mm, _ = make(check)
         mm.offline_choice = i

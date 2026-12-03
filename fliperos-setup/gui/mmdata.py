@@ -3,10 +3,11 @@
 # um jogo. A lista de cada pagina e a do frontend (o Matchmaker herda a classe
 # dele) com o ONLINE NOW no alto.
 #
-# Paginas por emulador ou core, nunca por console ou "arcade": GroovyMAME
-# (pasta mame), hbgroovymame (hbmame), Flycast (Naomi, Naomi 2, Atomiswave e
-# Dreamcast juntos) e cada core do RetroArch que faz net play ("deterministic", o
-# rollback do proprio RetroArch).
+# Paginas por emulador ou core, nunca por "arcade": GroovyMAME (pasta mame),
+# hbgroovymame (hbmame), cada core do RetroArch que faz net play
+# ("deterministic", o rollback do proprio RetroArch) e, do Flycast, um por
+# sistema como no frontend (Naomi, Naomi 2, Atomiswave e Dreamcast, cada um
+# com o seu logotipo; o id online dos jogos e o do sistema: "naomi:mvsc2").
 
 import re
 import zlib
@@ -15,6 +16,7 @@ GAME_ID = re.compile(r"^[a-z0-9_.-]{1,24}:[a-z0-9_.-]{1,40}$")
 PRETTY = {"fbneo": "FBNEO", "snes9x": "SNES9X", "genesis_plus_gx": "GENESIS PLUS GX", "fceumm": "FCEUMM",
           "mgba": "MGBA", "pcsx_rearmed": "PCSX REARMED"}
 FLYCAST_SYSTEMS = ("naomi", "naomi2", "atomiswave", "dreamcast")
+FLYCAST_NAMES = {"naomi": "NAOMI", "naomi2": "NAOMI 2", "atomiswave": "ATOMISWAVE", "dreamcast": "DREAMCAST"}
 # Os jogos de console sem nome de set (o Dreamcast: "Marvel vs. Capcom 2 (USA)"):
 # o id vem do nome do arquivo em minusculas, o resto vira "_"; comprido, os
 # primeiros 33 e um pedaco do crc32 do nome inteiro (USA e Japan nao se juntam).
@@ -22,7 +24,7 @@ SLUG_SYSTEMS = ("dreamcast",)
 SLUG_MAX = 40
 
 
-def page_of(system, netplay_core=None, dojo=False):
+def page_of(system, netplay_core=None):
     """(chave, nome) da pagina de um sistema do fedata, ou None se ele nao joga online.
     Vale o que abre os jogos (emu): o snes de um Batocera filesystem com o
     Snes9x esta na pagina do Snes9x."""
@@ -32,26 +34,27 @@ def page_of(system, netplay_core=None, dojo=False):
     if key == "hbmame":
         return "hbmame", "HBGROOVYMAME"
     if key in FLYCAST_SYSTEMS:
-        return "flycast", "FLYCAST DOJO" if dojo else "FLYCAST"
+        return key, FLYCAST_NAMES[key]
     if key.startswith("retroarch/") and netplay_core is not None and netplay_core(key):
         core = key.split("/", 1)[1]
         return core.replace("-", "_").lower(), PRETTY.get(core, core.upper().replace("_", " "))
     return None
 
 
-def pages(systems, netplay_core=None, dojo=False):
-    """As paginas, na ordem fixa: GroovyMAME, hbgroovymame, Flycast, e os
-    cores do RetroArch em ordem alfabetica. Cada uma com os sistemas dela e o
+def pages(systems, netplay_core=None):
+    """As paginas, na ordem fixa: GroovyMAME, hbgroovymame, os sistemas do
+    Flycast (Naomi, Naomi 2, Atomiswave, Dreamcast), e os cores do RetroArch
+    em ordem alfabetica. Cada uma com os sistemas dela e o
     exe do primeiro (o icone do emulador na faixa, feview.system_icon)."""
     found = {}
     for s in systems:
-        p = page_of(s, netplay_core, dojo)
+        p = page_of(s, netplay_core)
         if p is None:
             continue
         page = found.setdefault(p[0], {"key": p[0], "name": p[1], "systems": [], "exe": s.get("exe", ""),
                                        "args": s.get("args", "")})
         page["systems"].append(s)
-    head = [k for k in ("mame", "hbmame", "flycast") if k in found]
+    head = [k for k in ("mame", "hbmame") + FLYCAST_SYSTEMS if k in found]
     rest = sorted(k for k in found if k not in head)
     return [found[k] for k in head + rest]
 
