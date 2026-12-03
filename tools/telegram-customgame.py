@@ -61,7 +61,9 @@ import io
 import json
 import os
 import re
+import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -339,6 +341,29 @@ def photo_bytes(data, ext):
     else:
         image.convert('RGB').save(out, 'JPEG', quality=90)
     return out.getvalue() if out.tell() <= PHOTO_MAX else None
+
+
+def video_bytes(data, ext):
+    """O video como o album o quer: MP4. Um .webm, .mkv, .avi... o Telegram so manda como documento, e documento nao
+    entra num album com fotos (sendMediaGroup: MEDIA_INVALID). O que nao e MP4 vira MP4 (H.264 e AAC) pelo ffmpeg, que o
+    workflow instala. None: sem o ffmpeg, a conversao falhou ou passou do que o Telegram aceita; o album sai sem o video."""
+    if ext == 'mp4':
+        return data
+    ffmpeg = shutil.which('ffmpeg')
+    if not ffmpeg:
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        source, target = Path(tmp) / ('in.' + ext), Path(tmp) / 'out.mp4'
+        source.write_bytes(data)
+        try:
+            subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-y', '-i', str(source), '-map', '0:v:0', '-map', '0:a:0?',
+                            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p',
+                            '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart',
+                            str(target)], check=True, capture_output=True, timeout=600)
+            out = target.read_bytes()
+        except (OSError, subprocess.SubprocessError):
+            return None
+    return out if 0 < len(out) <= VIDEO_MAX else None
 
 
 # ── O texto do post (portugues e ingles) ──
@@ -814,7 +839,7 @@ def telethon_source(env, chat, message_id, file_id='', file_size=0):
 
 # ── O post ──
 
-def post_card(tg, chat, info, sender, where, reply, in_files):
+def post_card(tg, chat, info, sender, where, reply, in_files, out=print):
     """O card de um pacote: o album (imagem, logotipo e video, com a legenda) e a mensagem com os dados. Sem arte, so o
     texto. Devolve o que o Telegram respondeu a ultima mensagem."""
     items = []
@@ -826,9 +851,23 @@ def post_card(tg, chat, info, sender, where, reply, in_files):
                 items.append(('photo', '%s.%s' % (kind, 'png' if data[:4] == b'\x89PNG' else 'jpg'), data))
     if 'preview' in info['art']:
         ext, data = info['art']['preview']
-        items.append(('video', 'preview.%s' % ext, data))
-    if items:
-        tg.album(chat, items, caption(info, sender), where, reply)
+        data = video_bytes(data, ext)
+        if data:
+            items.append(('video', 'preview.mp4', data))
+        else:
+            out('the preview.%s could not become an MP4: the album goes without the video' % ext)
+    # A arte que o Telegram recusar (um video que ele nao aceita, uma imagem fora das medidas) nao derruba o card: o
+    # album de novo sem o video e, se ainda nao der, o card sem arte.
+    while items:
+        try:
+            tg.album(chat, items, caption(info, sender), where, reply)
+        except PostError as exc:
+            if not str(exc).startswith('Telegram refused '):
+                raise
+            photos = [item for item in items if item[0] == 'photo']
+            items = photos if len(photos) < len(items) else []
+            out('%s: trying again %s' % (exc, 'without the video' if items else 'without the art'))
+            continue
         return tg.message(chat, details(info, sender, install=in_files), where, reply)
     return tg.message(chat, caption(info, sender) + '\n\n' + details(info, '', install=in_files).split('\n', 1)[1], where, reply)
 
@@ -890,7 +929,7 @@ def post_package(tg, payload, env, tool, mtproto=telethon_source, out=print, mtp
     reply = message_id if in_files else None
     where = origin if in_files else topic
     if info:
-        post_card(tg, chat, info, sender, where, reply, in_files)
+        post_card(tg, chat, info, sender, where, reply, in_files, out)
     else:
         text = '\U0001F4E6 <b>%s</b>' % e(name[:-len(SUFFIX)])
         text += '\n%s %s\n%s %s' % (PT, LABELS['pt']['unreadable'], EN, LABELS['en']['unreadable'])
@@ -1036,7 +1075,7 @@ def post_split_package(tg, payload, env, tool, mtproto_parts=None, out=print):
         info['split'] = {'count': count, 'total': sum(sizes), 'base': base,
                          'source': re.sub(r'\.\d{3}$', '', str(parts[0].get('file_name') or base))}
         title = info['name']
-        card = message_id_of(post_card(tg, chat, info, sender, where, reply, in_files))
+        card = message_id_of(post_card(tg, chat, info, sender, where, reply, in_files, out))
     else:
         text = '\U0001F4E6 <b>%s</b>\n%s %s\n%s %s' % (e(title), PT, LABELS['pt']['unreadable'], EN, LABELS['en']['unreadable'])
         if sender:

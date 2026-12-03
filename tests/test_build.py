@@ -24299,7 +24299,7 @@ class TelegramCustomGameTests(unittest.TestCase):
         return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0))
                 + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
 
-    def make_zip(self, path, name='Street Fighter 4', game=b'MZ' + b'x' * 2000, cfg=None, art=True):
+    def make_zip(self, path, name='Street Fighter 4', game=b'MZ' + b'x' * 2000, cfg=None, art=True, video='mp4'):
         cfg = cfg if cfg is not None else ('name=%s\nplatform=windows\nexe=SF4.exe\nmode=480i\ncategory=Fighter / Versus\n'
                                            'controls=joy8\nbuttons=6\nplayers=2\nyear=2008\ndeveloper=Capcom\n' % name)
         with zipfile.ZipFile(path, 'w', zipfile.ZIP_STORED) as zf:
@@ -24307,7 +24307,7 @@ class TelegramCustomGameTests(unittest.TestCase):
             if art:
                 zf.writestr(name + '.png', self.png())
                 zf.writestr(name + '.logo.png', self.png(16, 4))
-                zf.writestr(name + '.mp4', b'\0\0\0\x18ftypmp42' + b'v' * 500)
+                zf.writestr('%s.%s' % (name, video), (b'\0\0\0\x18ftypmp42' if video == 'mp4' else b'\x1aE\xdf\xa3') + b'v' * 500)
                 zf.writestr(name + '.txt', 'Street fighters from around the world meet again.\nPick a fighter.\n')
                 zf.writestr(name + '.key', 'p1_b1=Z\np1_start=ENTER\n')
                 zf.writestr(name + '.ppdb', 'export PW_X=1\n')
@@ -24393,6 +24393,80 @@ class TelegramCustomGameTests(unittest.TestCase):
         self.assertEqual([c[0] for c in tg.calls], ['download', 'message'])
         self.assertIn('Modo de vídeo: 480i', tg.calls[1][2])
         self.assertIn('Street Fighter 4', tg.calls[1][2])
+
+    def test_a_video_that_is_not_mp4_becomes_mp4_and_art_the_telegram_refuses_does_not_stop_the_card(self):
+        # Um album com um .webm o Telegram recusa inteiro (sendMediaGroup: MEDIA_INVALID), e o robo caia sem postar nada.
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            data = self.make_zip(Path(tmp) / 'sf4.zip', video='webm').read_bytes()
+        # Com o ffmpeg, o .webm vira MP4 (H.264) e o album leva o MP4.
+        made = []
+
+        def ffmpeg(cmd, **kwargs):
+            made.append(cmd)
+            Path(cmd[-1]).write_bytes(b'\0\0\0\x18ftypisom' + b'm' * 100)
+            return subprocess.CompletedProcess(cmd, 0)
+
+        tg = self.Fake(data)
+        with mock.patch.object(self.bot.shutil, 'which', return_value='/usr/bin/ffmpeg'), \
+                mock.patch.object(self.bot.subprocess, 'run', side_effect=ffmpeg):
+            self.bot.post_package(tg, self.payload(thread_id=578), {}, self.tool, out=lambda *_: None)
+        self.assertEqual(len(made), 1)
+        self.assertTrue(made[0][made[0].index('-i') + 1].endswith('in.webm'))
+        self.assertIn('libx264', made[0])
+        self.assertEqual([(kind, name) for kind, name, _ in tg.calls[1][2]], [('photo', 'snap.png'), ('photo', 'logo.png'),
+                                                                               ('video', 'preview.mp4')])
+        self.assertEqual(tg.calls[1][2][2][2], b'\0\0\0\x18ftypisom' + b'm' * 100)
+        # Sem o ffmpeg, o album sai so com as imagens (o log diz por que).
+        tg, out = self.Fake(data), []
+        with mock.patch.object(self.bot.shutil, 'which', return_value=None):
+            result = self.bot.post_package(tg, self.payload(thread_id=578), {}, self.tool, out=out.append)
+        self.assertEqual(result, 'posted: Street Fighter 4')
+        self.assertEqual([c[0] for c in tg.calls], ['download', 'album', 'message'])
+        self.assertEqual([name for _, name, _ in tg.calls[1][2]], ['snap.png', 'logo.png'])
+        self.assertIn('the preview.webm could not become an MP4: the album goes without the video', out)
+        # O que o Telegram ainda recusar sai do album: primeiro o video, depois a arte toda; o card sai assim mesmo.
+        error = self.bot.PostError
+
+        class Picky(self.Fake):
+            refuse = ('video', 'photo')
+
+            def album(self, chat, items, caption, thread=None, reply=None):
+                self.calls.append(('album', chat, items, caption, thread, reply))
+                if any(kind in self.refuse for kind, _, _ in items):
+                    raise error('Telegram refused sendMediaGroup: Bad Request: failed to send message #1 with the error '
+                                'message "MEDIA_INVALID"')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data = self.make_zip(Path(tmp) / 'sf4.zip').read_bytes()
+        tg, out = Picky(data), []
+        tg.refuse = ('video',)
+        self.bot.post_package(tg, self.payload(thread_id=578), {}, self.tool, out=out.append)
+        self.assertEqual([c[0] for c in tg.calls], ['download', 'album', 'album', 'message'])
+        self.assertEqual([name for _, name, _ in tg.calls[2][2]], ['snap.png', 'logo.png'])
+        self.assertTrue(any('MEDIA_INVALID' in line and 'without the video' in line for line in out), out)
+        self.assertIn('Modo de vídeo: 480i', tg.calls[3][2])
+        tg, out = Picky(data), []
+        self.assertEqual(self.bot.post_package(tg, self.payload(thread_id=578), {}, self.tool, out=out.append),
+                         'posted: Street Fighter 4')
+        self.assertEqual([c[0] for c in tg.calls], ['download', 'album', 'album', 'message'])
+        self.assertTrue(any('without the art' in line for line in out), out)
+        card = tg.calls[3][2]
+        for part in ('Street Fighter 4', 'Ana Souza (@ana)', 'Modo de vídeo: 480i', 'Video mode: 480i', 'Para instalar'):
+            self.assertIn(part, card)
+        self.assertEqual(tg.calls[3][3:], (578, 55))
+        # Sem rede nao e arte recusada: o erro sobe como antes.
+        tg = Picky(data)
+
+        def offline(*args, **kwargs):
+            raise error('Telegram not reachable on sendMediaGroup: timed out')
+
+        tg.album = offline
+        with self.assertRaises(error):
+            self.bot.post_package(tg, self.payload(thread_id=578), {}, self.tool, out=lambda *_: None)
+        # O workflow instala o ffmpeg.
+        workflow = (ROOT / '.github/workflows/telegram-customgame.yml').read_text(encoding='utf-8')
+        self.assertIn('python3-pil python3-pip ffmpeg', workflow)
 
     def test_a_file_that_is_not_a_good_package_is_refused_with_its_problems_where_it_was_sent(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -61,9 +61,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Pillow e Telethon
+      # O ffmpeg: o video do pacote que nao e MP4 (.webm, .mkv...) vira MP4 para o album (o Telegram recusa o resto).
+      - name: Pillow, ffmpeg e Telethon
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-pil python3-pip
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-pil python3-pip ffmpeg
           # O Telethon so serve para abrir um pacote grande pelo MTProto (so com TELEGRAM_API_ID).
           if [[ -n $TELEGRAM_API_ID ]]; then pip install --break-system-packages telethon; fi
         env:
