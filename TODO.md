@@ -73,7 +73,8 @@ Pedido de 2026-11-27: duelos e parties pela internet num programa à parte do fr
   - **CLI do admin:** `python -m matchmaker.admin` no terminal do container no Coolify, com os comandos players, player, reports, close, ban, unban, bans, nick, words e ledger.
 - ~~Fase 5: replays e espectadores~~ (fora do plano, a pedido: 2026-12-02).
 - **Fase 6:** no lugar do Flycast Dojo, o Dreamcast online pelo GGPO do Flycast do sistema (feito em 2026-12-02, 6120be7). O GGPO do Flycast normal já aceitava o Dreamcast; só o FliperOS limitava. Na party, a memória do console e os VMUs partem dos de fábrica, e o VMU por jogo fica desligado. Não entraram o modo de treino do Dojo (decisão do usuário) nem replays e espectadores (fora por enquanto). Testado com o Soul Calibur (.cdi) entre o gabinete .241 e um Flycast no PC, pelo relay da Cloudflare: 150 s sem erro. Para passar da conferência do GGPO, a party fixa as portas (um controle e um VMU por jogador) e a região, o sistema de TV e a língua (951a394).
-- **Fase 7:** rollback no GroovyMAME e no hbgroovymame. O do GroovyMAME está feito (2026-12-03: 3b60ad4 e 4c31749, `packaging/patches/groovymame/0002-rollback.patch`).
+- **Fase 7:** rollback no GroovyMAME e no hbgroovymame. O do GroovyMAME está feito (2026-12-03: 3b60ad4, 4c31749 e 60a3cec, `packaging/patches/groovymame/0002-rollback.patch`).
+  - **Som:** no gabinete, com o rollback, o som ficou bom (como no lockstep) depois de 60a3cec; as somas do FairPlay deixam de fora o estado do som.
   - **Como funciona:** online, ninguém espera o quadro do outro. O estado de cada quadro fica em memória, e o GroovyMAME volta e refaz os quadros quando o controle de verdade chega.
   - **Testes:**
     - synctest: 17.892 quadros sem diferença;
