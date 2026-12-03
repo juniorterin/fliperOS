@@ -3503,10 +3503,11 @@ class BootGameTests(Base):
         self.assertIn("fliperos-bootgame", (ROOT / "fliperos-rootfs.sh").read_text())
 
     def test_hidden_launcher_stays_out_of_the_lists(self):
-        # O Matchmaker ainda em construcao: fora do Setup, do primeiro boot e do
-        # painel web; hidden_frontends=1 o mostra para quem desenvolve.
+        # Um programa em construcao: fora do Setup, do primeiro boot e do painel
+        # web; hidden_frontends=1 o mostra para quem desenvolve. O Matchmaker ja
+        # aparece (update 124).
         table = (ROOT / "config" / "fliperos-sessions.conf").read_text()
-        self.assertIn("\nmatchmaker|kms|/usr/local/lib/fliperos-setup/gui/fliperos-matchmaker||FliperOS Matchmaker|hidden\n",
+        self.assertIn("\nmatchmaker|kms|/usr/local/lib/fliperos-setup/gui/fliperos-matchmaker||FliperOS Matchmaker\n",
                       table)
         (self.env.etc / "sessions.conf").write_text("setup|none|||Menu\nlab|kms|/bin/true||Lab program|hidden\n"
                                                     "desk|kms|/bin/true||Desktop\n")
