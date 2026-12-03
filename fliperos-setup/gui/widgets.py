@@ -21,6 +21,9 @@ import theme as T
 
 ROW = 14
 CONTENT_Y = 40
+# Ate quantos itens um menu vai no carrossel de azulejos (mais, na lista): o
+# Setup > Games > Frontend inteiro cabe (os frontends, Add e Edit a custom).
+CAROUSEL_MAX = 14
 # A altura de uma linha do paragraph().
 TEXT_ROW = 12
 
@@ -539,7 +542,7 @@ class Menu(Animated):
     def carousel(self):
         """O menu cabe no carrossel? Uma lista longa (pastas, redes) ou um
         texto grande (uma tabela) ficam melhor na lista, e as pastas sempre."""
-        return (not self.vertical and self.mode == "menu" and len(self.entries) <= 12
+        return (not self.vertical and self.mode == "menu" and len(self.entries) <= CAROUSEL_MAX
                 and len(self.notes()) <= 5)
 
     def draw(self, surf, ctx):

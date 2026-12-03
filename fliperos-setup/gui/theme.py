@@ -1714,7 +1714,14 @@ for _alias, _name in {
     "scrape": "scraper", "source": "network", "cleaner": "filter", "folders": "dest", "downloader": "install",
     "extras": "freeroms", "update": "reset", "splash": "video", "geometry_reset": "reset", "monitors": "outputs",
     "poweroff": "power", "reboot": "reset", "card": "system", "volume": "audio", "output": "stereo", "test": "audio",
-    "wifi": "network", "hidden": "network", "status": "network",
+    # Network: cada item com o seu (eram os tres o da rede): o Wi-Fi, a rede
+    # escondida (digita-se o SSID) e o estado (as conexoes e o IP).
+    "wifi": "network", "hidden": "keyboard", "status": "romlist",
+    # Os itens que ficavam com uma letra no lugar do icone (desenhos, nao
+    # apelidos: a tabela resolve em ordem).
+    "nouveau": "system", "nvidia": "chip", "forgetall": "remove", "kbenc": "keyboard", "go": "start",
+    "pc": "customgames", "rom": "games", "crop": "geometry", "year": "romlist", "developer": "filter",
+    "logo": "scraper", "erase": "remove", "grid": "layout",
     # Audio > Menu sounds: o interruptor e um item por evento (screens/sounds.sh).
     "master": "sounds", "snd-move": "up", "snd-enter": "ok", "snd-back": "return", "snd-open": "games",
     "snd-close": "power", "snd-alert": "alert", "snd-play": "audio", "snd-default": "reset",

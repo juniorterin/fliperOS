@@ -20,6 +20,7 @@ CONTEXT = {"version": "0.30, u116", "status": "192.168.1.155 - 42%"}
 def main():
     return Menu("FliperOS", [
         ("frontend", "Start frontend", "Open the game list (the frontend chosen in Setup)."),
+        ("matchmaker", "Start Matchmaker", "Play online: duels and parties with other cabinets."),
         ("setup", "Setup", "Video, audio, network, controls, games and system."),
         ("desktop", "Start desktop", "The LXDE desktop, for a mouse and a keyboard."),
         ("shell", "Exit to shell", "The command line. Type fliperos-menu to come back."),

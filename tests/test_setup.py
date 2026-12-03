@@ -3173,6 +3173,32 @@ class LauncherTests(Base):
         self.assertEqual(self.env.run("launcher_custom_delete retroarch").returncode, 1)
         self.assertEqual(self.env.out('launcher_custom_save "" "Third" "myfe"').strip(), "custom-1")
 
+    def test_the_frontend_menu_fits_in_the_carousel(self):
+        # Setup > Games > Frontend com os azulejos: todos os frontends da
+        # tabela, mais "Add" e "Edit a custom frontend", cabem no carrossel
+        # (com o Matchmaker a lista passou de 12 e virou lista sem icones).
+        import re
+        rows = [line for line in (ROOT / "config" / "fliperos-sessions.conf").read_text().splitlines()
+                if line.strip() and not line.startswith("#")]
+        widgets = (ROOT / "fliperos-setup" / "gui" / "widgets.py").read_text()
+        limit = int(re.search(r"(?m)^CAROUSEL_MAX = (\d+)$", widgets).group(1))
+        self.assertIn("len(self.entries) <= CAROUSEL_MAX", widgets)
+        self.assertLessEqual(len(rows) + 2, limit)
+
+    def test_start_matchmaker_sits_next_to_start_frontend(self):
+        # O menu do FliperOS: Start Matchmaker logo depois do Start frontend,
+        # pedindo o matchmaker ao fliperos-tty1; fora quando ele ja e o frontend.
+        menu = (ROOT / "fliperos-setup" / "screens" / "main-menu.sh").read_text()
+        body = menu.split("screen_main_menu() {")[1].split("\n}\n")[0]
+        self.assertIn('items=("$start" "${online[@]}"', body)
+        self.assertIn('[[ $(launcher_current) == matchmaker ]] ||', body)
+        self.assertIn('matchmaker) screen_start_matchmaker && return "$SETUP_EXIT_LAUNCH" ;;', body)
+        self.assertIn('screen_launch "Start Matchmaker" matchmaker', menu)
+        self.assertIn("\nmatchmaker|kms|", (ROOT / "config" / "fliperos-sessions.conf").read_text())
+        request = self.env.dir / "run" / "launch"
+        self.env.out("launcher_request matchmaker", {"LAUNCH_REQUEST": str(request)})
+        self.assertEqual(request.read_text(), "matchmaker\n")
+
     def test_request_is_left_for_the_tty1_loop(self):
         request = self.env.dir / "run" / "launch"
         env = {"LAUNCH_REQUEST": str(request)}

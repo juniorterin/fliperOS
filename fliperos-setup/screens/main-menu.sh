@@ -57,7 +57,7 @@ menu_marquee() {
 
 screen_main_menu() {
   local choice last="" start
-  local -a items
+  local -a items online
   # Placa AMD no driver que nao e o recomendado: sugere a troca, uma vez so.
   screen_amd_driver_check
   # Versao ou update novo: o changelog dele, uma vez so.
@@ -73,6 +73,10 @@ screen_main_menu() {
     if [[ $(launcher_current) == game && -n $(bootgame_label) ]]; then
       start="frontend|Start $(bootgame_label)|The game that opens at boot (Setup > Games > Frontend)."
     fi
+    # O Matchmaker ao lado (os jogos online), menos quando ele ja e o frontend.
+    online=()
+    [[ $(launcher_current) == matchmaker ]] ||
+      online=("matchmaker|Start Matchmaker|Play online: duels and parties with other cabinets.")
     if ((SETUP_FROM_DESKTOP == 1)); then
       # Aberto pelo desktop (fliperos-launch setup): ele volta quando o Setup
       # sai, entao em vez de abrir o desktop (ja se esta nele) ou o shell, sai-se
@@ -83,7 +87,7 @@ screen_main_menu() {
         "desktop|Exit to desktop|Close the Setup and go back to the desktop."
         "power|Shutdown / Reboot|Power off or restart the computer.")
     else
-      items=("$start"
+      items=("$start" "${online[@]}"
         "desktop|Start desktop|The LXDE desktop, for a mouse and a keyboard."
         "achievements|RetroAchievements|Sign in to earn achievements in RetroArch and other emulators."
         "setup|Setup|Video, audio, network, controls, games and system."
@@ -95,6 +99,7 @@ screen_main_menu() {
     menu_marquee "$choice"
     case $choice in
       frontend) screen_start_frontend && return "$SETUP_EXIT_LAUNCH" ;;
+      matchmaker) screen_start_matchmaker && return "$SETUP_EXIT_LAUNCH" ;;
       setup) screen_setup_menu ;;
       desktop)
         # Pedido pelo desktop: sair do Setup e o que o faz voltar.
@@ -156,6 +161,16 @@ screen_start_frontend() {
     return 1
   fi
   screen_launch "Start frontend" default
+}
+
+# screen_start_matchmaker abre o FliperOS Matchmaker como o Start frontend
+# abre o frontend: pelo pedido ao fliperos-tty1, voltando a este menu no fim.
+screen_start_matchmaker() {
+  if ! launcher_installed matchmaker; then
+    ui_msg "Start Matchmaker" "The Matchmaker is not installed." "" "It comes with an update."
+    return 1
+  fi
+  screen_launch "Start Matchmaker" matchmaker
 }
 
 screen_start_desktop() {
