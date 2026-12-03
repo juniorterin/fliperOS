@@ -126,3 +126,4 @@
 123	bc393b56e279130adb43a188d3f2bfb1186657f4	8674e8f9957c9f9379d94b9d9c96ade6a5054d7bb6daaac7d7a56f6fb307e97c	no	ROM packages: one line per system, Naomi apart from Atomiswave and Dreamcast
 124	704e91073e0c54c1235de6a21c982391c9d1043d	a6605b8a0c6c0b87e7d581ee855a3108eadd4f944f026629b2454366c5fe52a9	no	FliperOS Matchmaker: online duels and parties, rollback in GroovyMAME, Dreamcast online
 125	b461bb51e6fea79b23c2c7fa871843e83f42baf6	b3d6a5a63e2870853ad68dea0d93f22a87fd8f4aa9debc9d8a56f337f394f95e	no	FliperOS 0.31: the Matchmaker in beta, and the level of the new ISO
+126	4407443904f92227a6e112214c66e4734061a06f	ae0af634daa768ad1d4c9ecfbb1fe41eb70318db208faec805c3d06f57e8217f	no	ROM packages for every RetroArch core: Beetle Saturn and the other cores with an underscore list their games
