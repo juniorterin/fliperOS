@@ -75,9 +75,11 @@ pkg_build() {
     return 1
   fi
   # Os arquivos novos do GroovyMAME (o Switchres, o emusync, o lz4) e depois
-  # os patches, na ordem: todos tem de entrar.
+  # os patches, na ordem: todos tem de entrar. Do groovymame, o lockstep e o
+  # rollback da party (o do Z80 tem a versao daqui: o z80.cpp do HBMAME e outro).
   tar -c -C "$gm" -T "$here/groovymame-files.txt" | tar -x -C "$src" || return 1
-  for patch in "$here"/*.patch "$here/../groovymame/0001-lockstep-patch.patch"; do
+  for patch in "$here"/*.patch "$here/../groovymame/0001-lockstep-patch.patch" \
+      "$here/../groovymame/0002-rollback.patch"; do
     git -C "$src" apply "$patch" || return 1
   done
   rm -rf "$gm"

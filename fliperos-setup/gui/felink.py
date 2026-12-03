@@ -1069,7 +1069,8 @@ def warm_scans():
     """Pergunta de uma vez o que o frontend vai perguntar a cada jogo (se o
     Dolphin, o Flycast e o GroovyMAME instalados tem os patches do FliperOS),
     em segundo plano, para a troca de sistema nao esperar a leitura."""
-    for ask in (dolphin_netplay, flycast_party, flycast_lockstep, mame_lockstep, mame_rollback, hbmame_lockstep):
+    for ask in (dolphin_netplay, flycast_party, flycast_lockstep, mame_lockstep, mame_rollback, hbmame_lockstep,
+                hbmame_rollback):
         try:
             ask()
         except OSError:
@@ -1109,6 +1110,11 @@ def hbmame_lockstep(path=None):
     """O hbgroovymame instalado tem o lockstep patch (o do pacote)? Sem o
     pacote (a pasta hbmame ainda sem o programa), nao ha party."""
     return binary_has(path or HBGROOVYMAME, b"native lockstep: game")
+
+
+def hbmame_rollback(path=None):
+    """O hbgroovymame instalado tem o rollback (o mesmo 0002 do groovymame)?"""
+    return binary_has(path or HBGROOVYMAME, b"times back, %d frames again")
 
 
 def netplay_profile(system_key, name, players, local, sets=None):
@@ -1157,7 +1163,7 @@ def netplay_profile(system_key, name, players, local, sets=None):
         prof = {"id": "netplay", "title": name, "emulator": "groovymame", "systems": [system_key], "sets": [name],
                 "min": 2, "max": m, "players": m, "fixed": False, "order": "master-first", "step": 3,
                 "port": PORT_MAME, "netplay": True, "lockstep": True}
-        if has_lockstep is mame_lockstep and mame_rollback():
+        if (mame_rollback if has_lockstep is mame_lockstep else hbmame_rollback)():
             prof["rollback"] = True          # online (input_delay no plano): o rollback, nao o lockstep
         return prof
     if (system_key or "").split("/")[0] in DOLPHIN_SYSTEMS:

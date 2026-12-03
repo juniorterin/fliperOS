@@ -82,11 +82,10 @@ Pedido de 2026-11-27: duelos e parties pela internet num programa à parte do fr
     - no gabinete .241 contra o PC pelo relay: duas partidas com todas as somas iguais.
   - **Custo no i7-870:** 2,7 ms por quadro refeito, no pior caso (botões aleatórios a cada quadro).
   - **Falta:**
-    - o pacote do GroovyMAME com o 0002 (sai no próximo build do pacote);
+    - os pacotes do GroovyMAME e do hbgroovymame com o rollback (saem no próximo build dos pacotes). O hbgroovymame aplica o mesmo 0002, mais a sua versão da correção do Z80 (`hbgroovymame/0004`), e ainda não foi compilado nem testado;
     - um duelo entre dois gabinetes de verdade;
-    - o hbgroovymame (aplica só o 0001);
-    - ficar de olho numa partida que se separou uma vez no quadro ~330 e não se repetiu;
-    - o plugin do placar (fliperos-versus) também vê os quadros refeitos: conferir se ele conta uma luta duas vezes.
+    - ficar de olho numa partida que se separou uma vez no quadro ~330 e não se repetiu.
+  - **Placar:** o plugin fliperos-versus vê os quadros refeitos, mas conta certo, porque a vitória pede 30 quadros seguidos e o rollback refaz no máximo 8. Em 10 minutos com o plugin nas duas máquinas e ~2.000 voltas em cada, as duas anotaram a mesma sequência de vitórias.
 
 ## Wine e jogos custom: conferir no gabinete
 

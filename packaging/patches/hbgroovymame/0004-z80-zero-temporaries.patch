@@ -1,0 +1,16 @@
+diff --git a/src/devices/cpu/z80/z80.cpp b/src/devices/cpu/z80/z80.cpp
+index d763e661..9fed72c4 100644
+--- a/src/devices/cpu/z80/z80.cpp
++++ b/src/devices/cpu/z80/z80.cpp
+@@ -711,6 +711,11 @@ void z80_device::device_start()
+ 	m_ea = 0;
+ 	m_service_attention = 0;
+ 	m_irtmp.w = 0;
++	// the temporaries too (they go in the save state: a party's machines
++	// compare their states, and garbage there differed from one to another)
++	m_shared_data.w = 0;
++	m_shared_data2.w = 0;
++	m_tmp_irq_vector = 0;
+ 
+ 	space(AS_PROGRAM).cache(m_args);
+ 	space(has_space(AS_OPCODES) ? AS_OPCODES : AS_PROGRAM).cache(m_opcodes);

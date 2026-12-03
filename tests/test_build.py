@@ -2611,7 +2611,9 @@ class GroovyMameTests(unittest.TestCase):
         self.assertIn('FliperOS compiles the whole MAME here to put its patches in (party play), so it takes a long time',
                       menu)
         patches = sorted((ROOT / 'packaging/patches/groovymame').glob('*.patch'))
-        self.assertEqual([p.name for p in patches], ['0001-lockstep-patch.patch', '0002-rollback.patch'])
+        self.assertEqual([p.name for p in patches], ['0001-lockstep-patch.patch', '0002-rollback.patch',
+                                                     '0003-z80-zero-temporaries.patch'])
+        self.assertIn('m_shared_data2.w = 0;', patches[2].read_text())
         text = patches[0].read_text()
         self.assertIn('+++ b/src/emu/lockstep.cpp', text)
         self.assertIn('m_lockstep->frame_update();', text)
@@ -2901,7 +2903,10 @@ class HbGroovymameTests(unittest.TestCase):
         self.assertIn('TARGET=hbmame', recipe)
         self.assertIn('/usr/local/libexec/hbgroovymame', recipe)
         patches = sorted((ROOT / 'packaging/patches/hbgroovymame').glob('*.patch'))
-        self.assertEqual([p.name[:4] for p in patches], ['0001', '0002', '0003'])
+        self.assertEqual([p.name[:4] for p in patches], ['0001', '0002', '0003', '0004'])
+        # The party's lockstep and rollback from groovymame; the Z80's temporaries, this tree's version.
+        self.assertIn('"$here/../groovymame/0002-rollback.patch"', recipe)
+        self.assertIn('m_irtmp.w = 0;', patches[3].read_text())
         for patch in patches:
             self.assertNotIn(b'\r', patch.read_bytes(), patch.name)
         files = (ROOT / 'packaging/patches/hbgroovymame/groovymame-files.txt').read_text().split()

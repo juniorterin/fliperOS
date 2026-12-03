@@ -1224,7 +1224,7 @@ class BinaryScanTests(unittest.TestCase):
         self.assertIn("felink.NONBLOCKING = True\n        felink.warm_scans()", src)
         warmed = []
         names = ("dolphin_netplay", "flycast_party", "flycast_lockstep", "mame_lockstep", "mame_rollback",
-                 "hbmame_lockstep")
+                 "hbmame_lockstep", "hbmame_rollback")
         saved = [getattr(felink, n) for n in names]
         self.addCleanup(lambda: [setattr(felink, n, f) for n, f in zip(names, saved)])
         for name in names:
