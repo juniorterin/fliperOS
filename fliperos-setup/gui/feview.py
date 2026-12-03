@@ -163,10 +163,45 @@ def video_frame(fe, game, w, h):
     return pygame.image.frombuffer(frame, (w, h), "RGB")
 
 
+# O chuvisco de TV fora do ar, no lugar do jogo sem video e sem imagem:
+# STATIC_FRAMES quadros de ruido cinza por tamanho (feitos uma vez, em
+# paleta de 8 bits), sorteados a 30 por segundo, e a faixa clara que rola de
+# cima para baixo como na TV. Sem som.
+STATIC_FRAMES = 10
+STATIC_GRAYS = [(round(16 + 200 * (i / 255) ** 1.4),) * 3 for i in range(256)]
+_static = {}
+
+
+def static(fe, w, h, salt=0):
+    """O quadro de agora do chuvisco em w x h (salt: um diferente para cada
+    miniatura da grade). No --shot, sempre o mesmo."""
+    if w <= 0 or h <= 0:
+        return None
+    frames = _static.get((w, h))
+    if frames is None:
+        frames = []
+        for k in range(STATIC_FRAMES):
+            surf = pygame.image.frombytes(random.Random(k * 7919 + w * 31 + h).randbytes(w * h), (w, h), "P")
+            surf.set_palette(STATIC_GRAYS)
+            frames.append(surf.convert() if pygame.display.get_surface() else surf)
+        if len(_static) > 24:
+            _static.clear()
+        _static[(w, h)] = frames
+    now = getattr(fe, "abs_now", None) or time.monotonic()
+    tick = 0 if getattr(fe, "shot", False) else int(now * 30)
+    img = frames[random.Random(tick * 131 + salt).randrange(STATIC_FRAMES)].copy()
+    band = max(2, h // 6)
+    y = 0 if getattr(fe, "shot", False) else int(now * h / 2.5) % (h + band) - band
+    img.fill((22, 22, 22), (0, y, w, band), special_flags=pygame.BLEND_RGB_ADD)
+    return img
+
+
 def picture(fe, game, w, h):
-    """O video do jogo e, sem ele, a imagem (a tela, ou a capa)."""
+    """O video do jogo e, sem ele, a imagem (a tela, ou a capa); sem as
+    duas, o chuvisco (o jogo que falta no gabinete fica sem nada)."""
     return video_frame(fe, game, w, h) or image(
-        fe, media(fe, game, "snap") or media(fe, game, "box"), w, h, "cover")
+        fe, media(fe, game, "snap") or media(fe, game, "box"), w, h, "cover") or (
+        None if game.get("_missing") else static(fe, w, h))
 
 
 def blit_center(surf, img, x, y, w, h):
@@ -1775,7 +1810,7 @@ def full_picture(fe, i):
             frame_ = fe.grid.frame(path, WW, HH)
     if frame_:
         return pygame.image.frombuffer(frame_, (WW, HH), "RGB")
-    return image(fe, media(fe, g, "snap") or media(fe, g, "box"), WW, HH, "cover")
+    return image(fe, media(fe, g, "snap") or media(fe, g, "box"), WW, HH, "cover") or static(fe, WW, HH, i)
 
 
 def full_background(fe, back):
@@ -2674,9 +2709,16 @@ def flow_thumb(fe, ui, i, x, y, tw, th):
     if img:
         blit_center(ui, img, x, y, tw, th)
     else:
-        # No clone, o texto comeca embaixo do selo.
+        # Sem video e sem imagem: o chuvisco, e o nome por cima numa faixa
+        # escura (no clone, o texto comeca embaixo do selo).
+        blit_center(ui, static(fe, tw - 2, th - 2, i), x, y, tw, th)
         top = 10 if fe.rows[i][1] else 4
-        for k, line in enumerate(W.wrap(fe.fd.short_title(g).upper(), tw - 6)[:4]):
+        lines = W.wrap(fe.fd.short_title(g).upper(), tw - 6)[:4]
+        if lines:
+            shade = pygame.Surface((tw - 2, len(lines) * 8 + 3), pygame.SRCALPHA)
+            shade.fill((0, 0, 0, 170))
+            ui.blit(shade, (x + 1, y + top - 2))
+        for k, line in enumerate(lines):
             tiny.text(ui, tiny.fit(line, tw - 6), T.FG if i == fe.cursor else T.COMMENT,
                       x + 3, y + top + k * 8)
     pygame.draw.rect(ui, T.LINE, (x, y, tw, th), 1)
@@ -4151,7 +4193,8 @@ def more_page(fe, ui, now, page, fx, scroll=None, arrows=True):
         bw, bh = (60, 82) if T.VERTICAL else (84, 122)
         W.block(ui, (SX, y0, bw, bh), T.BG_DEEP, T.PURPLE)
         cover = fx_age(fx, TV_START)
-        tv_on(ui, image(fe, media(fe, g, "box") or media(fe, g, "snap"), bw - 6, bh - 6), SX, y0, bw, bh, cover)
+        tv_on(ui, image(fe, media(fe, g, "box") or media(fe, g, "snap"), bw - 6, bh - 6) or static(fe, bw - 6, bh - 6),
+              SX, y0, bw, bh, cover)
         border = tv_border(cover, T.PINK)
         if border:
             pygame.draw.rect(ui, border, (SX, y0, bw, bh), 2)
