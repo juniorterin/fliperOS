@@ -1,0 +1,83 @@
+<img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/anim/matchmaker-tour.webp" width="640" alt="The FliperOS Matchmaker: the game list with ONLINE NOW, a lobby, a duel card swiped to the right, DUEL!, the game copied over, the result and a party room">
+
+> [!WARNING]
+> **Beta.** The Matchmaker came in update 124 and is being tested between real cabinets now. A duel that loses sync counts nothing, and a game or emulator may still misbehave online. Tell us in the [Telegram group](https://t.me/fliperos15khz) what worked and what didn't, with the game and the time.
+
+The **FliperOS Matchmaker** plays online with cabinets anywhere: duels by swiping cards, open parties, and the game copied from the other cabinet when you don't have it. It is a frontend of its own, with the look of the [FliperOS frontend](FliperOS-frontend.md)'s list, so the same controls work in it ([Frontend controls](Frontend-controls.md)). The cabinet is online only while the Matchmaker is open: nothing runs in the background when it is closed.
+
+On the network cable at home, the [party and net play](Net-play.md) of the frontend and the [linked cabinets](Linked-cabinets.md) still work with no internet at all.
+
+## Opening it
+
+- **Start Matchmaker** in the FliperOS menu (the menu the Setup opens on), right after Start frontend. It goes back to that menu when it closes.
+- Or make it the frontend in **Setup > Games > Frontend**, like Fightcade and the others: then it is what opens at boot.
+
+It needs update 124 or the 0.31 ISO, and the internet. When it opens it checks the internet and the server; without one of them it says so, with TRY AGAIN and BACK.
+
+## The list
+
+One **page per emulator**, switched with left and right on the same ribbon as the frontend: GroovyMAME, HBGroovyMAME, Naomi, Naomi 2, Atomiswave, Dreamcast and each RetroArch core that plays online (the cores whose `.info` says `savestate_features = "deterministic"`, the ones RetroArch's own net play asks for). Each page lists only the games of that emulator that can be played online.
+
+On top, **ONLINE NOW**: the games being played right now. Red and blue fists count the players waiting for a duel in that game, and a person counts everyone online in it. A game someone plays that this cabinet doesn't have shows dimmed, with a download arrow and its size: opening it copies it from the other cabinet (see below). Then come RECENT and every game of the page.
+
+## Duels
+
+A game with a scoreboard (the detectors Fightcade uses, see [Scoreboard games](Scoreboard-games.md)) can be a duel:
+
+1. **Favourite it** (button 4) and choose the **first to**: FT3 to FT15, or 0 for free play. The game menu then has DUEL with the FT, ONLINE PARTY and LOBBY.
+2. **DUEL** opens the pile of cards of that game: one card per player looking for a duel, with the art of the game, the NICK#tag, cable or Wi-Fi, the ping, and the record (matches, wins, losses) in this game and in all. **Left passes, right sends a fist.** Down opens the profile: the games that player plays online, your score against each other and their number of matches.
+3. **Two fists that meet start the duel**: the fists hit, DUEL! shows the game's logo and the FT, and the game opens on both cabinets. The one who sent the first fist is player 1; a REMATCH swaps the sides.
+
+A fist sent to you shows on any screen of the Matchmaker, with DUEL and LATER, and that player comes first in the pile with WANTS A DUEL on the card. **AUTO-ACCEPT** in the options takes duels without asking.
+
+When the FT is reached, the result screen shows who won and the score, **counted in your record**, with REMATCH, BACK and REPORT. A duel left halfway or out of sync shows NO RESULT and counts nothing.
+
+## Parties
+
+A game without a scoreboard, or with more players, opens an **ONLINE PARTY**, with the same rules as the party on the cable: each cabinet takes as many players as it has controls, up to the game's players (ten in MAME, four in Flycast). **QUICK JOIN** goes into the open party with the lowest ping, then the fullest. Someone who wants to join **knocks**: the host sees who it is (last game, record in it, connection) and lets them in or not, unless AUTO-ACCEPT is on. The host starts it, and the room counts down to the game.
+
+The **lobby** of a game lists who is LOOKING, who is PLAYING (with the score as it goes) and who is IN PARTY, each with a cable or Wi-Fi icon and ping bars; a player copying the game shows the percentage.
+
+## The game comes from the other cabinet
+
+A cabinet without the game gets it from one that has it: the ROM, its parent, the BIOS and the devices it needs, and the tracks of a Dreamcast .gdi or .cue. Only the files it lacks are copied, straight from cabinet to cabinet, with the speed on screen. **The server never keeps a ROM.** The copy happens only over a direct connection: over the relay the game shows as NEEDS THE ROM.
+
+## Emulators online
+
+- **GroovyMAME and HBGroovyMAME: rollback**, with a FliperOS patch (`packaging/patches/groovymame/0002-rollback.patch`). No cabinet waits for the other one's frame: the game goes on with a guess of the other player's input and, when the real input arrives, goes back up to 8 frames and redoes them without showing them or playing their sound. On the cable at home GroovyMAME still uses the lockstep. Both cabinets need the GroovyMAME and HBGroovyMAME packages of update 124; an older build plays in lockstep, with input delay.
+- **Flycast: GGPO** (also rollback) for Naomi, Naomi 2, Atomiswave and **Dreamcast**. In a Dreamcast match both cabinets start from a factory console memory and blank VMUs, so the two consoles are the same (GGPO compares them), and your own memory cards come back when the game closes.
+- **RetroArch: its own net play** (rollback too), with the cores that have deterministic save states, and an input delay of 1 to 3 frames set from the ping.
+
+See also [GroovyMAME](GroovyMAME.md), [Flycast](Flycast.md) and [RetroArch](RetroArch.md).
+
+## The connection
+
+Each match gets its own **WireGuard tunnel** between the cabinets, with a key of its own. The Matchmaker first opens a direct path through the routers (the server only introduces the cabinets). Only when both are behind a NAT that blocks it (CGNAT, symmetric NAT) the match goes through a **relay**, which carries only the inputs, never files. **RELAY ONLY** in the options always uses the relay and keeps your IP hidden from the other player.
+
+A network cable plays better than Wi-Fi: every player shows a cable or a Wi-Fi icon, and the ping bars go green, yellow, orange and red.
+
+## FairPlay
+
+- A duel counts only with the **same emulator build** on both cabinets and the game in sync to the end.
+- In a duel, cheats, save states, pause and fast forward are off, and MAME runs with only the versus plugin.
+- The player who leaves halfway loses; at most 20 duels a day count between the same two players.
+- Results go into a record **signed by the server** (Ed25519) and a chained ledger; the cabinet keeps only a signed copy to show.
+- REPORT on the result screen, and bans by the server's admins.
+
+## Your identity
+
+Your name online is **NICK#tag**: the cabinet's name (Setup > System > Cabinet name, or PLAYER in the options) plus a four-character tag of your own, tied to the cabinet's key. The identity goes in the [cloud backup](Cloud-backup.md), sealed with a **6-digit PIN** (Tab > BACKUP PIN): a reinstalled cabinet asks for the PIN once and gets the same NICK#tag and record back.
+
+## Options
+
+Tab opens the frontend's options with a MATCHMAKER OPTIONS section:
+
+| Option | What it does |
+|---|---|
+| PLAYER | Your nickname; the tag stays |
+| BACKUP PIN | The PIN that seals the identity in the cloud backup |
+| CONNECTION | Cable or Wi-Fi and the ping to the server |
+| SHOW MY GAME | Shows the others which game you are playing |
+| AUTO-ACCEPT | Takes duels and lets people into your party without asking |
+| RELAY ONLY | Always through the relay, your IP hidden |
+| ROOM SONAR | The pulse sound of the waiting room |

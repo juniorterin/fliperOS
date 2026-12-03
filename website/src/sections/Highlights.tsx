@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRight, Coins, Columns3, Crosshair, Disc3, Network, Radio, Smartphone, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Coins, Columns3, Crosshair, Disc3, Globe, Network, Radio, Smartphone, type LucideIcon } from 'lucide-react';
 import Image from 'next/image';
 import { Reveal } from '@/components/Reveal';
 import { SectionHeading } from '@/components/SectionHeading';
@@ -10,7 +10,7 @@ import { useI18n } from '@/i18n/I18nProvider';
 import type { Media } from '@/lib/media';
 import { HIGHLIGHT_WIDE, type HighlightId, type PageSlug } from '@/lib/site';
 
-export type Highlight = { id: HighlightId; page: PageSlug; since?: string; media?: Media; extra?: Media };
+export type Highlight = { id: HighlightId; page: PageSlug; since?: string; beta?: boolean; media?: Media; extra?: Media };
 
 // Sem tela para o tile, um ícone grande no lugar.
 const ICON: Record<HighlightId, LucideIcon> = {
@@ -21,7 +21,28 @@ const ICON: Record<HighlightId, LucideIcon> = {
   coin: Coins,
   link: Network,
   media: Disc3,
+  matchmaker: Globe,
 };
+
+// Os selos do canto: "Novo na X" e, num recurso ainda em teste, BETA.
+function Badges({ item }: { item: Highlight }) {
+  const { t } = useI18n();
+  if (!item.since && !item.beta) return null;
+  return (
+    <span className="absolute top-4 right-4 z-10 flex gap-1.5">
+      {item.beta ? (
+        <span className="rounded-md bg-orange px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider text-bg-deeper uppercase">
+          {t.highlights.beta}
+        </span>
+      ) : null}
+      {item.since ? (
+        <span className="rounded-md bg-pink px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider text-bg-deeper uppercase">
+          {t.highlights.newIn} {item.since}
+        </span>
+      ) : null}
+    </span>
+  );
+}
 
 // Os quartos em pixel art (tools/site-art): o tile de várias telas e o do link.
 const ART = ['/art/arcade-2-screens.png', '/art/arcade-3-screens.png'] as const;
@@ -77,6 +98,7 @@ export function Highlights({ items }: { items: Highlight[] }) {
     live: 'md:col-span-2',
     coin: 'md:col-span-2',
     link: 'md:col-span-2',
+    media: 'md:col-span-2',
   };
   return (
     <section id="highlights" aria-labelledby="highlights-title" className="relative py-16 sm:py-24">
@@ -89,11 +111,7 @@ export function Highlights({ items }: { items: Highlight[] }) {
                 href={pagePath(locale, item.page)}
                 className="card group relative flex h-full flex-col gap-6 rounded-2xl p-5 sm:p-6 lg:flex-row lg:items-center"
               >
-                {item.since ? (
-                  <span className="absolute top-4 right-4 z-10 rounded-md bg-pink px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider text-bg-deeper uppercase">
-                    {h.newIn} {item.since}
-                  </span>
-                ) : null}
+                <Badges item={item} />
                 <span className="block w-full shrink-0 lg:w-[44%]">
                   <Visual item={item} />
                 </span>
@@ -135,11 +153,7 @@ export function Highlights({ items }: { items: Highlight[] }) {
           {rest.map((item, i) => (
             <Reveal key={item.id} delay={i * 60} className={span[item.id]}>
               <a href={pagePath(locale, item.page)} className="card group relative flex h-full flex-col gap-4 rounded-2xl p-5 sm:p-6">
-                {item.since ? (
-                  <span className="absolute top-4 right-4 z-10 rounded-md bg-pink px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider text-bg-deeper uppercase">
-                    {h.newIn} {item.since}
-                  </span>
-                ) : null}
+                <Badges item={item} />
                 <Visual item={item} />
                 <span className="text-xl font-semibold text-fg">{h.items[item.id].title}</span>
                 <span className="text-sm leading-relaxed text-muted">{h.items[item.id].text}</span>

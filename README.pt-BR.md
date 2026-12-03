@@ -50,6 +50,33 @@ Ubuntu 24.04 (amd64) para gabinetes de fliperama com monitor CRT, no estilo do G
 
 Em desenvolvimento: a 0.30 é testada no QEMU e num gabinete com CRT de 15 kHz. Documentação completa na **[wiki](https://github.com/juniorterin/fliperOS/wiki)** (em inglês). Site: **[fliperos.juniorter.in](https://fliperos.juniorter.in)** (código em [`website/`](website)). No **[grupo do Telegram](https://t.me/fliperos15khz)** tem dúvidas, fotos de gabinetes e ajuda de outros usuários; cada release é postado lá, com fotos e a explicação de como as novidades funcionam.
 
+## Novo: FliperOS Matchmaker, jogo online (beta)
+
+<p align="center">
+  <a href="https://fliperos.juniorter.in/pt/matchmaker"><img src="website/public/screenshots/anim/matchmaker-tour.webp" width="640" alt="O FliperOS Matchmaker numa tela de 320x240: a lista de jogos com o ONLINE NOW, o lobby do Street Fighter II, uma carta de duelo passada para a direita, DUEL! com dois punhos se encontrando, o jogo copiado do outro gabinete, YOU WIN de 5 a 3 e uma sala de party do X-Men na contagem"></a>
+</p>
+
+> [!WARNING]
+> **Beta.** O Matchmaker chegou no update 124 e está sendo testado entre gabinetes de verdade agora. Um duelo que perde a sincronia não conta nada, e algum jogo ou emulador ainda pode se comportar mal online. Conte no [grupo do Telegram](https://t.me/fliperos15khz) o que funcionou e o que não, com o jogo e o horário.
+
+Um frontend feito para jogar online com gabinetes de qualquer lugar. Ele tem a cara da lista do frontend do FliperOS, com o **ONLINE NOW** no alto: os jogos que o pessoal está jogando agora, quem procura duelo e as parties abertas. O gabinete só fica online com ele aberto.
+
+- **Duelos por cartas.** Favorite um jogo com placar e escolha o first to (FT3 a FT15). Quem procura briga aparece em cartas: esquerda passa, direita manda um punho, e dois punhos que se encontram começam o duelo. O resultado vai para um placar assinado pelo servidor, com REMATCH (lados trocados) e REPORT.
+- **Parties abertas** de até dez jogadores, com QUICK JOIN e bater na porta para entrar.
+- **Rollback no GroovyMAME e no HBGroovyMAME** (um patch do FliperOS), GGPO do Flycast para Naomi, Atomiswave e **Dreamcast**, e os cores de net play do RetroArch.
+- **O jogo vem do outro gabinete** quando você não tem: só os arquivos que faltam, de gabinete para gabinete, nunca pelo servidor.
+- **WireGuard por partida**, direto primeiro, com um relay que leva só os controles; **FairPlay** (mesmo build nos dois lados, sem cheats nem save states, quem sai perde); o seu **NICK#tag** no backup da nuvem com um PIN de 6 algarismos.
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="website/public/screenshots/matchmaker/swipe-card.webp" width="240" alt="Uma carta de duelo do Matchmaker: MANGO#a7k2 no cabo com 28 ms, 34 vitórias e 12 derrotas no Street Fighter II, PASS à esquerda e DUEL à direita"><br><sub><b>Cartas de duelo</b>: esquerda passa, direita manda um punho</sub></td>
+    <td align="center" width="33%"><img src="website/public/screenshots/matchmaker/lobby.webp" width="240" alt="O lobby do Street Fighter II no Matchmaker: jogadores LOOKING, PLAYING com o placar e IN PARTY, cada um com cabo ou Wi-Fi e o ping"><br><sub><b>Lobby</b>: quem procura, quem joga e quem está numa party</sub></td>
+    <td align="center" width="33%"><img src="website/public/screenshots/matchmaker/result.webp" width="240" alt="O resultado no Matchmaker: YOU WIN, 5 contra 3 num first to 5, contado no seu placar, com REMATCH, BACK e REPORT"><br><sub><b>Resultado</b>: contado no seu placar, com REMATCH</sub></td>
+  </tr>
+</table>
+
+Abra pelo **Start Matchmaker** no menu do FliperOS, ou escolha ele como frontend em Setup > Games > Frontend. Tudo sobre ele: a **[página do Matchmaker](https://fliperos.juniorter.in/pt/matchmaker)** no site e a [wiki](https://github.com/juniorterin/fliperOS/wiki/Matchmaker) (em inglês).
+
 <table>
   <tr>
     <td align="center" width="33%"><img src="website/public/screenshots/frontend/full.webp" width="240" alt="Frontend do FliperOS em tela cheia: Aggressors of Dark Kombat com o vídeo ao fundo e o nome, ano e controles na frente"><br><sub><b>Tela cheia</b>: o vídeo do jogo ao fundo, o nome e as informações na frente</sub></td>

@@ -129,6 +129,7 @@ The Setup is **`fliperos-setup`**, written in Bash: a graphical carousel on the 
 | [Controller on the stream](Controller-overlay.md) | Your stick and buttons lighting up on the live stream, as a page for OBS, restyled in the panel with a live CSS editor |
 | [Linked cabinets](Linked-cabinets.md) | The games that link several machines (Daytona, the Tournament Battle, Scud Race and more): cabinets, players, screens, master and slave, each emulator |
 | [Party and net play](Net-play.md) | More players than one cabinet's controls: RetroArch net play, Flycast GGPO, GroovyMAME lockstep, Dolphin |
+| [Matchmaker](Matchmaker.md) | Online play, in beta: duel cards, open parties, GroovyMAME rollback, Flycast GGPO with Dreamcast, the game copied from the other cabinet, FairPlay |
 
 ## For developers
 

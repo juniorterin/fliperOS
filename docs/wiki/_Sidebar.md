@@ -97,6 +97,7 @@
   - [Controller on the stream](Controller-overlay.md)
 - [Linked cabinets](Linked-cabinets.md)
   - [Party and net play](Net-play.md)
+  - [Matchmaker (online, beta)](Matchmaker.md)
 
 **For developers**
 

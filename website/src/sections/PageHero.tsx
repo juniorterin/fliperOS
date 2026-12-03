@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight, Download } from 'lucide-react';
+import { ChevronRight, Download, FlaskConical } from 'lucide-react';
 import { localePath } from '@/i18n';
 import { useI18n } from '@/i18n/I18nProvider';
 import type { PageSlug } from '@/lib/site';
@@ -39,6 +39,16 @@ export function PageHero({ page, downloadUrl }: { page: PageSlug; downloadUrl: s
           <span className="text-gradient pb-2">{p.title}</span>
         </h1>
         <p className="mt-6 max-w-2xl text-lg leading-relaxed text-pretty text-muted sm:text-xl">{p.intro}</p>
+        {'notice' in p && p.notice ? (
+          // Um recurso ainda em teste (o Matchmaker): o aviso antes de tudo.
+          <div role="note" className="mt-8 flex max-w-2xl gap-3 rounded-xl border border-orange/60 bg-orange/10 p-4 sm:p-5">
+            <FlaskConical className="mt-0.5 size-5 shrink-0 text-orange" aria-hidden="true" />
+            <div>
+              <p className="font-mono text-xs font-bold tracking-wider text-orange uppercase">{p.notice.title}</p>
+              <p className="mt-1.5 leading-relaxed text-pretty text-fg">{p.notice.text}</p>
+            </div>
+          </div>
+        ) : null}
         <a
           href={downloadUrl}
           target="_blank"

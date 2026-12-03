@@ -50,6 +50,33 @@ Ubuntu 24.04 (amd64) for arcade cabinets with a CRT monitor, in the style of Gro
 
 In development: 0.30 is tested in QEMU and on a 15 kHz CRT cabinet. Full documentation in the **[wiki](https://github.com/juniorterin/fliperOS/wiki)**. Website: **[fliperos.juniorter.in](https://fliperos.juniorter.in)** (source in [`website/`](website)). The **[Telegram group](https://t.me/fliperos15khz)** has questions, photos of cabinets and help from other users; each release is posted there with pictures and how the new features work.
 
+## New: FliperOS Matchmaker, online play (beta)
+
+<p align="center">
+  <a href="https://fliperos.juniorter.in/en/matchmaker"><img src="website/public/screenshots/anim/matchmaker-tour.webp" width="640" alt="The FliperOS Matchmaker on a 320x240 screen: the game list with ONLINE NOW, the lobby of Street Fighter II, a duel card swiped to the right, DUEL! with two fists meeting, the game copied from the other cabinet, YOU WIN 5 to 3 and an X-Men party room counting down"></a>
+</p>
+
+> [!WARNING]
+> **Beta.** The Matchmaker came in update 124 and is being tested between real cabinets now. A duel that loses sync counts nothing, and a game or emulator may still misbehave online. Tell us in the [Telegram group](https://t.me/fliperos15khz) what worked and what didn't, with the game and the time.
+
+A frontend made for playing online with cabinets anywhere. It looks like the FliperOS frontend's list, with **ONLINE NOW** on top: the games people are playing right now, the players looking for a duel and the open parties. The cabinet is online only while it is open.
+
+- **Duels by cards.** Favourite a game with a scoreboard and pick the first to (FT3 to FT15). The players looking for a fight show as cards: left passes, right sends a fist, and two fists that meet start the duel. The result goes into a record signed by the server, with REMATCH (sides swapped) and REPORT.
+- **Open parties** of up to ten players, with QUICK JOIN and knock-to-join.
+- **Rollback in GroovyMAME and HBGroovyMAME** (a FliperOS patch), Flycast GGPO for Naomi, Atomiswave and **Dreamcast**, and RetroArch net play cores.
+- **The game comes from the other cabinet** when you don't have it: only the files that are missing, cabinet to cabinet, never through the server.
+- **WireGuard per match**, direct first, with a relay that carries only the inputs; **FairPlay** (same build on both sides, no cheats or save states, leaving loses); your **NICK#tag** in the cloud backup with a 6-digit PIN.
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="website/public/screenshots/matchmaker/swipe-card.webp" width="240" alt="A Matchmaker duel card: MANGO#a7k2 on cable at 28 ms, 34 wins and 12 losses in Street Fighter II, PASS on the left and DUEL on the right"><br><sub><b>Duel cards</b>: left passes, right sends a fist</sub></td>
+    <td align="center" width="33%"><img src="website/public/screenshots/matchmaker/lobby.webp" width="240" alt="The Matchmaker lobby of Street Fighter II: players LOOKING, PLAYING with the score and IN PARTY, each with cable or Wi-Fi and the ping"><br><sub><b>Lobby</b>: who is looking, playing and in a party</sub></td>
+    <td align="center" width="33%"><img src="website/public/screenshots/matchmaker/result.webp" width="240" alt="The Matchmaker result: YOU WIN, 5 against 3 in a first to 5, counted in your record, with REMATCH, BACK and REPORT"><br><sub><b>Result</b>: counted in your record, with REMATCH</sub></td>
+  </tr>
+</table>
+
+Open it from **Start Matchmaker** in the FliperOS menu, or make it the frontend in Setup > Games > Frontend. Everything about it: the **[Matchmaker page](https://fliperos.juniorter.in/en/matchmaker)** of the website and the [wiki](https://github.com/juniorterin/fliperOS/wiki/Matchmaker).
+
 <table>
   <tr>
     <td align="center" width="33%"><img src="website/public/screenshots/frontend/full.webp" width="240" alt="FliperOS frontend in full screen: Aggressors of Dark Kombat with its video behind and its name, year and controls in front"><br><sub><b>Full screen</b>: the game's video behind, its name and info in front</sub></td>

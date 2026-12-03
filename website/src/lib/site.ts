@@ -70,7 +70,7 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://fliperos.j
 
 // As páginas de detalhe, na ordem do menu e do "Próxima"; o slug é o mesmo
 // nos dois idiomas (/en/frontend, /pt/frontend).
-export const PAGE_SLUGS = ['frontend', 'setup', 'games', 'media', 'video', 'web-panel', 'emulators', 'link', 'hardware', 'install', 'controls', 'cards'] as const;
+export const PAGE_SLUGS = ['frontend', 'setup', 'games', 'media', 'video', 'web-panel', 'emulators', 'link', 'matchmaker', 'hardware', 'install', 'controls', 'cards'] as const;
 export type PageSlug = (typeof PAGE_SLUGS)[number];
 
 export function isPageSlug(value: string): value is PageSlug {
@@ -87,6 +87,7 @@ export const PAGE_WIKI: Record<PageSlug, string> = {
   'web-panel': 'Web-panel',
   emulators: 'Emulators',
   link: 'Linked-cabinets',
+  matchmaker: 'Matchmaker',
   hardware: 'DIY-hardware',
   install: 'Install',
   controls: 'Controls',
@@ -100,6 +101,8 @@ export const PAGE_WIKI: Record<PageSlug, string> = {
 // O carrossel do hero: poucas telas, as que mais mostram.
 export const HERO_SHOTS = [
   'anim/frontend-list',
+  // O Matchmaker (beta): a carta arrastada para a direita e o DUEL!
+  'anim/matchmaker-duel',
   // O menu do jogo num jogo de link e de party, e a pagina "+": o frontend de verdade
   // com a rede de mentira (tools/video/frontend_motion.py). Logo depois da primeira.
   'anim/frontend-menu',
@@ -127,10 +130,12 @@ export const HOME_STEPS: { page: PageSlug; shot: string }[] = [
 // Os destaques da home, numa grade com tiles de tamanhos diferentes; o texto
 // de cada um está em highlights.items pelo id. {lang} vira en ou pt (os prints
 // do painel web têm um por idioma). Sem arquivo, o tile fica só com o texto.
-// O primeiro, a mídia física, é o destaque largo no alto da grade (HIGHLIGHT_WIDE).
-export type HighlightId = 'web' | 'multi' | 'gun' | 'live' | 'coin' | 'link' | 'media';
-export const HIGHLIGHT_WIDE: HighlightId[] = ['media'];
-export const HOME_HIGHLIGHTS: { id: HighlightId; page: PageSlug; shot: string; extra?: string; since?: string }[] = [
+// O primeiro, o Matchmaker, é o destaque largo no alto da grade (HIGHLIGHT_WIDE);
+// beta põe o selo BETA ao lado do "Novo na".
+export type HighlightId = 'web' | 'multi' | 'gun' | 'live' | 'coin' | 'link' | 'media' | 'matchmaker';
+export const HIGHLIGHT_WIDE: HighlightId[] = ['matchmaker'];
+export const HOME_HIGHLIGHTS: { id: HighlightId; page: PageSlug; shot: string; extra?: string; since?: string; beta?: boolean }[] = [
+  { id: 'matchmaker', page: 'matchmaker', shot: 'anim/matchmaker-tour', since: '0.31', beta: true },
   { id: 'media', page: 'media', shot: 'anim/media-disc', since: '0.23' },
   { id: 'web', page: 'web-panel', shot: 'web/phone-{lang}', extra: 'web/frontend-{lang}' },
   { id: 'multi', page: 'video', shot: 'multi/darius-1' },
@@ -218,6 +223,21 @@ export const PAGE_SHOTS: Record<PageSlug, string[]> = {
   'web-panel': [],
   emulators: [],
   link: [],
+  matchmaker: [
+    'matchmaker/home',
+    'matchmaker/lobby',
+    'matchmaker/card-duel',
+    'matchmaker/swipe-card',
+    'matchmaker/swipe-profile',
+    'matchmaker/wants-a-duel',
+    'matchmaker/fist-notice',
+    'matchmaker/duel',
+    'matchmaker/transfer',
+    'matchmaker/result',
+    'matchmaker/result-no-result',
+    'matchmaker/party-room',
+    'matchmaker/options',
+  ],
   hardware: [],
   install: ['gui/main', 'gui/progress', 'gui/live', 'gui/error'],
   controls: [
@@ -264,6 +284,12 @@ const ROW_ONLY_SHOTS = [
   'anim/media-boot-disc',
   'anim/media-boot-cart',
   'anim/media-setup',
+  // O Matchmaker: o programa de verdade com um online de mentira
+  // (tools/matchmaker/shots.py e site-media.py).
+  'anim/matchmaker-tour',
+  'anim/matchmaker-pages',
+  'anim/matchmaker-duel',
+  'anim/matchmaker-party',
 ];
 
 const withLang = (id: string) => (id.includes('{lang}') ? ['en', 'pt'].map((l) => id.replace('{lang}', l)) : [id]);

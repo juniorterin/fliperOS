@@ -32,10 +32,11 @@ export default async function Home({ params }: PageProps<'/[lang]'>) {
   const lang = LOCALE_SEGMENT[locale];
   const media = mediaMap(getScreenshots(), messages[locale].shots, lang);
   const steps = HOME_STEPS.map(({ page, shot }) => ({ page, media: media[shot] }));
-  const highlights = HOME_HIGHLIGHTS.map(({ id: key, page, shot, extra, since }) => ({
+  const highlights = HOME_HIGHLIGHTS.map(({ id: key, page, shot, extra, since, beta }) => ({
     id: key,
     page,
     since,
+    beta,
     media: media[shot],
     extra: extra ? media[extra] : undefined,
   }));
