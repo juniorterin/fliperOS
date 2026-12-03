@@ -2611,11 +2611,18 @@ class GroovyMameTests(unittest.TestCase):
         self.assertIn('FliperOS compiles the whole MAME here to put its patches in (party play), so it takes a long time',
                       menu)
         patches = sorted((ROOT / 'packaging/patches/groovymame').glob('*.patch'))
-        self.assertEqual([p.name for p in patches], ['0001-lockstep-patch.patch'])
+        self.assertEqual([p.name for p in patches], ['0001-lockstep-patch.patch', '0002-rollback.patch'])
         text = patches[0].read_text()
         self.assertIn('+++ b/src/emu/lockstep.cpp', text)
         self.assertIn('m_lockstep->frame_update();', text)
         self.assertIn('fliperos-lockstep.ini', text)
+        # The rollback (on top of the lockstep): the run loop's hook, the frames emulated
+        # again neither shown nor heard, and what felink looks for in the binary.
+        rollback = patches[1].read_text()
+        self.assertIn('m_ioport.lockstep_tick();', rollback)
+        self.assertIn('if (!machine().ioport().lockstep_resim())', rollback)
+        self.assertIn('times back, %d frames again', rollback)
+        self.assertIn('mode == "rollback"', rollback)
         body = MKISO.split('install_groovymame_chroot() {')[1].split('\n}\n')[0]
         self.assertIn('dpkg -s fliperos-groovymame', body)
         self.assertIn('/usr/local/libexec/groovymame -version', body)

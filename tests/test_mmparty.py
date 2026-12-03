@@ -39,6 +39,25 @@ class DelayTests(unittest.TestCase):
         self.assertEqual(felink.online_delay(60, ROLLBACK), 2)
         self.assertEqual(felink.online_delay(400, ROLLBACK), 3)
 
+    def test_the_groovymame_rollback_online_small_delay_and_mode_rollback(self):
+        mame_rb = dict(LOCKSTEP, rollback=True)
+        self.assertEqual(felink.online_delay(150, mame_rb), 3)                  # refaz o resto: ate 3
+        members = [{"number": 1, "name": "A", "ip": "10.207.0.1"}, {"number": 2, "name": "B", "ip": "10.207.0.2"}]
+        self.assertNotIn("rollback", felink.make_plan(mame_rb, members))        # no cabo: lockstep
+        plan = felink.make_plan(dict(mame_rb, input_delay=2), members)
+        self.assertTrue(plan["rollback"])
+        home = tempfile.mkdtemp()
+        felink.mame_lockstep_args(mame_rb, plan, 2, home)
+        ini = open(os.path.join(home, ".cache", "fliperos", "party-mame", "cfg", "fliperos-lockstep.ini")).read()
+        self.assertIn("delay=2\n", ini)
+        self.assertIn("mode=rollback\nwindow=8\n", ini)
+        felink.mame_lockstep_args(LOCKSTEP, felink.make_plan(dict(LOCKSTEP, input_delay=2), members), 2, home)
+        ini = open(os.path.join(home, ".cache", "fliperos", "party-mame", "cfg", "fliperos-lockstep.ini")).read()
+        self.assertNotIn("mode=", ini)                                          # (sem o rollback no binario)
+        patch = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "packaging", "patches", "groovymame",
+                             "0002-rollback.patch")
+        self.assertTrue(felink.mame_rollback(patch))                            # (o que o felink procura no binario)
+
     def test_the_plan_carries_the_delay_only_online(self):
         members = [{"number": 1, "name": "A", "ip": "10.207.0.1"}, {"number": 2, "name": "B", "ip": "10.207.0.2"}]
         self.assertNotIn("input_delay", felink.make_plan(LOCKSTEP, members))

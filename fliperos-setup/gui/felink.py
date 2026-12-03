@@ -459,6 +459,8 @@ def make_plan(profile, members):
     # tunel: online_delay), o mesmo em todos; no cabo nao ha (cada emulador
     # fica com o de sempre).
     extra = {"input_delay": profile["input_delay"]} if profile.get("input_delay") is not None else {}
+    if extra and profile.get("rollback"):
+        extra["rollback"] = True            # online: todos no rollback do GroovyMAME (quem abriu decide)
     return dict(extra, **{"profile": profile["id"], "n": n, "order": order, "step": step,
             "members": [{"number": m["number"], "name": m["name"], "ip": m["ip"], "take": m.get("take", 1),
                          "first": m.get("first", m["number"])} for m in members],
@@ -475,7 +477,7 @@ def online_delay(rtt, profile):
     tem de chegar antes do quadro: meia volta e uma folga. No rollback
     (RetroArch, o GGPO do Flycast) o resto e refeito: um pouco, ate 3."""
     one_way = max(0.0, float(rtt or 0)) / 2
-    if profile.get("lockstep") or profile.get("dolphin"):
+    if (profile.get("lockstep") and not profile.get("rollback")) or profile.get("dolphin"):
         return max(1, int(-(-(one_way + 10) // FRAME_MS)))
     return min(3, max(1, int(-(-one_way // FRAME_MS))))
 
@@ -843,6 +845,7 @@ def link_args(profile, plan, number):
 
 
 MAME_PARTY_DELAY = 0
+MAME_ROLLBACK_WINDOW = 8        # quadros que o rollback refaz no maximo (mais atras, espera)
 
 # O FairPlay v2 num duelo online (Link.fairplay): o GroovyMAME sem truques
 # (-nocheat, sem os plugins cheat e autofire) e, no default.cfg da pasta da
@@ -872,7 +875,9 @@ def mame_lockstep_args(profile, plan, number, home, fairplay=False):
     fica), a mesma hora (-rtc), sem o hiscore (que escreve na memoria do jogo)
     e sem o autosave. Sem atraso de entrada: no cabo o controle dos outros
     chega no mesmo quadro. fairplay (um duelo online): sem truques, sem
-    estados salvos, sem pausa nem avanco rapido (MAME_FAIRPLAY_ARGS)."""
+    estados salvos, sem pausa nem avanco rapido (MAME_FAIRPLAY_ARGS). Online,
+    com o rollback no plano: mode=rollback (ninguem espera o quadro do outro; o
+    GroovyMAME volta e refaz os quadros quando o controle de verdade chega)."""
     import shutil
     base = os.path.join(home, ".cache", "fliperos", "party-mame")
     shutil.rmtree(base, ignore_errors=True)
@@ -886,6 +891,8 @@ def mame_lockstep_args(profile, plan, number, home, fairplay=False):
         f.write("transport=native\nme=%d\npeers=%s\nplayers=%s\ndelay=%d\nport=%d\nlog=%s\n" % (
             number, ",".join(m["ip"] for m in members), ",".join(str(p) for p in range(first, first + take)),
             plan.get("input_delay") or MAME_PARTY_DELAY, profile["port"], os.path.join(base, "lockstep.log")))
+        if plan.get("rollback"):
+            f.write("mode=rollback\nwindow=%d\n" % MAME_ROLLBACK_WINDOW)
     args = ["-cfg_directory", cfg, "-nvram_directory", nvram, "-noplugin", "hiscore", "-noautosave",
             "-rtc", plan.get("rtc") or time.strftime("%Y%m%d%H%M%S")]
     if fairplay:
@@ -1092,6 +1099,12 @@ def mame_lockstep(path=None):
     return binary_has(path or GROOVYMAME, b"native lockstep: game")
 
 
+def mame_rollback(path=None):
+    """O GroovyMAME instalado tem o rollback (packaging/patches/groovymame/
+    0002-rollback.patch: mode=rollback no fliperos-lockstep.ini)?"""
+    return binary_has(path or GROOVYMAME, b"times back, %d frames again")
+
+
 def hbmame_lockstep(path=None):
     """O hbgroovymame instalado tem o lockstep patch (o do pacote)? Sem o
     pacote (a pasta hbmame ainda sem o programa), nao ha party."""
@@ -1141,9 +1154,12 @@ def netplay_profile(system_key, name, players, local, sets=None):
         # gabinete manda so os bits dos seus), ate as portas de jogador do
         # MAME, e ate um gabinete por jogador.
         m = min(n, MAME_MAX_PLAYERS)
-        return {"id": "netplay", "title": name, "emulator": "groovymame", "systems": [system_key], "sets": [name],
+        prof = {"id": "netplay", "title": name, "emulator": "groovymame", "systems": [system_key], "sets": [name],
                 "min": 2, "max": m, "players": m, "fixed": False, "order": "master-first", "step": 3,
                 "port": PORT_MAME, "netplay": True, "lockstep": True}
+        if has_lockstep is mame_lockstep and mame_rollback():
+            prof["rollback"] = True          # online (input_delay no plano): o rollback, nao o lockstep
+        return prof
     if (system_key or "").split("/")[0] in DOLPHIN_SYSTEMS:
         if n < 2 or not dolphin_netplay():
             return None

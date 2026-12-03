@@ -1,0 +1,709 @@
+diff --git a/src/devices/cpu/z80/z80.cpp b/src/devices/cpu/z80/z80.cpp
+index bb5e05c5..b0e8cd2a 100644
+--- a/src/devices/cpu/z80/z80.cpp
++++ b/src/devices/cpu/z80/z80.cpp
+@@ -711,6 +711,11 @@ void z80_device::device_start()
+ 	m_ea = 0;
+ 	m_service_attention = 0;
+ 	m_rtemp = 0;
++	// the temporaries too (they go in the save state: a party's machines
++	// compare their states, and garbage there differed from one to another)
++	m_shared_data.w = 0;
++	m_shared_data2.w = 0;
++	m_tmp_irq_vector = 0;
+ 
+ 	space(AS_PROGRAM).cache(m_args);
+ 	space(has_space(AS_OPCODES) ? AS_OPCODES : AS_PROGRAM).cache(m_opcodes);
+diff --git a/src/emu/ioport.cpp b/src/emu/ioport.cpp
+index 0aaaffe3..4487d8f1 100644
+--- a/src/emu/ioport.cpp
++++ b/src/emu/ioport.cpp
+@@ -2145,6 +2145,17 @@ digital_joystick &ioport_manager::digjoystick(int player, int number)
+ //  frame_update - callback for once/frame updating
+ //-------------------------------------------------
+ 
++void ioport_manager::lockstep_tick()
++{
++	if (m_lockstep)
++		m_lockstep->after_timeslice();
++}
++
++bool ioport_manager::lockstep_resim() const noexcept
++{
++	return m_lockstep && m_lockstep->resimulating();
++}
++
+ void ioport_manager::frame_update_callback()
+ {
+ 	// if we're paused, don't do anything
+diff --git a/src/emu/ioport.h b/src/emu/ioport.h
+index cf0e07e4..88ed615c 100644
+--- a/src/emu/ioport.h
++++ b/src/emu/ioport.h
+@@ -965,6 +965,11 @@ public:
+ 	ioport_type token_to_input_type(const char *string, int &player) const;
+ 	std::string input_type_to_token(ioport_type type, int player);
+ 
++	// FliperOS: the party's rollback, at the run loop's safe point (after a
++	// timeslice), and whether it is re-emulating frames now
++	void lockstep_tick();
++	bool lockstep_resim() const noexcept;
++
+ private:
+ 	// internal helpers
+ 	void init_port_types();
+diff --git a/src/emu/lockstep.cpp b/src/emu/lockstep.cpp
+index 7c783687..e4d5d800 100755
+--- a/src/emu/lockstep.cpp
++++ b/src/emu/lockstep.cpp
+@@ -23,6 +23,25 @@
+     transport=native:
+       me=1, peers=10.0.0.5,10.0.0.6, players=1, delay=1, port=55440, log=FILE
+ 
++    mode=rollback (online, where the ping is too long for lockstep): no
++    machine waits for the others' frame. Each frame runs with the others'
++    last known bits (the guess) and the machine's state is kept in memory
++    (the same save state as -rewind, one per frame, window + delay + 4 of
++    them). When the others' real bits of a frame come and differ from the
++    guess, the machine goes back to that frame and emulates again up to now,
++    with nothing shown, no throttle and no sound sent (the run loop calls
++    after_timeslice: a point where saving and loading are safe). A machine
++    only waits when the others are more than window=8 frames behind.
++
++    mode=synctest (one machine, no network): every check=window frames it
++    goes back window frames and emulates them again with the same bits,
++    comparing each frame's state with the first time: a driver whose state
++    differs does not take rollback (its save states miss something).
++
++    The sums ("frame N sum X", every 60 frames): in lockstep the main CPU's
++    RAM; in rollback and synctest the save state of a frame once every bit
++    before it is known (the same on every machine of the party).
++
+ ***************************************************************************/
+ 
+ #include "emu.h"
+@@ -30,6 +49,7 @@
+ 
+ #include "emuopts.h"
+ 
++#include <algorithm>
+ #include <atomic>
+ #include <cstdarg>
+ #include <chrono>
+@@ -63,7 +83,8 @@ typedef int sock_t;
+ 
+ namespace {
+ 
+-constexpr int HISTORY = 8;               // frames in every packet
++constexpr int HISTORY = 8;               // frames in every packet (rollback: + window + delay)
++enum { MODE_LOCKSTEP, MODE_ROLLBACK, MODE_SYNCTEST };
+ constexpr double RESEND_MS = 15.0;       // while waiting, send again
+ constexpr double TIMEOUT_MS = 10000.0;   // no frame from a peer: the party is over
+ constexpr double START_TIMEOUT_MS = 60000.0;
+@@ -96,6 +117,14 @@ public:
+ 		m_me = std::stoi(conf.count("me") ? conf["me"] : "1");
+ 		m_delay = std::stoi(conf.count("delay") ? conf["delay"] : "1");
+ 		m_port = std::stoi(conf.count("port") ? conf["port"] : "55440");
++		std::string const mode = conf.count("mode") ? conf["mode"] : "lockstep";
++		m_mode = mode == "rollback" ? MODE_ROLLBACK : mode == "synctest" ? MODE_SYNCTEST : MODE_LOCKSTEP;
++		m_window = std::clamp(std::stoi(conf.count("window") ? conf["window"] : "8"), 1, 30);
++		m_check = std::max(1, std::stoi(conf.count("check") ? conf["check"] : std::to_string(m_window)));
++		m_random = conf.count("random") && conf["random"] == "1";   // tests: made-up bits (coins, start, moves)
++		m_seed = 12345 + 7777 * u64(m_me);
++		if (conf.count("dump") && conf.count("log"))
++			m_dump = conf["log"];      // tests: the states of the sums next to the log (FILE.N.state, FILE.items)
+ 		std::set<int> mine;
+ 		std::istringstream players(conf.count("players") ? conf["players"] : std::to_string(m_me));
+ 		for (std::string p; std::getline(players, p, ','); )
+@@ -167,8 +196,26 @@ public:
+ 			pe.heard = now_ms();
+ 			m_peers.push_back(pe);
+ 		}
++		if (m_mode == MODE_SYNCTEST)
++			m_mine = m_all;              // one machine: every player is here
++		if (m_mode != MODE_LOCKSTEP && !machine.save().supported())
++		{
++			say("%s has no save states: lockstep instead of %s", machine.system().name, mode.c_str());
++			m_mode = MODE_LOCKSTEP;
++		}
++		if (m_mode != MODE_LOCKSTEP)
++		{
++			m_history = HISTORY + m_window + m_delay;
++			m_ring = m_window + m_delay + 4;
++			m_states.resize(m_ring);
++			m_state_frame.assign(m_ring, -1);
++			m_state_size = ram_state::get_size(machine.save());
++		}
+ 		say("native lockstep: game %s, cabinet %d of %d, players %s, delay %d, %d ports",
+ 				machine.system().name, m_me, n, conf.count("players") ? conf["players"].c_str() : "-", m_delay, int(m_ports.size()));
++		if (m_mode != MODE_LOCKSTEP)
++			say("%s: window %d, check %d, state %d bytes", m_mode == MODE_ROLLBACK ? "rollback" : "synctest",
++					m_window, m_check, int(m_state_size));
+ 		for (size_t i = 0; i < m_ports.size(); i++)
+ 			say("port %s: all %08x mine %08x", m_ports[i]->tag(), m_all[i], m_mine[i]);
+ 
+@@ -185,6 +232,10 @@ public:
+ 		closesocket(m_sock);
+ 		say("end: %d frames, %d waited over 1 ms, %.0f ms waiting in all, worst %.1f ms, %d resends",
+ 				m_frames, m_waits, m_waited, m_worst, m_resends);
++		if (m_mode != MODE_LOCKSTEP)
++			say("rollback: %d times back, %d frames again (deepest %d), %.2f ms per save (%d), %.0f ms going back in all, "
++					"%d states missing, synctest: %d frames differed", m_rollbacks, m_resim_frames, m_depth_max,
++					m_saves ? m_save_ms / m_saves : 0.0, m_saves, m_resim_ms, m_lost, m_desyncs);
+ 		if (m_log)
+ 			std::fclose(m_log);
+ 	}
+@@ -194,9 +245,14 @@ public:
+ 		if (m_over || m_machine.paused())
+ 			return;
+ 		attotime const t = m_machine.time();
+-		if (m_frame >= 0 && t == m_last_time)
++		if (m_resim_to < 0 && m_frame >= 0 && t == m_last_time)
+ 			return;       // no emulated time went by: not a new frame
+ 		m_last_time = t;
++		if (m_mode != MODE_LOCKSTEP)
++		{
++			rb_frame_update();
++			return;
++		}
+ 		int const f = ++m_frame;
+ 		double const tn = now_ms();
+ 		double const dt = tn - m_t_prev;
+@@ -331,7 +387,7 @@ private:
+ 	void send_frames(int f)
+ 	{
+ 		std::string frames;
+-		for (auto it = m_own.lower_bound(f - HISTORY + 1); it != m_own.end(); ++it)
++		for (auto it = m_own.lower_bound(f - m_history + 1); it != m_own.end(); ++it)
+ 		{
+ 			frames += util::string_format("|%d", it->first);
+ 			for (size_t i = 0; i < it->second.size(); i++)
+@@ -395,7 +451,7 @@ private:
+ 				if (std::sscanf(chunk + 1, "%d", &frame) != 1)
+ 					continue;
+ 				auto const key = std::make_pair(who, frame);
+-				if (frame <= m_frame - m_delay - HISTORY || m_inbox.count(key))
++				if (frame <= m_frame - m_delay - m_history - m_window || m_inbox.count(key))
+ 					continue;
+ 				std::vector<u32> values;
+ 				char const *s = std::strchr(chunk + 1, ' ');
+@@ -413,6 +469,397 @@ private:
+ 		}
+ 	}
+ 
++	// ---- rollback and synctest ----
++
++	virtual bool resimulating() const override { return m_resim_to >= 0; }
++
++	// a frame of the party (rollback, synctest): this machine's bits, the
++	// wait when the others are a window behind, the bits of the frame
++	void rb_frame_update()
++	{
++		if (m_resim_to >= 0)
++		{
++			// emulating again: the next frame, with what is known of it now
++			apply(++m_rframe);
++			m_boundary = true;
++			return;
++		}
++		int const f = ++m_frame;
++		double const tn = now_ms();
++		double const dt = tn - m_t_prev;
++		m_t_prev = tn;
++		std::vector<u32> bits(m_ports.size());
++		for (size_t i = 0; i < m_ports.size(); i++)
++		{
++			bits[i] = m_ports[i]->live().digital & m_mine[i];
++			if (m_random)
++			{
++				m_seed = m_seed * 6364136223846793005ULL + 1442695040888963407ULL;
++				bits[i] = u32(m_seed >> 32) & m_mine[i];
++			}
++		}
++		m_own[f] = bits;
++		while (!m_own.empty() && m_own.begin()->first < f - m_history - m_delay - m_window)
++			m_own.erase(m_own.begin());
++		double waited = 0;
++		int lead = 0;
++		double rtt = -1;
++		if (m_mode == MODE_ROLLBACK)
++		{
++			send_frames(f);
++			int const oldest = f - m_delay - m_window;
++			if (oldest >= 0)
++			{
++				waited = wait_for(oldest, f);
++				if (m_over)
++					return;
++			}
++			std::lock_guard<std::mutex> lock(m_lock);
++			for (peer &pe : m_peers)
++			{
++				lead = pe.newest - f;
++				rtt = pe.rtt;
++			}
++		}
++		apply(f);
++		m_rframe = f;
++		m_boundary = true;
++		m_frames++;
++		if (waited > 1)
++			m_waits++;
++		m_waited += waited;
++		m_worst = std::max(m_worst, waited);
++		if (m_log)
++			std::fprintf(m_log, "f %d %.2f %.2f %d %.2f\n", f, dt, waited, lead, rtt);
++	}
++
++	// waits until every peer's bits of input frame g came (the window); the ms waited
++	double wait_for(int g, int f)
++	{
++		double const t0 = now_ms();
++		double last_send = t0;
++		double const limit = g == 0 ? START_TIMEOUT_MS : TIMEOUT_MS;
++		std::unique_lock<std::mutex> lock(m_lock);
++		while (true)
++		{
++			bool missing = false, gone = false;
++			for (peer &pe : m_peers)
++				if (!m_inbox.count(std::make_pair(pe.num, g)) && pe.newest < g)
++				{
++					missing = true;
++					gone = gone || pe.bye;
++				}
++			if (!missing)
++				break;
++			if (gone || now_ms() - t0 > limit)
++			{
++				lock.unlock();
++				finish(gone ? "the other cabinet left" : "no answer from the other cabinet");
++				return 0;
++			}
++			m_cv.wait_for(lock, std::chrono::microseconds(500));
++			if (now_ms() - last_send > RESEND_MS)
++			{
++				lock.unlock();
++				send_frames(f);
++				m_resends++;
++				lock.lock();
++				last_send = now_ms();
++			}
++		}
++		return now_ms() - t0;
++	}
++
++	// a peer's last known bits before input frame g (the guess), or nullptr
++	std::vector<u32> const *last_known(int num, int g)
++	{
++		auto it = m_inbox.lower_bound(std::make_pair(num, g));
++		while (it != m_inbox.begin())
++		{
++			--it;
++			if (it->first.first != num)
++				break;
++			return &it->second;
++		}
++		auto const last = m_last_seen.find(num);
++		return last != m_last_seen.end() ? &last->second : nullptr;
++	}
++
++	// every player's bits of frame f, as known now; guessed: some came from a guess
++	std::vector<u32> inputs_for(int f, bool &guessed)
++	{
++		guessed = false;
++		std::vector<u32> all(m_ports.size(), 0);
++		int const need = f - m_delay;
++		if (need < 0)
++			return all;
++		auto const own = m_own.find(need);
++		if (own != m_own.end())
++			for (size_t i = 0; i < all.size() && i < own->second.size(); i++)
++				all[i] = own->second[i];
++		std::lock_guard<std::mutex> lock(m_lock);
++		for (peer &pe : m_peers)
++		{
++			std::vector<u32> const *theirs;
++			auto const it = m_inbox.find(std::make_pair(pe.num, need));
++			if (it != m_inbox.end())
++				theirs = &it->second;
++			else
++			{
++				guessed = true;
++				theirs = last_known(pe.num, need);
++			}
++			if (theirs)
++				for (size_t i = 0; i < all.size() && i < theirs->size(); i++)
++					all[i] |= (*theirs)[i] & m_all[i] & ~m_mine[i];
++		}
++		return all;
++	}
++
++	// frame f's bits into the ports (and kept: a later answer may differ)
++	void apply(int f)
++	{
++		bool guessed;
++		std::vector<u32> all = inputs_for(f, guessed);
++		for (size_t i = 0; i < m_ports.size(); i++)
++			m_ports[i]->live().digital = all[i] & m_all[i];
++		m_used[f] = std::move(all);
++		m_guessed[f] = guessed;
++	}
++
++	bool save_slot(int k)
++	{
++		int const i = k % m_ring;
++		m_state_frame[i] = -1;
++		if (!m_machine.scheduler().can_save())
++		{
++			m_lost++;
++			return false;
++		}
++		if (m_states[i].size() != m_state_size)
++			m_states[i].resize(m_state_size);
++		double const t0 = now_ms();
++		save_error const err = m_machine.save().write_buffer(m_states[i].data(), m_states[i].size());
++		m_save_ms += now_ms() - t0;
++		m_saves++;
++		if (err != STATERR_NONE)
++		{
++			if (m_lost++ < 5)
++				say("no state at frame %d (error %d)", k, int(err));
++			return false;
++		}
++		m_state_frame[i] = k;
++		return true;
++	}
++
++	void dump_state(int s)
++	{
++		if (FILE *f = std::fopen((m_dump + "." + std::to_string(s) + ".state").c_str(), "wb"))
++		{
++			std::fwrite(m_states[s % m_ring].data(), 1, m_states[s % m_ring].size(), f);
++			std::fclose(f);
++		}
++		if (FILE *f = std::fopen((m_dump + ".items").c_str(), "w"))
++		{
++			size_t off = 32;
++			save_manager &save = m_machine.save();
++			for (int i = 0; i < save.registration_count(); i++)
++			{
++				void *base;
++				u32 valsize, valcount, blockcount, stride;
++				char const *name = save.indexed_item(i, base, valsize, valcount, blockcount, stride);
++				size_t const size = size_t(valsize) * valcount * blockcount;
++				std::fprintf(f, "%zu %zu %s\n", off, size, name);
++				off += size;
++			}
++			std::fclose(f);
++		}
++	}
++
++	// the save state items (their names) where two states of a frame differ
++	std::string differing(std::vector<u8> const &a, std::vector<u8> const &b)
++	{
++		std::string out;
++		size_t off = 32;                                   // (save.cpp HEADER_SIZE)
++		int shown = 0, total = 0;
++		save_manager &save = m_machine.save();
++		for (int i = 0; i < save.registration_count(); i++)
++		{
++			void *base;
++			u32 valsize, valcount, blockcount, stride;
++			char const *name = save.indexed_item(i, base, valsize, valcount, blockcount, stride);
++			size_t const size = size_t(valsize) * valcount * blockcount;
++			if (off + size <= a.size() && off + size <= b.size() && std::memcmp(&a[off], &b[off], size))
++			{
++				total++;
++				if (shown++ < 12)
++					out += util::string_format("%s%s (%d bytes)", out.empty() ? "" : ", ", name, int(size));
++			}
++			off += size;
++		}
++		return util::string_format("%d items: ", total) + out;
++	}
++
++	// the parts of a save state that are the game: every item but the Lua
++	// engine's timer (the plugins', outside the emulation) and where each timer
++	// sits in the scheduler's pool (m_index: the order each machine made them
++	// in, not the game). The frames emulated again are drawn too (only not
++	// shown): what a driver works out while drawing stays as the first time.
++	static bool volatile_item(char const *name)
++	{
++		size_t const n = std::strlen(name);
++		return !std::strncmp(name, "timer/lua_engine", 16)
++				|| (!std::strncmp(name, "timer/", 6) && n > 8 && !std::strcmp(name + n - 8, "/m_index"));
++	}
++
++	u64 slot_hash(int k)
++	{
++		if (m_hash_ranges.empty())
++		{
++			size_t off = 32;                               // (save.cpp HEADER_SIZE)
++			save_manager &save = m_machine.save();
++			for (int i = 0; i < save.registration_count(); i++)
++			{
++				void *base;
++				u32 valsize, valcount, blockcount, stride;
++				char const *name = save.indexed_item(i, base, valsize, valcount, blockcount, stride);
++				size_t const size = size_t(valsize) * valcount * blockcount;
++				if (!volatile_item(name))
++				{
++					if (!m_hash_ranges.empty() && m_hash_ranges.back().first + m_hash_ranges.back().second == off)
++						m_hash_ranges.back().second += size;
++					else
++						m_hash_ranges.emplace_back(off, size);
++				}
++				off += size;
++			}
++		}
++		std::vector<u8> const &b = m_states[k % m_ring];
++		u64 h = 1469598103934665603ULL;
++		for (auto const &r : m_hash_ranges)
++			for (size_t i = r.first; i < r.first + r.second && i < b.size(); i++)
++				h = (h ^ b[i]) * 1099511628211ULL;
++		return h;
++	}
++
++	// back to the start of frame j and on again up to frame k
++	void rollback(int j, int k)
++	{
++		int const i = j % m_ring;
++		if (m_state_frame[i] != j || m_machine.save().read_buffer(m_states[i].data(), m_states[i].size()) != STATERR_NONE)
++		{
++			if (m_lost++ < 5)
++				say("cannot go back to frame %d", j);
++			return;
++		}
++		m_rollbacks++;
++		m_resim_frames += k - j;
++		m_depth_max = std::max(m_depth_max, k - j);
++		m_resim_t0 = now_ms();
++		m_rframe = j;
++		apply(j);
++		m_resim_to = k;
++	}
++
++	virtual void after_timeslice() override
++	{
++		if (m_mode == MODE_LOCKSTEP || !m_boundary || m_over)
++			return;
++		m_boundary = false;
++		int const k = m_rframe;
++		bool const saved = save_slot(k);
++		if (m_resim_to >= 0)
++		{
++			if (m_mode == MODE_SYNCTEST && saved)
++			{
++				auto const first = m_first_hash.find(k);
++				u64 const h = slot_hash(k);
++				if (first != m_first_hash.end() && first->second != h && m_desyncs++ < 20)
++				{
++					say("synctest: frame %d differs after going back (%016llx, first %016llx)", k,
++							static_cast<unsigned long long>(h), static_cast<unsigned long long>(first->second));
++					if (m_desyncs <= 3 && m_first_buf.count(k))
++						say("synctest: the items that differ: %s", differing(m_first_buf[k], m_states[k % m_ring]).c_str());
++				}
++			}
++			if (k >= m_resim_to)
++			{
++				m_resim_to = -1;               // back in the present
++				m_resim_ms += now_ms() - m_resim_t0;
++			}
++			return;
++		}
++		while (!m_used.empty() && m_used.begin()->first < k - 2 * m_ring)
++		{
++			m_guessed.erase(m_used.begin()->first);
++			m_used.erase(m_used.begin());
++		}
++		if (m_mode == MODE_SYNCTEST)
++		{
++			if (saved)
++			{
++				m_first_hash[k] = slot_hash(k);
++				m_first_buf[k] = m_states[k % m_ring];
++			}
++			while (!m_first_hash.empty() && m_first_hash.begin()->first < k - m_ring)
++				m_first_hash.erase(m_first_hash.begin());
++			while (!m_first_buf.empty() && m_first_buf.begin()->first < k - m_ring)
++				m_first_buf.erase(m_first_buf.begin());
++			if (saved && k % 60 == 0)
++				say("frame %d sum %016llx", k, static_cast<unsigned long long>(m_first_hash[k]));
++			if (k % m_check == 0 && k > m_window + m_delay + 1)
++				rollback(k - m_window, k);
++			return;
++		}
++		// rollback: the first frame whose bits are not what it ran with (the
++		// frames before it that are now all known become final first: with a
++		// rollback every frame, they would never be otherwise)
++		int wrong = -1;
++		for (int j = m_conf + 1; j <= k; j++)
++		{
++			bool guessed;
++			std::vector<u32> now = inputs_for(j, guessed);
++			auto const used = m_used.find(j);
++			if (used == m_used.end())
++				continue;
++			if (now != used->second)
++			{
++				wrong = j;
++				break;
++			}
++			m_guessed[j] = guessed;
++		}
++		// the frames every bit of is known: final; their sums go in the log
++		while (m_conf < k && m_guessed.count(m_conf + 1) && !m_guessed[m_conf + 1])
++			m_conf++;
++		for (int s = std::max(m_logged + 1, m_conf + 1 - m_ring + 1); s <= m_conf + 1 && s <= k; s++)
++			if (s % 60 == 0 && m_state_frame[s % m_ring] == s)
++			{
++				say("frame %d sum %016llx", s, static_cast<unsigned long long>(slot_hash(s)));
++				m_logged = s;
++				if (!m_dump.empty())
++					dump_state(s);
++			}
++		// what is final is no longer needed to guess: the last bits of each peer stay
++		{
++			std::lock_guard<std::mutex> lock(m_lock);
++			for (auto it = m_inbox.begin(); it != m_inbox.end(); )
++			{
++				if (it->first.second < m_conf - m_delay - 2)
++				{
++					m_last_seen[it->first.first] = it->second;
++					it = m_inbox.erase(it);
++				}
++				else
++					++it;
++			}
++		}
++		if (m_log && k % 60 == 0)
++			std::fflush(m_log);
++		if (wrong >= 0)
++			rollback(wrong, k);
++	}
++
+ 	// a checksum of the main CPU's RAM, to compare machines
+ 	u64 checksum()
+ 	{
+@@ -434,6 +881,22 @@ private:
+ 
+ 	running_machine &m_machine;
+ 	int m_me = 1, m_delay = 1, m_port = 55440;
++	int m_mode = MODE_LOCKSTEP, m_window = 8, m_check = 8, m_history = HISTORY, m_ring = 0;
++	std::vector<std::vector<u8>> m_states;          // the ring of save states, one per frame
++	std::vector<int> m_state_frame;                 // the frame of each (-1: none)
++	size_t m_state_size = 0;
++	std::map<int, std::vector<u32>> m_used;         // the bits each frame ran with
++	std::map<int, bool> m_guessed;                  // and whether some were a guess
++	std::map<int, std::vector<u32>> m_last_seen;    // each peer's last bits that left the inbox
++	std::map<int, u64> m_first_hash;                // synctest: each frame's state the first time
++	std::map<int, std::vector<u8>> m_first_buf;     // (and the state itself, to name what differs)
++	std::vector<std::pair<size_t, size_t>> m_hash_ranges;   // what of a state the sums take (slot_hash)
++	int m_rframe = -1, m_resim_to = -1, m_conf = -1, m_logged = 0;
++	bool m_boundary = false, m_random = false;
++	std::string m_dump;
++	u64 m_seed = 12345;
++	int m_rollbacks = 0, m_resim_frames = 0, m_depth_max = 0, m_saves = 0, m_lost = 0, m_desyncs = 0;
++	double m_save_ms = 0, m_resim_ms = 0, m_resim_t0 = 0;
+ 	std::vector<ioport_port *> m_ports;
+ 	std::vector<u32> m_mine, m_all;
+ 	std::vector<peer> m_peers;
+diff --git a/src/emu/lockstep.h b/src/emu/lockstep.h
+index 6b86b5c1..e9810939 100755
+--- a/src/emu/lockstep.h
++++ b/src/emu/lockstep.h
+@@ -26,6 +26,11 @@ public:
+ 	// called once per video frame, after the ports are updated and before
+ 	// their values go anywhere: every player's bits of frame - delay
+ 	virtual void frame_update() = 0;
++
++	// rollback: called by the run loop after every timeslice (a point where
++	// the machine may be saved and loaded); true while frames are re-emulated
++	virtual void after_timeslice() { }
++	virtual bool resimulating() const { return false; }
+ };
+ 
+ #endif // MAME_EMU_LOCKSTEP_H
+diff --git a/src/emu/machine.cpp b/src/emu/machine.cpp
+index fb65b84d..48d67be9 100644
+--- a/src/emu/machine.cpp
++++ b/src/emu/machine.cpp
+@@ -416,7 +416,10 @@ int running_machine::run(bool quiet)
+ 
+ 			// execute CPUs if not paused
+ 			if (!m_paused)
++			{
+ 				m_scheduler.timeslice();
++				m_ioport.lockstep_tick();      // FliperOS: the party's rollback
++			}
+ 			// otherwise, just pump video updates and sound mapping updates through
+ 			else
+ 			{
+diff --git a/src/emu/sound.cpp b/src/emu/sound.cpp
+index dc52ec1c..d7f408bd 100644
+--- a/src/emu/sound.cpp
++++ b/src/emu/sound.cpp
+@@ -1152,7 +1152,9 @@ void sound_manager::run_effects()
+ 
+ 				stream.m_output_resampler.apply(rate, stream.m_buffer.data(), stream.m_samples, stream.m_output_buffer.data(), &output_frames, stream.m_channels);
+ 
+-				machine().osd().sound_stream_sink_update(stream.m_id, stream.m_output_buffer.data(), output_frames);
++				// FliperOS: not the sound of frames the party's rollback re-emulates (already played)
++				if (!machine().ioport().lockstep_resim())
++					machine().osd().sound_stream_sink_update(stream.m_id, stream.m_output_buffer.data(), output_frames);
+ 			}
+ 
+ 		machine().osd().sound_end_update();
+diff --git a/src/emu/video.cpp b/src/emu/video.cpp
+index ab1c7daa..508f8ec7 100644
+--- a/src/emu/video.cpp
++++ b/src/emu/video.cpp
+@@ -218,6 +218,12 @@ void video_manager::frame_update(bool from_debugger)
+ 	// only render sound and video if we're in the running phase
+ 	machine_phase const phase = machine().phase();
+ 	bool skipped_it = m_skipping_this_frame;
++	// FliperOS: frames re-emulated by the party's rollback are drawn (what a
++	// driver works out while drawing stays the same) but never shown, nor
++	// throttled, nor do they send sound
++	bool const resim = machine().ioport().lockstep_resim();
++	if (resim)
++		skipped_it = true;
+ 	bool const update_screens = (phase == machine_phase::RUNNING) && (!machine().paused() || machine().options().update_in_pause());
+ 	bool anything_changed = update_screens && finish_screen_updates();
+ 
+@@ -236,22 +242,23 @@ void video_manager::frame_update(bool from_debugger)
+ 	else
+ 		m_empty_skip_count = 0;
+ 
+-	if (phase > machine_phase::INIT)
++	if (phase > machine_phase::INIT && !resim)
+ 		machine().sound().update(0, machine().sync().audio_throttle_target());
+ 
+ 	// if we're throttling, synchronize before rendering
+ 	attotime current_time = machine().time();
+-	if (!from_debugger && phase > machine_phase::INIT && !m_low_latency && effective_throttle())
++	if (!from_debugger && !resim && phase > machine_phase::INIT && !m_low_latency && effective_throttle())
+ 		update_throttle(current_time);
+ 
+ 	// ask the OSD to update
++	if (!resim)
+ 	{
+ 		auto profile = g_profiler.start(PROFILER_BLIT);
+ 		machine().osd().update(!from_debugger && skipped_it);
+ 	}
+ 
+ 	// manage black frame insertion
+-	if (machine().options().black_frame_insertion() && machine().options().sync_refresh())
++	if (!resim && machine().options().black_frame_insertion() && machine().options().sync_refresh())
+ 	{
+ 		if (phase == machine_phase::RUNNING && (!machine().paused() || machine().options().update_in_pause()))
+ 		{
+@@ -267,7 +274,7 @@ void video_manager::frame_update(bool from_debugger)
+ 	}
+ 
+ 	// we synchronize after rendering instead of before, if low latency mode is enabled
+-	if (!from_debugger && phase > machine_phase::INIT && m_low_latency && effective_throttle())
++	if (!from_debugger && !resim && phase > machine_phase::INIT && m_low_latency && effective_throttle())
+ 		update_throttle(current_time);
+ 
+ 	machine().sync().serial_collect();
