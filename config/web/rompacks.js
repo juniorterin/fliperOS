@@ -18,7 +18,7 @@ const RP_MEDIA_ORDER = ["snap", "preview", "logo", "box", "marquee", "dmd", "tex
 const RP_TARGET_KEY = "fliperos-rp-target";
 const RP_PAGE = 200;
 // O nome de um pacote de ROM (e nao o de um jogo custom).
-const RP_NAME_RE = /^(.+)\.fliperos-([a-z0-9][a-z0-9-]*)\.zip$/;
+const RP_NAME_RE = /^(.+)\.fliperos-([a-z0-9][a-z0-9_-]*)\.zip$/;
 const rpIsPackage = (name) => { const m = RP_NAME_RE.exec(name); return !!m && m[2] !== "customgame"; };
 // O titulo vira o nome do arquivo: sai o que o Windows nao aceita num nome.
 const rpTitle = (s) => (s || "").replace(/[/\\:*?"<>|\u0000-\u001f]/g, "").trim().replace(/^\.+|\.+$/g, "").slice(0, 120);
@@ -281,7 +281,7 @@ async function rpDelete(p) {
 // pergunta se instala. Um pacote de jogo de PC vai para a aba dele. As partes de
 // um pacote dividido (.zip.001, .002...) sobem todas e o gabinete as junta no zip,
 // que se instala como os outros.
-const RP_PART_RE = /^(.+\.fliperos-([a-z0-9][a-z0-9-]*)\.zip)\.(\d{3})$/i;
+const RP_PART_RE = /^(.+\.fliperos-([a-z0-9][a-z0-9_-]*)\.zip)\.(\d{3})$/i;
 
 async function rpUpload(files) {
   const sets = new Map();
@@ -435,7 +435,7 @@ function rpRenderCreate(box) {
         el("h5", { class: "rp-h" }, t("rp_f_games")),
         // Os filtros num bloco so: a busca, os do frontend, os do MAME e, separada
         // embaixo, a linha do que fazer com os mostrados.
-        el("div", { class: "rp-filters" },
+        c.filters = el("div", { class: "rp-filters" },
           el("div", { class: "rp-frow" }, c.search, clear),
           el("div", { class: "rp-fsec" }, el("div", { class: "rp-flabel" }, t("rp_f_frontend")), c.chipsBox),
           c.mameSec = el("div", { class: "rp-fsec" }, el("div", { class: "rp-flabel" }, t("rp_f_mame")), c.mameBox),
@@ -483,6 +483,10 @@ async function rpLoadTargets() {
 async function rpLoadGames() {
   const c = rp.create;
   rp.games = null;
+  // Os filtros, a contagem e o "Add all shown" sao os da lista: enquanto ela nao
+  // chega (ou se nao chegar) somem, para nao ficarem os do emulador de antes
+  // agindo numa lista vazia.
+  if (c.filters) c.filters.hidden = true;
   // A barra de carregamento: a lista do emulador (ate 60%, andando sozinha
   // enquanto o gabinete le as pastas) e depois os dados do frontend de cada pasta.
   const bar = meter(0);
@@ -498,7 +502,12 @@ async function rpLoadGames() {
   clearInterval(tick);
   if (rp.target !== target) return;
   const data = res ? await res.json().catch(() => ({})) : {};
-  if (!res || !res.ok) { c.games.replaceChildren(el("p", { class: "error" }, data.error || (res ? res.statusText : "network error"))); return; }
+  if (!res || !res.ok) {
+    const retry = el("button", { type: "button", class: "btn ghost small" }, t("rp_retry"));
+    retry.addEventListener("click", () => rpLoadGames().catch(() => {}));
+    c.games.replaceChildren(el("p", { class: "error" }, data.error || (res ? res.statusText : "network error")), retry);
+    return;
+  }
   const games = data.games || [];
   // Os filtros do MAME so nas pastas de sets do MAME (os emuladores e cores de arcade).
   rp.arcade = Boolean(data.arcade);
@@ -526,6 +535,7 @@ async function rpLoadGames() {
   for (const n of [...rp.picked]) if (!rp.games.some((g) => g.name === n)) rp.picked.delete(n);
   c.chips.clear(); c.mame = {}; c.clones = "";
   rp.shown = RP_PAGE;
+  c.filters.hidden = false;
   rpDrawFilters();
   rpDrawKinds();
   rpDrawGames();

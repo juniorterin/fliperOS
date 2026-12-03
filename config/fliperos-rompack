@@ -96,8 +96,8 @@ FORMAT = "1"
 # O pacote de jogo custom (config/fliperos-customgame) tem o mesmo comeco de
 # nome: o alvo "customgame" e dele.
 CUSTOMGAME = "customgame"
-NAME_RE = re.compile(r"^(?P<title>.+)\.fliperos-(?P<target>[a-z0-9][a-z0-9-]*)\.zip$")
-TARGET_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+NAME_RE = re.compile(r"^(?P<title>.+)\.fliperos-(?P<target>[a-z0-9][a-z0-9_-]*)\.zip$")
+TARGET_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 # Os tipos, na ordem das telas. A ROM vai sempre.
 KINDS = ("roms", "bios", "media", "nvram", "save", "cheats", "config")
 OPTIONAL = KINDS[1:]
@@ -670,7 +670,17 @@ def not_a_game(name):
     metade, a lista e a arte que o Batocera poe ao lado dos jogos (images/,
     videos/, gamelist.xml), numa pasta dele ou num atalho para ela."""
     return name in SKIP_NAMES or name.startswith(".") or name.lower().endswith(PARTIAL_EXTS) \
-        or name in BATOCERA_NOT_GAMES or bool(BATOCERA_NOT_GAMES_RE.match(name))
+        or name in BATOCERA_NOT_GAMES or bool(BATOCERA_NOT_GAMES_RE.match(name)) or not utf8_name(name)
+
+
+def utf8_name(name):
+    """Um nome que nao e UTF-8 (bytes de outra codificacao num ext4) nao cabe
+    no zip, nem no JSON da lista: fica de fora, em vez de derrubar a lista."""
+    try:
+        name.encode("utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
 
 
 def scan_games(home, t):
@@ -1140,7 +1150,7 @@ def cmd_targets(args):
         for row in out:
             print("%s|%s|%d" % (row["id"], row["label"].replace("|", "/"), row["games"]))
         return 0
-    json.dump(out, sys.stdout, ensure_ascii=False)
+    json.dump(out, sys.stdout)
     print()
     return 0
 
@@ -1198,7 +1208,7 @@ def cmd_games(args):
     media = media_order({m for g in out for m in g["has"].get("media", [])})
     json.dump({"target": t["id"], "label": t["label"], "folders": t.get("shown", t["roms"]), "games": out,
                "arcade": any(is_arcade(r) for r in t["roms"]), "media_types": media,
-               "kinds": list(KINDS), "shared_save": bool(shared_saves(home, t))}, sys.stdout, ensure_ascii=False)
+               "kinds": list(KINDS), "shared_save": bool(shared_saves(home, t))}, sys.stdout)
     print()
     return 0
 
@@ -1834,7 +1844,7 @@ def cmd_packages(args):
                                               len(r.get("games", [])), r["state"], r.get("bytes", r["size"]),
                                               r.get("why", ""))))
         return 0
-    json.dump(out, sys.stdout, ensure_ascii=False)
+    json.dump(out, sys.stdout)
     print()
     return 0
 

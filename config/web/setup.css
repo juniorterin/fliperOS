@@ -817,6 +817,7 @@ td.bad :is(input, select, .cg-ctl), .cg-field.bad :is(input, select, .cg-ctl) { 
 .rp-loading { display: grid; gap: 8px; padding: 18px 16px; font-size: 13px; }
 /* Os filtros do seletor: um bloco com o mesmo respiro entre as partes e a mesma
    altura (36 px) na busca, nos seletores e nos botoes. */
+.rp-filters[hidden] { display: none; }
 .rp-filters { --rp-h: 36px; display: grid; gap: 14px; margin-bottom: 10px; padding: 14px; border-radius: 12px; background: var(--surface); }
 .rp-frow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .rp-filters input[type=search], .rp-filters select, .rp-filters .btn.small {

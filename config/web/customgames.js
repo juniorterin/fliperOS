@@ -1240,7 +1240,7 @@ const cgDownloadUrl = (zip, as) => "/api/download?root=roms&path=" + encodeURICo
 const CG_NAME_MAX = 57;
 const CG_NAME_SEP = " ._-";
 function cgShortZip(zip, parts) {
-  const end = /\.fliperos-[a-z0-9][a-z0-9-]*\.zip$/i.exec(zip);
+  const end = /\.fliperos-[a-z0-9][a-z0-9_-]*\.zip$/i.exec(zip);
   const suffix = end && end.index > 0 ? end[0] : ".fliperos-customgame.zip";
   const stem = end && end.index > 0 ? zip.slice(0, end.index) : zip;
   const room = CG_NAME_MAX - (parts ? 4 : 0);

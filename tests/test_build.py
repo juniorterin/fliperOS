@@ -33146,6 +33146,30 @@ class RomPackTests(unittest.TestCase):
             self.run_tool(dst, 'install', str(zpath), '--replace')
             self.assertEqual((dst / 'save/mame/sf2/1.sta').read_text(), 'save/mame/sf2/1.sta')
 
+    def test_a_core_with_an_underscore_makes_and_installs_packages(self):
+        # O Beetle Saturn e mednafen_saturn: o alvo retroarch-mednafen_saturn era
+        # recusado (so [a-z0-9-]) e a lista do Create package nao vinha.
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / 'src', Path(tmp) / 'dst'
+            self.put(src, 'info/mednafen_saturn_libretro.info',
+                     'display_name = "Sega - Saturn (Beetle Saturn)"\nsupported_extensions = "cue|chd"\n')
+            self.put(src, 'roms/retroarch/mednafen_saturn/cotton2.zip')
+            # Um nome que nao e UTF-8 fica de fora em vez de derrubar a lista.
+            (src / 'roms/retroarch/mednafen_saturn').joinpath(os.fsdecode(b'Jogo\xe9.chd')).write_text('x')
+            web = (ROOT / 'config/fliperos-web').read_text()
+            self.assertIn('re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,60}", target)', web)
+            listed = self.run_tool(src, 'games', 'retroarch-mednafen_saturn')
+            self.assertEqual(listed.returncode, 0, listed.stderr)
+            self.assertEqual([g['name'] for g in json.loads(listed.stdout)['games']], ['cotton2'])
+            done = self.run_tool(src, 'create', '--target', 'retroarch-mednafen_saturn', '--title', 'STV', '--game', 'cotton2')
+            self.assertEqual(done.returncode, 0, done.stderr)
+            zpath = src / 'pk' / 'STV.fliperos-retroarch-mednafen_saturn.zip'
+            packages = json.loads(self.run_tool(src, 'packages').stdout)
+            self.assertEqual([p['target'] for p in packages], ['retroarch-mednafen_saturn'])
+            done = self.run_tool(dst, 'install', str(zpath))
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertTrue((dst / 'roms/retroarch/mednafen_saturn/cotton2.zip').exists())
+
     def test_a_package_with_its_own_group_becomes_a_system(self):
         with tempfile.TemporaryDirectory() as tmp:
             src, dst = Path(tmp) / 'src', Path(tmp) / 'dst'

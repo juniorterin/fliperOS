@@ -3430,7 +3430,7 @@ CUSTOMGAME_TOOL = ENV("FLIPEROS_CUSTOMGAME", BIN + "/fliperos-customgame")
 ROMPACK_TOOL = ENV("FLIPEROS_ROMPACK", BIN + "/fliperos-rompack")
 # Os metadados editados de cada jogo (config/fliperos-gamemeta).
 GAMEMETA_TOOL = ENV("FLIPEROS_GAMEMETA_TOOL", BIN + "/fliperos-gamemeta")
-ROMPACK_NAME = re.compile(r"^.+\.fliperos-(?!customgame\.zip$)[a-z0-9][a-z0-9-]*\.zip$")
+ROMPACK_NAME = re.compile(r"^.+\.fliperos-(?!customgame\.zip$)[a-z0-9][a-z0-9_-]*\.zip$")
 ROMPACK_KINDS = ("bios", "media", "nvram", "save", "cheats", "config")
 CUSTOMGAME_FIELDS = ("group", "name", "platform", "folder", "exe", "command", "mode", "category", "controls",
                      "buttons", "players", "snap", "video", "text", "text_string", "wine", "key", "ppdb", "runner", "logo",
@@ -3508,7 +3508,7 @@ def splittable_package(name):
 
 def package_stem(name):
     """O nome do pacote sem o fim .fliperos-ALVO.zip (o titulo das tarefas)."""
-    return re.sub(r"\.fliperos-[a-z0-9][a-z0-9-]*\.zip$", "", name, flags=re.I) or name
+    return re.sub(r"\.fliperos-[a-z0-9][a-z0-9_-]*\.zip$", "", name, flags=re.I) or name
 
 
 # O nome de arquivo mais comprido que chega inteiro ao grupo do Telegram, em bytes: alguns apps trocam os pontos e hifens de
@@ -3517,7 +3517,7 @@ def package_stem(name):
 PACKAGE_NAME_MAX = 57
 PACKAGE_NAME_SEPARATORS = " ._-"
 # O fim do nome de um pacote: .fliperos-customgame.zip ou o .fliperos-EMULADOR.zip de um pacote de ROM (package_stem).
-PACKAGE_SUFFIX_RE = re.compile(r"\.fliperos-[a-z0-9][a-z0-9-]*\.zip$", re.I)
+PACKAGE_SUFFIX_RE = re.compile(r"\.fliperos-[a-z0-9][a-z0-9_-]*\.zip$", re.I)
 
 
 def short_package_name(zip_name, parts=False):
@@ -5766,7 +5766,7 @@ class Handler(BaseHTTPRequestHandler):
             argv = ["targets"]
         else:
             target = (query.get("target") or [""])[0]
-            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,60}", target):
+            if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,60}", target):
                 return self.send(400, {"error": "target: an emulator or core"})
             argv = ["games", target]
         try:
@@ -5789,7 +5789,7 @@ class Handler(BaseHTTPRequestHandler):
         if action == "create":
             target, title = str(data.get("target", "")), str(data.get("title", "")).strip()
             games, kinds = data.get("games"), data.get("kinds")
-            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,60}", target) or not title or len(title) > 120 \
+            if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,60}", target) or not title or len(title) > 120 \
                     or not isinstance(games, list) or not games or len(games) > 20000 \
                     or not all(isinstance(g, str) and g and "\n" not in g for g in games) \
                     or not isinstance(kinds, list) or not all(isinstance(k, str) and (

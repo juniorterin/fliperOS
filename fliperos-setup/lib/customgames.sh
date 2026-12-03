@@ -513,7 +513,7 @@ customgames_package_in_folder() {
 # arquivo do plano gratuito do Telegram (2 GB) anda em partes (o painel web as faz, e o robo do
 # grupo as le como um pacote so).
 customgames_is_part() {
-  [[ ${1,,} =~ \.fliperos-[a-z0-9][a-z0-9-]*\.zip\.[0-9]{3}$ ]]
+  [[ ${1,,} =~ \.fliperos-[a-z0-9][a-z0-9_-]*\.zip\.[0-9]{3}$ ]]
 }
 
 # customgames_join PARTE [replace]: junta as partes de um pacote (a PARTE pode ser qualquer uma

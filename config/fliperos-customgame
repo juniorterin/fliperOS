@@ -105,7 +105,7 @@ USER = ENV("FLIPEROS_USER", "fliperos")
 BIN = ENV("FLIPEROS_BIN", "/opt/fliperos/bin")
 SUFFIX = ".fliperos-customgame.zip"
 # O nome de um pacote de ROM (config/fliperos-rompack), na mesma pasta.
-ROMPACK_RE = re.compile(r"^.+\.fliperos-(?!customgame\.)[a-z0-9][a-z0-9-]*\.zip$")
+ROMPACK_RE = re.compile(r"^.+\.fliperos-(?!customgame\.)[a-z0-9][a-z0-9_-]*\.zip$")
 FORMAT = "1"
 
 IMAGE_EXTS = ("png", "jpg", "jpeg", "webp", "gif")
@@ -934,7 +934,7 @@ KEY_HEADER = ["# FliperOS: controller to keyboard for this game (on-screen menu 
 # a partir de qualquer uma, o duplo clique no desktop e o envio pelo painel. Um pacote de ROM (TITULO.fliperos-EMULADOR.zip,
 # config/fliperos-rompack) tambem: as partes dele se juntam igual, na mesma pasta dos pacotes.
 
-PART_RE = re.compile(r"^(.+\.fliperos-[a-z0-9][a-z0-9-]*\.zip)\.(\d{3})$", re.I)
+PART_RE = re.compile(r"^(.+\.fliperos-[a-z0-9][a-z0-9_-]*\.zip)\.(\d{3})$", re.I)
 
 
 def part_set(path):
