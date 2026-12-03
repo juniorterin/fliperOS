@@ -12,6 +12,7 @@ import os
 import re
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -645,6 +646,47 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual([p["host"]["nick"] for p in mm.open_parties("mame:sf2ce")],
                          ["NEAREST", "NEARFULL", "NEAR", "FULL", "NOPING"])
         self.assertEqual([mm.mmv.ping_level(ms) for ms in (40, 41, 80, 130, 131, None)], [0, 1, 1, 2, 3, 4])
+
+    def test_cards_and_lobby_show_the_ping_between_the_two_cabinets(self):
+        # The server's rtt is each one's ping to it (through the Cloudflare
+        # Tunnel): the cards, the lobby and the parties show the one feping
+        # measured straight between the two cabinets, or no number yet.
+        class Prober:
+            def __init__(self):
+                self.pings, self.wanted, self.handled = {31: 18}, [], []
+                self.changed = threading.Event()
+
+            def rtt(self, cab_id):
+                return self.pings.get(cab_id)
+
+            def want(self, ids):
+                self.wanted.append(list(ids))
+
+            def handle(self, m):
+                self.handled.append(m)
+
+            def stop(self):
+                pass
+        prober = Prober()
+        mm = self.make()
+        mm.prober = prober
+        me = self.online.state["me"]["id"]
+        self.online.state["rooms"]["mame:sf2ce"] = [
+            {"id": 31, "nick": "NEAR", "tag": "aaaa", "state": "idle", "rtt": 120},
+            {"id": 32, "nick": "FAR", "tag": "bbbb", "state": "idle", "rtt": 30},
+            {"id": me, "nick": "FLIPEROS", "tag": "cccc", "state": "idle", "rtt": 122}]
+        self.online.state["looking"] = [{"id": 32, "nick": "FAR", "tag": "bbbb", "rtt": 30, "game": "mame:sf2ce"}]
+        mm.refresh()
+        room = {p["id"]: p["rtt"] for p in mm.snap["rooms"]["mame:sf2ce"]}
+        self.assertEqual(room, {31: 18, 32: None, me: 122})          # (its own: the CONNECTION, to the server)
+        self.assertIsNone(mm.snap["looking"][0]["rtt"])
+        self.assertEqual(prober.wanted[-1], [31, 32])
+        prober.pings[32] = 95                                         # measured: the screen redraws
+        prober.changed.set()
+        self.online.inbox = [{"t": "probe", "from": 32, "data": {}}]
+        mm.tick(time.monotonic())
+        self.assertEqual(prober.handled, [{"t": "probe", "from": 32, "data": {}}])
+        self.assertEqual(mm.snap["looking"][0]["rtt"], 95)
 
     def test_a_game_with_duel_cards_only_is_online_now_with_the_gloves(self):
         # Nobody plays it, but someone can be called to a duel there (a duel

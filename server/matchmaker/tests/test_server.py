@@ -261,6 +261,28 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.next_of(ws, "pong"), {"t": "pong", "n": 7})
         await ws.close()
 
+    async def test_a_ping_probe_reaches_any_cabinet_online_up_to_a_limit(self):
+        a, wa = await self.open(nick="MANGO")
+        b, wb = await self.open(nick="KIWI", ip="10.0.0.2")
+        data = {"c": {"stun": ["203.0.113.5", 40000]}, "k": "00" * 8}
+        await a.send(json.dumps({"t": "probe", "to": wb["id"], "data": data}))
+        self.assertEqual(await self.next_of(b, "probe"), {"t": "probe", "from": wa["id"], "data": data})
+        await a.send(json.dumps({"t": "probe", "to": wa["id"], "data": data}))     # not to itself
+        await a.send(json.dumps({"t": "probe", "to": 9999, "data": data}))         # nor to one offline
+        for _ in range(app.PROBE_MAX + 5):
+            await a.send(json.dumps({"t": "probe", "to": wb["id"], "data": data}))
+            await asyncio.sleep(0.06)                                               # (under RATE)
+        got = 0
+        try:
+            while True:
+                await self.next_of(b, "probe", timeout=0.5)
+                got += 1
+        except asyncio.TimeoutError:
+            pass
+        self.assertEqual(got, app.PROBE_MAX - 1)
+        await a.close()
+        await b.close()
+
     async def test_the_same_cabinet_twice_keeps_one_presence(self):
         s = new_secret()
         a, _ = await self.open(s)

@@ -274,7 +274,7 @@ class Online:
                 games = msg.get("games")
                 self._set(history=[g for g in games if isinstance(g, str)][:HISTORY_MAX]
                           if isinstance(games, list) else [])
-            elif kind in ("party", "signal", "turn", "duel", "report"):
+            elif kind in ("party", "signal", "turn", "duel", "report", "probe"):
                 self.inbox.append(msg)
                 self.changed.set()
         return True

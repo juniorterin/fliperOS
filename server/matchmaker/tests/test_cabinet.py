@@ -21,6 +21,7 @@ GUI = os.path.abspath(os.path.join(HERE, "..", "..", "..", "fliperos-setup", "gu
 sys.path.insert(0, GUI)
 
 import feonline  # noqa: E402
+import feping  # noqa: E402
 import fews  # noqa: E402
 from matchmaker import app, profile  # noqa: E402
 
@@ -213,6 +214,79 @@ class CabinetTests(unittest.TestCase):
 
     def test_the_pinned_key_is_the_live_servers(self):
         self.assertEqual(feonline.PUBKEY["kid"], "2cf268e1d202ad3a")
+
+    def test_two_cabinets_measure_the_ping_between_them(self):
+        """feping: the probe goes through the server, the ping goes straight
+        between the two (UDP on this machine's address, no STUN here)."""
+        srv = ServerThread()
+        self.addCleanup(srv.stop)
+        a = feonline.Online("MANGO", srv.url, secret=os.urandom(32).hex())
+        b = feonline.Online("KIWI", srv.url, secret=os.urandom(32).hex())
+        a.start()
+        b.start()
+        self.assertTrue(wait_for(lambda: a.snapshot()["status"] == "online" and b.snapshot()["status"] == "online"))
+        nowhere = ("127.0.0.1", 9)                                     # (no STUN in the test)
+        pa = feping.Prober(a.send, stun_server=nowhere)
+        pb = feping.Prober(b.send, stun_server=nowhere)
+        pa.start()
+        pb.start()
+        stop = threading.Event()
+
+        def pump():                                                     # what the Matchmaker's tick does
+            while not stop.is_set():
+                for online, prober in ((a, pa), (b, pb)):
+                    for m in online.take():
+                        if m.get("t") == "probe":
+                            prober.handle(m)
+                time.sleep(0.02)
+        threading.Thread(target=pump, daemon=True).start()
+        try:
+            ida, idb = a.snapshot()["me"]["id"], b.snapshot()["me"]["id"]
+            self.assertIsNone(pa.rtt(idb))
+            pa.want([idb, ida + idb + 100])                             # one online, one that is not
+            self.assertTrue(wait_for(lambda: pa.rtt(idb) is not None, 8))
+            self.assertLess(pa.rtt(idb), 50)
+            self.assertTrue(wait_for(lambda: pb.rtt(ida) is not None, 3))   # the other side measured too
+            self.assertTrue(pa.changed.is_set())
+            self.assertTrue(wait_for(lambda: (ida + idb + 100) in pa.results, 8))
+            self.assertIsNone(pa.rtt(ida + idb + 100))                  # nobody answered: no number
+        finally:
+            stop.set()
+            pa.stop()
+            pb.stop()
+            a.stop()
+            b.stop()
+
+
+class ProbeTests(unittest.TestCase):
+    def test_addresses_from_a_probe_are_checked(self):
+        self.assertEqual(feping.clean_cands({"lan": ["192.168.1.5", 4000], "stun": ["203.0.113.9", 5000]}),
+                         [("192.168.1.5", 4000), ("203.0.113.9", 5000)])
+        self.assertEqual(feping.clean_cands({"lan": ["127.0.0.1", 4000], "stun": ["x", 5000],
+                                             "v6": ["::1", 1]}), [])
+        self.assertEqual(feping.clean_cands({"stun": ["203.0.113.9", 0]}), [])
+        self.assertIsNone(feping.unhex("zz" * 8))
+        self.assertEqual(feping.unhex("01" * 8), b"\x01" * 8)
+
+    def test_a_packet_with_a_wrong_token_gets_no_answer(self):
+        sent = []
+        p = feping.Prober(sent.append, sock=socket.socket(socket.AF_INET, socket.SOCK_DGRAM), lan=lambda: {})
+        p.sock.bind(("127.0.0.1", 0))
+        p.on_want([7], 0.0)
+        mine = bytes.fromhex(sent[0]["data"]["k"])
+        p.on_probe({"from": 7, "data": {"c": {"stun": ["203.0.113.9", 5000]}, "k": "02" * 8, "r": 1}}, 0.1)
+        other = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        other.bind(("127.0.0.1", 0))
+        other.settimeout(0.3)
+        p.on_packet(feping.PACKET.pack(feping.MAGIC, feping.PING, mine, b"\x03" * 8, 1),
+                    other.getsockname(), 0.2)                           # not the token it gave
+        with self.assertRaises(socket.timeout):
+            other.recv(100)
+        p.on_packet(feping.PACKET.pack(feping.MAGIC, feping.PING, mine, b"\x02" * 8, 1),
+                    other.getsockname(), 0.2)
+        self.assertEqual(feping.PACKET.unpack(other.recv(100))[1], feping.ANSWER)
+        other.close()
+        p.sock.close()
 
 
 if __name__ == "__main__":

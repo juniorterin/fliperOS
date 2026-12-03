@@ -314,9 +314,10 @@ class Matchmaker(fefront.Frontend):
     STRIP_ROW = True                 # a fileira DUEL embaixo da tira dos sistemas (feview.draw_ribbon)
     EXIT_QUESTION = "LEAVE THE MATCHMAKER?"   # a pergunta de sair (feview.draw_exit)
 
-    def __init__(self, args, library=None, online=None, check=None, netplay_core=None, nick=None):
+    def __init__(self, args, library=None, online=None, check=None, netplay_core=None, nick=None, prober=None):
         import felink
         import feonline
+        import feping
         import mmdata
         import mmparty
         import mmplay
@@ -332,7 +333,11 @@ class Matchmaker(fefront.Frontend):
         self.nick = nick
         self.online = online
         self.online_given = online is not None
-        self.snap = {"status": "connecting", "counts": {}, "rooms": {}, "me": None}
+        # O ping de um gabinete ao outro (feping): o dos cards e do lobby. Com
+        # um Online de teste, so o prober que o teste der.
+        self.prober = prober
+        self.prober_factory = None if self.online_given else feping.Prober
+        self.snap ={"status": "connecting", "counts": {}, "rooms": {}, "me": None}
         self.screen = "loading"
         self.intro = None
         self.missing = {}               # id -> o jogo que este gabinete nao tem (o mesmo dict sempre)
@@ -898,7 +903,49 @@ class Matchmaker(fefront.Frontend):
     # ── O que vem do servidor ──
     def refresh(self):
         if self.online is not None:
-            self.snap = self.online.snapshot()
+            self.snap = self.peer_pings(self.online.snapshot())
+
+    def peer_pings(self, snap):
+        """O snapshot com o ping de cada jogador trocado pelo de verdade, deste
+        gabinete ao dele (feping), nos cards, no lobby, nas parties e nos
+        avisos. O que o servidor manda e o ping de cada um a ele, que passa
+        pela Cloudflare e nao diz se o outro esta perto: sem a medida direta
+        (ainda medindo, ou um NAT que nao deixa), o card fica sem numero.
+        Pede a medida de todos que aparecem. (Com o Online de um teste e sem
+        prober, ficam os numeros que ele deu.)"""
+        if self.prober is None and self.online_given:
+            return snap
+        me = (snap.get("me") or {}).get("id")
+        people = [p for players in (snap.get("rooms") or {}).values() for p in players or ()]
+        people += [p for p in snap.get("looking") or () if isinstance(p, dict)]
+        people += self.knocks + list(self.fists_in.values())
+        ids = []
+        for p in people:
+            if not isinstance(p, dict) or p.get("id") == me:
+                continue
+            p["rtt"] = self.prober.rtt(p.get("id")) if self.prober is not None else None
+            if p.get("id") not in ids:
+                ids.append(p.get("id"))
+        if self.prober is not None and ids:
+            self.prober.want(ids)
+        return snap
+
+    def prober_tick(self):
+        """O medidor do ping liga com a conexao (e refaz a tela a cada ping novo)."""
+        if self.prober is None and self.prober_factory is not None and self.online is not None \
+                and self.status() == "online":
+            try:
+                # (self.online de agora: a reconexao com outro apelido troca o Online)
+                self.prober = self.prober_factory(lambda m: self.online is not None and self.online.send(m))
+                self.prober.start()
+            except OSError:
+                self.prober, self.prober_factory = None, None   # sem UDP: os cards ficam sem ping
+        changed = getattr(self.prober, "changed", None)
+        if changed is not None and changed.is_set():
+            changed.clear()
+            online_changed = getattr(self.online, "changed", None)
+            if online_changed is not None:
+                online_changed.set()            # (a tela refaz com os pings novos, no tick)
 
     def status(self):
         return self.snap.get("status")
@@ -1311,6 +1358,7 @@ class Matchmaker(fefront.Frontend):
             if not isinstance(card.get("id"), int):
                 return
             self.fists_in[card["id"]] = card
+            self.refresh()                      # (o ping de verdade na carta dele, peer_pings)
             if self.screen != "swipe":
                 # Fora das cartas: o aviso (um de cada vez, como o de party num favorito).
                 self.fav_notices.append(({"kind": "fist", "party": "fist-%d" % card["id"], "game": card["game"],
@@ -1518,6 +1566,7 @@ class Matchmaker(fefront.Frontend):
             self.answer_knock(who, True)
             return
         self.knocks.append(who)
+        self.refresh()                          # (o ping de verdade no card dele, peer_pings)
 
     def answer_knock(self, who, ok):
         self.knocks = [k for k in self.knocks if k.get("id") != who.get("id")]
@@ -2036,6 +2085,9 @@ class Matchmaker(fefront.Frontend):
             self.party = None
         if self.online is not None and not self.online_given:
             self.online.stop()
+        if self.prober is not None:
+            self.prober.stop()
+            self.prober = None
 
     # ── O lobby e a sala (as listas daqui) ──
     def mm_move(self, step):
@@ -2167,8 +2219,13 @@ class Matchmaker(fefront.Frontend):
             self.worker = None
             self.finish_check()
         self.show_guide()                   # (o que esperava a pergunta de sair fechar)
+        self.prober_tick()
         take = getattr(self.online, "take", None)
         for m in (take() if take else []):
+            if m.get("t") == "probe":
+                if self.prober is not None:
+                    self.prober.handle(m)       # o ping de outro gabinete (feping)
+                continue
             if m.get("t") == "duel":
                 self.on_duel_msg(m, now)        # os punhos e o duelo
                 continue

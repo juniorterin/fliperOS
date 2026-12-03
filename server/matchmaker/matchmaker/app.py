@@ -44,6 +44,7 @@ Client to server:
     {"t": "party", "op": "leave"}
     {"t": "party", "op": "lock", "open": false}  (the host: no more cabinets)
     {"t": "signal", "to": 7, "data": {...}}        (to another cabinet of the party)
+    {"t": "probe", "to": 7, "data": {"c": {"lan", "stun"}, "k", "r"}}   (the ping between two cabinets: feping.py)
     {"t": "turn"}                                  (relay credentials, in a party)
     {"t": "turn", "op": "used", "username": "...", "bytes": 123456}
 Server to client:
@@ -86,6 +87,7 @@ Server to client:
      "places": "1/4", "max": 4, "approve": false}   (a party opened in one of the player's favourites)
     {"t": "party", "op": "error", "code": "gone" | "full" | "closed" | "busy" | "nets" | "bad" | "declined"}
     {"t": "signal", "from": 7, "data": {...}}
+    {"t": "probe", "from": 7, "data": {...}}
     {"t": "turn", "ice": {"urls", "username", "credential", "ttl"}}  or  {"t": "turn", "error": "off" | "cap" | ...}
 """
 import asyncio
@@ -116,6 +118,8 @@ RATE, BURST = 20.0, 40.0      # messages per second a connection may send
 TICK = 0.5                    # how often counts and rooms go out
 BAN_CHECK = 15.0              # how often the players online are checked against the bans (admin.py)
 BANNED_CLOSE = 4003           # the close code of a connection whose cabinet was just banned
+PROBE_MAX = 60                # ping probes one cabinet may send (to the ones on its screen)
+PROBE_WINDOW = 60.0           # ... in this many seconds
 
 log = logging.getLogger("matchmaker")
 
@@ -291,6 +295,11 @@ class Server:
                     data = clean_signal(msg.get("data"))
                     if to is not None and data is not None:
                         await to.send({"t": "signal", "from": player.id, "data": data})
+                elif kind == "probe":
+                    to = self.may_probe(player, msg.get("to"))
+                    data = clean_signal(msg.get("data"))
+                    if to is not None and data is not None:
+                        await to.send({"t": "probe", "from": player.id, "data": data})
                 elif kind == "turn":
                     await self.relay(player, msg)
                 elif kind == "watch":
@@ -313,6 +322,23 @@ class Server:
             if self.hub.players.get(player.id) is player:
                 await self.notify(self.parties.leave(player) + self.duels.withdraw(player))
             self.hub.leave(player)
+
+    def may_probe(self, player, to_id):
+        """The one a ping probe goes to (the cabinets measure the ping between
+        them, for the cards and the lobby), or None: not online, itself, or
+        past PROBE_MAX probes in PROBE_WINDOW s."""
+        if not isinstance(to_id, int) or isinstance(to_id, bool) or to_id == player.id:
+            return None
+        to = self.hub.players.get(to_id)
+        if to is None:
+            return None
+        now = time.monotonic()
+        sent = [t for t in getattr(player, "probes", ()) if now - t < PROBE_WINDOW]
+        if len(sent) >= PROBE_MAX:
+            player.probes = sent
+            return None
+        player.probes = sent + [now]
+        return to
 
     def report(self, player, msg):
         """A player reports another it played a duel with lately (FairPlay v2)."""
