@@ -2,6 +2,41 @@
 
 What changed in each ISO published in [Releases](https://github.com/juniorterin/fliperOS/releases), in the format of GroovyArcade's releases. Each version's section is the text of its release: `tools/release-publish.sh` doesn't publish an ISO without its section.
 
+## 0.31
+
+**FliperOS Matchmaker (beta), and updates 117 to 125**: the cabinet plays online. The Matchmaker is a frontend for duels and parties with cabinets anywhere: the players looking for a fight show as cards to swipe, two fists that meet start a first-to duel with a signed record, open parties take up to ten players, GroovyMAME and HBGroovyMAME play with rollback and Flycast with GGPO (Dreamcast too), and the game comes from the other cabinet when you don't have it. **It is in beta**: it is being tested between real cabinets now. Also in this ISO: a 15 kHz tube and a 31 kHz monitor on one cable, custom games on a 31 kHz monitor, the GunCon in PC games with mods, and ROM packages that see a Batocera disk, go in parts and carry what each emulator needs. Cabinets already installed get everything from the updates.
+
+**System changes:**
+
+- **FliperOS Matchmaker, beta** (updates 117 and 124): Start Matchmaker in the FliperOS menu, or Setup > Games > Frontend. One page per emulator (GroovyMAME, HBGroovyMAME, Naomi, Naomi 2, Atomiswave, Dreamcast and the RetroArch cores with net play) with ONLINE NOW on top; a lobby per game (LOOKING, PLAYING with the score, IN PARTY, cable or Wi-Fi and the ping); duels by swiping cards (left passes, right sends a fist, first to 3 to 15 or free play) with DUEL!, the result, REMATCH with the sides swapped and REPORT; online parties with QUICK JOIN and knock-to-join; the game copied cabinet to cabinet, only over a direct connection. Each match has its own WireGuard tunnel, direct first, through a relay that carries only the inputs when the routers block it (RELAY ONLY keeps the IP hidden). FairPlay: the same build on both sides, the game in sync, no cheats, save states, pause or fast forward in a duel, the one who leaves loses, at most 20 counted duels a day between the same two players, results in a record signed by the server. The NICK#tag goes in the cloud backup, sealed with a 6-digit PIN. The cabinet is online only while the Matchmaker is open
+- **Rollback in GroovyMAME and HBGroovyMAME** (update 124): online, the game goes on with a guess of the other player's input and redoes up to 8 frames, unseen and unheard, when the real input arrives; on the cable at home the lockstep stays. The Z80 now starts with its temporaries zeroed, so two machines with the same inputs keep the same state
+- **Dreamcast parties** (update 124), online and on the cable, through Flycast's GGPO: both cabinets start from a factory console memory and blank VMUs, and yours come back at the end
+- **Screen switch** (update 118): Video Setup > Screen Switch reads which monitor is on the cable (its EDID) and uses that screen's video: the tube keeps its 15 kHz modes, a 31 kHz monitor gets 640x480 and 480p, each with its own settings. Off until you turn it on
+- **Custom games on a 31 kHz monitor** (update 120): 240p and the 240p hack open at 640x480, a game bigger than the monitor gets the size it asked for scaled into the monitor's mode, and super resolution only where the card needs it
+- **The GunCon in PC games** (update 119): the screen flash is drawn over Windows games that PortProton runs, and BepInEx, MelonLoader and the ASI Loader get their DLL loaded first (The House of the Dead Remake's ArcadeMod works with the GunCon)
+- **Batocera disks** (updates 117 and 119): Game Packages, Download BIOS, the arcade lists, the marquee and net play see the consoles of a Batocera disk or a RetroNAS; their pictures, videos and gamelist.xml data show in every frontend and the web panel, without writing in the Batocera folders
+- **ROM packages** (updates 117, 121, 122 and 123): packages in parts with the same size field as PC games, a clone with its parent's art, short download names for long packages, the art every frontend shows (OpenBOR's too), each emulator's extra files (MAME samples and artwork, the Namco 246/256 dongle, Keisho states, Dreamcast memory cards, RetroArch remaps), and one line per system: Flycast as Dreamcast, Naomi, Naomi 2 and Atomiswave, Keisho as Model 2 and Model 3
+- **Setup** (update 124): the menus that had lost their icons have them again, Network's items no longer share one, and the frontend list keeps its tiles with the Matchmaker in it
+
+**Package changes:**
+
+- `fliperos-groovymame` 0.289.222f-1fliperos3 and `fliperos-hbgroovymame` 0.289.6-1fliperos2: the rollback patch (`packaging/patches/groovymame/0002-rollback.patch`) and the Z80 fix (`0003-z80-zero-temporaries.patch`, `hbgroovymame/0004-z80-zero-temporaries.patch`)
+- `wireguard-tools` in the image, for the Matchmaker's tunnels
+
+**fliperos-setup changes:**
+
+- `gui/fliperos-matchmaker`, `mmview.py`, `mmdata.py`, `felink.py`, `feonline.py`, `feident.py`, `fews.py`: the Matchmaker, the online party and duel, rollback chosen when both GroovyMAME builds have it, the Dreamcast GGPO settings, the identity and its PIN
+- `screens/main-menu.sh`: Start Matchmaker after Start frontend; `config/fliperos-sessions.conf`: the Matchmaker is no longer hidden
+- `gui/theme.py` and `gui/widgets.py`: the missing icons, and the carousel holds up to 14 items
+- `lib/screens.sh` and `screens/video-setup.sh`: Screen Switch; `lib/rompacks.sh`, `lib/batocera.sh`: the ROM packages and Batocera disks
+
+**Tool changes:**
+
+- `config/fliperos-online-tunnel` (new): the WireGuard tunnel of each match, run as root for the Matchmaker
+- `config/fliperos-customgame`, `config/fliperos-rompack`, `config/fliperos-gamemeta`: the 31 kHz modes, the loaders' DLLs, packages in parts and per system
+- `server/matchmaker/`: the Matchmaker's server (lobby, duels, parties, FairPlay, signed records), with its admin CLI
+- `tools/matchmaker/shots.py` and `site-media.py`: the Matchmaker's screens for the website and the README
+
 ## 0.30
 
 **Network folder, ROM packages, cheats and updates 105 to 116**: the games of a NAS, RetroNAS or another PC are played where they are, as one more disk; Game Packages carry ROMs with their BIOS, art and saves to another cabinet, and packages over 2 GB go in parts; each emulator reads its cheats from `~/cheats`; the versus scoreboard got first to (FT) on the LED marquee; a Batocera disk is used where its real games are; and an arcade monitor on VGA gets a picture from the boot even when the Setup was done on a PVM.

@@ -11,7 +11,7 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
   <a href="https://fliperos.juniorter.in"><img src="website/public/art/og-room.png" width="100%" alt="Pixel art of a white arcade cabinet in a purple-lit room, a fighting game on its CRT and the PC beside it"></a>
 </p>
 
-<h1 align="center">FliperOS 0.30</h1>
+<h1 align="center">FliperOS 0.31</h1>
 
 <p align="center">
   <a href="https://donate.stripe.com/7sYbJ3cetcU17Cm5eM3VC00"><img alt="Donate with Stripe" src="https://img.shields.io/badge/donate-with%20Stripe-635BFF?style=for-the-badge&logo=stripe&logoColor=white&labelColor=282a36"></a>
@@ -56,7 +56,33 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
 </p>
 
 <p>Ubuntu 24.04 (amd64) for arcade cabinets with a CRT monitor, in the style of GroovyArcade: a <strong>15 kHz kernel</strong>, Switchres, emulators and frontends ready to play, and a setup menu (<code>fliperos-setup</code>) made for the tube's screen. A PC alternative to GroovyArcade, Batocera, Recalbox, ReplayOS and RGB-Pi for 15 kHz arcade CRTs.</p>
-<p>In development: 0.30 is tested in QEMU and on a 15 kHz CRT cabinet. Full documentation in the <strong><a href="#Install">wiki</a></strong>. Website: <strong><a href="https://fliperos.juniorter.in">fliperos.juniorter.in</a></strong> (source in <a href="website"><code>website/</code></a>). The <strong><a href="https://t.me/fliperos15khz">Telegram group</a></strong> has questions, photos of cabinets and help from other users; each release is posted there with pictures and how the new features work.</p>
+<p>In development: 0.31 is tested in QEMU and on a 15 kHz CRT cabinet. Full documentation in the <strong><a href="#Install">wiki</a></strong>. Website: <strong><a href="https://fliperos.juniorter.in">fliperos.juniorter.in</a></strong> (source in <a href="website"><code>website/</code></a>). The <strong><a href="https://t.me/fliperos15khz">Telegram group</a></strong> has questions, photos of cabinets and help from other users; each release is posted there with pictures and how the new features work.</p>
+<h2 id="new-fliperos-matchmaker-online-play-beta">New: FliperOS Matchmaker, online play (beta)</h2>
+<p align="center">
+  <a href="https://fliperos.juniorter.in/en/matchmaker"><img src="website/public/screenshots/anim/matchmaker-tour.webp" width="640" alt="The FliperOS Matchmaker on a 320x240 screen: the game list with ONLINE NOW, the lobby of Street Fighter II, a duel card swiped to the right, DUEL! with two fists meeting, the game copied from the other cabinet, YOU WIN 5 to 3 and an X-Men party room counting down"></a>
+</p>
+
+<blockquote>
+<p>[!WARNING]
+<strong>Beta.</strong> The Matchmaker came in update 124 and is being tested between real cabinets now. A duel that loses sync counts nothing, and a game or emulator may still misbehave online. Tell us in the <a href="https://t.me/fliperos15khz">Telegram group</a> what worked and what didn't, with the game and the time.</p>
+</blockquote>
+<p>A frontend made for playing online with cabinets anywhere. It looks like the FliperOS frontend's list, with <strong>ONLINE NOW</strong> on top: the games people are playing right now, the players looking for a duel and the open parties. The cabinet is online only while it is open.</p>
+<ul>
+<li><strong>Duels by cards.</strong> Favourite a game with a scoreboard and pick the first to (FT3 to FT15). The players looking for a fight show as cards: left passes, right sends a fist, and two fists that meet start the duel. The result goes into a record signed by the server, with REMATCH (sides swapped) and REPORT.</li>
+<li><strong>Open parties</strong> of up to ten players, with QUICK JOIN and knock-to-join.</li>
+<li><strong>Rollback in GroovyMAME and HBGroovyMAME</strong> (a FliperOS patch), Flycast GGPO for Naomi, Atomiswave and <strong>Dreamcast</strong>, and RetroArch net play cores.</li>
+<li><strong>The game comes from the other cabinet</strong> when you don't have it: only the files that are missing, cabinet to cabinet, never through the server.</li>
+<li><strong>WireGuard per match</strong>, direct first, with a relay that carries only the inputs; <strong>FairPlay</strong> (same build on both sides, no cheats or save states, leaving loses); your <strong>NICK#tag</strong> in the cloud backup with a 6-digit PIN.</li>
+</ul>
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="website/public/screenshots/matchmaker/swipe-card.webp" width="240" alt="A Matchmaker duel card: MANGO#a7k2 on cable at 28 ms, 34 wins and 12 losses in Street Fighter II, PASS on the left and DUEL on the right"><br><sub><b>Duel cards</b>: left passes, right sends a fist</sub></td>
+    <td align="center" width="33%"><img src="website/public/screenshots/matchmaker/lobby.webp" width="240" alt="The Matchmaker lobby of Street Fighter II: players LOOKING, PLAYING with the score and IN PARTY, each with cable or Wi-Fi and the ping"><br><sub><b>Lobby</b>: who is looking, playing and in a party</sub></td>
+    <td align="center" width="33%"><img src="website/public/screenshots/matchmaker/result.webp" width="240" alt="The Matchmaker result: YOU WIN, 5 against 3 in a first to 5, counted in your record, with REMATCH, BACK and REPORT"><br><sub><b>Result</b>: counted in your record, with REMATCH</sub></td>
+  </tr>
+</table>
+
+<p>Open it from <strong>Start Matchmaker</strong> in the FliperOS menu, or make it the frontend in Setup &gt; Games &gt; Frontend. Everything about it: the <strong><a href="https://fliperos.juniorter.in/en/matchmaker">Matchmaker page</a></strong> of the website and the <a href="#Matchmaker">wiki</a>.</p>
 <table>
   <tr>
     <td align="center" width="33%"><img src="website/public/screenshots/frontend/full.webp" width="240" alt="FliperOS frontend in full screen: Aggressors of Dark Kombat with its video behind and its name, year and controls in front"><br><sub><b>Full screen</b>: the game's video behind, its name and info in front</sub></td>
@@ -132,8 +158,8 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
 </ul>
 <h3 id="2-download-the-iso">2. Download the ISO</h3>
 <ol>
-<li>Open <a href="https://github.com/juniorterin/fliperOS/releases">Releases</a> and download <code>fliperos-0.30.iso</code> from the latest version (what changed is in <a href="CHANGELOG.md">CHANGELOG.md</a>).</li>
-<li>If the release lists a SHA-256, compare it: <code>sha256sum fliperos-0.30.iso</code> on Linux, <code>Get-FileHash fliperos-0.30.iso</code> in Windows PowerShell.</li>
+<li>Open <a href="https://github.com/juniorterin/fliperOS/releases">Releases</a> and download <code>fliperos-0.31.iso</code> from the latest version (what changed is in <a href="CHANGELOG.md">CHANGELOG.md</a>).</li>
+<li>If the release lists a SHA-256, compare it: <code>sha256sum fliperos-0.31.iso</code> on Linux, <code>Get-FileHash fliperos-0.31.iso</code> in Windows PowerShell.</li>
 </ol>
 <h3 id="3-write-the-usb-stick">3. Write the USB stick</h3>
 <p>The ISO must be written <strong>byte for byte</strong>. Programs that rebuild the stick's boot structure break it: <strong>Rufus in its default mode ("ISO image"), Ventoy and UNetbootin don't work.</strong></p>
@@ -143,7 +169,7 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
 <li><strong>Linux</strong>: find the stick with <code>lsblk</code> (here <code>/dev/sdX</code>; the wrong device erases the wrong disk) and run:</li>
 </ul>
 <p><code>bash
-  sudo dd if=fliperos-0.30.iso of=/dev/sdX bs=4M status=progress conv=fsync</code></p>
+  sudo dd if=fliperos-0.31.iso of=/dev/sdX bs=4M status=progress conv=fsync</code></p>
 <h3 id="4-prepare-the-cabinets-bios">4. Prepare the cabinet's BIOS</h3>
 <p>Enter the BIOS/UEFI setup (usually <strong>Del</strong>, <strong>F2</strong> or <strong>F10</strong> right after power-on) and:</p>
 <ol>
@@ -456,7 +482,7 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
 <h2 id="build-and-tests">Build and tests</h2>
 <p>Always in Docker (<a href="CLAUDE.md"><code>CLAUDE.md</code></a> explains why).</p>
 <pre><code class="language-powershell">docker build -f Dockerfile.fliperos -t fliperos-builder .
-docker run --rm --privileged --mount &quot;type=bind,source=$PWD/output,target=/output&quot; fliperos-builder bash /build/fliperos-mkiso.sh --output /output/fliperos-0.30.iso
+docker run --rm --privileged --mount &quot;type=bind,source=$PWD/output,target=/output&quot; fliperos-builder bash /build/fliperos-mkiso.sh --output /output/fliperos-0.31.iso
 
 docker build -t fliperos-tests -f tests/Dockerfile tests
 docker run --rm -v &quot;${PWD}:/w&quot; -w /w fliperos-tests python3 tests/test_setup.py
@@ -1249,7 +1275,7 @@ docker run --rm -v &quot;${PWD}:/w&quot; -w /w fliperos-tests python3 tests/test
 <p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/anim/install.webp" width="480" alt="Installing FliperOS from the boot media"></p>
 <p>Write the ISO <strong>byte for byte</strong> to a USB stick and disable Secure Boot (the 15 kHz kernel is custom and unsigned).</p>
 <p>The ISO uses the <strong>Limine</strong> bootloader and is <strong>hybrid</strong> (<code>xorriso</code> + <code>limine bios-install</code>): the same image boots as a CD and as a USB stick, on BIOS and on UEFI. Writers that rebuild the boot structure break it — <strong>Rufus in its default mode ("ISO image"), Ventoy and UNetbootin don't work</strong>. Use <strong>balenaEtcher</strong>, or Rufus in "DD Image mode", or <code>dd</code>:</p>
-<pre><code class="language-bash">sudo dd if=fliperos-0.30.iso of=/dev/sdX bs=4M status=progress conv=fsync
+<pre><code class="language-bash">sudo dd if=fliperos-0.31.iso of=/dev/sdX bs=4M status=progress conv=fsync
 </code></pre>
 <p>Check <code>/dev/sdX</code> with <code>lsblk</code> first: the wrong device erases the wrong disk.</p>
 <h2 id="Install-boot-menu">Boot menu</h2>
@@ -36613,6 +36639,97 @@ More players than one cabinet has controls, on 2 to 4 cabinets: RetroArch's net 
 </table>
 <p>Fightcade 2 has its own rollback (FBNeo, Flycast and others), but over the Internet with its own matchmaking: it is not part of the cabinets' link or net play.</p>
 <p>See also: <a href="#Linked-cabinets">Linked cabinets</a>, <a href="#FliperOS-frontend-the-game-menu">FliperOS frontend</a>.</p>
+<h1 id="Matchmaker">Matchmaker (online, beta)</h1>
+<p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/anim/matchmaker-tour.webp" width="640" alt="The FliperOS Matchmaker: the game list with ONLINE NOW, a lobby, a duel card swiped to the right, DUEL!, the game copied over, the result and a party room"></p>
+<blockquote>
+<p>[!WARNING]
+<strong>Beta.</strong> The Matchmaker came in update 124 and is being tested between real cabinets now. A duel that loses sync counts nothing, and a game or emulator may still misbehave online. Tell us in the <a href="https://t.me/fliperos15khz">Telegram group</a> what worked and what didn't, with the game and the time.</p>
+</blockquote>
+<p>The <strong>FliperOS Matchmaker</strong> plays online with cabinets anywhere: duels by swiping cards, open parties, and the game copied from the other cabinet when you don't have it. It is a frontend of its own, with the look of the <a href="#FliperOS-frontend">FliperOS frontend</a>'s list, so the same controls work in it (<a href="#Frontend-controls">Frontend controls</a>). The cabinet is online only while the Matchmaker is open: nothing runs in the background when it is closed.</p>
+<p>On the network cable at home, the <a href="#Net-play">party and net play</a> of the frontend and the <a href="#Linked-cabinets">linked cabinets</a> still work with no internet at all.</p>
+<h2 id="Matchmaker-opening-it">Opening it</h2>
+<ul>
+<li><strong>Start Matchmaker</strong> in the FliperOS menu (the menu the Setup opens on), right after Start frontend. It goes back to that menu when it closes.</li>
+<li>Or make it the frontend in <strong>Setup &gt; Games &gt; Frontend</strong>, like Fightcade and the others: then it is what opens at boot.</li>
+</ul>
+<p>It needs update 124 or the 0.31 ISO, and the internet. When it opens it checks the internet and the server; without one of them it says so, with TRY AGAIN and BACK.</p>
+<h2 id="Matchmaker-the-list">The list</h2>
+<p>One <strong>page per emulator</strong>, switched with left and right on the same ribbon as the frontend: GroovyMAME, HBGroovyMAME, Naomi, Naomi 2, Atomiswave, Dreamcast and each RetroArch core that plays online (the cores whose <code>.info</code> says <code>savestate_features = "deterministic"</code>, the ones RetroArch's own net play asks for). Each page lists only the games of that emulator that can be played online.</p>
+<p>On top, <strong>ONLINE NOW</strong>: the games being played right now. Red and blue fists count the players waiting for a duel in that game, and a person counts everyone online in it. A game someone plays that this cabinet doesn't have shows dimmed, with a download arrow and its size: opening it copies it from the other cabinet (see below). Then come RECENT and every game of the page.</p>
+<h2 id="Matchmaker-duels">Duels</h2>
+<p>A game with a scoreboard (the detectors Fightcade uses, see <a href="#Scoreboard-games">Scoreboard games</a>) can be a duel:</p>
+<ol>
+<li><strong>Favourite it</strong> (button 4) and choose the <strong>first to</strong>: FT3 to FT15, or 0 for free play. The game menu then has DUEL with the FT, ONLINE PARTY and LOBBY.</li>
+<li><strong>DUEL</strong> opens the pile of cards of that game: one card per player looking for a duel, with the art of the game, the NICK#tag, cable or Wi-Fi, the ping, and the record (matches, wins, losses) in this game and in all. <strong>Left passes, right sends a fist.</strong> Down opens the profile: the games that player plays online, your score against each other and their number of matches.</li>
+<li><strong>Two fists that meet start the duel</strong>: the fists hit, DUEL! shows the game's logo and the FT, and the game opens on both cabinets. The one who sent the first fist is player 1; a REMATCH swaps the sides.</li>
+</ol>
+<p>A fist sent to you shows on any screen of the Matchmaker, with DUEL and LATER, and that player comes first in the pile with WANTS A DUEL on the card. <strong>AUTO-ACCEPT</strong> in the options takes duels without asking.</p>
+<p>When the FT is reached, the result screen shows who won and the score, <strong>counted in your record</strong>, with REMATCH, BACK and REPORT. A duel left halfway or out of sync shows NO RESULT and counts nothing.</p>
+<h2 id="Matchmaker-parties">Parties</h2>
+<p>A game without a scoreboard, or with more players, opens an <strong>ONLINE PARTY</strong>, with the same rules as the party on the cable: each cabinet takes as many players as it has controls, up to the game's players (ten in MAME, four in Flycast). <strong>QUICK JOIN</strong> goes into the open party with the lowest ping, then the fullest. Someone who wants to join <strong>knocks</strong>: the host sees who it is (last game, record in it, connection) and lets them in or not, unless AUTO-ACCEPT is on. The host starts it, and the room counts down to the game.</p>
+<p>The <strong>lobby</strong> of a game lists who is LOOKING, who is PLAYING (with the score as it goes) and who is IN PARTY, each with a cable or Wi-Fi icon and ping bars; a player copying the game shows the percentage.</p>
+<h2 id="Matchmaker-the-game-comes-from-the-other-cabinet">The game comes from the other cabinet</h2>
+<p>A cabinet without the game gets it from one that has it: the ROM, its parent, the BIOS and the devices it needs, and the tracks of a Dreamcast .gdi or .cue. Only the files it lacks are copied, straight from cabinet to cabinet, with the speed on screen. <strong>The server never keeps a ROM.</strong> The copy happens only over a direct connection: over the relay the game shows as NEEDS THE ROM.</p>
+<h2 id="Matchmaker-emulators-online">Emulators online</h2>
+<ul>
+<li><strong>GroovyMAME and HBGroovyMAME: rollback</strong>, with a FliperOS patch (<code>packaging/patches/groovymame/0002-rollback.patch</code>). No cabinet waits for the other one's frame: the game goes on with a guess of the other player's input and, when the real input arrives, goes back up to 8 frames and redoes them without showing them or playing their sound. On the cable at home GroovyMAME still uses the lockstep. Both cabinets need the GroovyMAME and HBGroovyMAME packages of update 124; an older build plays in lockstep, with input delay.</li>
+<li><strong>Flycast: GGPO</strong> (also rollback) for Naomi, Naomi 2, Atomiswave and <strong>Dreamcast</strong>. In a Dreamcast match both cabinets start from a factory console memory and blank VMUs, so the two consoles are the same (GGPO compares them), and your own memory cards come back when the game closes.</li>
+<li><strong>RetroArch: its own net play</strong> (rollback too), with the cores that have deterministic save states, and an input delay of 1 to 3 frames set from the ping.</li>
+</ul>
+<p>See also <a href="#GroovyMAME">GroovyMAME</a>, <a href="#Flycast">Flycast</a> and <a href="#RetroArch">RetroArch</a>.</p>
+<h2 id="Matchmaker-the-connection">The connection</h2>
+<p>Each match gets its own <strong>WireGuard tunnel</strong> between the cabinets, with a key of its own. The Matchmaker first opens a direct path through the routers (the server only introduces the cabinets). Only when both are behind a NAT that blocks it (CGNAT, symmetric NAT) the match goes through a <strong>relay</strong>, which carries only the inputs, never files. <strong>RELAY ONLY</strong> in the options always uses the relay and keeps your IP hidden from the other player.</p>
+<p>A network cable plays better than Wi-Fi: every player shows a cable or a Wi-Fi icon, and the ping bars go green, yellow, orange and red.</p>
+<h2 id="Matchmaker-fairplay">FairPlay</h2>
+<ul>
+<li>A duel counts only with the <strong>same emulator build</strong> on both cabinets and the game in sync to the end.</li>
+<li>In a duel, cheats, save states, pause and fast forward are off, and MAME runs with only the versus plugin.</li>
+<li>The player who leaves halfway loses; at most 20 duels a day count between the same two players.</li>
+<li>Results go into a record <strong>signed by the server</strong> (Ed25519) and a chained ledger; the cabinet keeps only a signed copy to show.</li>
+<li>REPORT on the result screen, and bans by the server's admins.</li>
+</ul>
+<h2 id="Matchmaker-your-identity">Your identity</h2>
+<p>Your name online is <strong>NICK#tag</strong>: the cabinet's name (Setup &gt; System &gt; Cabinet name, or PLAYER in the options) plus a four-character tag of your own, tied to the cabinet's key. The identity goes in the <a href="#Cloud-backup">cloud backup</a>, sealed with a <strong>6-digit PIN</strong> (Tab &gt; BACKUP PIN): a reinstalled cabinet asks for the PIN once and gets the same NICK#tag and record back.</p>
+<h2 id="Matchmaker-options">Options</h2>
+<p>Tab opens the frontend's options with a MATCHMAKER OPTIONS section:</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PLAYER</td>
+<td>Your nickname; the tag stays</td>
+</tr>
+<tr>
+<td>BACKUP PIN</td>
+<td>The PIN that seals the identity in the cloud backup</td>
+</tr>
+<tr>
+<td>CONNECTION</td>
+<td>Cable or Wi-Fi and the ping to the server</td>
+</tr>
+<tr>
+<td>SHOW MY GAME</td>
+<td>Shows the others which game you are playing</td>
+</tr>
+<tr>
+<td>AUTO-ACCEPT</td>
+<td>Takes duels and lets people into your party without asking</td>
+</tr>
+<tr>
+<td>RELAY ONLY</td>
+<td>Always through the relay, your IP hidden</td>
+</tr>
+<tr>
+<td>ROOM SONAR</td>
+<td>The pulse sound of the waiting room</td>
+</tr>
+</tbody>
+</table>
 <h1 id="Development">Development</h1>
 <p>Everything a programmer needs to work on FliperOS: setting up the machine, making and testing a change, building the ISO, packaging a program, publishing an update and cutting a release. The user's side of the project starts at <a href="#Home">Home</a>.</p>
 <p>FliperOS is built on Windows with Docker, from one repository: the ISO build scripts, <code>fliperos-setup</code> (the Bash and Gum setup, and the pygame GUI), the <code>config/</code> files that land in the installed system, the <code>.deb</code> recipes in <code>packaging/</code>, the tests in <code>tests/</code>, and the network updates in <code>updates/</code>. <a href="#Architecture">Architecture</a> says what each file is.</p>
@@ -37079,7 +37196,7 @@ tools/publish-changed-packages.sh --run --bump NAME…    # rebuilds the named o
 <h2 id="Build-and-tests-build">Build</h2>
 <p>Always in Docker (<code>CLAUDE.md</code> forbids chroot with the host's <code>/dev</code> on WSL).</p>
 <pre><code class="language-powershell">docker build -f Dockerfile.fliperos -t fliperos-builder .
-docker run --rm --privileged --mount &quot;type=bind,source=$PWD/output,target=/output&quot; fliperos-builder bash /build/fliperos-mkiso.sh --output /output/fliperos-0.30.iso
+docker run --rm --privileged --mount &quot;type=bind,source=$PWD/output,target=/output&quot; fliperos-builder bash /build/fliperos-mkiso.sh --output /output/fliperos-0.31.iso
 </code></pre>
 <table>
 <thead>
@@ -37126,7 +37243,7 @@ docker run --rm --privileged --mount &quot;type=bind,source=$PWD/output,target=/
 <p>What doesn't exist in Ubuntu 24.04 is downloaded with a pinned version and hash: Limine 11.4.1, Gum 2.0.2 (the <code>.deb</code> stays for the man pages; the binary is built from the same version's source with <code>patches/gum</code>, compiled with Go 1.26.7: ▲/▼ arrows instead of dots in the menus' pagination, the menu sounds and Space toggling in checklists — gum 2.0.2 only knows the key as <code>" "</code>, and its library calls it <code>space</code> —, put in place of <code>/usr/bin/gum</code> with <code>dpkg-divert</code>), AntiMicroX 3.6.1 (official <code>.deb</code> for 24.04), Skyscraper 3.21.0 (Gemba fork, compiled with Qt6).</p>
 <p>Audit of the generated ISO (read-only): checks the boot menu, kernel, setup files, libraries of the compiled programs, EDIDs and BIOS/UEFI boot.</p>
 <pre><code class="language-powershell">docker build -t fliperos-vmtest -f tools/Dockerfile.vmtest tools
-docker run --rm -v &quot;${PWD}:/w:ro&quot; -w /w fliperos-vmtest bash tools/verify-iso.sh /w/output/fliperos-0.30.iso
+docker run --rm -v &quot;${PWD}:/w:ro&quot; -w /w fliperos-vmtest bash tools/verify-iso.sh /w/output/fliperos-0.31.iso
 </code></pre>
 <h2 id="Build-and-tests-release">Release</h2>
 <p>Every new ISO goes to GitHub <a href="https://github.com/juniorterin/fliperOS/releases">Releases</a>, with the version's changelog, like GroovyArcade's releases (<a href="https://github.com/substring/os/releases">substring/os</a>): the text by area (system, packages, <code>fliperos-setup</code>, tools) and, next to the ISO, the package list.</p>
@@ -37137,16 +37254,16 @@ docker run --rm -v &quot;${PWD}:/w:ro&quot; -w /w fliperos-vmtest bash tools/ver
 <li>Tag the version and push the tag (the name is the version, without "v"):</li>
 </ol>
 <p><code>powershell
-   git tag 0.30
-   git push origin 0.30</code></p>
+   git tag 0.31
+   git push origin 0.31</code></p>
 <p>Pushing the tag triggers the GitHub Actions <strong>Release</strong> workflow (<code>.github/workflows/release.yml</code>). It checks that the tag is <code>FLIPEROS_VERSION</code> and that <code>CHANGELOG.md</code> has its section, builds the frontends repository (<code>Dockerfile.packages</code>) and generates the ISO with the same <code>Dockerfile.fliperos</code> as the local build.</p>
 <p>Then it publishes through <code>tools/release-publish.sh</code>, with the workflow's own token. The kernel and frontend <code>.deb</code>s stay in the Actions cache, so they only recompile when the version, a patch or a recipe changes. Without the cache, the build takes about 3 hours on a 4-core runner (the limit is 6 h).</p>
 <p>If it fails, <code>fliperos-mkiso.log</code> is kept as a workflow artifact. Run by hand (<em>Actions &gt; Release &gt; Run workflow</em>), it generates the ISO of the current version and keeps it as an artifact for 3 days, without publishing.</p>
-<p>To redo a version that was just tagged, move the tag and push it again (<code>git tag -f 0.30</code>, <code>git push -f origin 0.30</code>): the build of the old tag that is still running is cancelled, and its release, if it was already published, is replaced.</p>
+<p>To redo a version that was just tagged, move the tag and push it again (<code>git tag -f 0.31</code>, <code>git push -f origin 0.31</code>): the build of the old tag that is still running is cancelled, and its release, if it was already published, is replaced.</p>
 <p>To publish an ISO generated here, in the audit container:</p>
 <pre><code class="language-powershell">docker build -t fliperos-vmtest -f tools/Dockerfile.vmtest tools
 docker run -it --rm -v fliperos-gh:/root/.config/gh fliperos-vmtest gh auth login
-docker run --rm -v &quot;${PWD}:/w:ro&quot; -v fliperos-gh:/root/.config/gh -w /w fliperos-vmtest bash tools/release-publish.sh /w/output/fliperos-0.30.iso
+docker run --rm -v &quot;${PWD}:/w:ro&quot; -v fliperos-gh:/root/.config/gh -w /w fliperos-vmtest bash tools/release-publish.sh /w/output/fliperos-0.31.iso
 </code></pre>
 <p><code>gh auth login</code> is a one-time step: the login stays in the <code>fliperos-gh</code> volume.</p>
 <p><code>tools/release-publish.sh</code> only publishes what can go public:</p>
@@ -37161,15 +37278,15 @@ docker run --rm -v &quot;${PWD}:/w:ro&quot; -v fliperos-gh:/root/.config/gh -w /
 <p>Switchres opens <code>libX11.so</code>, <code>libXrandr.so</code> and <code>libdrm.so</code> by those unversioned names, which belong to the <code>-dev</code> packages: <code>config/fliperos-dlopen-links</code> scans the binaries in <code>/usr/local</code> and <code>/opt</code> for such names and links them in <code>/usr/local/lib</code> to the installed version, and <code>tools/verify-iso.sh</code> checks the three.</p>
 <p>The packages left with nothing depending on them once the <code>-dev</code> are gone (Qt SVG, sndio, hidapi, OpenAL) are marked as manually installed too, so an <code>apt autoremove</code> on the installed system doesn't take them.</p>
 <p>The apt cache and lists also go, as does the out-of-scope firmware (Mellanox, Marvell Prestera, Qualcomm, QLogic), through a dpkg <code>path-exclude</code> so an update doesn't bring it back. The GPU firmware stays, NVIDIA's included: nouveau needs it to accelerate the newer cards. The squashfs is xz.</p>
-<p>Wine, Steam and Heroic aren't in the image: Setup &gt; Games &gt; Extras installs them (<code>config/fliperos-extras</code>). If the ISO goes over 2 GiB, it is split into 1900 MiB parts (<code>fliperos-0.30.iso.001</code>, <code>.002</code>...), and the release text gets the instructions to join them (<code>copy /b</code> on Windows, <code>cat</code> on Linux).</p>
-<p>Also published: <code>fliperos-0.30.sha256</code> (the whole ISO and each part) and <code>fliperos-0.30-pkglist.txt</code> (package, version and architecture of what's in the image).</p>
+<p>Wine, Steam and Heroic aren't in the image: Setup &gt; Games &gt; Extras installs them (<code>config/fliperos-extras</code>). If the ISO goes over 2 GiB, it is split into 1900 MiB parts (<code>fliperos-0.31.iso.001</code>, <code>.002</code>...), and the release text gets the instructions to join them (<code>copy /b</code> on Windows, <code>cat</code> on Linux).</p>
+<p>Also published: <code>fliperos-0.31.sha256</code> (the whole ISO and each part) and <code>fliperos-0.31-pkglist.txt</code> (package, version and architecture of what's in the image).</p>
 <p><code>--prerelease</code> marks it as a pre-release; <code>--to FOLDER</code> only prepares the files and the text (<code>notes.md</code>), without touching GitHub; <code>--notes VERSION</code> shows the version's text.</p>
 <h3 id="Build-and-tests-telegram-group">Telegram group</h3>
 <p>Each release is also posted in the group <a href="https://t.me/fliperos15khz">t.me/fliperos15khz</a>, with pictures and an explanation of how each new feature works. <code>CHANGELOG.md</code> is the technical list of the GitHub release; the group reads <code>docs/telegram/VERSION.md</code>.</p>
 <p>The file is a list of messages separated by a line with only <code>---</code>. In each one, a line made of <code>!</code>, <code>[]</code> and a path in parentheses, such as <code>(website/public/screenshots/gui/video.webp)</code>, puts a picture (the path starts at the repository root; an animated WebP or a GIF goes as an animation), and the rest is the text, with <code>**bold**</code>, <code>`code`</code>, <code>[links](https://...)</code> and <code>-</code> lists. With a picture, the text is its caption (up to 1024 characters; longer, it goes before the picture as a message); without one, it is a message of up to 4096.</p>
 <p>A picture never goes out stretched. A 15 kHz capture with more than twice as many dots per line as lines (640x240, 2560x240, or 240x640 turned on its side) is a 4:3 picture of wide dots, so the script posts it with the lines doubled at 4:3 (3:4 when vertical), and the dry run prints the size that will be posted.</p>
 <p>Every message is in Portuguese and English: its text has a part starting with a <code>🇧🇷</code> line and another starting with a <code>🇺🇸</code> line, and the script refuses the file without both. The network updates follow the same rule: next to <code>updates/notes/NNNN.md</code> (English, shown on the cabinet), <code>updates/notes/pt-BR/NNNN.md</code> has the same notes in Portuguese, and <code>tools/make-update.sh</code> refuses an update without it (unless <code>docs/telegram/update-NNNN.md</code> exists).</p>
-<pre><code class="language-sh">python3 tools/telegram-post.py --dry-run 0.30   # checks the file and the images, sends nothing (needs python3-pil)
+<pre><code class="language-sh">python3 tools/telegram-post.py --dry-run 0.31   # checks the file and the images, sends nothing (needs python3-pil)
 </code></pre>
 <p>That file is optional: without it, the group gets the version's section of <code>CHANGELOG.md</code> as it is (technical, no pictures), cut into messages of up to 4096 characters. The <strong>Release</strong> workflow checks the text with the dry run before it starts the build, and when the release is published it calls the <strong>Telegram</strong> workflow (<code>.github/workflows/telegram.yml</code>), which runs <code>tools/telegram-post.py</code>. To post again without rebuilding the ISO, run it by hand (<em>Actions &gt; Telegram &gt; Run workflow</em>, with the version; <em>dry run</em> only checks). With the version <code>all</code> it posts every version of the changelog, oldest first (<code>--backfill</code>), which is how the group gets the history. It needs the repository secret <code>TELEGRAM_BOT_TOKEN</code>, the token of a bot created in @BotFather and added to the group as an administrator; without it nothing is posted and the workflow only warns. The destination is the variable <code>TELEGRAM_CHAT_ID</code>, and <code>@fliperos15khz</code> when it is not set. A tag that is moved and redone posts again.</p>
 <p><strong>Custom game packages in the group.</strong> When someone sends a <code>GAME.fliperos-customgame.zip</code> to the group, a bot opens it and posts, in the <strong>Files</strong> topic, an album with the game's picture, logo and video, a message with all its data (video mode, category, year, developer, players, buttons, controls, controller key map, <code>.ppdb</code>, size) and its text, in Portuguese and English, and the file itself. A zip sent in the Files topic gets the data as a reply, without repeating the file; a file that is not a good package gets the list of problems back where it was sent. The translator's Cloudflare Worker (<code>tools/telegram-translate/worker.js</code>) only notices the zip and calls the <strong>Telegram custom game</strong> workflow (<code>.github/workflows/telegram-customgame.yml</code>, <code>repository_dispatch</code> <code>customgame-zip</code>), which runs <code>tools/telegram-customgame.py</code>. A package carries the whole game folder, so it is usually far over the 20 MB the Bot API hands out: with the secrets <code>TELEGRAM_API_ID</code> and <code>TELEGRAM_API_HASH</code> the bot reads it through MTProto (Telethon), fetching only the end of the zip and its few small files, never the game; without them the post goes out with the file and a note that the details could not be read. Setup (a GitHub token for the Worker, the secrets, the Files topic number) is in <code>tools/telegram-translate/README.md</code>. <code>python3 tools/telegram-customgame.py --zip GAME.fliperos-customgame.zip --out DIR</code> prints the post a zip would make and saves its pictures, without the network.</p>
