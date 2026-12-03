@@ -53,10 +53,10 @@ index cf0e07e4..88ed615c 100644
  	// internal helpers
  	void init_port_types();
 diff --git a/src/emu/lockstep.cpp b/src/emu/lockstep.cpp
-index 7c783687..e4d5d800 100755
+index 7c783687..46e73f88 100755
 --- a/src/emu/lockstep.cpp
 +++ b/src/emu/lockstep.cpp
-@@ -23,6 +23,25 @@
+@@ -23,13 +23,34 @@
      transport=native:
        me=1, peers=10.0.0.5,10.0.0.6, players=1, delay=1, port=55440, log=FILE
  
@@ -82,15 +82,16 @@ index 7c783687..e4d5d800 100755
  ***************************************************************************/
  
  #include "emu.h"
-@@ -30,6 +49,7 @@
+ #include "lockstep.h"
  
  #include "emuopts.h"
++#include "emusync.h"         // (GroovyMAME: the sound sync before a state is kept)
  
 +#include <algorithm>
  #include <atomic>
  #include <cstdarg>
  #include <chrono>
-@@ -63,7 +83,8 @@ typedef int sock_t;
+@@ -63,7 +84,8 @@ typedef int sock_t;
  
  namespace {
  
@@ -100,7 +101,7 @@ index 7c783687..e4d5d800 100755
  constexpr double RESEND_MS = 15.0;       // while waiting, send again
  constexpr double TIMEOUT_MS = 10000.0;   // no frame from a peer: the party is over
  constexpr double START_TIMEOUT_MS = 60000.0;
-@@ -96,6 +117,14 @@ public:
+@@ -96,6 +118,14 @@ public:
  		m_me = std::stoi(conf.count("me") ? conf["me"] : "1");
  		m_delay = std::stoi(conf.count("delay") ? conf["delay"] : "1");
  		m_port = std::stoi(conf.count("port") ? conf["port"] : "55440");
@@ -115,7 +116,7 @@ index 7c783687..e4d5d800 100755
  		std::set<int> mine;
  		std::istringstream players(conf.count("players") ? conf["players"] : std::to_string(m_me));
  		for (std::string p; std::getline(players, p, ','); )
-@@ -167,8 +196,26 @@ public:
+@@ -167,8 +197,26 @@ public:
  			pe.heard = now_ms();
  			m_peers.push_back(pe);
  		}
@@ -142,7 +143,7 @@ index 7c783687..e4d5d800 100755
  		for (size_t i = 0; i < m_ports.size(); i++)
  			say("port %s: all %08x mine %08x", m_ports[i]->tag(), m_all[i], m_mine[i]);
  
-@@ -185,6 +232,10 @@ public:
+@@ -185,6 +233,10 @@ public:
  		closesocket(m_sock);
  		say("end: %d frames, %d waited over 1 ms, %.0f ms waiting in all, worst %.1f ms, %d resends",
  				m_frames, m_waits, m_waited, m_worst, m_resends);
@@ -153,7 +154,7 @@ index 7c783687..e4d5d800 100755
  		if (m_log)
  			std::fclose(m_log);
  	}
-@@ -194,9 +245,14 @@ public:
+@@ -194,9 +246,14 @@ public:
  		if (m_over || m_machine.paused())
  			return;
  		attotime const t = m_machine.time();
@@ -169,7 +170,7 @@ index 7c783687..e4d5d800 100755
  		int const f = ++m_frame;
  		double const tn = now_ms();
  		double const dt = tn - m_t_prev;
-@@ -331,7 +387,7 @@ private:
+@@ -331,7 +388,7 @@ private:
  	void send_frames(int f)
  	{
  		std::string frames;
@@ -178,7 +179,7 @@ index 7c783687..e4d5d800 100755
  		{
  			frames += util::string_format("|%d", it->first);
  			for (size_t i = 0; i < it->second.size(); i++)
-@@ -395,7 +451,7 @@ private:
+@@ -395,7 +452,7 @@ private:
  				if (std::sscanf(chunk + 1, "%d", &frame) != 1)
  					continue;
  				auto const key = std::make_pair(who, frame);
@@ -187,7 +188,7 @@ index 7c783687..e4d5d800 100755
  					continue;
  				std::vector<u32> values;
  				char const *s = std::strchr(chunk + 1, ' ');
-@@ -413,6 +469,397 @@ private:
+@@ -413,6 +470,412 @@ private:
  		}
  	}
  
@@ -489,6 +490,12 @@ index 7c783687..e4d5d800 100755
 +			return;
 +		m_boundary = false;
 +		int const k = m_rframe;
++		// the sound streams up to now before the state is kept: the chips make
++		// their samples lazily, so how far each one had gone depended on the
++		// machine (with or without sound, the audio throttle) and two machines'
++		// states of one frame differed. At a frame boundary it is the same sync
++		// frame_update does (no extra sound; the frames emulated again send none).
++		m_machine.sound().update(0, m_machine.sync().audio_throttle_target());
 +		bool const saved = save_slot(k);
 +		if (m_resim_to >= 0)
 +		{
@@ -553,7 +560,16 @@ index 7c783687..e4d5d800 100755
 +		}
 +		// the frames every bit of is known: final; their sums go in the log
 +		while (m_conf < k && m_guessed.count(m_conf + 1) && !m_guessed[m_conf + 1])
++		{
 +			m_conf++;
++			if (!m_dump.empty())
++			{
++				std::string bits;
++				for (u32 v : m_used[m_conf])
++					bits += util::string_format("%s%x", bits.empty() ? "" : ",", v);
++				say("u %d %s", m_conf, bits.c_str());       // tests: the bits each final frame ran with
++			}
++		}
 +		for (int s = std::max(m_logged + 1, m_conf + 1 - m_ring + 1); s <= m_conf + 1 && s <= k; s++)
 +			if (s % 60 == 0 && m_state_frame[s % m_ring] == s)
 +			{
@@ -585,7 +601,7 @@ index 7c783687..e4d5d800 100755
  	// a checksum of the main CPU's RAM, to compare machines
  	u64 checksum()
  	{
-@@ -434,6 +881,22 @@ private:
+@@ -434,6 +897,22 @@ private:
  
  	running_machine &m_machine;
  	int m_me = 1, m_delay = 1, m_port = 55440;

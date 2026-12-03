@@ -1223,15 +1223,15 @@ class BinaryScanTests(unittest.TestCase):
         src = (ROOT / "fliperos-setup/gui/fliperos-frontend").read_text()
         self.assertIn("felink.NONBLOCKING = True\n        felink.warm_scans()", src)
         warmed = []
-        saved = [felink.dolphin_netplay, felink.flycast_party, felink.flycast_lockstep, felink.mame_lockstep,
-                 felink.hbmame_lockstep]
-        self.addCleanup(lambda: [setattr(felink, n, f) for n, f in zip(
-            ("dolphin_netplay", "flycast_party", "flycast_lockstep", "mame_lockstep", "hbmame_lockstep"), saved)])
-        for name in ("dolphin_netplay", "flycast_party", "flycast_lockstep", "mame_lockstep", "hbmame_lockstep"):
+        names = ("dolphin_netplay", "flycast_party", "flycast_lockstep", "mame_lockstep", "mame_rollback",
+                 "hbmame_lockstep")
+        saved = [getattr(felink, n) for n in names]
+        self.addCleanup(lambda: [setattr(felink, n, f) for n, f in zip(names, saved)])
+        for name in names:
             setattr(felink, name, lambda n=name: warmed.append(n))
         felink.warm_scans()
-        self.assertEqual(warmed, ["dolphin_netplay", "flycast_party", "flycast_lockstep", "mame_lockstep",
-                                  "hbmame_lockstep"])
+        # (the rollback too: read in the background, it said no to the first party of the Matchmaker)
+        self.assertEqual(warmed, list(names))
 
 
 class NetplayTests(unittest.TestCase):

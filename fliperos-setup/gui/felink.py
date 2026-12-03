@@ -1069,7 +1069,7 @@ def warm_scans():
     """Pergunta de uma vez o que o frontend vai perguntar a cada jogo (se o
     Dolphin, o Flycast e o GroovyMAME instalados tem os patches do FliperOS),
     em segundo plano, para a troca de sistema nao esperar a leitura."""
-    for ask in (dolphin_netplay, flycast_party, flycast_lockstep, mame_lockstep, hbmame_lockstep):
+    for ask in (dolphin_netplay, flycast_party, flycast_lockstep, mame_lockstep, mame_rollback, hbmame_lockstep):
         try:
             ask()
         except OSError:
