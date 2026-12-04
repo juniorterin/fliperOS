@@ -75,7 +75,7 @@ echo "ferramentas, sessao, LXDE e paleta conferem"
 for path in usr/bin/gum usr/bin/antimicrox usr/bin/qjoypad usr/bin/jq usr/bin/espeak-ng usr/bin/con2fbmap \
   usr/local/bin/switchres usr/local/bin/grid usr/local/bin/geometry usr/local/bin/Skyscraper \
   usr/local/bin/limine usr/local/share/limine/limine-bios.sys usr/local/share/limine/BOOTX64.EFI \
-  usr/bin/startlxde etc/switchres.ini; do
+  usr/bin/efibootmgr usr/bin/startlxde etc/switchres.ini; do
   has "$path"
 done
 echo "gum, antimicrox, qjoypad, switchres/grid/geometry, Skyscraper, Limine, LXDE presentes"

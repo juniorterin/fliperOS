@@ -165,12 +165,40 @@ install_bind_mounts() {
 install_bootloader() {
   local target=$1 disk=$2 esp=$1/boot/efi
   install -D -m 644 "$target/$LIMINE_SHARE/BOOTX64.EFI" "$esp/EFI/BOOT/BOOTX64.EFI" || return 1
+  install -D -m 644 "$target/$LIMINE_SHARE/BOOTX64.EFI" "$esp/EFI/fliperos/BOOTX64.EFI" || return 1
   install -D -m 644 "$target/$LIMINE_SHARE/limine-bios.sys" "$esp/limine/limine-bios.sys" || return 1
   run_logged chroot "$target" "$LIMINE_UPDATE" || return 1
   # --force: a particao 1 e a de BIOS boot que o proprio instalador criou e
   # zerou. Sem ele, um resto de sistema de arquivos do disco antigo naquele
   # trecho ("contains a recognised filesystem") barra a instalacao.
-  run_logged chroot "$target" /usr/local/bin/limine bios-install --force "$disk" 1
+  run_logged chroot "$target" /usr/local/bin/limine bios-install --force "$disk" 1 || return 1
+  install_boot_entry "$disk"
+  return 0
+}
+
+# install_boot_entry DISCO deixa o disco visivel para o firmware no modo em
+# que a midia deu boot. Muita placa (HP, Lenovo, Dell, varias AMI) nao lista
+# um disco interno so pelo caminho removivel EFI/BOOT/BOOTX64.EFI: depois de
+# instalar, o setup da placa so mostrava o DVD. Em UEFI cria a entrada
+# "FliperOS" na NVRAM (no lugar das antigas), primeira da ordem de boot; em
+# BIOS, marca a MBR protetora como ativa, que certas BIOS exigem para listar
+# o disco. Falhar aqui nao barra a instalacao: o caminho removivel continua.
+install_boot_entry() {
+  local disk=$1 num
+  if [[ -d ${EFI_FIRMWARE:-/sys/firmware/efi} ]]; then
+    if ! have efibootmgr; then
+      log_info "install: efibootmgr ausente, sem entrada na NVRAM"
+      return 0
+    fi
+    while read -r num; do
+      run_logged efibootmgr --quiet --bootnum "$num" --delete-bootnum || true
+    done < <(efibootmgr 2> /dev/null | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\} FliperOS\(	.*\)\{0,1\}$/\1/p')
+    run_logged efibootmgr --quiet --create --disk "$disk" --part 2 --label FliperOS \
+      --loader '\EFI\fliperos\BOOTX64.EFI' || ev_msg "Could not add the FliperOS boot entry; the disk still boots from EFI/BOOT"
+  else
+    run_logged parted --script "$disk" disk_set pmbr_boot on || true
+  fi
+  return 0
 }
 
 # install_run DISCO IDENTIDADE instala no disco. IDENTIDADE e o

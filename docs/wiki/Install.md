@@ -112,7 +112,9 @@ The media's menu (gasetup's `isomainmenu`): **Install to HD/SSD**, **Recovery Mo
 
 Partitioning: GPT, a 1 MiB BIOS boot partition, a 1 GiB FAT32 ESP, the rest in ext4. The new partitions have their old signatures wiped and the BIOS boot one is zeroed (a leftover file system from the previous disk there made `limine bios-install` refuse; it also runs with `--force`).
 
-Limine is installed for BIOS (stage 2 in the BIOS boot partition) and for UEFI (`EFI/BOOT/BOOTX64.EFI`, the removable path), without touching the NVRAM.
+Limine is installed for BIOS (stage 2 in the BIOS boot partition) and for UEFI (`EFI/BOOT/BOOTX64.EFI`, the removable path, and `EFI/fliperos/BOOTX64.EFI`). When the stick booted in UEFI, the installer also adds a **FliperOS** entry to the firmware's boot list (NVRAM, with `efibootmgr`) and puts it first: many boards (HP, Lenovo, Dell, several AMI ones) don't list an internal disk by the removable path alone, and after the installation their setup showed only the DVD. When the stick booted in BIOS (legacy/CSM), the protective MBR is marked active, which some BIOSes need to list the disk.
+
+**Installed, but the PC goes back to the BIOS setup and the SSD isn't listed?** Install again with an ISO from 0.32 on (or boot the stick and run **Recovery Mode > Reinstall the bootloader**), with the stick booted in UEFI mode and Secure Boot off. With an older ISO, add the entry by hand in the board's setup (Boot > Add boot option, file `\EFI\BOOT\BOOTX64.EFI` on the SSD).
 
 Limine only reads FAT, so the kernel and initrd live **on the ESP** (`/boot/efi/fliperos/`), maintained by `fliperos-limine-update` — the equivalent of `update-grub`, called by the kernel and initramfs hooks. The kernel parameters are in `/etc/default/fliperos-boot`.
 
