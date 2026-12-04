@@ -130,3 +130,4 @@
 127	2058d310c52e99ee30718f78241c3c9c33fce114	4518afca5675ec88fbf0f4a4c805cd81fc795ffbe14d2c953af3c26ef87fb365	no	A simpler update screen, System Update with the FliperOS updates, What's new like an RPG
 128	c9dd5a28153dde4155b34e45dceb992b9f7f0aa1	0e8284e4e53b480d00dd7e91b25760125539b25c7fa42d3dc5f21ff36b338543	no	Matchmaker: a cleaner game list, the player counts in one column
 129	90a94b2eaea6b09f438889856d09b5a2053317c3	32069a4a7cc8959a98c2d608b39abf059962187c91519c4086b3c1808721c850	no	Anonymous usage report on by default, the speed of every game
+130	a2bc58e7d55724d0afe2f986834ffa47a7215750	51804295c7289359836c9d2e1008b85d50578d369c7e7cffb63f0728d7c6fcb1	no	ROM packages no longer fail at the end, the installed disk shows up in the boot menu
