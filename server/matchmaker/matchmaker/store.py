@@ -13,7 +13,13 @@ player makes of another it played, the admin's blocked words (more of the
 nickname filter, identity.py), a nickname the admin forced on a cabinet
 (nick_lock: it plays with that one whatever its cabinet name), and the
 player who left a match that it lost by that (matches.forfeit).
+
+The admin area (adminweb.py) adds what its charts need: each connection
+(sessions), the online count once a minute (samples, SAMPLES_DAYS), each
+party (party_log: game, who came, whether it played) and what the admins did
+(admin_log). The sign-ups' addresses go after SIGNUPS_DAYS.
 """
+import json
 import sqlite3
 import threading
 import time
@@ -102,7 +108,47 @@ CREATE TABLE IF NOT EXISTS words (
 );
 CREATE INDEX IF NOT EXISTS turn_month ON turn (month);
 CREATE INDEX IF NOT EXISTS turn_cabinet ON turn (cabinet_id, at);
+CREATE TABLE IF NOT EXISTS sessions (
+    id INTEGER PRIMARY KEY,
+    cabinet_id INTEGER NOT NULL REFERENCES cabinets (id),
+    start REAL NOT NULL,
+    end REAL,
+    conn TEXT
+);
+CREATE INDEX IF NOT EXISTS sessions_start ON sessions (start);
+CREATE INDEX IF NOT EXISTS sessions_cabinet ON sessions (cabinet_id, start);
+CREATE TABLE IF NOT EXISTS samples (
+    at REAL PRIMARY KEY,
+    online INTEGER NOT NULL,
+    playing INTEGER NOT NULL,
+    looking INTEGER NOT NULL,
+    parties INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS party_log (
+    id INTEGER PRIMARY KEY,
+    game TEXT NOT NULL,
+    emu TEXT,
+    ft INTEGER,
+    max INTEGER NOT NULL,
+    host INTEGER NOT NULL,
+    members TEXT NOT NULL,
+    opened REAL NOT NULL,
+    closed REAL,
+    peak INTEGER NOT NULL DEFAULT 1,
+    played INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS party_log_opened ON party_log (opened);
+CREATE TABLE IF NOT EXISTS admin_log (
+    id INTEGER PRIMARY KEY,
+    at REAL NOT NULL,
+    who TEXT NOT NULL,
+    op TEXT NOT NULL,
+    target TEXT,
+    detail TEXT
+);
 """
+SAMPLES_DAYS = 400          # the online samples (one a minute) kept for the admin's charts
+SIGNUPS_DAYS = 7            # the address of a new identity is only needed for the hourly limit
 # Columns that came after a table was made: (table, column, declaration).
 COLUMNS = (("bans", "until", "REAL"), ("cabinets", "nick_lock", "TEXT"), ("matches", "forfeit", "INTEGER"))
 REPORT_REASONS = ("cheat", "quit", "name")
@@ -332,6 +378,66 @@ class Store:
             self.db.execute("UPDATE cabinets SET nick = ?, tag = ?, last_seen = ? WHERE id = ?",
                             (nick, tag, self.clock(), cab_id))
             return nick, tag
+
+    # -- What the admin area charts (adminweb.py): connections, the online count, parties --
+    def session_start(self, cab_id, conn=None):
+        with self.lock:
+            return self.db.execute("INSERT INTO sessions (cabinet_id, start, conn) VALUES (?, ?, ?)",
+                                   (cab_id, self.clock(), conn)).lastrowid
+
+    def session_end(self, sid):
+        with self.lock:
+            self.db.execute("UPDATE sessions SET end = ? WHERE id = ? AND end IS NULL", (self.clock(), sid))
+
+    def close_open_sessions(self):
+        """At start: the connections of a server that stopped end where its last sample was."""
+        with self.lock:
+            last = self.db.execute("SELECT MAX(at) FROM samples").fetchone()[0]
+            self.db.execute("UPDATE sessions SET end = MAX(start, COALESCE(?, start)) WHERE end IS NULL", (last,))
+
+    def sample(self, online, playing, looking, parties):
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO samples VALUES (?, ?, ?, ?, ?)",
+                            (self.clock(), online, playing, looking, parties))
+
+    def party_opened(self, game, emu, ft, most, host):
+        with self.lock:
+            return self.db.execute("INSERT INTO party_log (game, emu, ft, max, host, members, opened) "
+                                   "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                   (game, emu, ft, most, host, json.dumps([host]), self.clock())).lastrowid
+
+    def party_members(self, pid, members):
+        with self.lock:
+            row = self.db.execute("SELECT members, peak FROM party_log WHERE id = ?", (pid,)).fetchone()
+            if row is None:
+                return
+            seen = json.loads(row["members"])
+            seen += [m for m in members if m not in seen]
+            self.db.execute("UPDATE party_log SET members = ?, peak = ? WHERE id = ?",
+                            (json.dumps(seen), max(row["peak"], len(members)), pid))
+
+    def party_played(self, pid):
+        with self.lock:
+            self.db.execute("UPDATE party_log SET played = 1 WHERE id = ?", (pid,))
+
+    def party_closed(self, pid):
+        with self.lock:
+            self.db.execute("UPDATE party_log SET closed = ? WHERE id = ? AND closed IS NULL", (self.clock(), pid))
+
+    def admin_log(self, who, op, target=None, detail=None):
+        with self.lock:
+            self.db.execute("INSERT INTO admin_log (at, who, op, target, detail) VALUES (?, ?, ?, ?, ?)",
+                            (self.clock(), who, op, None if target is None else str(target),
+                             None if detail is None else json.dumps(detail, sort_keys=True)))
+
+    def prune(self):
+        """Once a day: the old samples and the addresses of old sign-ups."""
+        now = self.clock()
+        with self.lock:
+            self.db.execute("DELETE FROM samples WHERE at < ?", (now - SAMPLES_DAYS * 86400,))
+            self.db.execute("DELETE FROM signups WHERE at < ?", (now - SIGNUPS_DAYS * 86400,))
+            self.db.execute("UPDATE party_log SET closed = opened WHERE closed IS NULL AND opened < ?",
+                            (now - 2 * 86400,))
 
     # -- The relay's credentials (turn.py) --
     def turn_bytes(self, month):

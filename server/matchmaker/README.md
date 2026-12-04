@@ -39,6 +39,30 @@ python -m matchmaker.admin ledger                  # checks the chain and the si
 
 The standing is WARNED once 3 different players reported a cabinet in 30 days, NEW under 10 matches, and GOOD otherwise.
 
+## Admin area
+
+**`https://fliperos-admin.juniorter.in`**: the same server on port 8081 (`ADMIN_PORT`), behind **Cloudflare Access**.
+
+- **Pages:** overview and charts, the Matchmaker live (who is online, parties, duels), players, reports and moderation.
+- **Actions:** kick (a short ban), ban, unban, close a party, force a nickname, close reports, blocked words. Every action goes to the admin's log, with the admin's e-mail.
+- **How the page talks to the server:** it is plain HTML/JS in `matchmaker/web`. Everything goes over its WebSocket (`adminweb.py`), because the websockets library serves only GET.
+- **Login:** Cloudflare Access asks for it. The server checks the token again (`access.py`: RS256 against the team's keys, the application's AUD, an e-mail in `ADMIN_EMAILS`) and the page's Origin.
+- **Without `CF_ACCESS_TEAM`, `CF_ACCESS_AUD` and `ADMIN_EMAILS`** the port answers 403 to everything.
+
+What the charts record (`store.py`):
+- every connection (`sessions`);
+- the online count once a minute (`samples`, kept 400 days);
+- every party (`party_log`);
+- the admin's actions (`admin_log`).
+
+The sign-ups' addresses are deleted after 7 days.
+
+Setup:
+1. **Cloudflare Zero Trust:** under Access > Applications, add a Self-hosted application for `fliperos-admin.juniorter.in`, with a policy Allow: the admins' e-mails. Note the team name and the Application Audience (AUD) tag.
+2. **Coolify, service `matchmaker`:**
+   - add the domain `http://fliperos-admin.juniorter.in:8081`;
+   - set the variables `CF_ACCESS_TEAM`, `CF_ACCESS_AUD` and `ADMIN_EMAILS` (comma-separated).
+
 ## Tests
 
 ```

@@ -81,6 +81,8 @@ class Parties:
         # What a host sees of who knocks: the player and its profile (app.py adds
         # the last game it played and its record).
         self.card = card or (lambda player, game=None: player.public())
+        # events(kind, party): "open", "members" and "close", for the admin's log (app.py).
+        self.events = lambda kind, party: None
 
     def party_of(self, player):
         return self.of_player.get(player.id)
@@ -115,6 +117,7 @@ class Parties:
         self.by_id[pid] = party
         self.of_player[player.id] = party
         self._mark(party)
+        self.events("open", party)
         notes.append((player, {"t": "party", "op": "opened", "party": pid, "addr": party.addr(1),
                                "net": "%s.%d.0/24" % (NET, net), "game": game, "emu": emu, "max": party.max,
                                "ft": party.ft}))
@@ -169,6 +172,7 @@ class Parties:
         party.members[player.id] = (player, n)
         self.of_player[player.id] = party
         self._mark(party)
+        self.events("members", party)
         others = [p for p, _ in party.members.values() if p is not player]
         notes.append((player, {"t": "party", "op": "joined", "party": party.id, "addr": party.addr(n),
                                "net": "%s.%d.0/24" % (NET, party.net), "game": party.game, "emu": party.emu,
@@ -228,6 +232,7 @@ class Parties:
                 if other is not player:
                     notes.append((other, {"t": "party", "op": "closed", "party": party.id}))
             del self.by_id[party.id]
+            self.events("close", party)
         else:
             party.members.pop(player.id, None)
             self._clear(player)
@@ -235,6 +240,17 @@ class Parties:
             for other, _ in party.members.values():
                 notes.append((other, {"t": "party", "op": "left", "party": party.id, "id": player.id}))
         return notes
+
+    def close(self, pid):
+        """The admin closes a party: every member hears "closed", the host too
+        (leave(host) tells only the others), and who knocked hears "gone".
+        [(player, message)], or None: no such party."""
+        party = self.by_id.get(pid) if isinstance(pid, str) else None
+        if party is None:
+            return None
+        host = party.host
+        notes = self.leave(host)
+        return notes + [(host, {"t": "party", "op": "closed", "party": party.id})]
 
     def lock(self, player, is_open):
         """The host says whether the party still takes new cabinets (a game that started)."""

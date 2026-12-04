@@ -11,6 +11,9 @@ Cloudflare's).
     GET /ledger   -> the head of the ledger of matches ({"n", "hash", "sig", "kid"}; ledger.py)
     GET /ws       -> the WebSocket (one JSON object per message)
 
+On ADMIN_PORT (8081) the admin area answers (adminweb.py, behind Cloudflare
+Access: access.py).
+
 Client to server:
     {"t": "hello", "v": 1, "secret": "<64 hex>", "nick": "MANGO", "conn": "cable"}
     {"t": "presence", "state": "looking", "game": "mame:sf2ce", "emu": "groovymame",
@@ -91,6 +94,7 @@ Server to client:
     {"t": "turn", "ice": {"urls", "username", "credential", "ttl"}}  or  {"t": "turn", "error": "off" | "cap" | ...}
 """
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -100,7 +104,9 @@ from http import HTTPStatus
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
-from . import identity, profile
+from . import adminweb, identity, profile
+from .access import Access
+from .adminweb import Admin
 from .hub import Hub, Player, clean_favourites, clean_presence, EMU, GAME
 from .duels import Duels, clean_duels
 from .ledger import GENESIS, Ledger
@@ -120,6 +126,7 @@ BAN_CHECK = 15.0              # how often the players online are checked against
 BANNED_CLOSE = 4003           # the close code of a connection whose cabinet was just banned
 PROBE_MAX = 60                # ping probes one cabinet may send (to the ones on its screen)
 PROBE_WINDOW = 60.0           # ... in this many seconds
+SAMPLE_EVERY = 60.0           # the online count goes to the admin's charts once a minute
 
 log = logging.getLogger("matchmaker")
 
@@ -138,6 +145,18 @@ class Server:
         self.ledger = Ledger(self.store, self.signer)
         self.results = Results(self.hub, self.parties, self.duels, self.store, clock, ledger=self.ledger,
                                after=lambda p: [(p, {"t": "profile", "profile": self.signed_profile(p.id)})])
+        self.parties.events = self.party_event
+        self.store.close_open_sessions()
+
+    def party_event(self, kind, party):
+        """The admin's log of the parties (store.party_log): opened, who came, closed."""
+        if kind == "open":
+            party.opened = time.time()
+            party.log_id = self.store.party_opened(party.game, party.emu, party.ft, party.max, party.host.id)
+        elif kind == "members" and getattr(party, "log_id", None):
+            self.store.party_members(party.log_id, list(party.members))
+        elif kind == "close" and getattr(party, "log_id", None):
+            self.store.party_closed(party.log_id)
 
     def card(self, player, game=None):
         """What a host sees of one who knocks at its party: the player (NICK#tag,
@@ -247,6 +266,8 @@ class Server:
         if old is not None:
             await self.notify(self.parties.leave(old))   # the same cabinet again: its old party is over
         self.hub.join(player)
+        player.since = time.time()
+        session = self.store.session_start(player.id, player.info["conn"])
         tokens, last = BURST, self.clock()
         try:
             async for raw in ws:
@@ -272,6 +293,9 @@ class Server:
                     self.hub.update(player, fields)
                     if playing and self.parties.party_of(player) is not None:
                         self.results.track(self.parties.party_of(player))   # a duel's game: its result counts
+                        log_id = getattr(self.parties.party_of(player), "log_id", None)
+                        if log_id:
+                            self.store.party_played(log_id)
                     if playing and player.info["game"]:
                         self.store.played(player.id, player.info["game"])    # its last game (the card)
                         await player.send({"t": "history", "games": self.store.history(player.id)})
@@ -319,6 +343,7 @@ class Server:
         except ConnectionClosed:
             pass
         finally:
+            self.store.session_end(session)
             if self.hub.players.get(player.id) is player:
                 await self.notify(self.parties.leave(player) + self.duels.withdraw(player))
             self.hub.leave(player)
@@ -413,13 +438,28 @@ class Server:
         await player.send({"t": "turn", "ice": ice})
 
     async def ticker(self):
-        checked = self.clock()
+        checked = sampled = self.clock()
+        pruned = None
         while True:
             await asyncio.sleep(TICK)
             await self.flush()
             if self.clock() - checked >= BAN_CHECK:
                 checked = self.clock()
                 await self.kick_banned()
+            if self.clock() - sampled >= SAMPLE_EVERY:
+                sampled = self.clock()
+                self.take_sample()
+                day = int(time.time() // 86400)
+                if pruned != day:
+                    pruned = day
+                    self.store.prune()
+
+    def take_sample(self):
+        """The online count of the minute (the admin's charts)."""
+        players = list(self.hub.players.values())
+        self.store.sample(len(players), sum(p.info["state"] == "playing" for p in players),
+                          sum(bool(p.offering()) or p.info["state"] == "looking" for p in players),
+                          len(self.parties.by_id))
 
     async def flush(self):
         for player, msg in self.hub.flush():
@@ -442,10 +482,21 @@ def http_for(server):
     return http
 
 
-async def run(host="0.0.0.0", port=8080, db_path=":memory:", ready=None):
+async def run(host="0.0.0.0", port=8080, db_path=":memory:", ready=None, admin_port=None, access=None):
+    """The server; with admin_port, the admin area too (adminweb.py), behind
+    Cloudflare Access (access.Access; from the environment by default)."""
     server = Server(db_path)
-    async with serve(server.handler, host, port, process_request=http_for(server), max_size=4096,
-                     ping_interval=20, ping_timeout=20) as ws_server:
+    async with contextlib.AsyncExitStack() as stack:
+        ws_server = await stack.enter_async_context(
+            serve(server.handler, host, port, process_request=http_for(server), max_size=4096,
+                  ping_interval=20, ping_timeout=20))
+        if admin_port is not None:
+            server.admin = Admin(server, access or Access.from_env(os.environ), db_path)
+            if not server.admin.access.configured:
+                log.warning("admin area closed: CF_ACCESS_TEAM, CF_ACCESS_AUD and ADMIN_EMAILS are not all set")
+            server.admin_ws = await stack.enter_async_context(
+                serve(server.admin.handler, host, admin_port, process_request=server.admin.http,
+                      max_size=adminweb.MAX_MESSAGE, ping_interval=20, ping_timeout=20))
         if ready is not None:
             ready.set_result((server, ws_server))
         ticker = asyncio.create_task(server.ticker())
@@ -459,7 +510,8 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     data = os.environ.get("DATA_DIR", "/data")
     os.makedirs(data, exist_ok=True)
-    asyncio.run(run(port=int(os.environ.get("PORT", "8080")), db_path=os.path.join(data, "matchmaker.db")))
+    asyncio.run(run(port=int(os.environ.get("PORT", "8080")), db_path=os.path.join(data, "matchmaker.db"),
+                    admin_port=int(os.environ.get("ADMIN_PORT", "8081"))))
 
 
 if __name__ == "__main__":

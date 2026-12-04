@@ -17,10 +17,12 @@ A ban takes effect at once: the server closes the connection of a cabinet
 banned while online within 15 seconds (app.py BAN_CHECK), and refuses it
 while the ban lasts. The database is SQLite in WAL mode, so this runs next
 to the server without stopping it.
+
+The *_data functions give the same answers as data: the admin area
+(adminweb.py) shows them on its pages, the commands print them.
 """
 import argparse
 import datetime
-import json
 import os
 import sys
 
@@ -35,6 +37,12 @@ def when(ts):
 def name(store, cab_id):
     row = store.row(cab_id)
     return "%s#%s (%d)" % (row["nick"], row["tag"], cab_id) if row else "? (%s)" % cab_id
+
+
+def who(store, cab_id):
+    """{"id", "nick", "tag"} of a cabinet (nick "?" if it is gone)."""
+    row = store.row(cab_id) if cab_id is not None else None
+    return {"id": cab_id, "nick": row["nick"] if row else "?", "tag": row["tag"] if row else ""}
 
 
 def find(store, text):
@@ -57,56 +65,126 @@ def need(store, text, out):
     return row
 
 
-def cmd_players(store, args, out):
-    like = "%%%s%%" % (args.text or "").upper()
+# -- The answers as data (the CLI below prints them; adminweb.py shows them) --
+
+def players_data(store, text="", limit=100):
+    like = "%%%s%%" % (text or "").upper()
     rows = store.db.execute("SELECT * FROM cabinets WHERE nick LIKE ? OR CAST(id AS TEXT) = ? ORDER BY last_seen DESC "
-                            "LIMIT 100", (like, args.text or "")).fetchall()
+                            "LIMIT ?", (like, text or "", limit)).fetchall()
+    out = []
     for r in rows:
         ban = store.banned(r["key_hash"])
+        out.append({"id": r["id"], "nick": r["nick"], "tag": r["tag"], "standing": store.standing(r["id"]),
+                    "reports": store.reporters(r["id"]), "created": r["created"], "last_seen": r["last_seen"],
+                    "nick_lock": r["nick_lock"], "ban": ban})
+    return out
+
+
+def player_data(store, row):
+    cab = row["id"]
+    _, record = store.record(cab)
+    reports = [{"id": rep["id"], "at": rep["at"], "reason": rep["reason"], "game": rep["game"],
+                "reporter": who(store, rep["reporter"]), "closed": rep["closed"]}
+               for rep in store.db.execute("SELECT * FROM reports WHERE target = ? ORDER BY at DESC LIMIT 30", (cab,))]
+    made = store.db.execute("SELECT COUNT(*) FROM reports WHERE reporter = ?", (cab,)).fetchone()[0]
+    matches = [{"id": m["id"], "at": m["at"], "game": m["game"], "p1": who(store, m["p1"]), "p2": who(store, m["p2"]),
+                "score": [m["score1"], m["score2"]], "winner": m["winner"], "forfeit": m["forfeit"]}
+               for m in store.db.execute("SELECT * FROM matches WHERE p1 = ? OR p2 = ? ORDER BY at DESC LIMIT 20",
+                                         (cab, cab))]
+    sessions = [{"start": s["start"], "end": s["end"], "conn": s["conn"]}
+                for s in store.db.execute("SELECT * FROM sessions WHERE cabinet_id = ? ORDER BY start DESC LIMIT 20",
+                                          (cab,))]
+    return {"id": cab, "nick": row["nick"], "tag": row["tag"], "created": row["created"],
+            "last_seen": row["last_seen"], "nick_lock": row["nick_lock"], "standing": store.standing(cab),
+            "ban": store.banned(row["key_hash"]), "record": record, "reports": reports, "reports_made": made,
+            "matches": matches, "sessions": sessions, "history": store.history(cab)[:10]}
+
+
+def reports_data(store, include_closed=False):
+    where = "" if include_closed else "WHERE closed IS NULL"
+    rows = store.db.execute("SELECT target, COUNT(*) AS n, COUNT(DISTINCT reporter) AS who, GROUP_CONCAT(reason) AS why, "
+                            "MAX(at) AS last FROM reports %s GROUP BY target ORDER BY who DESC, last DESC" % where)
+    out = []
+    for r in rows:
+        why = {}
+        for reason in (r["why"] or "").split(","):
+            why[reason] = why.get(reason, 0) + 1
+        out.append(dict(who(store, r["target"]), reports=r["n"], players=r["who"], reasons=why, last=r["last"],
+                        standing=store.standing(r["target"])))
+    return out
+
+
+def bans_data(store):
+    rows = store.db.execute("SELECT b.*, c.id AS cid FROM bans b LEFT JOIN cabinets c ON c.key_hash = b.key_hash "
+                            "ORDER BY b.created DESC").fetchall()
+    out = []
+    for b in rows:
+        if b["until"] is not None and b["until"] <= store.clock():
+            continue
+        out.append(dict(who(store, b["cid"]) if b["cid"] else {"id": None, "nick": b["key_hash"][:12], "tag": ""},
+                        reason=b["reason"], created=b["created"], until=b["until"]))
+    return out
+
+
+def ban_cabinet(store, row, days=None, reason=None):
+    """Bans a cabinet (days None: for good). The end, or None."""
+    until = store.clock() + days * 86400 if days else None
+    store.ban(row["key_hash"], reason or "fairplay", until)
+    return until
+
+
+def set_nick(store, row, nick):
+    """The nickname a cabinet plays with ((nick, tag)); ValueError if the filter refuses it."""
+    return store.lock_nick(row["id"], identity.clean_nick(nick, store.words()))
+
+
+def ledger_check(store, public):
+    n = store.db.execute("SELECT COUNT(*) FROM ledger").fetchone()[0]
+    return {"entries": n, "ok": ledger_mod.verify(store, public)}
+
+
+# -- The commands --
+
+def cmd_players(store, args, out):
+    for r in players_data(store, args.text):
+        ban = r["ban"]
         out.write("%6d  %-18s %-7s reports %-3d last %s%s%s\n" % (
-            r["id"], "%s#%s" % (r["nick"], r["tag"]), store.standing(r["id"]), store.reporters(r["id"]),
+            r["id"], "%s#%s" % (r["nick"], r["tag"]), r["standing"], r["reports"],
             when(r["last_seen"]), "  NICK LOCKED" if r["nick_lock"] else "",
             "  BANNED until %s" % when(ban["until"]) if ban and ban["until"] else "  BANNED" if ban else ""))
     return 0
 
 
 def cmd_player(store, args, out):
-    r = need(store, args.id, out)
-    _, record = store.record(r["id"])
-    ban = store.banned(r["key_hash"])
-    out.write("%s  standing %s  since %s  last %s\n" % (name(store, r["id"]), store.standing(r["id"]),
-                                                       when(r["created"]), when(r["last_seen"])))
+    p = player_data(store, need(store, args.id, out))
+    out.write("%s  standing %s  since %s  last %s\n" % (name(store, p["id"]), p["standing"],
+                                                       when(p["created"]), when(p["last_seen"])))
+    ban = p["ban"]
     if ban:
         out.write("BANNED: %s (until %s)\n" % (ban["reason"], when(ban["until"]) if ban["until"] else "for good"))
-    for game, wl in sorted(record.items()):
+    for game, wl in sorted(p["record"].items()):
         out.write("  %-24s W %d  L %d\n" % (game, wl.get("w", 0), wl.get("l", 0)))
     out.write("reports about it:\n")
-    for rep in store.db.execute("SELECT * FROM reports WHERE target = ? ORDER BY at DESC LIMIT 30", (r["id"],)):
-        out.write("  #%d %s  %-5s by %s%s\n" % (rep["id"], when(rep["at"]), rep["reason"], name(store, rep["reporter"]),
+    for rep in p["reports"]:
+        out.write("  #%d %s  %-5s by %s%s\n" % (rep["id"], when(rep["at"]), rep["reason"],
+                                               name(store, rep["reporter"]["id"]),
                                                "" if rep["closed"] is None else "  (closed)"))
     out.write("last matches:\n")
-    for m in store.db.execute("SELECT * FROM matches WHERE p1 = ? OR p2 = ? ORDER BY at DESC LIMIT 20",
-                              (r["id"], r["id"])):
+    for m in p["matches"]:
         out.write("  %s %-20s %s %d-%d %s  winner %s%s\n" % (
-            when(m["at"]), m["game"], name(store, m["p1"]), m["score1"], m["score2"], name(store, m["p2"]),
-            name(store, m["winner"]), "  (left: %s)" % name(store, m["forfeit"]) if m["forfeit"] else ""))
+            when(m["at"]), m["game"], name(store, m["p1"]["id"]), m["score"][0], m["score"][1],
+            name(store, m["p2"]["id"]), name(store, m["winner"]),
+            "  (left: %s)" % name(store, m["forfeit"]) if m["forfeit"] else ""))
     return 0
 
 
 def cmd_reports(store, args, out):
-    where = "" if args.all else "WHERE closed IS NULL"
-    rows = store.db.execute("SELECT target, COUNT(*) AS n, COUNT(DISTINCT reporter) AS who, GROUP_CONCAT(reason) AS why, "
-                            "MAX(at) AS last FROM reports %s GROUP BY target ORDER BY who DESC, last DESC" % where)
-    any_ = False
+    rows = reports_data(store, args.all)
     for r in rows:
-        any_ = True
-        why = {}
-        for reason in (r["why"] or "").split(","):
-            why[reason] = why.get(reason, 0) + 1
         out.write("%-26s %d reports by %d players (%s), last %s, standing %s\n" % (
-            name(store, r["target"]), r["n"], r["who"], ", ".join("%s %d" % kv for kv in sorted(why.items())),
-            when(r["last"]), store.standing(r["target"])))
-    if not any_:
+            name(store, r["id"]), r["reports"], r["players"],
+            ", ".join("%s %d" % kv for kv in sorted(r["reasons"].items())), when(r["last"]), r["standing"]))
+    if not rows:
         out.write("no reports\n")
     return 0
 
@@ -122,8 +200,7 @@ def cmd_close(store, args, out):
 
 def cmd_ban(store, args, out):
     r = need(store, args.id, out)
-    until = store.clock() + args.days * 86400 if args.days else None
-    store.ban(r["key_hash"], args.reason or "fairplay", until)
+    until = ban_cabinet(store, r, args.days, args.reason)
     out.write("banned %s %s\n" % (name(store, r["id"]), "until %s UTC" % when(until) if until else "for good"))
     return 0
 
@@ -135,12 +212,8 @@ def cmd_unban(store, args, out):
 
 
 def cmd_bans(store, args, out):
-    rows = store.db.execute("SELECT b.*, c.id AS cid FROM bans b LEFT JOIN cabinets c ON c.key_hash = b.key_hash "
-                            "ORDER BY b.created DESC").fetchall()
-    for b in rows:
-        if b["until"] is not None and b["until"] <= store.clock():
-            continue
-        out.write("%-26s %s  since %s  until %s\n" % (name(store, b["cid"]) if b["cid"] else b["key_hash"][:12],
+    for b in bans_data(store):
+        out.write("%-26s %s  since %s  until %s\n" % (name(store, b["id"]) if b["id"] else b["nick"],
                                                      b["reason"], when(b["created"]),
                                                      when(b["until"]) if b["until"] else "for good"))
     return 0
@@ -153,11 +226,10 @@ def cmd_nick(store, args, out):
         out.write("%s plays with its own nickname again (on its next connection)\n" % name(store, r["id"]))
         return 0
     try:
-        nick = identity.clean_nick(args.nick, store.words())
+        nick, tag = set_nick(store, r, args.nick)
     except ValueError:
         out.write("not a nickname the filter lets through: %s\n" % args.nick)
         return 2
-    nick, tag = store.lock_nick(r["id"], nick)
     out.write("%d now plays as %s#%s (on its next connection)\n" % (r["id"], nick, tag))
     return 0
 
@@ -175,11 +247,9 @@ def cmd_ledger(store, args, out):
     if not os.environ.get("MATCHMAKER_SIGNING_KEY"):
         out.write("MATCHMAKER_SIGNING_KEY is not set here: the signatures cannot be checked\n")
         return 2
-    pub = profile.Signer.from_env().public_info()["public"]
-    n = store.db.execute("SELECT COUNT(*) FROM ledger").fetchone()[0]
-    ok = ledger_mod.verify(store, pub)
-    out.write("ledger: %d entries, %s\n" % (n, "OK" if ok else "BROKEN"))
-    return 0 if ok else 1
+    check = ledger_check(store, profile.Signer.from_env().public_info()["public"])
+    out.write("ledger: %d entries, %s\n" % (check["entries"], "OK" if check["ok"] else "BROKEN"))
+    return 0 if check["ok"] else 1
 
 
 def main(argv=None, out=sys.stdout, store=None):
