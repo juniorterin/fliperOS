@@ -18,7 +18,17 @@ The admin area (adminweb.py) adds what its charts need: each connection
 (sessions), the online count once a minute (samples, SAMPLES_DAYS), each
 party (party_log: game, who came, whether it played) and what the admins did
 (admin_log). The sign-ups' addresses go after SIGNUPS_DAYS.
+
+FairPlay v3 keeps each duel (results.py) from its game's start to its result
+(duels: a deploy of the server no longer loses the ones being played), and
+DUEL_DAYS after it: why one did not count, for the admin. The machines a
+cabinet connected from (cabinet_hw: an HMAC of the hash of each network card,
+never the card's address) let a ban hold the machine too (bans_hw), and cap the
+identities one machine makes. A match counts in one transaction (the match,
+both records, the ledger entry, the duel), and integrity() checks every day
+that the ledger and the records still add up.
 """
+import contextlib
 import json
 import sqlite3
 import threading
@@ -27,6 +37,9 @@ import time
 from . import identity
 
 HISTORY_MAX = 50        # the games of a cabinet's history online (the Matchmaker's RECENT)
+DUEL_DAYS = 30          # days a duel stays after its result (the admin's FairPlay, a report of who played it)
+HW_DAYS = 30            # ... and how far back the identities a machine made count (HW_SIGNUPS)
+HW_SIGNUPS = 3          # new identities one machine may make in HW_DAYS days
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cabinets (
@@ -199,6 +212,39 @@ CREATE TABLE IF NOT EXISTS admin_log (
     target TEXT,
     detail TEXT
 );
+CREATE TABLE IF NOT EXISTS duels (
+    party TEXT PRIMARY KEY,
+    game TEXT NOT NULL,
+    emu TEXT,
+    ft INTEGER NOT NULL,
+    p1 INTEGER NOT NULL,
+    p2 INTEGER NOT NULL,
+    started REAL NOT NULL,
+    at REAL NOT NULL,
+    data TEXT NOT NULL,
+    done REAL,
+    status TEXT,
+    why TEXT,
+    blame INTEGER
+);
+CREATE INDEX IF NOT EXISTS duels_p1 ON duels (p1, started);
+CREATE INDEX IF NOT EXISTS duels_p2 ON duels (p2, started);
+CREATE INDEX IF NOT EXISTS duels_done ON duels (done);
+CREATE TABLE IF NOT EXISTS cabinet_hw (
+    hw TEXT NOT NULL,
+    cabinet_id INTEGER NOT NULL,
+    first REAL NOT NULL,
+    last REAL NOT NULL,
+    PRIMARY KEY (hw, cabinet_id)
+);
+CREATE INDEX IF NOT EXISTS cabinet_hw_cabinet ON cabinet_hw (cabinet_id);
+CREATE TABLE IF NOT EXISTS bans_hw (
+    hw TEXT PRIMARY KEY,
+    cabinet_id INTEGER,
+    reason TEXT NOT NULL,
+    created REAL NOT NULL,
+    until REAL
+);
 """
 SAMPLES_DAYS = 400          # the online samples (one a minute) kept for the admin's charts
 SIGNUPS_DAYS = 7            # the address of a new identity is only needed for the hourly limit
@@ -222,8 +268,25 @@ class Store:
             have = {r["name"] for r in self.db.execute("PRAGMA table_info(%s)" % table)}
             if column not in have:
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, decl))
-        self.lock = threading.Lock()
+        # Re-entrant: a transaction() holds it while the methods it calls take it again.
+        self.lock = threading.RLock()
         self.clock = clock
+
+    @contextlib.contextmanager
+    def transaction(self):
+        """All or nothing: the methods called inside take part in one
+        transaction (BEGIN IMMEDIATE ... COMMIT; an exception rolls it back)."""
+        with self.lock:
+            if self.db.in_transaction:
+                yield                       # (inside one already: part of it)
+                return
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                yield
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+            self.db.execute("COMMIT")
 
     def find(self, khash):
         return self.db.execute("SELECT * FROM cabinets WHERE key_hash = ?", (khash,)).fetchone()
@@ -241,8 +304,55 @@ class Store:
                             (khash, reason, self.clock(), until))
 
     def unban(self, khash):
+        """The ban of a key out, and the bans of the machines it was made on."""
         with self.lock:
+            row = self.find(khash)
+            if row is not None:
+                self.db.execute("DELETE FROM bans_hw WHERE cabinet_id = ?", (row["id"],))
             return self.db.execute("DELETE FROM bans WHERE key_hash = ?", (khash,)).rowcount == 1
+
+    # -- The machines (FairPlay v3): what a ban holds besides the key --
+    def hw_seen(self, cab_id, machines):
+        """The machines (HMACs, app.py) a cabinet connected from now."""
+        now = self.clock()
+        with self.lock:
+            for hw in machines:
+                self.db.execute("INSERT INTO cabinet_hw VALUES (?, ?, ?, ?) "
+                                "ON CONFLICT (hw, cabinet_id) DO UPDATE SET last = ?", (hw, cab_id, now, now, now))
+
+    def machines(self, cab_id):
+        return [r["hw"] for r in self.db.execute("SELECT hw FROM cabinet_hw WHERE cabinet_id = ? ORDER BY first",
+                                                 (cab_id,))]
+
+    def ban_machines(self, cab_id, reason, until=None):
+        """The machines a cabinet connected from banned with it (the same end)."""
+        with self.lock:
+            for hw in self.machines(cab_id):
+                self.db.execute("INSERT OR REPLACE INTO bans_hw (hw, cabinet_id, reason, created, until) "
+                                "VALUES (?, ?, ?, ?, ?)", (hw, cab_id, reason, self.clock(), until))
+
+    def hw_banned(self, machines):
+        """The ban in force on one of these machines ({"reason", "until"}), or None."""
+        for hw in machines:
+            row = self.db.execute("SELECT reason, until FROM bans_hw WHERE hw = ?", (hw,)).fetchone()
+            if row is not None and (row["until"] is None or row["until"] > self.clock()):
+                return {"reason": row["reason"], "until": row["until"]}
+        return None
+
+    def hw_signups(self, machines, days=HW_DAYS):
+        """The identities made in the last days on one of these machines."""
+        if not machines:
+            return 0
+        marks = ",".join("?" * len(machines))
+        return self.db.execute("SELECT COUNT(DISTINCT c.id) FROM cabinet_hw h JOIN cabinets c ON c.id = h.cabinet_id "
+                               "WHERE h.hw IN (%s) AND c.created > ?" % marks,
+                               tuple(machines) + (self.clock() - days * 86400,)).fetchone()[0]
+
+    def siblings(self, cab_id):
+        """The other cabinets (ids) seen on one of this one's machines."""
+        return [r[0] for r in self.db.execute(
+            "SELECT DISTINCT b.cabinet_id FROM cabinet_hw a JOIN cabinet_hw b ON a.hw = b.hw "
+            "WHERE a.cabinet_id = ? AND b.cabinet_id != ? ORDER BY b.cabinet_id", (cab_id, cab_id))]
 
     # -- FairPlay v2: the admin's words, the forced nickname, the reports --
     def words(self):
@@ -383,6 +493,95 @@ class Store:
         row = self.db.execute("SELECT COUNT(*) AS n FROM matches WHERE ((p1 = ? AND p2 = ?) OR (p1 = ? AND p2 = ?)) "
                               "AND at >= ?", (a, b, b, a, since)).fetchone()
         return row["n"]
+
+    # -- The duels (results.py): from the game's start to the result, and DUEL_DAYS after --
+    DUEL_FIELDS = ("game", "emu", "ft", "p1", "p2", "started", "at", "done", "status", "why", "blame")
+
+    def duel_put(self, pid, d):
+        """A duel as results.py keeps it: its reports and silences by cabinet id."""
+        data = {"reports": [[k, v] for k, v in d["reports"].items()],
+                "silences": [[k, v] for k, v in d.get("silences", {}).items()], "result": d.get("result")}
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO duels (party, %s, data) VALUES (?, %s, ?)"
+                            % (", ".join(self.DUEL_FIELDS), ", ".join("?" * len(self.DUEL_FIELDS))),
+                            (pid,) + tuple(d.get(k) for k in self.DUEL_FIELDS) + (json.dumps(data, sort_keys=True),))
+
+    def _duel(self, row):
+        data = json.loads(row["data"])
+        d = {k: row[k] for k in self.DUEL_FIELDS}
+        d.update(reports={int(k): v for k, v in data.get("reports", [])},
+                 silences={int(k): v for k, v in data.get("silences", [])}, result=data.get("result"))
+        return d
+
+    def duel_get(self, pid):
+        row = self.db.execute("SELECT * FROM duels WHERE party = ?", (pid,)).fetchone()
+        return self._duel(row) if row else None
+
+    def duels_since(self, since):
+        """[(party, duel)]: the ones without a result and the ones with one since a time."""
+        return [(r["party"], self._duel(r)) for r in
+                self.db.execute("SELECT * FROM duels WHERE done IS NULL OR done >= ?", (since,))]
+
+    def duel_between(self, a, b, since):
+        """Two players met in a duel's game since a time (counted or not)."""
+        return self.db.execute("SELECT 1 FROM duels WHERE ((p1 = ? AND p2 = ?) OR (p1 = ? AND p2 = ?)) "
+                               "AND started >= ? LIMIT 1", (a, b, b, a, since)).fetchone() is not None
+
+    def fairplay_stats(self, cab_id, days=DUEL_DAYS):
+        """The admin's FairPlay of a cabinet in the last days: its duels, how
+        many counted, the ones that did not (why: builds, desync, proof,
+        disagree, claims, silent) and with how many different players, the
+        ones it went silent in, the ones it left halfway and lost."""
+        since = self.clock() - days * 86400
+        rows = self.db.execute("SELECT * FROM duels WHERE (p1 = ? OR p2 = ?) AND done IS NOT NULL AND started >= ?",
+                               (cab_id, cab_id, since)).fetchall()
+        why, rivals, silent = {}, set(), 0
+        for r in rows:
+            if not r["why"]:
+                continue
+            if r["why"] == "silent":
+                silent += r["blame"] == cab_id          # (the other's silence is not this one's doing)
+                if r["blame"] != cab_id:
+                    continue
+            why[r["why"]] = why.get(r["why"], 0) + 1
+            rivals.add(r["p2"] if r["p1"] == cab_id else r["p1"])
+        left = self.db.execute("SELECT COUNT(*) FROM matches WHERE forfeit = ? AND at >= ?",
+                               (cab_id, since)).fetchone()[0]
+        return {"days": days, "duels": len(rows), "counted": sum(r["status"] in ("counted", "cap") for r in rows),
+                "not_counted": why, "rivals": len(rivals), "silent": silent, "left": left}
+
+    # -- Integrity (once a day, app.py): the records and the ledger add up --
+    def record_drift(self, most=20):
+        """The records (profiles) that are not what the matches add up to:
+        [{"id", "game", "have", "want"}], at most `most`."""
+        want = {}
+        for r in self.db.execute("SELECT game, p1, p2, winner FROM matches"):
+            for cab in (r["p1"], r["p2"]):
+                wl = want.setdefault(cab, {}).setdefault(r["game"], {"w": 0, "l": 0})
+                wl["w" if r["winner"] == cab else "l"] += 1
+        have = {r["cabinet_id"]: json.loads(r["record"]) for r in self.db.execute("SELECT * FROM profiles")}
+        zero = {"w": 0, "l": 0}
+        out = []
+        for cab in sorted(set(want) | set(have)):
+            mine, should = have.get(cab, {}), want.get(cab, {})
+            for game in sorted(set(mine) | set(should)):
+                a = dict(zero, **(mine.get(game) or {}))
+                b = should.get(game, zero)
+                if (a["w"], a["l"]) != (b["w"], b["l"]):
+                    out.append({"id": cab, "game": game, "have": a, "want": b})
+        return out[:most]
+
+    def ledger_gaps(self, most=20):
+        """The matches since the ledger began that have no entry in it (ids)."""
+        ids = set()
+        for r in self.db.execute("SELECT match FROM ledger"):
+            mid = json.loads(r["match"]).get("id")
+            if isinstance(mid, int):
+                ids.add(mid)
+        if not ids:
+            return []
+        rows = self.db.execute("SELECT id FROM matches WHERE id >= ? ORDER BY id", (min(ids),))
+        return [r["id"] for r in rows if r["id"] not in ids][:most]
 
     def row(self, cab_id):
         return self.db.execute("SELECT * FROM cabinets WHERE id = ?", (cab_id,)).fetchone()
@@ -535,8 +734,8 @@ class Store:
             self.db.execute("INSERT OR REPLACE INTO telegram_days VALUES (?, ?)", (day, members))
 
     def prune(self):
-        """Once a day: the old samples, the addresses of old sign-ups and the
-        installs silent for INSTALL_DAYS."""
+        """Once a day: the old samples, the addresses of old sign-ups, the
+        installs silent for INSTALL_DAYS and the duels DUEL_DAYS old."""
         now = self.clock()
         with self.lock:
             self.db.execute("DELETE FROM installs WHERE last < ?", (now - INSTALL_DAYS * 86400,))
@@ -544,6 +743,7 @@ class Store:
             self.db.execute("DELETE FROM signups WHERE at < ?", (now - SIGNUPS_DAYS * 86400,))
             self.db.execute("UPDATE party_log SET closed = opened WHERE closed IS NULL AND opened < ?",
                             (now - 2 * 86400,))
+            self.db.execute("DELETE FROM duels WHERE COALESCE(done, started) < ?", (now - DUEL_DAYS * 86400,))
 
     # -- The relay's credentials (turn.py) --
     def turn_bytes(self, month):

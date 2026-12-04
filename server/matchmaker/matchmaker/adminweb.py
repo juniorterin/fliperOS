@@ -171,12 +171,13 @@ class Admin:
                             "members": [dict(admin.who(store, p.id), state=p.info["state"])
                                         for p, _ in party.members.values()],
                             "knocks": len(party.knocks)})
-        now = s.clock()
+        now = s.results.wall()
         duels = []
         for pid, d in s.results.games.items():
             duels.append({"party": pid, "game": d["game"], "ft": d["ft"], "p1": admin.who(store, d["p1"]),
-                          "p2": admin.who(store, d["p2"]), "seconds": round(now - d["started"]),
-                          "reports": len(d["reports"]), "done": d["done"]})
+                          "p2": admin.who(store, d["p2"]), "seconds": round((d["done"] or now) - d["started"]),
+                          "reports": len(d["reports"]), "done": bool(d["done"]), "status": d.get("status"),
+                          "why": d.get("why")})
         month = month_of(time.time())
         return {"at": time.time(), "players": players, "parties": parties, "duels": duels,
                 "fists": len(s.duels.fists),
@@ -197,7 +198,9 @@ class Admin:
         store = self.server.store
         tz = num(msg.get("tz"), -14 * 3600, 14 * 3600, 0)
         if op == "overview":
-            return await self.query(stats.overview, time.time(), tz)
+            data = await self.query(stats.overview, time.time(), tz)
+            data["integrity"] = self.server.integrity      # (the daily check of the ledger and the records)
+            return data
         if op == "games":
             return await self.query(stats.games, time.time(), num(msg.get("days"), 1, 400, 30))
         if op == "installs":
@@ -226,7 +229,7 @@ class Admin:
         if op == "audit":
             return await self.query(stats.audit, num(msg.get("limit"), 1, 500, 100))
         if op == "ledger":
-            return admin.ledger_check(store, self.server.signer.public_info()["public"])
+            return self.server.check_integrity()           # (the ledger, its gaps and the records, now)
         return await self.act(email, op, msg)
 
     # -- Doing --

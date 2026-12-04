@@ -11,11 +11,18 @@ container (Terminal of the matchmaker service, or docker exec):
     python -m matchmaker.admin bans                    the bans in force
     python -m matchmaker.admin nick ID NICK            the nickname it plays with (--free: its own again)
     python -m matchmaker.admin words [add|del WORD]    the blocked words added to the nickname filter
-    python -m matchmaker.admin ledger                  checks the chain and the signatures of the ledger
+    python -m matchmaker.admin ledger [--anchors FILE] checks the chain and the signatures of the ledger
+                                                       (--anchors: the heads.txt of the repository's ledger
+                                                       branch; the chain must pass through each head)
+    python -m matchmaker.admin check                   the ledger, the matches without an entry in it and
+                                                       the records against the matches (the server does
+                                                       it once a day)
 
 A ban takes effect at once: the server closes the connection of a cabinet
 banned while online within 15 seconds (app.py BAN_CHECK), and refuses it
-while the ban lasts. The database is SQLite in WAL mode, so this runs next
+while the ban lasts. It holds the machines the cabinet connected from too
+(FairPlay v3: an HMAC of each network card), so a new key on the same
+machine stays out. The database is SQLite in WAL mode, so this runs next
 to the server without stopping it.
 
 The *_data functions give the same answers as data: the admin area
@@ -97,7 +104,9 @@ def player_data(store, row):
     return {"id": cab, "nick": row["nick"], "tag": row["tag"], "created": row["created"],
             "last_seen": row["last_seen"], "nick_lock": row["nick_lock"], "standing": store.standing(cab),
             "ban": store.banned(row["key_hash"]), "record": record, "reports": reports, "reports_made": made,
-            "matches": matches, "sessions": sessions, "history": store.history(cab)[:10]}
+            "matches": matches, "sessions": sessions, "history": store.history(cab)[:10],
+            "fairplay": store.fairplay_stats(cab), "machines": len(store.machines(cab)),
+            "siblings": [who(store, c) for c in store.siblings(cab)]}
 
 
 def reports_data(store, include_closed=False):
@@ -127,9 +136,12 @@ def bans_data(store):
 
 
 def ban_cabinet(store, row, days=None, reason=None):
-    """Bans a cabinet (days None: for good). The end, or None."""
+    """Bans a cabinet and the machines it connected from (days None: for
+    good). The end, or None."""
     until = store.clock() + days * 86400 if days else None
-    store.ban(row["key_hash"], reason or "fairplay", until)
+    with store.transaction():
+        store.ban(row["key_hash"], reason or "fairplay", until)
+        store.ban_machines(row["id"], reason or "fairplay", until)
     return until
 
 
@@ -138,9 +150,23 @@ def set_nick(store, row, nick):
     return store.lock_nick(row["id"], identity.clean_nick(nick, store.words()))
 
 
-def ledger_check(store, public):
+def ledger_check(store, public, anchors=()):
     n = store.db.execute("SELECT COUNT(*) FROM ledger").fetchone()[0]
-    return {"entries": n, "ok": ledger_mod.verify(store, public)}
+    return {"entries": n, "ok": ledger_mod.verify(store, public, anchors=anchors), "anchors": len(anchors)}
+
+
+def integrity_data(store, public):
+    """The ledger (chain and signatures), the matches since it began without
+    an entry in it (gaps) and the records that are not what the matches add
+    up to (drift). ok: all three fine."""
+    ledger = ledger_check(store, public)
+    gaps, drift = store.ledger_gaps(), store.record_drift()
+    return {"at": store.clock(), "ok": ledger["ok"] and not gaps and not drift, "ledger": ledger, "gaps": gaps,
+            "drift": drift}
+
+
+WHY = {"builds": "not the same build", "desync": "lost sync", "proof": "no lockstep sums",
+       "disagree": "the fights said differ", "claims": "each blamed the other", "silent": "it never reported"}
 
 
 # -- The commands --
@@ -164,6 +190,13 @@ def cmd_player(store, args, out):
         out.write("BANNED: %s (until %s)\n" % (ban["reason"], when(ban["until"]) if ban["until"] else "for good"))
     for game, wl in sorted(p["record"].items()):
         out.write("  %-24s W %d  L %d\n" % (game, wl.get("w", 0), wl.get("l", 0)))
+    fp = p["fairplay"]
+    out.write("fairplay (%d days): %d duels, %d counted, left halfway %d%s\n" % (
+        fp["days"], fp["duels"], fp["counted"], fp["left"],
+        "".join("; %s %d" % (WHY.get(k, k), n) for k, n in sorted(fp["not_counted"].items()))
+        + (" (with %d players)" % fp["rivals"] if fp["not_counted"] else "")))
+    if p["siblings"]:
+        out.write("same machine: %s\n" % ", ".join(name(store, s["id"]) for s in p["siblings"]))
     out.write("reports about it:\n")
     for rep in p["reports"]:
         out.write("  #%d %s  %-5s by %s%s\n" % (rep["id"], when(rep["at"]), rep["reason"],
@@ -243,13 +276,35 @@ def cmd_words(store, args, out):
     return 0
 
 
-def cmd_ledger(store, args, out):
+def public_key(out):
     if not os.environ.get("MATCHMAKER_SIGNING_KEY"):
         out.write("MATCHMAKER_SIGNING_KEY is not set here: the signatures cannot be checked\n")
-        return 2
-    check = ledger_check(store, profile.Signer.from_env().public_info()["public"])
-    out.write("ledger: %d entries, %s\n" % (check["entries"], "OK" if check["ok"] else "BROKEN"))
+        raise SystemExit(2)
+    return profile.Signer.from_env().public_info()["public"]
+
+
+def cmd_ledger(store, args, out):
+    public = public_key(out)
+    anchors = []
+    if args.anchors:
+        with open(args.anchors, encoding="utf-8") as f:
+            anchors = ledger_mod.read_anchors(f.read())
+    check = ledger_check(store, public, anchors)
+    out.write("ledger: %d entries%s, %s\n" % (check["entries"],
+                                              ", %d published heads" % len(anchors) if args.anchors else "",
+                                              "OK" if check["ok"] else "BROKEN"))
     return 0 if check["ok"] else 1
+
+
+def cmd_check(store, args, out):
+    data = integrity_data(store, public_key(out))
+    out.write("ledger: %d entries, %s\n" % (data["ledger"]["entries"], "OK" if data["ledger"]["ok"] else "BROKEN"))
+    out.write("matches without a ledger entry: %s\n" % (", ".join(map(str, data["gaps"])) or "none"))
+    for d in data["drift"]:
+        out.write("record off: %s %s has W %d L %d, the matches say W %d L %d\n" % (
+            name(store, d["id"]), d["game"], d["have"]["w"], d["have"]["l"], d["want"]["w"], d["want"]["l"]))
+    out.write("%s\n" % ("all fine" if data["ok"] else "PROBLEMS"))
+    return 0 if data["ok"] else 1
 
 
 def main(argv=None, out=sys.stdout, store=None):
@@ -278,7 +333,9 @@ def main(argv=None, out=sys.stdout, store=None):
     sp = sub.add_parser("words")
     sp.add_argument("op", nargs="?", choices=("add", "del"))
     sp.add_argument("word", nargs="?")
-    sub.add_parser("ledger")
+    sp = sub.add_parser("ledger")
+    sp.add_argument("--anchors")
+    sub.add_parser("check")
     args = ap.parse_args(argv)
     if args.cmd == "nick" and not args.free and not args.nick:
         ap.error("nick: give the NICK, or --free")

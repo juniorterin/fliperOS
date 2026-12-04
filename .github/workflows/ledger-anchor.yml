@@ -1,0 +1,86 @@
+# Escreve a cabeca do ledger do Matchmaker (a ultima partida contada, encadeada
+# e assinada pelo servidor: server/matchmaker/matchmaker/ledger.py) no branch
+# `ledger` deste repositorio, uma vez por dia. Fora do servidor, nem quem o
+# administra reescreve a historia das partidas sem que a diferenca apareca:
+# `python -m matchmaker.admin ledger --anchors heads.txt` confere que a cadeia
+# ainda passa por cada cabeca escrita aqui.
+#
+# Le https://fliperos-matchmaker.juniorter.in/ledger, confere a assinatura
+# Ed25519 com a chave publica fixada (a mesma do feonline.PUBKEY) e, quando o
+# numero de partidas mudou, acrescenta "data n hash assinatura kid" ao
+# heads.txt. O branch `ledger` so tem esse arquivo: nada aqui mexe no main
+# (nem o Coolify nem o site fazem deploy). Rodar a mao: Actions > Ledger anchor.
+name: Ledger anchor
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ledger-anchor
+  cancel-in-progress: false
+
+jobs:
+  anchor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Read the head and check its signature
+        run: |
+          curl -fsS --retry 3 --retry-delay 10 -A "FliperOS-Ledger-Anchor/1" \
+            https://fliperos-matchmaker.juniorter.in/ledger -o "$RUNNER_TEMP/head.json"
+          cat "$RUNNER_TEMP/head.json"
+          pip install --quiet cryptography
+          python3 - "$RUNNER_TEMP/head.json" <<'EOF'
+          import base64, json, os, re, sys
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+          KID, PUBLIC = "2cf268e1d202ad3a", "5mRFlFqk05QC2bEHa21ZeVP85xyVxBbl6ODGTCv_dok"
+
+          def unb64(text):
+              return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+          with open(sys.argv[1]) as f:
+              head = json.load(f)
+          n, digest, sig, kid = head.get("n"), head.get("hash"), head.get("sig"), head.get("kid")
+          if not isinstance(n, int) or not re.fullmatch(r"[0-9a-f]{64}", digest or ""):
+              sys.exit("not a ledger head: %r" % head)
+          if n and (kid != KID or not re.fullmatch(r"[A-Za-z0-9_-]+", sig or "")):
+              sys.exit("not the server's key: %r" % head)
+          if n:
+              Ed25519PublicKey.from_public_bytes(unb64(PUBLIC)).verify(unb64(sig), b"fliperos-ledger-v1\n" + digest.encode())
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write("LEDGER_N=%d\nLEDGER_HASH=%s\nLEDGER_SIG=%s\nLEDGER_KID=%s\n" % (n, digest, sig or "-", kid))
+          print("head %d %s: %s" % (n, digest, "signature OK" if n else "no match counted yet"))
+          EOF
+
+      - name: Write it on the ledger branch
+        run: |
+          if [ "$LEDGER_N" = "0" ]; then echo "no match counted yet"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch --depth 1 origin ledger; then
+            git checkout -B ledger FETCH_HEAD
+          else
+            git checkout --orphan ledger
+            git rm -rf --quiet .
+            printf '%s\n' \
+              "# The head of the FliperOS Matchmaker's ledger of matches, written down once a day by" \
+              "# .github/workflows/ledger-anchor.yml (main branch): date, n (matches in the chain), the hash" \
+              "# of the last entry, its Ed25519 signature over \"fliperos-ledger-v1\\n\" + hash, the key id." \
+              "# The server's public key: https://fliperos-matchmaker.juniorter.in/pubkey" \
+              "# Check the chain against these lines: python -m matchmaker.admin ledger --anchors heads.txt" \
+              > heads.txt
+          fi
+          last="$(grep -v '^#' heads.txt | tail -n 1 | awk '{print $2}' || true)"   # (none yet: grep fails)
+          if [ "$last" = "$LEDGER_N" ]; then echo "no new match since the last head ($LEDGER_N)"; exit 0; fi
+          echo "$(date -u +%F) $LEDGER_N $LEDGER_HASH $LEDGER_SIG $LEDGER_KID" >> heads.txt
+          git add heads.txt
+          git commit -q -m "ledger: head $LEDGER_N"
+          git push origin ledger

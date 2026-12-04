@@ -15,7 +15,9 @@ On ADMIN_PORT (8081) the admin area answers (adminweb.py, behind Cloudflare
 Access: access.py).
 
 Client to server:
-    {"t": "hello", "v": 1, "secret": "<64 hex>", "nick": "MANGO", "conn": "cable"}
+    {"t": "hello", "v": 1, "secret": "<64 hex>", "nick": "MANGO", "conn": "cable", "hw": ["<64 hex>", ...]}
+                          (hw: the sha256 of each network card's own address, at most 4; the server
+                           keeps only an HMAC of each: a ban holds the machine too, FairPlay v3)
     {"t": "presence", "state": "looking", "game": "mame:sf2ce", "emu": "groovymame",
      "conn": "cable", "rtt": 28, "group": "m42", "kind": "match", "score": "2-1", "pct": null,
      "show": true}      (show: SHOW MY GAME; off, it is left out of the rooms and the counts)
@@ -27,10 +29,12 @@ Client to server:
     {"t": "cards", "page": "mame"}                 (the duel cards of the page's games)
     {"t": "duel", "op": "fist", "to": 9, "game": "mame:sf2ce"}   (a fist bump; two that meet are a duel)
     {"t": "duel", "op": "result", "party": "p2a", "fights": [1, 2, 1], "build": "<sha256>",
-     "check": [[1200, "9f3a..."], ...], "quit": "me" | "them" | null}
+     "check": [[1200, "9f3a..."], ...], "quit": "me" | "them" | null, "after": 3.2, "beat": 2}
                           (build: what played; check: the lockstep's [frame, sum]; quit: who closed
                            the game, this cabinet or the other, when it knows: one who leaves a
-                           FT halfway loses it, results.py)
+                           FT halfway loses it, results.py; after: seconds since the game closed;
+                           beat: how often it spoke to the server in the game, its silences then
+                           tell whose connection fell. Sent again until the answer comes)
                           (after a duel's game: the side that won each fight; results.py counts what
                            both cabinets say alike)
     {"t": "duel", "op": "rematch", "party": "p2a"}  (the duel again; both asked: the sides swapped)
@@ -77,11 +81,14 @@ Server to client:
     {"t": "duel", "op": "start", "game": "mame:sf2ce", "ft": 7, "p1": {player}, "p2": {player}}
                                    (the two fist bumps met: P1 gets "opened", P2 "joined"; the FT
                                     of the card the first fist bump went to)
+    {"t": "duel", "op": "reported", "party": "p2a"}   (its report is in; the other's is still to come)
     {"t": "duel", "op": "result", "party": "p2a", "game", "ft", "p1": 7, "p2": 9,
      "matches": [{"winner": 7, "score": [5, 3]}], "agreed": 8, "fights": 8,
-     "status": "counted" | "nothing" | "builds" | "desync" | "cap", "forfeit": 9 | null}
+     "status": "counted" | "nothing" | "builds" | "desync" | "proof" | "cap" | "unknown", "forfeit": 9 | null}
                           (what counted; a new profile follows. forfeit: who left halfway and lost
-                           the last match by that, which has "forfeit" too)
+                           the last match by that, which has "forfeit" too. proof: a lockstep duel
+                           without the sums of both; unknown: no such duel on this server. A report
+                           sent again gets the same result again)
     {"t": "duel", "op": "rematch", "party": "p2a", "from": {player}}   (the other one wants a rematch)
     {"t": "duel", "op": "rematch-sent", "party": "p2a"}
     {"t": "duel", "op": "error", "code": "gone" | "busy"}
@@ -106,7 +113,7 @@ from http import HTTPStatus
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
-from . import adminweb, identity, profile, usage as usage_mod
+from . import admin as admin_cli, adminweb, identity, profile, usage as usage_mod
 from .access import Access
 from .adminweb import Admin
 from .hub import Hub, Player, clean_favourites, clean_presence, EMU, GAME
@@ -115,7 +122,7 @@ from .ledger import GENESIS, Ledger
 from .results import Results
 from .parties import Parties, clean_signal
 from .turn import Turn, TurnError
-from .store import REPORT_REASONS, Store
+from .store import HW_SIGNUPS, REPORT_REASONS, Store
 
 LEDGER_GENESIS = GENESIS        # the ledger's head before any match (ledger.py chains the matches)
 
@@ -137,16 +144,20 @@ class Server:
     def __init__(self, db_path=":memory:", clock=time.monotonic, signer=None, turn=None):
         self.store = Store(db_path)
         self.hub = Hub()
-        self.parties = Parties(self.hub, card=self.card)
+        # (the party ids from the clock: never one of a duel kept from before a restart)
+        self.parties = Parties(self.hub, card=self.card, start=int(time.time()) << 8)
         self.turn = turn or Turn.from_env(self.store, os.environ)
         self.clock = clock
         self.duels = Duels(self.hub, self.parties, clock, self.duel_card)
         self.signer = signer or profile.Signer.from_env()
         if self.signer.ephemeral:
             log.warning("MATCHMAKER_SIGNING_KEY not set: profiles signed with a throwaway key")
+        self.hw_key = self.signer.derive("hw")      # the HMAC of the machines (identity.machine)
         self.ledger = Ledger(self.store, self.signer)
         self.results = Results(self.hub, self.parties, self.duels, self.store, clock, ledger=self.ledger,
-                               after=lambda p: [(p, {"t": "profile", "profile": self.signed_profile(p.id)})])
+                               after=lambda p: [(p, {"t": "profile", "profile": self.signed_profile(p.id)})],
+                               wall=time.time)
+        self.integrity = None           # the last daily check (check_integrity), for the admin's overview
         self.parties.events = self.party_event
         self.store.close_open_sessions()
         self.usage = usage_mod.Usage(self.store)
@@ -247,7 +258,8 @@ class Server:
         except ValueError:
             await self.send(ws, {"t": "error", "code": "secret"})
             return None
-        ban = self.store.banned(khash)
+        machines = [identity.machine(self.hw_key, hw) for hw in identity.clean_hw(msg.get("hw"))]
+        ban = self.store.banned(khash) or self.store.hw_banned(machines)     # (a new key on a banned machine too)
         if ban:
             await self.send(ws, {"t": "error", "code": "banned", "until": ban["until"]})
             return None
@@ -261,18 +273,20 @@ class Server:
             return None
         if row is None:
             ip = self.client_ip(ws)
-            if self.store.signups_since(ip, 3600) >= SIGNUPS_PER_HOUR:
+            if self.store.signups_since(ip, 3600) >= SIGNUPS_PER_HOUR or self.store.hw_signups(machines) >= HW_SIGNUPS:
                 await self.send(ws, {"t": "error", "code": "signups"})
                 return None
             cab_id, nick, tag = self.store.register(khash, nick, ip)
         else:
             cab_id = row["id"]
             nick, tag = self.store.seen(cab_id, nick)
+        self.store.hw_seen(cab_id, machines)
 
         async def send(m, ws=ws):
             await self.send(ws, m)
         player = Player(cab_id, nick, tag, send)
         player.key_hash = khash
+        player.machines = machines
         player.ws = ws
         if msg.get("conn") in ("cable", "wifi"):
             player.info["conn"] = msg["conn"]
@@ -294,6 +308,7 @@ class Server:
         tokens, last = BURST, self.clock()
         try:
             async for raw in ws:
+                self.results.heard(player.id)      # (in a duel's game: a long pause before this is a silence)
                 now = self.clock()
                 tokens = min(BURST, tokens + (now - last) * RATE)
                 last = now
@@ -330,7 +345,8 @@ class Server:
                         await self.notify(self.duels.fist(player, msg.get("to"), msg.get("game")))
                     elif msg.get("op") == "result":
                         await self.notify(self.results.report(player, msg.get("party"), msg.get("fights"),
-                                                              msg.get("check"), msg.get("build"), msg.get("quit")))
+                                                              msg.get("check"), msg.get("build"), msg.get("quit"),
+                                                              msg.get("after"), msg.get("beat")))
                     elif msg.get("op") == "rematch":
                         await self.notify(self.results.rematch(player, msg.get("party")))
                 elif kind == "report":
@@ -404,12 +420,25 @@ class Server:
         return {"t": "report", "op": "sent", "who": who}
 
     async def kick_banned(self):
-        """The players online whose cabinet the admin just banned: out."""
+        """The players online whose cabinet (or machine) the admin just banned: out."""
         for player in list(self.hub.players.values()):
             ws = getattr(player, "ws", None)
-            if ws is not None and getattr(player, "key_hash", None) and self.store.banned(player.key_hash):
+            if ws is not None and getattr(player, "key_hash", None) and (
+                    self.store.banned(player.key_hash) or self.store.hw_banned(getattr(player, "machines", ()))):
                 log.info("banned while online: %s", player.id)
                 await ws.close(BANNED_CLOSE, "banned")
+
+    def check_integrity(self):
+        """Once a day (and on the admin's asking): the ledger's chain and
+        signatures, the matches since it began without an entry in it, and
+        the records against what the matches add up to. A problem goes in the
+        log as an error and on the admin's overview."""
+        self.integrity = admin_cli.integrity_data(self.store, self.signer.public_info()["public"])
+        if not self.integrity["ok"]:
+            log.error("integrity: ledger %s (%d entries), matches without an entry %s, records off %s",
+                      "OK" if self.integrity["ledger"]["ok"] else "BROKEN", self.integrity["ledger"]["entries"],
+                      self.integrity["gaps"], [(d["id"], d["game"]) for d in self.integrity["drift"]])
+        return self.integrity
 
     async def notify(self, notes):
         for who, msg in notes:
@@ -476,6 +505,7 @@ class Server:
                 if pruned != day:
                     pruned = day
                     self.store.prune()
+                    self.check_integrity()
                     asyncio.create_task(self.telegram_snapshot())
 
     def take_sample(self):

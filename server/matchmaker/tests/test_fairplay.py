@@ -121,7 +121,7 @@ class ForfeitTests(unittest.TestCase):
                                        wall=lambda: self.t[0])
 
     def duel(self, ft=3):
-        party, _ = self.parties.open_party(self.a, "mame:sf2ce", "mame", 2, ft=ft, fans=False)
+        party, _ = self.parties.open_party(self.a, "mame:sf2ce", "fbneo", 2, ft=ft, fans=False)   # (RetroArch: no sums)
         self.parties.admit(party, self.b)
         self.results.track(party)
         self.t[0] += results.MIN_PLAY + 1
@@ -154,7 +154,7 @@ class ForfeitTests(unittest.TestCase):
         self.results.report(self.a, party.id, [1, 1], quit="me")
         msg = self.msg_of(self.results.report(self.b, party.id, [1, 1], quit="them"), self.a)
         self.assertEqual((msg["status"], msg["forfeit"], msg["matches"]), ("nothing", None, []))
-        party, _ = self.parties.open_party(self.b, "mame:sf2ce", "mame", 2, ft=3, fans=False)
+        party, _ = self.parties.open_party(self.b, "mame:sf2ce", "fbneo", 2, ft=3, fans=False)
         self.parties.leave(self.a)
         self.parties.admit(party, self.a)
         self.results.track(party)                                            # (and no MIN_PLAY)
@@ -207,11 +207,56 @@ class FairPlayServerTests(unittest.IsolatedAsyncioTestCase):
         except asyncio.CancelledError:
             pass
 
-    async def hello(self, nick, secret=None):
+    async def hello(self, nick, secret=None, hw=None):
         ws = await connect(self.url, additional_headers={"CF-Connecting-IP": "10.4.%d.1" % secrets.randbelow(250)})
-        await ws.send(json.dumps({"t": "hello", "v": 1, "secret": secret or secrets.token_hex(32), "nick": nick}))
+        msg = {"t": "hello", "v": 1, "secret": secret or secrets.token_hex(32), "nick": nick}
+        if hw is not None:
+            msg["hw"] = hw
+        await ws.send(json.dumps(msg))
         self.open_ws.append(ws)
         return ws, json.loads(await asyncio.wait_for(ws.recv(), 3))
+
+    async def test_a_ban_holds_the_machine(self):
+        card = secrets.token_hex(32)                                 # (the sha256 of a network card)
+        _, first = await self.hello("MANGO", hw=[card, secrets.token_hex(32)])
+        row = self.server.store.row(first["id"])
+        admin.ban_cabinet(self.server.store, row, 7, "cheat")
+        _, again = await self.hello("MANGO", hw=[card])              # a new key on the same machine
+        self.assertEqual((again["code"], again["until"]), ("banned", self.server.store.banned(row["key_hash"])["until"]))
+        _, other = await self.hello("KIWI", hw=[secrets.token_hex(32)])
+        self.assertEqual(other["t"], "welcome")
+        _, older = await self.hello("LYNX")                          # (an older Matchmaker says no machine)
+        self.assertEqual(older["t"], "welcome")
+        self.server.store.unban(row["key_hash"])
+        _, back = await self.hello("MANGO", hw=[card])
+        self.assertEqual(back["t"], "welcome")
+        data = admin.player_data(self.server.store, row)             # the admin sees its two keys
+        self.assertEqual(([s["id"] for s in data["siblings"]], data["machines"]), ([back["id"]], 2))
+        kept = json.dumps([list(r) for r in self.server.store.db.execute("SELECT * FROM cabinet_hw")])
+        self.assertNotIn(card, kept)                                 # only an HMAC of it
+
+    async def test_a_ban_made_on_the_machine_closes_a_sibling_online(self):
+        card = secrets.token_hex(32)
+        _, first = await self.hello("MANGO", hw=[card])
+        ws, second = await self.hello("MANGO", hw=[card])            # another key of that machine, online
+        admin.ban_cabinet(self.server.store, self.server.store.row(first["id"]))
+        await self.server.kick_banned()
+        with self.assertRaises(Exception):
+            await self.next_of(ws, "never")
+        self.assertEqual(ws.close_code, app.BANNED_CLOSE)
+
+    async def test_one_machine_makes_few_identities(self):
+        card = secrets.token_hex(32)
+        for n in range(store_mod.HW_SIGNUPS):
+            _, msg = await self.hello("P%d" % n, hw=[card])
+            self.assertEqual(msg["t"], "welcome")
+        _, msg = await self.hello("PX", hw=[card])
+        self.assertEqual(msg["code"], "signups")
+        _, msg = await self.hello("PY", hw=["not hex", 7])           # (nonsense: as if it said nothing)
+        self.assertEqual(msg["t"], "welcome")
+
+    async def test_the_integrity_of_an_empty_server(self):
+        self.assertEqual(self.server.check_integrity()["ok"], True)
 
     async def next_of(self, ws, kind, op=None, timeout=3.0):
         async def find():
@@ -313,6 +358,55 @@ class AdminTests(unittest.TestCase):
             self.assertEqual(self.run_admin("ledger")[0], 1)
         finally:
             del os.environ["MATCHMAKER_SIGNING_KEY"]
+
+    def test_the_chain_passes_through_the_published_heads(self):
+        from matchmaker import ledger, profile
+        seed = profile.b64(os.urandom(32))
+        lg = ledger.Ledger(self.store, profile.Signer(seed))
+        h1, h2 = lg.append({"id": 1, "game": "mame:sf2ce"}), lg.append({"id": 2, "game": "mame:sf2ce"})
+        folder = tempfile.mkdtemp()
+
+        def heads(*lines):
+            path = os.path.join(folder, "heads-%d.txt" % len(os.listdir(folder)))
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("# date n hash sig kid\n" + "".join("2026-12-0%d %d %s sig kid\n" % (i + 4, n, h)
+                                                            for i, (n, h) in enumerate(lines)))
+            return path
+        os.environ["MATCHMAKER_SIGNING_KEY"] = seed
+        try:
+            self.assertEqual(self.run_admin("ledger", "--anchors", heads((1, h1), (2, h2))),
+                             (0, "ledger: 2 entries, 2 published heads, OK\n"))
+            self.assertEqual(self.run_admin("ledger", "--anchors", heads((1, h2)))[0], 1)       # rewritten
+            self.assertEqual(self.run_admin("ledger", "--anchors", heads((3, h2)))[0], 1)       # taken out
+            self.assertEqual(ledger.read_anchors("2026-12-04 1 %s s k\nnonsense\n" % h1), [(1, h1)])
+        finally:
+            del os.environ["MATCHMAKER_SIGNING_KEY"]
+
+    def test_the_check_of_the_records_and_the_ledger(self):
+        from matchmaker import ledger, profile
+        seed = profile.b64(os.urandom(32))
+        lg = ledger.Ledger(self.store, profile.Signer(seed))
+        lg.append(self.store.add_match("mame:sf2ce", self.a, self.b, self.a, 3, 1))
+        os.environ["MATCHMAKER_SIGNING_KEY"] = seed
+        try:
+            self.assertEqual(self.run_admin("check")[0], 0)
+            self.store.add_match("mame:sf2ce", self.a, self.b, self.b, 1, 3)           # (no ledger entry)
+            self.store.db.execute("UPDATE profiles SET record = '{}' WHERE cabinet_id = ?", (self.b,))
+            code, text = self.run_admin("check")
+            self.assertEqual(code, 1)
+            self.assertIn("matches without a ledger entry: 2", text)
+            self.assertIn("record off: KIWI#", text)
+            self.assertIn("the matches say W 1 L 1", text)
+        finally:
+            del os.environ["MATCHMAKER_SIGNING_KEY"]
+
+    def test_the_player_shows_its_fairplay(self):
+        self.store.duel_put("p1", {"game": "mame:sf2ce", "emu": "mame", "ft": 3, "p1": self.a, "p2": self.b,
+                                   "started": self.store.clock(), "at": self.store.clock(), "reports": {},
+                                   "done": self.store.clock(), "status": "proof", "why": "proof", "blame": None})
+        code, text = self.run_admin("player", str(self.a))
+        self.assertIn("fairplay (30 days): 1 duels, 0 counted, left halfway 0; no lockstep sums 1 (with 1 players)",
+                      text)
 
 
 if __name__ == "__main__":

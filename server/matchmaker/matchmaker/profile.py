@@ -60,6 +60,13 @@ class Signer:
     def public_info(self):
         return {"kid": self.kid, "alg": "Ed25519", "public": b64(self.public)}
 
+    def derive(self, label):
+        """A key of its own for something else (32 bytes, from the private
+        key: nobody without it can make it), e.g. the HMAC of the machines."""
+        raw = self.key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
+                                     serialization.NoEncryption())
+        return hashlib.sha256(b"fliperos-" + label.encode() + b"\n" + raw).digest()
+
 
 def verify(profile, public_b64):
     """The payload (a dict) if the signature is good, else None."""

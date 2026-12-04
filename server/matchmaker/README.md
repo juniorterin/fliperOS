@@ -21,6 +21,15 @@ The server opens no UDP port. The cabinets find their public address with Cloudf
   - **Reports:** players report others they played with lately, and the server keeps the reports.
   - **Bans:** a ban can have an end. A cabinet banned while online is dropped within 15 s.
   - **Nicknames:** the filter undoes leet and repeated letters and checks whole words, plus the admin's own words (`identity.py`). The admin can also force a nickname on a cabinet.
+- **v3:** an honest result is never lost, and a missing proof does not count as one.
+  - **Duels in the database** (`duels`): a deploy no longer loses the duels being played, and a long game (a FT 10, an evening of free play) is not forgotten. Party ids count from the clock, so a new party never takes the id of a kept duel.
+  - **Every report gets an answer:** `reported` while the other report is still to come, the result again for a report sent once more, `unknown` for no such duel. The cabinet sends its report again on every reconnection until the answer comes. With one report in, the result comes within 5 minutes even if the other cabinet says it is still playing.
+  - **The proof is required:** one side without its build is `builds`. A GroovyMAME duel without the lockstep sums of both cabinets, or with sums of frames that hardly meet, is `proof`.
+  - **A cable out is a walkover:** in a duel's game the cabinet speaks every 2 s. When both reports blame the other (both lockstep logs end in "no answer"), the one whose connection went silent at the end of the game left.
+  - **The whole match or nothing:** the match, both records, the ledger entry and the duel are written in one transaction. Once a day the server checks the ledger and the records against the matches; a problem shows on the admin's overview.
+  - **The machine:** the cabinet sends the sha256 of each network card's own address. The server keeps only an HMAC of it under its own key. A ban holds the machine too, and one machine makes at most 3 identities in 30 days. The admin sees the keys of one machine.
+  - **Why a duel did not count** stays 30 days for the admin: a different build, lost sync, no sums, different fights, each one blaming the other, one never reporting.
+  - **The ledger's head is published every day** on the repository's [`ledger`](https://github.com/juniorterin/fliperOS/tree/ledger) branch (`heads.txt`, `.github/workflows/ledger-anchor.yml`). `admin ledger --anchors heads.txt` checks that the chain still passes through each published head.
 
 ### Admin CLI
 
@@ -28,13 +37,15 @@ Run it inside the container: the Terminal of the `matchmaker` service in Coolify
 
 ```
 python -m matchmaker.admin reports                 # open reports, by player (--all: the closed too)
-python -m matchmaker.admin player KIWI#0f3d        # record, standing, reports, last matches
+python -m matchmaker.admin player KIWI#0f3d        # record, standing, FairPlay, same machine, reports, matches
 python -m matchmaker.admin ban KIWI#0f3d --days 7 --reason cheat   (no --days: for good)
 python -m matchmaker.admin unban 42
 python -m matchmaker.admin close --player 42       # reports read
 python -m matchmaker.admin nick 42 PLAYER          # the nickname it plays with (--free: its own again)
 python -m matchmaker.admin words add BADWORD       # more of the nickname filter
 python -m matchmaker.admin ledger                  # checks the chain and the signatures
+python -m matchmaker.admin ledger --anchors heads.txt   # ... and that it passes through each published head
+python -m matchmaker.admin check                   # the ledger, matches without an entry, records vs matches
 ```
 
 The standing is WARNED once 3 different players reported a cabinet in 30 days, NEW under 10 matches, and GOOD otherwise.

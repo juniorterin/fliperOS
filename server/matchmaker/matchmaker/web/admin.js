@@ -56,6 +56,15 @@ const STATES = {
 };
 const STANDING = { good: ['bom', 'green'], new: ['novo', 'cyan'], warned: ['avisado', 'orange'] };
 const REASONS = { cheat: 'trapaça', quit: 'saiu no meio', name: 'apelido' };
+// Why a duel did not count (results.py): the admin's FairPlay of a player.
+const WHY = {
+  builds: 'emulador diferente', desync: 'perdeu a sincronia', proof: 'sem as somas do lockstep',
+  disagree: 'lutas diferentes', claims: 'um culpou o outro', silent: 'nunca mandou o resultado',
+};
+const DUEL_STATUS = {
+  counted: ['contou', 'green'], nothing: ['nada a contar', 'gray'], cap: ['limite do dia', 'orange'],
+  builds: ['emulador diferente', 'orange'], desync: ['perdeu a sincronia', 'orange'], proof: ['sem as somas', 'orange'],
+};
 const OPS = {
   ban: 'baniu', unban: 'desbaniu', kick: 'expulsou', nick: 'forçou apelido', nick_free: 'liberou apelido',
   close_reports: 'fechou denúncias', close_party: 'fechou party', word_add: 'bloqueou palavra', word_del: 'liberou palavra',
@@ -289,6 +298,10 @@ function drawVisao() {
     kpi('Parties hoje', n(o.parties.today), `${n(o.parties.played_today)} chegaram a jogar · ${n(o.parties.week)} em 7 dias`),
     kpi('Denúncias abertas', n(o.reports_open), 'jogadores com denúncia sem leitura', o.reports_open ? 'warn' : ''),
     kpi('Banidos agora', n(o.bans), 'bans e expulsões em vigor', o.bans ? 'bad' : ''),
+    kpi('Integridade', o.integrity ? (o.integrity.ok ? 'ok' : 'PROBLEMA') : '–',
+      o.integrity ? (o.integrity.ok ? `ledger e recordes conferidos ${ago(o.integrity.at)}`
+        : `ledger ${o.integrity.ledger.ok ? 'ok' : 'QUEBRADO'} · ${n(o.integrity.gaps.length)} partidas sem entrada · ${n(o.integrity.drift.length)} recordes fora (Moderação)`)
+        : 'a conferência diária ainda não rodou', o.integrity && !o.integrity.ok ? 'bad' : ''),
     turn ? kpi('Relay do mês', gb(turn.bytes), turn.enabled ? `de ${gb(turn.cap)} (${turn.month})` : 'relay desligado') : null);
   const days = o.days.map((d) => ({ ...d, label: DAYF.format(new Date(d.day + 'T12:00:00Z')), title: new Date(d.day + 'T12:00:00Z').toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }) }));
   const hours = o.hours.map((h) => {
@@ -348,7 +361,9 @@ function drawAoVivo() {
   const duels = live.duels.map((d) => el('tr', {},
     el('td', { class: 'mono' }, d.game), el('td', {}, nick(d.p1), ' × ', nick(d.p2)),
     el('td', {}, d.ft === 0 ? 'livre' : 'FT' + d.ft), el('td', {}, dur(d.seconds)),
-    el('td', {}, d.done ? pill('resultado contado', 'green') : pill(`${d.reports}/2 relatórios`, 'gray'))));
+    el('td', {}, d.done ? [pill(...(DUEL_STATUS[d.status] || [d.status || 'fechado', 'gray'])),
+      d.why && d.why !== d.status ? [' ', pill(WHY[d.why] || d.why, 'orange')] : null]
+      : pill(`${d.reports}/2 relatórios`, 'gray'))));
   const t = live.turn;
   const pct = t.cap ? Math.min(100, (100 * t.bytes) / t.cap) : 0;
   const meter = el('div', { class: 'meter' + (pct > 80 ? ' hot' : '') }, el('div'));
@@ -426,6 +441,7 @@ async function showPlayer(id) {
     el('div', { class: 'grid' },
       el('section', { class: 'card' }, el('h2', {}, 'Recorde por jogo'),
         table(['Jogo', '#V', '#D'], record.map((r) => el('tr', {}, el('td', { class: 'mono' }, r.g), el('td', { class: 'num' }, r.w), el('td', { class: 'num' }, r.l))), 'Nenhuma partida contada.')),
+      fairplayCard(p),
       el('section', { class: 'card' }, el('h2', {}, 'Denúncias recebidas'),
         table(['Quando', 'Motivo', 'Por', 'Jogo', ''], p.reports.map((r) => el('tr', {}, el('td', {}, when(r.at)), el('td', {}, REASONS[r.reason] || r.reason),
           el('td', {}, nick(r.reporter)), el('td', { class: 'mono' }, r.game || '–'), el('td', {}, r.closed ? pill('lida', 'gray') : pill('aberta', 'orange')))), 'Nenhuma denúncia.')),
@@ -438,6 +454,23 @@ async function showPlayer(id) {
           el('td', {}, s.end ? dur(s.end - s.start) : pill('agora', 'green')), el('td', {}, conn(s.conn)))), 'Nenhuma conexão registrada.')),
       el('section', { class: 'card' }, el('h2', {}, 'Últimos jogos online'),
         p.history.length ? el('div', { class: 'chips' }, p.history.map((g) => el('span', { class: 'chip' }, g))) : el('div', { class: 'empty' }, 'Nenhum jogo online.'))));
+}
+
+// The FairPlay of a player: its duels in 30 days and why the ones that did not count did not,
+// with how many different players (one who empties the duels of many is the one to look at).
+function fairplayCard(p) {
+  const fp = p.fairplay;
+  const why = Object.entries(fp.not_counted).sort((a, b) => b[1] - a[1]);
+  return el('section', { class: 'card' }, el('h2', {}, 'FairPlay', el('span', { class: 'sub' }, `${fp.days} dias`)),
+    el('div', { class: 'facts' },
+      el('span', {}, el('b', {}, n(fp.duels)), ' duelos · ', el('b', {}, n(fp.counted)), ' contaram'),
+      el('span', {}, el('b', {}, n(fp.left)), ' saiu no meio e perdeu'),
+      el('span', {}, el('b', {}, n(fp.silent)), ' nunca mandou o resultado'),
+      el('span', {}, el('b', {}, n(p.machines)), p.machines === 1 ? ' máquina' : ' máquinas')),
+    why.length ? table(['Não contou porque', '#Duelos'], why.map(([k, v]) => el('tr', {}, el('td', {}, WHY[k] || k), el('td', { class: 'num' }, v))))
+      : el('div', { class: 'empty' }, 'Nenhum duelo deixou de contar.'),
+    why.length ? el('div', { class: 'note' }, `com ${n(fp.rivals)} jogador${fp.rivals === 1 ? '' : 'es'} diferente${fp.rivals === 1 ? '' : 's'}`) : null,
+    p.siblings.length ? el('div', { class: 'note' }, 'Mesma máquina: ', p.siblings.map((s, i) => [i ? ', ' : '', nick(s)])) : null);
 }
 
 // Denúncias
@@ -495,7 +528,10 @@ async function showModeracao() {
         el('div', { class: 'toolbar' }, el('button', { class: 'btn', type: 'button', onclick: async () => {
           ledgerOut.textContent = 'Conferindo…';
           const r = await act('ledger', {});
-          if (r) ledgerOut.replaceChildren(pill(r.ok ? 'íntegro' : 'QUEBRADO', r.ok ? 'green' : 'red'), ` ${n(r.entries)} partidas na cadeia, assinaturas conferidas.`);
+          if (r) ledgerOut.replaceChildren(pill(r.ok ? 'íntegro' : 'PROBLEMA', r.ok ? 'green' : 'red'),
+            ` ${n(r.ledger.entries)} partidas na cadeia, assinaturas ${r.ledger.ok ? 'conferidas' : 'QUEBRADAS'}; `
+            + `${r.gaps.length ? n(r.gaps.length) + ' partidas sem entrada (ids ' + r.gaps.join(', ') + ')' : 'nenhuma partida sem entrada'}; `
+            + `${r.drift.length ? n(r.drift.length) + ' recordes fora do que as partidas somam' : 'os recordes conferem com as partidas'}.`);
         } }, 'Conferir agora')))),
     el('section', { class: 'card' }, el('h2', {}, 'Registro do admin', el('span', { class: 'sub' }, 'as últimas 100 ações')),
       table(['Quando', 'Quem', 'Ação', 'Alvo', 'Detalhe'], audit.map((a) => el('tr', {}, el('td', {}, when(a.at)), el('td', { class: 'mono' }, a.who),

@@ -72,12 +72,15 @@ class Party:
 
 
 class Parties:
-    def __init__(self, hub, card=None):
+    def __init__(self, hub, card=None, start=1):
         self.hub = hub
         self.by_id = {}
         self.of_player = {}
         self.knocking = {}                       # id -> the party it waits to get into
-        self.counter = itertools.count(1)
+        # The party ids ("p" and hex) count from `start`: the server starts it
+        # from the clock (app.py), so a duel kept from before a restart
+        # (results.py) never meets a new party with its id.
+        self.counter = itertools.count(start)
         # What a host sees of who knocks: the player and its profile (app.py adds
         # the last game it played and its record).
         self.card = card or (lambda player, game=None: player.public())

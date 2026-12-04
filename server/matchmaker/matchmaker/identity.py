@@ -97,3 +97,28 @@ def clean_nick(nick, extra=()):
 
 def full(nick, tag):
     return "%s#%s" % (nick, tag)
+
+
+HW_MAX = 4
+_HW = re.compile(r"^[0-9a-f]{64}$")
+
+
+def clean_hw(value):
+    """The machine a cabinet says it is (FairPlay v3): the sha256 of each of
+    its network cards' own address (feonline.machine_hashes), at most HW_MAX,
+    never the address itself. [] when it says nothing (an older Matchmaker, a
+    container without a card of its own)."""
+    if not isinstance(value, list):
+        return []
+    out = []
+    for item in value[:HW_MAX]:
+        if isinstance(item, str) and _HW.match(item) and item not in out:
+            out.append(item)
+    return out
+
+
+def machine(key, hw):
+    """What the server keeps of a card's hash: an HMAC under its own key
+    (profile.Signer.derive), so that its database does not hold even the hash."""
+    import hmac
+    return hmac.new(key, bytes.fromhex(hw), hashlib.sha256).hexdigest()
