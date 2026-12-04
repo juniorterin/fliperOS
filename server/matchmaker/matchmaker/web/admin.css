@@ -36,7 +36,11 @@ button, input, select { font: inherit; color: inherit; }
 .lists { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; margin-top: 16px; }
 .lists .card + .card { margin-top: 0; }
 .lists + .card, .card + .lists { margin-top: 16px; }
-.lists .bar-row { grid-template-columns: minmax(0, 150px) 1fr 44px; }
+.lists .bars { gap: 9px; }
+.lists .bar-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name num" "track track"; row-gap: 4px; }
+.lists .bar-row .name { grid-area: name; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.lists .bar-row .num { grid-area: num; align-self: start; }
+.lists .bar-row .track { grid-area: track; height: 8px; }
 .count { margin-left: auto; font: 600 11px var(--mono); color: var(--green); }
 .count.warn { color: var(--orange); }
 .conn { margin-top: auto; display: flex; align-items: center; gap: 8px; color: var(--comment); font: 12px var(--mono); padding: 0 8px; }

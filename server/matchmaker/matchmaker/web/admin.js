@@ -244,7 +244,7 @@ function bars(rows, { key, label, value, color = 'var(--purple)', fmt = n }) {
     const fill = el('div', { class: 'fill' });
     fill.style.width = (100 * key(r)) / max + '%';
     fill.style.background = color;
-    out.append(el('div', { class: 'bar-row', title: value ? value(r) : '' }, el('span', { class: 'name' }, label(r)),
+    out.append(el('div', { class: 'bar-row', title: value ? value(r) : label(r) }, el('span', { class: 'name' }, label(r)),
       el('div', { class: 'track' }, fill), el('span', { class: 'num' }, fmt(key(r)))));
   }
   return out;
@@ -512,6 +512,11 @@ const NAMES = {
     zedmd: 'ZeDMD', bluetooth: 'Bluetooth', doflinx: 'DOFLinx', cheevos: 'RetroAchievements', stream: 'tela ao vivo', lab: 'modo lab' },
   disks: { '<=128': 'até 128 GB', '<=512': 'até 512 GB', '<=2048': 'até 2 TB', '>2048': 'mais de 2 TB' },
 };
+// lspci/cpuinfo names, without the vendor boilerplate: "AMD Ellesmere [Radeon RX 470/480]", "Intel Core i7-870"
+const hw = (rows) => (rows || []).map((r) => ({ ...r, name: String(r.name)
+  .replace(/Advanced Micro Devices,? Inc\.? \[AMD\/ATI\]/i, 'AMD').replace(/Advanced Micro Devices,? Inc\.?/i, 'AMD')
+  .replace(/NVIDIA Corporation/i, 'NVIDIA').replace(/Intel Corporation/i, 'Intel')
+  .replace(/\((R|TM)\)/gi, '').replace(/\s+CPU\s*@.*$/i, '').replace(/\s+/g, ' ').trim() }));
 const hours = (s) => (s >= 3600 ? (s / 3600).toLocaleString('pt-BR', { maximumFractionDigits: s >= 36000 ? 0 : 1 }) + ' h' : Math.round(s / 60) + ' min');
 function listCard(title, rows, { names, sub, color, top = 12, fmt } = {}) {
   const shown = (rows || []).slice(0, top);
@@ -546,9 +551,9 @@ async function showGabinetes() {
       listCard('Versões', s.versions, { color: C.purple }),
       listCard('Nível do update', s.levels, { color: C.purple }),
       listCard('Países', s.countries, { color: C.cyan, top: 15 }),
-      listCard('Placas de vídeo', s.gpus, { color: C.green }),
+      listCard('Placas de vídeo', hw(s.gpus), { color: C.green }),
       listCard('Drivers de vídeo', s.drivers, { color: C.green }),
-      listCard('Processadores', s.cpus, { color: C.green }),
+      listCard('Processadores', hw(s.cpus), { color: C.green }),
       listCard('Memória', s.ram, { color: C.green }),
       listCard('Tipo de monitor', s.monitor_types, { color: C.orange }),
       listCard('Frequência', s.frequencies, { color: C.orange }),
