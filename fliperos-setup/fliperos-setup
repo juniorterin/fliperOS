@@ -343,6 +343,9 @@ main() {
       # O update procurado em segundo plano, com a tela ja aberta: o boot
       # seguinte so le o resultado (fliperos-tty1, update_pending).
       systemctl start --no-block fliperos-update-check.service >> "$FLIPEROS_LOG" 2>&1
+      # O relatorio de uso anonimo (config/fliperos-report: um por dia; nada
+      # com usage_report=0, Setup > System > USAGE REPORT).
+      systemctl start --no-block fliperos-report.service >> "$FLIPEROS_LOG" 2>&1
       return 0
       ;;
     --settings)

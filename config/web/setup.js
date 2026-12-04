@@ -93,6 +93,7 @@ const SETUP_TREE = [
     { id: "whatsnew", page: "whatsnew", sec: "updates" },
     { id: "debug", keys: ["debug"] },
     { id: "lab", link: "#system/lab" },
+    { id: "usage", keys: ["usage_report"] },
     { id: "oscr", cabinet: "oscr" },
     { id: "splash", keys: ["splash"] },
     { id: "power", keys: ["power."], extra: true, title: true },

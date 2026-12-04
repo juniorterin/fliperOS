@@ -373,22 +373,55 @@ static void scan_rows(int h, float *rows, float *dark)
  * do monitor nem sempre e a card0 (o simpledrm do boot, um iGPU ao lado
  * da placa de video). FLIPEROS_DRM_CARD: so aquela. */
 #define CARDS 8
+static int fds[CARDS], fds_opened;
+
+static void drm_open(void)
+{
+    if (fds_opened)
+        return;
+    const char *card = getenv("FLIPEROS_DRM_CARD");
+    char path[32];
+    for (int n = 0; n < CARDS; n++) {
+        snprintf(path, sizeof(path), "/dev/dri/card%d", n);
+        fds[n] = card && n ? -1 : open(card ? card : path, O_RDWR | O_CLOEXEC);
+    }
+    fds_opened = 1;
+}
+
+/* screen_hz: a taxa do modo ativo da tela (Hz; num entrelacado, a dos
+ * campos), o 6o campo da linha do FPS: o config/fliperos-playlog compara o
+ * FPS com ela (o jogo roda na velocidade certa?). A primeira saida com modo;
+ * 0 sem nenhuma. Chamada uma vez por segundo (fps_tick). */
+static double screen_hz(void)
+{
+    double hz = 0.0;
+    drm_open();
+    for (int n = 0; n < CARDS && hz <= 0.0; n++) {
+        drmModeResPtr res = fds[n] < 0 ? NULL : drmModeGetResources(fds[n]);
+        for (int i = 0; res && i < res->count_crtcs && hz <= 0.0; i++) {
+            drmModeCrtcPtr crtc = drmModeGetCrtc(fds[n], res->crtcs[i]);
+            if (crtc && crtc->mode_valid && crtc->mode.htotal && crtc->mode.vtotal) {
+                hz = crtc->mode.clock * 1000.0 / ((double)crtc->mode.htotal * crtc->mode.vtotal);
+                if (crtc->mode.flags & DRM_MODE_FLAG_INTERLACE)
+                    hz *= 2.0;
+                if (crtc->mode.flags & DRM_MODE_FLAG_DBLSCAN)
+                    hz /= 2.0;
+            }
+            drmModeFreeCrtc(crtc);
+        }
+        drmModeFreeResources(res);
+    }
+    return hz;
+}
+
 static int interlaced(void)
 {
-    static int fds[CARDS], opened, frames, state;
+    static int frames, state;
     if (forced)
         return 1;
     if (frames++ % 30)
         return state;
-    if (!opened) {
-        const char *card = getenv("FLIPEROS_DRM_CARD");
-        char path[32];
-        for (int n = 0; n < CARDS; n++) {
-            snprintf(path, sizeof(path), "/dev/dri/card%d", n);
-            fds[n] = card && n ? -1 : open(card ? card : path, O_RDWR | O_CLOEXEC);
-        }
-        opened = 1;
-    }
+    drm_open();
     state = 0;
     for (int n = 0; n < CARDS && !state; n++) {
         drmModeResPtr res = fds[n] < 0 ? NULL : drmModeGetResources(fds[n]);
@@ -1023,7 +1056,7 @@ static int active(void)
 /* fps_tick: o FPS do programa para o painel web (config/fliperos-web): as
  * trocas de quadro de cada segundo, gravadas a cada segundo em
  * $XDG_RUNTIME_DIR/fliperos-fps (FLIPEROS_FPS_FILE troca o arquivo), numa
- * linha "pid fps programa core filtrando". Sem a pasta, nada. */
+ * linha "pid fps programa core filtrando hz" (hz: screen_hz). Sem a pasta, nada. */
 static void fps_tick(int what)
 {
     static double start;
@@ -1053,7 +1086,8 @@ static void fps_tick(int what)
     snprintf(tmp, sizeof(tmp), "%s.%d", path, (int)getpid());
     FILE *f = fopen(tmp, "w");
     if (f) {
-        fprintf(f, "%d %.1f %s %s %d\n", (int)getpid(), count / (now - start), app, core[0] ? core : "-", what & 1);
+        fprintf(f, "%d %.1f %s %s %d %.3f\n", (int)getpid(), count / (now - start), app, core[0] ? core : "-", what & 1,
+                screen_hz());
         fclose(f);
         if (rename(tmp, path))
             unlink(tmp);

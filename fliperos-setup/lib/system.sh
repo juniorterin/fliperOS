@@ -269,6 +269,8 @@ settings_list() {
     "$(latency_mode)"
   printf 'debug|System|Debug mode|choice|%s|off=Off;on=On (show all text)|Frontends and emulators follow it now; the boot, after a restart.\n' \
     "$(debug_enabled && echo on || echo off)"
+  printf 'usage_report|System|Usage report|choice|%s|on=On;off=Off|An anonymous report once a day for the FliperOS statistics: versions, hardware, monitor, controllers, emulators and the games played. No name, address or personal file.\n' \
+    "$(usage_report_state)"
   # ── Services (Setup > System > Services) ──
   while IFS='|' read -r key label state help; do
     printf 'service.%s|Services|%s|choice|%s|boot=Boot;after=After boot;off=Off|%s\n' "$key" "$label" "$state" "$help"
@@ -322,6 +324,10 @@ settings_set() {
       [[ $value == on || $value == off ]] || return 2
       debug_set "$value"
       settings_boot
+      ;;
+    usage_report)
+      [[ $value == on || $value == off ]] || return 2
+      usage_report_set "$value"
       ;;
     menu_sounds)
       [[ $value == on || $value == off ]] || return 2
@@ -817,4 +823,28 @@ romlists_cli() {
   done < "$result"
   ev_step 100 "$(awk -F'\t' '$1 == "total" { print $2 }' "$result") games in the lists"
   rm -f "$result"
+}
+
+# -- O relatorio de uso (config/fliperos-report) --------------------
+# usage_report=0 no fliperos.conf o desliga (Setup > System > Usage report e o
+# painel web); sem a chave, ligado: e o padrao do FliperOS.
+FLIPEROS_REPORT_BIN=${FLIPEROS_REPORT_BIN:-/opt/fliperos/bin/fliperos-report}
+
+usage_report_state() {
+  case $(conf_get usage_report 2> /dev/null) in
+    0 | off | no | false) echo off ;;
+    *) echo on ;;
+  esac
+}
+
+# usage_report_set on|off. Desligado, o que esperava para ir e apagado na hora.
+usage_report_set() {
+  case $1 in
+    on) conf_set usage_report 1 ;;
+    off)
+      conf_set usage_report 0 || return 1
+      [[ ! -x $FLIPEROS_REPORT_BIN ]] || "$FLIPEROS_REPORT_BIN" send > /dev/null 2>&1 || true
+      ;;
+    *) return 2 ;;
+  esac
 }

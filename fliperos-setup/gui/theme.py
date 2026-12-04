@@ -1090,6 +1090,25 @@ ICONS.update({
 ................
 ................
 """,
+    # System > Usage report: um grafico de barras (as estatisticas do FliperOS).
+    "usage": """
+................
+................
+............KK..
+............KK..
+........PP..KK..
+........PP..KK..
+........PP..KK..
+....CC..PP..KK..
+....CC..PP..KK..
+....CC..PP..KK..
+....CC..PP..KK..
+.F..CC..PP..KK..
+.F..CC..PP..KK..
+.FFFFFFFFFFFFFF.
+................
+................
+""",
     # O item que acrescenta alguma coisa a uma lista (Add a quirk).
     "add": """
 ................

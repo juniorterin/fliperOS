@@ -507,7 +507,7 @@ async function showModeracao() {
 
 // ── The cabinets' usage report: Gabinetes, Jogos, Comunidade ──
 const NAMES = {
-  storage: { internal: 'disco interno', usb: 'USB', batocera: 'disco do Batocera', network: 'pasta de rede (NAS)', folders: 'atalhos de pasta' },
+  storage: { internal: 'disco interno', external: 'segundo disco ou USB', batocera: 'disco do Batocera', network: 'pasta de rede (NAS)', folders: 'atalhos de pasta' },
   features: { matchmaker: 'Matchmaker', cloud: 'backup na nuvem', web_panel: 'painel web', lightgun: 'light gun', pixelcade: 'Pixelcade',
     zedmd: 'ZeDMD', bluetooth: 'Bluetooth', doflinx: 'DOFLinx', cheevos: 'RetroAchievements', stream: 'tela ao vivo', lab: 'modo lab' },
   disks: { '<=128': 'até 128 GB', '<=512': 'até 512 GB', '<=2048': 'até 2 TB', '>2048': 'mais de 2 TB' },

@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Each game played, for the daily usage report (config/fliperos-report): the
+fliperos-kms-run and fliperos-x11-run start it next to the game (their
+after_game, like the Pixelcade's), so it counts the games of every frontend
+and every way in (the FliperOS frontend, AttractPlus, ES-DE, the web panel,
+the Matchmaker, the boot game).
+
+    fliperos-playlog launch PROGRAM [ARGUMENTS...]
+
+While the game is open (FLIPEROS_GAME_PID, the runner's process), it reads
+$XDG_RUNTIME_DIR/fliperos-fps every SAMPLE seconds: "pid fps program core
+filtering hz", written by the video layers (config/fliperos-deflicker.c,
+config/fliperos-vkfps.c; hz is the screen's mode). When it closes, one line
+goes to ~/.local/share/fliperos/report/plays.jsonl:
+
+    {"at", "system", "emu", "core", "game", "seconds", "fps", "hz", "slow", "fps_seconds"}
+
+fps and hz are the averages over the seconds that had a reading (fps_seconds);
+slow is the seconds below SLOW (95%) of the screen's rate. A game the layers do
+not see (no line, or "-") keeps its time without the FPS. Nothing with
+usage_report=0 in /etc/fliperos/fliperos.conf (Setup > System > USAGE REPORT).
+
+The game is taken from the command line the same way the Pixelcade does
+(config/fliperos-pixelcade launch): the GroovyMAME set, RetroArch's -L core,
+the last argument as the ROM, its folder under ~/roms as the system.
+"""
+import json
+import os
+import re
+import sys
+import time
+
+CONF = os.environ.get("FLIPEROS_CONF", "/etc/fliperos/fliperos.conf")
+SAMPLE = float(os.environ.get("FLIPEROS_PLAYLOG_SAMPLE", "5"))
+MIN_SECONDS = 10            # shorter: a game that did not open
+SLOW = 0.95
+FRESH = 3.0                 # an FPS line older than this is from no game
+SET_GAMES = {"groovymame": "mame", "hbgroovymame": "hbmame", "model2": "model2", "odin": "odin"}
+
+
+def home():
+    return os.environ.get("FLIPEROS_HOME") or os.path.expanduser("~")
+
+
+def enabled():
+    try:
+        with open(CONF, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                key, sep, value = line.strip().partition("=")
+                if sep and key.strip() == "usage_report":
+                    return value.strip() not in ("0", "off", "no", "false")
+    except OSError:
+        pass
+    return True
+
+
+def key(text, n=40):
+    """A name as the report keeps it: lower case, [a-z0-9_.+-]."""
+    text = re.sub(r"[^a-z0-9_.+-]+", "_", text.lower()).strip("_.")
+    return text[:n]
+
+
+def game_of(argv, roms=None):
+    """(system, emu, core, game) of a command line, or None (not a game: a frontend, a menu)."""
+    if not argv:
+        return None
+    roms = roms or os.path.join(home(), "roms")
+    prog = os.path.basename(argv[0])
+    emu = prog[len("fliperos-"):] if prog.startswith("fliperos-") else prog
+    last = argv[-1] if len(argv) > 1 else ""
+    core = ""
+    for i, arg in enumerate(argv[1:-1], 1):
+        if arg in ("-L", "--libretro") and i + 1 < len(argv):
+            core = re.sub(r"_libretro(\.so)?$", "", os.path.basename(argv[i + 1]))
+    if emu in SET_GAMES:
+        if not last or last.startswith("-"):
+            return None
+        game = os.path.splitext(os.path.basename(last))[0]
+        return SET_GAMES[emu], key(emu), key(core), key(game)
+    if not last or last.startswith("-") or not os.path.isfile(last):
+        return None
+    path = os.path.realpath(last)
+    rel = os.path.relpath(path, os.path.realpath(roms)) if roms else ""
+    parts = rel.split(os.sep)
+    if rel.startswith("..") or len(parts) < 2:
+        system = os.path.basename(os.path.dirname(path))
+    elif parts[0] == "retroarch" and len(parts) > 2:
+        system = parts[1]
+    else:
+        system = parts[0]
+    game = os.path.splitext(os.path.basename(path))[0]
+    return key(system), key(emu), key(core), key(game)
+
+
+def read_fps(path):
+    """(fps, hz) of a fresh line, or None."""
+    try:
+        if time.time() - os.path.getmtime(path) > FRESH:
+            return None
+        with open(path, encoding="utf-8", errors="replace") as f:
+            fields = f.read().split()
+        fps = float(fields[1])
+        hz = float(fields[5]) if len(fields) > 5 else 0.0
+    except (OSError, ValueError, IndexError):
+        return None
+    return fps, hz
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        with open("/proc/%d/stat" % pid) as f:
+            return f.read().split(") ")[-1][:1] != "Z"
+    except OSError:
+        return False
+
+
+def watch(pid, fps_file, sample=SAMPLE, clock=time.monotonic, sleep=time.sleep):
+    """Waits for the game to close: (seconds, fps, hz, slow, fps_seconds)."""
+    start = last = clock()
+    fps_sum = hz_sum = measured = slow = 0.0
+    while alive(pid):
+        sleep(sample)
+        now = clock()
+        step, last = now - last, now
+        got = read_fps(fps_file)
+        if got:
+            fps, hz = got
+            fps_sum += fps * step
+            hz_sum += hz * step
+            measured += step
+            if hz and fps < SLOW * hz:
+                slow += step
+    seconds = clock() - start
+    if not measured:
+        return seconds, None, None, 0, 0
+    return seconds, fps_sum / measured, (hz_sum / measured) or None, slow, measured
+
+
+def log_path():
+    return os.path.join(home(), ".local", "share", "fliperos", "report", "plays.jsonl")
+
+
+def launch(argv):
+    if not enabled():
+        return 0
+    game = game_of(argv)
+    if game is None:
+        return 0
+    pid = int(os.environ.get("FLIPEROS_GAME_PID") or os.getppid())
+    fps_file = os.environ.get("FLIPEROS_FPS_FILE") or os.path.join(
+        os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid(), "fliperos-fps")
+    seconds, fps, hz, slow, measured = watch(pid, fps_file)
+    if seconds < MIN_SECONDS or not enabled():
+        return 0
+    system, emu, core, name = game
+    row = {"at": int(time.time()), "system": system, "emu": emu, "core": core, "game": name,
+           "seconds": int(seconds), "fps": round(fps, 2) if fps is not None else None,
+           "hz": round(hz, 3) if hz else None, "slow": int(slow), "fps_seconds": int(measured)}
+    path = log_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row, separators=(",", ":")) + "\n")
+    return 0
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] != "launch":
+        print("usage: fliperos-playlog launch PROGRAM [ARGUMENTS...]", file=sys.stderr)
+        return 2
+    try:
+        return launch(argv[2:])
+    except Exception as e:            # never in the game's way
+        print("fliperos-playlog: %s" % e, file=sys.stderr)
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

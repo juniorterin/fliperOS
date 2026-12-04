@@ -1,4 +1,4 @@
-**Setup > System** has the rest of the cabinet: latency, services, USB fixes, the password, the cabinet's name, updates, debug mode, lab mode, the cartridge reader's firmware and the boot splash. A second or external disk (it used to be here, as Storage) is now in **Setup > Games > Folders > External storage**: see [External storage](External-storage.md).
+**Setup > System** has the rest of the cabinet: latency, services, USB fixes, the password, the cabinet's name, updates, debug mode, lab mode, the usage report, the cartridge reader's firmware and the boot splash. A second or external disk (it used to be here, as Storage) is now in **Setup > Games > Folders > External storage**: see [External storage](External-storage.md).
 
 <img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/gui/system.webp" width="480" alt="Setup > System">
 
@@ -14,6 +14,7 @@
 | **What's new** | The changelog of each version and the updates installed | [Updates and versions](Updates-and-versions.md#whats-new) |
 | **Debug mode** | Boot and emulator messages on screen, to find a problem | Below |
 | **Lab mode** | Remote help: a temporary internet address to this cabinet | [Remote access](Remote-access.md#lab-mode) |
+| **Usage report** | The anonymous report sent once a day for the FliperOS statistics (on by default) | [Usage report](Usage-report.md) |
 | **Cartridge reader (OSCR)** | The firmware that lets the frontend read cartridges over USB | Below |
 | **Splash screen** | The boot screen theme, with a preview | Below |
 

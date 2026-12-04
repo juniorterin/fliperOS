@@ -1,0 +1,16 @@
+# O relatorio de uso (config/fliperos-report): uma vez por dia, anonimo, ao
+# servidor do FliperOS. O --services-late o chama a cada boot, depois da
+# primeira tela e do update check; o proprio relatorio so manda um a cada 20 h
+# e nada com usage_report=0 (Setup > System > USAGE REPORT).
+[Unit]
+Description=FliperOS: daily anonymous usage report
+ConditionPathExists=/etc/fliperos/installed
+After=NetworkManager.service fliperos-update-check.service
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStartPre=-/usr/bin/nm-online -q -t 120
+ExecStart=/opt/fliperos/bin/fliperos-report send
+StandardOutput=null

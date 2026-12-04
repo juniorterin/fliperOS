@@ -1140,9 +1140,9 @@ const ptBR: Messages = {
     },
     kicker: 'Privacidade',
     title: 'Política de privacidade',
-    updated: 'Última atualização: 13 de novembro de 2026',
+    updated: 'Última atualização: 4 de dezembro de 2026',
     intro:
-      'O FliperOS é um sistema operacional livre e de código aberto para gabinetes de fliperama. Ele não tem contas, nem anúncios, nem servidores próprios que recebam os seus dados. Esta página explica os poucos lugares por onde algum dado passa e o que acontece com ele.',
+      'O FliperOS é um sistema operacional livre e de código aberto para gabinetes de fliperama. Ele não tem contas nem anúncios. O projeto tem um servidor só: o do Matchmaker, que também recebe o relatório de uso anônimo. Esta página explica os poucos lugares por onde algum dado passa e o que acontece com ele.',
     sections: [
       {
         title: 'Backup na nuvem com o Google Drive',
@@ -1170,6 +1170,20 @@ const ptBR: Messages = {
         title: 'Atualizações e downloads',
         paragraphs: [
           'O gabinete procura atualizações do sistema e baixa pacotes do GitHub. Os outros recursos que você mesmo usa (scraping, o downloader, os pacotes de BIOS, o login em sites como o RetroAchievements) falam direto com esses serviços, sob as políticas de privacidade deles.',
+        ],
+      },
+      {
+        title: 'Relatório de uso anônimo',
+        paragraphs: [
+          'Uma vez por dia, o gabinete manda ao servidor do FliperOS um relatório anônimo, para o projeto saber em que hardware e com que jogos o sistema é usado e pôr o trabalho onde importa. Ele vem ligado e se desliga em Setup > System > Usage report ou no painel web (Settings > System). Desligado, nada é enviado e o que esperava para ir é apagado.',
+          'O que vai: um número aleatório criado pelo próprio gabinete (um novo a cada instalação), a versão e o nível de update do FliperOS, a placa de vídeo e o driver, o processador e a memória, o tipo de monitor, a frequência, a resolução e o conector, o fabricante e o modelo do monitor que o cabo informa (nunca o número de série), os controles ligados (nome e código USB), onde ficam as ROMs, o tamanho do disco, quantos jogos há em cada sistema, os emuladores opcionais instalados, os recursos em uso (frontend, Matchmaker, backup na nuvem, painel web, light gun, Pixelcade) e os jogos jogados desde o último relatório, com o tempo e a velocidade (FPS) de cada um.',
+          'O que não vai: o nome do gabinete, o seu nome, senhas, os seus arquivos ou os nomes deles (só o nome de cada jogo), nem o endereço IP. O servidor lê o país pela Cloudflare e não guarda o endereço. Os jogos ficam somados por dia, sem o número do gabinete. Um gabinete que para de mandar o relatório some dos dados depois de 400 dias.',
+        ],
+      },
+      {
+        title: 'Matchmaker (jogo online)',
+        paragraphs: [
+          'O Matchmaker só se conecta quando você o abre. O servidor guarda o apelido e a tag (NICK#tag) da sua identidade, um resumo da chave secreta (nunca a chave), os resultados das partidas e os recordes, os últimos jogos online, as denúncias feitas e recebidas, o horário de cada conexão e quanto do relay da Cloudflare foi usado. O endereço IP de uma identidade nova fica guardado por 7 dias, só para limitar o cadastro em massa. Os jogos passam direto de um gabinete para o outro, não pelo servidor.',
         ],
       },
       {

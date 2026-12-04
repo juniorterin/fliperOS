@@ -33926,5 +33926,172 @@ class BatoceraMediaTests(unittest.TestCase):
             self.assertEqual(web.media_dirs('snap', 'retroarch/snes9x'), [str(home / 'media/snap/retroarch/snes9x')])
 
 
+class UsageReportTests(unittest.TestCase):
+    """O relatorio de uso anonimo (config/fliperos-report) e o que ele conta de
+    cada jogo (config/fliperos-playlog): o servidor que recebe e o
+    server/matchmaker/matchmaker/usage.py (testes em server/matchmaker/tests)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home = self.tmp / 'home'
+        (self.home / 'roms/mame').mkdir(parents=True)
+        (self.home / 'roms/retroarch/snes9x').mkdir(parents=True)
+        self.conf = self.tmp / 'fliperos.conf'
+        self.conf.write_text('cabinet_name=MANGO\nmonitor=arcade-15\nfrequency=15\nboot_resolution=320x240\n'
+                             'orientation=horizontal\nconnector=VGA-1\nlauncher=fliperos\n')
+        self.etc = self.tmp / 'etc'
+        self.etc.mkdir()
+        (self.etc / 'patch-level').write_text('128\n')
+        (self.etc / 'patch-base').write_text('125\n')
+        self.machine = self.tmp / 'machine-id'
+        self.machine.write_text('0123456789abcdef0123456789abcdef\n')
+        self.env = {'FLIPEROS_CONF': str(self.conf), 'FLIPEROS_HOME': str(self.home), 'FLIPEROS_ETC': str(self.etc),
+                    'FLIPEROS_REPORT_DIR': str(self.tmp / 'state'), 'FLIPEROS_MACHINE_ID': str(self.machine),
+                    'FLIPEROS_WEB_MODULE': str(ROOT / 'config/fliperos-web'),
+                    'FLIPEROS_EMULATORS': str(self.tmp / 'no-emulators'), 'FLIPEROS_SETUP': '/bin/true',
+                    'FLIPEROS_SETUP_SCRIPT': str(ROOT / 'fliperos-setup/fliperos-setup')}
+        self.old_env = {k: os.environ.get(k) for k in self.env}
+        os.environ.update(self.env)
+        self.addCleanup(self.restore_env)
+
+    def restore_env(self):
+        for k, v in self.old_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    def playlog(self):
+        return load_script('fliperos_playlog_t', 'config/fliperos-playlog')
+
+    def report(self, url=None):
+        os.environ['FLIPEROS_REPORT_URL'] = url or 'http://127.0.0.1:9/v1/usage'
+        self.addCleanup(os.environ.pop, 'FLIPEROS_REPORT_URL', None)
+        return load_script('fliperos_report_t', 'config/fliperos-report')
+
+    def plays_file(self):
+        path = self.home / '.local/share/fliperos/report/plays.jsonl'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def test_the_game_comes_from_the_command_line_like_the_pixelcade(self):
+        p = self.playlog()
+        rom = self.home / 'roms/retroarch/snes9x/Super Mario World (USA).sfc'
+        rom.write_bytes(b'x')
+        self.assertEqual(p.game_of(['groovymame', 'sf2ce'], str(self.home / 'roms')), ('mame', 'groovymame', '', 'sf2ce'))
+        self.assertEqual(p.game_of(['retroarch', '-L', '/cores/snes9x_libretro.so', str(rom)], str(self.home / 'roms')),
+                         ('snes9x', 'retroarch', 'snes9x', 'super_mario_world_usa'))
+        self.assertIsNone(p.game_of(['groovymame', '-listxml'], str(self.home / 'roms')))
+        self.assertIsNone(p.game_of(['attractplus'], str(self.home / 'roms')))
+
+    def test_fps_against_the_screen_and_nothing_when_off(self):
+        p = self.playlog()
+        fps = self.tmp / 'fps'
+        fps.write_text('123 50.0 keisho - 0 57.524\n')
+        game = subprocess.Popen(['sleep', '0.6'])
+        seconds, f, hz, slow, measured = p.watch(game.pid, str(fps), sample=0.1)
+        game.wait()
+        self.assertAlmostEqual(f, 50.0)
+        self.assertAlmostEqual(hz, 57.524)
+        self.assertGreater(slow, 0)
+        self.assertAlmostEqual(slow, measured)
+        fps.write_text('123 - fightcade - 0\n')              # no layer: the time without the FPS
+        game = subprocess.Popen(['sleep', '0.3'])
+        self.assertEqual(p.watch(game.pid, str(fps), sample=0.1)[1:], (None, None, 0, 0))
+        game.wait()
+        self.conf.write_text('usage_report=0\n')
+        self.assertFalse(p.enabled())
+
+    def test_plays_are_summed_per_game(self):
+        r = self.report()
+        rows = [{'system': 'mame', 'emu': 'groovymame', 'game': 'sf2ce', 'seconds': 100, 'fps': 59.0, 'hz': 60.0,
+                 'slow': 10, 'fps_seconds': 100},
+                {'system': 'mame', 'emu': 'groovymame', 'game': 'sf2ce', 'seconds': 300, 'fps': 60.0, 'hz': 60.0,
+                 'slow': 0, 'fps_seconds': 300},
+                {'system': 'mame', 'emu': 'fightcade', 'game': 'kof98', 'seconds': 50, 'fps': None, 'fps_seconds': 0}]
+        out = r.sum_plays(rows)
+        self.assertEqual((out[0]['game'], out[0]['plays'], out[0]['seconds'], out[0]['fps'], out[0]['slow']),
+                         ('sf2ce', 2, 400, 59.75, 10))
+        self.assertEqual((out[1]['fps'], out[1]['fps_seconds']), (None, 0))
+        big = {'plays': [dict(rows[0], game='g%04d' % i) for i in range(400)]}
+        raw = r.pack(big)
+        self.assertLessEqual(len(raw), r.MAX_URL)
+
+    def serve(self, status):
+        got = []
+
+        class Handler(__import__('http.server').server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                got.append((self.path, self.headers.get('User-Agent')))
+                self.send_response(status)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        httpd = __import__('http.server').server.HTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        return 'http://127.0.0.1:%d/v1/usage' % httpd.server_port, got
+
+    def decode(self, path):
+        raw = path.split('d=', 1)[1]
+        return json.loads(__import__('zlib').decompress(base64.urlsafe_b64decode(raw + '=' * (-len(raw) % 4))))
+
+    def test_send_once_a_day_with_the_games_and_nothing_personal(self):
+        url, got = self.serve(204)
+        r = self.report(url)
+        self.plays_file().write_text(json.dumps({'system': 'mame', 'emu': 'groovymame', 'core': '', 'game': 'sf2ce',
+                                                 'seconds': 600, 'fps': 59.6, 'hz': 59.637, 'slow': 0,
+                                                 'fps_seconds': 590}) + '\n')
+        self.assertEqual(r.send(), 0)
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0][1], 'FliperOS-Report/1')
+        sent = self.decode(got[0][0])
+        self.assertEqual((sent['v'], sent['seq'], sent['level'], sent['base']), (1, 1, 128, 125))
+        self.assertRegex(sent['id'], r'^[0-9a-f]{32}$')
+        self.assertEqual(sent['video']['monitor'], 'arcade-15')
+        self.assertEqual(sent['features']['frontend'], 'fliperos')
+        self.assertEqual(sent['plays'][0]['game'], 'sf2ce')
+        text = json.dumps(sent)
+        self.assertNotIn('MANGO', text)                       # the cabinet's name never goes
+        self.assertNotIn(str(self.home), text)                # nor its paths
+        self.assertFalse(self.plays_file().exists())
+        self.assertFalse((self.plays_file().parent / 'plays.sending.jsonl').exists())
+        self.assertEqual(r.send(), 0)                         # a second boot the same day: nothing
+        self.assertEqual(len(got), 1)
+        self.assertEqual(r.send(now=True), 0)
+        self.assertEqual(self.decode(got[1][0])['seq'], 2)
+        self.assertEqual(self.decode(got[1][0])['id'], sent['id'])
+        self.machine.write_text('another machine\n')         # a cloned disk: another install
+        r.send(now=True)
+        self.assertNotEqual(self.decode(got[2][0])['id'], sent['id'])
+
+    def test_what_did_not_go_waits_and_off_deletes_it(self):
+        url, got = self.serve(503)
+        r = self.report(url)
+        self.plays_file().write_text('{"system": "mame", "game": "sf2ce", "seconds": 60}\n')
+        self.assertEqual(r.send(), 1)
+        waiting = self.plays_file().parent / 'plays.sending.jsonl'
+        self.assertTrue(waiting.exists())
+        self.conf.write_text('usage_report=0\n')
+        self.assertEqual(r.send(now=True), 0)
+        self.assertEqual(len(got), 1)                         # off: nothing more went
+        self.assertFalse(waiting.exists())
+
+    def test_installed_and_started(self):
+        rootfs = (ROOT / 'fliperos-rootfs.sh').read_text()
+        self.assertIn('config/fliperos-report" "$root/opt/fliperos/bin/fliperos-report"', rootfs)
+        self.assertIn('config/fliperos-playlog" "$root/opt/fliperos/bin/fliperos-playlog"', rootfs)
+        self.assertIn('fliperos-report.service', rootfs)
+        self.assertIn('systemctl start --no-block fliperos-report.service',
+                      (ROOT / 'fliperos-setup/fliperos-setup').read_text())
+        for runner in ('config/fliperos-kms-run', 'config/fliperos-x11-run'):
+            self.assertIn('after_game "$playlog" launch "$@"', (ROOT / runner).read_text(), runner)
+        for layer in ('config/fliperos-deflicker.c', 'config/fliperos-vkfps.c'):
+            self.assertIn('screen_hz()', (ROOT / layer).read_text(), layer)
+
+
 if __name__ == '__main__':
     unittest.main()

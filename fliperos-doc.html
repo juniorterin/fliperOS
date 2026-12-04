@@ -2163,7 +2163,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 </ul>
 <p>See also: <a href="#Emulators">Emulators</a>, <a href="#Frontends">Frontends</a>, <a href="#Adding-games">Adding games</a>.</p>
 <h1 id="Setup-System">System Setup</h1>
-<p><strong>Setup &gt; System</strong> has the rest of the cabinet: latency, services, USB fixes, the password, the cabinet's name, updates, debug mode, lab mode, the cartridge reader's firmware and the boot splash. A second or external disk (it used to be here, as Storage) is now in <strong>Setup &gt; Games &gt; Folders &gt; External storage</strong>: see <a href="#External-storage">External storage</a>.</p>
+<p><strong>Setup &gt; System</strong> has the rest of the cabinet: latency, services, USB fixes, the password, the cabinet's name, updates, debug mode, lab mode, the usage report, the cartridge reader's firmware and the boot splash. A second or external disk (it used to be here, as Storage) is now in <strong>Setup &gt; Games &gt; Folders &gt; External storage</strong>: see <a href="#External-storage">External storage</a>.</p>
 <p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/gui/system.webp" width="480" alt="Setup > System"&gt;</p>
 <table>
 <thead>
@@ -2223,6 +2223,11 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <td><strong>Lab mode</strong></td>
 <td>Remote help: a temporary internet address to this cabinet</td>
 <td><a href="#Remote-access-lab-mode">Remote access</a></td>
+</tr>
+<tr>
+<td><strong>Usage report</strong></td>
+<td>The anonymous report sent once a day for the FliperOS statistics (on by default)</td>
+<td><a href="#Usage-report">Usage report</a></td>
 </tr>
 <tr>
 <td><strong>Cartridge reader (OSCR)</strong></td>
@@ -3515,6 +3520,80 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <li>Commands of <code>fliperos-lab</code>: <code>fetch</code>, <code>installed</code>, <code>start</code>, <code>stop</code>, <code>status</code>, <code>cleanup</code>.</li>
 </ul>
 <p>See also: <a href="#Web-panel">Web panel</a>, <a href="#Setup-System">System Setup</a>.</p>
+<h1 id="Usage-report">Usage report</h1>
+<p>Once a day, every FliperOS cabinet sends an anonymous <strong>usage report</strong> to the project's server. It tells which versions, video cards, monitors, controllers, emulators and games are used, and how fast each game runs on each card, so the work goes where it matters. It is on by default.</p>
+<h2 id="Usage-report-turning-it-off">Turning it off</h2>
+<ul>
+<li><strong>Setup &gt; System &gt; Usage report</strong>, or</li>
+<li>the web panel: <strong>Settings &gt; System &gt; Usage report</strong>.</li>
+</ul>
+<p>Turned off, nothing is sent, the games are no longer recorded, and whatever was waiting to go is deleted. The setting is <code>usage_report=0</code> in <code>/etc/fliperos/fliperos.conf</code>.</p>
+<h2 id="Usage-report-what-goes">What goes</h2>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Install</strong></td>
+<td>A random id made by the cabinet (a new one when the disk is cloned or reinstalled: it follows the machine-id), the FliperOS version, update level, the ISO's level and a held version</td>
+</tr>
+<tr>
+<td><strong>Hardware</strong></td>
+<td>Video card(s) and driver, CPU, memory</td>
+</tr>
+<tr>
+<td><strong>Video</strong></td>
+<td>Monitor type, frequency, boot resolution, orientation, connector; the monitor's maker and model from its EDID, <strong>never its serial number</strong></td>
+</tr>
+<tr>
+<td><strong>Controllers</strong></td>
+<td>Name, USB code, USB or Bluetooth</td>
+</tr>
+<tr>
+<td><strong>Storage</strong></td>
+<td>Where the ROMs are (internal disk, USB, Batocera disk, network folder), the disk's size and free space, how many games each system has</td>
+</tr>
+<tr>
+<td><strong>Extras</strong></td>
+<td>The optional emulators installed, how many custom games</td>
+</tr>
+<tr>
+<td><strong>Features</strong></td>
+<td>The frontend, and whether the Matchmaker, cloud backup, web panel, light gun, Pixelcade/ZeDMD and Bluetooth are in use</td>
+</tr>
+<tr>
+<td><strong>Games</strong></td>
+<td>The games played since the last report: times, minutes, and the speed (FPS against the screen's rate)</td>
+</tr>
+<tr>
+<td><strong>Days</strong></td>
+<td>The days the cabinet was on</td>
+</tr>
+</tbody>
+</table>
+<h2 id="Usage-report-what-never-goes">What never goes</h2>
+<ul>
+<li>the cabinet's name, your name, passwords;</li>
+<li>your files or their names (only each game's name);</li>
+<li>the IP address: the server reads the country through Cloudflare and keeps no address.</li>
+</ul>
+<p>The games are summed per day on the server, without the cabinet's id. An install that stops sending leaves the data after 400 days. The full policy is on the site: <a href="https://fliperos.juniorter.in/en/privacy">Privacy</a>.</p>
+<h2 id="Usage-report-seeing-it">Seeing it</h2>
+<p><code>fliperos-report show</code> prints the report that would go (JSON) and sends nothing:</p>
+<pre><code>sudo /opt/fliperos/bin/fliperos-report show
+</code></pre>
+<p><code>sudo /opt/fliperos/bin/fliperos-report send --now</code> sends it now.</p>
+<h2 id="Usage-report-how-it-works">How it works</h2>
+<ul>
+<li><strong>When:</strong> <code>fliperos-report.service</code> runs at every boot, after the first screen and the update check (<code>fliperos-setup --services-late</code>). It sends at most one report every 20 hours, and keeps what did not go for the next boot.</li>
+<li><strong>The games:</strong> <code>fliperos-playlog</code> runs next to every game that <code>fliperos-kms-run</code> and <code>fliperos-x11-run</code> open, so it counts the games of every frontend, the web panel, the Matchmaker and the boot game. It writes one line per game to <code>~/.local/share/fliperos/report/plays.jsonl</code>.</li>
+<li><strong>The speed:</strong> the video layers write the screen's refresh rate next to the FPS in <code>$XDG_RUNTIME_DIR/fliperos-fps</code>, and <code>fliperos-playlog</code> compares the two. A game they do not see keeps its time without the FPS.</li>
+<li><strong>The server:</strong> <code>GET /v1/usage</code> on the <a href="#Matchmaker">Matchmaker</a> server (<code>server/matchmaker/matchmaker/usage.py</code>). The numbers appear in the project's admin area.</li>
+</ul>
 <h1 id="Frontends">Frontends</h1>
 <p>A frontend is the game list: it shows your games with their art and opens each one in the right emulator. FliperOS has its own, made for the tube, and installs the well-known ones if you prefer them.</p>
 <p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/anim/frontend-list.webp" width="480" alt="The FliperOS frontend: game list"></p>

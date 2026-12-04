@@ -12318,7 +12318,7 @@ class SetupGroupsTests(Base):
                                                        "scraper", "romlist", "return"])
         # O Storage saiu de System: e Games > Folders > External storage.
         self.assertEqual(order["screen_setup_system"], ["latency", "services", "quirks", "password", "cabinetname", "update", "version",
-                                                        "whatsnew", "debug", "lab", "oscr", "splash", "return"])
+                                                        "whatsnew", "debug", "lab", "usage", "oscr", "splash", "return"])
         self.assertIn("games) screen_setup_games ;;", menu)
         self.assertIn("system) screen_setup_system ;;", menu)
 

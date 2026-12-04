@@ -1139,9 +1139,9 @@ const enUS = {
     },
     kicker: 'Privacy',
     title: 'Privacy policy',
-    updated: 'Last updated: November 13, 2026',
+    updated: 'Last updated: December 4, 2026',
     intro:
-      'FliperOS is a free, open-source operating system for arcade cabinets. It has no accounts, no ads and no servers of its own that receive your data. This page explains the few places where data moves, and what happens to it.',
+      'FliperOS is a free, open-source operating system for arcade cabinets. It has no accounts and no ads. The project has one server: the Matchmaker’s, which also receives the anonymous usage report. This page explains the few places where data moves, and what happens to it.',
     sections: [
       {
         title: 'Cloud backup with Google Drive',
@@ -1169,6 +1169,20 @@ const enUS = {
         title: 'Updates and downloads',
         paragraphs: [
           'The cabinet checks for system updates and downloads packages from GitHub. Other features you start yourself (scraping, the downloader, BIOS packs, sign-in to sites such as RetroAchievements) talk directly to those services, under their own privacy policies.',
+        ],
+      },
+      {
+        title: 'Anonymous usage report',
+        paragraphs: [
+          'Once a day, the cabinet sends the FliperOS server an anonymous report, so the project knows on which hardware and with which games the system is used, and puts the work where it matters. It is on by default and is turned off in Setup > System > Usage report or in the web panel (Settings > System). Turned off, nothing is sent and what was waiting is deleted.',
+          'What goes: a random number made by the cabinet itself (a new one for each installation), the FliperOS version and update level, the video card and driver, the processor and memory, the monitor type, frequency, resolution and connector, the maker and model of the monitor that the cable reports (never its serial number), the controllers plugged in (name and USB code), where the ROMs are, the disk size, how many games each system has, the optional emulators installed, the features in use (frontend, Matchmaker, cloud backup, web panel, light gun, Pixelcade) and the games played since the last report, with the time and speed (FPS) of each.',
+          'What does not go: the cabinet’s name, your name, passwords, your files or their names (only each game’s name), or the IP address. The server reads the country through Cloudflare and does not keep the address. Games are summed per day, without the cabinet’s number. A cabinet that stops sending the report leaves the data after 400 days.',
+        ],
+      },
+      {
+        title: 'Matchmaker (online play)',
+        paragraphs: [
+          'The Matchmaker connects only while you have it open. The server keeps your identity’s nickname and tag (NICK#tag), a hash of its secret key (never the key), match results and records, the last games played online, reports made and received, the time of each connection and how much of the Cloudflare relay was used. The IP address of a new identity is kept for 7 days, only to limit mass sign-ups. Games go straight from one cabinet to the other, not through the server.',
         ],
       },
       {

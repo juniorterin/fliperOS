@@ -1,0 +1,429 @@
+#!/usr/bin/env python3
+"""The daily usage report: once a day, anonymous, to the FliperOS server
+(server/matchmaker/matchmaker/usage.py, the admin's statistics). On by
+default; Setup > System > USAGE REPORT (usage_report=0 in
+/etc/fliperos/fliperos.conf) turns it off, and then nothing is sent and what
+was waiting is deleted.
+
+    fliperos-report send        what fliperos-report.service runs (fliperos-setup --services-late):
+                                at most one report every MIN_GAP hours
+    fliperos-report send --now  now, whatever the time of the last one
+    fliperos-report show        the report that would go (JSON), sending nothing
+
+What goes (and nothing else: no name of the cabinet, no address, no file
+names but the games'):
+- **Install:** a random id made here (a new one when the machine-id changes:
+  a cloned disk is another cabinet), the FliperOS version, update level, the
+  ISO's level and a held version.
+- **Hardware:** video card(s) and driver, CPU, memory.
+- **Video:** monitor type, frequency, boot resolution, orientation, connector,
+  and the monitor's maker/model from its EDID (never its serial number).
+- **Controllers:** name, USB ids, USB or Bluetooth.
+- **Storage:** where the ROMs are (internal disk, USB, Batocera disk, network
+  folder), the disk's size and free space, how many games per system.
+- **Extras:** the optional emulators installed, how many custom games.
+- **Features:** frontend, Matchmaker, cloud backup, web panel, light gun,
+  Pixelcade/ZeDMD, Bluetooth.
+- **Games played:** since the last report, from fliperos-playlog, with the
+  FPS against the screen's rate.
+- **Days:** the days the cabinet was on.
+
+The server reads the country from Cloudflare and never keeps the address.
+"""
+import base64
+import glob
+import hashlib
+import importlib.util
+import json
+import os
+import secrets
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import zlib
+from importlib.machinery import SourceFileLoader
+
+ENV = os.environ.get
+CONF = ENV("FLIPEROS_CONF", "/etc/fliperos/fliperos.conf")
+ETC = ENV("FLIPEROS_ETC", "/etc/fliperos")
+STATE = ENV("FLIPEROS_REPORT_DIR", "/var/lib/fliperos/report")
+URL = ENV("FLIPEROS_REPORT_URL", "https://fliperos-matchmaker.juniorter.in/v1/usage")
+WEB = ENV("FLIPEROS_WEB_MODULE", "/opt/fliperos/bin/fliperos-web")
+EMULATORS = ENV("FLIPEROS_EMULATORS", "/opt/fliperos/bin/fliperos-emulators")
+MACHINE_ID = ENV("FLIPEROS_MACHINE_ID", "/etc/machine-id")
+USER_AGENT = "FliperOS-Report/1"
+MIN_GAP = 20 * 3600         # seconds between two reports
+MAX_URL = 5800              # the base64 of the report (the server takes 6000)
+MAX_PLAYS = 50
+
+
+def load_web():
+    path = WEB if os.path.exists(WEB) else os.path.join(os.path.dirname(os.path.abspath(__file__)), "fliperos-web")
+    loader = SourceFileLoader("fliperos_web", path)
+    spec = importlib.util.spec_from_loader("fliperos_web", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def number(path):
+    text = read(path).strip()
+    return int(text) if text.isdigit() else None
+
+
+def conf():
+    out = {}
+    for line in read(CONF).splitlines():
+        k, sep, v = line.partition("=")
+        if sep and not line.startswith("#"):
+            out[k.strip()] = v.strip()
+    return out
+
+
+def enabled(c=None):
+    return (c if c is not None else conf()).get("usage_report", "1") not in ("0", "off", "no", "false")
+
+
+# -- The state: /var/lib/fliperos/report (root's) --
+
+def state_path():
+    return os.path.join(STATE, "state.json")
+
+
+def load_state():
+    try:
+        s = json.loads(read(state_path()) or "{}")
+    except ValueError:
+        s = {}
+    return s if isinstance(s, dict) else {}
+
+
+def save_state(s):
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    tmp = state_path() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(s, f)
+    os.replace(tmp, state_path())
+
+
+def machine():
+    """A hash of the machine-id (never the id itself): it changing makes a new install id."""
+    return hashlib.sha256(read(MACHINE_ID).strip().encode()).hexdigest()[:16]
+
+
+def identity(s):
+    """The install id, new when there is none or the machine-id changed."""
+    m = machine()
+    if not s.get("id") or s.get("machine") != m:
+        s.update(id=secrets.token_hex(16), machine=m, seq=0, days=[])
+    return s["id"]
+
+
+# -- What goes --
+
+def gpus(web):
+    out = []
+    for row in web.parse_lspci(web.cmd_out(["lspci", "-D", "-nn", "-vmm", "-k"])):
+        cls = row.get("class", "").lower()
+        if "vga" in cls or "display" in cls or "3d" in cls:
+            name = " ".join(x for x in (row.get("vendor"), row.get("device")) if x)
+            out.append({"name": name[:80], "driver": row.get("driver") or None, "ids": row.get("ids") or None})
+    return out[:4]
+
+
+def ram_gb(web):
+    for line in read(os.path.join(web.PROC, "meminfo")).splitlines():
+        if line.startswith("MemTotal:"):
+            return round(int(line.split()[1]) / 1048576)
+    return None
+
+
+def monitors(web):
+    out = []
+    for m in web.hw_monitors():
+        if not m.get("maker") and not m.get("name"):
+            continue                    # no EDID (most CRTs on VGA): the connector is in "video"
+        out.append({"maker": m.get("maker") or None, "name": m.get("name") or None, "year": m.get("year") or None,
+                    "digital": m.get("digital") if "digital" in m else None,
+                    "connector": (m.get("connector") or "").split("-", 1)[-1] or None})
+    return out[:4]
+
+
+def pads(web):
+    seen, out = set(), []
+    for p in web.parse_inputs(read(os.path.join(web.PROC, "bus/input/devices"))):
+        if p.get("kind") == "keyboard":
+            continue
+        k = (p.get("name"), p.get("ids"))
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append({"name": p.get("name"), "ids": p.get("ids") if "?" not in (p.get("ids") or "?") else None,
+                    "bus": p.get("bus"), "kind": p.get("kind")})
+    return out[:16]
+
+
+def mount_of(path):
+    """(mount point, filesystem type) of a path, from /proc/mounts."""
+    best = ("/", "")
+    for line in read("/proc/mounts").splitlines():
+        parts = line.split()
+        if len(parts) >= 3:
+            point = parts[1].replace("\\040", " ")
+            if (path == point or path.startswith(point.rstrip("/") + "/")) and len(point) >= len(best[0]):
+                best = (point, parts[2])
+    return best
+
+
+def storage(web):
+    roms = os.path.realpath(os.path.join(web.player_home(), "roms"))
+    point, fs = mount_of(roms)
+    if fs in ("cifs", "smb3", "nfs", "nfs4", "autofs") or "/network" in roms:
+        method = "network"
+    elif "/batocera" in roms or os.path.basename(point).lower().startswith("share"):
+        method = "batocera"
+    elif point.startswith(("/media/", "/mnt/", "/run/media/")):
+        method = "external"         # a second disk or a USB one (Setup > Folders > External storage)
+    else:
+        method = "internal"
+    out = {"method": method}
+    try:
+        st = os.statvfs(roms)
+        out["disk_gb"] = round(st.f_blocks * st.f_frsize / 1e9)
+        out["free_gb"] = round(st.f_bavail * st.f_frsize / 1e9)
+    except OSError:
+        pass
+    games = {}
+    try:
+        systems = web.systems()
+    except Exception:
+        systems = []
+    for system in systems:
+        rows, _, _ = web.read_romlist(system)
+        n = len(rows)
+        if not n:
+            try:
+                n = sum(1 for e in os.scandir(system["folder"])
+                        if e.is_file() and os.path.splitext(e.name)[1].lstrip(".").lower() in system["extensions"])
+            except OSError:
+                n = 0
+        if n:
+            k = system["key"].replace("/", ".").lower()
+            games[k] = games.get(k, 0) + n
+    out["games"] = dict(sorted(games.items(), key=lambda kv: -kv[1])[:100])
+    return out
+
+
+def extras():
+    try:
+        out = subprocess.run([EMULATORS, "list"], capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    names = []
+    for line in out.splitlines():
+        parts = line.split("|")
+        if len(parts) >= 3 and parts[1] == "1" and parts[2] != "image":
+            names.append(parts[0])
+    return names
+
+
+def custom_games(web):
+    return len(glob.glob(os.path.join(web.player_home(), "roms", "custom", "*", "*.sh")))
+
+
+def service_on(name):
+    try:
+        return subprocess.run(["systemctl", "is-active", "--quiet", name], timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def features(web, c, pad_rows):
+    home = web.player_home()
+    rclone = read(os.path.join(home, ".config", "rclone", "rclone.conf"))
+    return {"frontend": c.get("launcher") or None,
+            "matchmaker": os.path.exists(os.path.join(home, ".config", "fliperos", "online.key")),
+            "cloud": "[" in rclone,
+            "web_panel": service_on("fliperos-web.service"),
+            "lightgun": any(p.get("ids") == "0b9a:016a" or "gun" in (p.get("name") or "").lower() for p in pad_rows),
+            "pixelcade": os.access(os.path.join(home, "pixelcade", "pixelweb"), os.X_OK),
+            "zedmd": os.access(os.path.join(home, "zedmd", "dmdserver"), os.X_OK),
+            "bluetooth": any(p.get("bus") == "Bluetooth" for p in pad_rows)}
+
+
+def setup_version(web):
+    try:
+        return web.version() or None
+    except Exception:
+        return None
+
+
+# -- The games played (fliperos-playlog) --
+
+def plays_paths(web):
+    folder = os.path.join(web.player_home(), ".local", "share", "fliperos", "report")
+    return os.path.join(folder, "plays.jsonl"), os.path.join(folder, "plays.sending.jsonl")
+
+
+def take_plays(web):
+    """The new plays move to plays.sending.jsonl (the playlog writes a new
+    plays.jsonl meanwhile); one that did not go stays there for the next time."""
+    live, sending = plays_paths(web)
+    if os.path.exists(live):
+        with open(sending, "a", encoding="utf-8") as out:
+            out.write(read(live))
+        os.unlink(live)
+    rows = []
+    for line in read(sending).splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("game") and row.get("system"):
+            rows.append(row)
+    return rows
+
+
+def sum_plays(rows):
+    """One entry per game: the times it opened, its seconds and the FPS average."""
+    out = {}
+    for r in rows:
+        k = (r.get("system"), r.get("emu") or "", r.get("core") or "", r.get("game"))
+        p = out.setdefault(k, {"system": k[0], "emu": k[1], "core": k[2], "game": k[3], "plays": 0, "seconds": 0,
+                               "fps_w": 0.0, "hz_w": 0.0, "slow": 0, "fps_seconds": 0})
+        p["plays"] += 1
+        p["seconds"] += int(r.get("seconds") or 0)
+        m = int(r.get("fps_seconds") or 0)
+        if r.get("fps") is not None and m:
+            p["fps_w"] += float(r["fps"]) * m
+            p["hz_w"] += float(r.get("hz") or 0) * m
+            p["fps_seconds"] += m
+            p["slow"] += int(r.get("slow") or 0)
+    rows = []
+    for p in sorted(out.values(), key=lambda p: -p["seconds"]):
+        m = p.pop("fps_seconds")
+        fps_w, hz_w = p.pop("fps_w"), p.pop("hz_w")
+        p.update(fps=round(fps_w / m, 2) if m else None, hz=round(hz_w / m, 3) if m and hz_w else None,
+                 fps_seconds=m)
+        rows.append(p)
+    return rows
+
+
+def build(web, s, plays):
+    c = conf()
+    pad_rows = pads(web)
+    return {
+        "v": 1, "id": identity(s), "seq": s.get("seq", 0) + 1, "days": sorted(set(s.get("days", [])))[-35:],
+        "version": setup_version(web), "level": number(os.path.join(ETC, "patch-level")),
+        "base": number(os.path.join(ETC, "patch-base")), "hold": number(os.path.join(ETC, "update-hold")),
+        "hw": {"gpus": gpus(web), "cpu": (web.hw_cpu().get("model") or None), "ram_gb": ram_gb(web)},
+        "video": {"monitor": c.get("monitor") or None, "frequency": c.get("frequency") or None,
+                  "boot": c.get("boot_resolution") or None, "orientation": c.get("orientation") or None,
+                  "connector": c.get("connector") or None},
+        "monitors": monitors(web), "pads": pad_rows, "storage": storage(web),
+        "extras": extras(), "custom_games": custom_games(web),
+        "features": features(web, c, pad_rows),
+        "plays": sum_plays(plays)[:MAX_PLAYS],
+    }
+
+
+def pack(report):
+    """The report for the URL; the least played games go first if it does not fit."""
+    while True:
+        raw = base64.urlsafe_b64encode(zlib.compress(json.dumps(report, separators=(",", ":")).encode(), 9))
+        raw = raw.rstrip(b"=").decode()
+        if len(raw) <= MAX_URL or not report["plays"]:
+            return raw
+        report["plays"] = report["plays"][:-5]
+
+
+def post(raw):
+    """204 kept, 400 refused (it will never go), or None (try again next time)."""
+    req = urllib.request.Request(URL + "?d=" + raw, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return 400 if e.code == 400 else None
+    except (OSError, ValueError):
+        return None
+
+
+def forget(web):
+    """Off: nothing waits to go."""
+    for path in plays_paths(web):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    s = load_state()
+    if s.get("days"):
+        s["days"] = []
+        save_state(s)
+
+
+def send(now=False, show=False):
+    web = load_web()
+    if not enabled():
+        forget(web)
+        if show:
+            print("usage report: off (Setup > System > USAGE REPORT)")
+        return 0
+    s = load_state()
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    if show:
+        s = dict(s)
+        identity(s)
+        s["days"] = sorted(set(s.get("days", [])) | {today})
+        report = build(web, s, [])
+        live, sending = plays_paths(web)
+        rows = []
+        for path in (sending, live):
+            for line in read(path).splitlines():
+                try:
+                    rows.append(json.loads(line))
+                except ValueError:
+                    pass
+        report["plays"] = sum_plays(rows)[:MAX_PLAYS]
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 0
+    identity(s)
+    s["days"] = sorted(set(s.get("days", [])) | {today})[-35:]
+    save_state(s)
+    if not now and time.time() - s.get("last", 0) < MIN_GAP:
+        return 0
+    report = build(web, s, take_plays(web))
+    status = post(pack(report))
+    if status is None:
+        save_state(s)
+        return 1
+    s.update(seq=report["seq"], days=[], last=time.time())
+    save_state(s)
+    try:
+        os.unlink(plays_paths(web)[1])
+    except OSError:
+        pass
+    return 0 if status == 204 else 1
+
+
+def main(argv):
+    if len(argv) >= 2 and argv[1] == "show":
+        return send(show=True)
+    if len(argv) >= 2 and argv[1] == "send":
+        return send(now="--now" in argv[2:])
+    print(__doc__.split("\n\n")[1], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

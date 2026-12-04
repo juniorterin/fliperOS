@@ -432,6 +432,11 @@ cp -r "$src/config/link-nvram" "$root/usr/local/share/fliperos/link-nvram"
 # Updates sem ISO nova (patches do updates/index, em ordem), perguntados no
 # boot pelo fliperos-tty1.
 install -Dm755 "$src/config/fliperos-update" "$root/opt/fliperos/bin/fliperos-update"
+# O relatorio de uso anonimo de cada dia (fliperos-report.service, pelo
+# --services-late) e o que ele conta de cada jogo (o fliperos-playlog, ao lado
+# do jogo no fliperos-kms-run e no fliperos-x11-run).
+install -Dm755 "$src/config/fliperos-report" "$root/opt/fliperos/bin/fliperos-report"
+install -Dm755 "$src/config/fliperos-playlog" "$root/opt/fliperos/bin/fliperos-playlog"
 # catver.ini, nplayers.ini e controls.xml do ROM cleaner (config/romclean):
 # os desta pasta valem quando o romset nao traz os dele (lib/romclean.sh); e
 # onde ele guarda o que leu do XML do MAME.
@@ -878,7 +883,7 @@ ln -sfn /etc/systemd/system/fliperos-services-late.timer \
   "$root/etc/systemd/system/timers.target.wants/fliperos-services-late.timer"
 # O update do FliperOS: procurado em segundo plano depois da primeira tela
 # (o --services-late liga o check) e aplicado ao desligar.
-for unit in fliperos-update-check.service fliperos-update-shutdown.service; do
+for unit in fliperos-update-check.service fliperos-update-shutdown.service fliperos-report.service; do
   install -Dm644 "$src/config/$unit" "$root/etc/systemd/system/$unit"
 done
 ln -sfn /etc/systemd/system/fliperos-update-shutdown.service \

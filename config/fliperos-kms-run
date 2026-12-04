@@ -66,6 +66,10 @@ padcolor=${FLIPEROS_PADCOLOR_TOOL:-/opt/fliperos/bin/fliperos-padcolor}
 # terminar um jogo (config/fliperos-haptic; sem joypad com rumble, nada).
 haptic=${FLIPEROS_HAPTIC_TOOL:-/opt/fliperos/bin/fliperos-haptic}
 [[ -x $haptic ]] && after_game "$haptic" launch "$@"
+# Cada jogo para o relatorio de uso (config/fliperos-playlog: o tempo e o FPS
+# contra a taxa da tela; nada com o relatorio desligado).
+playlog=${FLIPEROS_PLAYLOG:-/opt/fliperos/bin/fliperos-playlog}
+[[ -x $playlog ]] && after_game "$playlog" launch "$@"
 # A config do FliperOS entra por cima da do usuario (ver o cabecalho de
 # config/retroarch.cfg). Fica aqui, e nao em quem chama, porque a sessao de
 # boot so passa o nome do binario.

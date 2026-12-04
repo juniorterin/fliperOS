@@ -45,6 +45,7 @@ The Setup is **`fliperos-setup`**, written in Bash: a graphical carousel on the 
 | [Power and volume buttons](Power-and-volume-buttons.md) | What the power button does on each screen, the volume keys, shutting down |
 | [Desktop and theme](Desktop.md) | LXDE, the programs in the menu, disks, the controller as a mouse, the Dracula theme |
 | [Remote access](Remote-access.md) | SSH and SFTP, the network share, AI assistants, lab mode |
+| [Usage report](Usage-report.md) | The anonymous daily report for the FliperOS statistics: what goes, how to turn it off |
 
 ## Frontends
 

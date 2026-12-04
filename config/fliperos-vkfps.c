@@ -11,7 +11,7 @@
  * fliperos-x11-client ligam), e ela fica no vkQueuePresentKHR.
  *
  * O FPS: a cada segundo grava $XDG_RUNTIME_DIR/fliperos-fps (FLIPEROS_FPS_FILE
- * troca o arquivo) na mesma linha da camada OpenGL, "pid fps programa - filtro";
+ * troca o arquivo) na mesma linha da camada OpenGL, "pid fps programa - filtro hz";
  * o programa e o FLIPEROS_DEFLICKER_APP (o nome na tabela do fliperos-x11-run)
  * ou o do processo.
  *
@@ -726,22 +726,53 @@ static void scan_rows(int h, float *rows, float *dark)
 }
 
 #define CARDS 8
+static int fds[CARDS], fds_opened;
+
+static void drm_open(void)
+{
+    if (fds_opened)
+        return;
+    const char *card = getenv("FLIPEROS_DRM_CARD");
+    char path[32];
+    for (int n = 0; n < CARDS; n++) {
+        snprintf(path, sizeof(path), "/dev/dri/card%d", n);
+        fds[n] = card && n ? -1 : open(card ? card : path, O_RDWR | O_CLOEXEC);
+    }
+    fds_opened = 1;
+}
+
+/* screen_hz: a taxa do modo ativo da tela (a mesma conta da camada OpenGL),
+ * o 6o campo da linha do FPS (config/fliperos-playlog). */
+static double screen_hz(void)
+{
+    double hz = 0.0;
+    drm_open();
+    for (int n = 0; n < CARDS && hz <= 0.0; n++) {
+        drmModeResPtr res = fds[n] < 0 ? NULL : drmModeGetResources(fds[n]);
+        for (int i = 0; res && i < res->count_crtcs && hz <= 0.0; i++) {
+            drmModeCrtcPtr crtc = drmModeGetCrtc(fds[n], res->crtcs[i]);
+            if (crtc && crtc->mode_valid && crtc->mode.htotal && crtc->mode.vtotal) {
+                hz = crtc->mode.clock * 1000.0 / ((double)crtc->mode.htotal * crtc->mode.vtotal);
+                if (crtc->mode.flags & DRM_MODE_FLAG_INTERLACE)
+                    hz *= 2.0;
+                if (crtc->mode.flags & DRM_MODE_FLAG_DBLSCAN)
+                    hz /= 2.0;
+            }
+            drmModeFreeCrtc(crtc);
+        }
+        drmModeFreeResources(res);
+    }
+    return hz;
+}
+
 static int interlaced(void)
 {
-    static int fds[CARDS], opened, frames, state;
+    static int frames, state;
     if (forced)
         return 1;
     if (frames++ % 30)
         return state;
-    if (!opened) {
-        const char *card = getenv("FLIPEROS_DRM_CARD");
-        char path[32];
-        for (int n = 0; n < CARDS; n++) {
-            snprintf(path, sizeof(path), "/dev/dri/card%d", n);
-            fds[n] = card && n ? -1 : open(card ? card : path, O_RDWR | O_CLOEXEC);
-        }
-        opened = 1;
-    }
+    drm_open();
     state = 0;
     for (int n = 0; n < CARDS && !state; n++) {
         drmModeResPtr res = fds[n] < 0 ? NULL : drmModeGetResources(fds[n]);
@@ -1618,7 +1649,8 @@ static void fps_tick(int filtering)
         snprintf(tmp, sizeof(tmp), "%s.%d", path, (int)getpid());
         FILE *f = fopen(tmp, "w");
         if (f) {
-            fprintf(f, "%d %.1f %s - %d\n", (int)getpid(), count / (now - start), name_buf, filtering);
+            fprintf(f, "%d %.1f %s - %d %.3f\n", (int)getpid(), count / (now - start), name_buf, filtering,
+                    screen_hz());
             fclose(f);
             if (rename(tmp, path))
                 unlink(tmp);

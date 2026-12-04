@@ -27,6 +27,7 @@
   - [Power and volume buttons](Power-and-volume-buttons.md)
   - [Desktop and theme](Desktop.md)
   - [Remote access](Remote-access.md)
+  - [Usage report](Usage-report.md)
 
 **Frontends**
 

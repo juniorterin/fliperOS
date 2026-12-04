@@ -234,6 +234,7 @@ screen_setup_system() {
       "whatsnew|What's new|The changelog of each FliperOS version and the updates installed." \
       "debug|Debug mode ($(debug_enabled && echo on || echo off))|Show boot and emulator messages on screen to find a problem." \
       "lab|Lab mode ($(lab_enabled && echo on || echo off))|Remote help: a temporary internet address to this cabinet." \
+      "usage|Usage report ($(usage_report_state))|An anonymous report once a day for the FliperOS statistics." \
       "oscr|Cartridge reader (OSCR)|The firmware that lets the frontend read cartridges over USB." \
       "splash|Splash screen|The boot screen theme, with a preview." \
       "return|Return|Back to Setup.") || return 0
@@ -249,6 +250,7 @@ screen_setup_system() {
       whatsnew) screen_whatsnew ;;
       debug) screen_debug ;;
       lab) screen_lab ;;
+      usage) screen_usage_report ;;
       oscr) screen_oscr_firmware ;;
       splash) screen_splash ;;
       return) return 0 ;;
@@ -2710,6 +2712,23 @@ screen_debug() {
   fi
   ui_msg "Debug mode" "Debug mode is $(debug_enabled && echo on || echo off)." "" \
     "Frontends and emulators follow it now; the boot, after a restart."
+}
+
+# ── Relatorio de uso ─────────────────────────────────────────────
+# lib/system.sh usage_report_*: o relatorio anonimo de cada dia
+# (config/fliperos-report), ligado de fabrica.
+screen_usage_report() {
+  if [[ $(usage_report_state) == on ]]; then
+    ui_yesno "Usage report" "Stop sending the anonymous usage report? It tells the FliperOS project which versions, video cards, monitors, controllers and games are used, so the work goes where it matters. No name, address or personal file goes in it." no ||
+      return 0
+    usage_report_set off
+  else
+    ui_yesno "Usage report" "Send the anonymous usage report again, once a day? Versions, hardware, monitor, controllers, emulators and the games played (with their speed). No name, address or personal file goes in it." yes ||
+      return 0
+    usage_report_set on
+  fi
+  ui_msg "Usage report" "Usage report is $(usage_report_state)." "" \
+    "What it sends: fliperos.juniorter.in/en/privacy"
 }
 
 # ── Modo lab ─────────────────────────────────────────────────────
