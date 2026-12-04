@@ -33308,6 +33308,20 @@ class RomPackTests(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertTrue((dst / 'roms/retroarch/mednafen_saturn/cotton2.zip').exists())
 
+    def test_a_file_dated_before_1980_still_goes_in_the_package(self):
+        # A arte copiada do Batocera com a data zerada (1970): o zip recusava
+        # (ValueError) no fim, sem motivo na tela, e deixava o .making na pasta.
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / 'src'
+            self.put(src, 'roms/mame/sf2.zip')
+            self.put(src, 'media/snap/mame/sf2.png')
+            os.utime(src / 'media/snap/mame/sf2.png', (86400, 86400))
+            done = self.run_tool(src, 'create', '--target', 'mame', '--title', 'Velho', '--game', 'sf2')
+            self.assertEqual(done.returncode, 0, done.stderr)
+            with zipfile.ZipFile(src / 'pk' / 'Velho.fliperos-mame.zip') as zf:
+                self.assertEqual(zf.getinfo('media/snap/mame/sf2.png').date_time[0], 1980)
+            self.assertEqual([p.name for p in (src / 'pk').iterdir()], ['Velho.fliperos-mame.zip'])
+
     def test_a_package_with_its_own_group_becomes_a_system(self):
         with tempfile.TemporaryDirectory() as tmp:
             src, dst = Path(tmp) / 'src', Path(tmp) / 'dst'

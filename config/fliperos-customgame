@@ -1119,7 +1119,8 @@ def cmd_pack(args):
                 for path, arc in extras + [(p, base + "/" + r) for p, r in files]:
                     ext = path.rsplit(".", 1)[-1].lower() if "." in os.path.basename(path) else ""
                     method = zipfile.ZIP_STORED if ext in STORED_EXTS else zipfile.ZIP_DEFLATED
-                    info = zipfile.ZipInfo.from_file(path, arc)
+                    # Um arquivo de antes de 1980 (data zerada, copiado de outro sistema) vai com 1980.
+                    info = zipfile.ZipInfo.from_file(path, arc, strict_timestamps=False)
                     info.compress_type = method
                     with open(path, "rb") as src, zf.open(info, "w", force_zip64=True) as dst:
                         while True:
