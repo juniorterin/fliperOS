@@ -90,3 +90,108 @@ def audit(db, limit=100):
     return [{"at": r["at"], "who": r["who"], "op": r["op"], "target": r["target"],
              "name": "%s#%s" % (r["nick"], r["tag"]) if r["nick"] else None,
              "detail": json.loads(r["detail"]) if r["detail"] else None} for r in rows]
+
+
+# -- The cabinets' usage report (usage.py): the Cabinets, Games and Community pages --
+
+def count(values, top=20):
+    """[{"name", "n"}] of the most common values (None left out), the most first."""
+    out = {}
+    for v in values:
+        if v is not None and v != "":
+            out[v] = out.get(v, 0) + 1
+    return [{"name": k, "n": n} for k, n in sorted(out.items(), key=lambda kv: (-kv[1], str(kv[0])))[:top]]
+
+
+def disk_band(gb):
+    return "<=128" if gb <= 128 else "<=512" if gb <= 512 else "<=2048" if gb <= 2048 else ">2048"
+
+
+def installs(db, now, tz=0):
+    today = day_of(now, tz)
+    days = [day_name(d) for d in range(today - 89, today + 1)]
+    active = {r[0]: r[1] for r in db.execute("SELECT day, COUNT(*) FROM install_days WHERE day >= ? GROUP BY day",
+                                             (days[0],))}
+    new = {r[0]: r[1] for r in db.execute(
+        "SELECT date(first, 'unixepoch') d, COUNT(*) FROM installs WHERE first >= ? GROUP BY d", (now - 90 * DAY,))}
+    rows = db.execute("SELECT * FROM installs WHERE last >= ?", (now - 30 * DAY,)).fetchall()
+    data = [json.loads(r["data"]) for r in rows]
+    newest = max([r["level"] for r in rows if r["level"] is not None] or [0])
+    pads, monitors, gpus = [], [], []
+    for d in data:
+        pads += {(p.get("name") or p.get("ids") or "?") for p in d.get("pads", []) if p.get("kind") != "keyboard"}
+        monitors += {" ".join(x for x in (m.get("maker"), m.get("name")) if x) or None for m in d.get("monitors", [])}
+        gpus += {g.get("name") for g in d.get("hw", {}).get("gpus", [])}
+    games = {}
+    for d in data:
+        for system, n in d.get("storage", {}).get("games", {}).items():
+            g = games.setdefault(system, {"name": system, "cabinets": 0, "games": 0})
+            g["cabinets"] += 1
+            g["games"] += n or 0
+    feats = {}
+    for d in data:
+        for k, v in d.get("features", {}).items():
+            if v is True:
+                feats[k] = feats.get(k, 0) + 1
+    ram = [d.get("hw", {}).get("ram_gb") for d in data]
+    disks = [d.get("storage", {}).get("disk_gb") for d in data]
+    return {
+        "total": one(db, "SELECT COUNT(*) FROM installs"),
+        "day": one(db, "SELECT COUNT(*) FROM installs WHERE last >= ?", now - DAY),
+        "week": one(db, "SELECT COUNT(*) FROM installs WHERE last >= ?", now - 7 * DAY),
+        "month": len(rows),
+        "new_month": one(db, "SELECT COUNT(*) FROM installs WHERE first >= ?", now - 30 * DAY),
+        "newest_level": newest,
+        "on_newest": sum(1 for r in rows if r["level"] == newest) if newest else 0,
+        "days": [{"day": d, "active": active.get(d, 0), "new": new.get(d, 0)} for d in days],
+        "versions": count(r["version"] for r in rows),
+        "levels": count((r["level"] for r in rows), 15),
+        "countries": count((r["country"] for r in rows), 30),
+        "gpus": count(gpus), "drivers": count(r["driver"] for r in rows),
+        "cpus": count(d.get("hw", {}).get("cpu") for d in data),
+        "ram": count(("%d GB" % x for x in ram if x), 10),
+        "monitor_types": count(r["monitor"] for r in rows),
+        "frequencies": count(d.get("video", {}).get("frequency") for d in data),
+        "boot": count(d.get("video", {}).get("boot") for d in data),
+        "orientation": count(d.get("video", {}).get("orientation") for d in data),
+        "connectors": count(d.get("video", {}).get("connector") for d in data),
+        "monitors": count(monitors),
+        "pads": count(pads, 30),
+        "storage": count(d.get("storage", {}).get("method") for d in data),
+        "disks": count((disk_band(x) for x in disks if x), 6),
+        "library": sorted(games.values(), key=lambda g: -g["games"])[:40],
+        "extras": count((e for d in data for e in d.get("extras", [])), 40),
+        "custom_games": sum(d.get("custom_games") or 0 for d in data),
+        "frontends": count(r["frontend"] for r in rows),
+        "features": [{"name": k, "n": n} for k, n in sorted(feats.items(), key=lambda kv: -kv[1])],
+    }
+
+
+def played(db, now, days=CHART_DAYS):
+    """What the cabinets played (game_days, perf_days) in the last days."""
+    since = time.strftime("%Y-%m-%d", time.gmtime(now - days * DAY))
+    top = [dict(r) for r in db.execute(
+        "SELECT system, emu, core, game, SUM(plays) plays, SUM(seconds) seconds, SUM(cabinets) cabinets "
+        "FROM game_days WHERE day >= ? GROUP BY system, emu, core, game ORDER BY seconds DESC LIMIT 60", (since,))]
+    systems = [dict(r) for r in db.execute(
+        "SELECT system, SUM(plays) plays, SUM(seconds) seconds, COUNT(DISTINCT game) games FROM game_days "
+        "WHERE day >= ? GROUP BY system ORDER BY seconds DESC LIMIT 30", (since,))]
+    emus = [dict(r) for r in db.execute(
+        "SELECT CASE WHEN core != '' THEN emu || ' / ' || core ELSE emu END name, SUM(plays) plays, "
+        "SUM(seconds) seconds FROM game_days WHERE day >= ? GROUP BY name ORDER BY seconds DESC LIMIT 30", (since,))]
+    perf = []
+    for r in db.execute("SELECT emu, core, game, gpu, SUM(seconds) s, SUM(fps_sum) f, SUM(hz_sum) h, "
+                        "SUM(slow_seconds) slow FROM perf_days WHERE day >= ? GROUP BY emu, core, game, gpu "
+                        "HAVING s >= 60", (since,)):
+        fps, hz = r["f"] / r["s"], r["h"] / r["s"]
+        perf.append({"emu": r["emu"], "core": r["core"], "game": r["game"], "gpu": r["gpu"], "seconds": round(r["s"]),
+                     "fps": round(fps, 2), "hz": round(hz, 2) if hz else None,
+                     "speed": round(fps / hz, 3) if hz else None, "slow": round(r["slow"] / r["s"], 3)})
+    perf.sort(key=lambda p: (p["speed"] if p["speed"] is not None else 2, -p["seconds"]))
+    return {"days": days, "top": top, "systems": systems, "emus": emus, "perf": perf[:80]}
+
+
+def community(db, now):
+    rows = [dict(r) for r in db.execute("SELECT day, members FROM telegram_days ORDER BY day DESC LIMIT 120")]
+    rows.reverse()
+    return {"telegram": rows}

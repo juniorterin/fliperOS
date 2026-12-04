@@ -13,7 +13,8 @@ does goes over its WebSocket:
     server -> page  {"id": 7, "ok": true, "data": {...}}  or  {"id": 7, "ok": false, "error": "code"}
     server -> page  {"t": "live", "data": {...}}            (every LIVE_EVERY s: who is online now)
 
-Reading: overview, live, players, player, reports, bans, words, audit, ledger, games.
+Reading: overview, live, players, player, reports, bans, words, audit, ledger, games
+(online), installs, played (the cabinets' usage report, usage.py), community.
 Doing (each one goes to admin_log with the admin's e-mail): ban, unban, kick,
 nick, nick_free, close_reports, close_party, word_add, word_del.
 
@@ -199,6 +200,12 @@ class Admin:
             return await self.query(stats.overview, time.time(), tz)
         if op == "games":
             return await self.query(stats.games, time.time(), num(msg.get("days"), 1, 400, 30))
+        if op == "installs":
+            return await self.query(stats.installs, time.time(), tz)
+        if op == "played":
+            return await self.query(stats.played, time.time(), num(msg.get("days"), 1, 400, 30))
+        if op == "community":
+            return await self.query(stats.community, time.time())
         if op == "live":
             return self.live()
         if op == "players":

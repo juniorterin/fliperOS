@@ -57,6 +57,22 @@ What the charts record (`store.py`):
 
 The sign-ups' addresses are deleted after 7 days.
 
+### The cabinets' usage report
+
+**`GET /v1/usage?d=<base64url(zlib(JSON))>`** is on the public port. Every FliperOS cabinet sends it once a day; it is on by default and can be turned off in Setup > System > USAGE REPORT. The format is at the top of `matchmaker/usage.py`.
+
+What is kept:
+- each install's newest snapshot (`installs`) and its active days (`install_days`);
+- the games and their FPS summed per day without the install's id (`game_days`, `perf_days`);
+- the country from `CF-IPCountry`. The IP is never written.
+
+Limits:
+- a repeated `seq` is not counted twice;
+- 30 reports per address per hour;
+- installs silent for 400 days are removed.
+
+**Telegram:** with `TELEGRAM_BOT_TOKEN` (and `TELEGRAM_CHAT`, default `@fliperos15khz`), the server stores the group's member count once a day (`telegram_days`), for the Community page.
+
 Setup:
 1. **Cloudflare Zero Trust:** under Access > Applications, add a Self-hosted application for `fliperos-admin.juniorter.in`, with a policy Allow: the admins' e-mails. Note the team name and the Application Audience (AUD) tag.
 2. **Coolify, service `matchmaker`:**

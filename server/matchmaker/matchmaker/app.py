@@ -99,12 +99,14 @@ import json
 import logging
 import os
 import time
+import urllib.parse
+import urllib.request
 from http import HTTPStatus
 
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
-from . import adminweb, identity, profile
+from . import adminweb, identity, profile, usage as usage_mod
 from .access import Access
 from .adminweb import Admin
 from .hub import Hub, Player, clean_favourites, clean_presence, EMU, GAME
@@ -147,6 +149,27 @@ class Server:
                                after=lambda p: [(p, {"t": "profile", "profile": self.signed_profile(p.id)})])
         self.parties.events = self.party_event
         self.store.close_open_sessions()
+        self.usage = usage_mod.Usage(self.store)
+        self.telegram = (os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_CHAT") or "@fliperos15khz")
+
+    async def telegram_snapshot(self):
+        """The members of the FliperOS Telegram group, once a day (the admin's Community page)."""
+        token, chat = self.telegram
+        if not token:
+            return
+        url = "https://api.telegram.org/bot%s/getChatMemberCount?chat_id=%s" % (token, urllib.parse.quote(chat))
+
+        def fetch():
+            req = urllib.request.Request(url, headers={"User-Agent": "FliperOS-Matchmaker-Server/1"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return json.loads(r.read())
+        try:
+            answer = await asyncio.to_thread(fetch)
+        except (OSError, ValueError):
+            log.warning("telegram: the member count did not come")
+            return
+        if answer.get("ok") and isinstance(answer.get("result"), int):
+            self.store.telegram_members(time.strftime("%Y-%m-%d", time.gmtime()), answer["result"])
 
     def party_event(self, kind, party):
         """The admin's log of the parties (store.party_log): opened, who came, closed."""
@@ -453,6 +476,7 @@ class Server:
                 if pruned != day:
                     pruned = day
                     self.store.prune()
+                    asyncio.create_task(self.telegram_snapshot())
 
     def take_sample(self):
         """The online count of the minute (the admin's charts)."""
@@ -468,8 +492,19 @@ class Server:
 
 
 def http_for(server):
-    """/health and /pubkey answer in plain HTTP; only /ws becomes a WebSocket."""
+    """/health and /pubkey answer in plain HTTP; only /ws becomes a WebSocket.
+    /v1/usage takes the cabinets' daily usage report (usage.py)."""
     def http(connection, request):
+        if request.path.startswith("/v1/usage?") or request.path == "/v1/usage":
+            query = urllib.parse.parse_qs(request.path.partition("?")[2])
+            headers = request.headers
+            ip = headers.get("CF-Connecting-IP") or (connection.remote_address or ("",))[0]
+            try:
+                server.usage.take((query.get("d") or [""])[0], ip, headers.get("CF-IPCountry"))
+            except usage_mod.Bad as e:
+                return connection.respond(HTTPStatus.TOO_MANY_REQUESTS if str(e) == "limit"
+                                          else HTTPStatus.BAD_REQUEST, "%s\n" % e)
+            return connection.respond(HTTPStatus.NO_CONTENT, "")
         if request.path == "/health":
             return connection.respond(HTTPStatus.OK, "ok\n")
         if request.path == "/pubkey":

@@ -269,7 +269,7 @@ function table(head, rows, empty = 'Nada aqui.') {
 async function showVisao() {
   page('overview', 'Visão geral', el('div', { class: 'empty' }, 'Carregando…'));
   try {
-    [state.overview, state.games] = await Promise.all([ask('overview'), ask('games', { days: 30 })]);
+    [state.overview, state.games, state.installs] = await Promise.all([ask('overview'), ask('games', { days: 30 }), ask('installs')]);
   } catch (e) { main().replaceChildren(el('div', { class: 'alert' }, ERRORS[e.message] || e.message)); return; }
   drawVisao();
 }
@@ -281,8 +281,10 @@ function drawVisao() {
   const turn = live ? live.turn : null;
   const kpis = el('div', { class: 'kpis', id: 'kpis' },
     kpi('Online agora', n(online), `${n(playing)} jogando · pico hoje ${n(Math.max(o.peak_today, online))}`, 'live'),
+    state.installs ? kpi('Gabinetes com FliperOS', n(state.installs.month),
+      `ativos em 30 dias (relatório de uso) · ${n(state.installs.day)} hoje · ${n(state.installs.new_month)} novos`) : null,
     kpi('Gabinetes no Matchmaker', n(o.cabinets.total), `${n(o.cabinets.week)} ativos em 7 dias · ${n(o.cabinets.month)} em 30`),
-    kpi('Novos em 30 dias', n(o.cabinets.new_month), `${n(o.cabinets.day)} conectaram nas últimas 24 h`),
+    kpi('Novos no Matchmaker', n(o.cabinets.new_month), `em 30 dias · ${n(o.cabinets.day)} conectaram nas últimas 24 h`),
     kpi('Partidas contadas', n(o.matches.today), `hoje · ${n(o.matches.week)} em 7 dias · ${n(o.matches.total)} no total`),
     kpi('Parties hoje', n(o.parties.today), `${n(o.parties.played_today)} chegaram a jogar · ${n(o.parties.week)} em 7 dias`),
     kpi('Denúncias abertas', n(o.reports_open), 'jogadores com denúncia sem leitura', o.reports_open ? 'warn' : ''),
@@ -503,8 +505,133 @@ async function showModeracao() {
       'Nenhuma ação ainda.')));
 }
 
+// ── The cabinets' usage report: Gabinetes, Jogos, Comunidade ──
+const NAMES = {
+  storage: { internal: 'disco interno', usb: 'USB', batocera: 'disco do Batocera', network: 'pasta de rede (NAS)', folders: 'atalhos de pasta' },
+  features: { matchmaker: 'Matchmaker', cloud: 'backup na nuvem', web_panel: 'painel web', lightgun: 'light gun', pixelcade: 'Pixelcade',
+    zedmd: 'ZeDMD', bluetooth: 'Bluetooth', doflinx: 'DOFLinx', cheevos: 'RetroAchievements', stream: 'tela ao vivo', lab: 'modo lab' },
+  disks: { '<=128': 'até 128 GB', '<=512': 'até 512 GB', '<=2048': 'até 2 TB', '>2048': 'mais de 2 TB' },
+};
+const hours = (s) => (s >= 3600 ? (s / 3600).toLocaleString('pt-BR', { maximumFractionDigits: s >= 36000 ? 0 : 1 }) + ' h' : Math.round(s / 60) + ' min');
+function listCard(title, rows, { names, sub, color, top = 12, fmt } = {}) {
+  const shown = (rows || []).slice(0, top);
+  return el('section', { class: 'card' }, el('h2', {}, title, sub ? el('span', { class: 'sub' }, sub) : null),
+    shown.length ? bars(shown, { key: (r) => r.n, label: (r) => (names && names[r.name]) || String(r.name), color, fmt })
+      : el('div', { class: 'empty' }, 'Sem dados ainda.'));
+}
+function noReports(total) {
+  return total ? null : el('div', { class: 'alert warn' },
+    'Nenhum gabinete mandou o relatório de uso ainda. Os números aparecem quando o update com o relatório chegar aos gabinetes.');
+}
+
+async function showGabinetes() {
+  page('cabinets', 'Gabinetes', el('div', { class: 'empty' }, 'Carregando…'));
+  let s;
+  try { s = state.installs = await ask('installs'); } catch (e) { main().replaceChildren(el('div', { class: 'alert' }, ERRORS[e.message] || e.message)); return; }
+  const days = s.days.map((d) => ({ ...d, label: DAYF.format(new Date(d.day + 'T12:00:00Z')), title: new Date(d.day + 'T12:00:00Z').toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }) }));
+  const series = [{ key: 'active', color: C.green, label: 'gabinetes ligados no dia' }, { key: 'new', color: C.pink, label: 'instalações novas' }];
+  const pct = s.month ? Math.round((100 * s.on_newest) / s.month) : 0;
+  const library = s.library.map((g) => ({ name: g.name, n: g.games, cabinets: g.cabinets }));
+  page('cabinets', 'Gabinetes', noReports(s.total),
+    el('div', { class: 'kpis' },
+      kpi('Ativos em 30 dias', n(s.month), 'gabinetes que mandaram o relatório', 'live'),
+      kpi('Hoje', n(s.day), `${n(s.week)} em 7 dias`),
+      kpi('Já vistos', n(s.total), 'instalações diferentes desde o começo'),
+      kpi('Novos em 30 dias', n(s.new_month), 'primeiro relatório no período'),
+      kpi('No último update', pct + '%', s.newest_level ? `${n(s.on_newest)} no nível ${s.newest_level}` : 'sem dados'),
+      kpi('Jogos customizados', n(s.custom_games), 'somando os gabinetes ativos')),
+    el('section', { class: 'card' }, el('h2', {}, 'Gabinetes ligados por dia', el('span', { class: 'sub' }, '90 dias')),
+      legend(series), chart(days, series, { every: 14, height: 190 })),
+    el('div', { class: 'lists' },
+      listCard('Versões', s.versions, { color: C.purple }),
+      listCard('Nível do update', s.levels, { color: C.purple }),
+      listCard('Países', s.countries, { color: C.cyan, top: 15 }),
+      listCard('Placas de vídeo', s.gpus, { color: C.green }),
+      listCard('Drivers de vídeo', s.drivers, { color: C.green }),
+      listCard('Processadores', s.cpus, { color: C.green }),
+      listCard('Memória', s.ram, { color: C.green }),
+      listCard('Tipo de monitor', s.monitor_types, { color: C.orange }),
+      listCard('Frequência', s.frequencies, { color: C.orange }),
+      listCard('Resolução de boot', s.boot, { color: C.orange }),
+      listCard('Orientação', s.orientation, { color: C.orange }),
+      listCard('Conector de vídeo', s.connectors, { color: C.orange }),
+      listCard('Monitores (EDID)', s.monitors, { color: C.orange, sub: 'quando o cabo informa' }),
+      listCard('Controles e periféricos', s.pads, { color: C.pink, top: 15, sub: 'gabinetes com cada um' }),
+      listCard('Onde ficam as ROMs', s.storage, { color: C.yellow, names: NAMES.storage }),
+      listCard('Tamanho do disco', s.disks, { color: C.yellow, names: NAMES.disks }),
+      listCard('Biblioteca por sistema', library, { color: C.yellow, top: 15, sub: 'jogos somados nos gabinetes' }),
+      listCard('Emuladores e extras instalados', s.extras, { color: C.cyan, top: 15 }),
+      listCard('Frontend', s.frontends, { color: C.cyan }),
+      listCard('Recursos usados', s.features, { color: C.cyan, names: NAMES.features })));
+  swatches(series);
+}
+
+async function showJogos() {
+  const pick = el('select', {}, [7, 30, 90].map((d) => el('option', { value: String(d), selected: d === (state.gameDays || 30) }, d + ' dias')));
+  const body = el('div', {}, el('div', { class: 'empty' }, 'Carregando…'));
+  page('games', 'Jogos', el('div', { class: 'toolbar' }, el('label', { class: 'check' }, 'Período', pick)), body);
+  const load = async () => {
+    state.gameDays = Number(pick.value);
+    let s, online;
+    try { [s, online] = await Promise.all([ask('played', { days: state.gameDays }), ask('games', { days: state.gameDays })]); } catch (e) {
+      body.replaceChildren(el('div', { class: 'alert' }, ERRORS[e.message] || e.message)); return;
+    }
+    const top = s.top.map((g) => el('tr', {}, el('td', { class: 'mono' }, `${g.system}:${g.game}`),
+      el('td', { class: 'mono' }, g.core ? `${g.emu} / ${g.core}` : g.emu || '–'),
+      el('td', { class: 'num' }, hours(g.seconds)), el('td', { class: 'num' }, n(g.plays)), el('td', { class: 'num' }, n(g.cabinets))));
+    const slow = s.perf.filter((p) => p.speed !== null && p.speed < 0.98);
+    const shown = state.allPerf ? s.perf : slow;
+    const perfToggle = el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!state.allPerf, onchange: (e) => { state.allPerf = e.target.checked; load(); } }),
+      `Mostrar todos (${n(s.perf.length)} medidos; ${n(slow.length)} abaixo de 98%)`);
+    const perf = shown.map((p) => {
+      const speed = p.speed === null ? null : Math.round(p.speed * 100);
+      return el('tr', {}, el('td', { class: 'mono' }, p.game), el('td', { class: 'mono' }, p.core ? `${p.emu} / ${p.core}` : p.emu),
+        el('td', {}, p.gpu || '–'), el('td', { class: 'num' }, p.fps.toLocaleString('pt-BR')),
+        el('td', { class: 'num' }, p.hz ? p.hz.toLocaleString('pt-BR') + ' Hz' : '–'),
+        el('td', { class: 'num' }, speed === null ? '–' : pill(speed + '%', speed >= 98 ? 'green' : speed >= 90 ? 'orange' : 'red')),
+        el('td', { class: 'num' }, Math.round(p.slow * 100) + '%'), el('td', { class: 'num' }, hours(p.seconds)));
+    });
+    const onl = online.games.slice(0, 12);
+    body.replaceChildren(...[
+      noReports(s.top.length),
+      el('section', { class: 'card' }, el('h2', {}, 'Mais jogados nos gabinetes', el('span', { class: 'sub' }, 'pelo tempo de jogo')),
+        table(['Jogo', 'Emulador', '#Tempo', '#Vezes', '#Gabinetes'], top, 'Nenhum jogo no período.')),
+      el('div', { class: 'lists' },
+        listCard('Sistemas', s.systems.map((x) => ({ name: x.system, n: x.seconds })), { color: C.purple, fmt: hours, top: 15 }),
+        listCard('Emuladores e cores', s.emus.map((x) => ({ name: x.name, n: x.seconds })), { color: C.cyan, fmt: hours, top: 15 }),
+        listCard('Mais jogados online (Matchmaker)', onl.map((g) => ({ name: g.game, n: g.played + g.matches })), { color: C.pink })),
+      el('section', { class: 'card' }, el('h2', {}, 'Desempenho', el('span', { class: 'sub' }, 'FPS medido contra a taxa da tela, por jogo e placa; os mais lentos primeiro')),
+        el('div', { class: 'toolbar' }, perfToggle),
+        table(['Jogo', 'Emulador', 'Placa de vídeo', '#FPS médio', '#Tela', '#Velocidade', '#Tempo abaixo de 95%', '#Medido'], perf,
+          s.perf.length ? 'Todos os jogos medidos rodam em velocidade cheia.' : 'Nenhuma medida de FPS no período.')),
+    ].filter(Boolean));
+  };
+  pick.addEventListener('change', load);
+  load();
+}
+
+async function showComunidade() {
+  page('community', 'Comunidade', el('div', { class: 'empty' }, 'Carregando…'));
+  let s;
+  try { s = await ask('community'); } catch (e) { main().replaceChildren(el('div', { class: 'alert' }, ERRORS[e.message] || e.message)); return; }
+  const rows = s.telegram;
+  const last = rows.length ? rows[rows.length - 1].members : null;
+  const month = rows.length ? rows[Math.max(0, rows.length - 31)].members : null;
+  const series = [{ key: 'members', color: C.cyan, label: 'membros', area: true }];
+  const data = rows.map((r) => ({ ...r, label: DAYF.format(new Date(r.day + 'T12:00:00Z')), title: new Date(r.day + 'T12:00:00Z').toLocaleDateString('pt-BR') }));
+  page('community', 'Comunidade',
+    rows.length ? null : el('div', { class: 'alert warn' }, 'Ainda sem a contagem do Telegram: o servidor conta os membros uma vez por dia, com o TELEGRAM_BOT_TOKEN no Coolify.'),
+    el('div', { class: 'kpis' },
+      kpi('Membros no Telegram', last === null ? '–' : n(last), 't.me/fliperos15khz', 'live'),
+      kpi('Em 30 dias', last === null ? '–' : (last - month >= 0 ? '+' : '') + n(last - month), 'entraram menos os que saíram')),
+    el('section', { class: 'card' }, el('h2', {}, 'Membros do grupo por dia'),
+      data.length ? [legend(series), chart(data, series, { kind: 'line', every: 14 })] : el('div', { class: 'empty' }, 'Sem dados ainda.')));
+  swatches(series);
+}
+
 // ── Router and the live push ──
-const PAGES = { visao: showVisao, aovivo: showAoVivo, jogadores: showJogadores, denuncias: showDenuncias, moderacao: showModeracao };
+const PAGES = { visao: showVisao, gabinetes: showGabinetes, jogos: showJogos, comunidade: showComunidade,
+  aovivo: showAoVivo, jogadores: showJogadores, denuncias: showDenuncias, moderacao: showModeracao };
 function route() {
   const [name, arg] = (location.hash.slice(1) || 'visao').split('/');
   const show = PAGES[name] || showVisao;
@@ -537,6 +664,6 @@ window.addEventListener('hashchange', route);
 $('menu-btn').addEventListener('click', () => $('side').classList.toggle('open'));
 setInterval(() => { if (state.page === 'visao' && document.visibilityState === 'visible') showVisaoQuiet(); }, 60000);
 async function showVisaoQuiet() {
-  try { [state.overview, state.games] = await Promise.all([ask('overview'), ask('games', { days: 30 })]); drawVisao(); } catch (e) { /* next time */ }
+  try { [state.overview, state.games, state.installs] = await Promise.all([ask('overview'), ask('games', { days: 30 }), ask('installs')]); drawVisao(); } catch (e) { /* next time */ }
 }
 connect();

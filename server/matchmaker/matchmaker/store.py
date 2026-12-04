@@ -138,6 +138,59 @@ CREATE TABLE IF NOT EXISTS party_log (
     played INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS party_log_opened ON party_log (opened);
+CREATE TABLE IF NOT EXISTS installs (
+    id TEXT PRIMARY KEY,
+    first REAL NOT NULL,
+    last REAL NOT NULL,
+    seq INTEGER NOT NULL,
+    reports INTEGER NOT NULL DEFAULT 1,
+    version TEXT,
+    level INTEGER,
+    base INTEGER,
+    hold INTEGER,
+    country TEXT,
+    gpu TEXT,
+    driver TEXT,
+    monitor TEXT,
+    frontend TEXT,
+    data TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS installs_last ON installs (last);
+CREATE TABLE IF NOT EXISTS install_days (
+    day TEXT NOT NULL,
+    id TEXT NOT NULL,
+    version TEXT,
+    level INTEGER,
+    country TEXT,
+    PRIMARY KEY (day, id)
+);
+CREATE TABLE IF NOT EXISTS game_days (
+    day TEXT NOT NULL,
+    system TEXT NOT NULL,
+    emu TEXT NOT NULL,
+    core TEXT NOT NULL,
+    game TEXT NOT NULL,
+    plays INTEGER NOT NULL,
+    seconds INTEGER NOT NULL,
+    cabinets INTEGER NOT NULL,
+    PRIMARY KEY (day, system, emu, core, game)
+);
+CREATE TABLE IF NOT EXISTS perf_days (
+    day TEXT NOT NULL,
+    emu TEXT NOT NULL,
+    core TEXT NOT NULL,
+    game TEXT NOT NULL,
+    gpu TEXT NOT NULL,
+    seconds REAL NOT NULL,
+    fps_sum REAL NOT NULL,
+    hz_sum REAL NOT NULL,
+    slow_seconds REAL NOT NULL,
+    PRIMARY KEY (day, emu, core, game, gpu)
+);
+CREATE TABLE IF NOT EXISTS telegram_days (
+    day TEXT PRIMARY KEY,
+    members INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS admin_log (
     id INTEGER PRIMARY KEY,
     at REAL NOT NULL,
@@ -149,6 +202,7 @@ CREATE TABLE IF NOT EXISTS admin_log (
 """
 SAMPLES_DAYS = 400          # the online samples (one a minute) kept for the admin's charts
 SIGNUPS_DAYS = 7            # the address of a new identity is only needed for the hourly limit
+INSTALL_DAYS = 400          # an install whose usage report stopped this long ago leaves `installs`
 # Columns that came after a table was made: (table, column, declaration).
 COLUMNS = (("bans", "until", "REAL"), ("cabinets", "nick_lock", "TEXT"), ("matches", "forfeit", "INTEGER"))
 REPORT_REASONS = ("cheat", "quit", "name")
@@ -430,10 +484,62 @@ class Store:
                             (self.clock(), who, op, None if target is None else str(target),
                              None if detail is None else json.dumps(detail, sort_keys=True)))
 
+    # -- The cabinets' daily usage report (usage.py) --
+    def usage_report(self, r, country, today):
+        """Keeps a cleaned report: "kept", or "again" (that seq came already)."""
+        now = self.clock()
+        gpu = next((g for g in r["hw"]["gpus"] if g.get("name")), {})
+        data = {k: r[k] for k in ("hw", "video", "monitors", "pads", "storage", "extras", "custom_games", "features")}
+        with self.lock:
+            row = self.db.execute("SELECT seq FROM installs WHERE id = ?", (r["id"],)).fetchone()
+            if row is not None and r["seq"] <= row["seq"]:
+                return "again"
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                if row is None:
+                    self.db.execute("INSERT INTO installs (id, first, last, seq, data) VALUES (?, ?, ?, ?, '{}')",
+                                    (r["id"], now, now, r["seq"]))
+                self.db.execute("UPDATE installs SET last = ?, seq = ?, reports = reports + ?, version = ?, level = ?, "
+                                "base = ?, hold = ?, country = ?, gpu = ?, driver = ?, monitor = ?, frontend = ?, data = ? "
+                                "WHERE id = ?",
+                                (now, r["seq"], 0 if row is None else 1, r["version"], r["level"], r["base"],
+                                 r["hold"], country, gpu.get("name"), gpu.get("driver"), r["video"].get("monitor"),
+                                 r["features"].get("frontend") if isinstance(r["features"].get("frontend"), str)
+                                 else None, json.dumps(data, sort_keys=True), r["id"]))
+                for day in r["days"]:
+                    self.db.execute("INSERT OR REPLACE INTO install_days VALUES (?, ?, ?, ?, ?)",
+                                    (day, r["id"], r["version"], r["level"], country))
+                gpu_name = gpu.get("name") or ""
+                for p in r["plays"]:
+                    self.db.execute("INSERT INTO game_days VALUES (?, ?, ?, ?, ?, ?, ?, 1) "
+                                    "ON CONFLICT (day, system, emu, core, game) DO UPDATE SET plays = plays + ?, "
+                                    "seconds = seconds + ?, cabinets = cabinets + 1",
+                                    (today, p["system"], p["emu"], p["core"], p["game"], p["plays"], p["seconds"],
+                                     p["plays"], p["seconds"]))
+                    if p["fps"] is not None and p["fps_seconds"]:
+                        s = p["fps_seconds"]
+                        hz = p["hz"] if p["hz"] is not None else 0.0
+                        self.db.execute("INSERT INTO perf_days VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                                        "ON CONFLICT (day, emu, core, game, gpu) DO UPDATE SET seconds = seconds + ?, "
+                                        "fps_sum = fps_sum + ?, hz_sum = hz_sum + ?, slow_seconds = slow_seconds + ?",
+                                        (today, p["emu"], p["core"], p["game"], gpu_name, s, p["fps"] * s, hz * s,
+                                         p["slow"], s, p["fps"] * s, hz * s, p["slow"]))
+                self.db.execute("COMMIT")
+            except Exception:
+                self.db.execute("ROLLBACK")
+                raise
+        return "kept"
+
+    def telegram_members(self, day, members):
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO telegram_days VALUES (?, ?)", (day, members))
+
     def prune(self):
-        """Once a day: the old samples and the addresses of old sign-ups."""
+        """Once a day: the old samples, the addresses of old sign-ups and the
+        installs silent for INSTALL_DAYS."""
         now = self.clock()
         with self.lock:
+            self.db.execute("DELETE FROM installs WHERE last < ?", (now - INSTALL_DAYS * 86400,))
             self.db.execute("DELETE FROM samples WHERE at < ?", (now - SAMPLES_DAYS * 86400,))
             self.db.execute("DELETE FROM signups WHERE at < ?", (now - SIGNUPS_DAYS * 86400,))
             self.db.execute("UPDATE party_log SET closed = opened WHERE closed IS NULL AND opened < ?",
