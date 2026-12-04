@@ -29,6 +29,19 @@ case \$1 in
 esac
 EOF
 chmod +x /rig/fliperos-setup
+# O logotipo de cada sistema: o fliperos-syslogo do repositorio, com a fonte e
+# a tabela dele e os apelidos das pastas que o Setup grava no gabinete
+# (frontends_syslogo_aliases), feitos aqui com as mesmas funcoes do Setup.
+# Sem isso o frontend mostra o nome em texto.
+(
+  FLIPEROS_LOG=/dev/null
+  source /repo/fliperos-setup/lib/scraper.sh
+  source /repo/fliperos-setup/lib/frontends.sh
+  frontends_systems() { cut -d'|' -f1-7 /rig/systems; }
+  frontends_system_names | sed 's/\t[^|]*//'
+) > /rig/syslogo-aliases 2> /dev/null || true
+export FLIPEROS_SYSLOGO=/repo/config/fliperos-syslogo FLIPEROS_SYSLOGO_DATA=/repo/config/syslogo
+export FLIPEROS_SYSLOGO_ALIASES=/rig/syslogo-aliases
 export HOME=$H FLIPEROS_HOME=$H FLIPEROS_SETUP=/rig/fliperos-setup FLIPEROS_BUTTONS_MAP=/nonexistent
 export FLIPEROS_VIDEO_AUDIO=null FLIPEROS_WEB_MODULE=/config/fliperos-web PYTHONDONTWRITEBYTECODE=1
 cd /g
