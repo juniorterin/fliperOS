@@ -125,7 +125,7 @@ const enUS = {
     },
   },
   hero: {
-    eyebrow: 'fliperos 0.31 · in development',
+    eyebrow: 'fliperos 0.32 · in development',
     titleLine1: 'Arcade Linux.',
     titleLine2: 'Built for CRT.',
     description:
@@ -374,6 +374,7 @@ const enUS = {
     current: 'Current',
     all: 'All releases on GitHub',
     notes: {
+      '0.32': ['The installed disk shows up in the boot list of every board: the installer adds a FliperOS entry to the firmware', 'A simpler update screen, System Update with the FliperOS updates, and What\'s new typed out like an RPG', 'TV static where a game has no art, a cleaner Matchmaker game list and ROM packages for every RetroArch core'],
       '0.31': ['FliperOS Matchmaker, in beta: online duels by swiping cards, open parties and the game copied from the other cabinet', 'Rollback in GroovyMAME and HBGroovyMAME, and Dreamcast online and on the cable through Flycast GGPO', 'A 15 kHz tube and a 31 kHz monitor on one cable, custom games at 31 kHz and the GunCon in PC games with mods'],
       '0.30': ['A network folder that plays the games of a NAS, RetroNAS or PC where they are, each Batocera console a system', 'Game Packages: ROM packages with their BIOS, art and saves, and packages over 2 GB in parts', 'A cheats folder for each emulator, first to (FT) on the versus scoreboard, and an arcade monitor on VGA with a picture from the boot'],
       '0.29': ['Sega Chihiro (Virtua Cop 3 and more) with the xemu emulator, installed when you open the first game and prepared from the game disc', 'A Setup at 240p on the desktop, a screen that scrolls with the controller pointer and a double click that installs a custom game', 'Dolphin 2609b, RAHasher 1.8.5 and the boot splash fixed on 31 kHz monitors'],
@@ -444,7 +445,7 @@ const enUS = {
       { id: 'pc', title: 'An ordinary 64-bit PC', text: '2 cores and 4 GB of RAM play up to PlayStation 1; 4 cores and 16 GB play everything in the image.' },
       { id: 'network', title: 'Open over the network', text: 'Copy games from any PC to \\\\fliperos\\roms. SSH is on from the first boot.' },
       { id: 'updates', title: 'Updates at boot', text: 'Updates come over the network and show what they change before asking. No new ISO needed.' },
-      { id: 'status', title: 'Still in development', text: 'Version 0.31. Some features, like the vertical monitor and the LED displays, have not been seen on real hardware yet.' },
+      { id: 'status', title: 'Still in development', text: 'Version 0.32. Some features, like the vertical monitor and the LED displays, have not been seen on real hardware yet.' },
     ],
     cta: 'Full requirements',
   },

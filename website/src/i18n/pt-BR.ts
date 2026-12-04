@@ -128,7 +128,7 @@ const ptBR: Messages = {
     },
   },
   hero: {
-    eyebrow: 'fliperos 0.31 · em desenvolvimento',
+    eyebrow: 'fliperos 0.32 · em desenvolvimento',
     titleLine1: 'Arcade Linux.',
     titleLine2: 'Feito para CRT.',
     description:
@@ -375,6 +375,7 @@ const ptBR: Messages = {
     current: 'Atual',
     all: 'Todas as versões no GitHub',
     notes: {
+      '0.32': ['O disco instalado aparece na lista de boot de qualquer placa: o instalador cria a entrada FliperOS no firmware', 'Uma tela de update mais simples, o System Update com os updates do FliperOS e o What\'s new escrito como num RPG', 'Chuvisco de TV onde o jogo não tem arte, a lista de jogos do Matchmaker mais limpa e pacotes de ROM para todo core do RetroArch'],
       '0.31': ['FliperOS Matchmaker, em beta: duelos online passando cartas, parties abertas e o jogo copiado do outro gabinete', 'Rollback no GroovyMAME e no HBGroovyMAME, e o Dreamcast online e no cabo pelo GGPO do Flycast', 'Um tubo de 15 kHz e um monitor de 31 kHz no mesmo cabo, jogos custom a 31 kHz e a GunCon em jogos de PC com mods'],
       '0.30': ['Uma pasta da rede que roda os jogos de um NAS, RetroNAS ou PC de onde estão, cada console do Batocera um sistema', 'Game Packages: pacotes de ROM com as BIOS, a arte e os saves, e pacotes acima de 2 GB em partes', 'Uma pasta de cheats para cada emulador, o first to (FT) no placar versus e o monitor de arcade no VGA com imagem desde o boot'],
       '0.29': ['Sega Chihiro (Virtua Cop 3 e outros) com o emulador xemu, instalado quando você abre o primeiro jogo e preparado a partir do disco do jogo', 'O Setup em 240p no desktop, a tela que rola com o ponteiro do controle e um duplo clique que instala um jogo custom', 'Dolphin 2609b, RAHasher 1.8.5 e o splash do boot corrigido nos monitores de 31 kHz'],
@@ -445,7 +446,7 @@ const ptBR: Messages = {
       { id: 'pc', title: 'Um PC 64 bits comum', text: '2 núcleos e 4 GB de RAM rodam até PlayStation 1; 4 núcleos e 16 GB rodam tudo o que vem na imagem.' },
       { id: 'network', title: 'Aberto pela rede', text: 'Copie jogos de qualquer PC para \\\\fliperos\\roms. O SSH vem ligado desde o primeiro boot.' },
       { id: 'updates', title: 'Updates no boot', text: 'Os updates chegam pela rede e mostram o que mudam antes de perguntar. Não precisa de ISO nova.' },
-      { id: 'status', title: 'Ainda em desenvolvimento', text: 'Versão 0.31. Alguns recursos, como o monitor vertical e os displays de LED, ainda não foram vistos em hardware de verdade.' },
+      { id: 'status', title: 'Ainda em desenvolvimento', text: 'Versão 0.32. Alguns recursos, como o monitor vertical e os displays de LED, ainda não foram vistos em hardware de verdade.' },
     ],
     cta: 'Requisitos completos',
   },

@@ -2,6 +2,37 @@
 
 What changed in each ISO published in [Releases](https://github.com/juniorterin/fliperOS/releases), in the format of GroovyArcade's releases. Each version's section is the text of its release: `tools/release-publish.sh` doesn't publish an ISO without its section.
 
+## 0.32
+
+**The installed disk boots on every board, and updates 126 to 131**: after installing to an SSD, some PCs went back to their setup and listed only the DVD drive, because the bootloader was only at the generic EFI path. The installer now adds a FliperOS entry to the firmware's boot list. Also in this ISO: a simpler update screen, System Update with the FliperOS updates, What's new typed out like an RPG, TV static where a game has no art, a cleaner Matchmaker game list, ROM packages for every RetroArch core and the anonymous usage report. Cabinets already installed get everything from the updates.
+
+**System changes:**
+
+- **The installed disk in the boot list** (update 130): the installer and Recovery Mode > Reinstall the bootloader copy Limine to `EFI/fliperos/` too and, when the stick booted in UEFI, add a **FliperOS** entry to the firmware's NVRAM (first in the boot order, replacing older FliperOS entries). Many boards (HP, Lenovo, Dell, several AMI ones) don't list an internal disk by the removable path `EFI/BOOT/BOOTX64.EFI` alone. In BIOS (legacy) mode, the protective MBR is marked active. A disk installed with an older ISO gets the entry from Recovery Mode on this one
+- **Updates** (update 127): one screen with Install now, Read what changes and Not now, one progress bar, and "FliperOS is up to date"; Setup > System > System Update installs the FliperOS updates too; What's new types out page by page like an RPG
+- **Frontend** (update 127): silent TV static where a game has no video, screenshot or box art, in every view, on the game page and in the Matchmaker
+- **Matchmaker** (update 128): the player figure and count at the end of each game's row, and an empty panel for a game nobody plays
+- **ROM packages** (updates 126 and 130): every RetroArch core lists its games (cores with `_` in the name, such as Beetle Saturn, had an empty list), and a file dated before 1980 no longer stops a package
+- **Anonymous usage report, on by default** (update 129): once a day, the version, the hardware, the features in use and the games played with their speed; never names, passwords, files or the IP. Setup > System > Usage report turns it off
+
+**Package changes:**
+
+- `efibootmgr` in the image, for the installer's boot entry
+
+**fliperos-setup changes:**
+
+- `lib/install.sh`: `install_boot_entry`, the firmware boot entry (UEFI) or the active protective MBR (BIOS)
+- `screens/patches.sh`, `screens/whatsnew.sh`, `lib/update.sh`, `lib/progress.sh` and `gui/widgets.py`: the update screens, System Update and What's new
+- `gui/feview.py`, `gui/mmview.py` and `gui/feping.py`: the TV static, the Matchmaker game list and the peer ping
+- `lib/system.sh` and `screens/setup-menu.sh`: Setup > System > Usage report
+
+**Tool changes:**
+
+- `config/fliperos-rompack`, `config/fliperos-customgame`: files before 1980, and the error's reason on the screen
+- `config/fliperos-report` and `fliperos-report.service` (new): the anonymous usage report; `config/fliperos-playlog`: the games played
+- `config/fliperos-vkfps.c` and `config/fliperos-deflicker.c`: the screen's refresh rate next to the FPS
+- `tools/verify-iso.sh`: checks that `efibootmgr` is in the image
+
 ## 0.31
 
 **FliperOS Matchmaker (beta), and updates 117 to 125**: the cabinet plays online. The Matchmaker is a frontend for duels and parties with cabinets anywhere: the players looking for a fight show as cards to swipe, two fists that meet start a first-to duel with a signed record, open parties take up to ten players, GroovyMAME and HBGroovyMAME play with rollback and Flycast with GGPO (Dreamcast too), and the game comes from the other cabinet when you don't have it. **It is in beta**: it is being tested between real cabinets now. Also in this ISO: a 15 kHz tube and a 31 kHz monitor on one cable, custom games on a 31 kHz monitor, the GunCon in PC games with mods, and ROM packages that see a Batocera disk, go in parts and carry what each emulator needs. Cabinets already installed get everything from the updates.
