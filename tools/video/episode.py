@@ -50,7 +50,7 @@ LINKS = [("Site", "https://fliperos.juniorter.in"),
          ("Telegram", "https://t.me/fliperos15khz")]
 # O som de cada evento do menu (gui/fesound.py DEFAULT_FILE).
 SFX = {"move": "browse.wav", "enter": "enter.wav", "back": "back.wav", "open": "open-game.wav",
-       "close": "close-game.wav", "alert": "alert.wav"}
+       "close": "close-game.wav", "alert": "alert.wav", "sonar": "sonar.wav"}
 MUSIC_GAIN, MUSIC_DUCK, SFX_GAIN, TUBE_GAIN = 0.32, 0.10, 0.75, 1.0
 
 # As duas telas: 16:9 e vertical (Short). rect: o furo do CRT.
