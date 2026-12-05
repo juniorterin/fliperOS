@@ -118,7 +118,9 @@ ui_gui_wanted() {
   ((${SETUP_DESKTOP:-0} == 1)) && [[ -n ${DISPLAY:-} ]] && return 0
   # Pedido pelo desktop (--from-desktop): o desktop fechou, e a interface abre
   # no tubo, como no menu do gabinete.
-  ((${SETUP_MENU_LOOP:-0} == 1 || ${SETUP_FROM_DESKTOP:-0} == 1)) && [[ -z ${DISPLAY:-} ]] &&
+  # Uma tela pedida pelo painel web (--screen) tambem abre no tubo.
+  ((${SETUP_MENU_LOOP:-0} == 1 || ${SETUP_FROM_DESKTOP:-0} == 1 || ${SETUP_PANEL_SCREEN:-0} == 1)) &&
+    [[ -z ${DISPLAY:-} ]] &&
     compgen -G "${UI_DRI}[0-9]*" > /dev/null
 }
 

@@ -609,6 +609,9 @@ main() {
     SETUP_DESKTOP=1
     shift
   fi
+  # Uma tela pedida pelo painel web (Abrir no gabinete): o fliperos-tty1 a
+  # abre no tubo, no lugar do menu, entao na interface grafica como ele.
+  [[ ${1:-} == --screen ]] && SETUP_PANEL_SCREEN=1
   # E um menu de gabinete: sai-se dele pelo menu. Ctrl+C no meio de uma
   # instalacao deixaria o disco pela metade.
   trap '' INT QUIT TSTP

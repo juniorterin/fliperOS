@@ -7202,6 +7202,19 @@ class RemoteMenuTests(Base):
         env["FLIPEROS_UI"] = "text"
         self.assertEqual(self.env.run("source %s/lib/ui.sh; ui_gui_wanted" % SETUP, env).returncode, 1)
 
+    def test_panel_screen_opens_the_gui(self):
+        # "Abrir no gabinete" no painel (fliperos-setup --screen NOME) abria o
+        # Setup em texto no tubo: o menu do gabinete ja era grafico.
+        (self.env.dir / "card0").write_text("")
+        self.env.cmdline.write_text("quiet splash\n")
+        env = {"UI_DRI": str(self.env.dir / "card")}
+        self.assertEqual(self.env.run("source %s/lib/ui.sh; ui_gui_wanted" % SETUP, env).returncode, 1)
+        env["SETUP_PANEL_SCREEN"] = "1"
+        self.assertEqual(self.env.run("source %s/lib/ui.sh; ui_gui_wanted" % SETUP, env).returncode, 0)
+        entry = (SETUP / "fliperos-setup").read_text()
+        flag = entry.index("[[ ${1:-} == --screen ]] && SETUP_PANEL_SCREEN=1")
+        self.assertLess(flag, entry.index("  ui_init\n"))
+
     def test_gui_opens_when_the_card_is_not_card0(self):
         # Com o framebuffer do firmware liberado no boot, a AMD ficou na
         # card1 (R9 380 de um usuario): sem card0 o Setup ficava sempre em texto.
