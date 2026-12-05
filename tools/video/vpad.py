@@ -12,6 +12,7 @@ Comandos (um por linha; a resposta e "ok"):
     up P CONTROLE[,CONTROLE...]     solta
     tap P CONTROLE[,...] SEGUNDOS   aperta, espera e solta
     release                         solta tudo
+    wake                            mexe de leve nos gatilhos (o 1o toque conta)
     quit                            solta tudo e some
 
 Os CONTROLES sao os do mapa: up down left right b1..b6 start coin. O que cada
@@ -147,6 +148,16 @@ def main():
         if word[0] == "release":
             for pad in pads.values():
                 pad.release()
+        elif word[0] == "wake":
+            # Os gatilhos (a2, a5) mexem um pouco, ainda soltos: o primeiro
+            # evento de um eixo as vezes se perde no SDL, e assim o primeiro
+            # toque de um botao que e gatilho (b5 e b6 do mapa) ja conta.
+            for pad in pads.values():
+                for value in (8, 0):
+                    for axis in (2, 5):
+                        pad.send(EV_ABS, axis, value)
+                    pad.sync()
+                    time.sleep(0.1)
         elif word[0] in ("down", "up", "tap") and len(word) >= 3:
             binds = players.get(int(word[1]), {})
             for control in word[2].split(","):

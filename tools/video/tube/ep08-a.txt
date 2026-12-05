@@ -1,0 +1,64 @@
+# EP08, trecho A (ep08_tube_a, padrec.sh: o botao 5 so existe no painel): os
+# logotipos na faixa de sistemas e os filtros do Sega Model 3. Comeca na lista
+# do Model 3 e volta para o filtro All Games no fim.
+sleep 1.5
+mark logos
+tap 1 right 0.08
+sleep 1.6
+tap 1 right 0.08
+sleep 1.6
+tap 1 right 0.08
+sleep 1.6
+tap 1 right 0.08
+sleep 1.6
+tap 1 right 0.08
+sleep 1.6
+tap 1 right 0.08
+sleep 1.8
+tap 1 left 0.08
+sleep 0.35
+tap 1 left 0.08
+sleep 0.35
+tap 1 left 0.08
+sleep 0.35
+tap 1 left 0.08
+sleep 0.35
+tap 1 left 0.08
+sleep 0.35
+tap 1 left 0.08
+sleep 3.0
+mark filters
+tap 1 b5 0.15
+sleep 2.6
+tap 1 right 0.08
+sleep 1.6
+tap 1 right 0.08
+sleep 1.6
+tap 1 left 0.08
+sleep 0.7
+tap 1 left 0.08
+sleep 1.2
+tap 1 down 0.08
+sleep 0.8
+tap 1 down 0.08
+sleep 0.8
+tap 1 down 0.08
+sleep 1.4
+tap 1 b1 0.1
+sleep 3.5
+tap 1 down 0.08
+sleep 1.6
+tap 1 down 0.08
+sleep 2.2
+mark restore
+tap 1 b5 0.15
+sleep 2.0
+tap 1 up 0.08
+sleep 0.6
+tap 1 up 0.08
+sleep 0.6
+tap 1 up 0.08
+sleep 1.0
+tap 1 b1 0.1
+sleep 2.5
+mark end

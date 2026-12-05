@@ -1,0 +1,53 @@
+# EP08, trecho B (ep08_tube_b, padrec.sh): favoritos no Sega Model 3. Comeca
+# com o cursor em RECENT; marca Fighting Vipers 2 e L.A. Machineguns, abre o
+# grupo FAVOURITES e desmarca um pelo menu do jogo (o outro se desmarca depois).
+sleep 1.5
+mark fav
+tap 1 down 0.08
+sleep 0.5
+tap 1 down 0.08
+sleep 0.5
+tap 1 down 0.08
+sleep 0.5
+tap 1 down 0.08
+sleep 0.5
+tap 1 down 0.08
+sleep 0.5
+tap 1 down 0.08
+sleep 2.0
+tap 1 b4 0.1
+sleep 2.6
+tap 1 down 0.08
+sleep 0.6
+tap 1 down 0.08
+sleep 2.0
+tap 1 b4 0.1
+sleep 2.6
+mark group
+tap 1 up 0.08
+sleep 0.4
+tap 1 up 0.08
+sleep 0.4
+tap 1 up 0.08
+sleep 0.4
+tap 1 up 0.08
+sleep 0.4
+tap 1 up 0.08
+sleep 0.4
+tap 1 up 0.08
+sleep 0.4
+tap 1 up 0.08
+sleep 0.4
+tap 1 up 0.08
+sleep 1.6
+tap 1 b1 0.1
+sleep 2.4
+tap 1 down 0.08
+sleep 1.8
+tap 1 b1 0.1
+sleep 2.2
+tap 1 right 0.08
+sleep 1.4
+tap 1 b1 0.1
+sleep 3.0
+mark end
