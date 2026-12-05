@@ -4,7 +4,8 @@
   (1546x423 no meio); banner-safe.png e o mesmo com a area marcada;
 - avatar.png (800x800): o logo, legivel no circulo;
 - watermark.png (150x150): a marca d'agua dos videos (Personalizacao > Marca);
-- endscreen.png (1920x1080): o fundo da tela final, igual ao dos episodios.
+- endscreen.png (1920x1080): o fundo da tela final, igual ao dos episodios;
+- description.txt (o "Sobre", ate 1000 caracteres) e keywords.txt.
 
     python3 /t/channel.py          (tools/video/render.sh channel)
 
@@ -21,6 +22,27 @@ from brand import COMMENT, CYAN, FG, LOGO, PINK, PIXEL, PURPLE, SANS, SANSB  # n
 
 OUT = "/v/channel"
 SAFE = (507, 508, 1546, 423)      # a area do banner que aparece no celular
+
+# O "Sobre" do canal (Personalizacao > Informacoes basicas > Descricao): o
+# YouTube aceita ate 1000 caracteres. Ingles primeiro, como nos videos.
+DESCRIPTION = """\
+FliperOS is a free, open-source Linux (Ubuntu 24.04) that turns a PC into an arcade machine for real CRT \
+monitors: true 15 kHz and 240p from the boot, GroovyMAME, RetroArch, Flycast and more, each in the right video \
+mode, a frontend and a Setup drawn for the tube, and a web panel on your phone. Here: one short video per \
+feature, from the installation on.
+
+O FliperOS é um Linux gratuito e aberto (Ubuntu 24.04) que transforma um PC num fliperama para monitor CRT de \
+verdade: 15 kHz e 240p reais desde o boot, GroovyMAME, RetroArch, Flycast e mais, cada um no modo de vídeo \
+certo, frontend e Setup desenhados para o tubo e um painel web no celular. Aqui: um vídeo curto por recurso, \
+da instalação em diante.
+
+Site: https://fliperos.juniorter.in
+GitHub: https://github.com/juniorterin/fliperOS
+Telegram: https://t.me/fliperos15khz
+"""
+# As palavras-chave do canal (Configuracoes > Canal): ate 500 caracteres.
+KEYWORDS = ("FliperOS, CRT, 15kHz, arcade, fliperama, retrogaming, GroovyMAME, MAME, RetroArch, Switchres, "
+            "Flycast, emulation, emulação, Linux, Ubuntu, 240p, arcade cabinet, arcade PC, open source")
 
 
 def logo(scale):
@@ -76,13 +98,24 @@ def watermark():
     im.save(OUT + "/watermark.png")
 
 
+def texts():
+    assert len(DESCRIPTION) <= 1000, "a descricao do canal passa de 1000 caracteres: %d" % len(DESCRIPTION)
+    assert len(KEYWORDS) <= 500, "as palavras-chave passam de 500 caracteres: %d" % len(KEYWORDS)
+    with open(OUT + "/description.txt", "w", encoding="utf-8") as f:
+        f.write(DESCRIPTION)
+    with open(OUT + "/keywords.txt", "w", encoding="utf-8") as f:
+        f.write(KEYWORDS + "\n")
+    print("description: %d/1000, keywords: %d/500" % (len(DESCRIPTION), len(KEYWORDS)))
+
+
 def endscreen():
     import episode
     brand.OUT = OUT
     episode.screen_images(episode.WIDE, OUT)
     episode.end_card({}, OUT + "/endscreen.png")
-    for f in ("bezel_wide.png", "scan_wide.png"):
-        os.remove(os.path.join(OUT, f))
+    for f in ("bezel_wide.png", "scan_wide.png", "bg_wide.png"):
+        if os.path.exists(os.path.join(OUT, f)):
+            os.remove(os.path.join(OUT, f))
 
 
 if __name__ == "__main__":
@@ -91,5 +124,6 @@ if __name__ == "__main__":
     avatar()
     watermark()
     endscreen()
+    texts()
     for f in sorted(os.listdir(OUT)):
         print(os.path.join(OUT, f))
