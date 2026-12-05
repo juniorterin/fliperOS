@@ -783,6 +783,11 @@ td.bad :is(input, select, .cg-ctl), .cg-field.bad :is(input, select, .cg-ctl) { 
 .rp-plus svg.g { width: 11px; height: 11px; }
 .rp-plus:hover, .rp-plus.on { background: rgba(189, 147, 249, .2); }
 .rp-rowwrap { display: grid; }
+/* Agrupar por pasta: o cabecalho da pasta e os jogos dela recuados, com o trilho. */
+.rp-byfolder { display: inline-flex; align-items: center; gap: 6px; margin: 0 auto 0 12px; font-size: 13px; }
+.rp-folder-row { background: rgba(189, 147, 249, .07); }
+.rp-folder { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.rp-row.rp-inside { padding-left: 30px; box-shadow: inset 19px 0 0 -18px rgba(189, 147, 249, .5); }
 .rp-meta { padding: 12px 14px 14px 38px; background: rgba(0, 0, 0, .18); border-bottom: 1px solid rgba(255, 255, 255, .06); }
 .rp-meta-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 10px; }
 .rp-meta-head small { flex-basis: 100%; }

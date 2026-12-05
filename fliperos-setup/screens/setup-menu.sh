@@ -1361,11 +1361,38 @@ screen_rom_create() {
   [[ $target == return ]] && return 0
   ui_info "$title" "Reading the games..." > /dev/tty 2>&1 || true
   mapfile -t games < <(rompack_games "$target")
+  # NOME|BYTES|SUBPASTA: o FBNeo tem uma subpasta por sistema (nes/, megadriv/).
+  local -a names sizes subs folders folder_rows
+  local name size sub folder=all n_loose=0 n
+  for i in "${!games[@]}"; do
+    IFS='|' read -r name size sub <<< "${games[i]}"
+    names[i]=$name sizes[i]=${size:-0} subs[i]=$sub
+    [[ -n $sub ]] || n_loose=$((n_loose + 1))
+  done
+  # Agrupado por pasta: com jogos em subpastas, primeiro a pasta (ou todos).
+  mapfile -t folders < <(printf '%s\n' "${subs[@]}" | grep -v '^$' | sort -fu)
+  if ((${#folders[@]})); then
+    folder_rows=()
+    for sub in "${folders[@]}"; do
+      n=0
+      for i in "${!subs[@]}"; do [[ ${subs[i]} == "$sub" ]] && n=$((n + 1)); done
+      folder_rows+=("d:$sub|$sub/ ($n games)")
+    done
+    ((n_loose)) && folder_rows+=("loose|Outside the folders ($n_loose games)")
+    folder=$(UI_STYLE=list ui_menu "$title" "The games are grouped by folder. Which folder?" "" \
+      "all|All the games (${#games[@]})" "${folder_rows[@]}" "return|Return") || return 0
+    [[ $folder == return ]] && return 0
+  fi
   # O valor de cada linha e o numero dela (um nome pode ter virgula, e a
   # lista de marcados volta separada por virgula).
   entries=()
   for i in "${!games[@]}"; do
-    entries+=("$i|${games[i]%%|*} ($((${games[i]##*|} / 1048576)) MB)")
+    case $folder in
+      all) ;;
+      loose) [[ -z ${subs[i]} ]] || continue ;;
+      *) [[ ${subs[i]} == "${folder#d:}" ]] || continue ;;
+    esac
+    entries+=("$i|${subs[i]:+${subs[i]}/}${names[i]} ($((sizes[i] / 1048576)) MB)")
   done
   entries_n=${#entries[@]}
   ((entries_n)) || { ui_msg "$title" "This emulator has no games in its folders."; return 0; }
@@ -1400,7 +1427,7 @@ screen_rom_create() {
   fi
   list=$(mktemp)
   for i in ${picked//,/ }; do
-    [[ $i =~ ^[0-9]+$ && -n ${games[i]:-} ]] && printf '%s\n' "${games[i]%|*}"
+    [[ $i =~ ^[0-9]+$ && -n ${names[i]:-} ]] && printf '%s\n' "${names[i]}"
   done > "$list"
   run_with_progress "Making $out" "" rompack_create "$target" "$ptitle" "$kinds" "$list" "$replace" "$group" "$logo"
   rc=$?

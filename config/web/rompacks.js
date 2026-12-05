@@ -16,6 +16,9 @@ const RP_KINDS_KEY = "fliperos-rp-kinds-off";
 // Os tipos de arte (as pastas de ~/media), na ordem da tela.
 const RP_MEDIA_ORDER = ["snap", "preview", "logo", "box", "marquee", "dmd", "texto"];
 const RP_TARGET_KEY = "fliperos-rp-target";
+// Agrupar por pasta (os jogos das subpastas, como o FBNeo com uma por sistema):
+// ligado ou nao, no navegador; as pastas abertas, so nesta pagina.
+const RP_FOLDERS_KEY = "fliperos-rp-folders";
 const RP_PAGE = 200;
 // O nome de um pacote de ROM (e nao o de um jogo custom).
 const RP_NAME_RE = /^(.+)\.fliperos-([a-z0-9][a-z0-9_-]*)\.zip$/;
@@ -402,6 +405,16 @@ function rpRenderCreate(box) {
   const none = el("button", { type: "button", class: "btn ghost small" }, t("rp_pick_none"));
   none.addEventListener("click", () => { for (const g of rpFilteredGames()) rp.picked.delete(g.name); rpDrawGames(); });
   c.count = el("span", { class: "dim rp-count" });
+  // Agrupar por pasta: so aparece quando algum jogo esta numa subpasta.
+  c.byFolder = el("input", { type: "checkbox" });
+  try { c.byFolder.checked = localStorage.getItem(RP_FOLDERS_KEY) === "1"; } catch (e) { /* sem armazenamento */ }
+  c.byFolder.addEventListener("change", () => {
+    try { localStorage.setItem(RP_FOLDERS_KEY, c.byFolder.checked ? "1" : "0"); } catch (e) { /* sem armazenamento */ }
+    rp.shown = RP_PAGE; rpDrawGames();
+  });
+  c.folderToggle = el("label", { class: "check rp-byfolder" }, c.byFolder, el("span", {}, t("rp_group_folders")));
+  c.folderToggle.hidden = true;
+  rp.foldersOpen = new Set();
   c.games = el("div", { class: "rp-games-list", role: "list" });
   c.more = el("div", {});
   // A coluna dos escolhidos.
@@ -439,7 +452,7 @@ function rpRenderCreate(box) {
           el("div", { class: "rp-frow" }, c.search, clear),
           el("div", { class: "rp-fsec" }, el("div", { class: "rp-flabel" }, t("rp_f_frontend")), c.chipsBox),
           c.mameSec = el("div", { class: "rp-fsec" }, el("div", { class: "rp-flabel" }, t("rp_f_mame")), c.mameBox),
-          el("div", { class: "rp-frow rp-factions" }, c.count, el("span", { class: "rp-fbtns" }, none, all))),
+          el("div", { class: "rp-frow rp-factions" }, c.count, c.folderToggle, el("span", { class: "rp-fbtns" }, none, all))),
         c.games, c.more),
       el("aside", { class: "rp-picked" }, el("div", { class: "rp-picked-top" }, c.pickedHead, unpick), c.pickedList)),
     el("h5", { class: "rp-h" }, t("rp_f_kinds")), c.kinds,
@@ -666,35 +679,93 @@ function rpDrawGames() {
     c.games.replaceChildren(el("p", { class: "dim cg-empty" }, t("rp_no_games")));
     c.more.replaceChildren();
   } else {
-    const shown = rows.slice(0, rp.shown || RP_PAGE);
-    c.games.replaceChildren(...(shown.length ? shown.map((g) => {
-      const box = el("input", { type: "checkbox" });
-      box.checked = rp.picked.has(g.name);
-      // O "+": abre embaixo a ficha do jogo (os metadados e a arte).
-      const open = rp.metaOpen === g.name;
-      const plus = el("button", { type: "button", class: "rp-plus" + (open ? " on" : ""), "aria-expanded": String(open),
-        title: t("rp_meta_open"), "aria-label": t("rp_meta_open") + ": " + rpGameTitle(g) }, icon(open ? "g-minus" : "g-plus"));
-      plus.addEventListener("click", () => { rp.metaOpen = open ? "" : g.name; rpDrawGames(); });
-      const label = el("label", { class: "rp-game" }, box, rpGameName(g),
-        el("span", { class: "rp-ghas" }, ...rpHas(g)), el("span", { class: "dim rp-gsize" }, bytes(g.bytes || 0)));
-      const line = el("div", { class: "rp-row" + (box.checked ? " on" : "") + (open ? " open" : ""), role: "listitem" }, plus, label);
-      box.addEventListener("change", () => {
-        if (box.checked) rp.picked.add(g.name); else rp.picked.delete(g.name);
-        line.classList.toggle("on", box.checked);
-        rpDrawPicked();
-      });
-      if (!open) return line;
-      return el("div", { class: "rp-rowwrap" }, line, rpMetaPanel(g));
-    }) : [el("p", { class: "dim cg-empty" }, t("cg_pkg_none_match"))]));
-    if (rows.length > shown.length) {
+    const items = rpFolderItems(rows);
+    const shown = items.slice(0, rp.shown || RP_PAGE);
+    c.games.replaceChildren(...(shown.length ? shown.map((it) => it.sub != null && !it.g ? rpFolderHead(it) : rpGameRow(it.g, it.inside))
+      : [el("p", { class: "dim cg-empty" }, t("cg_pkg_none_match"))]));
+    if (items.length > shown.length) {
       // O numero e o de jogos que o clique poe na lista; o que ainda falta vai entre parenteses.
-      const left = rows.length - shown.length, step = Math.min(RP_PAGE, left);
+      const left = items.length - shown.length, step = Math.min(RP_PAGE, left);
       const more = el("button", { type: "button", class: "btn ghost small cg-more" }, t("cg_show_more_of").replace("%n", step).replace("%r", left));
       more.addEventListener("click", () => { rp.shown = (rp.shown || RP_PAGE) + step; rpDrawGames(); });
       c.more.replaceChildren(more);
     } else c.more.replaceChildren();
   }
   rpDrawPicked();
+}
+
+// A lista da tela: sem agrupar, os jogos; com "Agrupar por pasta", primeiro uma
+// linha por subpasta (o cabecalho que abre e fecha, como os clones no frontend)
+// e, aberta, os jogos dela recuados; depois os jogos soltos. [{g, inside} | {sub, games}]
+function rpFolderItems(rows) {
+  const c = rp.create;
+  const any = (rp.games || []).some((g) => g.sub);
+  c.folderToggle.hidden = !any;
+  if (!any || !c.byFolder.checked) return rows.map((g) => ({ g, inside: false }));
+  const folders = new Map(), loose = [];
+  for (const g of rows) {
+    if (!g.sub) { loose.push({ g, inside: false }); continue; }
+    if (!folders.has(g.sub)) folders.set(g.sub, []);
+    folders.get(g.sub).push(g);
+  }
+  const out = [];
+  // Com uma busca, a pasta com jogos achados abre sozinha.
+  const searching = !!rp.query.trim();
+  for (const sub of [...folders.keys()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))) {
+    const games = folders.get(sub);
+    const open = searching || rp.foldersOpen.has(sub);
+    out.push({ sub, games, open });
+    if (open) for (const g of games) out.push({ g, inside: true });
+  }
+  return out.concat(loose);
+}
+
+// O cabecalho de uma pasta: o [+] (aberto, o [-]), a caixa que marca ou tira
+// todos os jogos dela (meio marcada com alguns), o nome e quantos jogos.
+function rpFolderHead(it) {
+  const picked = it.games.filter((g) => rp.picked.has(g.name)).length;
+  const box = el("input", { type: "checkbox", "aria-label": t("rp_folder_pick").replace("%s", it.sub) });
+  box.checked = picked === it.games.length;
+  box.indeterminate = picked > 0 && picked < it.games.length;
+  box.addEventListener("change", () => {
+    for (const g of it.games) { if (box.checked) rp.picked.add(g.name); else rp.picked.delete(g.name); }
+    rpDrawGames();
+  });
+  const plus = el("button", { type: "button", class: "rp-plus" + (it.open ? " on" : ""), "aria-expanded": String(it.open),
+    title: t(it.open ? "rp_folder_close" : "rp_folder_open"), "aria-label": t(it.open ? "rp_folder_close" : "rp_folder_open") + ": " + it.sub },
+    icon(it.open ? "g-minus" : "g-plus"));
+  plus.addEventListener("click", () => {
+    if (rp.foldersOpen.has(it.sub)) rp.foldersOpen.delete(it.sub); else rp.foldersOpen.add(it.sub);
+    rpDrawGames();
+  });
+  const label = el("label", { class: "rp-game rp-folder" }, box, el("span", { class: "rp-gname" }, el("b", {}, it.sub + "/")),
+    el("span", { class: "dim" }, it.games.length === 1 ? t("cg_game_1") : t("cg_games_n").replace("%n", it.games.length)),
+    el("span", { class: "dim rp-gsize" }, bytes(it.games.reduce((n, g) => n + (g.bytes || 0), 0))));
+  return el("div", { class: "rp-row rp-folder-row" + (picked ? " on" : ""), role: "listitem" }, plus, label);
+}
+
+// A linha de um jogo: o "+" da ficha, a caixa, o nome, o que ele tem e o tamanho.
+// inside: dentro de uma pasta aberta (recuada).
+function rpGameRow(g, inside) {
+  const box = el("input", { type: "checkbox" });
+  box.checked = rp.picked.has(g.name);
+  // O "+": abre embaixo a ficha do jogo (os metadados e a arte).
+  const open = rp.metaOpen === g.name;
+  const plus = el("button", { type: "button", class: "rp-plus" + (open ? " on" : ""), "aria-expanded": String(open),
+    title: t("rp_meta_open"), "aria-label": t("rp_meta_open") + ": " + rpGameTitle(g) }, icon(open ? "g-minus" : "g-plus"));
+  plus.addEventListener("click", () => { rp.metaOpen = open ? "" : g.name; rpDrawGames(); });
+  const label = el("label", { class: "rp-game" }, box, rpGameName(g),
+    el("span", { class: "rp-ghas" }, ...rpHas(g)), el("span", { class: "dim rp-gsize" }, bytes(g.bytes || 0)));
+  const line = el("div", { class: "rp-row" + (box.checked ? " on" : "") + (open ? " open" : "") + (inside ? " rp-inside" : ""),
+    role: "listitem" }, plus, label);
+  box.addEventListener("change", () => {
+    if (box.checked) rp.picked.add(g.name); else rp.picked.delete(g.name);
+    line.classList.toggle("on", box.checked);
+    // A caixa da pasta (toda, nenhuma ou meio) acompanha.
+    if (inside) rpDrawGames(); else rpDrawPicked();
+  });
+  if (!open) return line;
+  return el("div", { class: "rp-rowwrap" + (inside ? " rp-inside" : "") }, line, rpMetaPanel(g));
 }
 
 // A ficha de um jogo (o "+"): os metadados que os filtros usam, para mudar ou

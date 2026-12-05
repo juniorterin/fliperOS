@@ -7686,6 +7686,51 @@ class FrontendDataTests(unittest.TestCase):
         rebuild(fe)
         self.assertEqual([g['Name'] for g, _, _ in fe.rows], ['aa', 'bb', 'cc'])
 
+    def test_group_by_folder_puts_the_subfolder_games_under_a_header_that_opens(self):
+        # O FBNeo tem uma subpasta por sistema (~/roms/fbneo/nes): com Tab > Group by folder, na lista, cada
+        # pasta e um cabecalho com o [+] (abre e fecha como os clones), antes dos jogos soltos; o clone fica
+        # na pasta do pai. Desligado (e na grade), os jogos ficam soltos na lista.
+        import types
+        fm = self.frontend_module()
+        games = [{'Name': 'sf2', 'Title': 'Street Fighter II'},
+                 {'Name': 'smb', 'Title': 'Super Mario Bros', 'Folder': 'nes', 'file': 'nes/smb.zip'},
+                 {'Name': 'smbj', 'Title': 'Super Mario Bros (Japan)', 'Folder': 'nes', 'CloneOf': 'smb'},
+                 {'Name': 'sonic', 'Title': 'Sonic', 'Folder': 'megadriv'}]
+        fe = types.SimpleNamespace(fd=self.fd, show_clones=True, opened=set(), cursor=0, mode='list', rows=[],
+                                   groups_open=set(), lib=types.SimpleNamespace(recent=lambda g: []),
+                                   filtered=lambda: games, group_folders=False)
+        rebuild = fm.Frontend.rebuild
+        fe.rebuild = lambda keep=None: rebuild(fe, keep)
+        rebuild(fe)
+        self.assertEqual([g['Name'] for g, _, _ in fe.rows], ['sf2', 'smb', 'sonic'])
+        fe.group_folders = True
+        rebuild(fe)
+        self.assertEqual([extra if g is None else g['Name'] for g, _, extra in fe.rows],
+                         [('group', 'dir:megadriv', 1), ('group', 'dir:nes', 1), 'sf2'])
+        # Aberta: os jogos da pasta debaixo do cabecalho, recuados (in_folder); o clone abre dentro dela.
+        fe.groups_open, fe.opened = {'dir:nes'}, {'smb'}
+        rebuild(fe)
+        self.assertEqual([g['Name'] if g else '-' for g, _, _ in fe.rows], ['-', '-', 'smb', 'smb', 'smbj', 'sf2'])
+        inside = [fm.Frontend.in_folder(fe, row) for row in fe.rows]
+        self.assertEqual(inside, [None, None, 'dir:nes', 'dir:nes', 'dir:nes', None])
+        # Voltar a um jogo de uma pasta fechada abre a pasta.
+        fe.groups_open = set()
+        rebuild(fe, keep='sonic')
+        self.assertIn('dir:megadriv', fe.groups_open)
+        self.assertEqual(fe.rows[fe.cursor][0]['Name'], 'sonic')
+        # Na grade, nada de pasta.
+        fe.mode = 'flow'
+        rebuild(fe)
+        self.assertEqual([g['Name'] for g, _, _ in fe.rows], ['sf2', 'smb', 'sonic'])
+        self.assertIsNone(fm.Frontend.in_folder(fe, fe.rows[1]))
+        # A opcao no Tab (na ordem do FE_OPTIONS), gravada no frontend.json; o 2 num jogo da pasta a fecha.
+        src = (ROOT / 'fliperos-setup/gui/fliperos-frontend').read_text()
+        self.assertIn('"folders": self.group_folders', src)
+        self.assertIn('elif self.in_folder((g, level, parent)):', src)
+        self.assertIn('OPT_CLONES, OPT_FOLDERS, OPT_HIDDEN', src)
+        self.assertIn('("clones", "SHOW CLONES"),\n              ("folders", "GROUP BY FOLDER"), ("hidden"',
+                      (ROOT / 'fliperos-setup/gui/feview.py').read_text())
+
     def test_the_grid_and_full_screen_group_the_clones_in_the_parent(self):
         # Na lista os clones ficam debaixo do pai; na grade e na tela cheia ficam agrupados nele: uma linha so,
         # com a lista dos clones, que o 1 abre numa dialog (a lista abre o [+]).
@@ -14677,6 +14722,40 @@ class WebPanelTests(unittest.TestCase):
                                              '/opt/fliperos/bin/fliperos-customgame', 'run', 'x.cfg']),
                          'fliperos-customgame')
         self.assertEqual(front.game_program(['/opt/fliperos/bin/fliperos-kms-run', 'retroarch', '-L', 'x']), 'retroarch')
+
+    def test_games_in_subfolders_are_read_with_their_folder(self):
+        # O FBNeo tem uma subpasta por sistema (~/roms/fbneo/nes/JOGO.zip): o frontend e o painel so liam o
+        # primeiro nivel. Agora as subpastas entram (ate dois niveis), com Folder; a arte do Batocera, os
+        # samples e a pasta dos CHDs de um jogo nao; o nome repetido ganha a pasta.
+        web = SourceFileLoader('fliperos_web_subdirs', str(ROOT / 'config/fliperos-web')).load_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            roms = home / 'roms/fbneo'
+            for rel in ('sf2.zip', 'nes/smb.zip', 'nes/sf2.zip', 'megadriv/jp/sonic.zip', 'images/x.zip',
+                        'samples/y.zip', 'sf2/disc.zip', 'a/b/c/deep.zip', '.hidden/z.zip', 'nes/readme.txt'):
+                (roms / rel).parent.mkdir(parents=True, exist_ok=True)
+                (roms / rel).write_text('x')
+            (roms / 'loop').symlink_to(roms)
+            old = os.environ.get('FLIPEROS_HOME')
+            os.environ['FLIPEROS_HOME'] = str(home)
+            os.environ['FLIPEROS_LISTS'] = str(home / 'lists')
+            try:
+                system = {'key': 'fbneo', 'folder': str(roms), 'platform': 'arcade', 'name': 'fbneo',
+                          'exe': 'retroarch', 'args': '"[romfilename]"', 'extensions': ['.zip'], 'arcade': True}
+                self.assertEqual(web.game_files(system), {'sf2': 'sf2.zip', 'smb': 'nes/smb.zip',
+                                                          'sf2 [nes]': 'nes/sf2.zip', 'sonic': 'megadriv/jp/sonic.zip'})
+                games = {g['Name']: g for g in web.games(system)}
+                self.assertEqual((games['smb']['Folder'], games['sonic']['Folder']), ('nes', 'megadriv/jp'))
+                self.assertNotIn('Folder', games['sf2'])
+                # Os jogos custom (um NOME.sh) e o DOS (a pasta do jogo tem varios .exe) seguem no primeiro nivel.
+                self.assertEqual(web.game_files(dict(system, extensions=['.zip', '.exe'])), {'sf2': 'sf2.zip'})
+                self.assertEqual(web.game_files(dict(system, key='custom/x')), {'sf2': 'sf2.zip'})
+            finally:
+                os.environ.pop('FLIPEROS_LISTS', None)
+                if old is None:
+                    os.environ.pop('FLIPEROS_HOME', None)
+                else:
+                    os.environ['FLIPEROS_HOME'] = old
 
     def test_custom_game_leaves_nothing_running(self):
         # Um processo do jogo que fica orfao ia para o init e escapava do
@@ -33246,6 +33325,40 @@ class RomPackTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(data)
 
+    def test_games_in_subfolders_are_games_of_their_folder(self):
+        # O FBNeo tem uma subpasta por sistema (roms/retroarch/fbneo/nes): a pasta inteira virava um jogo so.
+        # Agora uma subpasta com dois jogos ou mais (no arcade, sets .zip) e uma pasta de jogos: cada um e um
+        # jogo com "sub", e o pacote leva o caminho da subpasta. A pasta dos CHDs (sf2/ ao lado do sf2.zip), a
+        # de um jogo so (o .cue e o .bin) e a que o .m3u chama seguem sendo do jogo.
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / 'src'
+            self.put(src, 'info/fbneo_libretro.info', 'display_name = "FinalBurn Neo"\nsystemid = "fb_alpha"\n')
+            for rel in ('roms/retroarch/fbneo/sf2.zip', 'roms/retroarch/fbneo/sf2/disc.chd',
+                        'roms/retroarch/fbneo/nes/smb.zip', 'roms/retroarch/fbneo/nes/zelda.zip',
+                        'roms/retroarch/fbneo/nes/sf2.zip', 'roms/retroarch/fbneo/chdonly/a.chd',
+                        'roms/retroarch/fbneo/chdonly/b.chd', 'roms/retroarch/fbneo/images/x.png',
+                        'roms/ps1/One/One.cue', 'roms/ps1/One/One.bin',
+                        'roms/ps1/Two/Two (Disc 1).cue', 'roms/ps1/Two/Two (Disc 2).cue'):
+                self.put(src, rel, 'FILE "%s.bin" BINARY\n' % Path(rel).stem if rel.endswith('One.cue') else rel)
+            self.put(src, 'roms/ps1/Multi.m3u', 'Multi/d1.cue\nMulti/d2.cue\n')
+            self.put(src, 'roms/ps1/Multi/d1.cue')
+            self.put(src, 'roms/ps1/Multi/d2.cue')
+            listed = self.run_tool(src, 'games', 'retroarch-fbneo', '--text')
+            self.assertEqual(listed.returncode, 0, listed.stderr)
+            rows = [ln.split('|') for ln in listed.stdout.splitlines()]
+            self.assertEqual([(r[0], r[2]) for r in rows],
+                             [('chdonly', ''), ('sf2', ''), ('sf2 (nes)', 'nes'), ('smb', 'nes'), ('zelda', 'nes')])
+            games = {g['name']: g for g in json.loads(self.run_tool(src, 'games', 'retroarch-fbneo').stdout)['games']}
+            self.assertEqual((games['smb']['sub'], games['smb']['files']), ('nes', ['nes/smb.zip']))
+            self.assertEqual(games['sf2']['files'], ['sf2', 'sf2.zip'])
+            ps1 = [ln.split('|') for ln in self.run_tool(src, 'games', 'duckstation', '--text').stdout.splitlines()]
+            self.assertEqual([(r[0], r[2]) for r in ps1],
+                             [('Multi', ''), ('One', ''), ('Two (Disc 1)', 'Two'), ('Two (Disc 2)', 'Two')])
+            done = self.run_tool(src, 'create', '--target', 'retroarch-fbneo', '--title', 'Nes', '--game', 'smb')
+            self.assertEqual(done.returncode, 0, done.stderr)
+            with zipfile.ZipFile(src / 'pk' / 'Nes.fliperos-retroarch-fbneo.zip') as zf:
+                self.assertIn('roms/retroarch/fbneo/nes/smb.zip', zf.namelist())
+
     def test_a_package_round_trip_keeps_the_players_own_save(self):
         with tempfile.TemporaryDirectory() as tmp:
             src, dst = Path(tmp) / 'src', Path(tmp) / 'dst'
@@ -33394,7 +33507,8 @@ class RomPackTests(unittest.TestCase):
             src, dst, units = Path(tmp) / 'src', Path(tmp) / 'dst', Path(tmp) / 'units'
             disk, net = Path(tmp) / 'disk/batocera/roms', Path(tmp) / 'net'
             units.mkdir()
-            # Como no frontend: so os arquivos com as extensoes do core (o leia-me, o .srm e a subpasta nao).
+            # Como no frontend: so os arquivos com as extensoes do core (o leia-me e o .srm nao); o jogo de uma
+            # subpasta entra, na pasta dele (o Batocera tambem le as subpastas).
             for rel in ('snes/Mario.sfc', 'snes/Zelda (USA).smc', 'snes/gamelist.xml', 'snes/images/Mario-image.png',
                         'snes/videos/Mario-video.mp4', 'snes/_info.txt', 'snes/Zelda (USA).readme.txt', 'snes/Mario.srm',
                         'snes/mame2003/x.zip'):
@@ -33416,11 +33530,12 @@ class RomPackTests(unittest.TestCase):
             snes = [t for t in listed if t['id'] == 'batocera-snes']
             self.assertEqual(len(snes), 1, listed)
             self.assertEqual(snes[0]['label'], 'Super Nintendo (Snes9x)')
-            self.assertEqual((snes[0]['games'], snes[0]['folders']), (2, [str(disk / 'snes')]))
+            self.assertEqual((snes[0]['games'], snes[0]['folders']), (3, [str(disk / 'snes')]))
             self.assertEqual(snes[0]['name'], 'TITLE.fliperos-retroarch-snes9x.zip')
             self.assertFalse([t for t in listed if t['id'] == 'batocera-nes'])
             games = json.loads(self.run_tool(src, 'games', 'batocera-snes').stdout)
-            self.assertEqual([g['name'] for g in games['games']], ['Mario', 'Zelda (USA)'])
+            self.assertEqual([(g['name'], g['sub']) for g in games['games']],
+                             [('Mario', ''), ('x', 'mame2003'), ('Zelda (USA)', '')])
             self.assertEqual(games['games'][0]['key'], 'batocera/snes')
             # A captura do FliperOS e o video do Batocera (videos/Mario-video.mp4; a images/Mario-image.png perde
             # para a daqui).

@@ -118,6 +118,14 @@ SKIP_NAMES = {"_info.txt", ".netboot", "Thumbs.db", "desktop.ini", ".DS_Store"}
 # batocera_score de lib/batocera.sh tambem nao conta).
 BATOCERA_NOT_GAMES = {"images", "videos", "manuals", "media"}
 BATOCERA_NOT_GAMES_RE = re.compile(r"^(gamelist.*\.xml|downloaded_.*)$", re.I)
+# As subpastas que nunca sao uma pasta de jogos (scan_dir; as mesmas do
+# SUBDIR_SKIP do fliperos-web, que o frontend le) e quantos niveis de
+# subpasta (o FBNeo: roms/retroarch/fbneo/nes/JOGO.zip e um).
+SUBDIR_SKIP = frozenset(("images", "videos", "manuals", "media", "downloaded_images", "downloaded_videos",
+                         "downloaded_media", "snap", "snaps", "titles", "flyers", "marquees", "boxart",
+                         "covers", "screenshots", "wheel", "fanart", "samples", "artwork", "cheats", "cheat",
+                         "hiscore", "cfg", "nvram", "saves", "states", "logs", "bios"))
+SUBDIR_DEPTH = 2
 BATOCERA_TABLE = ENV("BATOCERA_TABLE", "/usr/local/share/fliperos/batocera-systems.list")
 BATOCERA_LIST = os.path.join(".config", "fliperos", "batocera.list")
 # As pastas da rede guardadas (lib/netshare.sh): os .mount marcados.
@@ -683,40 +691,77 @@ def utf8_name(name):
         return False
 
 
+def scan_dir(home, t, rdir, sub, support, depth):
+    """[(subpasta, nome, [arquivos a partir da subpasta])] dos jogos de uma
+    pasta do alvo (sub: "" ou a subpasta dentro de rdir) e das pastas de jogos
+    dentro dela (o FBNeo, uma por sistema: roms/retroarch/fbneo/nes), ate
+    SUBDIR_DEPTH niveis. Uma subpasta e uma pasta de jogos quando tem dois
+    jogos ou mais (nas de arcade, sets .zip/.7z) e nao e de um jogo (os CHDs
+    do MAME em sf2/ ao lado do sf2.zip; o .m3u que chama a pasta dos
+    discos); senao ela e um jogo, como sempre. No Batocera filesystem uma
+    pasta nunca e jogo: com um jogo ja e pasta de jogos."""
+    rel = rdir + "/" + sub if sub else rdir
+    entries = [e for e in listdir(real(home, t, rel)) if not not_a_game(e.name) and e.name not in support]
+    by_stem, dirs = {}, []
+    for e in entries:
+        try:
+            is_dir = e.is_dir()
+        except OSError:
+            continue
+        if is_dir:
+            dirs.append(e.name)
+        # Um console do Batocera filesystem: o que o frontend mostra dele.
+        if t.get("files_only"):
+            ext = os.path.splitext(e.name)[1].lower()
+            if is_dir or (t["exts"] is not None and ext not in t["exts"]) or ext in DOC_EXTS:
+                continue
+        by_stem.setdefault(stem_of(e.name, is_dir), []).append(e.name)
+    # O que um .cue/.gdi/.m3u/.acgame chama nao e um jogo a parte.
+    used = set()
+    for e in entries:
+        if os.path.splitext(e.name)[1].lower() in (".cue", ".gdi", ".m3u", ".acgame"):
+            for r in referenced(e.path):
+                used.add(r.split("/")[0])
+    found = []
+    arcade = is_arcade(rdir)
+    for d in dirs if depth < SUBDIR_DEPTH else []:
+        if d.lower() in SUBDIR_SKIP or d in used or by_stem.get(d, [d]) != [d]:
+            continue
+        inner = scan_dir(home, t, rdir, sub + "/" + d if sub else d, set(), depth + 1)
+        if arcade:
+            sets = [g for g in inner if any(n.lower().endswith(SET_EXTS) for n in g[2])]
+        else:
+            sets = inner
+        if len(sets) >= (1 if t.get("files_only") else 2):
+            by_stem.pop(d, None)
+            found += inner
+    for stem, names in by_stem.items():
+        if all(n in used for n in names):
+            continue
+        found.append((sub, stem, sorted(names)))
+    return found
+
+
 def scan_games(home, t):
     """{nome: {"dir": pasta, "entries": [nomes]}}: os jogos das pastas do
     alvo. O nome e o da ROM sem a extensao (sf2), ou o arquivo inteiro
-    quando dois jogos dariam o mesmo nome em pastas diferentes."""
+    quando dois jogos dariam o mesmo nome em pastas diferentes. Um jogo de
+    uma subpasta (scan_dir) tem "sub", e as entradas sao a partir de "dir"
+    (nes/smb.zip)."""
     games = {}
     for rdir in t["roms"]:
         # A pasta dos samples do MAME (roms/mame/samples) nao e um jogo.
         support = {s.rsplit("/", 1)[1] for s in t.get("samples", []) if s.rsplit("/", 1)[0] == rdir}
-        entries = [e for e in listdir(real(home, t, rdir)) if not not_a_game(e.name) and e.name not in support]
-        by_stem = {}
-        for e in entries:
-            try:
-                is_dir = e.is_dir()
-            except OSError:
-                continue
-            # Um console do Batocera filesystem: o que o frontend mostra dele.
-            if t.get("files_only"):
-                ext = os.path.splitext(e.name)[1].lower()
-                if is_dir or (t["exts"] is not None and ext not in t["exts"]) or ext in DOC_EXTS:
-                    continue
-            by_stem.setdefault(stem_of(e.name, is_dir), []).append(e.name)
-        # O que um .cue/.gdi/.m3u/.acgame chama nao e um jogo a parte.
-        used = set()
-        for e in entries:
-            if os.path.splitext(e.name)[1].lower() in (".cue", ".gdi", ".m3u", ".acgame"):
-                for r in referenced(e.path):
-                    used.add(r.split("/")[0])
-        for stem, names in by_stem.items():
-            if all(n in used for n in names):
-                continue
+        found = scan_dir(home, t, rdir, "", support, 0)
+        # Os da pasta antes dos das subpastas: o nome repetido e o da subpasta.
+        found.sort(key=lambda g: bool(g[0]))
+        for sub, stem, names in found:
             key = stem
             if key in games:
-                key = "%s (%s)" % (stem, media_key(rdir))
-            games[key] = {"dir": rdir, "stem": stem, "entries": sorted(names)}
+                key = "%s (%s)" % (stem, sub or media_key(rdir))
+            games[key] = {"dir": rdir, "stem": stem, "entries": [sub + "/" + n if sub else n for n in names]}
+            if sub:
+                games[key]["sub"] = sub
     return flycast_filter(t, games)
 
 
@@ -753,8 +798,10 @@ def game_rom_files(home, t, game):
     rdir, files = game["dir"], []
     for n in game["entries"]:
         files += tree(home, rdir + "/" + n, t)
+        # (os nomes que ele chama sao a partir da pasta dele: a subpasta)
+        here = rdir + "/" + os.path.dirname(n) if "/" in n else rdir
         for r in referenced(real(home, t, rdir + "/" + n)):
-            files += tree(home, rdir + "/" + r, t)
+            files += tree(home, here + "/" + r, t)
     for c in t["companions"]:
         files += tree(home, c + "/" + game["stem"], t)
     return files
@@ -1174,7 +1221,7 @@ def game_summary(home, t, name, game, idx, has_bios, finder):
         have["save"] = any(n == stem or n.startswith(stem + ".") for n in batocera_save_names(t))
     have["bios"] = has_bios
     return {"name": name, "stem": game["stem"], "key": system_key(t, game["dir"]), "files": game["entries"],
-            "folder": game["dir"], "bytes": sum(s for _, s in files), "has": have,
+            "folder": game["dir"], "sub": game.get("sub", ""), "bytes": sum(s for _, s in files), "has": have,
             "group_ok": launch_argv(media_key(game["dir"]), game["stem"], "x") is not None}
 
 
@@ -1195,9 +1242,11 @@ def cmd_games(args):
             print(m)
         return 0
     if args.text:
-        # NOME|BYTES (o Setup no gabinete: so o nome e o tamanho da ROM).
+        # NOME|BYTES|SUBPASTA (o Setup no gabinete: o nome, o tamanho da ROM e a
+        # subpasta, que ele agrupa; vazia nos jogos da pasta).
         for n, g in sorted(games.items(), key=lambda kv: kv[0].lower()):
-            print("%s|%d" % (n.replace("|", "/"), sum(s for _, s in game_rom_files(home, t, g))))
+            print("%s|%d|%s" % (n.replace("|", "/"), sum(s for _, s in game_rom_files(home, t, g)),
+                                 g.get("sub", "").replace("|", "/")))
         return 0
     idx = indexes(home, t)
     has_bios = bool(t["bios"] and t["deps"]) or bool(shared_bios(home, t))

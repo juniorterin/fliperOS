@@ -90,8 +90,8 @@ COLS = 3                     # as colunas da grade (o GRID_COLS do feview.py)
 
 # As linhas do Tab: 0 a 4 do jogo, e as do frontend (os minutos por ficha so
 # com o modo comercial ligado). A ordem e a do feview.FE_OPTIONS.
-(OPT_MODE, OPT_TRANSITION, OPT_CLONES, OPT_HIDDEN, OPT_CONTROLS, OPT_SOUNDS, OPT_POWER, OPT_COMMERCIAL,
- OPT_COIN) = range(5, 14)
+(OPT_MODE, OPT_TRANSITION, OPT_CLONES, OPT_FOLDERS, OPT_HIDDEN, OPT_CONTROLS, OPT_SOUNDS, OPT_POWER,
+ OPT_COMMERCIAL, OPT_COIN) = range(5, 15)
 # O som de cada botao (Tab > Frontend options > Frontend sounds): o cursor
 # andando, entrar e voltar. O que abre uma pergunta toca o alerta.
 SOUND_OF = {"up": "move", "down": "move", "left": "move", "right": "move", "b3": "move", "b6": "move",
@@ -456,6 +456,10 @@ class Frontend:
         self.parties_open = set()  # (sistema, jogo) do alto com as parties abertas
         # Tab > Frontend options > Show clones (gravado no frontend.json).
         self.show_clones = cfg.get("clones", True) is not False
+        # Tab > Frontend options > Group by folder: na lista, os jogos de uma
+        # subpasta (o FBNeo, ~/roms/fbneo/nes) debaixo de um cabecalho da pasta
+        # que abre e fecha, como os clones (in_folder).
+        self.group_folders = cfg.get("folders") is True
         # Tab > Frontend options: o atalho que fecha o jogo (a tecla, como
         # [nome, codigo do evdev], e os botoes do painel), o botao de desligar
         # no jogo, o modo comercial e os minutos de cada ficha; o tempo
@@ -769,18 +773,36 @@ class Frontend:
         # o cursor volta a ele la (e nao a linha dele na lista).
         old = self.rows[self.cursor][2] if self.rows and self.cursor < len(self.rows) else None
         rows = []
+        # Agrupado por pasta (so na lista): {pasta: (linhas, jogos)}; o clone
+        # fica na pasta do pai (debaixo dele).
+        by_folder = getattr(self, "group_folders", False) and self.mode == "list"
+        folders = {}
         for game, clones in self.fd.tree(games):
+            out = rows
+            if by_folder and game.get("Folder"):
+                out, n = folders.setdefault(game["Folder"], ([], [0]))
+                n[0] += 1
             if not self.show_clones:
                 # Sem clones: so os jogos pai (e o clone sem o pai na lista).
-                rows.append((game, 0, []))
+                out.append((game, 0, []))
                 continue
             if self.mode == "list":
-                rows.append((game, 0, clones))
+                out.append((game, 0, clones))
                 if clones and game["Name"] in self.opened:
-                    rows.append((game, 1, "main"))
-                    rows.extend((c, 1, game) for c in clones)
+                    out.append((game, 1, "main"))
+                    out.extend((c, 1, game) for c in clones)
             else:
-                rows.append((game, 0, clones))
+                out.append((game, 0, clones))
+        # As pastas antes dos jogos soltos: o cabecalho (o [+] e quantos jogos)
+        # e, aberta, os jogos dela.
+        body = []
+        for folder in sorted(folders, key=str.lower):
+            items, n = folders[folder]
+            key = "dir:" + folder
+            body.append((None, 0, ("group", key, n[0])))
+            if key in self.groups_open:
+                body.extend(items)
+        rows = body + rows
         # Na lista, no alto, os grupos RECENT (os ultimos jogados) e FAVOURITES:
         # um cabecalho que abre e fecha, e os jogos dele quando aberto.
         if self.mode == "list":
@@ -828,6 +850,14 @@ class Frontend:
             else:
                 g = next((g for g in games if g["Name"] == keep), None)
                 parent = g.get("CloneOf") if g else None
+                if g is not None and by_folder:
+                    # Um jogo numa pasta fechada: a pasta abre (a do pai, se ele
+                    # esta debaixo do pai).
+                    owner = next((p for p in games if p["Name"] == parent), g) if parent else g
+                    key = "dir:" + owner["Folder"] if owner.get("Folder") else None
+                    if key and key not in self.groups_open:
+                        self.groups_open.add(key)
+                        return self.rebuild(keep)
                 if parent and self.mode == "list" and self.show_clones and parent not in self.opened:
                     # Um clone com o pai fechado na lista: o pai abre e ele aparece.
                     self.opened.add(parent)
@@ -838,6 +868,23 @@ class Frontend:
                                         if g0 is not None and g0["Name"] == parent and isinstance(extra, list)),
                                        self.cursor)
         self.cursor = max(0, min(self.cursor, len(rows) - 1))
+
+    def in_folder(self, row):
+        """A pasta (a chave "dir:PASTA" do cabecalho) de uma linha da lista que
+        esta dentro de uma pasta aberta (Group by folder): o jogo, o clone ou o
+        MAIN SET de um pai que tem Folder; senao None (o mesmo jogo em RECENT,
+        FAVOURITES ou no alto, do link, nao esta na pasta)."""
+        game, level, extra = row
+        if game is None or not (getattr(self, "group_folders", False) and self.mode == "list"):
+            return None
+        if level:
+            owner = game if extra == "main" else extra
+        elif isinstance(extra, list):
+            owner = game
+        else:
+            return None
+        folder = owner.get("Folder") if isinstance(owner, dict) else None
+        return "dir:" + folder if folder else None
 
     def game(self):
         """O jogo do cursor; com uma versao escolhida na dialog dos clones
@@ -894,7 +941,7 @@ class Frontend:
         return ({"mode": self.mode, "category": (self.category() or {}).get("key"),
                      "filters": self.filter_by, "control_filters": self.ctrl_by,
                      "game": g["Name"] if g else None, "positions": self.positions,
-                     "clones": self.show_clones, "exit_key": self.exit_key, "exit_combo": self.exit_combo,
+                     "clones": self.show_clones, "folders": self.group_folders, "exit_key": self.exit_key, "exit_combo": self.exit_combo,
                      "menu_key": self.menu_key, "menu_combo": self.menu_combo, "shortcuts": 1,
                      "power_exit": self.power_exit, "commercial": self.commercial,
                      "coin_minutes": self.coin_minutes, "credit_until": self.credit_until,
@@ -1240,6 +1287,15 @@ class Frontend:
                 owner = g if parent == "main" else parent
                 self.opened.discard(owner["Name"])
                 self.rebuild(keep=owner["Name"])
+                self.closed_group = time.monotonic()
+            elif self.in_folder((g, level, parent)):
+                # Num jogo de uma pasta (Group by folder): fecha a pasta e volta
+                # ao cabecalho dela.
+                key = self.in_folder((g, level, parent))
+                self.groups_open.discard(key)
+                self.rebuild()
+                self.cursor = next((i for i, (g0, _, e) in enumerate(self.rows)
+                                    if g0 is None and e[1] == key), 0)
                 self.closed_group = time.monotonic()
             elif self.fd.elsewhere(parent) and parent != "elsewhere":
                 # Na linha de uma party: fecha as parties e volta a linha do jogo.
@@ -1816,6 +1872,12 @@ class Frontend:
                 self.preload()         # o numero das outras muda junto
                 self.remember()
                 self.say("CLONES SHOWN" if self.show_clones else "CLONES HIDDEN")
+            elif sel == OPT_FOLDERS and a in ("left", "right", "b1"):
+                g = self.game()
+                self.group_folders = not self.group_folders
+                self.rebuild(keep=g["Name"] if g else None)
+                self.remember()
+                self.say("GAMES GROUPED BY FOLDER" if self.group_folders else "FOLDERS NOT GROUPED")
             elif sel == OPT_HIDDEN and a == "b1":
                 self.overlay, self.ov = "hidden", {"sel": 0, "rows": self.lib.hidden_games()}
             elif sel == OPT_CONTROLS and a == "b1":

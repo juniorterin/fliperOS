@@ -1394,6 +1394,14 @@ def list_row(fe, ui, i, lx, lw, y, sep, now):
     if game is None:
         group_header(fe, ui, (lx, y, lw, 12), extra, on, now)
         return
+    in_folder = getattr(fe, "in_folder", None)
+    if in_folder is not None and in_folder(fe.rows[i]):
+        # Dentro de uma pasta aberta (Group by folder): a linha inteira recuada,
+        # com o trilho da pasta descendo do [+] do cabecalho.
+        nxt = fe.rows[i + 1] if i + 1 < len(fe.rows) else None
+        last = nxt is None or in_folder(nxt) != in_folder(fe.rows[i])
+        pygame.draw.line(ui, T.LINE, (lx + 4, y - 1), (lx + 4, y + (6 if last else 13)))
+        lx, lw = lx + 10, lw - 10
     # Os clones do jogo pai; "elsewhere" (um jogo que outro gabinete joga
     # agora, no alto da lista) e ("party", id) (uma das parties dele, com o
     # [+] aberto) nao sao uma lista deles.
@@ -1523,9 +1531,16 @@ def group_header(fe, ui, rect, head, on, now):
     else:
         expand_mark(ui, lx, y + 1, opened)
     # (um grupo que nao e do fedata, o de um programa feito sobre o frontend:
-    # o nome dele em GROUP_NAMES)
-    name = dict(fe.fd.GROUPS).get(key) or getattr(fe, "GROUP_NAMES", {}).get(key, str(key).upper())
-    W.text(ui, name, color, x, y + 2)
+    # o nome dele em GROUP_NAMES; o de uma pasta, Group by folder: "dir:PASTA")
+    name = dict(fe.fd.GROUPS).get(key) or getattr(fe, "GROUP_NAMES", {}).get(key)
+    if name is None:
+        name = str(key)[4:].upper() if str(key).startswith("dir:") else str(key).upper()
+    room = lx + lw - x - 12 - W.width(str(count))
+    if on and W.width(name) > room:
+        # O nome de uma pasta que nao cabe corre em circulo (o escolhido).
+        ticker(ui, text_img(name, color), x, y + 2, room, now)
+    else:
+        W.text(ui, fit(name, room), color, x, y + 2)
     W.text(ui, str(count), color, lx + lw - 6, y + 2, right=True)
 
 
@@ -4847,8 +4862,8 @@ def chip(ui, right, y, text, lit, on):
 # As linhas das opcoes do frontend, da 5 em diante (os OPT_* do
 # fliperos-frontend, na mesma ordem); os minutos por ficha so com o modo
 # comercial ligado.
-FE_OPTIONS = [("mode", "VIEW"), ("transition", "TRANSITION"), ("clones", "SHOW CLONES"), ("hidden", "HIDDEN GAMES"),
-              ("controls", "FRONTEND CONTROLS"), ("sounds", "FRONTEND SOUNDS"), ("power", "POWER CLOSES GAME"),
+FE_OPTIONS = [("mode", "VIEW"), ("transition", "TRANSITION"), ("clones", "SHOW CLONES"),
+              ("folders", "GROUP BY FOLDER"), ("hidden", "HIDDEN GAMES"), ("controls", "FRONTEND CONTROLS"), ("sounds", "FRONTEND SOUNDS"), ("power", "POWER CLOSES GAME"),
               ("commercial", "COMMERCIAL MODE"), ("coin", "MINUTES PER COIN")]
 
 
@@ -4872,6 +4887,9 @@ def draw_option(fe, ui, opt, rect, on, right, now):
             arrow(ui, right - 4, y + 8, (1, 0), T.PINK, 3)
     elif what == "clones":
         chip(ui, right, y, "ON" if fe.show_clones else "OFF", fe.show_clones, on)
+    elif what == "folders":
+        folders = getattr(fe, "group_folders", False)
+        chip(ui, right, y, "ON" if folders else "OFF", folders, on)
     elif what == "hidden":
         tiny.text(ui, "%d  >" % len(fe.lib.hidden()), T.PINK if on else T.COMMENT, right, y + 6, right=True)
     elif what in ("controls", "sounds"):

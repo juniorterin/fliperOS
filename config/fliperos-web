@@ -1268,21 +1268,78 @@ def play_stats(system):
     return out
 
 
-def game_files(system):
-    """{nome sem extensao: arquivo} dos jogos da pasta (so o primeiro
-    nivel; de dois arquivos com o mesmo nome vale a primeira extensao)."""
+# As subpastas de uma pasta de jogos que nao tem jogos: a arte e os dados
+# do Batocera e dos scrapers, os samples/artwork do MAME e o que o emulador
+# guarda ao lado (comparadas em minusculas).
+SUBDIR_SKIP = frozenset(("images", "videos", "manuals", "media", "downloaded_images", "downloaded_videos",
+                         "downloaded_media", "snap", "snaps", "titles", "flyers", "marquees", "boxart",
+                         "covers", "screenshots", "wheel", "fanart", "samples", "artwork", "cheats", "cheat",
+                         "hiscore", "cfg", "nvram", "saves", "states", "logs", "bios"))
+# Quantos niveis de subpasta (o FBNeo: ~/roms/fbneo/nes/JOGO.zip e um).
+SUBDIR_DEPTH = 2
+
+
+def folder_names(path, exts, rel=""):
+    """[(caminho relativo, nome sem extensao)] dos jogos de uma pasta (so
+    ela), na ordem das extensoes (de dois arquivos com o mesmo nome vale a
+    primeira) e, nas subpastas, [caminho relativo] delas."""
     try:
-        names = os.listdir(system["folder"])
+        with os.scandir(path) as it:
+            entries = [(e.name, e.is_dir(), e.is_file()) for e in it if not e.name.startswith(".")]
     except OSError:
-        return {}
+        return [], []
+    files, seen = [], set()
+    for ext in exts:
+        for n, _, isfile in sorted(entries, key=lambda e: e[0].lower()):
+            if isfile and n.lower().endswith(ext) and len(n) > len(ext):
+                stem = n[:-len(ext)]
+                if stem not in seen:
+                    seen.add(stem)
+                    files.append((os.path.join(rel, n) if rel else n, stem))
+    # Uma subpasta com o nome de um jogo e a dele (os CHDs do MAME), nao uma
+    # pasta de jogos.
+    dirs = [os.path.join(rel, n) if rel else n for n, isdir, _ in sorted(entries, key=lambda e: e[0].lower())
+            if isdir and n.lower() not in SUBDIR_SKIP and n not in seen]
+    return files, dirs
+
+
+def subdirs_hold_games(system):
+    """As subpastas da pasta tem jogos? Nao nos jogos custom (um NOME.sh por
+    jogo), no Namco 246/256 (as pastas dos .gz, gui/fenamco.py) e onde o jogo
+    e um programa (o DOS: a pasta de cada jogo tem varios .exe e .bat)."""
+    if system["key"].startswith("custom/") or system["key"] == "namco2x6":
+        return False
+    return not any(e in (".exe", ".bat", ".com", ".lnk") for e in system["extensions"])
+
+
+def game_files(system):
+    """{nome sem extensao: arquivo relativo a pasta} dos jogos: os da pasta e
+    os das subpastas (ate SUBDIR_DEPTH niveis; o FBNeo tem uma por sistema,
+    ~/roms/fbneo/nes). Um nome que ja existe numa pasta de cima ganha a
+    subpasta entre colchetes ("Jogo [nes]"). Os jogos custom sao so o
+    primeiro nivel (um NOME.sh por jogo)."""
+    folder = system["folder"]
     exts = system["extensions"]
     out = {}
-    for ext in exts:
-        for n in sorted(names, key=str.lower):
-            if not n.startswith(".") and n.lower().endswith(ext) and len(n) > len(ext):
-                stem = n[:-len(ext)]
-                if stem not in out and os.path.isfile(os.path.join(system["folder"], n)):
-                    out[stem] = n
+    deep = 0 if not subdirs_hold_games(system) else SUBDIR_DEPTH
+    level, seen = [""], {os.path.realpath(folder)}
+    for depth in range(deep + 1):
+        below = []
+        for rel in level:
+            files, dirs = folder_names(os.path.join(folder, rel) if rel else folder, exts, rel)
+            for path, stem in files:
+                name = stem if stem not in out else "%s [%s]" % (stem, rel.replace("/", "-"))
+                if name not in out:
+                    out[name] = path
+            for d in dirs:
+                # Um link para uma pasta ja lida (ou para cima) nao entra de novo.
+                real = os.path.realpath(os.path.join(folder, d))
+                if real not in seen:
+                    seen.add(real)
+                    below.append(d)
+        if depth == deep:
+            break
+        level = below
     return out
 
 
@@ -1309,13 +1366,20 @@ def games(system, favs=frozenset()):
     for name, file in files.items():
         if name in seen:
             continue
-        if real and rows:
+        # A lista de arcade so conhece o primeiro nivel: o que esta numa
+        # subpasta (o FBNeo, ~/roms/fbneo/nes) entra sempre.
+        if real and rows and "/" not in file:
             try:
                 if os.stat(os.path.join(system["folder"], file)).st_mtime <= mtime:
                     continue
             except OSError:
                 continue
         out.append({"Name": name, "Title": name, "file": file})
+    for entry in out:
+        # A subpasta do jogo (o frontend e o painel agrupam por ela).
+        folder = os.path.dirname(entry.get("file") or "")
+        if folder:
+            entry["Folder"] = folder
     if system["key"].startswith("custom/"):
         for entry in out:
             entry.update(custom_info(system, entry))

@@ -54,7 +54,7 @@ rompack_targets() {
   rompack_tool targets --text 2>> "${FLIPEROS_LOG:-/dev/null}"
 }
 
-# rompack_games ALVO: "NOME|BYTES" dos jogos do alvo.
+# rompack_games ALVO: "NOME|BYTES|SUBPASTA" dos jogos do alvo.
 rompack_games() {
   rompack_tool games "$1" --text 2>> "${FLIPEROS_LOG:-/dev/null}"
 }

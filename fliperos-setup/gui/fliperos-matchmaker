@@ -496,7 +496,7 @@ class Matchmaker(fefront.Frontend):
     def fe_options(self):
         """O Tab sem VIEW (so ha a lista) e sem o modo comercial e os minutos por ficha."""
         return [o for o in super().fe_options()
-                if o not in (fefront.OPT_MODE, fefront.OPT_COMMERCIAL, fefront.OPT_COIN)]
+                if o not in (fefront.OPT_MODE, fefront.OPT_FOLDERS, fefront.OPT_COMMERCIAL, fefront.OPT_COIN)]
 
     # ── Tab > MATCHMAKER OPTIONS: as definicoes do jogador (matchmaker.json) ──
     def tab_sections(self):
