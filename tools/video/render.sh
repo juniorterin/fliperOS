@@ -13,6 +13,12 @@
 #   sh tools/video/render.sh compose [TRECHO]    o video final (ou so um trecho)
 #   sh tools/video/render.sh all IP              tudo, em ordem
 #
+# A serie do YouTube (um video curto por feature, tools/video/episodes):
+#   sh tools/video/render.sh episode NN          o episodio NN: 16:9, Short, thumb e descricao
+#   sh tools/video/render.sh thumb NN            so a thumbnail e a descricao do NN
+#   sh tools/video/render.sh thumbs              a folha de contato das thumbnails
+#   sh tools/video/render.sh channel             a arte do canal (banner, avatar, marca d'agua)
+#
 # FLIPEROS_USER e FLIPEROS_PASSWORD: o login do gabinete (fliperos/fliperos).
 set -eu
 cd "$(dirname "$0")/../.."
@@ -45,6 +51,7 @@ need_cabinet() {
 
 images() {
   docker build -q -t fliperos-guitest -f tools/Dockerfile.guitest tools
+  docker build -q -t fliperos-shaders -f tools/video/Dockerfile.shaders tools/video
   docker build -q -t fliperos-video tools/video
   docker build -q -t fliperos-video-web -f tools/video/Dockerfile.web tools/video
 }
@@ -156,7 +163,15 @@ compose() {
   [ -n "$arg" ] || ls -la "$work/out/"fliperos-apresentacao*
 }
 
+need_episode() {
+  [ -n "$arg" ] || { echo "Usage: render.sh $step NN" >&2; exit 2; }
+}
+
 case $step in
+  episode) need_episode; run fliperos-video python3 /t/episode.py "$arg" ;;
+  thumb) need_episode; run -e THUMB_ONLY=1 fliperos-video python3 /t/episode.py "$arg" ;;
+  thumbs) run fliperos-video python3 /t/thumb.py ;;
+  channel) run fliperos-video python3 /t/channel.py ;;
   images) images ;;
   library) library ;;
   scenes) scenes ;;
@@ -177,5 +192,5 @@ case $step in
     arg=""
     compose
     ;;
-  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

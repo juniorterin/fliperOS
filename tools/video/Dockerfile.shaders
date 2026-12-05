@@ -1,0 +1,20 @@
+# Os shaders de CRT de verdade do RetroArch (slang-shaders), fora do
+# RetroArch, em Vulkan/GL por software (lavapipe/llvmpipe), sem placa de video:
+# - librashader-cli: um preset num quadro (shader_compare.sh, a comparacao);
+# - crtshader (tools/video/crtshader): um video inteiro, com o shader compilado
+#   uma vez so (crt.py, os episodios).
+#   docker build -t fliperos-shaders -f tools/video/Dockerfile.shaders tools/video
+FROM rust:1-bookworm AS build
+RUN apt-get update && apt-get install -y --no-install-recommends cmake clang libvulkan-dev \
+      libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxkbcommon-dev libwayland-dev pkg-config \
+ && cargo install librashader-cli --locked
+COPY crtshader /crtshader
+RUN cd /crtshader && cargo build --release && cp target/release/crtshader /usr/local/cargo/bin/
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      mesa-vulkan-drivers libvulkan1 libgl1 libegl1 libx11-6 libxrandr2 libxinerama1 libxcursor1 libxi6 libxkbcommon0 libwayland-client0 \
+      ca-certificates git ffmpeg python3 python3-pil python3-numpy \
+ && git clone --depth 1 https://github.com/libretro/slang-shaders /shaders \
+ && rm -rf /shaders/.git /var/lib/apt/lists/*
+COPY --from=build /usr/local/cargo/bin/librashader-cli /usr/local/cargo/bin/crtshader /usr/local/bin/

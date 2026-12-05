@@ -67,3 +67,25 @@ Quem aperta os botões é o `vpad.py`, que roda no gabinete e cria um Xbox 360 v
 - **`web_gifs_cut.py`** corta cada par de marcas `nome:start` / `nome:end` em um WebP animado.
 - **`frontend_motion.py`** grava o movimento novo do frontend (`python3 tools/video/frontend_motion.py PASTA all --sheet`, em qualquer lugar com pygame e Pillow, como o WSL): o frontend de verdade, sem remendo, com biblioteca e rede de mentira (uma sala de Daytona, uma festa do Tournament Battle que já começou, um party de X-Men) e o relógio virtual a 50 quadros por segundo. `menu` é o menu do jogo num jogo de link e de party (o PLAY que pulsa, o globo que gira, a onda nos gabinetes, as vagas, o aperto e o STARTED que treme) e `more` é a página do "+" (os componentes entrando, a troca de página, o replay ao voltar); saem `frontend-menu.webp` e `frontend-page.webp`, prontos para `website/public/screenshots/anim` e `docs/telegram/img`. `--sheet` grava a folha de contato para conferir os quadros.
 - **`gifs/commercial.py`** é a cena do frontend em modo comercial (`render.sh gifs commercial`, com a biblioteca de amostra e sem o gabinete): INSERT COIN, duas fichas com 2 s entre elas e o relógio.
+
+## A série do YouTube
+
+Um vídeo curto por feature, todos no mesmo padrão. O visual é o do `brand.py`, que também é o do vídeo de apresentação. Cada episódio é um arquivo de dados em `episodes/NN_slug.py`: o `META` traz o título, a thumbnail, o trecho do Short, a música e a descrição, e o `BODY` traz os trechos, com corte, capítulo e legendas. O `01_instalacao.py` explica cada campo.
+
+| Comando | O que faz |
+| --- | --- |
+| `render.sh episode NN` | Monta o episódio em `.shots/video/ep/NN`: o 16:9, o Short 9:16, os `.srt`, a `thumb.png` e a `description.txt` |
+| `render.sh thumb NN` | Gera só a thumbnail e a descrição (rápido, para ajustar o texto) |
+| `render.sh thumbs` | Monta a folha de contato das thumbnails, no tamanho real e no do feed (`ep/thumbs.png`) |
+| `render.sh channel` | Gera a arte do canal em `.shots/video/channel`: o banner (com a área segura marcada no `banner-safe.png`), o avatar, a marca d'água e o fundo da tela final |
+
+O padrão de cada episódio:
+
+- **16:9:** vinheta de 2,5 s; o corpo, com as cenas na moldura do CRT, o número e o título no canto nos primeiros segundos e o logo de marca d'água; e a tela final de 12 s, com as áreas do próximo vídeo e do botão de inscrever da end screen do YouTube;
+- **Short:** o trecho `META["short"]` do corpo, com o título em cima, o CRT no meio e a legenda embaixo, até 58 s;
+- **Idiomas:** o inglês vem primeiro, em cima e maior, e o português depois. Nos roteiros, todo par de textos é (EN, PT);
+- **Imagem do tubo:** passa pelo `crt.py`, que roda um preset de verdade do RetroArch (os slang-shaders da libretro): o **crt-guest-advanced-ntsc**, com scanlines, máscara, brilho e o sinal NTSC. Quem roda é o `crtshader/`, um programa pequeno em Rust com o librashader em Vulkan/GL por software, que compila o shader uma vez e filtra o trecho inteiro (uns 0,3 s por quadro). Também vale para a thumbnail, e o trecho filtrado fica guardado para o Short. `CRT_PRESET=/shaders/crt/outro.slangp` troca o preset e `CRT_PARAMS=nome=valor,...` muda os parâmetros dele. Para comparar presets: `shader_compare.sh` e `shader_sheet.py` na imagem `fliperos-shaders` (folhas em `.shots/video/shaders`);
+- **Splash do boot:** as cenas de boot desenham o tema padrão `fliperos-text` (`splash_text.py`, que reproduz o script do Plymouth);
+- **Som:** a música do FliperOS por baixo (`gui/sounds/music`, crédito na descrição); os sons do menu nas teclas das cenas do Setup (o `gui_rec.py` grava o `.events.txt` ao lado do clip); e o som de verdade nas gravações do gabinete (`kind: "tube"`), com a música mais baixa. Tudo sai normalizado a -14 LUFS.
+
+As cenas vêm, de preferência, do gabinete. No Docker algumas coisas saem estranhas, e as cenas antigas do frontend não acompanham o frontend de hoje. O Docker fica para o que o gabinete não mostra, como o boot pelo pendrive e a instalação.

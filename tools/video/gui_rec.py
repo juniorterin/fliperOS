@@ -9,6 +9,10 @@ A cena define script(R); R tem push, replace, pop, key, keys, wait, type,
 bg, boot, black, ctx e zoom. Com R.zoom = True, push (entrar) e pop (voltar)
 tocam o zoom do Setup (navfx, o mesmo de App.swap em fliperos-gui) em vez de
 trocar a tela de uma vez; replace nunca anima.
+
+Ao lado do video sai SAIDA.events.txt: "segundo evento" de cada tecla, com os
+eventos do som do menu (gui/fesound.py: move, enter, back), para quem monta o
+video por o som do Setup na hora certa (tools/video/episode.py).
 """
 import os
 import subprocess
@@ -30,7 +34,9 @@ import widgets as W  # noqa: E402
 import demo  # noqa: E402
 
 OUT, SCENE = sys.argv[1], sys.argv[2]
-SPLASH = "/repo/config/splashscreen/fliperos"
+sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
+# A tecla e o som do menu que ela toca no gabinete (gui/fesound.py).
+SOUND_EVENT = {"up": "move", "down": "move", "left": "move", "right": "move", "enter": "enter", "esc": "back"}
 
 
 class Recorder:
@@ -46,12 +52,11 @@ class Recorder:
         self.zoom = False             # push e pop tocam o zoom do Setup
         self.t0 = VT[0]
         self.frames = 0
+        self.events = []
         self.enc = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
                                      "-s", "%dx%d" % (theme.WIDTH, theme.HEIGHT), "-r", str(FPS), "-i", "-",
                                      "-c:v", "ffv1", OUT], stdin=subprocess.PIPE)
-        self.logo = pygame.image.load(os.path.join(SPLASH, "logo.png"))
-        self.throbber = [pygame.image.load(os.path.join(SPLASH, "throbber-%02d.png" % i if i < 10 else
-                                                        "throbber-0%d.png" % i)) for i in range(33)]
+        self.splash = None            # o splash do boot (splash_text), feito no primeiro quadro
 
     # ── O roteiro ──
     def push(self, screen, wait=0.0):
@@ -96,6 +101,8 @@ class Recorder:
             VT[0] += 1.0 / FPS
 
     def key(self, k, wait=0.35):
+        if k in SOUND_EVENT:
+            self.events.append("%.3f %s" % (self.frames / FPS, SOUND_EVENT[k]))
         if self.stack:
             self.stack[-1].key(k)
         self.wait(wait)
@@ -133,15 +140,15 @@ class Recorder:
         if self.mode == "black":
             self.back.fill((0, 0, 0))
         elif self.mode == "boot":
-            self.back.fill((0, 0, 0))
-            # O tema do Plymouth (fliperos.script): o logo e a tela inteira
-            # de 640x480 e a barra 117 pixels abaixo do centro; aqui, a tela
-            # 4:3 de 320x240, tudo pela metade.
-            self.back.blit(pygame.transform.smoothscale(self.logo, (theme.WIDTH, theme.HEIGHT)), (0, 0))
-            th = self.throbber[int(now * 20) % len(self.throbber)]
-            th = pygame.transform.smoothscale(th, (th.get_width() // 2, max(1, th.get_height() // 2)))
-            self.back.blit(th, (theme.WIDTH // 2 - th.get_width() // 2 - 1,
-                                theme.HEIGHT // 2 - th.get_height() // 2 + 58))
+            # O splash padrao (fliperos-text), desenhado em 640x480 como no
+            # boot do pendrive (video=640x480iS) e reduzido para a tela 4:3.
+            if self.splash is None:
+                import splash_text
+                self.splash = splash_text.TextSplash(640, 480)
+                self.splash_t0 = now
+                self.splash_big = pygame.Surface((640, 480))
+            self.splash.draw(self.splash_big, now - self.splash_t0)
+            self.back.blit(pygame.transform.smoothscale(self.splash_big, (theme.WIDTH, theme.HEIGHT)), (0, 0))
         else:
             self.ui.fill((0, 0, 0, 0))
             self.ctx["now"] = now
@@ -159,6 +166,8 @@ class Recorder:
     def close(self):
         self.enc.stdin.close()
         self.enc.wait()
+        with open(os.path.splitext(OUT)[0] + ".events.txt", "w") as fh:
+            fh.write("".join(e + "\n" for e in self.events))
         print("frames", self.frames, "seconds %.1f" % (self.frames / FPS))
 
 

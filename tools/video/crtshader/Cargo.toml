@@ -1,0 +1,14 @@
+[package]
+name = "crtshader"
+version = "0.1.0"
+edition = "2021"
+description = "Passa um video (quadros RGBA crus no stdin) por um preset .slangp do RetroArch, pelo librashader em wgpu"
+
+[dependencies]
+anyhow = "1"
+librashader = { version = "=0.12.1", default-features = false, features = ["presets", "preprocess", "runtime-wgpu"] }
+wgpu = { version = "30.0.0", default-features = false, features = ["vulkan", "gles"] }
+pollster = "0.4"
+
+[profile.release]
+opt-level = 3
