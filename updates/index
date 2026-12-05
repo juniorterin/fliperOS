@@ -132,3 +132,4 @@
 129	90a94b2eaea6b09f438889856d09b5a2053317c3	32069a4a7cc8959a98c2d608b39abf059962187c91519c4086b3c1808721c850	no	Anonymous usage report on by default, the speed of every game
 130	a2bc58e7d55724d0afe2f986834ffa47a7215750	51804295c7289359836c9d2e1008b85d50578d369c7e7cffb63f0728d7c6fcb1	no	ROM packages no longer fail at the end, the installed disk shows up in the boot menu
 131	98e3035f5fc5c5bb51ca6d7aeeebdf428f4b98c6	7bb747b6805dcff498c3325f553693095fef0836c806af3dc014bf0b533a95ab	no	FliperOS 0.32: the installed disk shows up in the boot list of every board
+132	e7af6c4cdbf2019815b2da806c31d4f004ad64ad	2aff309e5f042a3df92f10d42ea8d14ab38db92cedcbd9e2ca947a9f65e32e5d	no	Games in subfolders and Group by folder (FBNeo with one folder per system)
