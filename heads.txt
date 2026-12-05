@@ -1,0 +1,6 @@
+# The head of the FliperOS Matchmaker's ledger of matches, written down once a day by
+# .github/workflows/ledger-anchor.yml (main branch): date, n (matches in the chain), the hash
+# of the last entry, its Ed25519 signature over "fliperos-ledger-v1\n" + hash, the key id.
+# The server's public key: https://fliperos-matchmaker.juniorter.in/pubkey
+# Check the chain against these lines: python -m matchmaker.admin ledger --anchors heads.txt
+2026-12-05 2 11eebcb2a0802e79e249d5d14524de3095c4fd99e4d591214ca6509a425c24f9 JHYvvjLcHneyP_qNjEc8rw03nNZ-r1yTVaGER8oPk6sUPz1EOtVNFJ1CbAZsreY14CcooOjqPr0nFL7Qt8PwDA 2cf268e1d202ad3a
