@@ -89,3 +89,10 @@ O padrão de cada episódio:
 - **Som:** a música do FliperOS por baixo (`gui/sounds/music`, crédito na descrição); os sons do menu nas teclas das cenas do Setup (o `gui_rec.py` grava o `.events.txt` ao lado do clip); e o som de verdade nas gravações do gabinete (`kind: "tube"`), com a música mais baixa. Tudo sai normalizado a -14 LUFS.
 
 As cenas vêm, de preferência, do gabinete. No Docker algumas coisas saem estranhas, e as cenas antigas do frontend não acompanham o frontend de hoje. O Docker fica para o que o gabinete não mostra, como o boot pelo pendrive e a instalação.
+
+O Setup no tubo (EP03 em diante) é gravado assim:
+
+- **`tube/tuberec.sh`**, no gabinete, abre uma tela do Setup como o "Abrir no gabinete" do painel, grava o tubo com o som (`fliperos-stream record`) e roda um roteiro de teclas;
+- **`vkey.py`** é o teclado virtual (uinput) que aperta essas teclas: `key`, `sleep` e `mark`, que imprime o tempo para o corte. Os roteiros ficam em `tube/epNN-*.txt`;
+- o `.mp4` volta a 320x240 nativo antes do filtro (`setpts=PTS-STARTPTS,fps=30,scale=320:240:flags=neighbor`, FFV1 e PCM) e vai para `.shots/video/clips/epNN_tube_*.mkv`;
+- **`geometry_grid.py`** simula a grade da Geometry (o Switchres lê as teclas do terminal e reabre a grade a cada tecla, o que não se grava bem): ela sai com o mesmo desenho da grade real e o `.events.txt` dos sons.
