@@ -5,7 +5,8 @@ da Geometry, do Switchres) tambem. Roda no gabinete, como root, sem
 dependencias. Le o roteiro no stdin, uma linha por passo:
 
     key NOME [SEGUNDOS]     aperta e solta (NOME: up down left right enter
-                            esc pageup pagedown delete)
+                            esc pageup pagedown delete; no frontend: tab,
+                            f = favorito, v = Start, troca a vista)
     sleep SEGUNDOS          espera
     mark TEXTO              escreve "mark SEGUNDOS TEXTO" no stdout (o tempo
                             desde o comeco, para cortar o video depois)
@@ -23,7 +24,7 @@ import time
 
 EV_SYN, EV_KEY = 0x00, 0x01
 KEYS = {"esc": 1, "enter": 28, "up": 103, "pageup": 104, "left": 105, "right": 106, "down": 108,
-        "pagedown": 109, "delete": 111}
+        "pagedown": 109, "delete": 111, "tab": 15, "f": 33, "v": 47}
 EVENT = struct.Struct("llHHi")
 UI_DEV_CREATE, UI_DEV_DESTROY = (ord("U") << 8) | 1, (ord("U") << 8) | 2
 UI_SET_EVBIT = (1 << 30) | (4 << 16) | (ord("U") << 8) | 100
