@@ -18,6 +18,8 @@
 #   sh tools/video/render.sh thumb NN            so a thumbnail e a descricao do NN
 #   sh tools/video/render.sh thumbs              a folha de contato das thumbnails
 #   sh tools/video/render.sh channel             a arte do canal (banner, avatar, marca d'agua)
+#   sh tools/video/render.sh youtube-login       entra na conta do canal (uma vez, publish.py)
+#   sh tools/video/render.sh publish NN          envia o episodio NN ao canal (PRIVACY=private...)
 #
 # FLIPEROS_USER e FLIPEROS_PASSWORD: o login do gabinete (fliperos/fliperos).
 set -eu
@@ -172,6 +174,10 @@ case $step in
   thumb) need_episode; run -e THUMB_ONLY=1 fliperos-video python3 /t/episode.py "$arg" ;;
   thumbs) run fliperos-video python3 /t/thumb.py ;;
   channel) run fliperos-video python3 /t/channel.py ;;
+  # O retorno do login do Google vem ao 127.0.0.1:8765 do Windows, que o
+  # Docker passa ao container.
+  youtube-login) run -p 127.0.0.1:8765:8765 fliperos-video python3 -u /t/publish.py login ;;
+  publish) need_episode; run -e PRIVACY="${PRIVACY:-public}" fliperos-video python3 -u /t/publish.py "$arg" ;;
   images) images ;;
   library) library ;;
   scenes) scenes ;;
@@ -192,5 +198,5 @@ case $step in
     arg=""
     compose
     ;;
-  *) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

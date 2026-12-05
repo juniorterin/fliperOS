@@ -78,6 +78,8 @@ Um vídeo curto por feature, todos no mesmo padrão. O visual é o do `brand.py`
 | `render.sh thumb NN` | Gera só a thumbnail e a descrição (rápido, para ajustar o texto) |
 | `render.sh thumbs` | Monta a folha de contato das thumbnails, no tamanho real e no do feed (`ep/thumbs.png`) |
 | `render.sh channel` | Gera a arte do canal em `.shots/video/channel`: o banner (com a área segura marcada no `banner-safe.png`), o avatar, a marca d'água e o fundo da tela final |
+| `render.sh youtube-login` | Entra na conta do canal uma vez (`publish.py`). Precisa do cliente OAuth "Desktop" em `.shots/video/youtube/client.json`; o token fica ao lado, fora do git |
+| `render.sh publish NN` | Envia o episódio ao canal pela API: o 16:9, a thumbnail, as legendas e o Short, com o link do episódio. Cada passo fica em `ep/NN/published.json`, então rodar de novo continua de onde parou. Um episódio gasta ~4.900 da cota de 10.000 por dia |
 
 O padrão de cada episódio:
 
