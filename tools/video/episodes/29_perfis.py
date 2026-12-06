@@ -46,7 +46,7 @@ META = {
         "um, e o jogo volta ao que dizem os perfis abaixo dele. Toda mudança aparece na hora no tubo, e sair sem "
         "Save desfaz tudo. A gravação é feita antes da tabela de gama da placa, então as mudanças de gama e "
         "temperatura foram redesenhadas na imagem com a mesma conta que o sistema usa."),
-    "tags": ["osd", "profiles", "on-screen menu", "crt", "15khz", "arcade", "retrogaming"],
+    "tags": ["osd", "profiles", "onscreen menu", "crt", "15khz", "arcade", "retrogaming"],
 }
 
 BODY = [
