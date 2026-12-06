@@ -1,0 +1,46 @@
+# EP20 (menu do FliperOS + RetroAchievements), trecho A (ep20_tube_a,
+# ferec.sh): no menu do FliperOS com o cursor em START FRONTEND. Passa por
+# todos os itens (sem Enter: Shutdown so de passagem), volta ao
+# RetroAchievements e entra: Achievements, Hardcore mode, Web API key, Change
+# account, Sign out (so por cima, nunca Enter) e Return. Sai com Esc e termina
+# no menu, no RETROACHIEVEMENTS.
+sleep 1.5
+mark menu
+key right
+sleep 2.5
+key right
+sleep 2.5
+key right
+sleep 2.5
+key right
+sleep 2.5
+key right
+sleep 2.5
+key right
+sleep 2.5
+key left
+sleep 0.8
+key left
+sleep 0.8
+key left
+sleep 1.8
+mark ra
+key enter
+sleep 5.0
+mark hardcore
+key right
+sleep 3.5
+mark key
+key right
+sleep 4.0
+mark account
+key right
+sleep 3.0
+key right
+sleep 3.0
+key right
+sleep 2.0
+mark back
+key esc
+sleep 2.5
+mark end
