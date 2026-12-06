@@ -1,0 +1,61 @@
+# EP10 (os detalhes dos jogos), trecho A (ep10_tube_a, ferec.sh): do Model 3
+# pela faixa ate o Arcade, que abre no grupo do Street Fighter II': Champion
+# Edition (sf2ce) com o cursor no MAIN SET. O MAIN SET so diz "versao de
+# exportacao" no Arcade Database; a historia esta no clone japones (sf2ceja,
+# um para baixo). O video, os icones e o ano na lista; o menu do jogo e o +:
+# a pagina 1 (capa, dados, botoes no painel, descricao) e a pagina 2 (fotos e
+# secoes). Depois fecha tudo; a volta ao Model 3 fica para o fim (back.txt).
+sleep 1.0
+key right
+sleep 0.35
+key right
+sleep 0.35
+key right
+sleep 0.35
+key right
+sleep 0.35
+key right
+sleep 0.35
+key right
+sleep 0.35
+key right
+sleep 0.35
+key right
+sleep 0.35
+key right
+sleep 0.35
+key right
+sleep 1.0
+key enter
+sleep 2.5
+mark list
+sleep 3.0
+key down
+sleep 6.0
+mark menu
+key enter
+sleep 1.8
+key right
+sleep 1.0
+key right
+sleep 1.6
+key enter
+sleep 11.0
+mark page2
+key right
+sleep 5.0
+key down
+sleep 1.2
+key down
+sleep 1.2
+key down
+sleep 1.2
+key down
+sleep 1.2
+key down
+sleep 2.0
+mark back
+key esc
+sleep 1.6
+mark end
+sleep 2.0
