@@ -10,6 +10,7 @@
 #   sh tools/video/render.sh gifs-live IP        as animacoes do painel com o SF2 (abre o SF2!)
 #   sh tools/video/render.sh transitions         a troca de romlist em cada animacao, a 60 qps
 #   sh tools/video/render.sh media               a midia fisica (discos e OSCR) para a pagina do site
+#   sh tools/video/render.sh media-clips         as mesmas cenas em clipes sem perda (clips/media-*.mkv)
 #   sh tools/video/render.sh compose [TRECHO]    o video final (ou so um trecho)
 #   sh tools/video/render.sh all IP              tudo, em ordem
 #
@@ -160,6 +161,13 @@ media() {
   ls -la website/public/screenshots/anim/media-*.webp
 }
 
+# media_clips: as cenas do media() em ffv1 para a serie (episodes/25_midia.py).
+media_clips() {
+  [ -f "$work/demo.tar" ] || { echo "No $work/demo.tar: run 'render.sh library IP' first." >&2; exit 1; }
+  run -e FE_MEDIA_CLIP=1 fliperos-video bash /t/rig.sh /t/fe_media.py /v/clips
+  ls -la "$work"/clips/media-*.mkv
+}
+
 compose() {
   run -e ONLY="$arg" fliperos-video python3 /t/compose.py
   [ -n "$arg" ] || ls -la "$work/out/"fliperos-apresentacao*
@@ -186,6 +194,7 @@ case $step in
   gifs-live) gifs_live ;;
   transitions) transitions ;;
   media) media ;;
+  media-clips) media_clips ;;
   compose) compose ;;
   all)
     need_cabinet

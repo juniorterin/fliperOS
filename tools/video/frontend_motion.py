@@ -15,7 +15,12 @@ teclas sao as do frontend (fe.act), de modo que o que se ve e o que o gabinete f
          (uma pasta de musicas) e o volume do video de preview     -> frontend-sounds.webp
   music  a barra NOW PLAYING que entra quando uma faixa comeca, como a das conquistas, com o
          nome que corre quando nao cabe                            -> frontend-music.webp
+  lan    o mesmo menu com calma, para a serie do YouTube: o aviso "CABINET-A IS PLAYING", o
+         link do Daytona, o party do X-Men com as setas de quantos jogadores este gabinete da e
+         a festa do Tournament Battle que ja comecou       -> frontend-lan.webp
   --sheet  tambem grava a folha de contato (NOME-folha.png) para conferir os quadros
+  --clip   grava NOME.mkv (ffv1, 30 quadros por segundo, 320x240) em vez do WebP: os clipes
+           da serie (tools/video/episodes)
 
 Cada WebP e animado, 320x240, 25 quadros por segundo (os passos de 0,07 s do movimento
 pedem mais que os 12 fps das outras animacoes do site), para website/public/screenshots/anim
@@ -37,6 +42,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 GUI = ROOT / "fliperos-setup" / "gui"
 FPS = 50
+CLIP = "--clip" in sys.argv     # lido antes: o build() troca o sys.argv
 SSF2T = ("docs/telegram/img/0.22-ssf2t-party-fight.png", "docs/telegram/img/0.22-ssf2t-party-2.png")
 
 # A pagina "+" do Super Street Fighter II Turbo, como o Arcade Database a preenche.
@@ -271,6 +277,23 @@ def scenario(which, fe, info):
                 (7.5, key("down")), (8.2, key("down")), (8.9, key("up")), (9.6, key("up"))], 13.0
     fe.link_join = lambda party, take=None: setattr(fe, "overlay", None)      # entrar na sala nao e o assunto
     fe.link_host = lambda take=None: setattr(fe, "overlay", None)
+    if which == "lan":
+        def notice(name, title):
+            # O que o frontend faz quando outro gabinete abre um jogo de link ou de party (o sininho).
+            return lambda: setattr(fe, "notice", (name, title, time.monotonic() + 6.0))
+        return [(0.0, go_to("daytona")), (0.6, notice("CABINET-A", "Daytona USA")),
+                (3.4, key("b1")),                                   # o menu: o PLAY pulsa
+                (6.0, key("right")),                                # JOIN LINK: o globo e a onda nos gabinetes
+                (10.0, key("right")), (12.4, key("left")),          # NEW LINK e de volta
+                (14.6, key("b1")),                                  # entra na sala
+                (16.4, go_to("xmen")), (17.0, key("b1")),           # X-Men: 4 jogadores, o gabinete tem 2
+                (19.4, key("right")),                               # JOIN PARTY: as vagas e os jogadores
+                (22.4, key("down")),                                # as setas: quantos este gabinete da
+                (24.0, key("left")), (25.8, key("right")),
+                (27.4, key("up")), (28.6, key("b1")),
+                (30.4, go_to("ssf2tb")), (31.0, key("b1")), (32.6, key("right")),   # a festa que ja comecou
+                (35.0, key("b1")),                                  # STARTED: treme e avisa
+                (38.0, key("b2"))], 40.0
     return [(0.0, go_to("daytona")), (0.5, key("b1")),             # abre o menu: o PLAY pulsa
             (2.1, key("right")),                                    # JOIN LINK: o globo gira e a onda nos gabinetes
             (4.4, key("right")), (5.8, key("left")),                # NEW LINK e de volta
@@ -307,7 +330,18 @@ def record(which, out, sheet):
 
     def image(surface):
         return Image.frombytes("RGB", surface.get_size(), pygame.image.tostring(surface, "RGB"))
-    name = {"menu": "frontend-menu", "more": "frontend-page", "sounds": "frontend-sounds", "music": "frontend-music"}[which]
+    name = {"menu": "frontend-menu", "more": "frontend-page", "sounds": "frontend-sounds", "music": "frontend-music",
+            "lan": "frontend-lan"}[which]
+    if CLIP:
+        enc = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s",
+                                "320x240", "-r", str(FPS), "-i", "-", "-vf", "fps=30", "-c:v", "ffv1",
+                                str(out / (name + ".mkv"))], stdin=subprocess.PIPE)
+        for surface in frames:
+            enc.stdin.write(pygame.image.tostring(surface, "RGB"))
+        enc.stdin.close()
+        enc.wait()
+        print(out / (name + ".mkv"), len(frames), "frames")
+        return
     shown = [image(s) for s in frames[::2]]
     shown[0].save(out / (name + ".webp"), save_all=True, append_images=shown[1:], duration=1000 // (FPS // 2), loop=0,
                   quality=92, method=6)
@@ -322,7 +356,7 @@ def record(which, out, sheet):
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    if len(args) != 2 or args[1] not in ("menu", "more", "sounds", "music", "all"):
+    if len(args) != 2 or args[1] not in ("menu", "more", "sounds", "music", "lan", "all"):
         sys.exit(__doc__)
     out = Path(args[0])
     out.mkdir(parents=True, exist_ok=True)

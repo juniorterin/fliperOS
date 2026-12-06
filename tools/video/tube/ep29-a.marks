@@ -1,0 +1,105 @@
+# As marcas da tomada do EP29 com os valores que a tela mostrou: o cursor parou
+# na Gamma (a pagina perdeu o primeiro baixo), entao os toques do roteiro
+# "temperature" foram na gama (1,00 a 2,00 e de volta a 0,60) e os do
+# "red_gain" na temperatura (6500 K a 4000 K). O Esc no fim desfaz os dois.
+mark 1.50 osd
+mark 4.58 video
+mark 7.66 profiles
+mark 7.74 profile resolution
+mark 10.62 profile emulator
+mark 13.50 profile game
+mark 16.30 colour
+mark 28.84 temperature
+mark 28.93 set gamma 105
+mark 29.21 set gamma 110
+mark 29.49 set gamma 115
+mark 29.77 set gamma 120
+mark 30.05 set gamma 125
+mark 30.33 set gamma 130
+mark 30.61 set gamma 135
+mark 30.89 set gamma 140
+mark 31.17 set gamma 145
+mark 31.45 set gamma 150
+mark 31.73 set gamma 155
+mark 32.01 set gamma 160
+mark 32.29 set gamma 165
+mark 32.57 set gamma 170
+mark 32.85 set gamma 175
+mark 33.13 set gamma 180
+mark 33.41 set gamma 185
+mark 33.69 set gamma 190
+mark 33.97 set gamma 195
+mark 34.25 set gamma 200
+mark 34.53 set gamma 200
+mark 34.81 set gamma 200
+mark 35.09 set gamma 200
+mark 35.37 set gamma 200
+mark 35.65 set gamma 200
+mark 35.93 set gamma 200
+mark 36.21 set gamma 200
+mark 36.49 set gamma 200
+mark 39.28 set gamma 195
+mark 39.56 set gamma 190
+mark 39.84 set gamma 185
+mark 40.12 set gamma 180
+mark 40.40 set gamma 175
+mark 40.68 set gamma 170
+mark 40.96 set gamma 165
+mark 41.24 set gamma 160
+mark 41.52 set gamma 155
+mark 41.80 set gamma 150
+mark 42.08 set gamma 145
+mark 42.36 set gamma 140
+mark 42.64 set gamma 135
+mark 42.92 set gamma 130
+mark 43.20 set gamma 125
+mark 43.48 set gamma 120
+mark 43.76 set gamma 115
+mark 44.04 set gamma 110
+mark 44.32 set gamma 105
+mark 44.60 set gamma 100
+mark 44.88 set gamma 95
+mark 45.16 set gamma 90
+mark 45.44 set gamma 85
+mark 45.72 set gamma 80
+mark 46.00 set gamma 75
+mark 46.28 set gamma 70
+mark 46.56 set gamma 65
+mark 46.85 set gamma 60
+mark 48.05 gain
+mark 49.21 set temperature 6400
+mark 49.49 set temperature 6300
+mark 49.77 set temperature 6200
+mark 50.05 set temperature 6100
+mark 50.33 set temperature 6000
+mark 50.61 set temperature 5900
+mark 50.89 set temperature 5800
+mark 51.17 set temperature 5700
+mark 51.45 set temperature 5600
+mark 51.73 set temperature 5500
+mark 52.01 set temperature 5400
+mark 52.29 set temperature 5300
+mark 52.57 set temperature 5200
+mark 52.85 set temperature 5100
+mark 53.13 set temperature 5000
+mark 53.41 set temperature 4900
+mark 53.69 set temperature 4800
+mark 53.97 set temperature 4700
+mark 54.25 set temperature 4600
+mark 54.53 set temperature 4500
+mark 54.81 set temperature 4400
+mark 55.09 set temperature 4300
+mark 55.37 set temperature 4200
+mark 55.65 set temperature 4100
+mark 55.93 set temperature 4000
+mark 56.21 set temperature 4000
+mark 56.49 set temperature 4000
+mark 56.78 set temperature 4000
+mark 57.06 set temperature 4000
+mark 57.34 set temperature 4000
+mark 60.04 back
+mark 62.12 save
+mark 64.70 close
+mark 68.86 end
+mark 66.36 set gamma 100
+mark 66.36 set temperature 6500

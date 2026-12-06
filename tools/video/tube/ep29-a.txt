@@ -1,0 +1,320 @@
+# EP29 (perfis do menu OSD), trecho A (ep29_tube_a, ferec.sh): o menu OSD por
+# cima do frontend (Pause), Video configuration: o Save profile as passa por
+# default, resolution, emulator e game; a pagina Colour com a temperatura indo
+# a 9300 K e o ganho do vermelho a 70%; o cursor vai ao Save sem apertar, e o
+# Esc volta pagina por pagina ate fechar: nada e gravado (fechar sem Save
+# desfaz). A tabela de gama nao sai na captura: as marcas "set CHAVE VALOR"
+# vao para o tools/video/colorsim.py, como no EP24. Gerado por um laco. A
+# pagina Colour perde a primeira tecla depois de abrir: um baixo a mais.
+sleep 1.5
+mark osd
+key pause
+sleep 3.0
+mark video
+key enter
+sleep 3.0
+mark profiles
+key right
+mark profile resolution
+sleep 2.8
+key right
+mark profile emulator
+sleep 2.8
+key right
+mark profile game
+sleep 2.8
+mark colour
+key down
+sleep 0.6
+key down
+sleep 0.6
+key down
+sleep 0.6
+key enter
+sleep 5.5
+key down
+sleep 1.2
+key down
+sleep 1.0
+key down
+sleep 1.0
+key down
+sleep 1.4
+mark temperature
+key right
+mark set temperature 6600
+sleep 0.2
+key right
+mark set temperature 6700
+sleep 0.2
+key right
+mark set temperature 6800
+sleep 0.2
+key right
+mark set temperature 6900
+sleep 0.2
+key right
+mark set temperature 7000
+sleep 0.2
+key right
+mark set temperature 7100
+sleep 0.2
+key right
+mark set temperature 7200
+sleep 0.2
+key right
+mark set temperature 7300
+sleep 0.2
+key right
+mark set temperature 7400
+sleep 0.2
+key right
+mark set temperature 7500
+sleep 0.2
+key right
+mark set temperature 7600
+sleep 0.2
+key right
+mark set temperature 7700
+sleep 0.2
+key right
+mark set temperature 7800
+sleep 0.2
+key right
+mark set temperature 7900
+sleep 0.2
+key right
+mark set temperature 8000
+sleep 0.2
+key right
+mark set temperature 8100
+sleep 0.2
+key right
+mark set temperature 8200
+sleep 0.2
+key right
+mark set temperature 8300
+sleep 0.2
+key right
+mark set temperature 8400
+sleep 0.2
+key right
+mark set temperature 8500
+sleep 0.2
+key right
+mark set temperature 8600
+sleep 0.2
+key right
+mark set temperature 8700
+sleep 0.2
+key right
+mark set temperature 8800
+sleep 0.2
+key right
+mark set temperature 8900
+sleep 0.2
+key right
+mark set temperature 9000
+sleep 0.2
+key right
+mark set temperature 9100
+sleep 0.2
+key right
+mark set temperature 9200
+sleep 0.2
+key right
+mark set temperature 9300
+sleep 0.2
+sleep 2.5
+key left
+mark set temperature 9200
+sleep 0.2
+key left
+mark set temperature 9100
+sleep 0.2
+key left
+mark set temperature 9000
+sleep 0.2
+key left
+mark set temperature 8900
+sleep 0.2
+key left
+mark set temperature 8800
+sleep 0.2
+key left
+mark set temperature 8700
+sleep 0.2
+key left
+mark set temperature 8600
+sleep 0.2
+key left
+mark set temperature 8500
+sleep 0.2
+key left
+mark set temperature 8400
+sleep 0.2
+key left
+mark set temperature 8300
+sleep 0.2
+key left
+mark set temperature 8200
+sleep 0.2
+key left
+mark set temperature 8100
+sleep 0.2
+key left
+mark set temperature 8000
+sleep 0.2
+key left
+mark set temperature 7900
+sleep 0.2
+key left
+mark set temperature 7800
+sleep 0.2
+key left
+mark set temperature 7700
+sleep 0.2
+key left
+mark set temperature 7600
+sleep 0.2
+key left
+mark set temperature 7500
+sleep 0.2
+key left
+mark set temperature 7400
+sleep 0.2
+key left
+mark set temperature 7300
+sleep 0.2
+key left
+mark set temperature 7200
+sleep 0.2
+key left
+mark set temperature 7100
+sleep 0.2
+key left
+mark set temperature 7000
+sleep 0.2
+key left
+mark set temperature 6900
+sleep 0.2
+key left
+mark set temperature 6800
+sleep 0.2
+key left
+mark set temperature 6700
+sleep 0.2
+key left
+mark set temperature 6600
+sleep 0.2
+key left
+mark set temperature 6500
+sleep 0.2
+sleep 1.0
+mark gain
+key down
+sleep 1.0
+key left
+mark set red_gain 99
+sleep 0.2
+key left
+mark set red_gain 98
+sleep 0.2
+key left
+mark set red_gain 97
+sleep 0.2
+key left
+mark set red_gain 96
+sleep 0.2
+key left
+mark set red_gain 95
+sleep 0.2
+key left
+mark set red_gain 94
+sleep 0.2
+key left
+mark set red_gain 93
+sleep 0.2
+key left
+mark set red_gain 92
+sleep 0.2
+key left
+mark set red_gain 91
+sleep 0.2
+key left
+mark set red_gain 90
+sleep 0.2
+key left
+mark set red_gain 89
+sleep 0.2
+key left
+mark set red_gain 88
+sleep 0.2
+key left
+mark set red_gain 87
+sleep 0.2
+key left
+mark set red_gain 86
+sleep 0.2
+key left
+mark set red_gain 85
+sleep 0.2
+key left
+mark set red_gain 84
+sleep 0.2
+key left
+mark set red_gain 83
+sleep 0.2
+key left
+mark set red_gain 82
+sleep 0.2
+key left
+mark set red_gain 81
+sleep 0.2
+key left
+mark set red_gain 80
+sleep 0.2
+key left
+mark set red_gain 79
+sleep 0.2
+key left
+mark set red_gain 78
+sleep 0.2
+key left
+mark set red_gain 77
+sleep 0.2
+key left
+mark set red_gain 76
+sleep 0.2
+key left
+mark set red_gain 75
+sleep 0.2
+key left
+mark set red_gain 74
+sleep 0.2
+key left
+mark set red_gain 73
+sleep 0.2
+key left
+mark set red_gain 72
+sleep 0.2
+key left
+mark set red_gain 71
+sleep 0.2
+key left
+mark set red_gain 70
+sleep 0.2
+sleep 2.5
+mark back
+key esc
+sleep 2.0
+mark save
+key down
+sleep 2.5
+mark close
+key esc
+sleep 1.5
+key esc
+mark set red_gain 100
+sleep 2.5
+mark end

@@ -1,0 +1,23 @@
+# EP27 (placas de video), trecho A (ep27_tube_a, ferec.sh): o Setup > Video
+# Setup > Video driver de verdade, na AMD R7 240 do gabinete (aberto pelo
+# painel web, open.sh driver), com o amdgpu em uso. So os lados: radeon,
+# amdgpu, Return e de volta ao amdgpu. Sai com Esc: nada muda (o Enter e que
+# trocaria o driver).
+sleep 1.5
+mark amdgpu
+sleep 4.0
+mark radeon
+key left
+sleep 4.5
+mark back
+key right
+sleep 3.5
+mark return
+key right
+sleep 2.0
+key left
+sleep 2.0
+mark close
+key esc
+sleep 2.5
+mark end

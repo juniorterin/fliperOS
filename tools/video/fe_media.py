@@ -2,7 +2,8 @@
 site: o frontend de verdade, com drives, discos e um OSCR de mentira (as
 funcoes de gui/femedia.py trocadas aqui), em tempo virtual a 30 quadros por
 segundo. Em PASTA, um WebP animado por cena (media-*.webp), 320x240, para
-website/public/screenshots/anim.
+website/public/screenshots/anim. Com FE_MEDIA_CLIP=1, um clipe sem perda por
+cena (media-*.mkv, ffv1 a 30 fps) para os episodios da serie do YouTube.
 
     python3 fe_media.py PASTA
 
@@ -132,7 +133,14 @@ fe.launch = fake_launch
 fe.media_rip = fake_rip
 
 
+CLIP = os.environ.get("FE_MEDIA_CLIP") == "1"
+
+
 def encoder(path):
+    if CLIP:
+        return subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                                 "-s", "320x240", "-r", str(FPS), "-i", "-", "-c:v", "ffv1",
+                                 path[:-len(".webp")] + ".mkv"], stdin=subprocess.PIPE)
     return subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
                              "-s", "320x240", "-r", str(FPS), "-i", "-", "-c:v", "libwebp_anim", "-lossless", "0",
                              "-quality", "85", "-loop", "0", path], stdin=subprocess.PIPE)
