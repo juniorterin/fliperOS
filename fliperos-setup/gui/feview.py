@@ -6219,7 +6219,10 @@ def draw_top(fe, back, now, t):
         # o do ov).
         draw_media_none(fe, back, now)
     elif o:
-        if o in ("more", "classify", "rename", "controls"):
+        # As paginas inteiras (o "+", a lista das conquistas...) trocam a
+        # lista pelo fundo: com ela so escurecida, as linhas de uma se
+        # misturavam com as da outra.
+        if o in ("more", "cheevos", "classify", "rename", "controls"):
             fe.bg.draw(back, t)
         else:
             dim(back, popup_dim(fe, now) if o == "popup" else clones_dim(fe, now) if o == "clones"
