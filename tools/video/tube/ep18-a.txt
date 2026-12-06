@@ -1,0 +1,59 @@
+# EP18 (scraper), trecho A (ep18_tube_a, ferec.sh): no Setup > Games com o
+# cursor em FOLDERS. Vai a SCRAPER, passa pelos itens (Scrape the games,
+# Skyscraper, o provedor, os pacotes de arte por torrent), abre Scrape the
+# games e desce a lista de sistemas, so olhando (Enter comecaria a baixar).
+# Esc volta; termina em SCRAPER.
+sleep 1.5
+key right
+sleep 0.6
+key right
+sleep 0.6
+key right
+sleep 1.5
+mark open
+key enter
+sleep 4.0
+mark sky
+key right
+sleep 3.2
+mark provider
+key right
+sleep 3.2
+mark packs
+key right
+sleep 3.2
+key left
+sleep 0.6
+key left
+sleep 0.6
+key left
+sleep 1.5
+mark list
+key enter
+sleep 5.0
+key down
+sleep 1.6
+key down
+sleep 1.6
+key down
+sleep 1.6
+key down
+sleep 1.6
+key down
+sleep 1.6
+key down
+sleep 1.6
+key down
+sleep 1.6
+key down
+sleep 1.6
+key down
+sleep 1.6
+key down
+sleep 2.0
+mark back
+key esc
+sleep 2.0
+key esc
+sleep 2.5
+mark end
