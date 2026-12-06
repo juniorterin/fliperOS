@@ -40,7 +40,34 @@ from brand import BG, COMMENT, CYAN, FG, FPS, LOGO, PINK, PIXEL, PURPLE, SANS, S
 V = "/v"
 CLIPS = V + "/clips"
 SOUNDS = "/g/sounds"
+MUSIC = "/t/music"          # as faixas de uso livre da serie (music/fetch.sh), com credits.tsv
 SR = 48000
+
+
+def music_file(meta):
+    """A faixa do episodio: a de tools/video/music (baixada pelo fetch.sh) ou
+    a do FliperOS (gui/sounds/music). Uma faixa da serie que falta para o
+    render, em vez de sair um video mudo."""
+    name = meta.get("music", "BurtySounds - Retrowave.mp3")
+    for d in (MUSIC, os.path.join(SOUNDS, "music")):
+        if os.path.exists(os.path.join(d, name)):
+            return os.path.join(d, name)
+    if name in music_credits():
+        sys.exit("falta %s: rode bash tools/video/music/fetch.sh" % name)
+    return os.path.join(SOUNDS, "music", name)
+
+
+def music_credits():
+    try:
+        rows = open(os.path.join(MUSIC, "credits.tsv"), encoding="utf-8").read().splitlines()
+    except OSError:
+        return {}
+    return dict(r.split("\t", 1) for r in rows if "\t" in r)
+
+
+def music_credit(meta):
+    name = meta.get("music", "BurtySounds - Retrowave.mp3")
+    return music_credits().get(name) or "%s (Pixabay)" % os.path.splitext(name)[0]
 STING, END, SHORT_END = 2.5, 12.0, 2.0
 SHORT_MAX = 58.0
 SITE = "fliperos.juniorter.in"
@@ -354,7 +381,7 @@ def soundtrack(meta, items, a, b, lead, tail, out):
             add(mix, decode(it["path"], ss, dur), pos, TUBE_GAIN * it.get("gain", 1.0))
             i0, i1 = int(pos * SR), int((pos + dur) * SR)
             music_gain[i0:i1] = MUSIC_DUCK
-    music = os.path.join(SOUNDS, "music", meta.get("music", "BurtySounds - Retrowave.mp3"))
+    music = music_file(meta)
     if os.path.exists(music):
         m = decode(music, meta.get("music_from", 0.0))
         if len(m):
@@ -427,8 +454,7 @@ def description(meta, items, out):
     if ok:
         lines += ["Chapters / Capítulos"] + ["%s %s" % (clock(t), name) for t, name in chapters] + [""]
     lines += ["%s: %s" % link for link in LINKS] + [""]
-    music = os.path.splitext(meta.get("music", "BurtySounds - Retrowave.mp3"))[0]
-    lines += ["Music / Música: %s (Pixabay)" % music, ""]
+    lines += ["Music / Música: %s" % music_credit(meta), ""]
     tags = []
     for t in ["FliperOS", "CRT", "15kHz", "arcade"] + meta.get("tags", []):
         if t.lower() not in [x.lower() for x in tags]:

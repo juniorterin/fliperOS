@@ -28,3 +28,6 @@ desktop.ini
 __pycache__/
 *.pyc
 tools/labsh.cookie
+
+# Musicas da serie do YouTube: baixadas por tools/video/music/fetch.sh
+tools/video/music/*.mp3
