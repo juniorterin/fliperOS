@@ -134,3 +134,4 @@
 131	98e3035f5fc5c5bb51ca6d7aeeebdf428f4b98c6	7bb747b6805dcff498c3325f553693095fef0836c806af3dc014bf0b533a95ab	no	FliperOS 0.32: the installed disk shows up in the boot list of every board
 132	e7af6c4cdbf2019815b2da806c31d4f004ad64ad	2aff309e5f042a3df92f10d42ea8d14ab38db92cedcbd9e2ca947a9f65e32e5d	no	Games in subfolders and Group by folder (FBNeo with one folder per system)
 133	98cf8e2c4aac0d5eb7e57043370a18288ef781b8	fde7fe65ab8654abbbba3647383dc2bebfec19de374fd31519de23edc0ae3c1f	no	Open on the cabinet in the graphical Setup, a readable achievements list, long addresses no longer cut
+134	27c5f8fb0fc0be2298fe4e5efd7d74d53766f096	f9e80787c83262d9889d9a416b0eb40a8a100c650103d4d6536a9535c9282379	no	The web panel shows the games of the system you picked
