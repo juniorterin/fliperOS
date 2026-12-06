@@ -1,0 +1,37 @@
+# EP13 (updates e versoes), trecho A (ep13_tube_a, ferec.sh): no Setup >
+# System, com o cursor em WHAT'S NEW: sobe para FliperOS VERSION, abre a lista
+# dos updates (o gabinete no 131; so passa por cima do 132, do 131 e do 130,
+# Esc sai sem escolher nada), depois o WHAT'S NEW com o changelog. Termina de
+# volta no item WHAT'S NEW.
+sleep 1.5
+mark version
+key up
+sleep 2.5
+key enter
+sleep 6.0
+mark earlier
+key down
+sleep 3.5
+mark newer
+key up
+sleep 0.6
+key up
+sleep 3.5
+key esc
+sleep 2.0
+mark whatsnew
+key down
+sleep 1.5
+key enter
+sleep 7.0
+key enter
+sleep 3.0
+mark scroll
+key pagedown
+sleep 3.5
+key pagedown
+sleep 3.5
+mark back
+key esc
+sleep 2.5
+mark end
