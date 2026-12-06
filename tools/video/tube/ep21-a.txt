@@ -1,0 +1,56 @@
+# EP21 (trofeus na lista), trecho A (ep21_tube_a, ferec.sh): no frontend, na
+# lista do NAOMI com o cursor em GUILTY GEAR XX (sem conquistas). Desce para o
+# Accent Core (o trofeu 0/51) e o Slash, volta ao Accent Core, abre o menu do
+# jogo (Enter; o PLAY nunca), vai ao trofeu e abre a lista das conquistas,
+# desce por ela e sai com Esc duas vezes. Depois o NAOMI 2: o Beach Spikers
+# (0/18). Volta e termina no NAOMI, no Accent Core.
+sleep 1.5
+mark list
+key down
+sleep 3.5
+mark slash
+key down
+sleep 3.0
+key up
+sleep 2.0
+mark menu
+key enter
+sleep 2.0
+key right
+sleep 1.2
+key right
+sleep 2.0
+mark open
+key enter
+sleep 5.0
+mark scroll
+key down
+sleep 1.5
+key down
+sleep 1.5
+key down
+sleep 1.5
+key down
+sleep 1.5
+key down
+sleep 2.5
+mark close
+key esc
+sleep 1.2
+key esc
+sleep 1.5
+mark naomi2
+key right
+sleep 2.0
+key up
+sleep 0.8
+key up
+sleep 4.0
+mark back
+key down
+sleep 0.5
+key down
+sleep 0.5
+key left
+sleep 2.5
+mark end
