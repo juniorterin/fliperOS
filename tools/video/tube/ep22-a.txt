@@ -1,0 +1,73 @@
+# EP22 (entrelacado e filtro de flicker), trecho A (ep22_tube_a, ferec.sh): no
+# Setup > Video Setup > Interlaced hacks, com o cursor no FLYCAST (pure). So
+# para cima e para baixo na tabela (as setas dos lados gravam na hora). Depois
+# marca o filtro no Flycast, que abre o nivel: vai ao Preview on the screen
+# (640x480 entrelacado) e passa por Light, Off, Light, Medium e Strong. Sai com
+# Esc no preview e no nivel: nada e gravado, o Flycast continua pure. Termina na
+# tabela, no FLYCAST.
+sleep 1.5
+mark grid
+key down
+sleep 2.2
+key down
+sleep 2.2
+key down
+sleep 2.2
+key down
+sleep 2.2
+key down
+sleep 2.2
+key down
+sleep 2.2
+key down
+sleep 2.2
+key down
+sleep 2.5
+mark up
+key up
+sleep 0.5
+key up
+sleep 0.5
+key up
+sleep 0.5
+key up
+sleep 0.5
+key up
+sleep 0.5
+key up
+sleep 0.5
+key up
+sleep 0.5
+key up
+sleep 2.0
+mark level
+key left
+sleep 3.0
+key up
+sleep 1.0
+key up
+sleep 2.0
+mark preview
+key enter
+sleep 8.0
+mark light
+key left
+sleep 4.0
+mark off
+key left
+sleep 4.5
+mark light2
+key right
+sleep 3.5
+mark medium
+key right
+sleep 3.5
+mark strong
+key right
+sleep 4.5
+mark close
+key esc
+sleep 4.0
+key esc
+sleep 2.5
+mark end
