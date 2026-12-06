@@ -1,0 +1,42 @@
+# EP15 (emuladores), trecho A (ep15_tube_a, ferec.sh): no Setup > Games com
+# o cursor em EMULATORS & GAMES. Abre a lista e desce item por item ate o
+# KOF Final Attack, so olhando (Enter instalaria ou atualizaria). Esc volta;
+# termina de novo em EMULATORS & GAMES.
+sleep 1.5
+mark open
+key enter
+sleep 6.0
+mark list
+key down
+sleep 1.8
+key down
+sleep 1.8
+key down
+sleep 1.8
+key down
+sleep 1.8
+key down
+sleep 1.8
+key down
+sleep 1.8
+key down
+sleep 1.8
+key down
+sleep 1.8
+key down
+sleep 1.8
+key down
+sleep 1.8
+key down
+sleep 1.8
+mark extra
+key down
+sleep 2.5
+key down
+sleep 3.0
+key down
+sleep 3.5
+mark back
+key esc
+sleep 2.5
+mark end
