@@ -1,0 +1,42 @@
+# EP19 (Cloud backup), trecho A (ep19_tube_a, ferec.sh): no Setup com o
+# cursor em SYSTEM. Vai a CLOUD BACKUP (a conta e o ultimo sync no alto), faz
+# um Sync now de verdade (a barra: enviando e recebendo; copy --update, nada se
+# apaga), passa por Send, Get e By itself, abre What to sync e sai com Esc (nada
+# muda), passa por Remove the account (nunca Enter) e Return. Sai com Esc e
+# termina no Setup, no CLOUD BACKUP.
+sleep 1.5
+key right
+sleep 2.0
+mark open
+key enter
+sleep 4.0
+mark sync
+key enter
+sleep 24.0
+mark items
+key right
+sleep 2.5
+key right
+sleep 2.5
+key right
+sleep 3.0
+mark what
+key right
+sleep 1.5
+key enter
+sleep 3.0
+key down
+sleep 1.5
+key down
+sleep 2.0
+key esc
+sleep 2.0
+mark remove
+key right
+sleep 3.0
+key right
+sleep 1.5
+mark back
+key esc
+sleep 2.5
+mark end
