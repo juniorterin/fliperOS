@@ -1,7 +1,9 @@
 # EP29 (perfis do menu OSD), trecho A (ep29_tube_a, ferec.sh): o menu OSD por
 # cima do frontend (Pause), Video configuration: o Save profile as passa por
-# default, resolution, emulator e game; a pagina Colour com a temperatura indo
-# a 9300 K e o ganho do vermelho a 70%; o cursor vai ao Save sem apertar, e o
+# default, resolution, emulator e game; a pagina Colour (o plano era a
+# temperatura a 9300 K e o ganho do vermelho a 70%, mas as teclas foram um item
+# acima, para a gama e a temperatura: ver ep29-a.marks); o cursor vai ao Save
+# sem apertar, e o
 # Esc volta pagina por pagina ate fechar: nada e gravado (fechar sem Save
 # desfaz). A tabela de gama nao sai na captura: as marcas "set CHAVE VALOR"
 # vao para o tools/video/colorsim.py, como no EP24. Gerado por um laco. A
