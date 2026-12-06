@@ -1,0 +1,1428 @@
+# EP24 (calibracao de cor), trecho A (ep24_tube_a, ferec.sh): no calibrador do
+# Setup > Video Setup > Colour calibration > Calibrate on the screen, aberto
+# pelo painel web (open.sh colour), nas barras de cor. Passa pelos padroes,
+# mexe em brilho, contraste e gama na escada de cinza, temperatura e ganho do
+# vermelho nas cores do ColorChecker, saturacao e matiz; cada um volta ao
+# padrao, e o Esc cancela: nada e gravado. Cada toque tem uma marca "set CHAVE
+# VALOR": a tabela de gama vai para a placa, que a captura (kmsgrab) nao ve, e
+# o tools/video/colorsim.py refaz a conta do fliperos-color nos quadros.
+# Saturacao e matiz sao da camada em software e ja saem na captura.
+# Gerado por um laco (as marcas sao muitas); o numero de toques e o que vale.
+sleep 1.5
+mark bars
+sleep 3.5
+mark pattern grey
+key right
+sleep 2.2
+mark pattern black
+key right
+sleep 2.2
+mark pattern white
+key right
+sleep 2.2
+mark pattern ramps
+key right
+sleep 2.2
+mark pattern patches
+key right
+sleep 2.2
+mark back
+key left
+sleep 0.3
+key left
+sleep 0.3
+key left
+sleep 0.3
+key left
+sleep 0.3
+sleep 1.0
+mark brightness
+key down
+sleep 1.2
+key right
+mark set brightness 1
+sleep 0.06
+key right
+mark set brightness 2
+sleep 0.06
+key right
+mark set brightness 3
+sleep 0.06
+key right
+mark set brightness 4
+sleep 0.06
+key right
+mark set brightness 5
+sleep 0.06
+key right
+mark set brightness 6
+sleep 0.06
+key right
+mark set brightness 7
+sleep 0.06
+key right
+mark set brightness 8
+sleep 0.06
+key right
+mark set brightness 9
+sleep 0.06
+key right
+mark set brightness 10
+sleep 0.06
+key right
+mark set brightness 11
+sleep 0.06
+key right
+mark set brightness 12
+sleep 0.06
+sleep 1.5
+key left
+mark set brightness 11
+sleep 0.06
+key left
+mark set brightness 10
+sleep 0.06
+key left
+mark set brightness 9
+sleep 0.06
+key left
+mark set brightness 8
+sleep 0.06
+key left
+mark set brightness 7
+sleep 0.06
+key left
+mark set brightness 6
+sleep 0.06
+key left
+mark set brightness 5
+sleep 0.06
+key left
+mark set brightness 4
+sleep 0.06
+key left
+mark set brightness 3
+sleep 0.06
+key left
+mark set brightness 2
+sleep 0.06
+key left
+mark set brightness 1
+sleep 0.06
+key left
+mark set brightness 0
+sleep 0.06
+key left
+mark set brightness -1
+sleep 0.06
+key left
+mark set brightness -2
+sleep 0.06
+key left
+mark set brightness -3
+sleep 0.06
+key left
+mark set brightness -4
+sleep 0.06
+key left
+mark set brightness -5
+sleep 0.06
+key left
+mark set brightness -6
+sleep 0.06
+key left
+mark set brightness -7
+sleep 0.06
+key left
+mark set brightness -8
+sleep 0.06
+key left
+mark set brightness -9
+sleep 0.06
+key left
+mark set brightness -10
+sleep 0.06
+key left
+mark set brightness -11
+sleep 0.06
+key left
+mark set brightness -12
+sleep 0.06
+sleep 1.5
+key right
+mark set brightness -11
+sleep 0.06
+key right
+mark set brightness -10
+sleep 0.06
+key right
+mark set brightness -9
+sleep 0.06
+key right
+mark set brightness -8
+sleep 0.06
+key right
+mark set brightness -7
+sleep 0.06
+key right
+mark set brightness -6
+sleep 0.06
+key right
+mark set brightness -5
+sleep 0.06
+key right
+mark set brightness -4
+sleep 0.06
+key right
+mark set brightness -3
+sleep 0.06
+key right
+mark set brightness -2
+sleep 0.06
+key right
+mark set brightness -1
+sleep 0.06
+key right
+mark set brightness 0
+sleep 0.06
+sleep 0.6
+mark contrast
+key down
+sleep 1.0
+key right
+mark set contrast 101
+sleep 0.06
+key right
+mark set contrast 102
+sleep 0.06
+key right
+mark set contrast 103
+sleep 0.06
+key right
+mark set contrast 104
+sleep 0.06
+key right
+mark set contrast 105
+sleep 0.06
+key right
+mark set contrast 106
+sleep 0.06
+key right
+mark set contrast 107
+sleep 0.06
+key right
+mark set contrast 108
+sleep 0.06
+key right
+mark set contrast 109
+sleep 0.06
+key right
+mark set contrast 110
+sleep 0.06
+key right
+mark set contrast 111
+sleep 0.06
+key right
+mark set contrast 112
+sleep 0.06
+key right
+mark set contrast 113
+sleep 0.06
+key right
+mark set contrast 114
+sleep 0.06
+key right
+mark set contrast 115
+sleep 0.06
+sleep 1.5
+key left
+mark set contrast 114
+sleep 0.06
+key left
+mark set contrast 113
+sleep 0.06
+key left
+mark set contrast 112
+sleep 0.06
+key left
+mark set contrast 111
+sleep 0.06
+key left
+mark set contrast 110
+sleep 0.06
+key left
+mark set contrast 109
+sleep 0.06
+key left
+mark set contrast 108
+sleep 0.06
+key left
+mark set contrast 107
+sleep 0.06
+key left
+mark set contrast 106
+sleep 0.06
+key left
+mark set contrast 105
+sleep 0.06
+key left
+mark set contrast 104
+sleep 0.06
+key left
+mark set contrast 103
+sleep 0.06
+key left
+mark set contrast 102
+sleep 0.06
+key left
+mark set contrast 101
+sleep 0.06
+key left
+mark set contrast 100
+sleep 0.06
+key left
+mark set contrast 99
+sleep 0.06
+key left
+mark set contrast 98
+sleep 0.06
+key left
+mark set contrast 97
+sleep 0.06
+key left
+mark set contrast 96
+sleep 0.06
+key left
+mark set contrast 95
+sleep 0.06
+key left
+mark set contrast 94
+sleep 0.06
+key left
+mark set contrast 93
+sleep 0.06
+key left
+mark set contrast 92
+sleep 0.06
+key left
+mark set contrast 91
+sleep 0.06
+key left
+mark set contrast 90
+sleep 0.06
+key left
+mark set contrast 89
+sleep 0.06
+key left
+mark set contrast 88
+sleep 0.06
+key left
+mark set contrast 87
+sleep 0.06
+key left
+mark set contrast 86
+sleep 0.06
+key left
+mark set contrast 85
+sleep 0.06
+sleep 1.5
+key right
+mark set contrast 86
+sleep 0.06
+key right
+mark set contrast 87
+sleep 0.06
+key right
+mark set contrast 88
+sleep 0.06
+key right
+mark set contrast 89
+sleep 0.06
+key right
+mark set contrast 90
+sleep 0.06
+key right
+mark set contrast 91
+sleep 0.06
+key right
+mark set contrast 92
+sleep 0.06
+key right
+mark set contrast 93
+sleep 0.06
+key right
+mark set contrast 94
+sleep 0.06
+key right
+mark set contrast 95
+sleep 0.06
+key right
+mark set contrast 96
+sleep 0.06
+key right
+mark set contrast 97
+sleep 0.06
+key right
+mark set contrast 98
+sleep 0.06
+key right
+mark set contrast 99
+sleep 0.06
+key right
+mark set contrast 100
+sleep 0.06
+sleep 0.6
+mark gamma
+key down
+sleep 1.0
+key right
+mark set gamma 105
+sleep 0.08
+key right
+mark set gamma 110
+sleep 0.08
+key right
+mark set gamma 115
+sleep 0.08
+key right
+mark set gamma 120
+sleep 0.08
+key right
+mark set gamma 125
+sleep 0.08
+key right
+mark set gamma 130
+sleep 0.08
+key right
+mark set gamma 135
+sleep 0.08
+key right
+mark set gamma 140
+sleep 0.08
+sleep 1.5
+key left
+mark set gamma 135
+sleep 0.08
+key left
+mark set gamma 130
+sleep 0.08
+key left
+mark set gamma 125
+sleep 0.08
+key left
+mark set gamma 120
+sleep 0.08
+key left
+mark set gamma 115
+sleep 0.08
+key left
+mark set gamma 110
+sleep 0.08
+key left
+mark set gamma 105
+sleep 0.08
+key left
+mark set gamma 100
+sleep 0.08
+key left
+mark set gamma 95
+sleep 0.08
+key left
+mark set gamma 90
+sleep 0.08
+key left
+mark set gamma 85
+sleep 0.08
+key left
+mark set gamma 80
+sleep 0.08
+key left
+mark set gamma 75
+sleep 0.08
+key left
+mark set gamma 70
+sleep 0.08
+key left
+mark set gamma 65
+sleep 0.08
+key left
+mark set gamma 60
+sleep 0.08
+sleep 1.5
+key right
+mark set gamma 65
+sleep 0.08
+key right
+mark set gamma 70
+sleep 0.08
+key right
+mark set gamma 75
+sleep 0.08
+key right
+mark set gamma 80
+sleep 0.08
+key right
+mark set gamma 85
+sleep 0.08
+key right
+mark set gamma 90
+sleep 0.08
+key right
+mark set gamma 95
+sleep 0.08
+key right
+mark set gamma 100
+sleep 0.08
+sleep 0.6
+mark patches
+key up
+sleep 0.3
+key up
+sleep 0.3
+key up
+sleep 0.3
+key right
+sleep 0.3
+key right
+sleep 0.3
+key right
+sleep 0.3
+key right
+sleep 0.3
+sleep 1.0
+key down
+sleep 0.25
+key down
+sleep 0.25
+key down
+sleep 0.25
+mark temperature
+key down
+sleep 1.2
+key right
+mark set temperature 6600
+sleep 0.06
+key right
+mark set temperature 6700
+sleep 0.06
+key right
+mark set temperature 6800
+sleep 0.06
+key right
+mark set temperature 6900
+sleep 0.06
+key right
+mark set temperature 7000
+sleep 0.06
+key right
+mark set temperature 7100
+sleep 0.06
+key right
+mark set temperature 7200
+sleep 0.06
+key right
+mark set temperature 7300
+sleep 0.06
+key right
+mark set temperature 7400
+sleep 0.06
+key right
+mark set temperature 7500
+sleep 0.06
+key right
+mark set temperature 7600
+sleep 0.06
+key right
+mark set temperature 7700
+sleep 0.06
+key right
+mark set temperature 7800
+sleep 0.06
+key right
+mark set temperature 7900
+sleep 0.06
+key right
+mark set temperature 8000
+sleep 0.06
+key right
+mark set temperature 8100
+sleep 0.06
+key right
+mark set temperature 8200
+sleep 0.06
+key right
+mark set temperature 8300
+sleep 0.06
+key right
+mark set temperature 8400
+sleep 0.06
+key right
+mark set temperature 8500
+sleep 0.06
+key right
+mark set temperature 8600
+sleep 0.06
+key right
+mark set temperature 8700
+sleep 0.06
+key right
+mark set temperature 8800
+sleep 0.06
+key right
+mark set temperature 8900
+sleep 0.06
+key right
+mark set temperature 9000
+sleep 0.06
+key right
+mark set temperature 9100
+sleep 0.06
+key right
+mark set temperature 9200
+sleep 0.06
+key right
+mark set temperature 9300
+sleep 0.06
+sleep 2.2
+key left
+mark set temperature 9200
+sleep 0.06
+key left
+mark set temperature 9100
+sleep 0.06
+key left
+mark set temperature 9000
+sleep 0.06
+key left
+mark set temperature 8900
+sleep 0.06
+key left
+mark set temperature 8800
+sleep 0.06
+key left
+mark set temperature 8700
+sleep 0.06
+key left
+mark set temperature 8600
+sleep 0.06
+key left
+mark set temperature 8500
+sleep 0.06
+key left
+mark set temperature 8400
+sleep 0.06
+key left
+mark set temperature 8300
+sleep 0.06
+key left
+mark set temperature 8200
+sleep 0.06
+key left
+mark set temperature 8100
+sleep 0.06
+key left
+mark set temperature 8000
+sleep 0.06
+key left
+mark set temperature 7900
+sleep 0.06
+key left
+mark set temperature 7800
+sleep 0.06
+key left
+mark set temperature 7700
+sleep 0.06
+key left
+mark set temperature 7600
+sleep 0.06
+key left
+mark set temperature 7500
+sleep 0.06
+key left
+mark set temperature 7400
+sleep 0.06
+key left
+mark set temperature 7300
+sleep 0.06
+key left
+mark set temperature 7200
+sleep 0.06
+key left
+mark set temperature 7100
+sleep 0.06
+key left
+mark set temperature 7000
+sleep 0.06
+key left
+mark set temperature 6900
+sleep 0.06
+key left
+mark set temperature 6800
+sleep 0.06
+key left
+mark set temperature 6700
+sleep 0.06
+key left
+mark set temperature 6600
+sleep 0.06
+key left
+mark set temperature 6500
+sleep 0.06
+key left
+mark set temperature 6400
+sleep 0.06
+key left
+mark set temperature 6300
+sleep 0.06
+key left
+mark set temperature 6200
+sleep 0.06
+key left
+mark set temperature 6100
+sleep 0.06
+key left
+mark set temperature 6000
+sleep 0.06
+key left
+mark set temperature 5900
+sleep 0.06
+key left
+mark set temperature 5800
+sleep 0.06
+key left
+mark set temperature 5700
+sleep 0.06
+key left
+mark set temperature 5600
+sleep 0.06
+key left
+mark set temperature 5500
+sleep 0.06
+sleep 2.2
+key right
+mark set temperature 5600
+sleep 0.06
+key right
+mark set temperature 5700
+sleep 0.06
+key right
+mark set temperature 5800
+sleep 0.06
+key right
+mark set temperature 5900
+sleep 0.06
+key right
+mark set temperature 6000
+sleep 0.06
+key right
+mark set temperature 6100
+sleep 0.06
+key right
+mark set temperature 6200
+sleep 0.06
+key right
+mark set temperature 6300
+sleep 0.06
+key right
+mark set temperature 6400
+sleep 0.06
+key right
+mark set temperature 6500
+sleep 0.06
+sleep 0.6
+mark gain
+key down
+sleep 1.2
+key left
+mark set red_gain 99
+sleep 0.06
+key left
+mark set red_gain 98
+sleep 0.06
+key left
+mark set red_gain 97
+sleep 0.06
+key left
+mark set red_gain 96
+sleep 0.06
+key left
+mark set red_gain 95
+sleep 0.06
+key left
+mark set red_gain 94
+sleep 0.06
+key left
+mark set red_gain 93
+sleep 0.06
+key left
+mark set red_gain 92
+sleep 0.06
+key left
+mark set red_gain 91
+sleep 0.06
+key left
+mark set red_gain 90
+sleep 0.06
+key left
+mark set red_gain 89
+sleep 0.06
+key left
+mark set red_gain 88
+sleep 0.06
+key left
+mark set red_gain 87
+sleep 0.06
+key left
+mark set red_gain 86
+sleep 0.06
+key left
+mark set red_gain 85
+sleep 0.06
+key left
+mark set red_gain 84
+sleep 0.06
+key left
+mark set red_gain 83
+sleep 0.06
+key left
+mark set red_gain 82
+sleep 0.06
+key left
+mark set red_gain 81
+sleep 0.06
+key left
+mark set red_gain 80
+sleep 0.06
+key left
+mark set red_gain 79
+sleep 0.06
+key left
+mark set red_gain 78
+sleep 0.06
+key left
+mark set red_gain 77
+sleep 0.06
+key left
+mark set red_gain 76
+sleep 0.06
+key left
+mark set red_gain 75
+sleep 0.06
+key left
+mark set red_gain 74
+sleep 0.06
+key left
+mark set red_gain 73
+sleep 0.06
+key left
+mark set red_gain 72
+sleep 0.06
+key left
+mark set red_gain 71
+sleep 0.06
+key left
+mark set red_gain 70
+sleep 0.06
+sleep 1.8
+key right
+mark set red_gain 71
+sleep 0.06
+key right
+mark set red_gain 72
+sleep 0.06
+key right
+mark set red_gain 73
+sleep 0.06
+key right
+mark set red_gain 74
+sleep 0.06
+key right
+mark set red_gain 75
+sleep 0.06
+key right
+mark set red_gain 76
+sleep 0.06
+key right
+mark set red_gain 77
+sleep 0.06
+key right
+mark set red_gain 78
+sleep 0.06
+key right
+mark set red_gain 79
+sleep 0.06
+key right
+mark set red_gain 80
+sleep 0.06
+key right
+mark set red_gain 81
+sleep 0.06
+key right
+mark set red_gain 82
+sleep 0.06
+key right
+mark set red_gain 83
+sleep 0.06
+key right
+mark set red_gain 84
+sleep 0.06
+key right
+mark set red_gain 85
+sleep 0.06
+key right
+mark set red_gain 86
+sleep 0.06
+key right
+mark set red_gain 87
+sleep 0.06
+key right
+mark set red_gain 88
+sleep 0.06
+key right
+mark set red_gain 89
+sleep 0.06
+key right
+mark set red_gain 90
+sleep 0.06
+key right
+mark set red_gain 91
+sleep 0.06
+key right
+mark set red_gain 92
+sleep 0.06
+key right
+mark set red_gain 93
+sleep 0.06
+key right
+mark set red_gain 94
+sleep 0.06
+key right
+mark set red_gain 95
+sleep 0.06
+key right
+mark set red_gain 96
+sleep 0.06
+key right
+mark set red_gain 97
+sleep 0.06
+key right
+mark set red_gain 98
+sleep 0.06
+key right
+mark set red_gain 99
+sleep 0.06
+key right
+mark set red_gain 100
+sleep 0.06
+sleep 0.6
+mark saturation
+key down
+sleep 0.15
+key down
+sleep 0.15
+key down
+sleep 0.15
+key down
+sleep 0.15
+key down
+sleep 0.15
+key down
+sleep 0.15
+key down
+sleep 0.15
+key down
+sleep 0.15
+key down
+sleep 0.15
+sleep 1.0
+key left
+mark set saturation 98
+sleep 0.06
+key left
+mark set saturation 96
+sleep 0.06
+key left
+mark set saturation 94
+sleep 0.06
+key left
+mark set saturation 92
+sleep 0.06
+key left
+mark set saturation 90
+sleep 0.06
+key left
+mark set saturation 88
+sleep 0.06
+key left
+mark set saturation 86
+sleep 0.06
+key left
+mark set saturation 84
+sleep 0.06
+key left
+mark set saturation 82
+sleep 0.06
+key left
+mark set saturation 80
+sleep 0.06
+key left
+mark set saturation 78
+sleep 0.06
+key left
+mark set saturation 76
+sleep 0.06
+key left
+mark set saturation 74
+sleep 0.06
+key left
+mark set saturation 72
+sleep 0.06
+key left
+mark set saturation 70
+sleep 0.06
+key left
+mark set saturation 68
+sleep 0.06
+key left
+mark set saturation 66
+sleep 0.06
+key left
+mark set saturation 64
+sleep 0.06
+key left
+mark set saturation 62
+sleep 0.06
+key left
+mark set saturation 60
+sleep 0.06
+key left
+mark set saturation 58
+sleep 0.06
+key left
+mark set saturation 56
+sleep 0.06
+key left
+mark set saturation 54
+sleep 0.06
+key left
+mark set saturation 52
+sleep 0.06
+key left
+mark set saturation 50
+sleep 0.06
+key left
+mark set saturation 48
+sleep 0.06
+key left
+mark set saturation 46
+sleep 0.06
+key left
+mark set saturation 44
+sleep 0.06
+key left
+mark set saturation 42
+sleep 0.06
+key left
+mark set saturation 40
+sleep 0.06
+key left
+mark set saturation 38
+sleep 0.06
+key left
+mark set saturation 36
+sleep 0.06
+key left
+mark set saturation 34
+sleep 0.06
+key left
+mark set saturation 32
+sleep 0.06
+key left
+mark set saturation 30
+sleep 0.06
+key left
+mark set saturation 28
+sleep 0.06
+key left
+mark set saturation 26
+sleep 0.06
+key left
+mark set saturation 24
+sleep 0.06
+key left
+mark set saturation 22
+sleep 0.06
+key left
+mark set saturation 20
+sleep 0.06
+key left
+mark set saturation 18
+sleep 0.06
+key left
+mark set saturation 16
+sleep 0.06
+key left
+mark set saturation 14
+sleep 0.06
+key left
+mark set saturation 12
+sleep 0.06
+key left
+mark set saturation 10
+sleep 0.06
+key left
+mark set saturation 8
+sleep 0.06
+key left
+mark set saturation 6
+sleep 0.06
+key left
+mark set saturation 4
+sleep 0.06
+key left
+mark set saturation 2
+sleep 0.06
+key left
+mark set saturation 0
+sleep 0.06
+sleep 2.0
+key right
+mark set saturation 2
+sleep 0.06
+key right
+mark set saturation 4
+sleep 0.06
+key right
+mark set saturation 6
+sleep 0.06
+key right
+mark set saturation 8
+sleep 0.06
+key right
+mark set saturation 10
+sleep 0.06
+key right
+mark set saturation 12
+sleep 0.06
+key right
+mark set saturation 14
+sleep 0.06
+key right
+mark set saturation 16
+sleep 0.06
+key right
+mark set saturation 18
+sleep 0.06
+key right
+mark set saturation 20
+sleep 0.06
+key right
+mark set saturation 22
+sleep 0.06
+key right
+mark set saturation 24
+sleep 0.06
+key right
+mark set saturation 26
+sleep 0.06
+key right
+mark set saturation 28
+sleep 0.06
+key right
+mark set saturation 30
+sleep 0.06
+key right
+mark set saturation 32
+sleep 0.06
+key right
+mark set saturation 34
+sleep 0.06
+key right
+mark set saturation 36
+sleep 0.06
+key right
+mark set saturation 38
+sleep 0.06
+key right
+mark set saturation 40
+sleep 0.06
+key right
+mark set saturation 42
+sleep 0.06
+key right
+mark set saturation 44
+sleep 0.06
+key right
+mark set saturation 46
+sleep 0.06
+key right
+mark set saturation 48
+sleep 0.06
+key right
+mark set saturation 50
+sleep 0.06
+key right
+mark set saturation 52
+sleep 0.06
+key right
+mark set saturation 54
+sleep 0.06
+key right
+mark set saturation 56
+sleep 0.06
+key right
+mark set saturation 58
+sleep 0.06
+key right
+mark set saturation 60
+sleep 0.06
+key right
+mark set saturation 62
+sleep 0.06
+key right
+mark set saturation 64
+sleep 0.06
+key right
+mark set saturation 66
+sleep 0.06
+key right
+mark set saturation 68
+sleep 0.06
+key right
+mark set saturation 70
+sleep 0.06
+key right
+mark set saturation 72
+sleep 0.06
+key right
+mark set saturation 74
+sleep 0.06
+key right
+mark set saturation 76
+sleep 0.06
+key right
+mark set saturation 78
+sleep 0.06
+key right
+mark set saturation 80
+sleep 0.06
+key right
+mark set saturation 82
+sleep 0.06
+key right
+mark set saturation 84
+sleep 0.06
+key right
+mark set saturation 86
+sleep 0.06
+key right
+mark set saturation 88
+sleep 0.06
+key right
+mark set saturation 90
+sleep 0.06
+key right
+mark set saturation 92
+sleep 0.06
+key right
+mark set saturation 94
+sleep 0.06
+key right
+mark set saturation 96
+sleep 0.06
+key right
+mark set saturation 98
+sleep 0.06
+key right
+mark set saturation 100
+sleep 0.06
+sleep 0.6
+mark hue
+key down
+sleep 1.0
+key right
+mark set hue 2
+sleep 0.06
+key right
+mark set hue 4
+sleep 0.06
+key right
+mark set hue 6
+sleep 0.06
+key right
+mark set hue 8
+sleep 0.06
+key right
+mark set hue 10
+sleep 0.06
+key right
+mark set hue 12
+sleep 0.06
+key right
+mark set hue 14
+sleep 0.06
+key right
+mark set hue 16
+sleep 0.06
+key right
+mark set hue 18
+sleep 0.06
+key right
+mark set hue 20
+sleep 0.06
+key right
+mark set hue 22
+sleep 0.06
+key right
+mark set hue 24
+sleep 0.06
+key right
+mark set hue 26
+sleep 0.06
+key right
+mark set hue 28
+sleep 0.06
+key right
+mark set hue 30
+sleep 0.06
+key right
+mark set hue 32
+sleep 0.06
+key right
+mark set hue 34
+sleep 0.06
+key right
+mark set hue 36
+sleep 0.06
+key right
+mark set hue 38
+sleep 0.06
+key right
+mark set hue 40
+sleep 0.06
+key right
+mark set hue 42
+sleep 0.06
+key right
+mark set hue 44
+sleep 0.06
+key right
+mark set hue 46
+sleep 0.06
+key right
+mark set hue 48
+sleep 0.06
+key right
+mark set hue 50
+sleep 0.06
+key right
+mark set hue 52
+sleep 0.06
+key right
+mark set hue 54
+sleep 0.06
+key right
+mark set hue 56
+sleep 0.06
+key right
+mark set hue 58
+sleep 0.06
+key right
+mark set hue 60
+sleep 0.06
+sleep 2.0
+key left
+mark set hue 58
+sleep 0.06
+key left
+mark set hue 56
+sleep 0.06
+key left
+mark set hue 54
+sleep 0.06
+key left
+mark set hue 52
+sleep 0.06
+key left
+mark set hue 50
+sleep 0.06
+key left
+mark set hue 48
+sleep 0.06
+key left
+mark set hue 46
+sleep 0.06
+key left
+mark set hue 44
+sleep 0.06
+key left
+mark set hue 42
+sleep 0.06
+key left
+mark set hue 40
+sleep 0.06
+key left
+mark set hue 38
+sleep 0.06
+key left
+mark set hue 36
+sleep 0.06
+key left
+mark set hue 34
+sleep 0.06
+key left
+mark set hue 32
+sleep 0.06
+key left
+mark set hue 30
+sleep 0.06
+key left
+mark set hue 28
+sleep 0.06
+key left
+mark set hue 26
+sleep 0.06
+key left
+mark set hue 24
+sleep 0.06
+key left
+mark set hue 22
+sleep 0.06
+key left
+mark set hue 20
+sleep 0.06
+key left
+mark set hue 18
+sleep 0.06
+key left
+mark set hue 16
+sleep 0.06
+key left
+mark set hue 14
+sleep 0.06
+key left
+mark set hue 12
+sleep 0.06
+key left
+mark set hue 10
+sleep 0.06
+key left
+mark set hue 8
+sleep 0.06
+key left
+mark set hue 6
+sleep 0.06
+key left
+mark set hue 4
+sleep 0.06
+key left
+mark set hue 2
+sleep 0.06
+key left
+mark set hue 0
+sleep 0.06
+sleep 1.2
+mark close
+key esc
+sleep 4.0
+mark end
