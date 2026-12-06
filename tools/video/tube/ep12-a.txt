@@ -1,0 +1,34 @@
+# EP12 (latencia), trecho A (ep12_tube_a, ferec.sh): o Setup ja aberto no
+# tubo (Abrir no gabinete > setup) com o cursor em SYSTEM: o item Latency, a
+# tela com o modo e esta maquina, o Low latency (so passa por cima), o Check
+# this computer e o Recommended hardware. Nada e escolhido; volta a SYSTEM.
+sleep 2.0
+mark system
+key enter
+sleep 3.0
+mark latency
+key enter
+sleep 6.0
+mark low
+key down
+sleep 3.5
+mark check
+key down
+sleep 1.0
+key enter
+sleep 7.0
+key enter
+sleep 1.5
+mark recommended
+key down
+sleep 1.0
+key enter
+sleep 9.0
+key enter
+sleep 1.5
+mark back
+key esc
+sleep 1.5
+key esc
+sleep 2.5
+mark end
