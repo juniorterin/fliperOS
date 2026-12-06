@@ -298,8 +298,40 @@ def crt_clip(item, ss, dur, w, h, work):
     return name
 
 
+def phone_rect(L):
+    """A tela do celular (kind "web", o painel gravado pelo render.sh webtab,
+    412x892) no meio, acima da legenda."""
+    top, h = (52, 860) if L["name"] == "wide" else (560, 840)
+    w = round(h * 412 / 892)
+    return (L["size"][0] - w) // 2, top, w, h
+
+
+def seg_phone(out, item, ss, dur, L, work):
+    """O painel no celular: o clipe na moldura do aparelho, sem filtro de CRT."""
+    x, y, w, h = phone_rect(L)
+    frame = "%s/phone_%s.png" % (work, L["name"])
+    if not os.path.exists(frame):
+        im = Image.new("RGBA", L["size"], (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        d.rounded_rectangle((x - 22, y - 30 + 12, x + w + 22, y + h + 30 + 12), 46, fill=(0, 0, 0, 120))
+        d.rounded_rectangle((x - 16, y - 26, x + w + 16, y + h + 26), 40, fill=(18, 18, 22, 255),
+                            outline=(80, 82, 100, 255), width=3)
+        d.rectangle((x, y, x + w - 1, y + h - 1), fill=(0, 0, 0, 0))
+        d.rounded_rectangle((x + w // 2 - 30, y - 17, x + w // 2 + 30, y - 11), 3, fill=(50, 52, 64, 255))
+        im.save(frame)
+    run("ffmpeg", "-loglevel", "error", "-y", "-loop", "1", "-framerate", str(FPS), "-i",
+        "%s/bg_%s.png" % (work, L["name"]), "-ss", "%.3f" % ss, "-i", item["path"], "-loop", "1", "-i", frame,
+        "-filter_complex",
+        "[1:v]fps=%d,scale=%d:%d:flags=lanczos,setsar=1[s];[0:v][s]overlay=%d:%d[a];[a][2:v]overlay=0:0,"
+        "fade=in:0:6,fade=out:st=%.3f:d=0.25,format=yuv420p[o]" % (FPS, w, h, x, y, max(0.0, dur - 0.25)),
+        "-map", "[o]", "-t", "%.3f" % dur, "-an", "-c:v", "libx264", "-crf", "12", "-preset", "veryfast",
+        "-r", str(FPS), out)
+
+
 def seg_screen(out, item, ss, dur, L, work):
     """A cena na moldura do CRT (ja filtrada), sem som."""
+    if item.get("kind") == "web":
+        return seg_phone(out, item, ss, dur, L, work)
     x, y, w, h = L["rect"]
     clip = crt_clip(item, ss, dur, w, h, work)
     run("ffmpeg", "-loglevel", "error", "-y", "-loop", "1", "-framerate", str(FPS), "-i",
@@ -477,8 +509,12 @@ def main():
     at = meta.get("thumb_at", body_len / 2)
     it = [i for i in items if i["t"] <= at][-1]
     frame = tmp + "/thumb_frame.png"
+    # Do celular (kind "web"), um pedaco 4:3 da tela, a partir de thumb_crop
+    # (0 a 1, da altura que sobra).
+    crop = (["-vf", "crop=iw:iw*3/4:0:(ih-iw*3/4)*%.3f" % meta.get("thumb_crop", 0.0)]
+            if it.get("kind") == "web" else [])
     run("ffmpeg", "-loglevel", "error", "-y", "-ss", "%.3f" % (it["s"] + at - it["t"]), "-i", it["path"],
-        "-frames:v", "1", frame)
+        *crop, "-frames:v", "1", frame)
     thumb.make(meta, frame, work + "/thumb.png")
     description(meta, items, work + "/description.txt")
     if os.environ.get("THUMB_ONLY"):

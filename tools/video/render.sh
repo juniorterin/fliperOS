@@ -6,6 +6,7 @@
 #   sh tools/video/render.sh library IP          a biblioteca de amostra, do gabinete
 #   sh tools/video/render.sh scenes [CENA]       as cenas do CRT (todas ou uma)
 #   sh tools/video/render.sh web IP              o painel no tablet e o tubo (abre o SF2!)
+#   sh tools/video/render.sh webtab NN IP        so o painel no tablet, do roteiro tools/video/web/epNN.py
 #   sh tools/video/render.sh gifs [CENA]         as animacoes do site que nao sao o painel
 #   sh tools/video/render.sh gifs-live IP        as animacoes do painel com o SF2 (abre o SF2!)
 #   sh tools/video/render.sh transitions         a troca de romlist em cada animacao, a 60 qps
@@ -173,6 +174,26 @@ compose() {
   [ -n "$arg" ] || ls -la "$work/out/"fliperos-apresentacao*
 }
 
+
+# Um episodio so do painel web no tablet (tools/video/web/epNN.py), sem o
+# tubo: o navegador chega ao painel por um tunel ssh no localhost do
+# container, e os quadros viram .shots/video/clips/epNN_web.mkv (web_clip.py,
+# com as marcas do roteiro em epNN_web.marks).
+webtab() {
+  need_episode
+  cabinet=${3:-}
+  [ -n "$cabinet" ] || { echo "Usage: render.sh webtab NN CABINET_IP" >&2; exit 2; }
+  nn=$(printf '%02d' "$arg")
+  rm -rf "$work/webtab/$nn"
+  mkdir -p "$work/webtab/$nn"
+  # Um celular (412x892): abaixo de 760 px o painel tem o layout de celular.
+  size="-e WEB_W=${WEB_W:-412} -e WEB_H=${WEB_H:-892}"
+  run --shm-size=2g -e STOP_AT="${STOP_AT:-}" $size fliperos-video-web sh -c \
+    "sshpass -p '$pass' ssh $opts -f -N -L 8081:127.0.0.1:8081 '$user@$cabinet' && sleep 1 &&
+     python3 /t/web_rec.py http://localhost:8081 /v/webtab/$nn /t/web/ep$nn.py"
+  run $size fliperos-video python3 /t/web_clip.py "/v/webtab/$nn" "/v/clips/ep${nn}_web.mkv"
+}
+
 need_episode() {
   [ -n "$arg" ] || { echo "Usage: render.sh $step NN" >&2; exit 2; }
 }
@@ -190,6 +211,7 @@ case $step in
   library) library ;;
   scenes) scenes ;;
   web) web ;;
+  webtab) webtab "$@" ;;
   gifs) gifs ;;
   gifs-live) gifs_live ;;
   transitions) transitions ;;
@@ -207,5 +229,5 @@ case $step in
     arg=""
     compose
     ;;
-  *) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

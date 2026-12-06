@@ -17,7 +17,7 @@ import websocket
 
 BASE, OUT = sys.argv[1], sys.argv[2]
 os.makedirs(OUT + "/frames", exist_ok=True)
-W, H, SCALE = 820, 1180, 2
+W, H, SCALE = int(os.environ.get("WEB_W", 820)), int(os.environ.get("WEB_H", 1180)), 2
 subprocess.Popen(["chromium", "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--remote-debugging-port=9222",
                   "--remote-allow-origins=*", "--hide-scrollbars", "--autoplay-policy=no-user-gesture-required",
                   "--window-size=%d,%d" % (W, H), "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -156,6 +156,16 @@ time.sleep(3)
 call("Page.startScreencast", format="jpeg", quality=92, maxWidth=W * SCALE, maxHeight=H * SCALE, everyNthFrame=1)
 time.sleep(1.5)
 mark("start")
+
+# Um roteiro de episodio (tools/video/web/epNN.py, render.sh webtab): os
+# passos dele no lugar dos do video de apresentacao, com as mesmas funcoes.
+if len(sys.argv) > 3:
+    exec(open(sys.argv[3], encoding="utf-8").read())
+    mark("end")
+    call("Page.stopScreencast")
+    time.sleep(0.5)
+    print("frames", frames[0])
+    os._exit(0)
 
 # Entrar
 typing("document.getElementById('user')", "fliperos", 0.09)
