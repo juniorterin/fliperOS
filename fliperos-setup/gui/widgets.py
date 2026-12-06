@@ -68,9 +68,20 @@ def centered(surf, s, color, y):
 
 
 def wrap(s, w):
-    """Quebra o texto em linhas de ate w pixels, sem cortar palavras."""
+    """Quebra o texto em linhas de ate w pixels, sem cortar palavras. Uma
+    palavra que sozinha passa de w (um endereco, um caminho) vai em pedacos,
+    um por linha: centrada, ela saia cortada dos dois lados."""
     lines, line = [], ""
     for word in s.split():
+        while len(word) > 1 and width(word) > w:
+            cut = len(word) - 1
+            while cut > 1 and width(word[:cut]) > w:
+                cut -= 1
+            if line:
+                lines.append(line)
+                line = ""
+            lines.append(word[:cut])
+            word = word[cut:]
         trial = word if not line else line + " " + word
         if line and width(trial) > w:
             lines.append(line)
