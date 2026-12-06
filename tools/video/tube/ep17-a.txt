@@ -1,0 +1,43 @@
+# EP17 (pastas e discos), trecho A (ep17_tube_a, ferec.sh): no Setup > Games
+# com o cursor em EXTRAS. Vai a FOLDERS: Folder shortcuts (so passa por cima),
+# External storage > FliperOS folders (a lista dos discos, nada escolhido),
+# Batocera filesystem (sem disco do Batocera: so a mensagem) e Network folder
+# (so a tela). Sai com Esc e termina em FOLDERS.
+sleep 1.5
+key right
+sleep 0.7
+key right
+sleep 1.5
+mark open
+key enter
+sleep 4.0
+mark storage
+key right
+sleep 2.5
+key enter
+sleep 3.0
+mark disks
+key enter
+sleep 7.0
+key esc
+sleep 2.5
+mark batocera
+key right
+sleep 2.5
+key enter
+sleep 7.0
+key enter
+sleep 2.0
+mark network
+key right
+sleep 2.5
+key enter
+sleep 6.5
+mark back
+key esc
+sleep 2.0
+key esc
+sleep 2.0
+key esc
+sleep 2.5
+mark end
