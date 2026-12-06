@@ -65,8 +65,12 @@ function renderSystems() {
 
 async function loadGames() {
   if (!gameSystem) { allGames = []; gameFilters = []; renderChips(); renderGames(); renderRails(); return; }
-  const res = await api("/api/games?system=" + encodeURIComponent(gameSystem.key));
+  const asked = gameSystem;
+  const res = await api("/api/games?system=" + encodeURIComponent(asked.key));
   const data = await res.json();
+  // Trocou de sistema enquanto esta lista vinha: a do sistema anterior (o
+  // HBMAME, 8 mil jogos, chega depois da do Model 3) nao entra no lugar.
+  if (gameSystem !== asked) return;
   allGames = data.games || [];
   gameFilters = data.filters || [];
   $("games-system").textContent = gameSystem.name;
