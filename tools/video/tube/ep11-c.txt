@@ -1,0 +1,21 @@
+# EP11, trecho C (ep11_tube_c, ferec.sh): no Hikaru, com o cursor no NASCAR
+# Arcade (6/8): desce para o Planet Harriers, Play no Odin, o jogo rodando e
+# o Quit do menu OSD. Depois o cursor volta ao NASCAR (back.txt).
+sleep 1.0
+key down
+sleep 3.0
+mark menu
+key enter
+sleep 1.2
+mark play
+key enter
+sleep 60.0
+mark osd
+key pause
+sleep 1.5
+key up
+sleep 0.8
+mark quit
+key enter
+sleep 6.0
+mark end

@@ -1,0 +1,21 @@
+# EP11, trecho B (ep11_tube_b, ferec.sh): no Naomi, com o cursor no Mazan
+# (32/86): sobe para o Marvel vs. Capcom 2, Play no Flycast, o jogo rodando e
+# o Quit do menu OSD. Depois o cursor volta ao Mazan (back.txt).
+sleep 1.0
+key up
+sleep 3.0
+mark menu
+key enter
+sleep 1.2
+mark play
+key enter
+sleep 55.0
+mark osd
+key pause
+sleep 1.5
+key up
+sleep 0.8
+mark quit
+key enter
+sleep 6.0
+mark end
