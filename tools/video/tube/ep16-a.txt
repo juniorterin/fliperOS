@@ -1,0 +1,46 @@
+# EP16 (extras), trecho A (ep16_tube_a, ferec.sh): no Setup > Games com o
+# cursor em EMULATORS & GAMES. Vai a EXTRAS, abre e passa por cada programa
+# (Wine, PortProton, Steam, Heroic, Pixelcade, ZeDMD, saidas de jogo, LEDs) so
+# olhando. Esc volta; termina em EXTRAS.
+sleep 1.5
+key right
+sleep 0.7
+key right
+sleep 1.5
+mark open
+key enter
+sleep 5.0
+mark wine
+key right
+sleep 3.0
+mark proton
+key right
+sleep 3.0
+key right
+sleep 3.0
+mark steam
+key right
+sleep 3.0
+key right
+sleep 3.0
+mark leds
+key right
+sleep 3.0
+key right
+sleep 3.0
+key right
+sleep 3.0
+mark guns
+key right
+sleep 3.0
+key right
+sleep 3.0
+mark ledspicer
+key right
+sleep 3.0
+key right
+sleep 3.0
+mark back
+key esc
+sleep 2.5
+mark end
