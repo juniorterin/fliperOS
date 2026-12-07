@@ -45,7 +45,6 @@ time.sleep(2.0)
 mark("sheet")
 tap("document.querySelector('#games .game')")
 time.sleep(4.0)
-print("sheet open", js("!document.getElementById('sheet-back').hidden"), flush=True)
 for _ in range(2):
     js("document.getElementById('sheet').scrollBy({top: 420, behavior: 'smooth'})")
     time.sleep(2.4)

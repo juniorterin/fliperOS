@@ -6,7 +6,7 @@
 #   sh tools/video/render.sh library IP          a biblioteca de amostra, do gabinete
 #   sh tools/video/render.sh scenes [CENA]       as cenas do CRT (todas ou uma)
 #   sh tools/video/render.sh web IP              o painel no tablet e o tubo (abre o SF2!)
-#   sh tools/video/render.sh webtab NN IP        so o painel no tablet, do roteiro tools/video/web/epNN.py
+#   sh tools/video/render.sh webtab NN IP        o painel no PC (DEVICE=phone: celular; TUBE=1: e o tubo), de tools/video/web/epNN.py
 #   sh tools/video/render.sh gifs [CENA]         as animacoes do site que nao sao o painel
 #   sh tools/video/render.sh gifs-live IP        as animacoes do painel com o SF2 (abre o SF2!)
 #   sh tools/video/render.sh transitions         a troca de romlist em cada animacao, a 60 qps
@@ -175,10 +175,13 @@ compose() {
 }
 
 
-# Um episodio so do painel web no tablet (tools/video/web/epNN.py), sem o
-# tubo: o navegador chega ao painel por um tunel ssh no localhost do
-# container, e os quadros viram .shots/video/clips/epNN_web.mkv (web_clip.py,
-# com as marcas do roteiro em epNN_web.marks).
+# Um episodio do painel web no celular (tools/video/web/epNN.py): o
+# navegador chega ao painel por um tunel ssh no localhost do container, e os
+# quadros viram .shots/video/clips/epNN_web.mkv (web_clip.py, com as marcas
+# do roteiro em epNN_web.marks). TUBE=1 grava junto o tubo (o go2rtc, no
+# proprio gabinete, com a hora real do primeiro quadro) e o web_clip.py o
+# alinha ao celular em clips/epNN_tube.mkv, pela diferenca de relogio entre o
+# container e o gabinete (clock.txt).
 webtab() {
   need_episode
   cabinet=${3:-}
@@ -186,11 +189,28 @@ webtab() {
   nn=$(printf '%02d' "$arg")
   rm -rf "$work/webtab/$nn"
   mkdir -p "$work/webtab/$nn"
-  # Um celular (412x892): abaixo de 760 px o painel tem o layout de celular.
-  size="-e WEB_W=${WEB_W:-412} -e WEB_H=${WEB_H:-892}"
+  if [ "${TUBE:-0}" = 1 ]; then
+    cab "rm -f /tmp/webtube.mkv; nohup ffmpeg -nostdin -hide_banner -rtsp_transport tcp -use_wallclock_as_timestamps 1 \
+      -i rtsp://127.0.0.1:8554/cabinet60 -t 600 -c copy -y /tmp/webtube.mkv > /tmp/webtube.log 2>&1 < /dev/null &"
+    sleep 3
+  fi
+  # O navegador do PC (1280x800, layout de desktop); DEVICE=phone grava num
+  # celular (412x892: abaixo de 760 px o painel tem o layout de celular).
+  if [ "${DEVICE:-pc}" = phone ]; then
+    size="-e WEB_W=${WEB_W:-412} -e WEB_H=${WEB_H:-892}"
+  else
+    size="-e WEB_W=${WEB_W:-1280} -e WEB_H=${WEB_H:-800} -e WEB_SCALE=1 -e WEB_MOBILE=0"
+  fi
   run --shm-size=2g -e STOP_AT="${STOP_AT:-}" $size fliperos-video-web sh -c \
-    "sshpass -p '$pass' ssh $opts -f -N -L 8081:127.0.0.1:8081 '$user@$cabinet' && sleep 1 &&
-     python3 /t/web_rec.py http://localhost:8081 /v/webtab/$nn /t/web/ep$nn.py"
+    "{ sshpass -p '$pass' ssh $opts -N -L 8081:127.0.0.1:8081 '$user@$cabinet' & } && sleep 3 &&
+     python3 /t/web_rec.py http://localhost:8081 /v/webtab/$nn /t/web/ep$nn.py" || echo "the recording failed" >&2
+  if [ "${TUBE:-0}" = 1 ]; then
+    # ([w]ebtube: o shell do pkill nao se acha na propria linha.)
+    cab "pkill -INT -f '[w]ebtube.mkv'; sleep 2"
+    run fliperos-video sh -c "a=\$(date +%s.%N); c=\$(sshpass -p '$pass' ssh $opts '$user@$cabinet' date +%s.%N);
+      b=\$(date +%s.%N); echo \"\$a \$c \$b\" > /v/webtab/$nn/clock.txt &&
+      for f in webtube.mkv webtube.log; do sshpass -p '$pass' scp $opts \"$user@$cabinet:/tmp/\$f\" /v/webtab/$nn/ || exit 1; done"
+  fi
   run $size fliperos-video python3 /t/web_clip.py "/v/webtab/$nn" "/v/clips/ep${nn}_web.mkv"
 }
 

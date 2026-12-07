@@ -36,3 +36,23 @@ with open(os.path.splitext(OUT)[0] + ".marks", "w") as fh:
         fh.write("%.2f %s\n" % (t - start, name))
 print(open(os.path.splitext(OUT)[0] + ".marks").read(), end="")
 print("%s: %.1f s, %d frames" % (OUT, end - start, len(keep)))
+
+# O tubo (render.sh webtab com TUBE=1): o ffmpeg do gabinete diz a hora do
+# primeiro quadro no relogio do gabinete ("start: EPOCH"); o clock.txt tem a
+# hora do container antes e depois de perguntar a do gabinete. O clipe do
+# tubo sai cortado no mesmo instante do celular, com o som.
+tube = SRC + "/webtube.mkv"
+if os.path.exists(tube):
+    import re
+    m = re.search(r"start: ([\d.]+)", open(SRC + "/webtube.log").read())
+    a, c, b = (float(x) for x in open(SRC + "/clock.txt").read().split())
+    offset = c - (a + b) / 2          # gabinete - container
+    tube0 = float(m.group(1)) - offset
+    ss = start - tube0
+    if ss < 0:
+        sys.exit("web_clip: the tube recording starts %.2f s after the phone" % -ss)
+    out = OUT.replace("_web.mkv", "_tube.mkv")
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", "%.3f" % ss, "-i", tube, "-t", "%.3f" % (end - start),
+                    "-vf", "fps=%d" % FPS, "-c:v", "libx264", "-crf", "10", "-preset", "veryfast",
+                    "-c:a", "pcm_s16le", "-ar", "48000", out], check=True)
+    print("%s: from %.2f s of the tube recording (clock offset %.3f s, asked in %.3f s)" % (out, ss, offset, b - a))

@@ -124,7 +124,8 @@ def timeline(body):
         s = b.get("start", 0.0)
         e = b.get("end") or duration(path)
         dur = round((e - s) * FPS) / FPS
-        items.append(dict(b, path=path, s=s, dur=dur, t=t))
+        extra = {"tube_path": CLIPS + "/" + b["tube"]} if b.get("tube") else {}
+        items.append(dict(b, path=path, s=s, dur=dur, t=t, **extra))
         t += dur
     return items, t
 
@@ -298,27 +299,102 @@ def crt_clip(item, ss, dur, w, h, work):
     return name
 
 
-def phone_rect(L):
+def phone_rect(L, tube=False):
     """A tela do celular (kind "web", o painel gravado pelo render.sh webtab,
-    412x892) no meio, acima da legenda."""
+    412x892): no meio, acima da legenda; com o tubo ao lado (kind
+    "webtube"), a direita no 16:9 e a esquerda no vertical."""
     top, h = (52, 860) if L["name"] == "wide" else (560, 840)
     w = round(h * 412 / 892)
-    return (L["size"][0] - w) // 2, top, w, h
+    if not tube:
+        x = (L["size"][0] - w) // 2
+    else:
+        x = 1196 + (598 - w) // 2 if L["name"] == "wide" else 60
+    return x, top, w, h
+
+
+def pc_rect(L, tube=False):
+    """A janela do navegador do PC ("device": "pc", o painel gravado em
+    1280x800): a esquerda do tubo no 16:9, em cima dele no vertical."""
+    if L["name"] == "wide":
+        w, h = 1152, 720
+        return (48 if tube else (1920 - w) // 2), 118, w, h
+    return 40, 430, 1000, 625
+
+
+def screen_rect(L, item, tube=False):
+    return pc_rect(L, tube) if item.get("device") == "pc" else phone_rect(L, tube)
+
+
+def tube_rect(L, item=None):
+    """O CRT ao lado do celular ou do navegador (kind "webtube")."""
+    if item and item.get("device") == "pc":
+        return (1236, 238, 640, 480) if L["name"] == "wide" else (320, 1100, 440, 330)
+    return brand.TUBE if L["name"] == "wide" else (480, 777, 540, 405)
+
+
+def browser_frame(size, rect):
+    """A janela do navegador (transparente na pagina), com o endereco."""
+    x, y, w, h = rect
+    bar = 44
+    im = Image.new("RGBA", size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((x - 10, y - bar - 4, x + w + 10, y + h + 18), 18, fill=(0, 0, 0, 110))
+    d.rounded_rectangle((x - 6, y - bar - 6, x + w + 6, y + h + 6), 14, fill=(33, 34, 44, 255),
+                        outline=(80, 82, 100, 255), width=2)
+    for i, c in enumerate([(255, 85, 85), (241, 250, 140), (80, 250, 123)]):
+        cx = x + 18 + i * 24
+        d.ellipse((cx - 7, y - bar / 2 - 7, cx + 7, y - bar / 2 + 7), fill=c + (255,))
+    d.rounded_rectangle((x + 100, y - bar + 8, x + w - 20, y - 8), 14, fill=(24, 25, 32, 255))
+    d.text((x + 120, y - bar / 2), "fliperos.local", fill=(190, 192, 210, 255),
+           font=ImageFont.truetype(SANS, 20), anchor="lm")
+    d.rectangle((x, y, x + w - 1, y + h - 1), fill=(0, 0, 0, 0))
+    return im
+
+
+def device_frame(size, rect, item):
+    return browser_frame(size, rect) if item.get("device") == "pc" else phone_frame(size, rect)
+
+
+def seg_webtube(out, item, ss, dur, L, work):
+    """O celular e o tubo do mesmo instante: o clipe do tubo (alinhado ao do
+    celular pelo web_clip.py) no CRT, pelo filtro, e o celular ao lado."""
+    tx, ty, tw, th = tube_rect(L, item)
+    px, py, pw, ph = screen_rect(L, item, tube=True)
+    clip = crt_clip(dict(path=item["tube_path"]), ss, dur, tw, th, work)
+    frame = "%s/webtube_%s_%s.png" % (work, item.get("device", "phone"), L["name"])
+    if not os.path.exists(frame):
+        im = brand.bezel((tx, ty, tw, th), pad=L["pad"] if L["name"] == "wide" else 24, size=L["size"]).convert("RGBA")
+        im.alpha_composite(device_frame(L["size"], (px, py, pw, ph), item))
+        im.save(frame)
+    run("ffmpeg", "-loglevel", "error", "-y", "-loop", "1", "-framerate", str(FPS), "-i",
+        "%s/bg_%s.png" % (work, L["name"]), "-i", clip, "-ss", "%.3f" % ss, "-i", item["path"],
+        "-loop", "1", "-i", frame, "-filter_complex",
+        "[1:v]setsar=1[t];[2:v]fps=%d,scale=%d:%d:flags=lanczos,setsar=1[p];[0:v][t]overlay=%d:%d[a];"
+        "[a][p]overlay=%d:%d[b];[b][3:v]overlay=0:0,fade=in:0:6,fade=out:st=%.3f:d=0.25,format=yuv420p[o]"
+        % (FPS, pw, ph, tx, ty, px, py, max(0.0, dur - 0.25)),
+        "-map", "[o]", "-t", "%.3f" % dur, "-an", "-c:v", "libx264", "-crf", "12", "-preset", "veryfast",
+        "-r", str(FPS), out)
+
+
+def phone_frame(size, rect):
+    """A moldura do celular (transparente na tela)."""
+    x, y, w, h = rect
+    im = Image.new("RGBA", size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((x - 22, y - 30 + 12, x + w + 22, y + h + 30 + 12), 46, fill=(0, 0, 0, 120))
+    d.rounded_rectangle((x - 16, y - 26, x + w + 16, y + h + 26), 40, fill=(18, 18, 22, 255),
+                        outline=(80, 82, 100, 255), width=3)
+    d.rectangle((x, y, x + w - 1, y + h - 1), fill=(0, 0, 0, 0))
+    d.rounded_rectangle((x + w // 2 - 30, y - 17, x + w // 2 + 30, y - 11), 3, fill=(50, 52, 64, 255))
+    return im
 
 
 def seg_phone(out, item, ss, dur, L, work):
     """O painel no celular: o clipe na moldura do aparelho, sem filtro de CRT."""
-    x, y, w, h = phone_rect(L)
-    frame = "%s/phone_%s.png" % (work, L["name"])
+    x, y, w, h = screen_rect(L, item)
+    frame = "%s/%s_%s.png" % (work, item.get("device", "phone"), L["name"])
     if not os.path.exists(frame):
-        im = Image.new("RGBA", L["size"], (0, 0, 0, 0))
-        d = ImageDraw.Draw(im)
-        d.rounded_rectangle((x - 22, y - 30 + 12, x + w + 22, y + h + 30 + 12), 46, fill=(0, 0, 0, 120))
-        d.rounded_rectangle((x - 16, y - 26, x + w + 16, y + h + 26), 40, fill=(18, 18, 22, 255),
-                            outline=(80, 82, 100, 255), width=3)
-        d.rectangle((x, y, x + w - 1, y + h - 1), fill=(0, 0, 0, 0))
-        d.rounded_rectangle((x + w // 2 - 30, y - 17, x + w // 2 + 30, y - 11), 3, fill=(50, 52, 64, 255))
-        im.save(frame)
+        device_frame(L["size"], (x, y, w, h), item).save(frame)
     run("ffmpeg", "-loglevel", "error", "-y", "-loop", "1", "-framerate", str(FPS), "-i",
         "%s/bg_%s.png" % (work, L["name"]), "-ss", "%.3f" % ss, "-i", item["path"], "-loop", "1", "-i", frame,
         "-filter_complex",
@@ -332,6 +408,8 @@ def seg_screen(out, item, ss, dur, L, work):
     """A cena na moldura do CRT (ja filtrada), sem som."""
     if item.get("kind") == "web":
         return seg_phone(out, item, ss, dur, L, work)
+    if item.get("kind") == "webtube":
+        return seg_webtube(out, item, ss, dur, L, work)
     x, y, w, h = L["rect"]
     clip = crt_clip(item, ss, dur, w, h, work)
     run("ffmpeg", "-loglevel", "error", "-y", "-loop", "1", "-framerate", str(FPS), "-i",
@@ -409,8 +487,8 @@ def soundtrack(meta, items, a, b, lead, tail, out):
                     t = float(t)
                     if ss <= t < ss + dur and ev in sfx:
                         add(mix, sfx[ev], pos + t - ss, SFX_GAIN)
-        elif has_audio(it["path"]):
-            add(mix, decode(it["path"], ss, dur), pos, TUBE_GAIN * it.get("gain", 1.0))
+        elif has_audio(it.get("tube_path", it["path"])):
+            add(mix, decode(it.get("tube_path", it["path"]), ss, dur), pos, TUBE_GAIN * it.get("gain", 1.0))
             i0, i1 = int(pos * SR), int((pos + dur) * SR)
             music_gain[i0:i1] = MUSIC_DUCK
     music = music_file(meta)
@@ -513,7 +591,7 @@ def main():
     # (0 a 1, da altura que sobra).
     crop = (["-vf", "crop=iw:iw*3/4:0:(ih-iw*3/4)*%.3f" % meta.get("thumb_crop", 0.0)]
             if it.get("kind") == "web" else [])
-    run("ffmpeg", "-loglevel", "error", "-y", "-ss", "%.3f" % (it["s"] + at - it["t"]), "-i", it["path"],
+    run("ffmpeg", "-loglevel", "error", "-y", "-ss", "%.3f" % (it["s"] + at - it["t"]), "-i", it.get("tube_path", it["path"]),
         *crop, "-frames:v", "1", frame)
     thumb.make(meta, frame, work + "/thumb.png")
     description(meta, items, work + "/description.txt")

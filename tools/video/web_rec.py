@@ -17,7 +17,10 @@ import websocket
 
 BASE, OUT = sys.argv[1], sys.argv[2]
 os.makedirs(OUT + "/frames", exist_ok=True)
-W, H, SCALE = int(os.environ.get("WEB_W", 820)), int(os.environ.get("WEB_H", 1180)), 2
+W, H = int(os.environ.get("WEB_W", 820)), int(os.environ.get("WEB_H", 1180))
+SCALE = float(os.environ.get("WEB_SCALE", 2))
+# WEB_MOBILE=0: o navegador do PC (sem toque, layout de desktop).
+MOBILE = os.environ.get("WEB_MOBILE", "1") != "0"
 subprocess.Popen(["chromium", "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--remote-debugging-port=9222",
                   "--remote-allow-origins=*", "--hide-scrollbars", "--autoplay-policy=no-user-gesture-required",
                   "--window-size=%d,%d" % (W, H), "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -145,15 +148,15 @@ def by_text(tag, pattern):
 
 
 call("Page.enable")
-call("Emulation.setDeviceMetricsOverride", width=W, height=H, deviceScaleFactor=SCALE, mobile=True)
-call("Emulation.setTouchEmulationEnabled", enabled=True)
+call("Emulation.setDeviceMetricsOverride", width=W, height=H, deviceScaleFactor=SCALE, mobile=MOBILE)
+call("Emulation.setTouchEmulationEnabled", enabled=MOBILE)
 call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "dark"}])
 call("Page.navigate", url=BASE + "/")
 time.sleep(3)
 js("localStorage.setItem('fliperos-lang', 'en'); localStorage.setItem('fliperos-page', 'frontend')")
 call("Page.reload")
 time.sleep(3)
-call("Page.startScreencast", format="jpeg", quality=92, maxWidth=W * SCALE, maxHeight=H * SCALE, everyNthFrame=1)
+call("Page.startScreencast", format="jpeg", quality=92, maxWidth=int(W * SCALE), maxHeight=int(H * SCALE), everyNthFrame=1)
 time.sleep(1.5)
 mark("start")
 
