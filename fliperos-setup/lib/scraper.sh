@@ -453,6 +453,22 @@ scraper_core_info() {
   sed -n "s/^$2 *= *\"\(.*\)\"/\1/p" "$RA_INFO_DIR/${1}_libretro.info" 2> /dev/null | head -1
 }
 
+# scraper_core_exts CORE: as extensoes dos jogos do core ("." e ";", como no
+# Attract-Mode): as do .info e o .zip/.7z, que o RetroArch descompacta antes
+# de passar o jogo ao core (o .info do Snes9x so diz smc|sfc|swc|fig|bs|st).
+# Um core com block_extract recebe o arquivo fechado: so o que ele lista.
+scraper_core_exts() {
+  local exts
+  exts=$(scraper_core_info "$1" supported_extensions)
+  [[ -n $exts ]] || return 0
+  exts=".${exts//|/;.}"
+  if [[ $(scraper_core_info "$1" block_extract) != true ]]; then
+    [[ ";$exts;" == *";.zip;"* ]] || exts+=";.zip"
+    [[ ";$exts;" == *";.7z;"* ]] || exts+=";.7z"
+  fi
+  printf '%s\n' "$exts"
+}
+
 # scraper_count PASTA: arquivos de jogo, sem o _info.txt do fliperos-roms,
 # os ocultos e o que o proprio scraper gravou (lista e media/).
 scraper_count() {
@@ -603,8 +619,7 @@ scraper_attract_emulator() {
       core=${key#retroarch/}
       name=$(scraper_core_info "$core" systemname)
       corename=$(scraper_core_info "$core" corename)
-      exts=$(scraper_core_info "$core" supported_extensions)
-      [[ -n $exts ]] && exts=".${exts//|/;.}"
+      exts=$(scraper_core_exts "$core")
       name="${name:-$core} (${corename:-$core})"
       # O nome vira arquivo (.cfg, romlist): sem barra.
       echo "${name//\//-}|$FLIPEROS_BIN/fliperos-kms-run|retroarch -L $RA_CORES_DIR/${core}_libretro.so \"[romfilename]\"|$exts"

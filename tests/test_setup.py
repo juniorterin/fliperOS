@@ -9241,6 +9241,26 @@ class ScraperTests(Base):
         self.assertEqual(found, ["mame|%s/mame|arcade|2" % roms,
                                  "retroarch/snes9x|%s/retroarch/snes9x|snes|1" % roms])
 
+    def test_retroarch_core_folders_list_zip_and_7z_games(self):
+        # O .info do Snes9x nao lista zip nem 7z, e o RetroArch os descompacta
+        # antes de passar ao core: os jogos assim sumiam do frontend e do
+        # painel (o --systems). Um core com block_extract recebe o arquivo
+        # fechado: so o que o .info dele diz.
+        env, roms, _ = self.scraper_env()
+        snes = roms / "retroarch" / "snes9x"
+        for f in ("Chrono Trigger (USA).zip", "Contra III (USA).7z"):
+            (snes / f).write_text("rom")
+        exts = self.env.out("scraper_attract_emulator retroarch/snes9x", env).strip().split("|")[3]
+        self.assertEqual(exts, ".smc;.sfc;.swc;.zip;.7z")
+        self.assertEqual([p.rsplit("/", 1)[1] for p in
+                          self.env.out("scraper_files retroarch/snes9x %s" % snes, env).splitlines()],
+                         ["Chrono Trigger (USA).zip", "Contra III (USA).7z", "Super Mario World (USA).sfc"])
+        (roms / "retroarch" / "fechado").mkdir()
+        (self.env.dir / "info" / "fechado_libretro.info").write_text(
+            'supported_extensions = "iso|zip"\nblock_extract = "true"\nsystemid = "super_nes"\n')
+        self.assertEqual(self.env.out("scraper_attract_emulator retroarch/fechado", env).strip().split("|")[3],
+                         ".iso;.zip")
+
     def test_flycast_arcade_folders_are_systems_of_their_own(self):
         # ~/roms/naomi, naomi2 e atomiswave (MAME ROM Cleaner): cada uma e um
         # sistema nos frontends, raspada pela plataforma dela e aberta no Flycast.
@@ -9312,7 +9332,7 @@ class ScraperTests(Base):
         cfg = (attract / "emulators" / (name + ".cfg")).read_text()
         self.assertRegex(cfg, r'(?m)^args +retroarch -L /opt/fliperos/retroarch/cores/snes9x_libretro\.so '
                               r'"\[romfilename\]"$')
-        self.assertRegex(cfg, r'(?m)^romext +\.smc;\.sfc;\.swc$')
+        self.assertRegex(cfg, r'(?m)^romext +\.smc;\.sfc;\.swc;\.zip;\.7z$')
         # A arte em ~/media/<tipo>/<sistema>, e as descricoes (overview) num
         # link para ~/media/texto.
         media = self.env.dir / "media"
@@ -10142,6 +10162,13 @@ class FrontendsTests(Base):
                       '/opt/fliperos/retroarch/cores/snes9x_libretro.so "{file.path}"\n', snes)
         dirs = (self.env.dir / "pegasus" / "game_dirs.txt").read_text().split()
         self.assertEqual(dirs, ["%s/mame" % roms, "%s/retroarch/snes9x" % roms])
+        # O que o Setup gravou antes e refeito: as extensoes de agora (o
+        # .zip/.7z dos cores do RetroArch).
+        old = "# Gerado pelo FliperOS Setup (Frontend).\ncollection: SNES\nextensions: smc\n"
+        (roms / "retroarch" / "snes9x" / "metadata.pegasus.txt").write_text(old)
+        self.env.out("frontends_configure pegasus", env)
+        self.assertEqual((roms / "retroarch" / "snes9x" / "metadata.pegasus.txt").read_text(), snes)
+        self.assertRegex(snes, r"(?m)^extensions: .*, zip, 7z$")
         # Um metadata do Skyscraper (com os jogos) fica; so ganha o launch.
         (roms / "mame" / "metadata.pegasus.txt").write_text("collection: Arcade\n\ngame: Street Fighter II\n")
         self.env.out("frontends_configure pegasus", env)

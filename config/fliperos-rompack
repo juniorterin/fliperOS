@@ -480,7 +480,7 @@ def batocera_targets(home, base):
         if choice == "openbor":
             choice = "retroarch/anybor"
         # O que conta como jogo, como no frontend (batocera_count): so arquivos, com
-        # as extensoes do core e o .zip/.7z (batocera_zip); com um emulador do
+        # as extensoes do core e o .zip/.7z (scraper_core_exts); com um emulador do
         # FliperOS, tudo menos os documentos que acompanham os jogos.
         exts = None
         if choice.startswith("retroarch/"):

@@ -53,13 +53,14 @@ frontends_esde_command() {
 }
 
 # frontends_pegasus: um metadata.pegasus.txt por pasta (coleção, extensões e
-# o comando) e a lista das pastas. Um metadata.pegasus.txt do Skyscraper
-# (com os jogos) fica; so ganha o launch, se nao tiver.
+# o comando) e a lista das pastas. O do Setup e refeito (as extensoes podem
+# ter mudado); um do Skyscraper (com os jogos) fica, so ganha o launch, se
+# nao tiver.
 frontends_pegasus() {
   local key dir platform name exe args exts meta dirs=()
   while IFS='|' read -r key dir platform name exe args exts; do
     meta="$dir/metadata.pegasus.txt"
-    if [[ ! -f $meta ]]; then
+    if [[ ! -f $meta ]] || head -1 "$meta" | grep -q '^# Gerado pelo FliperOS Setup'; then
       {
         printf '# Gerado pelo FliperOS Setup (Frontend).\n'
         printf 'collection: %s\nshortname: %s\n' "$name" "${key//\//-}"

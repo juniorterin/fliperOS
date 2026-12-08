@@ -272,15 +272,6 @@ batocera_unset() {
 
 # ── O que abre, e com quais cores ────────────────────────────────
 
-# batocera_zip EXTENSOES: os jogos do Batocera vem quase sempre em .zip; o
-# RetroArch os abre, e a lista dos cores (.info) nao diz isso.
-batocera_zip() {
-  local exts=$1
-  [[ ";$exts;" == *";.zip;"* ]] || exts+="${exts:+;}.zip"
-  [[ ";$exts;" == *";.7z;"* ]] || exts+=";.7z"
-  printf '%s\n' "$exts"
-}
-
 # batocera_emulator CHAVE imprime "nome|executavel|argumentos|extensoes" do
 # console "batocera/<nome>" (o scraper_attract_emulator dele): o do que foi
 # escolhido, com o nome do console na frente. Status 1: sem escolha.
@@ -294,7 +285,6 @@ batocera_emulator() {
     retroarch/*)
       detail=$(scraper_core_info "${choice#retroarch/}" corename)
       detail=${detail:-${choice#retroarch/}}
-      exts=$(batocera_zip "$exts")
       ;;
     *) detail=$name ;;
   esac
@@ -385,8 +375,8 @@ batocera_scan() {
       choice=${entry#*$'\t'}
     fi
     effective=${choice:-${BATOCERA_DEFAULT[$name]}}
+    # As de um core do RetroArch ja trazem o .zip/.7z (scraper_core_exts).
     exts=$(scraper_attract_emulator "$effective" 2> /dev/null | cut -d'|' -f4)
-    [[ $effective == retroarch/* ]] && exts=$(batocera_zip "$exts")
     printf '%s|%s|%s|%s|%s|%s\n' "$name" "${BATOCERA_LABEL[$name]}" "$sub" "$(batocera_count "$sub" "$exts")" \
       "$choice" "${BATOCERA_DEFAULT[$name]}"
   done
