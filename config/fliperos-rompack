@@ -1283,6 +1283,11 @@ MAIN_EXTS = (".m3u", ".cue", ".gdi", ".acgame", ".chd", ".iso", ".zip", ".7z")
 def launch_argv(key, stem, path):
     """O comando que abre o jogo (o de scraper_attract_emulator para a pasta
     KEY), ou None (o Hypseus, sem um comando por jogo)."""
+    # A chave e a ROM vem do pacote (entry=): uma ROM com "-" na frente seria uma
+    # opcao do emulador, e um core com "/" ou ".." carregaria um .so de outra
+    # pasta (o do proprio pacote, em roms/): codigo rodando ao abrir o jogo.
+    if stem.startswith("-"):
+        return None
     by_name = {"mame": "groovymame", "hbmame": "hbgroovymame", "model2": "fliperos-model2", "odin": "fliperos-odin"}
     by_file = {"dreamcast": ["flycast"], "naomi": ["flycast"], "naomi2": ["flycast"], "atomiswave": ["flycast"],
                "model3": ["fliperos-model3"], "chihiro": ["fliperos-chihiro"], "ps2": ["pcsx2"], "namco2x6": ["pcsx2x6"],
@@ -1295,6 +1300,8 @@ def launch_argv(key, stem, path):
     if key == "openbor":
         key = "retroarch/anybor"
     if key.startswith("retroarch/"):
+        if not re.fullmatch(r"[A-Za-z0-9_]+", key[len("retroarch/"):]):
+            return None
         return [KMS, "retroarch", "-L", os.path.join(RA_CORES, key[len("retroarch/"):] + "_libretro.so"), path]
     return None
 

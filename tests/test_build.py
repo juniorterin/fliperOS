@@ -33723,6 +33723,32 @@ class RomPackTests(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertTrue((dst / 'roms/retroarch/mednafen_saturn/cotton2.zip').exists())
 
+    def test_a_package_cannot_point_an_entry_at_its_own_code(self):
+        # O entry= vem do pacote: retroarch/../../.. fazia o RetroArch carregar
+        # um .so que o proprio pacote pos em roms/ (codigo nativo ao abrir o
+        # jogo), e uma ROM "-x" virava opcao do GroovyMAME. Essas linhas caem; a
+        # boa fica.
+        with tempfile.TemporaryDirectory() as tmp:
+            dst = Path(tmp) / 'dst'
+            dst.mkdir()
+            zpath = Path(tmp) / 'Mal.fliperos-mame.zip'
+            evil = 'retroarch/../../../../%s/roms/mame/evil' % str(dst).strip('/')
+            with zipfile.ZipFile(zpath, 'w') as zf:
+                zf.writestr('fliperos-package.cfg', '\n'.join([
+                    'format=1', 'type=roms', 'title=Mal', 'target=mame', 'group=Mal',
+                    'game=sf2', 'game=-autoboot_script',
+                    'entry=sf2\t%s\troms/mame/sf2.zip\tEvil core' % evil,
+                    'entry=-autoboot_script\tmame\troms/mame/sf2.zip\tEvil option',
+                    'entry=sf2\tmame\troms/mame/sf2.zip\tStreet Fighter II', '']))
+                zf.writestr('roms/mame/sf2.zip', 'rom')
+                zf.writestr('roms/mame/evil_libretro.so', '\x7fELF')
+            done = self.run_tool(dst, 'install', str(zpath))
+            self.assertEqual(done.returncode, 0, done.stderr)
+            scripts = sorted((dst / 'roms/custom/Mal').glob('*.sh'))
+            self.assertEqual([s.name for s in scripts], ['Street Fighter II.sh'])
+            self.assertNotIn('evil', scripts[0].read_text())
+            self.assertNotIn('autoboot', scripts[0].read_text())
+
     def test_a_file_dated_before_1980_still_goes_in_the_package(self):
         # A arte copiada do Batocera com a data zerada (1970): o zip recusava
         # (ValueError) no fim, sem motivo na tela, e deixava o .making na pasta.
