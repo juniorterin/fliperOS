@@ -1,10 +1,10 @@
 {
   "_": "Os textos do botão Compartilhar. Cada texto é uma lista de linhas e tem de ocupar o máximo da rede (de 95% do limite até o limite, scripts/check-share.mjs confere). {url} vira o endereço do site no idioma do texto e {version} a versão atual (FLIPEROS_VERSION). Depois de CADA update novo: reler os textos, pôr a novidade no lugar da antiga e subir o número abaixo (o check compara com updates/index; tools/make-update.sh roda a checagem). Os limites de cada rede estão em src/lib/share.ts.",
-  "update": 135,
+  "update": 136,
   "texts": {
     "en-US": {
       "x": [
-        "FliperOS {version}: free, open-source arcade Linux built for CRT. True 15 kHz on AMD, Switchres, GroovyMAME, RetroArch, Flycast and more, with a web panel for your phone. New: online duels in the Matchmaker (beta), rollback in MAME.",
+        "FliperOS {version}: free, open-source arcade Linux built for CRT. True 15 kHz on AMD, Switchres, GroovyMAME, RetroArch, Flycast and more, with a web panel for your phone. New: online duels in the Matchmaker, frontend themes in HTML.",
         "{url} #retrogaming #CRT #arcade"
       ],
       "instagram": [
@@ -29,7 +29,7 @@
         "New in the latest updates:",
         "⭐ FliperOS Matchmaker (beta): online duels and parties, with your record and FairPlay",
         "⭐ Rollback in GroovyMAME online: no cabinet waits for the other one's frame",
-        "⭐ Games in subfolders, like FBNeo's nes/ and megadrive/, grouped by folder in the frontend and in ROM packages",
+        "⭐ Frontend themes in HTML, CSS and JavaScript (beta): drop a .fliperos-theme.zip in ~/themes and it installs itself",
         "",
         "Install it from a USB stick, with a setup menu drawn for the tube itself. No games or BIOS inside: the Setup downloads the BIOS your games need.",
         "",
@@ -60,7 +60,7 @@
         "",
         "The Setup covers video, geometry, audio, network, scraper, ROM lists, MAME romset cleaning, controls and latency, all driven by the cabinet’s own joystick, and SSH is on from the first boot for anything else. Every release is tested in a virtual machine and on a real 15 kHz cabinet.",
         "",
-        "New lately: the FliperOS Matchmaker (beta) for online play: duel cards with a first-to score, open parties and quick join, a signed record and FairPlay; rollback in GroovyMAME online, so no cabinet waits for the other one's frame; Dreamcast online and on the cable through Flycast; and games grouped by folder.",
+        "New lately: the FliperOS Matchmaker (beta) for online play: duel cards with a first-to score, open parties and quick join, a signed record and FairPlay; rollback in GroovyMAME online, so no cabinet waits for the other one's frame; Dreamcast online and on the cable through Flycast; and frontend themes in HTML (beta).",
         "",
         "It ships no games and no BIOS: the Setup downloads the BIOS that your games need. It is open source, and questions, photos of cabinets and help from other users are in the Telegram group.",
         "",
@@ -83,7 +83,7 @@
         "",
         "How it is built: the image is generated in Docker from a reproducible recipe, the kernel patches and the setup menu are in the repository, and updates are published as numbered steps that a cabinet applies in order from its own network connection. Every release is tested in a virtual machine and on a real 15 kHz cabinet.",
         "",
-        "Latest updates: the FliperOS Matchmaker, in beta, for online play, with duels decided by a first-to score, open parties, a server-signed record and FairPlay checks; rollback netcode in GroovyMAME, so no cabinet waits for the other one's frame; Dreamcast online through Flycast's GGPO; and game lists grouped by folder.",
+        "Latest updates: the FliperOS Matchmaker, in beta, for online play, with duels decided by a first-to score, open parties, a server-signed record and FairPlay checks; rollback netcode in GroovyMAME, so no cabinet waits for the other one's frame; Dreamcast online through Flycast's GGPO; and frontend themes in HTML (beta).",
         "",
         "It ships no games and no BIOS; the Setup downloads the BIOS your games need. Everything is open: source, releases and docs. Feedback, issues and contributions are welcome, and so are cabinets to test on: {url}",
         "",
@@ -148,7 +148,7 @@
         "• Rollback in GroovyMAME and HBGroovyMAME online: no waiting for the other's frame",
         "• FairPlay: the same emulator, the game in sync, the one who leaves loses",
         "• Dreamcast online and on the cable, through Flycast's GGPO",
-        "• Games in subfolders (FBNeo's nes/, megadrive/...) grouped by folder",
+        "• Frontend themes in HTML (beta): drop the zip in ~/themes",
         "",
         "It ships no games and no BIOS: the Setup downloads the BIOS your games need. Updates arrive over the network, in order, from the cabinet itself.",
         "",
@@ -157,7 +157,7 @@
     },
     "pt-BR": {
       "x": [
-        "FliperOS {version}: Linux arcade gratuito e aberto, feito para CRT. 15 kHz real em AMD, Switchres, GroovyMAME, RetroArch, Flycast e mais, com painel web para o celular. Novo: duelos online no Matchmaker (beta), com rollback no MAME.",
+        "FliperOS {version}: Linux arcade gratuito e aberto, feito para CRT. 15 kHz real em AMD, Switchres, GroovyMAME, RetroArch, Flycast e mais, com painel web para o celular. Novo: duelos online no Matchmaker e temas do frontend em HTML.",
         "{url} #retrogaming #CRT #arcade"
       ],
       "instagram": [
@@ -182,7 +182,7 @@
         "Novidades dos últimos updates:",
         "⭐ FliperOS Matchmaker (beta): duelos e parties online, com a sua ficha e o FairPlay",
         "⭐ Rollback no GroovyMAME online: nenhum gabinete espera o quadro do outro",
-        "⭐ Jogos em subpastas, como as nes/ e megadrive/ do FBNeo, agrupados por pasta no frontend e nos pacotes de ROM",
+        "⭐ Temas do frontend em HTML, CSS e JavaScript (beta): largue um .fliperos-theme.zip em ~/themes e ele se instala",
         "",
         "Instala por pendrive, com um menu de configuração desenhado para o próprio tubo. Não vem com jogos nem BIOS: o Setup baixa as BIOS que os seus jogos pedem.",
         "",
@@ -213,7 +213,7 @@
         "",
         "O Setup cobre vídeo, geometria, áudio, rede, scraper, listas de ROMs, limpeza de romset do MAME, controles e latência, tudo pelo joystick do próprio gabinete, e o SSH já vem ligado desde o primeiro boot para o resto. Cada release é testada em máquina virtual e em um gabinete 15 kHz de verdade.",
         "",
-        "Novidades dos últimos updates: o FliperOS Matchmaker, em beta, para jogar online: cartas de duelo com first to, parties abertas e quick join, uma ficha assinada e o FairPlay; rollback no GroovyMAME online, sem gabinete esperando o quadro do outro; Dreamcast online e no cabo pelo Flycast; e jogos agrupados por pasta.",
+        "Novidades dos últimos updates: o FliperOS Matchmaker, em beta, para jogar online: cartas de duelo com first to, parties abertas e quick join, uma ficha assinada e o FairPlay; rollback no GroovyMAME online, sem gabinete esperando o quadro do outro; Dreamcast online e no cabo pelo Flycast; e temas do frontend feitos em HTML (beta).",
         "",
         "Não vem com jogos nem BIOS: o Setup baixa as BIOS que os seus jogos pedem. É código aberto, e dúvidas, fotos de gabinetes e ajuda de outros usuários estão no grupo do Telegram.",
         "",
@@ -236,7 +236,7 @@
         "",
         "Como é feito: a imagem é gerada no Docker a partir de uma receita reproduzível, os patches do kernel e o menu de configuração estão no repositório, e os updates saem como passos numerados que o gabinete aplica em ordem pela própria conexão de rede. Cada release é testada em máquina virtual e em um gabinete 15 kHz de verdade.",
         "",
-        "Novidades: o FliperOS Matchmaker (beta), para jogar online, com duelos em first to, parties abertas, ficha assinada e FairPlay; rollback no GroovyMAME, sem esperar o quadro do outro gabinete; Dreamcast online pelo GGPO do Flycast; e listas agrupadas por pasta.",
+        "Novidades: o FliperOS Matchmaker (beta), para jogar online, com duelos em first to, parties abertas, ficha assinada e FairPlay; rollback no GroovyMAME, sem esperar o quadro do outro gabinete; Dreamcast online pelo GGPO do Flycast; e temas em HTML (beta).",
         "",
         "Não vem com jogos nem BIOS; o Setup baixa as BIOS que os seus jogos pedem. Tudo é aberto: código, releases e documentação. Feedback, issues e contribuições são bem-vindos, e gabinetes para testar também: {url}",
         "",
@@ -301,7 +301,7 @@
         "• Rollback no GroovyMAME e no HBGroovyMAME online: sem esperar o quadro do outro",
         "• FairPlay: o mesmo emulador, o jogo em sincronia, quem sai no meio perde",
         "• Dreamcast online e no cabo, pelo GGPO do Flycast",
-        "• Jogos em subpastas (nes/, megadrive/... do FBNeo) agrupados por pasta",
+        "• Temas do frontend em HTML (beta): largue o zip em ~/themes",
         "",
         "Não vem com jogos nem BIOS: o Setup baixa as BIOS que os seus jogos pedem. Os updates chegam pela rede, em ordem, no próprio gabinete.",
         "",
