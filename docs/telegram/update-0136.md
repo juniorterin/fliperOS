@@ -46,6 +46,7 @@ Every theme copy comes with the **`fliperos-theme` skill** for Claude: it teache
 
 - **Sem imagem quebrada depois do scrape.** Para um jogo que não conhece (Planet Harriers do Odin, por exemplo), o Arcade Database respondia com a página do site, e o scrape a gravava como imagem. Isso acabou, e o update apaga as que já estavam gravadas: o próximo scrape busca essas imagens de novo.
 - **Texto comprido corre em vez de ser cortado** no frontend clássico (ano, fabricante, título).
+- **Matchmaker:** online só com rollback (com correção de dessincronia no GroovyMAME), o **radar online** (aviso das parties nos seus favoritos, até por cima do jogo: segure START para entrar), quem abre a party joga enquanto espera, e o relay quando não há caminho direto.
 
 Quem já tem o FliperOS instalado recebe pela atualização do próprio Setup, sem ISO nova. O update baixa o Qt WebEngine, que desenha os temas.
 
@@ -53,5 +54,6 @@ Quem já tem o FliperOS instalado recebe pela atualização do próprio Setup, s
 
 - **No more broken pictures after a scrape.** For a game it does not know (Planet Harriers on Odin, for example), the Arcade Database answered with its web page, and the scrape saved it as a picture. Not anymore, and the update deletes the ones already saved: the next scrape looks for those pictures again.
 - **Long text runs instead of being cut** in the classic frontend (year, maker, title).
+- **Matchmaker:** online is rollback only (with a GroovyMAME desync fix), the **online radar** (notices of parties in your favourites, even over your game: hold START to join), the host plays while waiting, and the relay when there is no direct path.
 
 Installed cabinets get it from the Setup's own update, no new ISO. The update downloads Qt WebEngine, which draws the themes.
