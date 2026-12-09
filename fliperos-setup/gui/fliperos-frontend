@@ -1678,6 +1678,8 @@ class Frontend:
                 self.overlay = None
                 self.after_guide()
             return None
+        if o == "onlinepick":
+            return self.online_pick_act(a)
         if o == "radarask":
             if a in ("left", "right", "up", "down"):
                 self.ov["sel"] ^= 1
@@ -3624,9 +3626,9 @@ class Frontend:
 
     def online_tile(self, g):
         """O azulejo ONLINE do menu do jogo (com o radar ligado, num jogo que
-        joga online, so o pai): abre o Matchmaker no cartao dele."""
+        joga online, o pai ou um clone): a escolha PARTY ou DUEL (online_pick)."""
         radar = self.radar
-        if (radar is None or not radar.on or not g or g.get("CloneOf") or getattr(self, "version", None)
+        if (radar is None or not radar.on or not g or getattr(self, "version", None)
                 or not self.RADAR or not g.get("_system")):
             return None
         gid = self.online_id(g)
@@ -3636,8 +3638,56 @@ class Frontend:
         return {"kind": "online", "label": "ONLINE: %d ON THE RADAR" % n if n else "ONLINE", "gid": gid}
 
     def open_matchmaker_game(self, gid):
-        """O azulejo ONLINE: o Matchmaker abre no cartao do jogo (--game)."""
-        self.open_matchmaker(None, ["--game", gid])
+        """O azulejo ONLINE: num jogo com placar versus, a escolha PARTY ou
+        DUEL (o FT nas setas para cima e para baixo); sem placar, a party
+        direto. O Matchmaker abre ja jogando, na espera (--host)."""
+        g = self.game()
+        if g is not None and self.online_id(g) == gid and self.ft_ok(g):
+            self.overlay, self.ov = "onlinepick", {"sel": 0, "gid": gid, "n": self.last_ft()}
+            return
+        self.play_online(gid, None)
+
+    def ft_ok(self, g):
+        """O jogo tem placar versus (o Matchmaker.ft_ok): pode haver duelo em FT."""
+        import feradar
+        key = (g["_system"]["key"], g["Name"])
+        cache = self.__dict__.setdefault("ft_cache", {})
+        if key not in cache:
+            cache[key] = feradar.has_scoreboard(self.lib.command(g), self.fd.web)
+        return cache[key]
+
+    def last_ft(self):
+        """O ultimo FT escolhido (o matchmaker.json, o mesmo do Matchmaker)."""
+        import feradar
+        try:
+            with open(MM_CONFIG, encoding="utf-8") as f:
+                n = json.load(f).get("ft")
+        except (OSError, ValueError, AttributeError):
+            n = None
+        return n if n in feradar.FT_STEPS else feradar.FT_FIRST
+
+    def online_pick_act(self, a):
+        """PARTY ou DUEL: esquerda e direita escolhem; no DUEL, cima e baixo
+        mudam o FT (0 e o jogo livre); 1 abre, 2 volta."""
+        import feradar
+        ov = self.ov
+        if a in ("left", "right"):
+            ov["sel"] ^= 1
+        elif a in ("up", "down") and ov["sel"] == 1:
+            at = feradar.FT_STEPS.index(ov["n"]) if ov["n"] in feradar.FT_STEPS else 0
+            at = max(0, min(len(feradar.FT_STEPS) - 1, at + (1 if a == "up" else -1)))
+            ov["n"] = feradar.FT_STEPS[at]
+        elif a == "b1":
+            self.overlay = None
+            self.play_online(ov["gid"], ov["n"] if ov["sel"] == 1 else None)
+        elif a in ("b2", "esc"):
+            self.overlay = None
+        return None
+
+    def play_online(self, gid, ft):
+        """O Matchmaker abre a party (ou o duelo no FT ft) do jogo e ja joga,
+        esperando alguem (--host); acabada a partida, o frontend volta."""
+        self.open_matchmaker(None, ["--host", gid] + (["--ft", str(ft)] if ft is not None else []))
 
     def open_matchmaker(self, notice, args=None):
         """O aviso segurado: o Matchmaker abre direto na party dele (--join) e,

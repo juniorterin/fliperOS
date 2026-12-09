@@ -118,6 +118,10 @@ FT_MIN, FT_MAX, FT_FIRST = 3, 15, 5
 FT_FREE = 0
 FT_STEPS = (FT_FREE,) + tuple(range(FT_MIN, FT_MAX + 1))      # o que o seletor do FT percorre
 FT_FILE = "fliperos-versus.ft"
+# O ONLINE do frontend (--host): antes de abrir uma party, HOST_LOOK s olhando
+# a sala do jogo; uma aberta no mesmo modo (party ou o mesmo FT), entra nela.
+HOST_LOOK = 2.5
+SOLO_NOTICE = 15.0      # o aviso de um favorito no jogo da espera, sem ninguem segurar START
 # As cartas do duelo (o swipe): embaixo da tira dos sistemas fica a fileira
 # DUEL (como a PHYSICAL MEDIA do frontend). Parado nela SWIPE_WAIT s, a tela
 # das cartas sobe (SWIPE_RISE s, em degraus inteiros): esquerda passa, direita
@@ -338,6 +342,17 @@ class Matchmaker(fefront.Frontend):
         game = getattr(args, "game", None)
         self.game_first = game if isinstance(game, str) and self.md.GAME_ID.match(game) else None
         self.solo, self.solo_done = None, None
+        host = getattr(args, "host", None)
+        self.host_first = host if isinstance(host, str) and self.md.GAME_ID.match(host) else None
+        ft = getattr(args, "ft", None)
+        self.host_ft = ft if ft in FT_STEPS else None
+        self.host_look = None           # {"row", "prof", "ft", "until"}: a sala olhada antes de abrir (--host)
+        # Aberto pelo frontend (o aviso do radar --join, o ONLINE --host): a
+        # partida acabou (ou o jogo da espera fechou), ele fecha e o frontend volta.
+        self.from_frontend = self.join_first is not None or self.host_first is not None
+        self.played = False             # uma partida da party ja foi jogada (from_frontend: fecha)
+        self.quit_at = None             # quando fechar sozinho (go_back)
+        self.solo_held = None           # desde quando o START esta segurado no jogo da espera (watch_start)
         self.ident = feident
         self.restore_sel = 0
         self.cfg = read_json(CONFIG)
@@ -982,6 +997,13 @@ class Matchmaker(fefront.Frontend):
             if self.overlay in ("guide", "mmguide"):
                 self.overlay, self.ov = None, {}
             self.open_game_card(game)
+        host, self.host_first = self.host_first, None
+        if join is None and game is None and host is not None:
+            # O ONLINE do frontend: a party (ou o duelo no FT), ja jogando na espera.
+            self.after_connect = None
+            if self.overlay in ("guide", "mmguide"):
+                self.overlay, self.ov = None, {}
+            self.start_host(host, self.host_ft)
         self.show_guide()
         self.doors(1, self.last_screen_or_none())
 
@@ -1709,8 +1731,10 @@ class Matchmaker(fefront.Frontend):
     def on_favourite(self, m, now):
         """Alguem abriu uma party num jogo favorito daqui: o aviso vai para a
         fila (um de cada vez, notices_tick), se ja nao esta nela."""
-        if not isinstance(m.get("party"), str) or not isinstance(m.get("game"), str) or self.in_party():
+        if not isinstance(m.get("party"), str) or not isinstance(m.get("game"), str):
             return
+        if self.in_party() and self.solo is None:
+            return                          # (na espera jogando, o aviso vem na OSD: solo_notice)
         shown = [self.fav_notice["msg"]] if self.fav_notice else []
         if any(n.get("party") == m["party"] for n in shown + [n for n, _ in self.fav_notices]):
             return
@@ -1756,6 +1780,52 @@ class Matchmaker(fefront.Frontend):
             used, most = 1, m.get("max") or 2
         self.join_party(row, {"id": m["party"], "host": m.get("host") or {}, "used": used,
                               "max": m.get("max") or most})
+
+    def start_host(self, gid, ft):
+        """O ONLINE do frontend: o jogo daqui, o perfil da party e, num duelo,
+        o FT; depois HOST_LOOK s olhando a sala dele (host_tick)."""
+        g = self.page_ids().get(gid) if self.go_page(gid.split(":", 1)[0]) else None
+        prof = self.party_profile(g) if g is not None and not g.get("_missing") else None
+        if prof is None:
+            self.go_back("THIS GAME HAS NO ONLINE PARTY HERE")
+            return
+        if ft is not None and not self.ft_ok(g):
+            ft = None
+        if ft is not None:
+            self.cfg["ft"] = ft
+            write_json(CONFIG, self.cfg)
+        row = next((i for i, r in enumerate(self.rows) if r[0] is not None and self.gid_of(r[0]) == gid), None)
+        if row is not None:
+            self.cursor = row
+        self.online.watch(gid)
+        self.host_look = {"row": {"id": gid, "game": g, "have": True}, "prof": prof, "ft": ft,
+                          "until": time.monotonic() + HOST_LOOK}
+        self.warn("LOOKING FOR A PARTY..." if ft is None else "LOOKING FOR A DUEL...", HOST_LOOK)
+
+    def host_tick(self, now):
+        """Uma party aberta no jogo, no mesmo modo (party, ou duelo no mesmo
+        FT): entra nela; nenhuma ate o fim do HOST_LOOK: abre a sua."""
+        look = self.host_look
+        if self.status() != "online":
+            return
+        same = [p for p in self.open_parties(look["row"]["id"]) if p.get("ft") == look["ft"]]
+        if not same and now < look["until"]:
+            return
+        self.host_look = None
+        if self.screen == "home":
+            self.online.watch(None)
+        if same:
+            self.join_party(look["row"], same[0])
+        else:
+            self.host_party(look["row"], look["prof"], ft=look["ft"])
+
+    def go_back(self, message=None):
+        """Aberto pelo frontend: o Matchmaker fecha (com o aviso, se ha, a vista
+        um pouco antes). Aberto sozinho, so o aviso."""
+        if message:
+            self.warn(message, 4)
+        if self.from_frontend:
+            self.quit_at = time.monotonic() + (3.0 if message else 0.0)
 
     def open_game_card(self, gid):
         """O cartao de um jogo pelo id (a pagina dele, o cursor nele)."""
@@ -1844,6 +1914,9 @@ class Matchmaker(fefront.Frontend):
         self.pending = None
         if message:
             self.warn(message, 10 if message == self.mp.NO_PATH else 4)
+            if self.from_frontend and self.quit_at is None:
+                # Vindo do frontend, a party que nao deu: o aviso a vista e ele volta.
+                self.quit_at = time.monotonic() + (8.0 if message == self.mp.NO_PATH else 4.0)
         # Fora da sala: o sonar para e a trilha volta subindo.
         self.sonar_next = None
         self.knocks = []
@@ -1934,6 +2007,7 @@ class Matchmaker(fefront.Frontend):
         fights = self.stop_tally(tally)
         lob = p.link.lobby() if p.link is not None else None
         self.send_netstats(p, started)
+        self.played = True
         self.leave_party()
         if tally is not None:
             self.show_outcome(p, g, fights, lob)
@@ -1945,6 +2019,8 @@ class Matchmaker(fefront.Frontend):
         p = self.party
         if not self.solo_on or p is None or self.solo is not None or self.solo_done == id(p):
             return False
+        # (alguem chegou e saiu de novo, ou o sim/nao de quem pediu para entrar:
+        # o jogo da espera abre outra vez)
         if self.screen != "room" or self.overlay or self.knocks or not self.hosting() or p.stage != "lobby":
             return False
         g = (self.party_row or {}).get("game")
@@ -1966,15 +2042,80 @@ class Matchmaker(fefront.Frontend):
             self.party_tick(now)
         p = self.party
         if p is None or p.stage in ("closed", "failed") or solo["launch"] or self.knocks:
+            solo["why"] = "party"
             return True
         view = self.room_view()
         if view["count"] > 1:
+            solo["why"] = "party"
+            return True
+        if self.solo_notice(now):
+            solo["why"] = "switch"
             return True
         places = "%d/%d" % (view["count"], view["capacity"])
         if places != solo["places"]:
             solo["places"] = places
-            self.ob.write_state(self.solo_state(since=solo["since"]))
+            if solo.get("notice") is None:
+                self.ob.write_state(self.solo_state(since=solo["since"]))
         return False
+
+    def solo_notice(self, now):
+        """No jogo da espera, uma party num favorito: o aviso na OSD no lugar
+        da espera (SOLO_NOTICE s); START segurado onlinebar.HOLD_SECONDS sai
+        desta party e entra na do aviso (True). Sem aviso, a espera volta."""
+        solo = self.solo
+        n = solo.get("notice")
+        if n is not None and now - n["since"] >= SOLO_NOTICE and not n["fill"]:
+            solo["notice"] = n = None
+            self.ob.write_state(self.solo_state(since=solo["since"]))
+        while n is None and self.fav_notices:
+            m, at = self.fav_notices.pop(0)
+            if now - at <= NOTICE_STALE and m.get("kind") != "fist" and m.get("party") != self.party_id():
+                n = solo["notice"] = {"msg": m, "since": now, "fill": 0.0, "wall": time.time()}
+                self.solo_held = None
+        if n is None:
+            return False
+        held = self.solo_held
+        n["fill"] = 0.0 if held is None else min(1.0, (now - held) / self.ob.HOLD_SECONDS)
+        if n["fill"] >= 1.0:
+            solo["switch"] = n["msg"]
+            return True
+        m = n["msg"]
+        host = m.get("host") or {}
+        self.ob.write_state(self.ob.join_state(m["party"], m.get("ft") is not None, host.get("nick") or "?",
+                                               host.get("tag") or "", self.game_title(m["game"]) or m["game"],
+                                               n["fill"], since=n["wall"]))
+        return False
+
+    def party_id(self):
+        p = self.party
+        return getattr(p, "party_id", None) if p is not None else None
+
+    def watch_start(self):
+        """O fliperos-buttons watch no jogo da espera: desde quando o START esta
+        segurado sozinho (de qualquer jogador), para o aviso de um favorito."""
+        self.solo_held = None
+        tool = self.play_mod.BUTTONS_TOOL
+        if not os.access(tool, os.X_OK):
+            return None
+        try:
+            watch = subprocess.Popen([tool, "watch"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True)
+        except OSError:
+            return None
+
+        def read():
+            for line in watch.stdout:
+                try:
+                    pressed = json.loads(line)
+                except ValueError:
+                    continue
+                alone = any(v == ["start"] for v in pressed.values()) if isinstance(pressed, dict) else False
+                if not alone:
+                    self.solo_held = None
+                elif self.solo_held is None:
+                    self.solo_held = time.monotonic()
+        threading.Thread(target=read, daemon=True).start()
+        return watch
 
     def wait_in_game(self):
         """Quem abriu a party joga o jogo dela sozinho, sem rede, enquanto
@@ -1985,21 +2126,40 @@ class Matchmaker(fefront.Frontend):
         p = self.party
         g = self.party_row["game"]
         base = self.lib.command(g) if g.get("_system") else None
-        self.solo_done = id(p)
         if not base:
+            self.solo_done = id(p)
             return
         state = self.solo_state()
-        self.solo = {"party": id(p), "launch": False, "since": state["since"], "places": state["places"]}
+        self.solo = {"party": id(p), "launch": False, "since": state["since"], "places": state["places"],
+                     "why": None, "notice": None, "switch": None}
         self.ob.write_state(state)
         self.sonar_next = None
+        watch = self.watch_start()
         try:
             self.run_outside(base, should_stop=self.solo_poll)
         finally:
             self.ob.clear_state()
             solo, self.solo = self.solo, None
+            if watch is not None:
+                watch.terminate()
+                try:
+                    watch.wait(2)
+                except subprocess.TimeoutExpired:
+                    watch.kill()
         self.sonar_next = time.monotonic() + SONAR_FIRST
         if solo["launch"] and self.party is not None and self.party.stage not in ("closed", "failed"):
             self.launch_party()
+        elif solo["why"] == "switch":
+            # START segurado no aviso de um favorito: esta party fecha e a do aviso entra.
+            self.solo_done = id(p)
+            self.leave_party()
+            self.notice_join(solo["switch"])
+        elif solo["why"] is None:
+            # O jogo da espera fechou (o atalho de sair) sem ninguem: a party
+            # fecha (nada de sala de espera) e, vindo do frontend, ele volta.
+            self.solo_done = id(p)
+            self.leave_party()
+            self.go_back()
 
     def run_outside(self, argv, should_stop=None):
         """O jogo na tela (a do Matchmaker fechada, o som e os controles para
@@ -2360,7 +2520,9 @@ class Matchmaker(fefront.Frontend):
         elif a == "esc" and time.monotonic() - getattr(self, "b2_at", -1.0) < ESC_TWIN:
             return None
         if a == "go":
-            return None                     # (o PLAY do menu do jogo do frontend: aqui nao ha)
+            # (o PLAY do menu do jogo do frontend: aqui nao ha) o go_back usa o
+            # mesmo caminho para fechar o Matchmaker e voltar ao frontend.
+            return "quit" if self.quit_at is not None else None
         if self.duel is not None:
             return None                     # a tela DUEL! passa sozinha (um botao nao sai da sala sem querer)
         if self.overlay in ("exit", "rename"):
@@ -2455,8 +2617,15 @@ class Matchmaker(fefront.Frontend):
             self.sfx.play("alert")
         if self.party is not None or self.pending is not None:
             self.party_tick(now)
+        if self.host_look is not None:
+            self.host_tick(now)
         if self.solo_ready():
             self.wait_in_game()
+        if (self.from_frontend and self.played and self.quit_at is None and self.outcome is None
+                and self.party is None and self.pending is None):
+            self.go_back()                  # a partida acabou (e o resultado do duelo fechou)
+        if self.quit_at is not None and now >= self.quit_at:
+            self.launching = True           # o "go" do laco: act devolve "quit"
         self.tick_rest(now)
 
     def take_messages(self, now):
@@ -2587,8 +2756,11 @@ def main():
     parser.add_argument("--shot", help="no video: write PREFIX.png of the first screen and quit")
     parser.add_argument("--join", help="the radar's notice (JSON: party, game, places, max, host): "
                                        "straight into that party once connected")
-    parser.add_argument("--game", help="a game's online id (mame:sf2ce): its card once connected "
+    parser.add_argument("--game", help="a game's online id (mame:sf2ce): its card once connected")
+    parser.add_argument("--host", help="a game's online id: its party (or a waiting one) once connected, "
+                                       "playing while waiting; back to the frontend after the match "
                                        "(the frontend's ONLINE tile)")
+    parser.add_argument("--ft", type=int, help="with --host: a duel, first to N (0: free play)")
     args = parser.parse_args()
     mm = Matchmaker(args)
     if args.shot:

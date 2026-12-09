@@ -3586,10 +3586,13 @@ def popup_icon(ui, kind, cx, cy, on, lit=False, net=False, now=None, act=None):
         # As luvas (o Matchmaker): apagadas como os outros icones; em foco, nas
         # cores e pulando de leve; apertado, escuras no verde do azulejo.
         dark = bool(act and act[0] == "online" and play_flash(act[1]))
-        dy = 0
-        if on and now is not None and not act:
-            dy = -1 if (now % 0.9) < 0.45 else 0
-        gloves_icon(ui, cx, cy + dy, "dark" if dark else ("on" if on else "off"))
+        if dark:
+            gloves_icon(ui, cx, cy, "dark")
+        elif on and now is not None:
+            # Em foco: as luvas entram e se tocam (a contagem 3 2 1 do Matchmaker); apertado, o toque.
+            gloves_bump(ui, cx, cy, now, act[1] if act and act[0] == "online" else None)
+        else:
+            gloves_icon(ui, cx, cy, "on" if on else "off")
     elif kind == "fav":
         r, rot, color = 11.0, 0.0, T.YELLOW if on else T.COMMENT
         if act and act[0] == "fav":
@@ -3652,6 +3655,79 @@ def gloves_icon(ui, cx, cy, mode="on"):
                         img.set_at((x, y), (0, 0, 0, 0) if v < GLOVE_CUT else tuple(color) + (255,))
         _GLOVES[mode] = img
     ui.blit(img, (cx - img.get_width() // 2, cy - img.get_height() // 2))
+
+
+# As luvas de um azulejo em foco (o ONLINE do menu do jogo, o DUEL do PLAY
+# ONLINE), na batida da contagem 3 2 1 do Matchmaker: elas chegam de perto
+# (GLOVE_IN, em degraus), se tocam, as marcas do impacto do desenho piscam
+# em branco e ficam amarelas, recuam um pixel e batem de novo; GLOVE_CYCLE s.
+GLOVE_IN = (5, 3, 1)                    # o caminho ate o toque, um degrau por GLOVE_STEP
+GLOVE_STEP = 0.06
+GLOVE_CYCLE = 1.0
+GLOVE_FLASH = 0.08                      # as marcas brancas logo no toque (a troca de paleta)
+GLOVE_MARKS = 0.45                      # e amarelas ate aqui
+GLOVE_RECOIL = (0.62, 0.68)             # o recuo de um pixel, como a batida de cada numero
+# As marcas do impacto do gloves_tile (dx do meio, dy do alto das luvas).
+GLOVE_TICKS = ((0, -7), (0, -6), (0, -5), (-3, -5), (-3, -4), (-2, -4), (-2, -3), (3, -5), (2, -4))
+_GLOVE_PARTS = []
+
+
+def glove_parts():
+    """(a luva vermelha, a azul): os corpos do gloves_tile (sem as marcas do
+    impacto, que gloves_bump desenha), cada um ate a frente dele: lado a
+    lado, se tocam. Os pixels do desenho, sem escala (nitidos no tubo)."""
+    if _GLOVE_PARTS:
+        return _GLOVE_PARTS[0]
+    parts = None
+    try:
+        img = pygame.image.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons",
+                                             "matchmaker", "gloves_tile.png")).convert_alpha()
+        w, h = img.get_size()
+        # O corpo: as linhas com pixels dos dois lados do meio (as marcas ficam so no alto).
+        rows = [y for y in range(h) if sum(1 for x in range(w) if img.get_at((x, y))[3]) >= 6]
+        top, bottom = rows[0], rows[-1]
+        cols = [x for x in range(w) if any(img.get_at((x, y))[3] for y in range(top, bottom + 1))]
+        gap = [x for x in range(cols[0], cols[-1]) if x not in cols]
+        lo, hi = gap[0], gap[-1]
+        parts = (img.subsurface((cols[0], top, lo - cols[0], bottom - top + 1)).copy(),
+                 img.subsurface((hi + 1, top, cols[-1] - hi, bottom - top + 1)).copy())
+    except (pygame.error, OSError, IndexError):
+        parts = None
+    _GLOVE_PARTS.append(parts)
+    return parts
+
+
+def gloves_bump(ui, cx, cy, now, pressed=None):
+    """As luvas animadas em (cx, cy). now: o relogio do azulejo; pressed: os
+    segundos desde o aperto (o toque, com as marcas brancas), ou None."""
+    parts = glove_parts()
+    if parts is None:
+        gloves_icon(ui, cx, cy, "on")
+        return
+    left, right = parts
+    touch = len(GLOVE_IN) * GLOVE_STEP
+    away, marks = 0, None
+    if pressed is not None:
+        marks = T.FG if pressed < GLOVE_FLASH else T.YELLOW
+    else:
+        t = now % GLOVE_CYCLE
+        if t < touch:
+            away = GLOVE_IN[int(t / GLOVE_STEP)]
+        elif t < touch + GLOVE_FLASH:
+            marks = T.FG
+        elif t < touch + GLOVE_MARKS:
+            marks = T.YELLOW
+        elif GLOVE_RECOIL[0] <= t < GLOVE_RECOIL[1]:
+            away = 1
+        elif t >= GLOVE_CYCLE - touch:
+            away = GLOVE_IN[min(len(GLOVE_IN) - 1, len(GLOVE_IN) - 1 - int((t - GLOVE_CYCLE + touch) / GLOVE_STEP))]
+    h = left.get_height()
+    y = cy - h // 2 + 2                     # (o meio das luvas um pouco abaixo: as marcas ficam em cima)
+    ui.blit(left, (cx - left.get_width() - away, y))
+    ui.blit(right, (cx + away, y))
+    if marks is not None:
+        for dx, dy in GLOVE_TICKS:
+            ui.fill(marks, (cx + dx, y + dy, 1, 1))
 
 
 def trophy_icon(ui, cx, cy, scale=1, color=None):
@@ -5651,6 +5727,53 @@ def draw_radarask(fe, ui, now):
     W.button(ui, "NO", WW // 2 + 50, py + ph - 24, fe.ov.get("sel", 0) == 1, w=88, icon="cancel")
 
 
+def draw_onlinepick(fe, ui, now):
+    """O ONLINE num jogo com placar versus: PARTY (as luvas, quem chegar) ou
+    DUEL (o FT, nas setas de cima e de baixo; 0 e o jogo livre). Os dois
+    abrem o Matchmaker ja jogando, na espera. (O frontend fica sem o codigo
+    do online: o FT e as setas sao desenhados aqui.)"""
+    import feradar
+    ov = fe.ov
+    sel, n = ov.get("sel", 0), ov.get("n", 5)
+    pw, ph = 236, 132
+    px, py = (WW - pw) // 2, (HH - ph) // 2
+    card(ui, (px, py, pw, ph))
+    W.centered(ui, "PLAY ONLINE", T.FG, py + 8)
+    size, gap = 64, 20
+    x0 = WW // 2 - size - gap // 2
+    ty = py + 32
+    for i in (0, 1):
+        x = x0 + i * (size + gap)
+        on = sel == i
+        tile_frame(ui, (x, ty, size, size), on, now)
+        pygame.draw.rect(ui, T.PINK if on else T.LINE, (x, ty, size, size), 2 if on else 1)
+        cx = x + size // 2
+        if i == 0:
+            popup_icon(ui, "link", cx, ty + 22, on, False, True, now if on else None)    # (os controles do PARTY PLAY)
+            W.text(ui, "PARTY", T.FG if on else T.COMMENT, cx - W.width("PARTY") // 2, ty + size - 18)
+            continue
+        if on:
+            ui.set_clip((x + 2, ty + 2, size - 4, 26))      # (o estouro nao passa do FT embaixo)
+            gloves_bump(ui, cx, ty + 15, now)
+            ui.set_clip(None)
+        else:
+            gloves_icon(ui, cx, ty + 15, "off")
+        label = "FREE" if n == 0 else "FT%d" % n
+        W.text(ui, label, T.YELLOW if on else T.COMMENT, cx - W.width(label) // 2, ty + 30)
+        if on:
+            # As setas do FT: a de cima aumenta, a de baixo diminui (apagada no limite).
+            up, down = n < feradar.FT_STEPS[-1], n > feradar.FT_STEPS[0]
+            # As setas do FT, grandes, em cima e embaixo do azulejo (pixels
+            # inteiros: nitidas no tubo); a do limite apagada.
+            for i in range(6):
+                pygame.draw.line(ui, T.PINK if up else T.LINE, (cx - i, ty - 9 + i), (cx + i, ty - 9 + i))
+                pygame.draw.line(ui, T.PINK if down else T.LINE, (cx - i, ty + size + 8 - i), (cx + i, ty + size + 8 - i))
+        W.text(ui, "DUEL", T.FG if on else T.COMMENT, cx - W.width("DUEL") // 2, ty + size - 18)
+    hint = ("ANYONE CAN JOIN. YOU PLAY WHILE YOU WAIT" if sel == 0 else
+            "FREE PLAY, NO END. UP AND DOWN: FT" if n == 0 else "FIRST TO %d WINS. UP AND DOWN: FT" % n)
+    tiny.centered(ui, tiny.fit(hint, pw - 12), T.COMMENT, WW // 2, py + ph - 12)
+
+
 def draw_radar_notice(fe, ui, spec, now):
     """O aviso do radar no frontend: a mesma barra da OSD no jogo."""
     import onlinebar
@@ -6360,6 +6483,8 @@ def draw_top(fe, back, now, t):
             draw_exit(fe, top, t)
         elif o == "radarask":
             draw_radarask(fe, top, t)
+        elif o == "onlinepick":
+            draw_onlinepick(fe, top, t)
         elif o == "delete":
             draw_delete(fe, top, t)
         elif o == "storage":

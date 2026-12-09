@@ -41,6 +41,43 @@ def online_id(system, name):
     return mmdata.online_id(system, name, felink.netplay_core, felink.savestate_sets)
 
 
+# O FT de um duelo: 0 e o jogo livre, depois de 3 a 15 (os FT_* do Matchmaker).
+FT_FIRST = 5
+FT_STEPS = (0,) + tuple(range(3, 16))
+_VERSUS = {}
+
+
+def has_scoreboard(argv, web):
+    """O jogo do argv tem placar versus (o fliperos-versus has: um detector do
+    Fightcade ou a tabela): pode haver duelo em FT. web: o fliperos-web do
+    fedata (VERSUS, versus_source). O mesmo do Matchmaker.ft_ok."""
+    path = getattr(web, "VERSUS", "")
+    if not argv or not path or not os.path.isfile(path):
+        return False
+    if path not in _VERSUS:
+        _VERSUS[path] = None
+        try:
+            import importlib.machinery
+            import importlib.util
+            loader = importlib.machinery.SourceFileLoader("fliperos_versus", path)
+            spec = importlib.util.spec_from_loader("fliperos_versus", loader)
+            mod = importlib.util.module_from_spec(spec)
+            loader.exec_module(mod)
+            _VERSUS[path] = mod
+        except Exception:
+            pass
+    vs = _VERSUS[path]
+    if vs is None:
+        return False
+    try:
+        source, core = web.versus_source(argv)
+        if not source:
+            return False
+        return bool(vs.fields_of(source, os.path.splitext(os.path.basename(argv[-1]))[0], None, core)[0])
+    except Exception:
+        return False
+
+
 def nick_of(cfg, cabinet_name):
     """O apelido online: o do Matchmaker (matchmaker.json nick) ou o nome do gabinete."""
     nick = cfg.get("nick") if isinstance(cfg, dict) else None

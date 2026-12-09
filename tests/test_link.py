@@ -685,6 +685,9 @@ class FrontendLinkTests(unittest.TestCase):
                                    party_order=self.fm.Frontend.party_order,
                                    # Sem conquistas: o menu do jogo pergunta ao feview (b0afbd1).
                                    view=types.SimpleNamespace(cheevos_of=lambda fe, g: None),
+                                   # Sem o radar online: nada do azulejo ONLINE (test_matchmaker).
+                                   online_tile=lambda g: None,
+                                   in_folder=lambda row: None,      # (sem Group by folder)
                                    # Parado, como nos prints: o aperto de um azulejo age na hora (a animacao de
                                    # antes do efeito tem os testes dela, FrontendPopupMotionTests).
                                    shot="x")

@@ -1790,10 +1790,10 @@ class ProgramTests(unittest.TestCase):
         self.assertIsNone(fe.row_side(games["kof98"], 0, None))
         fe.radar.stop()
 
-    def test_the_online_tile_opens_the_matchmaker_on_the_games_card(self):
+    def test_the_online_tile_opens_the_matchmaker_playing_while_it_waits(self):
         # No menu do jogo, com o radar ligado e num jogo que joga online (o
-        # pai), o azulejo ONLINE depois do PLAY, com quantos estao nele; ele
-        # abre o Matchmaker no cartao do jogo (--game).
+        # pai ou um clone), o azulejo ONLINE depois do PLAY, com quantos estao
+        # nele; ele abre o Matchmaker ja na party do jogo (--host).
         run, feradar, onlinebar = self.radar_env()
         fe = self.frontend()
         games = {g["Name"]: g for g in fe.lib.games(fe.lib.systems[0])}
@@ -1804,8 +1804,8 @@ class ProgramTests(unittest.TestCase):
         tile = fe.online_tile(games["sf2ce"])
         self.assertEqual((tile["gid"], tile["label"]), ("mame:sf2ce", "ONLINE: 8 ON THE RADAR"))
         self.assertEqual(fe.online_tile(games["1944"])["label"], "ONLINE")
-        clone = next(g for g in games.values() if g.get("CloneOf"))
-        self.assertIsNone(fe.online_tile(clone))                             # so o pai
+        clone = next(g for g in games.values() if g.get("CloneOf") and fe.online_id(g))
+        self.assertEqual(fe.online_tile(clone)["kind"], "online")            # num clone tambem
         opened = []
         fe.launch = lambda argv=None, game=None, media=False: opened.append(argv)
         self.addCleanup(setattr, self.prog.fefront, "MATCHMAKER", self.prog.fefront.MATCHMAKER)
@@ -1818,7 +1818,26 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(kinds[:2], ["play", "online"])
         fe.act("right")
         fe.act("b1")
-        self.assertEqual(opened, [[sys.executable, "--game", "mame:sf2ce"]])
+        self.assertEqual(opened, [[sys.executable, "--host", "mame:sf2ce"]])     # sem placar: a party direto
+        # Com placar versus: PARTY ou DUEL; no DUEL, cima e baixo mudam o FT.
+        fe.ft_ok = lambda g: True
+        for keys, want in ((["b1"], ["--host", "mame:sf2ce"]),
+                           (["right", "up", "up", "b1"], ["--host", "mame:sf2ce", "--ft", "7"]),
+                           (["right", "down", "down", "down", "down", "b1"], ["--host", "mame:sf2ce", "--ft", "0"])):
+            opened.clear()
+            fe.overlay, fe.ov = "popup", {"sel": 1}
+            fe.act("b1")
+            self.assertEqual(fe.overlay, "onlinepick")
+            self.assertEqual(fe.ov["n"], 5)
+            fe.draw(time.monotonic())
+            for k in keys:
+                fe.act(k)
+            self.assertEqual(opened, [[sys.executable] + want], keys)
+            self.assertIsNone(fe.overlay)
+        fe.overlay, fe.ov = "popup", {"sel": 1}
+        fe.act("b1")
+        fe.act("b2")
+        self.assertIsNone(fe.overlay)
         fe.radar.stop()
         # O Matchmaker com --game: conectado, o cartao do jogo, sem os guias.
         self.online = self.shots.FakeOnline()
@@ -1951,7 +1970,87 @@ class ProgramTests(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(run, onlinebar.STATE)))
         self.assertIsNone(mm.solo)
         mm.party.peers = []
-        self.assertFalse(mm.solo_ready())                            # once per party
+        self.assertTrue(mm.solo_ready())                             # alone again: the game opens again
+        # The host closes the waiting game (its exit shortcut), nobody came:
+        # the party closes, no waiting room; opened by the frontend, it goes back.
+        mm.from_frontend = True
+        mm.run_outside = lambda argv, should_stop=None: should_stop()
+        mm.tick(time.monotonic())
+        self.assertIsNone(mm.party)
+        self.assertNotEqual(mm.screen, "room")
+        self.assertIsNotNone(mm.quit_at)
+        mm.quit_at = time.monotonic() - 1
+        mm.tick(time.monotonic())
+        self.assertEqual(mm.act("go"), "quit")
+
+    def test_a_favourites_party_shows_in_the_waiting_game_and_start_switches(self):
+        # In the waiting game, a party in a favourite comes on the OSD instead
+        # of the wait; START held leaves this party and joins that one.
+        run = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, run)
+        os.environ["XDG_RUNTIME_DIR"] = run
+        import onlinebar
+        mm = self.with_parties(self.make())
+        self.card_on(mm, "mame:xmen")
+        mm.card["sel"] = [t["kind"] for t in mm.card["tiles"]].index("party")
+        mm.act("b1")
+        mm.pending = None
+        mm.party = self.shots.FakeParty("10.207.3.1", [], self.shots.lobby_of(["10.207.3.1"], role="host"),
+                                        role="host")
+        mm.solo_on = True
+        fav = {"t": "party", "op": "favourite", "party": "p7", "game": "mame:sf2ce", "ft": None,
+               "host": {"nick": "MANGO", "tag": "a7k2"}, "places": "1/4", "max": 4}
+        mm.watch_start = lambda: None
+        states = []
+
+        def outside(argv, should_stop=None):
+            self.online.inbox = [fav]
+            self.assertFalse(should_stop())
+            states.append(read_json(os.path.join(run, onlinebar.STATE)))
+            mm.solo_held = time.monotonic() - onlinebar.HOLD_SECONDS
+            self.assertTrue(should_stop())
+        mm.run_outside = outside
+        mm.tick(time.monotonic())
+        self.assertEqual((states[0]["kind"], states[0]["head"]), ("join", "PARTY IN A FAVOURITE"))
+        self.assertEqual((mm.pending or {}).get("op"), "join")
+        self.assertIn(("send", {"t": "party", "op": "join", "party": "p7"}), self.online.sent)
+
+    def test_host_looks_for_an_open_party_then_opens_its_own(self):
+        # --host (the frontend's ONLINE): connected, it looks at the game's
+        # room; an open party in the same mode is joined, none opens one.
+        self.with_parties(self.make())
+        for rooms, op in ((True, "join"), (False, "open")):
+            self.online = self.shots.FakeOnline()
+            mm = self.prog.Matchmaker(types.SimpleNamespace(shot="x", host="mame:sf2ce", ft=None),
+                                      library=self.shots.fake_library(None), online=self.online,
+                                      check=lambda: "ok", netplay_core=lambda k: k == "retroarch/fbneo",
+                                      nick="FLIPEROS")
+            self.assertIsNone(mm.overlay)
+            self.assertTrue(mm.from_frontend)
+            self.assertIsNotNone(mm.host_look)
+            if not rooms:
+                self.online.state["rooms"] = {}
+                mm.host_look["until"] = 0
+            mm.refresh()
+            mm.host_tick(time.monotonic())
+            self.assertIsNone(mm.host_look)
+            self.assertEqual((mm.pending or {}).get("op"), op, rooms)
+        # A duel in FT 7 does not join a party (no FT): it opens its duel.
+        self.online = self.shots.FakeOnline()
+        mm = self.prog.Matchmaker(types.SimpleNamespace(shot="x", host="mame:sf2ce", ft=7),
+                                  library=self.shots.fake_library(None), online=self.online,
+                                  check=lambda: "ok", netplay_core=lambda k: k == "retroarch/fbneo", nick="FLIPEROS")
+        mm.ft_ok = lambda g: True
+        mm.host_look = None
+        mm.start_host("mame:sf2ce", 7)
+        mm.refresh()
+        mm.host_look["until"] = 0
+        mm.host_tick(time.monotonic())
+        self.assertEqual(mm.pending["game"]["ft"], 7)
+        # A game with no online party here: the notice and back to the frontend.
+        mm.pending = None
+        mm.start_host("mame:nothere", None)
+        self.assertIsNotNone(mm.quit_at)
 
     def test_a_full_room_counts_down_in_the_middle_and_switches_off_like_a_tv(self):
         mm = self.with_parties(self.make())
