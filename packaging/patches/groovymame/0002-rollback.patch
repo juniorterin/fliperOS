@@ -540,7 +540,7 @@ index 7c783687..ed20e3cc 100755
 +		m_resim_t0 = now_ms();
 +		m_rframe = j;
 +		apply(j);
-+		m_resim_to = k;
++		m_resim_to = k > j ? k : -1;   // j == k (this frame's bits came late): nothing to emulate again, or the next frame would not count
 +	}
 +
 +	virtual void after_timeslice() override
