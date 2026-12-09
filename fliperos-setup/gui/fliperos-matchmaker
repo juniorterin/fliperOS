@@ -95,11 +95,12 @@ NICK_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -"
 # segredo do gabinete no online.fpo, que vai na nuvem; num gabinete
 # reinstalado (o online.fpo sem o online.key) ele traz o jogador de volta.
 PIN_CHARS = "0123456789"
-# Os favoritos do Matchmaker sao dele (no matchmaker.json, {id, system, name}),
-# nao os do frontend: ate FAV_MAX. O grupo FAVOURITES daqui e os avisos de
-# party usam esses; o servidor sabe deles (feonline.favourites) e avisa quando
-# alguem abre uma party num deles.
-FAV_MAX = 50
+# Os favoritos sao os do frontend (~/.config/fliperos/favourites): uma estrela
+# aqui e uma estrela la, e o radar do frontend avisa dos mesmos. O daqui e so
+# o FT de cada carta de duelo (um jogo com placar versus), no matchmaker.json
+# "duels" ({id: {ft, meta}}). O servidor sabe deles (feonline.favourites, os
+# que jogam online, ate FAV_SEND) e avisa quando alguem abre uma party num.
+FAV_SEND = 200
 # O grupo RECENT daqui sao os jogos jogados online (o historico que o servidor
 # guarda por identidade, feonline "history"), ate RECENT_MAX, nao os do gabinete.
 RECENT_MAX = 50
@@ -311,6 +312,7 @@ class Matchmaker(fefront.Frontend):
     CAPTION = "FliperOS Matchmaker"
     LAN_LINK = False                 # o link da rede local e do frontend; aqui, o tunel da party
     MEDIA = False                    # a midia fisica tambem
+    RADAR = False                    # o radar e do frontend (aqui ja se esta online)
     GROUP_NAMES = {ONLINE: "ONLINE NOW"}
     REPORT_REASONS = REPORT_REASONS  # (os motivos da denuncia: o mmview desenha)
     STRIP_ROW = True                 # a fileira DUEL embaixo da tira dos sistemas (feview.draw_ribbon)
@@ -324,8 +326,18 @@ class Matchmaker(fefront.Frontend):
         import mmparty
         import mmplay
         import mmview
+        import onlinebar
         import feident
         self.fl, self.fo, self.md, self.mp, self.play_mod, self.mmv = felink, feonline, mmdata, mmparty, mmplay, mmview
+        self.ob = onlinebar
+        # A espera dentro do jogo: quem abriu a party joga sozinho ate alguem
+        # chegar (WAIT_IN_GAME). solo: a da vez ({"party", "launch", "since", "places"});
+        # solo_done: a party que ja teve a sua (fechado o jogo, a sala fica).
+        self.solo_on = not args.shot
+        self.join_first = parse_join(getattr(args, "join", None))
+        game = getattr(args, "game", None)
+        self.game_first = game if isinstance(game, str) and self.md.GAME_ID.match(game) else None
+        self.solo, self.solo_done = None, None
         self.ident = feident
         self.restore_sel = 0
         self.cfg = read_json(CONFIG)
@@ -415,10 +427,12 @@ class Matchmaker(fefront.Frontend):
 
     def make_library(self):
         lib = self.library or super().make_library()
-        # Os favoritos daqui, nao o ~/.config/fliperos/favourites do frontend:
-        # a biblioteca marca os jogos (o grupo FAVOURITES) e grava pelo Matchmaker.
-        lib.favourites = self.fav_pairs
+        # Os favoritos sao os do frontend: a biblioteca os le e grava; o FT das
+        # cartas de duelo fica no matchmaker.json (set_fav). Os de antes do
+        # radar, que eram so do Matchmaker, vao para la uma vez.
+        self.lib_set_favourite = lib.set_favourite
         lib.set_favourite = self.set_fav
+        self.move_old_favourites(lib)
         # O RECENT daqui: os ultimos jogados online (o servidor), nao os do gabinete.
         lib.recent = self.recent_online
         # So os jogos que jogam online: no MAME, os de driver com save state.
@@ -463,43 +477,73 @@ class Matchmaker(fefront.Frontend):
                 by_id.setdefault(gid, g)
         return [by_id[i] for i in self.snap.get("history") or [] if i in by_id][:count]
 
-    # ── Os favoritos do Matchmaker (ate FAV_MAX) ──
-    def favs(self):
-        """[{id, system, name, ft?, meta?}], o mais novo antes. ft: o FT do duelo
-        (um jogo com placar versus): o favorito e uma carta de duelo."""
-        out = self.cfg.get("favourites")
-        return [f for f in out if isinstance(f, dict) and f.get("system") and f.get("name")] \
-            if isinstance(out, list) else []
+    # ── Os favoritos (os do frontend) e as cartas de duelo ──
+    def system_of(self, key, lib=None):
+        lib = lib or self.lib
+        return next((s for s in lib.systems if s.get("key") == key), None)
 
-    def fav_pairs(self):
-        return {(f["system"], f["name"]) for f in self.favs()}
+    def fav_id(self, system, name):
+        """O id online de um favorito ("mame:sf2ce"), ou None se ele nao joga online."""
+        return self.md.online_id(system, name, self.netplay_core, self.fl.savestate_sets)
+
+    def duel_cards(self):
+        out = self.cfg.get("duels")
+        return {k: v for k, v in out.items() if isinstance(v, dict)} if isinstance(out, dict) else {}
+
+    def favs(self):
+        """[{id, system, name, ft?, meta?}] dos favoritos do frontend que jogam
+        online. ft: o FT da carta de duelo (um jogo com placar versus)."""
+        cards, out = self.duel_cards(), []
+        for key, name in sorted(self.lib.favourites()):
+            gid = self.fav_id(self.system_of(key), name)
+            if gid is None:
+                continue
+            fav = {"id": gid, "system": key, "name": name}
+            card = cards.get(gid)
+            if card is not None and isinstance(card.get("ft"), int):
+                fav.update(ft=card["ft"], meta=card.get("meta"))
+            out.append(fav)
+        return out
 
     def set_fav(self, game, on, ft=None):
-        """O que a biblioteca chama (o toggle_fav do frontend): grava no
-        matchmaker.json e conta ao servidor. ft: o FT escolhido (um jogo com
-        placar versus), e o favorito vira carta de duelo; meta: o que o
-        semelhante compara, para quando a pagina dele nao esta aberta."""
-        key = (game["_system"]["key"], game["Name"])
-        favs = [f for f in self.favs() if (f["system"], f["name"]) != key]
-        if on:
-            if len(favs) >= FAV_MAX:
-                return game.get("Favourite") == "1"
-            fav = {"id": self.gid_of(game), "system": key[0], "name": key[1]}
-            if ft is not None:
-                fav.update(ft=ft, meta=self.game_meta(game))
-            favs.insert(0, fav)
-        self.cfg["favourites"] = favs
-        write_json(CONFIG, self.cfg)
-        if on:
-            game["Favourite"] = "1"
-        else:
-            game.pop("Favourite", None)
+        """O que a biblioteca chama (o toggle_fav do frontend): grava nos
+        favoritos do frontend e conta ao servidor. ft: o FT escolhido (um jogo
+        com placar versus), e o favorito vira carta de duelo (no
+        matchmaker.json); meta: o que o semelhante compara, para quando a
+        pagina dele nao esta aberta."""
+        on = self.lib_set_favourite(game, on)
+        gid = self.fav_id(game.get("_system"), game.get("Name"))
+        cards = self.duel_cards()
+        if gid is not None:
+            cards.pop(gid, None)
+            if on and ft is not None:
+                cards[gid] = {"ft": ft, "meta": self.game_meta(game)}
+            self.cfg["duels"] = cards
+            write_json(CONFIG, self.cfg)
         self.send_favourites()
         return on
 
+    def move_old_favourites(self, lib):
+        """Os favoritos que eram so do Matchmaker (antes do radar, o
+        matchmaker.json "favourites") vao para os do frontend, com o FT das
+        cartas de duelo; uma vez."""
+        old = self.cfg.pop("favourites", None)
+        if not isinstance(old, list):
+            return
+        cards = self.duel_cards()
+        for f in old:
+            system = self.system_of(f.get("system"), lib) if isinstance(f, dict) else None
+            if system is None or not f.get("name"):
+                continue
+            self.lib_set_favourite({"_system": system, "Name": f["name"]}, True)
+            if isinstance(f.get("ft"), int) and f.get("id"):
+                cards[f["id"]] = {"ft": f["ft"], "meta": f.get("meta")}
+        self.cfg["duels"] = cards
+        write_json(CONFIG, self.cfg)
+
     def send_favourites(self):
         if self.online is not None:
-            favs = [f for f in self.favs() if f.get("id")][:FAV_MAX]
+            favs = self.favs()[:FAV_SEND]
             self.online.favourites([f["id"] for f in favs],
                                    {f["id"]: f["ft"] for f in favs if isinstance(f.get("ft"), int)})
 
@@ -530,7 +574,8 @@ class Matchmaker(fefront.Frontend):
     def fe_options(self):
         """O Tab sem VIEW (so ha a lista) e sem o modo comercial e os minutos por ficha."""
         return [o for o in super().fe_options()
-                if o not in (fefront.OPT_MODE, fefront.OPT_FOLDERS, fefront.OPT_COMMERCIAL, fefront.OPT_COIN)]
+                if o not in (fefront.OPT_MODE, fefront.OPT_FOLDERS, fefront.OPT_RADAR, fefront.OPT_COMMERCIAL,
+                              fefront.OPT_COIN)]
 
     # ── Tab > MATCHMAKER OPTIONS: as definicoes do jogador (matchmaker.json) ──
     def tab_sections(self):
@@ -714,9 +759,6 @@ class Matchmaker(fefront.Frontend):
         if g is not None and g.get("_missing"):
             self.say("NOT ON THIS CABINET")
             return None
-        if g is not None and g.get("Favourite") != "1" and len(self.favs()) >= FAV_MAX:
-            self.say("%d FAVOURITES AT MOST" % FAV_MAX, 2.4)
-            return False
         if g is not None and g.get("Favourite") != "1" and self.ft_ok(g):
             # Um jogo com placar: o favorito e uma carta de duelo, no FT que se escolhe agora.
             self.open_ft(None, None, fav=g)
@@ -925,6 +967,21 @@ class Matchmaker(fefront.Frontend):
         self.rebuild()
         # Conectado: o guia dos controles (o do frontend), como ao abrir o
         # frontend. Com a pergunta de sair aberta, ele espera ela fechar (tick).
+        join, self.join_first = self.join_first, None
+        if join is not None:
+            # Vindo do radar do frontend (o aviso no jogo, START segurado): os
+            # guias ja foram vistos la; direto para a party do aviso.
+            self.after_connect = None
+            if self.overlay in ("guide", "mmguide"):
+                self.overlay, self.ov = None, {}
+            self.notice_join(join)
+        game, self.game_first = self.game_first, None
+        if join is None and game is not None:
+            # O azulejo ONLINE do frontend: o cartao do jogo, sem os guias.
+            self.after_connect = None
+            if self.overlay in ("guide", "mmguide"):
+                self.overlay, self.ov = None, {}
+            self.open_game_card(game)
         self.show_guide()
         self.doors(1, self.last_screen_or_none())
 
@@ -933,6 +990,19 @@ class Matchmaker(fefront.Frontend):
         if self.after_connect is not None and self.screen == "home" and not self.overlay:
             self.overlay, self.ov = self.after_connect
             self.after_connect = None
+
+    def overlay_act(self, a):
+        """Fechado o guia dos controles, o guia daqui (os favoritos sao os do
+        frontend); ele fecha com qualquer botao, como o outro."""
+        if self.overlay == "mmguide":
+            if a not in ("up", "down", "left", "right"):
+                self.overlay, self.ov = None, {}
+            return None
+        was = self.overlay
+        r = super().overlay_act(a)
+        if was == "guide" and self.overlay is None:
+            self.overlay, self.ov = "mmguide", {"favs": [self.game_title(f["id"]) for f in self.favs()[:3]]}
+        return r
 
     def last_screen_or_none(self):
         return getattr(self, "last_screen", None)
@@ -1403,8 +1473,9 @@ class Matchmaker(fefront.Frontend):
                 return
             self.fists_in[card["id"]] = card
             self.refresh()                      # (o ping de verdade na carta dele, peer_pings)
-            if self.screen != "swipe":
-                # Fora das cartas: o aviso (um de cada vez, como o de party num favorito).
+            if self.screen != "swipe" and not self.in_party():
+                # Fora das cartas: o aviso (um de cada vez, como o de party num
+                # favorito); numa party ou num duelo, nenhum.
                 self.fav_notices.append(({"kind": "fist", "party": "fist-%d" % card["id"], "game": card["game"],
                                           "host": card, "places": None, "ft": ft}, now))
         elif op == "fist-gone":
@@ -1543,8 +1614,14 @@ class Matchmaker(fefront.Frontend):
         self.online.send({"t": "party", "op": "join", "party": party["id"]})
         self.enter_room(row)
 
+    def in_party(self):
+        """Numa party ou num duelo (ou entrando num): nada de aviso."""
+        return self.party is not None or self.pending is not None
+
     def enter_room(self, row):
         old = self.last_screen_or_none()
+        # Numa party ou num duelo, os avisos de antes nao vem mais (nem depois dela).
+        self.fav_notices, self.fav_notice = [], None
         self.party_back = ("lobby", row) if self.screen == "lobby" else ("home", None)
         self.party_row = row
         self.screen, self.mm_cursor = "room", 1
@@ -1632,7 +1709,7 @@ class Matchmaker(fefront.Frontend):
     def on_favourite(self, m, now):
         """Alguem abriu uma party num jogo favorito daqui: o aviso vai para a
         fila (um de cada vez, notices_tick), se ja nao esta nela."""
-        if not isinstance(m.get("party"), str) or not isinstance(m.get("game"), str):
+        if not isinstance(m.get("party"), str) or not isinstance(m.get("game"), str) or self.in_party():
             return
         shown = [self.fav_notice["msg"]] if self.fav_notice else []
         if any(n.get("party") == m["party"] for n in shown + [n for n, _ in self.fav_notices]):
@@ -1679,6 +1756,17 @@ class Matchmaker(fefront.Frontend):
             used, most = 1, m.get("max") or 2
         self.join_party(row, {"id": m["party"], "host": m.get("host") or {}, "used": used,
                               "max": m.get("max") or most})
+
+    def open_game_card(self, gid):
+        """O cartao de um jogo pelo id (a pagina dele, o cursor nele)."""
+        if not self.go_page(gid.split(":", 1)[0]):
+            self.warn("THIS GAME HAS NO ONLINE PARTY HERE")
+            return
+        g = self.page_ids().get(gid) or self.missing_game(gid)
+        row = next((i for i, r in enumerate(self.rows) if r[0] is not None and self.gid_of(r[0]) == gid), None)
+        if row is not None:
+            self.cursor = row
+        self.open_card({"id": gid, "game": g, "have": not g.get("_missing")})
 
     def go_page(self, page):
         """Direto para a pagina (sem a tira): o aviso leva ao jogo dela. False se ela nao existe aqui."""
@@ -1804,7 +1892,10 @@ class Matchmaker(fefront.Frontend):
             self.screen = "room"
             self.online.presence(state="party", pct=None)
         if got == "launch":
-            self.launch_party()
+            if self.solo is not None:
+                self.solo["launch"] = True      # (o jogo da espera fecha antes: wait_in_game abre o da party)
+            else:
+                self.launch_party()
 
     def launch_party(self):
         """A hora da party: o jogo abre como no frontend (o video, o som e os
@@ -1827,6 +1918,90 @@ class Matchmaker(fefront.Frontend):
         self.sonar_next = None
         if self.overlay == "leave":
             self.overlay, self.ov = None, {}
+        started = time.time()
+        try:
+            self.run_outside(argv, should_stop=lambda: p.stage in ("closed", "failed"))
+        finally:
+            if ft_path:
+                # O "end" do marquee o apaga; sem marquee, ele ficaria e poria
+                # em FT o proximo jogo daqui: sai aqui tambem.
+                try:
+                    os.unlink(ft_path)
+                except OSError:
+                    pass
+        fights = self.stop_tally(tally)
+        lob = p.link.lobby() if p.link is not None else None
+        self.send_netstats(p, started)
+        self.leave_party()
+        if tally is not None:
+            self.show_outcome(p, g, fights, lob)
+
+    # ── A espera dentro do jogo ──
+    def solo_ready(self):
+        """Quem abriu a party, sozinho na sala dela: vai jogar enquanto espera
+        (uma vez por party; fechado o jogo, a sala fica)."""
+        p = self.party
+        if not self.solo_on or p is None or self.solo is not None or self.solo_done == id(p):
+            return False
+        if self.screen != "room" or self.overlay or self.knocks or not self.hosting() or p.stage != "lobby":
+            return False
+        g = (self.party_row or {}).get("game")
+        return g is not None and not g.get("_missing") and self.room_view()["count"] == 1
+
+    def solo_state(self, since=None):
+        view = self.room_view()
+        title = (self.game_title((self.party_row or {}).get("id")) or "").upper()
+        return self.ob.wait_state(title, "%d/%d" % (view["count"], view["capacity"]), since=since)
+
+    def solo_poll(self):
+        """Chamado a cada 0,1 s com o jogo da espera aberto: o servidor e a
+        party. True fecha o jogo: alguem chegou (ou pediu para entrar), a
+        party acabou, ou ela vai comecar."""
+        now = time.monotonic()
+        solo = self.solo
+        self.take_messages(now)
+        if self.party is not None or self.pending is not None:
+            self.party_tick(now)
+        p = self.party
+        if p is None or p.stage in ("closed", "failed") or solo["launch"] or self.knocks:
+            return True
+        view = self.room_view()
+        if view["count"] > 1:
+            return True
+        places = "%d/%d" % (view["count"], view["capacity"])
+        if places != solo["places"]:
+            solo["places"] = places
+            self.ob.write_state(self.solo_state(since=solo["since"]))
+        return False
+
+    def wait_in_game(self):
+        """Quem abriu a party joga o jogo dela sozinho, sem rede, enquanto
+        espera: no jogo, a barra da espera do OSD (o radar, o jogo, as vagas e
+        o tempo; some depois de onlinebar.WAIT_SHOW s, e o menu do OSD a
+        mostra de novo). Alguem chegando, o jogo fecha e a sala volta;
+        a party ja comecando, o jogo dela abre na hora."""
+        p = self.party
+        g = self.party_row["game"]
+        base = self.lib.command(g) if g.get("_system") else None
+        self.solo_done = id(p)
+        if not base:
+            return
+        state = self.solo_state()
+        self.solo = {"party": id(p), "launch": False, "since": state["since"], "places": state["places"]}
+        self.ob.write_state(state)
+        self.sonar_next = None
+        try:
+            self.run_outside(base, should_stop=self.solo_poll)
+        finally:
+            self.ob.clear_state()
+            solo, self.solo = self.solo, None
+        self.sonar_next = time.monotonic() + SONAR_FIRST
+        if solo["launch"] and self.party is not None and self.party.stage not in ("closed", "failed"):
+            self.launch_party()
+
+    def run_outside(self, argv, should_stop=None):
+        """O jogo na tela (a do Matchmaker fechada, o som e os controles para
+        ele) ate fechar; depois tudo volta."""
         pg = self.pg
         self.sfx.play_outside("open")
         self.music.stop()
@@ -1839,18 +2014,9 @@ class Matchmaker(fefront.Frontend):
         except pg.error:
             pass
         self.close()
-        started = time.time()
         try:
-            self.play_mod.run(argv, self.settings(), self.fi.combo_item_ok,
-                              should_stop=lambda: p.stage in ("closed", "failed"))
+            self.play_mod.run(argv, self.settings(), self.fi.combo_item_ok, should_stop=should_stop)
         finally:
-            if ft_path:
-                # O "end" do marquee o apaga; sem marquee, ele ficaria e poria
-                # em FT o proximo jogo daqui: sai aqui tambem.
-                try:
-                    os.unlink(ft_path)
-                except OSError:
-                    pass
             self.harvest.paused = False
             self.open()
             self.input.open()
@@ -1861,12 +2027,6 @@ class Matchmaker(fefront.Frontend):
             self.sonar = None              # (o mixer foi fechado para o jogo: o som e carregado de novo)
             self.sfx.play("close")
             self.last_input = time.monotonic()
-        fights = self.stop_tally(tally)
-        lob = p.link.lobby() if p.link is not None else None
-        self.send_netstats(p, started)
-        self.leave_party()
-        if tally is not None:
-            self.show_outcome(p, g, fights, lob)
 
     def send_netstats(self, p, started):
         """Depois do jogo da party: como a rede andou vai ao servidor (o admin
@@ -2286,6 +2446,19 @@ class Matchmaker(fefront.Frontend):
             self.finish_check()
         self.show_guide()                   # (o que esperava a pergunta de sair fechar)
         self.prober_tick()
+        self.take_messages(now)
+        self.notices_tick(now)
+        if self.overlay is None and self.knocks and self.screen in ("room", "transfer"):
+            self.overlay, self.ov = "knock", {"sel": 0, "who": self.knocks[0]}
+            self.sfx.play("alert")
+        if self.party is not None or self.pending is not None:
+            self.party_tick(now)
+        if self.solo_ready():
+            self.wait_in_game()
+        self.tick_rest(now)
+
+    def take_messages(self, now):
+        """O que o servidor mandou: cada mensagem para quem cuida dela."""
         take = getattr(self.online, "take", None)
         for m in (take() if take else []):
             if m.get("t") == "probe":
@@ -2310,12 +2483,8 @@ class Matchmaker(fefront.Frontend):
                 self.on_favourite(m, now)
             elif self.party is not None:
                 self.party.handle(m)
-        self.notices_tick(now)
-        if self.overlay is None and self.knocks and self.screen in ("room", "transfer"):
-            self.overlay, self.ov = "knock", {"sel": 0, "who": self.knocks[0]}
-            self.sfx.play("alert")
-        if self.party is not None or self.pending is not None:
-            self.party_tick(now)
+
+    def tick_rest(self, now):
         if self.screen == "room":
             view = self.room_view()
             self.mm_rows = view["rows"]
@@ -2390,15 +2559,32 @@ class Matchmaker(fefront.Frontend):
             self.mmv.draw_duel(self, self.back, now)
 
     def run(self, keys=()):
+        self.ob.mark_matchmaker(True)
         try:
             return super().run(keys)
         finally:
             self.leave_all()
+            self.ob.mark_matchmaker(False)
+
+
+def parse_join(text):
+    """O aviso do radar (--join) num dict com a party e o jogo; None se nao serve."""
+    try:
+        m = json.loads(text) if text else None
+    except ValueError:
+        return None
+    if not isinstance(m, dict) or not all(isinstance(m.get(k), str) and m.get(k) for k in ("party", "game"))             or ":" not in m["game"]:
+        return None
+    return m
 
 
 def main():
     parser = argparse.ArgumentParser(description="FliperOS Matchmaker (online)")
     parser.add_argument("--shot", help="no video: write PREFIX.png of the first screen and quit")
+    parser.add_argument("--join", help="the radar's notice (JSON: party, game, places, max, host): "
+                                       "straight into that party once connected")
+    parser.add_argument("--game", help="a game's online id (mame:sf2ce): its card once connected "
+                                       "(the frontend's ONLINE tile)")
     args = parser.parse_args()
     mm = Matchmaker(args)
     if args.shot:

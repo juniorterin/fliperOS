@@ -21,10 +21,11 @@ Under the title, on every page, a small line shows the resolution, the two frequ
 | **Emulator menu** | Closes this menu and opens the emulator's own: RetroArch's Quick Menu, MAME's, Flycast's, the PCSX2 and DuckStation pause menu, the Keisho overlay. Only in an emulator that has one |
 | **Controller configuration** | Only controller things, and only when there is something to set: **GunCon 2** (while the light gun is connected) and **Joystick to keyboard** (in a custom game). See [Controller configuration](#controller-configuration) |
 | **Media capture** | In a game: records the game's art for the frontend, as the scraper would. **Thumbnail** takes a picture of the screen (`~/media/snap/<folder>/<game>.png`, always 4:3). **Preview video (30 s)** records 30 seconds at 60 fps with the game's sound (`~/media/preview/<folder>/<game>.mp4`; the sound needs the live screen's sound on, otherwise the file has a silent track). The menu closes first so it is not in the picture, a blue bar says "Recording 30 s", then "saved" (or why it failed), and the menu shortcut stays off while it records. The game is found in the frontend's lists the same way the web panel finds it; a program that is in no games folder has no capture |
+| **Online radar** | On or off, in a game opened from the frontend with the [online radar](Matchmaker.md#the-online-radar); the menu stays open |
 | **Close OSD menu** | Closes this menu, putting back what wasn't saved |
 | **Quit** | Closes the game, like the frontend's Exit game shortcut |
 
-Over a frontend there is no Emulator menu nor Quit.
+Over a frontend there is no Emulator menu nor Quit. In a game the [Matchmaker](Matchmaker.md) opened while its party waits, the waiting bar shows over the menu.
 
 ## Video configuration
 
@@ -104,12 +105,13 @@ The light gun's screen flash and its timing: **Screen flash**, flash brightness,
 
 ## Bars that don't take the controls
 
-Two bars show over the game for a few seconds, without opening the menu:
+Bars show over the game, without opening the menu:
 
 - **Volume**, for 2 seconds, when a volume key is pressed.
+- **Online**: WAITING FOR AN OPPONENT for 10 seconds when the [Matchmaker](Matchmaker.md) host plays while it waits, and the [online radar](Matchmaker.md#the-online-radar) notice of a party in a favourite (hold START to go in). The achievements wait while it shows.
 - **Achievements**, for 5 seconds, when you unlock a [RetroAchievements](RetroAchievements.md) achievement: the trophy with a ring that draws itself, the title (it scrolls when it doesn't fit) and a green line that empties.
 
-Both follow the game's frame, so they fit any resolution and a vertical monitor. Below 200 pixels wide or tall, the achievements bar gets lower, with a smaller trophy.
+They follow the game's frame, so they fit any resolution and a vertical monitor. Below 200 pixels wide or tall, the achievements bar gets lower, with a smaller trophy.
 
 ## Where it opens
 

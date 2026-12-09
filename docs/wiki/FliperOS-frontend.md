@@ -122,6 +122,7 @@ Then the frontend's options:
 | **FRONTEND CONTROLS** | What each button does ([Frontend controls](Frontend-controls.md)) |
 | **FRONTEND SOUNDS** | The six sounds, the music and the volumes ([below](#sounds-and-music)) |
 | **POWER CLOSES GAME** | On (default), the power button closes the open game; off, it does nothing during a game ([Power and volume buttons](Power-and-volume-buttons.md)) |
+| **ONLINE RADAR** | On, while you play the cabinet is on the Matchmaker's server and a party in a favourite shows a notice (hold START to go in); see [The online radar](Matchmaker.md#the-online-radar). The frontend also asks every time it opens with the internet |
 | **COMMERCIAL MODE** | Play by the time bought with coins (below) |
 | **MINUTES PER COIN** | 1 to 60, with commercial mode on |
 

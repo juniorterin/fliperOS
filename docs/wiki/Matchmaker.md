@@ -3,7 +3,7 @@
 > [!WARNING]
 > **Beta.** The Matchmaker came in update 124 and is being tested between real cabinets now. A duel that loses sync counts nothing, and a game or emulator may still misbehave online. Tell us in the [Telegram group](https://t.me/fliperos15khz) what worked and what didn't, with the game and the time.
 
-The **FliperOS Matchmaker** plays online with cabinets anywhere: duels by swiping cards, open parties, and the game copied from the other cabinet when you don't have it. It is a frontend of its own, with the look of the [FliperOS frontend](FliperOS-frontend.md)'s list, so the same controls work in it ([Frontend controls](Frontend-controls.md)). The cabinet is online only while the Matchmaker is open: nothing runs in the background when it is closed.
+The **FliperOS Matchmaker** plays online with cabinets anywhere: duels by swiping cards, open parties, and the game copied from the other cabinet when you don't have it. It is a frontend of its own, with the look of the [FliperOS frontend](FliperOS-frontend.md)'s list, so the same controls work in it ([Frontend controls](Frontend-controls.md)). The cabinet is online only while the Matchmaker is open, or while you play from the frontend with the [online radar](#the-online-radar) on.
 
 On the network cable at home, the [party and net play](Net-play.md) of the frontend and the [linked cabinets](Linked-cabinets.md) still work with no internet at all.
 
@@ -24,7 +24,7 @@ On top, **ONLINE NOW**: the games being played right now. Red and blue fists cou
 
 A game with a scoreboard (the detectors Fightcade uses, see [Scoreboard games](Scoreboard-games.md)) can be a duel:
 
-1. **Favourite it** (button 4) and choose the **first to**: FT3 to FT15, or 0 for free play. The game menu then has DUEL with the FT, ONLINE PARTY and LOBBY.
+1. **Favourite it** (button 4) and choose the **first to**. The favourites are the ones of the [FliperOS frontend](FliperOS-frontend.md): a star here is a star there, and the other way round. The FT: FT3 to FT15, or 0 for free play. The game menu then has DUEL with the FT, ONLINE PARTY and LOBBY.
 2. **DUEL** opens the pile of cards of that game: one card per player looking for a duel, with the art of the game, the NICK#tag, cable or Wi-Fi, the ping, and the record (matches, wins, losses) in this game and in all. **Left passes, right sends a fist.** Down opens the profile: the games that player plays online, your score against each other and their number of matches.
 3. **Two fists that meet start the duel**: the fists hit, DUEL! shows the game's logo and the FT, and the game opens on both cabinets. The one who sent the first fist is player 1; a REMATCH swaps the sides.
 
@@ -36,7 +36,21 @@ When the FT is reached, the result screen shows who won and the score, **counted
 
 A game without a scoreboard, or with more players, opens an **ONLINE PARTY**, with the same rules as the party on the cable: each cabinet takes as many players as it has controls, up to the game's players (ten in MAME, four in Flycast). **QUICK JOIN** goes into the open party with the lowest ping, then the fullest. Someone who wants to join **knocks**: the host sees who it is (last game, record in it, connection) and lets them in or not, unless AUTO-ACCEPT is on. The host starts it, and the room counts down to the game.
 
+**The host plays while it waits.** Alone in the party's room, the game opens on its own (no network yet), and a bar over it shows WAITING FOR AN OPPONENT with a radar turning, the game, the places (1/2) and the time. The bar goes away after 10 seconds; the [on-screen menu](On-screen-menu.md) shows it again over the menu. When someone knocks or comes in, the game closes and the room is back; if the party starts, its game opens at once.
+
 The **lobby** of a game lists who is LOOKING, who is PLAYING (with the score as it goes) and who is IN PARTY, each with a cable or Wi-Fi icon and ping bars; a player copying the game shows the percentage.
+
+## The online radar
+
+The [FliperOS frontend](FliperOS-frontend.md) asks, every time it opens with the internet (after the controls guide): **ENTER THE ONLINE RADAR?** With YES, while you play from the frontend the cabinet is on the Matchmaker's server: whoever is online sees the game you are playing and can come in.
+
+- A party (or a duel) opening in one of your favourites shows a bar at the bottom: **DUEL IN A FAVOURITE** (a game with a scoreboard) or **PARTY IN A FAVOURITE**, with who opened it and the game. In the frontend and over the game (the on-screen menu draws it). **Hold START for 3 seconds**: a line fills up, the game you were playing closes and the Matchmaker opens straight in that party. Back from it, you are in the frontend again.
+- While you are on the radar, a game that plays online has **gloves** on the right in the list (only the main set): grey, or red and blue when someone online is in that game.
+- Turn it off or on in **Tab > ONLINE RADAR**, or in the game with the [on-screen menu](On-screen-menu.md) (**Online radar**).
+
+In a party or a duel (online, or the [party on the cable](Net-play.md)) no notice comes, and the ones from before it are dropped.
+
+It is the same online identity as the Matchmaker: while the Matchmaker is open the radar steps out, and comes back after.
 
 ## The game comes from the other cabinet
 

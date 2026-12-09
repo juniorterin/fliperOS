@@ -8,6 +8,7 @@ session of tools/matchmaker/shots.py; needs pygame).
 """
 import importlib.util
 import json
+import shutil
 import os
 import re
 import sys
@@ -36,6 +37,11 @@ SYSTEMS = [
 
 def deterministic(key):
     return key == "retroarch/fbneo"
+
+
+def read_json(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
 
 
 class PagesTests(unittest.TestCase):
@@ -121,9 +127,12 @@ class SeparateProgramTests(unittest.TestCase):
             text = f.read()
         self.assertIn('os.path.join(HERE, "fliperos-frontend")', text)
         self.assertRegex(text, r"class Matchmaker\(fefront\.Frontend\)")
+        # O online do frontend e so o radar (gui/feradar.py), carregado quando ele e usado.
         for name in ("fliperos-frontend", "feview.py"):
             with open(os.path.join(GUI, name), encoding="utf-8") as f:
-                self.assertNotRegex(f.read(), r"import (feonline|fetunnel|mmdata|mmview|mmparty)\b", name)
+                code = f.read()
+            self.assertNotRegex(code, r"import (feonline|fetunnel|mmdata|mmview|mmparty)\b", name)
+            self.assertNotRegex(code, r"(?m)^import feradar\b", name)
 
     def test_the_setup_icon_is_16_by_16_in_the_theme_letters(self):
         with open(os.path.join(GUI, "theme.py"), encoding="utf-8") as f:
@@ -190,6 +199,7 @@ class ProgramTests(unittest.TestCase):
                                   netplay_core=lambda k: k == "retroarch/fbneo", nick="FLIPEROS")
         if not guide and mm.overlay == "guide":
             mm.act("b2")                         # the guide closes with any button
+            mm.act("b2")                         # and so does the Matchmaker's guide after it
         return mm
 
     def ids(self, mm):
@@ -482,6 +492,8 @@ class ProgramTests(unittest.TestCase):
         mm.act("b1")                                                      # TRY AGAIN
         self.assertEqual((mm.screen, mm.overlay), ("home", "guide"))
         mm.draw(time.monotonic())
+        mm.act("b1")
+        self.assertEqual(mm.overlay, "mmguide")                           # then the favourites guide
         mm.act("b1")
         self.assertIsNone(mm.overlay)
 
@@ -825,26 +837,49 @@ class ProgramTests(unittest.TestCase):
         mm2.act("b1")
         self.assertEqual(mm2.screen, "home")
 
-    def test_the_matchmaker_keeps_its_own_favourites_up_to_fifty(self):
+    def test_after_the_controls_guide_the_favourites_guide(self):
+        # The guide of the controls, then the Matchmaker's: the favourites are
+        # the frontend's (its first three online ones in both lists); any
+        # button closes it, the arrows do not.
+        self.shots.fake_library(None)
+        mm = self.make(guide=True)
+        mm.lib.favs.update({("mame", "sf2ce"), ("mame", "kof98")})
+        self.assertEqual(mm.overlay, "guide")
+        mm.act("b1")
+        self.assertEqual(mm.overlay, "mmguide")
+        self.assertEqual(sorted(mm.ov["favs"]), sorted([mm.game_title("mame:kof98"), mm.game_title("mame:sf2ce")]))
+        mm.draw(time.monotonic())
+        mm.act("down")
+        self.assertEqual(mm.overlay, "mmguide")
+        mm.act("b3")
+        self.assertIsNone(mm.overlay)
+
+    def test_the_favourites_are_the_frontends(self):
+        # A star here is a star in the frontend (the library's favourites); the
+        # server gets the ones that play online. The Matchmaker's own list of
+        # before the radar goes to the frontend's once, with its duel FT.
         mm = self.make()
         mm.cursor = self.row_of(mm, "mame:sf2ce", online=False)
         self.assertTrue(mm.toggle_fav())
-        self.assertEqual(self.read(self.prog.CONFIG)["favourites"][0],
-                         {"id": "mame:sf2ce", "system": "mame", "name": "sf2ce"})
+        self.assertIn(("mame", "sf2ce"), mm.lib.favourites())
+        self.assertNotIn("favourites", self.read(self.prog.CONFIG))
         self.assertEqual(self.online.sent[-1], ("favourites", ["mame:sf2ce"]))   # the server knows
-        self.assertFalse(os.path.exists(os.path.join(self.home.name, ".config", "fliperos", "favourites")))
         self.assertIn("sf2ce", [g["Name"] for g in mm.lib.games(mm.category()) if g.get("Favourite") == "1"])
-        # Fifty: the 51st is not taken (and says why); taking one out still works.
-        mm.cfg["favourites"] = [{"id": "mame:g%d" % i, "system": "mame", "name": "g%d" % i} for i in range(49)] \
-            + mm.cfg["favourites"]
-        mm.cursor = self.row_of(mm, "mame:xmen", online=False)
-        self.assertFalse(mm.toggle_fav())
-        self.assertEqual(mm.toast[0], "50 FAVOURITES AT MOST")
-        self.assertEqual(len(mm.favs()), 50)
+        mm.lib.favs.add(("model2", "vf2"))                    # a favourite that does not play online
+        self.assertEqual([f["id"] for f in mm.favs()], ["mame:sf2ce"])
         mm.cursor = self.row_of(mm, "mame:sf2ce", online=False)
         self.assertFalse(mm.toggle_fav())
-        self.assertEqual(len(mm.favs()), 49)
         self.assertNotIn("mame:sf2ce", self.online.sent[-1][1])
+        lib = self.shots.fake_library(None)
+        self.prog.write_json(self.prog.CONFIG, {"favourites": [
+            {"id": "mame:kof98", "system": "mame", "name": "kof98", "ft": 7, "meta": {"Title": "KOF"}},
+            {"id": "mame:garou", "system": "mame", "name": "garou"}]})
+        mm = self.prog.Matchmaker(types.SimpleNamespace(shot="x"), library=lib, online=self.online,
+                                  check=lambda: "ok", netplay_core=lambda k: False, nick="BIGBLUE")
+        self.assertEqual(lib.favourites(), {("mame", "kof98"), ("mame", "garou")})
+        cfg = self.read(self.prog.CONFIG)
+        self.assertNotIn("favourites", cfg)
+        self.assertEqual(cfg["duels"], {"mame:kof98": {"ft": 7, "meta": {"Title": "KOF"}}})
 
     # ── The duel cards (the swipe), from the DUEL row under the system strip ──
     def test_down_from_the_strip_is_the_duel_row_and_two_seconds_bring_the_cards(self):
@@ -929,8 +964,9 @@ class ProgramTests(unittest.TestCase):
         mm.act("right")
         mm.act("right")
         mm.act("b1")
-        fav = self.read(self.prog.CONFIG)["favourites"][0]
-        self.assertEqual((fav["id"], fav["ft"], fav["meta"]["Manufacturer"]), ("mame:sf2ce", 7, "Capcom"))
+        fav = self.read(self.prog.CONFIG)["duels"]["mame:sf2ce"]
+        self.assertEqual((fav["ft"], fav["meta"]["Manufacturer"]), (7, "Capcom"))
+        self.assertIn(("mame", "sf2ce"), mm.lib.favourites())                  # the frontend's star
         self.assertEqual(self.online.sent[-1], ("favourites", ["mame:sf2ce"]))
         self.assertEqual(self.online.duels, {"mame:sf2ce": 7})
         self.assertEqual(mm.toast[0], "FAVOURITE: DUEL CARD FT7")
@@ -984,7 +1020,8 @@ class ProgramTests(unittest.TestCase):
         mm = self.make()
         mm.page_ids()["mame:samsho2"]["Category"] = "Fighter / Weapon"     # (the others: Fighter / Versus)
         self.addCleanup(mm.page_ids()["mame:samsho2"].__setitem__, "Category", "Fighter / Versus")
-        mm.cfg["favourites"] = [{"id": "mame:sf2ce", "system": "mame", "name": "sf2ce", "ft": 5}]
+        mm.lib.favs.add(("mame", "sf2ce"))
+        mm.cfg["duels"] = {"mame:sf2ce": {"ft": 5}}
 
         def card(n, nick, game, rtt):
             return {"id": n, "nick": nick, "tag": "t%d" % n, "conn": "cable", "rtt": rtt, "game": game, "ft": 5}
@@ -1588,6 +1625,322 @@ class ProgramTests(unittest.TestCase):
         self.assertIsNone(mm.sonar_next)
         mm.tick(t0 + 40.0)
         self.assertEqual(len(pings), before)
+
+    # ── O radar online do frontend (gui/feradar.py) ──
+    def radar_env(self):
+        run = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, run)
+        os.environ["XDG_RUNTIME_DIR"] = run
+        import feradar
+        import onlinebar
+        return run, feradar, onlinebar
+
+    def test_the_radar_is_online_while_playing_and_brings_the_notices(self):
+        run, feradar, onlinebar = self.radar_env()
+        made = []
+
+        def make(nick):
+            made.append(self.shots.FakeOnline())
+            return made[-1]
+        clock = [100.0]
+        radar = feradar.Radar("FLIPEROS", make_online=make, clock=lambda: clock[0])
+        self.assertEqual(read_json(os.path.join(run, feradar.STATUS)), {"on": True})
+        radar.set_favourites(["mame:sf2ce", "mame:xmen"])
+        radar.tick()
+        online = made[0]
+        self.assertIn(("presence", {"state": "idle", "game": None, "radar": True, "show": True}), online.sent)
+        self.assertIn(("favourites", ["mame:sf2ce", "mame:xmen"]), online.sent)
+        radar.playing("mame:sf2ce")
+        self.assertEqual(online.sent[-1], ("presence", {"state": "playing", "game": "mame:sf2ce", "radar": True,
+                                                        "show": True}))
+        self.assertTrue(radar.lit("mame:kof98"))             # (COUNTS: alguem nele)
+        self.assertFalse(radar.lit("mame:1944"))
+        # Uma party num favorito: o aviso; a mesma de novo nao repete. DUEL
+        # so com placar (ft); sem ele, PARTY.
+        duel = {"t": "party", "op": "favourite", "party": "p1", "game": "mame:sf2ce", "ft": 3,
+                "host": {"nick": "MANGO", "tag": "a7k2"}, "places": "1/2", "max": 2}
+        online.inbox = [duel, dict(duel), dict(duel, party="p2", game="mame:xmen", ft=None, max=4)]
+        radar.tick()
+        self.assertEqual(radar.spec(lambda gid: "SF2")["head"], "DUEL IN A FAVOURITE")
+        self.assertEqual(radar.spec()["game"], "mame:sf2ce")
+        self.assertEqual(len(radar.queue), 1)
+        # START segurado: a linha enche; solto, volta; cheio, entra.
+        self.assertFalse(radar.hold(1.5))
+        self.assertAlmostEqual(radar.notice["fill"], 0.5)
+        radar.hold(None)
+        self.assertEqual(radar.notice["fill"], 0.0)
+        # Sem ninguem segurar, o aviso passa e vem o proximo.
+        clock[0] += feradar.NOTICE_TIME + 1
+        radar.tick()
+        self.assertEqual(radar.spec()["head"], "PARTY IN A FAVOURITE")
+        self.assertTrue(radar.hold(onlinebar.HOLD_SECONDS))
+        self.assertEqual(radar.take_joined()["party"], "p2")
+        self.assertIsNone(radar.notice)
+        # O Matchmaker aberto: o radar sai (a mesma identidade); fechado, volta.
+        onlinebar.mark_matchmaker(True, run)
+        radar.tick()
+        self.assertIsNone(radar.online)
+        onlinebar.mark_matchmaker(False, run)
+        radar.tick()
+        self.assertIs(radar.online, made[1])
+        # O menu da OSD: desligado (o arquivo dele), sai; ligado, volta.
+        with open(os.path.join(run, feradar.COMMAND), "w") as f:
+            f.write("radar off\n")
+        radar.tick()
+        self.assertIsNone(radar.online)
+        self.assertEqual(read_json(os.path.join(run, feradar.STATUS)), {"on": False})
+        with open(os.path.join(run, feradar.COMMAND), "w") as f:
+            f.write("radar on\n")
+        radar.tick()
+        self.assertIs(radar.online, made[2])
+        # Um gabinete reinstalado (o segredo no backup, com PIN): nada de radar.
+        late = feradar.Radar("X", make_online=make, restore_pending=lambda: True)
+        late.tick()
+        self.assertIsNone(late.online)
+        radar.stop()
+        self.assertFalse(os.path.exists(os.path.join(run, feradar.STATUS)))
+
+    def frontend(self):
+        test = self
+
+        class FE(self.prog.fefront.Frontend):
+            def make_library(self):
+                lib = test.shots.fake_library(None)
+                for system in lib.systems:
+                    system.setdefault("arcade", False)
+                return lib
+        fe = FE(types.SimpleNamespace(shot="x"))
+        fe.shot = None                  # (o que os prints pulam: a pergunta e as luvas)
+        return fe
+
+    def test_the_frontend_asks_after_the_guide_and_the_tab_switches_it(self):
+        run, feradar, onlinebar = self.radar_env()
+        self.addCleanup(setattr, feradar, "has_network", feradar.has_network)
+        feradar.has_network = lambda: True
+        fe = self.frontend()
+        started = []
+        fe.radar_start = lambda: started.append(1)
+        fe.overlay = "guide"
+        fe.act("b2")
+        self.assertEqual(fe.overlay, "radarask")
+        fe.draw(time.monotonic())
+        fe.act("right")
+        fe.act("left")
+        fe.act("b1")
+        self.assertIsNone(fe.overlay)
+        self.assertIs(fe.radar_cfg, True)
+        self.assertEqual(started, [1])
+        self.assertIs(read_json(self.fe_config)["radar"], True)
+        # O guia aberto de novo (Tab) nao pergunta; o frontend aberto de novo,
+        # sim (toda vez, com a ultima resposta guardada); sem rede, nao.
+        fe.overlay = "guide"
+        fe.act("b2")
+        self.assertIsNone(fe.overlay)
+        fe2 = self.frontend()
+        self.assertIs(fe2.radar_cfg, True)
+        fe2.overlay = "guide"
+        fe2.act("b2")
+        self.assertEqual(fe2.overlay, "radarask")
+        fe2.act("b2")                                   # (o 2: NAO)
+        self.assertIs(fe2.radar_cfg, False)
+        feradar.has_network = lambda: False
+        fe3 = self.frontend()
+        fe3.overlay = "guide"
+        fe3.act("b2")
+        self.assertIsNone(fe3.overlay)
+        # No Tab, ONLINE RADAR (no Matchmaker, nao).
+        import feview
+        self.assertIn(("radar", "ONLINE RADAR"), feview.FE_OPTIONS)
+        self.assertEqual(feview.FE_OPTIONS.index(("radar", "ONLINE RADAR")) + 5, self.prog.fefront.OPT_RADAR)
+        mm = self.make()
+        self.assertFalse(mm.RADAR)
+        self.assertIn(self.prog.fefront.OPT_RADAR, feview.fe_options(fe))
+        self.assertNotIn(self.prog.fefront.OPT_RADAR, feview.fe_options(mm))
+
+    def test_gloves_only_on_the_radar_and_on_the_parents_that_play_online(self):
+        run, feradar, onlinebar = self.radar_env()
+        fe = self.frontend()
+        games = {g["Name"]: g for g in fe.lib.games(fe.lib.systems[0])}
+        self.assertEqual(fe.lib.systems[0]["key"], "mame")
+        sf2 = games["sf2ce"]
+        self.assertIsNone(fe.row_side(sf2, 0, None))               # fora do radar, sem luvas
+        fe.radar = feradar.Radar("X", make_online=lambda n: self.shots.FakeOnline())
+        fe.radar.tick()
+        self.assertIsNotNone(fe.row_side(sf2, 0, None))
+        self.assertIsNone(fe.row_side(sf2, 1, None))               # o clone (nivel 1), nao
+        self.shots.write_savestate_list({"kof98"})
+        self.addCleanup(self.shots.write_savestate_list)
+        fe.radar_ids.clear()
+        self.assertIsNone(fe.row_side(sf2, 0, None))               # sem save state no driver
+        self.assertIsNotNone(fe.row_side(games["kof98"], 0, None))
+        grey = fe.glove_icon(False)
+        self.assertIsNot(fe.glove_icon(fe.radar.lit("mame:kof98")), grey)
+        fe.radar.set_on(False)                                   # desligado (Tab ou OSD): somem
+        self.assertIsNone(fe.row_side(games["kof98"], 0, None))
+        fe.radar.stop()
+
+    def test_the_online_tile_opens_the_matchmaker_on_the_games_card(self):
+        # No menu do jogo, com o radar ligado e num jogo que joga online (o
+        # pai), o azulejo ONLINE depois do PLAY, com quantos estao nele; ele
+        # abre o Matchmaker no cartao do jogo (--game).
+        run, feradar, onlinebar = self.radar_env()
+        fe = self.frontend()
+        games = {g["Name"]: g for g in fe.lib.games(fe.lib.systems[0])}
+        self.assertIsNone(fe.online_tile(games["sf2ce"]))                  # fora do radar
+        online = self.shots.FakeOnline()
+        fe.radar = feradar.Radar("X", make_online=lambda n: online)
+        fe.radar.tick()
+        tile = fe.online_tile(games["sf2ce"])
+        self.assertEqual((tile["gid"], tile["label"]), ("mame:sf2ce", "ONLINE: 8 ON THE RADAR"))
+        self.assertEqual(fe.online_tile(games["1944"])["label"], "ONLINE")
+        clone = next(g for g in games.values() if g.get("CloneOf"))
+        self.assertIsNone(fe.online_tile(clone))                             # so o pai
+        opened = []
+        fe.launch = lambda argv=None, game=None, media=False: opened.append(argv)
+        self.addCleanup(setattr, self.prog.fefront, "MATCHMAKER", self.prog.fefront.MATCHMAKER)
+        self.prog.fefront.MATCHMAKER = sys.executable
+        fe.cursor = next(i for i, r in enumerate(fe.rows) if r[0] is not None and r[0]["Name"] == "sf2ce"
+                         and r[1] == 0 and not fe.fd.group_item(r[2]))
+        fe.overlay, fe.ov = "popup", {"sel": 0}
+        fe.shot = "x"                                     # (sem a animacao do aperto)
+        kinds = [t["kind"] for t in fe.popup_tiles()]
+        self.assertEqual(kinds[:2], ["play", "online"])
+        fe.act("right")
+        fe.act("b1")
+        self.assertEqual(opened, [[sys.executable, "--game", "mame:sf2ce"]])
+        fe.radar.stop()
+        # O Matchmaker com --game: conectado, o cartao do jogo, sem os guias.
+        self.online = self.shots.FakeOnline()
+        mm = self.prog.Matchmaker(types.SimpleNamespace(shot="x", game="mame:xmen"),
+                                  library=self.shots.fake_library(None), online=self.online,
+                                  check=lambda: "ok", netplay_core=lambda k: k == "retroarch/fbneo", nick="FLIPEROS")
+        self.assertIsNone(mm.overlay)
+        self.assertEqual((mm.card or {}).get("id"), "mame:xmen")
+        mm2 = self.prog.Matchmaker(types.SimpleNamespace(shot="x", game="../etc"),
+                                   library=self.shots.fake_library(None), online=self.shots.FakeOnline(),
+                                   check=lambda: "ok", netplay_core=lambda k: False, nick="FLIPEROS")
+        self.assertIsNone(mm2.card)
+
+    def test_in_the_game_the_notice_goes_to_the_osd_and_start_closes_it(self):
+        run, feradar, onlinebar = self.radar_env()
+        fe = self.frontend()
+        online = self.shots.FakeOnline()
+        fe.radar = feradar.Radar("X", make_online=lambda n: online)
+        fe.radar.tick()
+        g = next(g for g in fe.lib.games(fe.lib.systems[0]) if g["Name"] == "sf2ce")
+        radar = fe.radar_in_game(g)
+        self.assertEqual(online.sent[-1][1]["game"], "mame:sf2ce")
+        online.inbox = [{"t": "party", "op": "favourite", "party": "p1", "game": "mame:kof98", "ft": None,
+                         "host": {"nick": "MANGO", "tag": "a7k2"}}]
+        self.assertFalse(fe.radar_game_tick(radar))
+        state = read_json(os.path.join(run, onlinebar.STATE))
+        self.assertEqual((state["kind"], state["head"], state["fill"]), ("join", "PARTY IN A FAVOURITE", 0.0))
+        self.assertNotEqual(state["game"], "mame:kof98")             # o titulo da lista
+        fe.radar_start_held = time.monotonic() - onlinebar.HOLD_SECONDS
+        self.assertTrue(fe.radar_game_tick(radar))
+        self.assertFalse(os.path.exists(os.path.join(run, onlinebar.STATE)))
+        fe.radar_game_end(radar)
+        self.assertEqual(online.sent[-1][1]["game"], None)
+        # O jogo de uma party do link (a rede local): sem radar nele.
+        fe.link_game = g
+        self.assertIsNone(fe.radar_in_game(g))
+        fe.link_game = None
+        # De volta ao frontend: o Matchmaker abre com --join no aviso.
+        opened = []
+        status = os.path.join(run, feradar.STATUS)
+        fe.launch = lambda argv=None, game=None, media=False: opened.append((argv, os.path.exists(status)))
+        self.addCleanup(setattr, self.prog.fefront, "MATCHMAKER", self.prog.fefront.MATCHMAKER)
+        self.prog.fefront.MATCHMAKER = sys.executable
+        fe.radar_tick(time.monotonic())
+        argv, shown = opened[0]
+        self.assertEqual(argv[:2], [sys.executable, "--join"])
+        self.assertEqual(json.loads(argv[2])["party"], "p1")
+        self.assertFalse(shown)                         # no Matchmaker, o Online radar some da OSD
+        self.assertTrue(os.path.exists(status))         # e volta depois
+        fe.radar.stop()
+
+    def test_in_a_party_or_a_duel_no_notice_comes(self):
+        # Os avisos de antes saem ao entrar na party (nao voltam depois dela) e
+        # nenhum novo entra enquanto se esta nela, nem entrando.
+        mm = self.with_parties(self.make())
+        now = time.monotonic()
+        fav = {"t": "party", "op": "favourite", "party": "p7", "game": "mame:sf2ce", "ft": None,
+               "host": {"nick": "MANGO", "tag": "a7k2"}, "places": "1/4", "max": 4}
+        mm.on_favourite(fav, now)
+        self.assertEqual(len(mm.fav_notices), 1)
+        self.card_on(mm, "mame:xmen")
+        mm.card["sel"] = [t["kind"] for t in mm.card["tiles"]].index("party")
+        mm.act("b1")
+        self.assertIsNotNone(mm.pending)
+        self.assertEqual((mm.fav_notices, mm.fav_notice), ([], None))
+        mm.on_favourite(dict(fav, party="p8"), now)
+        mm.on_duel_msg({"t": "duel", "op": "fist", "game": "mame:sf2ce", "ft": 3,
+                        "from": {"id": 42, "nick": "OTTER", "tag": "b52c"}}, now)
+        self.assertEqual(mm.fav_notices, [])
+        mm.leave_party()
+        mm.on_favourite(dict(fav, party="p9"), now)
+        self.assertEqual([n["party"] for n, _ in mm.fav_notices], ["p9"])
+
+    def test_the_radar_opens_it_straight_into_the_party(self):
+        # O radar do frontend (START segurado no aviso) abre o Matchmaker com
+        # --join: conectado, direto para a party do aviso, sem os guias.
+        notice = {"party": "p9", "game": "mame:xmen", "places": "1/4", "max": 4,
+                  "host": {"nick": "MANGO", "tag": "a7k2"}}
+        self.assertEqual(self.prog.parse_join(json.dumps(notice)), notice)
+        for bad in (None, "", "not json", "[]", json.dumps({"party": "p9"}), json.dumps({"party": "p9", "game": "x"}),
+                    json.dumps({"party": 9, "game": "mame:xmen"})):
+            self.assertIsNone(self.prog.parse_join(bad), bad)
+        self.with_parties(self.make())              # (o felink com o perfil de party falso)
+        self.online = self.shots.FakeOnline()
+        mm = self.prog.Matchmaker(types.SimpleNamespace(shot="x", join=json.dumps(notice)),
+                                  library=self.shots.fake_library(None), online=self.online,
+                                  check=lambda: "ok", netplay_core=lambda k: k == "retroarch/fbneo", nick="FLIPEROS")
+        self.assertIsNone(mm.overlay)
+        self.assertEqual((mm.pending or {}).get("op"), "join")
+        self.assertIn(("send", {"t": "party", "op": "join", "party": "p9"}), self.online.sent)
+        self.assertIsNone(mm.join_first)
+        # A marca de Matchmaker aberto (o radar para): escrita e apagada.
+        run = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, run)
+        import onlinebar
+        self.assertFalse(onlinebar.matchmaker_running(run))
+        onlinebar.mark_matchmaker(True, run)
+        self.assertTrue(onlinebar.matchmaker_running(run))
+        onlinebar.mark_matchmaker(False, run)
+        self.assertFalse(onlinebar.matchmaker_running(run))
+
+    def test_the_host_plays_its_game_while_it_waits(self):
+        # Alone in its party's room, the host plays the game (no network) and
+        # the OSD shows the wait (the state file); someone arriving closes the
+        # game and the room is back. Once per party.
+        run = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, run)
+        os.environ["XDG_RUNTIME_DIR"] = run
+        import onlinebar
+        mm = self.with_parties(self.make())
+        self.card_on(mm, "mame:xmen")
+        mm.card["sel"] = [t["kind"] for t in mm.card["tiles"]].index("party")
+        mm.act("b1")
+        mm.pending = None
+        mm.party = self.shots.FakeParty("10.207.3.1", [], self.shots.lobby_of(["10.207.3.1"], role="host"),
+                                        role="host")
+        mm.solo_on = True
+        self.assertTrue(mm.solo_ready())
+        polls, states = [], []
+
+        def outside(argv, should_stop=None):
+            states.append(read_json(os.path.join(run, onlinebar.STATE)))
+            polls.append(should_stop())
+            mm.party.peers = [dict(self.shots.XMEN_PEERS[0])]      # someone arrives
+            polls.append(should_stop())
+        mm.run_outside = outside
+        mm.tick(time.monotonic())
+        self.assertEqual(polls, [False, True])
+        self.assertEqual((states[0]["kind"], states[0]["places"]), ("wait", "1/4"))
+        self.assertFalse(os.path.exists(os.path.join(run, onlinebar.STATE)))
+        self.assertIsNone(mm.solo)
+        mm.party.peers = []
+        self.assertFalse(mm.solo_ready())                            # once per party
 
     def test_a_full_room_counts_down_in_the_middle_and_switches_off_like_a_tv(self):
         mm = self.with_parties(self.make())

@@ -21,7 +21,7 @@ which each cabinet counts on its marquee. A game without a scoreboard has
 plain parties only.
 
 A party that opens is a notice ("favourite") to every player that has its
-game among its favourites (hub.clean_favourites, at most 50) and could come:
+game among its favourites (hub.clean_favourites, at most 200) and could come:
 not the host, not in a party, not knocking, not playing. A host that hides
 its game (SHOW MY GAME off) sends none.
 """
@@ -128,7 +128,8 @@ class Parties:
 
     def fans(self, party):
         """The notice of a party that opened, to whoever has its game among its
-        favourites and is free to come. [(player, message)]."""
+        favourites and is free to come (playing a game counts as free on the
+        radar: a game of its own, not a party). [(player, message)]."""
         host = party.host
         if not host.info.get("show", True):
             return []
@@ -137,7 +138,8 @@ class Parties:
                 "ft": party.ft}
         return [(p, note) for p in list(self.hub.players.values())
                 if p is not host and party.game in getattr(p, "favourites", ())
-                and self.party_of(p) is None and p.id not in self.knocking and p.info.get("state") != "playing"]
+                and self.party_of(p) is None and p.id not in self.knocking
+                and (p.info.get("state") != "playing" or p.info.get("radar"))]
 
     def join(self, player, pid):
         """Into another cabinet's party. (party, [notes]) or (error code, [notes])."""

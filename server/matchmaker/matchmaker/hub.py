@@ -34,10 +34,15 @@ def clean_presence(msg):
     # in the lobbies and the counts what this cabinet plays (nor its party).
     if isinstance(msg.get("show"), bool):
         out["show"] = msg["show"]
+    # The radar: the cabinet is online outside the Matchmaker (the frontend's
+    # radar service). Playing a game of its own it still gets the notice of a
+    # party in a favourite (parties.fans): it can leave that game for it.
+    if isinstance(msg.get("radar"), bool):
+        out["radar"] = msg["radar"]
     return out
 
 
-FAVOURITES_MAX = 50     # the Matchmaker keeps this many favourites (its own, not the frontend's)
+FAVOURITES_MAX = 200    # the frontend's favourites (shared with the Matchmaker since the radar)
 
 
 def clean_favourites(games):
@@ -61,7 +66,7 @@ class Player:
         self.id, self.nick, self.tag, self.send = cab_id, nick, tag, send
         self.info = {"state": "idle", "conn": None, "game": None, "emu": None, "group": None, "kind": None,
                      "score": None, "pct": None, "rtt": None, "open": None, "host": None, "show": True,
-                     "ft": None}
+                     "ft": None, "radar": False}
         self.watching = None
         self.favourites = frozenset()     # clean_favourites: a party in one of them is a notice
         self.duels = {}                   # duels.clean_duels: its favourites with a FT, {game: ft}: its duel cards

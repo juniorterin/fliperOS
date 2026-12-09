@@ -191,6 +191,9 @@ def check(surf, x, y):
         pygame.draw.lines(surf, color, False, [(x + dx, y + 3 + dy), (x + 3 + dx, y + 6 + dy), (x + 8 + dx, y + dy)], 2)
 
 
+SHADOWED = ("ok", "cancel")     # os icones do botao que ganham sombra no escolhido
+
+
 def button(surf, label, cx, y, selected, w=80, icon=None):
     """Um botao de 20 pixels de altura. icon: o nome de um icone de 16
     pixels, desenhado a esquerda do rotulo."""
@@ -205,6 +208,11 @@ def button(surf, label, cx, y, selected, w=80, icon=None):
     img = T.icon(icon, 1) if icon else None
     if img:
         tx = cx - (width(label) + 20) // 2
+        if selected and icon in SHADOWED:
+            # O check verde e o X vermelho no rosa do escolhido: uma sombra
+            # escura de 1 pixel, para a cor nao brigar com o fundo.
+            shadow = pygame.mask.from_surface(img).to_surface(setcolor=T.SPACE + (255,), unsetcolor=(0, 0, 0, 0))
+            surf.blit(shadow, (tx + 1, y + 3))
         surf.blit(img, (tx, y + 2))
         text(surf, label, color, tx + 20, y + 6)
         return

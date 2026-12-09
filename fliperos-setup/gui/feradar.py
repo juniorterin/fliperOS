@@ -1,0 +1,192 @@
+"""O radar online do frontend: com ele ligado (a pergunta depois do guia dos
+controles, Tab > Frontend options > ONLINE RADAR ou o menu da OSD no jogo), o
+gabinete fica no servidor do Matchmaker enquanto se joga. Quem esta online ve
+o jogo daqui; uma party que abre num favorito daqui (os favoritos do frontend,
+os mesmos do Matchmaker) vira um aviso, no frontend ou no jogo (a barra da
+OSD): segurando START onlinebar.HOLD_SECONDS, o jogo fecha e o Matchmaker abre
+direto na party (--join).
+
+Mesma identidade online do Matchmaker (o segredo do feonline): com ele aberto
+(onlinebar.matchmaker_running), o radar sai do servidor e volta depois.
+
+Sem thread propria: o feonline tem a dele; tick() e chamado pelo laco do
+frontend e, no jogo, pelo laco do play()."""
+
+import json
+import os
+import time
+
+import feonline
+import onlinebar
+
+# O que a OSD le (o liga/desliga do menu dela): {"on": bool}; o pedido dela
+# volta no fliperos-radar.cmd ("radar on" / "radar off").
+STATUS, COMMAND = "fliperos-radar.json", "fliperos-radar.cmd"
+NOTICE_TIME = 15.0          # quanto o aviso fica na tela sem ninguem segurar START
+NOTICE_STALE = 60.0         # um aviso mais velho que isso na fila nao aparece
+COUNTS_EVERY = 1.0          # as contagens (as luvas acesas) lidas do feonline
+
+
+def has_network():
+    """Uma rota padrao (cabo ou Wi-Fi): a pergunta do radar so com ela."""
+    return feonline.conn_type() is not None
+
+
+def online_id(system, name):
+    """O id online de um jogo da lista ("mame:sf2ce"), ou None: o mesmo do
+    Matchmaker (mmdata.online_id). O frontend chama daqui, e o que e do
+    online so carrega quando o radar e usado."""
+    import felink
+    import mmdata
+    return mmdata.online_id(system, name, felink.netplay_core, felink.savestate_sets)
+
+
+def nick_of(cfg, cabinet_name):
+    """O apelido online: o do Matchmaker (matchmaker.json nick) ou o nome do gabinete."""
+    nick = cfg.get("nick") if isinstance(cfg, dict) else None
+    return nick if isinstance(nick, str) and nick.strip() else cabinet_name
+
+
+class Radar:
+    def __init__(self, nick, on=True, show=True, make_online=None, folder=None, clock=time.monotonic,
+                 restore_pending=None):
+        self.nick, self.on, self.show = nick, bool(on), show
+        self.make_online = make_online or feonline.Online
+        self.folder = folder
+        self.clock = clock
+        self.restore_pending = restore_pending or (lambda: False)
+        self.online = None
+        self.favs = []
+        self.game = None
+        self.queue = []             # [(aviso, hora)]
+        self.notice = None          # {"msg", "since", "fill"}
+        self.joined = None          # o aviso em que START foi segurado: o frontend abre o Matchmaker
+        self.counts, self.counts_at = {}, 0.0
+        self.write_status()
+
+    # -- o que o frontend chama
+    def set_on(self, on):
+        self.on = bool(on)
+        self.write_status()
+        if not self.on:
+            self.drop()
+
+    def set_favourites(self, ids):
+        self.favs = [g for g in ids if isinstance(g, str)][:feonline.FAV_MAX]
+        if self.online is not None:
+            self.online.favourites(self.favs)
+
+    def playing(self, gid):
+        """O jogo aberto ("mame:sf2ce") ou None (de volta ao frontend)."""
+        self.game = gid
+        if self.online is not None:
+            self.send_presence()
+
+    def lit(self, gid):
+        """Alguem online neste jogo (a luva acesa)."""
+        return bool(gid) and (self.counts.get(gid) or {}).get("players", 0) > 0
+
+    def tick(self, now=None):
+        now = self.clock() if now is None else now
+        word = onlinebar.take_command(self.folder or onlinebar.runtime(), COMMAND)
+        if word in ("radar on", "radar off"):
+            self.set_on(word == "radar on")
+        want = self.on and not onlinebar.matchmaker_running(self.folder) and not self.restore_pending()
+        if want and self.online is None:
+            self.connect()
+        elif not want and self.online is not None:
+            self.drop()
+        if self.online is None:
+            return
+        for m in self.online.take():
+            if m.get("t") == "party" and m.get("op") == "favourite":
+                self.add_notice(m, now)
+        if self.notice is not None and now - self.notice["since"] >= NOTICE_TIME and not self.notice["fill"]:
+            self.notice = None
+        while self.notice is None and self.queue:
+            m, at = self.queue.pop(0)
+            if now - at <= NOTICE_STALE:
+                self.notice = {"msg": m, "since": now, "fill": 0.0, "wall": time.time()}
+        if now - self.counts_at >= COUNTS_EVERY:
+            self.counts_at = now
+            self.counts = self.online.snapshot().get("counts") or {}
+
+    def hold(self, seconds):
+        """START segurado ha tantos segundos (None: solto). Cheio, o aviso vira
+        joined (o frontend fecha o jogo e abre o Matchmaker). True ao encher."""
+        if self.notice is None:
+            return False
+        self.notice["fill"] = 0.0 if seconds is None else min(1.0, seconds / onlinebar.HOLD_SECONDS)
+        if self.notice["fill"] >= 1.0:
+            self.joined, self.notice = self.notice["msg"], None
+            return True
+        return False
+
+    def spec(self, title=None):
+        """A barra do aviso (onlinebar.join_state), ou None sem aviso. title:
+        o nome do jogo pelo id (o da biblioteca), senao o id."""
+        n = self.notice
+        if n is None:
+            return None
+        m = n["msg"]
+        host = m.get("host") or {}
+        return onlinebar.join_state(m["party"], m.get("ft") is not None, host.get("nick") or "?",
+                                    host.get("tag") or "", (title(m["game"]) if title else None) or m["game"], n["fill"],
+                                    since=n.get("wall"))
+
+    def quiet(self):
+        """Numa party (o link da rede local): os avisos que havia saem e os
+        que chegarem tambem, ate ela acabar."""
+        self.queue, self.notice = [], None
+
+    def take_joined(self):
+        j, self.joined = self.joined, None
+        return j
+
+    def stop(self):
+        self.drop()
+        self.hide_status()
+
+    def hide_status(self):
+        """Sem o arquivo, o menu da OSD nao mostra o Online radar."""
+        try:
+            os.unlink(os.path.join(self.folder or onlinebar.runtime(), STATUS))
+        except OSError:
+            pass
+
+    # -- por dentro
+    def add_notice(self, m, now):
+        if not isinstance(m.get("party"), str) or not isinstance(m.get("game"), str):
+            return
+        shown = [self.notice["msg"]] if self.notice else []
+        if any(n.get("party") == m["party"] for n in shown + [n for n, _ in self.queue]):
+            return
+        self.queue.append((m, now))
+
+    def send_presence(self):
+        self.online.presence(state="playing" if self.game else "idle", game=self.game, radar=True, show=self.show)
+
+    def connect(self):
+        try:
+            self.online = self.make_online(self.nick)
+        except OSError:
+            self.online = None
+            return
+        self.online.start()
+        self.send_presence()
+        self.online.favourites(self.favs)
+
+    def drop(self):
+        if self.online is not None:
+            self.online.stop()
+        self.online = None
+        self.queue, self.notice, self.counts = [], None, {}
+
+    def write_status(self):
+        path = os.path.join(self.folder or onlinebar.runtime(), STATUS)
+        try:
+            with open(path + ".tmp", "w") as f:
+                json.dump({"on": self.on}, f)
+            os.replace(path + ".tmp", path)
+        except OSError:
+            pass

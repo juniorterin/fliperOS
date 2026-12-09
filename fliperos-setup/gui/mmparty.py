@@ -17,6 +17,7 @@ import threading
 import time
 
 import felink
+import feportmap
 import fetunnel
 
 RTT_WAIT = 5.0          # o anfitriao espera o ping do tunel ate isso antes de comecar
@@ -141,7 +142,8 @@ class OnlineParty:
         self.host = msg.get("host")                     # o anfitriao (guest)
         self.members = list(msg.get("members") or [])
         self.clock = clock
-        make_tunnel = tunnel_factory or (lambda addr: fetunnel.Tunnel(addr, online.send))
+        make_tunnel = tunnel_factory or (lambda addr: fetunnel.Tunnel(addr, online.send,
+                                                                     portmap=feportmap.PortMap()))
         self.tunnel = make_tunnel(self.addr)
         self.link_factory = link_factory or (lambda: OnlineLink(home, self.tunnel, name))
         self.link = None

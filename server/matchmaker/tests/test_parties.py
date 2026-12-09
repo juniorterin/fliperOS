@@ -209,9 +209,18 @@ class PartyRuleTests(unittest.TestCase):
         self.assertEqual((len(hist), hist[0], hist[-1]), (50, "mame:g59", "mame:g10"))
         self.assertEqual(store.last_played(cab)[0], "mame:g59")
 
-    def test_favourites_are_game_ids_at_most_fifty(self):
-        games = ["mame:g%d" % i for i in range(60)]
-        self.assertEqual(len(clean_favourites(games)), 50)
+    def test_on_the_radar_a_player_in_a_game_of_its_own_gets_the_notice(self):
+        self.b.favourites = self.c.favourites = clean_favourites(["mame:sf2ce"])
+        self.hub.update(self.b, clean_presence({"state": "playing", "game": "mame:kof98", "radar": True}))
+        self.hub.update(self.c, clean_presence({"state": "playing", "game": "mame:kof98"}))   # the Matchmaker's game
+        _, notes = self.parties.open_party(self.a, "mame:sf2ce", "groovymame", 4)
+        self.assertEqual([who.id for who, m in notes if m["op"] == "favourite"], [2])
+        self.assertEqual(self.hub.counts()["mame:kof98"]["players"], 2)       # what it plays: the counts
+        self.assertNotIn("radar", clean_presence({"radar": "yes"}))
+
+    def test_favourites_are_game_ids_at_most_two_hundred(self):
+        games = ["mame:g%d" % i for i in range(260)]
+        self.assertEqual(len(clean_favourites(games)), 200)
         self.assertEqual(clean_favourites(["mame:sf2ce", "mame:sf2ce", "Not A Game", 7]), {"mame:sf2ce"})
         self.assertEqual(clean_favourites("mame:sf2ce"), frozenset())
 

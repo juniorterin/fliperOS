@@ -136,6 +136,15 @@ MINI_TROPHY = ("YYYYYYYY", "OYFYYYYO", ".YFYYYY.", "..YYYY..", "...YY...", "...Y
 # /run/user/<uid>/fliperos-osd-notices: a mesma barra, em laranja, com um
 # triangulo de alerta no circulo, por NOTICE_SECONDS (o texto e mais longo).
 NOTICES_DIR = "fliperos-osd-notices"
+# A barra do online (gui/onlinebar.py): a espera de quem abriu uma party no
+# Matchmaker e joga enquanto isso, e o aviso do radar do frontend (alguem abriu
+# uma party num jogo favorito: segurar START entra). Quem joga deixa o estado em
+# /run/user/<uid>/fliperos-osd-online.json. A barra anima a ONLINE_FPS.
+ONLINE_STATE = "fliperos-osd-online.json"
+# O radar online do frontend (gui/feradar.py): ligado ou nao ({"on": bool}) e
+# o pedido do menu ("radar on" / "radar off").
+RADAR_STATUS, RADAR_COMMAND = "fliperos-radar.json", "fliperos-radar.cmd"
+ONLINE_FPS = 15
 NOTICE_SECONDS = 14.0
 NOTICE_HEADS = ("VIDEO CARD WARNING", "VIDEO CARD", "WARNING")
 WARNING_ICON = """
@@ -522,6 +531,73 @@ def on_screen():
             best = (age, {"pid": int(fields[0]), "fps": fps, "program": fields[2], "core": "" if fields[3] == "-" else fields[3],
                           "runtime": runtime, "uid": int(os.path.basename(runtime)) if os.path.basename(runtime).isdigit() else 0})
     return best[1] if best else None
+
+
+def read_user_json(folder, name):
+    """Um dict JSON de /run/user/<uid>/name, ou None. Como as conquistas:
+    nada de link, so o que e do dono da pasta."""
+    try:
+        owner = os.stat(folder).st_uid
+        fd = os.open(os.path.join(folder, name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != owner:
+            return None
+        data = json.loads(os.read(fd, 8192).decode("utf-8", "replace"))
+    except (OSError, ValueError):
+        return None
+    finally:
+        os.close(fd)
+    return data if isinstance(data, dict) else None
+
+
+def read_online(runtime=None):
+    """O estado da barra do online (o dict do gui/onlinebar.py) de quem esta
+    na tela, ou de qualquer /run/user/<uid> sem runtime; None sem nenhum."""
+    for folder in ([runtime] if runtime else glob.glob(os.path.join(RUN_USER, "*"))):
+        data = read_user_json(folder, ONLINE_STATE)
+        if data is not None and data.get("kind") in ("wait", "join"):
+            data["runtime"] = folder
+            return data
+    return None
+
+
+def read_radar(runtime):
+    """O radar online do frontend de quem esta na tela: True (ligado), False,
+    ou None (sem o frontend com o radar: o item nao aparece)."""
+    data = read_user_json(runtime, RADAR_STATUS) if runtime else None
+    return None if data is None or not isinstance(data.get("on"), bool) else data["on"]
+
+
+def online_command(runtime, word, name=RADAR_COMMAND):
+    """Pede ao radar do frontend "radar on"/"radar off". O arquivo fica do
+    dono da pasta (ele o le e apaga)."""
+    try:
+        owner = os.stat(runtime)
+        dfd = os.open(runtime, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    try:
+        try:
+            os.unlink(name, dir_fd=dfd)
+        except OSError:
+            pass
+        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+        try:
+            os.write(fd, (word + "\n").encode())
+            try:
+                os.fchown(fd, owner.st_uid, owner.st_gid)
+            except OSError:
+                pass
+        finally:
+            os.close(fd)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(dfd)
 
 
 def take_achievements(folder=ACHIEVEMENTS_DIR):
@@ -1086,8 +1162,15 @@ def choice_options(text):
 class Menu:
     """As paginas do menu e o que cada linha faz."""
 
-    def __init__(self, screen, mode, worker, emulator_key=None, gamekeys=None):
+    def __init__(self, screen, mode, worker, emulator_key=None, gamekeys=None, online=None, radar=None):
         self.screen, self.mode, self.worker = screen or {}, mode, worker
+        # A espera da party do Matchmaker (read_online, kind wait): o menu
+        # mostra o radar, o jogo, as vagas e o tempo em cima.
+        self.online = online if (online or {}).get("kind") == "wait" else None
+        self.online_frame = 0
+        # O radar online do frontend (read_radar): True/False liga e desliga
+        # daqui; None, o item nao aparece.
+        self.radar = radar
         # A tecla do menu do emulador na tela (None: sem o botao Emulator
         # menu) e o que fazer depois de fechar: "emulator" (apertar a tecla)
         # ou "quit" (fechar o jogo).
@@ -1224,6 +1307,12 @@ class Menu:
         if step != self.spin:
             self.spin = step
             self.dirty = True
+        # O radar da espera gira: um quadro a cada 1/ONLINE_FPS s.
+        if self.online is not None and self.page["name"] == "main":
+            frame = int(now * ONLINE_FPS)
+            if frame != self.online_frame:
+                self.online_frame = frame
+                self.dirty = True
 
     def rows_main(self):
         """A Configuration e os botoes: Emulator menu (o do proprio emulador,
@@ -1245,6 +1334,8 @@ class Menu:
             # A foto e o video do jogo para o frontend; achar o jogo na lista
             # leva um instante (o Setup), por isso o Enter e lento.
             items.append(("Media capture", ("camera", "GREEN"), self.open_capture))
+        if self.radar is not None:
+            items.append((self.radar_label(), self.radar_icon(), self.toggle_radar))
         items.append(("Close OSD menu", ("close", "RED"), self.close))
         if is_game(self.screen):
             items.append(("Quit", ("quit", "ORANGE"), lambda: self.leave("quit")))
@@ -1255,6 +1346,23 @@ class Menu:
             row.icon = icon
             rows.append(row)
         return rows
+
+    def radar_label(self):
+        return "Online radar: " + ("On" if self.radar else "Off")
+
+    def radar_icon(self):
+        return ("radar", "GREEN" if self.radar else "GRAY")
+
+    def toggle_radar(self):
+        """Liga ou desliga o radar online do frontend (ele le o pedido no
+        laco do jogo); o menu fica aberto, com o valor novo."""
+        if not online_command(self.screen.get("runtime", ""), "radar off" if self.radar else "radar on"):
+            return
+        self.radar = not self.radar
+        for row in self.page["rows"]:
+            if row.label.startswith("Online radar"):
+                row.label, row.icon = self.radar_label(), self.radar_icon()
+        self.dirty = True
 
     # ── Media capture ──
     def open_capture(self):
@@ -2053,6 +2161,12 @@ class Painter:
         extra = extra_of(shown)
         width, height = W - 2 * safe_x, head + len(shown) * self.ROW + 4 + extra
         x, y = (W - width) // 2, H - safe_y - height
+        if page["name"] == "main" and getattr(menu, "online", None) is not None:
+            # A espera da party, em cima do menu: a barra do jogo, parada no
+            # lugar (o radar gira com o menu aberto, Menu.tick).
+            bar_h = 16 if (W < 200 or H < 200) else 24
+            if y - bar_h - 3 >= 0:
+                self.online_bar(menu.online, time.monotonic(), y=y - bar_h - 3, surface=surface)
         pg.draw.rect(surface, t.BG_DEEP + (232,), (x, y, width, height))
         pg.draw.rect(surface, t.PURPLE + (255,), (x, y, width, height), 1)
         import tiny
@@ -2325,6 +2439,7 @@ class Painter:
     ICONS = {
         "back": ("...#....", "..##....", ".#######", "########", ".#######", "..##....", "...#....", "........"),
         "close": ("##....##", ".##..##.", "..####..", "...##...", "..####..", ".##..##.", "##....##", "........"),
+        "radar": ("..####..", ".#....#.", "#..##..#", "#.#..#.#", "#.#.##.#", "#..##..#", ".#....#.", "..####.."),
         "save": (".......#", "......##", ".....##.", "#...##..", "##.##...", ".###....", "..#.....", "........"),
         # As tres linhas de um menu (Emulator menu) e o simbolo de ligar (Quit).
         "menu": ("........", "########", "........", "########", "........", "########", "........", "........"),
@@ -2382,6 +2497,28 @@ class Painter:
     def bar_rgba(self, percent, muted, mode):
         self.theme.set_orientation(read_conf().get("orientation", ""))
         return self.pg.image.tobytes(self.fit(lambda: self.volume_bar(percent, muted), mode), "RGBA")
+
+    def online_bar(self, spec, now, y=None, surface=None):
+        """A barra do online (gui/onlinebar.py) em RGBA: a do tamanho da
+        conquista, com o circulo redondo no tubo (o par da tela logica)."""
+        pg, t = self.pg, self.theme
+        import onlinebar
+        W, H = self.area()
+        if surface is None:
+            surface = pg.Surface((W, H), pg.SRCALPHA)
+        par = (3 / 4 if t.VERTICAL else 4 / 3) / (W / H)
+        if self._star is None:
+            try:
+                self._star = pg.image.load(os.path.join(GUI, "icons", "matchmaker", "fav_12.png"))
+            except (pg.error, OSError):
+                self._star = False
+        onlinebar.draw(pg, t, surface, spec, now, self.font, star=self._star or None, par=par, y=y)
+        return surface
+
+    def online_rgba(self, spec, now, mode):
+        return self.pg.image.tobytes(self.fit(lambda: self.online_bar(spec, now), mode), "RGBA")
+
+    _star = None
 
     def achievement_rgba(self, title, now, mode, kind="cheevo"):
         """Um quadro da animacao (a orientacao e posta uma vez, ao comecar)."""
@@ -2557,6 +2694,8 @@ class Inputs:
 # ── O servico ──────────────────────────────────────────────────────
 
 class Service:
+    online, online_on = None, False         # (a barra do online: tick_online)
+
     def __init__(self):
         self.padkeys = load_padkeys()
         self.worker = Worker()
@@ -2570,6 +2709,12 @@ class Service:
         self.cheevo_queue = []
         self.cheevo = None
         self.cheevo_polled = 0.0
+        # A barra do online (read_online): o estado lido, quando se olhou, se
+        # esta na tela e desde quando anima.
+        self.online = None
+        self.online_polled = 0.0
+        self.online_on = False
+        self.online_t0 = time.monotonic()
         # O Media capture: os avisos da thread que grava (queue: ela escreve,
         # o laco le) e se uma captura esta rodando (o atalho da OSD fica parado
         # para o menu nao sair no video).
@@ -2746,6 +2891,32 @@ class Service:
             self.bar_until = 0.0
             self.screen_file.hide()
 
+    # A barra do online.
+    def tick_online(self):
+        """A espera (WAIT_SHOW s) ou o aviso do radar no jogo, por cima das
+        conquistas (elas esperam, o tempo delas parado). Sem estado, ou o
+        volume por cima: some."""
+        now = time.monotonic()
+        if now - self.online_polled >= 1.0 / ONLINE_FPS:
+            self.online_polled = now
+            screen = on_screen()
+            self.online = read_online(screen.get("runtime")) if screen else None
+            import onlinebar
+            show = (self.online is not None and onlinebar.shown(self.online) and not self.bar_until
+                    and self.bar_allowed(screen))
+            if show:
+                if self.painter is None:
+                    self.painter = Painter()
+                if not self.online_on:
+                    self.painter.theme.set_orientation(read_conf().get("orientation", ""))
+                    self.online_t0 = now
+                self.painter.crop = crop_running(screen)
+                self.screen_file.show(self.painter.online_rgba(self.online, now - self.online_t0, current_mode()))
+            elif self.online_on and not self.bar_until:
+                self.screen_file.hide()
+            self.online_on = show
+        return self.online_on
+
     # A barra das conquistas.
     def collect_achievements(self):
         now = time.monotonic()
@@ -2766,7 +2937,7 @@ class Service:
         volume por cima, a conquista espera (o tempo dela para)."""
         now = time.monotonic()
         if self.cheevo is None:
-            if not self.cheevo_queue or self.bar_until or not self.bar_allowed(on_screen()):
+            if not self.cheevo_queue or self.bar_until or self.online_on or not self.bar_allowed(on_screen()):
                 return
             born, title, *kind = self.cheevo_queue.pop(0)
             if self.painter is None:
@@ -2775,7 +2946,7 @@ class Service:
             self.cheevo = {"title": title, "born": born, "start": now, "last": now, "mode": current_mode(),
                            "kind": kind[0] if kind else "cheevo", "crop": crop_running(on_screen())}
         cheevo = self.cheevo
-        if self.bar_until:
+        if self.bar_until or self.online_on:
             cheevo["start"] += now - cheevo["last"]
             cheevo["last"] = now
             return
@@ -2831,7 +3002,9 @@ class Service:
         if self.painter is None:
             self.painter = Painter()
         gamekeys = self.gamekeys(screen)
-        menu = Menu(screen, current_mode(), self.worker, self.emulator_key(screen), gamekeys)
+        menu = Menu(screen, current_mode(), self.worker, self.emulator_key(screen), gamekeys,
+                    online=read_online(screen.get("runtime")), radar=read_radar(screen.get("runtime")))
+        self.online_on = False
         menu.crop_running = crop_running(screen)
         # O que demora para abrir roda a parte, e o menu segue desenhando o
         # indicador de espera.
@@ -3017,11 +3190,16 @@ class Service:
                 fds.append(self.hotkey.stdout.fileno())
             self.collect_achievements()
             timeout = 1.0 / CHEEVO_FPS if self.cheevo else 0.1 if self.bar_until or self.cheevo_queue else 0.5
+            if self.online_on:
+                timeout = min(timeout, 1.0 / ONLINE_FPS)
+            elif self.online is not None:
+                timeout = min(timeout, 0.25)
             ready = select.select(fds, [], [], timeout)[0]
             words = self.read_control() if self.control in ready else []
             if "volume" in words:
                 self.show_bar()
             self.tick_bar()
+            self.tick_online()
             self.tick_achievement()
             if "open" in words:
                 self.open_menu()
@@ -3062,7 +3240,15 @@ def shot(page, path):
         fw, fh = int(size.group(1)), int(size.group(2))
         mode = {"clock": 6700, "h": [fw, fw + 16, fw + 48, fw + 96], "v": [fh, fh + 3, fh + 6, fh + 20],
                 "interlace": False}
-    menu = Menu({"program": "pcsx2", "core": "", "fps": 59.9}, mode, Worker(), emulator_key=1)
+    # online-wait / online-join: a barra do online no jogo; online-menu: o menu
+    # com a espera da party em cima (FLIPEROS_OSD_SHOT_TIME: os segundos da
+    # animacao; FLIPEROS_OSD_SHOT_FILL: a linha do START do aviso).
+    import onlinebar
+    when = float(os.environ.get("FLIPEROS_OSD_SHOT_TIME", "0.6"))
+    wait = onlinebar.wait_state("SF2 CHAMPION EDITION", "1/2", since=time.time() - 42)
+    online = wait if page == "online-menu" else None
+    menu = Menu({"program": "pcsx2", "core": "", "fps": 59.9}, mode, Worker(), emulator_key=1, online=online,
+                radar=True if os.environ.get("FLIPEROS_OSD_SHOT_RADAR") == "1" else None)
     # FLIPEROS_OSD_SHOT_SPIN=N: o indicador de espera no passo N do aro.
     spin = os.environ.get("FLIPEROS_OSD_SHOT_SPIN", "")
     if spin.isdigit():
@@ -3070,6 +3256,13 @@ def shot(page, path):
     painter.theme.set_orientation(read_conf().get("orientation", ""))
     if page in ("volume", "mute"):
         canvas = painter.fit(lambda: painter.volume_bar(60, page == "mute"), mode)
+    elif page == "online-wait":
+        canvas = painter.fit(lambda: painter.online_bar(wait, when), mode)
+    elif page == "online-join":
+        fill = float(os.environ.get("FLIPEROS_OSD_SHOT_FILL", "0.55"))
+        join = onlinebar.join_state("p1", os.environ.get("FLIPEROS_OSD_SHOT_DUEL") == "1", "MANGO", "a7k2",
+                                    "STREET FIGHTER II'", fill)
+        canvas = painter.fit(lambda: painter.online_bar(join, when), mode)
     elif page in ("keys", "keys-capture"):
         # Controller configuration de um jogo custom: um .key de exemplo
         # (FLIPEROS_OSD_SHOT_KEYS, ou o de dentro) e, em keys-capture, a
@@ -3102,7 +3295,7 @@ def shot(page, path):
         when = float(os.environ.get("FLIPEROS_OSD_SHOT_TIME", "1.5"))
         canvas = painter.fit(lambda: painter.achievement_bar(title, when, "capture"), mode)
     else:
-        if page != "main":
+        if page not in ("main", "online-menu"):
             menu.open_page(page)
             if page == "capture":
                 menu.status = "STREET FIGHTER II TURBO"

@@ -91,7 +91,12 @@ COLS = 3                     # as colunas da grade (o GRID_COLS do feview.py)
 # As linhas do Tab: 0 a 4 do jogo, e as do frontend (os minutos por ficha so
 # com o modo comercial ligado). A ordem e a do feview.FE_OPTIONS.
 (OPT_MODE, OPT_TRANSITION, OPT_CLONES, OPT_FOLDERS, OPT_HIDDEN, OPT_CONTROLS, OPT_SOUNDS, OPT_POWER,
- OPT_COMMERCIAL, OPT_COIN) = range(5, 15)
+ OPT_RADAR, OPT_COMMERCIAL, OPT_COIN) = range(5, 16)
+# O radar online (gui/feradar.py): o Matchmaker aberto por ele (--join) e o
+# START segurado no jogo, lido pelo fliperos-buttons watch.
+MATCHMAKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fliperos-matchmaker")
+MM_CONFIG = os.path.join(os.path.expanduser("~"), ".config", "fliperos", "matchmaker.json")
+RADAR_FAVS_EVERY = 2.0
 # O som de cada botao (Tab > Frontend options > Frontend sounds): o cursor
 # andando, entrar e voltar. O que abre uma pergunta toca o alerta.
 SOUND_OF = {"up": "move", "down": "move", "left": "move", "right": "move", "b3": "move", "b6": "move",
@@ -345,6 +350,7 @@ class Frontend:
     CAPTION = "FliperOS"
     LAN_LINK = True
     MEDIA = True
+    RADAR = True        # o radar online (o Matchmaker, com o servidor dele, nao)
 
     def __init__(self, args):
         if args.shot:
@@ -456,6 +462,13 @@ class Frontend:
         self.parties_open = set()  # (sistema, jogo) do alto com as parties abertas
         # Tab > Frontend options > Show clones (gravado no frontend.json).
         self.show_clones = cfg.get("clones", True) is not False
+        # O radar online: a pergunta vem a cada abertura (depois do guia, com
+        # rede); True/False a ultima resposta (Tab > Frontend options > ONLINE RADAR).
+        self.radar_cfg = cfg.get("radar") if cfg.get("radar") in (True, False) else None
+        self.radar = None
+        self.radar_asked = False   # a pergunta do radar ja veio nesta abertura
+        self.radar_ids = {}
+        self.radar_favs_at = 0.0
         # Tab > Frontend options > Group by folder: na lista, os jogos de uma
         # subpasta (o FBNeo, ~/roms/fbneo/nes) debaixo de um cabecalho da pasta
         # que abre e fecha, como os clones (in_folder).
@@ -943,7 +956,7 @@ class Frontend:
                      "game": g["Name"] if g else None, "positions": self.positions,
                      "clones": self.show_clones, "folders": self.group_folders, "exit_key": self.exit_key, "exit_combo": self.exit_combo,
                      "menu_key": self.menu_key, "menu_combo": self.menu_combo, "shortcuts": 1,
-                     "power_exit": self.power_exit, "commercial": self.commercial,
+                     "power_exit": self.power_exit, "radar": self.radar_cfg, "commercial": self.commercial,
                      "coin_minutes": self.coin_minutes, "credit_until": self.credit_until,
                      "controls": self.input.binds, "panel_layout": self.guide_manual["panel"],
                      "guide": self.guide_manual["kind"], "joypad_layout": self.guide_manual["joypad"],
@@ -1663,6 +1676,14 @@ class Frontend:
         if o == "guide":
             if a not in ("up", "down", "left", "right"):
                 self.overlay = None
+                self.after_guide()
+            return None
+        if o == "radarask":
+            if a in ("left", "right", "up", "down"):
+                self.ov["sel"] ^= 1
+            elif a in ("b1", "b2"):
+                self.overlay = None
+                self.radar_answer(a == "b1" and self.ov["sel"] == 0)
             return None
         if o == "controls":
             return self.controls_act(a)
@@ -1756,6 +1777,12 @@ class Frontend:
                         self.open_more()
                 elif kind == "cheevos":
                     self.open_cheevos()
+                elif kind == "online":
+                    if animated:
+                        self.ov["act"], self.ov["act_tile"] = (kind, now), tile
+                    else:
+                        self.overlay = None
+                        self.open_matchmaker_game(tile["gid"])
                 elif kind in ("link", "new", "join", "closed"):
                     if animated:
                         # O aperto toca antes do efeito (popup_act_done): pisca em
@@ -1839,6 +1866,8 @@ class Frontend:
                 self.power_exit = not self.power_exit
                 self.remember()
                 self.say("POWER BUTTON CLOSES THE GAME" if self.power_exit else "POWER BUTTON OFF IN GAMES", 2.2)
+            elif sel == OPT_RADAR and a in ("left", "right", "b1"):
+                self.radar_answer(self.radar_cfg is not True)
             elif sel == OPT_COMMERCIAL and a in ("left", "right", "b1"):
                 self.commercial = not self.commercial
                 self.say("COMMERCIAL MODE ON" if self.commercial else "COMMERCIAL MODE OFF")
@@ -2441,6 +2470,9 @@ class Frontend:
         primeiro). Sem outro gabinete na rede, nada de link: so o PLAY."""
         g = self.game()
         tiles = [{"kind": "play", "label": "PLAY"}]
+        online = self.online_tile(g)
+        if online is not None:
+            tiles.append(online)
         prof = self.link_profile(g)
         if prof and self.link.others():
             net = bool(prof.get("netplay"))
@@ -3329,7 +3361,7 @@ class Frontend:
             pass
         self.close()
         started = time.monotonic()
-        ended = self.play(argv)
+        ended = self.play(argv, game=g)
         played = time.monotonic() - started
         if played > 10 and g:
             self.lib.played(g, played)
@@ -3351,7 +3383,7 @@ class Frontend:
         if ended:
             self.say(ended, 3)
 
-    def play(self, argv):
+    def play(self, argv, game=None):
         """Abre o jogo e espera ele fechar. Enquanto isso: o atalho que o
         fecha (Tab > Frontend options), as fichas e o fim do tempo do modo
         comercial, e o arquivo do botao de desligar (FLIPEROS_POWERKEY
@@ -3391,8 +3423,11 @@ class Frontend:
                     f.write("%d\n" % proc.pid if self.power_exit else "hold\n")
             except OSError:
                 mark = None
+        radar = self.radar_in_game(game) if game else None    # (sem jogo, ex. um programa: sem radar)
         try:
             while proc.poll() is None:
+                if radar is not None and self.radar_game_tick(radar) and "kill" not in state:
+                    self.stop(proc, state)       # START segurado no aviso: o Matchmaker abre
                 if state.pop("exit", False):
                     self.stop(proc, state)
                 elif self.commercial and self.left() <= 0 and "time" not in state:
@@ -3416,7 +3451,245 @@ class Frontend:
                     os.unlink(mark)
                 except OSError:
                     pass
+            if radar is not None:
+                self.radar_game_end(radar)
         return "TIME IS UP - INSERT COIN" if state.get("time") else None
+
+    # ── O radar online (gui/feradar.py) ──
+    def after_guide(self):
+        """O guia dos controles fechou: com rede, a pergunta do radar online,
+        toda vez que o frontend abre (uma vez por abertura; o guia aberto de
+        novo pelo Tab nao pergunta)."""
+        if not self.RADAR or self.shot or self.radar_asked:
+            return
+        self.radar_asked = True
+        import feradar
+        if feradar.has_network():
+            self.overlay, self.ov = "radarask", {"sel": 0}
+            self.sfx.play("alert")
+
+    def radar_answer(self, on):
+        self.radar_cfg = bool(on)
+        self.remember()
+        if on:
+            self.radar_start()
+            self.say("ONLINE RADAR ON", 2)
+        else:
+            if self.radar is not None:
+                self.radar.set_on(False)
+            self.say("ONLINE RADAR OFF", 2)
+
+    def radar_start(self):
+        if not self.RADAR or self.shot:
+            return
+        if self.radar is not None:
+            self.radar.set_on(True)
+            return
+        import feident
+        import felink
+        import feradar
+        try:
+            with open(MM_CONFIG, encoding="utf-8") as f:
+                mm = json.load(f)
+        except (OSError, ValueError):
+            mm = {}
+        mm = mm if isinstance(mm, dict) else {}
+        nick = feradar.nick_of(mm, felink.cabinet_name(felink.machine_id()))
+        self.radar = feradar.Radar(nick, show=mm.get("show_game") is not False,
+                                   restore_pending=feident.pending_restore)
+        self.radar_favs_at = 0.0
+
+    def in_link_party(self):
+        """Na sala da party do link (a rede local) ou no jogo dela."""
+        return getattr(self, "link_game", None) is not None or self.overlay in ("lobby", "transfer")
+
+    def radar_in_game(self, game):
+        """O jogo abrindo com o radar ligado: o servidor sabe o jogo, e o
+        fliperos-buttons watch le o START (o aviso na OSD). None sem radar."""
+        radar = self.radar
+        if radar is None or not radar.on or not game or not game.get("_system") or self.in_link_party():
+            return None             # (o jogo de uma party do link: sem aviso do radar)
+        radar.playing(self.online_id(game) or "%s:%s" % (game["_system"].get("key"), game.get("Name", "")))
+        self.radar_start_held = None
+        self.radar_shown = False
+        self.radar_watch = None
+        if os.access(BUTTONS_TOOL, os.X_OK):
+            try:
+                self.radar_watch = subprocess.Popen([BUTTONS_TOOL, "watch"], stdin=subprocess.DEVNULL,
+                                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            except OSError:
+                self.radar_watch = None
+        if self.radar_watch is not None:
+            watch = self.radar_watch
+
+            def read():
+                # START sozinho (de qualquer jogador): desde quando.
+                for line in watch.stdout:
+                    try:
+                        pressed = json.loads(line)
+                    except ValueError:
+                        continue
+                    alone = any(v == ["start"] for v in pressed.values()) if isinstance(pressed, dict) else False
+                    if not alone:
+                        self.radar_start_held = None
+                    elif self.radar_start_held is None:
+                        self.radar_start_held = time.monotonic()
+            threading.Thread(target=read, daemon=True).start()
+        return radar
+
+    def radar_game_tick(self, radar):
+        """No laco do jogo (0,1 s): o servidor, o aviso na OSD e o START.
+        True quando o START encheu a barra (o jogo fecha)."""
+        import onlinebar
+        now = time.monotonic()
+        radar.tick(now)
+        if radar.notice is None:
+            if self.radar_shown:
+                onlinebar.clear_state()
+                self.radar_shown = False
+            return radar.joined is not None
+        since = self.radar_start_held
+        if radar.hold(None if since is None else now - since):
+            onlinebar.clear_state()
+            self.radar_shown = False
+            return True
+        onlinebar.write_state(radar.spec(self.game_title))
+        self.radar_shown = True
+        return False
+
+    def radar_game_end(self, radar):
+        import onlinebar
+        if self.radar_shown:
+            onlinebar.clear_state()
+        watch, self.radar_watch = self.radar_watch, None
+        if watch is not None:
+            watch.terminate()
+            try:
+                watch.wait(2)
+            except subprocess.TimeoutExpired:
+                watch.kill()
+        radar.playing(None)
+
+    def online_id(self, game):
+        """O id online de um jogo da lista ("mame:sf2ce"), ou None (guardado)."""
+        system = game.get("_system") or {}
+        key = (system.get("key"), game.get("Name"))
+        if key not in self.radar_ids:
+            import feradar
+            self.radar_ids[key] = feradar.online_id(system, game.get("Name"))
+        return self.radar_ids[key]
+
+    def radar_tick(self, now):
+        """Os favoritos (de novo a cada RADAR_FAVS_EVERY s, se mudaram), o
+        servidor e o aviso. Segurar START no aviso: o Matchmaker abre nele."""
+        radar = self.radar
+        if radar is None:
+            return
+        if now - self.radar_favs_at >= RADAR_FAVS_EVERY:
+            self.radar_favs_at = now
+            ids = []
+            for key, name in sorted(self.lib.favourites()):
+                system = next((s for s in self.lib.systems if s.get("key") == key), None)
+                gid = self.online_id({"Name": name, "_system": system}) if system else None
+                if gid:
+                    ids.append(gid)
+            if ids != radar.favs:
+                radar.set_favourites(ids)
+        radar.tick(now)
+        if self.in_link_party():
+            radar.quiet()               # numa party do link, nada de aviso do radar
+        if radar.on != (self.radar_cfg is True):
+            # Ligado ou desligado no menu da OSD: o Tab mostra o mesmo.
+            self.radar_cfg = radar.on
+            self.remember()
+        if radar.notice is not None and not self.overlay:
+            radar.hold(self.input.held("start"))
+        joined = radar.take_joined()
+        if joined is not None:
+            self.open_matchmaker(joined)
+
+    def radar_spec(self):
+        if self.radar is None or self.radar.notice is None or self.overlay:
+            return None
+        return self.radar.spec(self.game_title)
+
+    def game_title(self, gid):
+        """O titulo de um jogo pelo id online: o da lista daqui, senao o set."""
+        page, _, name = (gid or "").partition(":")
+        for system in self.lib.systems:
+            for g in self.lib.games(system) if system.get("key") == page else ():
+                if (g.get("Name") or "").lower() == name:
+                    return g.get("Title") or g.get("Name")
+        return name.upper() or None
+
+    def online_tile(self, g):
+        """O azulejo ONLINE do menu do jogo (com o radar ligado, num jogo que
+        joga online, so o pai): abre o Matchmaker no cartao dele."""
+        radar = self.radar
+        if (radar is None or not radar.on or not g or g.get("CloneOf") or getattr(self, "version", None)
+                or not self.RADAR or not g.get("_system")):
+            return None
+        gid = self.online_id(g)
+        if gid is None:
+            return None
+        n = (radar.counts.get(gid) or {}).get("players", 0)
+        return {"kind": "online", "label": "ONLINE: %d ON THE RADAR" % n if n else "ONLINE", "gid": gid}
+
+    def open_matchmaker_game(self, gid):
+        """O azulejo ONLINE: o Matchmaker abre no cartao do jogo (--game)."""
+        self.open_matchmaker(None, ["--game", gid])
+
+    def open_matchmaker(self, notice, args=None):
+        """O aviso segurado: o Matchmaker abre direto na party dele (--join) e,
+        ao sair dele, o frontend volta. O radar para enquanto ele roda (o pid
+        dele em onlinebar.MATCHMAKER_PID)."""
+        if not os.access(MATCHMAKER, os.X_OK):
+            self.say("THE MATCHMAKER IS NOT INSTALLED", 3)
+            return
+        radar = self.radar
+        if radar is not None:
+            radar.drop()                 # (a mesma identidade online: um link so)
+            radar.hide_status()          # no Matchmaker, a OSD nao mostra o Online radar
+        try:
+            self.launch(argv=[MATCHMAKER] + (args or ["--join", json.dumps(notice)]), media=True)
+        finally:
+            if radar is not None:
+                radar.write_status()
+
+    def row_side(self, game, level, extra):
+        """As luvas na ponta da linha de um jogo que joga online (so o pai),
+        so com o radar online ligado: cinza, ou vermelha e azul com alguem
+        nele."""
+        radar = self.radar
+        if radar is None or not radar.on or level != 0 or not self.RADAR or self.shot or not game.get("_system"):
+            return None
+        gid = self.online_id(game)
+        if gid is None:
+            return None
+        lit = radar.lit(gid)
+        img = self.glove_icon(lit)
+        if img is None:
+            return None
+        w = img.get_width()
+        return (w, lambda ui, right, y, on: ui.blit(img, (right - w + 1, y + 1)), None)
+
+    def glove_icon(self, lit):
+        cache = getattr(self, "_gloves", None)
+        if cache is None:
+            pg = self.pg
+            try:
+                img = pg.image.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons",
+                                                 "matchmaker", "gloves_10.png")).convert_alpha()
+            except (pg.error, OSError):
+                img = None
+            grey = None
+            if img is not None:
+                grey = img.copy()
+                tint = pg.Surface(img.get_size(), pg.SRCALPHA)
+                tint.fill(self.T.COMMENT + (255,))
+                grey.blit(tint, (0, 0), special_flags=pg.BLEND_RGBA_MULT)
+            cache = self._gloves = {True: img, False: grey}
+        return cache[lit]
 
     def stop(self, proc, state, sig=signal.SIGTERM):
         """Fecha o jogo: ele e o que esta abaixo dele (o X, o emulador); quem
@@ -3494,6 +3767,11 @@ class Frontend:
             self.launching = True
         elif kind == "more":
             self.open_more()
+        elif kind == "online":
+            tile = self.ov.pop("act_tile", None)
+            self.overlay = None
+            if tile:
+                self.open_matchmaker_game(tile["gid"])
         elif kind in ("link", "new", "join", "closed"):
             tile = self.ov.pop("act_tile", None)
             self.ov.pop("act", None)
@@ -3603,11 +3881,15 @@ class Frontend:
                 # pessoa estava e vale ali, no primeiro aperto.
                 self.attract_next = None
                 self.attract_restore()
+            if self.radar_spec() is not None:
+                acts = [a for a in acts if a != "start"]     # o START e do aviso do radar (segurar)
             for a in acts:
                 self.sfx_for(a)
                 r = self.act(a)
                 if r == "quit":
                     self.remember()
+                    if self.radar is not None:
+                        self.radar.stop()
                     # Fora do frontend (o menu): o marquee sai do sistema e toca
                     # a animacao do logo.
                     if not self.shot:
@@ -3630,6 +3912,7 @@ class Frontend:
             self.tick(now)
             self.sound_tick(now)
             self.link_tick(now)
+            self.radar_tick(now)
             self.capture_tick(now)
             # O tempo do modo comercial acabou aqui no frontend.
             paid = self.commercial and self.left() > 0

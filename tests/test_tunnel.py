@@ -21,6 +21,7 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO, "fliperos-setup", "gui"))
 
 import fenat  # noqa: E402
+import feportmap  # noqa: E402
 import fetunnel  # noqa: E402
 
 
@@ -35,6 +36,98 @@ def load_helper():
 
 KEY_A = "GWwsUIofvw22emdqS4PgArITY8kYDolsuSKaKL7YjU0="
 KEY_B = "UpvOj/bJOdYUk+lNABYGhzmDFRBhAP78OomviJHbPCg="
+
+
+class FakePortMap:
+    def __init__(self, addr):
+        self.addr, self.calls = addr, []
+
+    def open(self, port):
+        self.calls.append(("open", port))
+        return self.addr
+
+    def close(self):
+        self.calls.append(("close",))
+
+
+class PortMapTests(unittest.TestCase):
+    """The tunnel's port opened in the home router (feportmap.py): NAT-PMP,
+    then UPnP IGD, both answered here by fakes."""
+
+    def test_natpmp_maps_the_udp_port(self):
+        import struct
+        asked = []
+
+        def ask(gateway, request, size, tries=2):
+            asked.append(request)
+            if request[1] == 0:
+                return struct.pack("!BBHI", 0, 128, 0, 77) + socket.inet_aton("189.9.9.9")
+            _, _, _, inner, outer, life = struct.unpack("!BBHHHI", request)
+            return struct.pack("!BBHIHHI", 0, 129, 0, 77, inner, 41000 if life else 0, life)
+        self.assertEqual(feportmap.natpmp_map("192.168.1.1", 40000, ask=ask), ("189.9.9.9", 41000))
+        self.assertEqual(struct.unpack("!BBHHHI", asked[1]), (0, 1, 0, 40000, 40000, feportmap.LEASE))
+        feportmap.natpmp_unmap("192.168.1.1", 40000, ask=ask)
+        self.assertEqual(struct.unpack("!BBHHHI", asked[2])[3:], (40000, 0, 0))
+        # A router behind another NAT (a private "public" address), or an error: nothing.
+        def private(gateway, request, size, tries=2):
+            return struct.pack("!BBHI", 0, 128, 0, 1) + socket.inet_aton("100.64.0.9")
+        self.assertIsNone(feportmap.natpmp_map("192.168.1.1", 40000, ask=private))
+        self.assertIsNone(feportmap.natpmp_map("192.168.1.1", 40000, ask=lambda *a, **k: None))
+
+    IGD_XML = b"""<root><device><serviceList><service>
+<serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType>
+<controlURL>/ctl/IPConn</controlURL></service></serviceList></device></root>"""
+
+    def test_upnp_maps_the_udp_port(self):
+        posts = []
+
+        def post(url, body, headers):
+            posts.append((url, headers["SOAPAction"], body))
+            if "GetExternalIPAddress" in body:
+                return "<NewExternalIPAddress>189.9.9.9</NewExternalIPAddress>"
+            return "<u:AddPortMappingResponse/>"
+        got = feportmap.igd_map(40000, "192.168.1.10", find=lambda: "http://192.168.1.1:5000/rootDesc.xml",
+                                fetch=lambda url: self.IGD_XML, post=post)
+        self.assertEqual(got[:2], ("189.9.9.9", 40000))
+        self.assertEqual(posts[1][0], "http://192.168.1.1:5000/ctl/IPConn")
+        self.assertIn("#AddPortMapping", posts[1][1])
+        for part in ("<NewProtocol>UDP</NewProtocol>", "<NewInternalClient>192.168.1.10</NewInternalClient>",
+                     "<NewExternalPort>40000</NewExternalPort>"):
+            self.assertIn(part, posts[1][2])
+        feportmap.igd_unmap(40000, got[2], post=post)
+        self.assertIn("#DeletePortMapping", posts[2][1])
+        # UPnP off in the router (a Fault), or no router answering: nothing.
+        fault = lambda url, body, headers: ("<NewExternalIPAddress>189.9.9.9</NewExternalIPAddress>"
+                                            if "GetExternal" in body else "<s:Fault/>")
+        self.assertIsNone(feportmap.igd_map(40000, "192.168.1.10", find=lambda: "http://192.168.1.1/x.xml",
+                                            fetch=lambda url: self.IGD_XML, post=fault))
+        self.assertIsNone(feportmap.igd_map(40000, "192.168.1.10", find=lambda: None))
+
+    def test_natpmp_first_then_upnp_and_close_undoes_it(self):
+        calls = []
+        pm = feportmap.PortMap(gateway=lambda: "192.168.1.1", natpmp=lambda gw, port: None,
+                               igd=lambda port, lan: ("189.9.9.9", port, ("u", "s")), local=lambda gw: "192.168.1.10",
+                               igd_close=lambda port, where: calls.append(("igd", port, where)))
+        self.assertEqual(pm.open(40000), ["189.9.9.9", 40000])
+        pm.close()
+        pm.close()
+        self.assertEqual(calls, [("igd", 40000, ("u", "s"))])
+        pm = feportmap.PortMap(gateway=lambda: "192.168.1.1", natpmp=lambda gw, port: ("189.9.9.9", 41000),
+                               natpmp_close=lambda gw, port: calls.append(("pmp", gw, port)))
+        self.assertEqual(pm.open(40000), ["189.9.9.9", 41000])
+        pm.close()
+        self.assertEqual(calls[-1], ("pmp", "192.168.1.1", 40000))
+        self.assertIsNone(feportmap.PortMap(gateway=lambda: None).open(40000))
+
+    def test_the_gateway_comes_from_the_default_route(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix="route", delete=False) as f:
+            f.write("Iface\tDestination\tGateway \tFlags\n"
+                    "eth0\t0001A8C0\t00000000\t0001\n"
+                    "eth0\t00000000\t0101A8C0\t0003\n")
+        self.addCleanup(os.unlink, f.name)
+        self.assertEqual(feportmap.default_gateway(f.name), "192.168.1.1")
+        self.assertIsNone(feportmap.default_gateway("/nonexistent"))
 
 
 class StunMessageTests(unittest.TestCase):
@@ -85,6 +178,18 @@ class CandidateTests(unittest.TestCase):
         theirs = {"v6": ["2001:db8::2", 3000], "stun": ["189.9.9.9", 4000]}
         self.assertEqual([k for k, _ in fetunnel.candidates(mine, theirs)], ["v6", "stun"])
         self.assertEqual([k for k, _ in fetunnel.candidates({"stun": ["1.1.1.1", 1]}, theirs)], ["stun"])
+
+    def test_the_router_port_comes_before_the_stun_one(self):
+        mine = {"lan": ["192.168.1.10", 1000], "stun": ["177.1.1.1", 2000]}
+        theirs = {"lan": ["192.168.1.20", 3000], "stun": ["189.9.9.9", 4000], "map": ["189.9.9.9", 41000]}
+        self.assertEqual(fetunnel.candidates(mine, theirs), [("map", ["189.9.9.9", 41000]),
+                                                             ("stun", ["189.9.9.9", 4000])])
+        # The same address twice is tried once; the same house by the mapped IP, too.
+        same = dict(theirs, map=["189.9.9.9", 4000])
+        self.assertEqual([k for k, _ in fetunnel.candidates(mine, same)], ["map"])
+        self.assertEqual([k for k, _ in fetunnel.candidates({"map": ["189.9.9.9", 5]}, theirs)],
+                         ["lan", "map", "stun"])
+        self.assertEqual(fetunnel.clean_cands({"map": ["189.9.9.9", 41000]}), {"map": ["189.9.9.9", 41000]})
 
     def test_bad_addresses_are_dropped(self):
         self.assertEqual(fetunnel.clean_cands({"lan": ["127.0.0.1", 5], "stun": ["x", 1], "v6": ["2001:db8::1", 0]}), {})
@@ -149,7 +254,7 @@ class Clock:
 class TunnelStateTests(unittest.TestCase):
     """Two Tunnels whose signals pass through a fake server, stepped by hand."""
 
-    def make(self, direct_ok):
+    def make(self, direct_ok, maps=None):
         self.world = World(direct_ok)
         self.clock = Clock()
         self.outbox = []
@@ -159,7 +264,8 @@ class TunnelStateTests(unittest.TestCase):
             helper = FakeHelper(self.world, name, key)
             t = fetunnel.Tunnel(addr, lambda m, name=name: self.outbox.append((name, m)), helper=helper,
                                 clock=self.clock, wall=lambda: self.world.wall, port=40000,
-                                stun=lambda port, pub=pub: (pub, port), lan=lambda lan=lan: {"lan": lan})
+                                stun=lambda port, pub=pub: (pub, port), lan=lambda lan=lan: {"lan": lan},
+                                portmap=(maps or {}).get(name))
             t.open()
             cabs[name] = t
         self.a, self.b = cabs["a"], cabs["b"]
@@ -195,6 +301,19 @@ class TunnelStateTests(unittest.TestCase):
         self.assertTrue(self.a.direct("10.207.0.2"))
         self.assertTrue(self.a.ready() and self.b.ready())
         self.assertEqual(self.a.snapshot()["peers"][0]["via"], "stun")     # (the network summary's path)
+
+    def test_the_port_opened_in_the_router_reaches_a_symmetric_nat(self):
+        # B's router changes the port for each destination (the STUN port does
+        # not work from A), but it opened the tunnel's port (NAT-PMP or UPnP):
+        # A gets in through "map". Closing the tunnel closes the port.
+        router = FakePortMap(["189.9.9.9", 41000])
+        self.make(lambda ep: ep.endswith(":41000") or ep.startswith("177.1.1.1"), maps={"b": router})
+        self.assertEqual(self.b.mine["map"], ["189.9.9.9", 41000])
+        self.run_for(2)
+        self.assertEqual((self.path(self.a), self.path(self.b)), ("direct", "direct"))
+        self.assertEqual(self.a.snapshot()["peers"][0]["via"], "map")
+        self.b.close()
+        self.assertEqual(router.calls, [("open", 40000), ("close",)])
 
     def test_no_direct_way_is_a_failed_path_and_no_relay(self):
         self.make(lambda ep: False)

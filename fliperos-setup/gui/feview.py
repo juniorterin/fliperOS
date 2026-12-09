@@ -3284,8 +3284,8 @@ POP_OUT = 0.12             # e fecha (Esc, e o fim do favoritar)
 # Do aperto ao efeito. Os azulejos do link e do party (LINK_KINDS) piscam em
 # verde como o PLAY e o efeito (a sala, o JOIN) vem depois; o STARTED/FULL nao
 # tem efeito: treme, avisa e o menu fica.
-POP_ACT = {"play": 0.30, "more": 0.26, "fav": 0.55, "link": 0.30, "new": 0.30, "join": 0.30, "closed": 0.30}
-PRESS_FLASH = ("play", "link", "new", "join")      # os azulejos que acendem em verde cheio ao apertar
+POP_ACT = {"play": 0.30, "more": 0.26, "fav": 0.55, "link": 0.30, "new": 0.30, "join": 0.30, "closed": 0.30, "online": 0.30}
+PRESS_FLASH = ("play", "link", "new", "join", "online")      # os azulejos que acendem em verde cheio ao apertar
 STAGGER = 0.035            # um azulejo depois do outro, ao abrir
 TILE_PAD = 12              # a folga em volta do azulejo (o que cresce nao e cortado)
 
@@ -3582,6 +3582,14 @@ def popup_icon(ui, kind, cx, cy, on, lit=False, net=False, now=None, act=None):
                 ui.fill(T.GREEN, (cx + 6, cy + 4, 2, 7))
     elif kind == "net":
         pads_icon(ui, cx, cy, on)
+    elif kind == "online":
+        # As luvas (o Matchmaker): apagadas como os outros icones; em foco, nas
+        # cores e pulando de leve; apertado, escuras no verde do azulejo.
+        dark = bool(act and act[0] == "online" and play_flash(act[1]))
+        dy = 0
+        if on and now is not None and not act:
+            dy = -1 if (now % 0.9) < 0.45 else 0
+        gloves_icon(ui, cx, cy + dy, "dark" if dark else ("on" if on else "off"))
     elif kind == "fav":
         r, rot, color = 11.0, 0.0, T.YELLOW if on else T.COMMENT
         if act and act[0] == "fav":
@@ -3611,6 +3619,39 @@ def popup_icon(ui, kind, cx, cy, on, lit=False, net=False, now=None, act=None):
             # Uma meia volta de um quarto a cada 1,8 s (o "+" cai no lugar).
             ang = (math.pi / 2) * smooth01((now % 1.8) / 0.55)
         plus_icon(ui, cx, cy, T.CYAN if on else T.COMMENT, ang)
+
+
+_GLOVES = {}
+GLOVE_CUT = 0.45            # abaixo desse valor da cor, o pixel fica vazado (as luvas apagadas)
+
+
+def gloves_icon(ui, cx, cy, mode="on"):
+    """As luvas do Matchmaker (icons/matchmaker/gloves_tile) centradas em
+    (cx, cy). mode "on": nas cores delas (o azulejo em foco); "off": apagadas
+    como os outros icones, numa cor so, com o escuro do desenho vazado;
+    "dark": escuras no verde do azulejo apertado."""
+    img = _GLOVES.get(mode)
+    if img is None:
+        try:
+            base = pygame.image.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons",
+                                                  "matchmaker", "gloves_tile.png")).convert_alpha()
+        except (pygame.error, OSError):
+            return
+        img = base.subsurface(base.get_bounding_rect()).copy()
+        if mode != "on":
+            # Uma cor so, como os outros icones: o escuro do desenho (o contorno,
+            # o polegar, as costuras do punho) fica vazado, e a luva aparece
+            # como silhueta recortada.
+            color = T.SPACE if mode == "dark" else T.COMMENT
+            w, h = img.get_size()
+            for y in range(h):
+                for x in range(w):
+                    r, g, b, a = img.get_at((x, y))
+                    if a:
+                        v = max(r, g, b) / 255     # o valor: o vermelho e o azul cheios contam claros
+                        img.set_at((x, y), (0, 0, 0, 0) if v < GLOVE_CUT else tuple(color) + (255,))
+        _GLOVES[mode] = img
+    ui.blit(img, (cx - img.get_width() // 2, cy - img.get_height() // 2))
 
 
 def trophy_icon(ui, cx, cy, scale=1, color=None):
@@ -4862,7 +4903,7 @@ def chip(ui, right, y, text, lit, on):
 # comercial ligado.
 FE_OPTIONS = [("mode", "VIEW"), ("transition", "TRANSITION"), ("clones", "SHOW CLONES"),
               ("folders", "GROUP BY FOLDER"), ("hidden", "HIDDEN GAMES"), ("controls", "FRONTEND CONTROLS"), ("sounds", "FRONTEND SOUNDS"), ("power", "POWER CLOSES GAME"),
-              ("commercial", "COMMERCIAL MODE"), ("coin", "MINUTES PER COIN")]
+              ("radar", "ONLINE RADAR"), ("commercial", "COMMERCIAL MODE"), ("coin", "MINUTES PER COIN")]
 
 
 def draw_option(fe, ui, opt, rect, on, right, now):
@@ -4894,6 +4935,9 @@ def draw_option(fe, ui, opt, rect, on, right, now):
         tiny.text(ui, ">", T.PINK if on else T.COMMENT, right, y + 6, right=True)
     elif what == "power":
         chip(ui, right, y, "ON" if fe.power_exit else "OFF", fe.power_exit, on)
+    elif what == "radar":
+        lit = getattr(fe, "radar_cfg", None) is True
+        chip(ui, right, y, "ON" if lit else "OFF", lit, on)
     elif what == "commercial":
         chip(ui, right, y, "ON" if fe.commercial else "OFF", fe.commercial, on)
     elif what == "coin":
@@ -5584,6 +5628,43 @@ def draw_exit(fe, ui, now):
     W.centered(ui, getattr(fe, "EXIT_QUESTION", "BACK TO THE FliperOS MENU?"), T.FG, py + 12)
     W.button(ui, "YES", WW // 2 - 50, py + 40, fe.ov["sel"] == 0)
     W.button(ui, "NO", WW // 2 + 50, py + 40, fe.ov["sel"] == 1)
+
+
+RADAR_ASK = ("WHO IS ONLINE SEES WHAT YOU PLAY AND CAN JOIN.",
+             "A PARTY IN A FAVOURITE: A NOTICE. HOLD START.",
+             "SAME FAVOURITES AS THE MATCHMAKER.",
+             "TURN IT OFF: TAB OR THE OSD MENU.")
+
+
+def draw_radarask(fe, ui, now):
+    """A pergunta do radar online (depois do guia dos controles, com rede)."""
+    import onlinebar
+    pw, ph = 236, 105
+    px, py = (WW - pw) // 2, (HH - ph) // 2
+    card(ui, (px, py, pw, ph))
+    onlinebar.radar(pygame, ui, px + 18, py + 17, 9, (now - fe.start) * 2 * 3.14159 / onlinebar.RADAR_PERIOD)
+    W.text(ui, "ENTER THE ONLINE RADAR?", T.FG, px + 32, py + 12)
+    for i, line in enumerate(RADAR_ASK):
+        tiny.text(ui, line, T.COMMENT, px + 12, py + 32 + 9 * i)
+    # O par sim/nao do Matchmaker (o visto e o X; o mmview.yes_no).
+    W.button(ui, "YES", WW // 2 - 50, py + ph - 24, fe.ov.get("sel", 0) == 0, w=88, icon="ok")
+    W.button(ui, "NO", WW // 2 + 50, py + ph - 24, fe.ov.get("sel", 0) == 1, w=88, icon="cancel")
+
+
+def draw_radar_notice(fe, ui, spec, now):
+    """O aviso do radar no frontend: a mesma barra da OSD no jogo."""
+    import onlinebar
+    global _RADAR_STAR
+    if _RADAR_STAR is None:
+        try:
+            _RADAR_STAR = pygame.image.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons",
+                                                         "matchmaker", "fav_12.png"))
+        except (pygame.error, OSError):
+            _RADAR_STAR = False
+    onlinebar.draw(pygame, T, ui, spec, now, T.font(), star=_RADAR_STAR or None)
+
+
+_RADAR_STAR = None
 
 
 def draw_storage(fe, ui, now):
@@ -6277,6 +6358,8 @@ def draw_top(fe, back, now, t):
             draw_rename(fe, top, t)
         elif o == "exit":
             draw_exit(fe, top, t)
+        elif o == "radarask":
+            draw_radarask(fe, top, t)
         elif o == "delete":
             draw_delete(fe, top, t)
         elif o == "storage":
@@ -6292,6 +6375,11 @@ def draw_top(fe, back, now, t):
     if notice and now < notice[2]:
         top = pygame.Surface((WW, HH), pygame.SRCALPHA)
         draw_notice(top, notice[0], notice[1], now)
+        back.blit(top, (0, 0))
+    radar_spec = fe.radar_spec() if hasattr(fe, "radar_spec") else None
+    if radar_spec:
+        top = pygame.Surface((WW, HH), pygame.SRCALPHA)
+        draw_radar_notice(fe, top, radar_spec, now)
         back.blit(top, (0, 0))
     playing = getattr(fe, "nowplaying", None)
     if playing and playing[1] is None:

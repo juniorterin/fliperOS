@@ -36,7 +36,7 @@ PROTOCOL = 1
 # A chave publica com que o servidor assina as fichas (o /pubkey dele).
 PUBKEY = {"kid": "2cf268e1d202ad3a", "public": "5mRFlFqk05QC2bEHa21ZeVP85xyVxBbl6ODGTCv_dok"}
 PING_EVERY = 10.0
-FAV_MAX = 50            # os favoritos do Matchmaker que o servidor olha (hub.FAVOURITES_MAX)
+FAV_MAX = 200           # os favoritos (os do frontend) que o servidor olha (hub.FAVOURITES_MAX)
 HISTORY_MAX = 50        # os ultimos jogos online que o servidor guarda (store.HISTORY_MAX)
 BACKOFF = (1, 2, 4, 8, 15, 30)
 

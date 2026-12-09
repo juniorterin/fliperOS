@@ -30425,6 +30425,109 @@ class OsdTests(unittest.TestCase):
         self.assertEqual(self.osd.take_achievements(), [])
         self.assertTrue((other / '9-1').exists())
 
+    def test_online_state_is_read_from_the_users_folder_safely(self):
+        # A barra do online (gui/onlinebar.py) vem do /run/user/<uid> de quem
+        # esta na tela: nada de link, so os tipos conhecidos; o Close the party
+        # volta num arquivo da pasta dele.
+        run = Path(self.tmp.name) / 'run' / '1000'
+        run.mkdir(parents=True)
+        state = run / self.osd.ONLINE_STATE
+        self.assertIsNone(self.osd.read_online(str(run)))
+        state.write_text(json.dumps({'kind': 'wait', 'head': 'WAITING FOR AN OPPONENT', 'game': 'X-MEN',
+                                     'places': '1/4', 'since': 1.0, 'show': 10.0, 'close': True}))
+        got = self.osd.read_online(str(run))
+        self.assertEqual((got['kind'], got['places'], got['runtime']), ('wait', '1/4', str(run)))
+        state.write_text(json.dumps({'kind': 'other'}))
+        self.assertIsNone(self.osd.read_online(str(run)))
+        state.write_text('not json')
+        self.assertIsNone(self.osd.read_online(str(run)))
+        state.unlink()
+        secret = Path(self.tmp.name) / 'secret.json'
+        secret.write_text(json.dumps({'kind': 'wait', 'game': 'NO'}))
+        state.symlink_to(secret)
+        self.assertIsNone(self.osd.read_online(str(run)))
+        # O pedido do menu (o do radar): escrito de novo por cima, nunca seguindo um link.
+        self.assertTrue(self.osd.online_command(str(run), 'radar off'))
+        self.assertTrue(self.osd.online_command(str(run), 'radar off'))
+        self.assertEqual((run / self.osd.RADAR_COMMAND).read_text(), 'radar off\n')
+        (run / self.osd.RADAR_COMMAND).unlink()
+        (run / self.osd.RADAR_COMMAND).symlink_to(secret)
+        self.assertTrue(self.osd.online_command(str(run), 'radar off'))
+        self.assertFalse((run / self.osd.RADAR_COMMAND).is_symlink())
+        self.assertIn('NO', secret.read_text())
+        self.assertFalse(self.osd.online_command(str(run / 'missing'), 'radar off'))
+
+    def test_online_bars_fit_any_frame(self):
+        # A espera (o radar) e o aviso do radar (segurar START), do tamanho da
+        # conquista em qualquer quadro; o texto comprido corre, nunca sai.
+        painter = self.painter()
+        t = painter.theme
+        sys.path.insert(0, str(ROOT / 'fliperos-setup/gui'))
+        import onlinebar
+        wait = onlinebar.wait_state('MARVEL VS. CAPCOM: CLASH OF SUPER HEROES (EURO 980123)', '1/2', since=0)
+        join = onlinebar.join_state('p1', True, 'MANGO', 'a7k2', 'STREET FIGHTER II: CHAMPION EDITION', 0.5, since=0)
+        party = onlinebar.join_state('p2', False, 'MANGO', 'a7k2', 'X-MEN', 0.0, since=0)
+        self.assertEqual((join['head'], party['head']), ('DUEL IN A FAVOURITE', 'PARTY IN A FAVOURITE'))
+        try:
+            for orient, frame in (('', (256, 224)), ('', (160, 144)), ('', (384, 224)), ('', (2560, 240)),
+                                  ('vertical-cw', (256, 224))):
+                t.set_orientation(orient)
+                w, h = min(320, frame[0]), min(240, frame[1])
+                painter.size = ((h, w) if orient else (w, h)) if (w, h) != (320, 240) else None
+                try:
+                    W, H = painter.area()
+                    for spec in (wait, join, party):
+                        box = painter.online_bar(spec, 1.0).get_bounding_rect()
+                        self.assertGreater(box.width, W // 2, (frame, spec['kind']))
+                        self.assertLessEqual(box.right, W, frame)
+                        self.assertLessEqual(box.bottom, H, frame)
+                finally:
+                    painter.size = None
+        finally:
+            t.set_orientation('')
+        # A espera some do jogo depois de WAIT_SHOW s; o aviso fica.
+        self.assertTrue(onlinebar.shown(wait, now=onlinebar.WAIT_SHOW - 1))
+        self.assertFalse(onlinebar.shown(wait, now=onlinebar.WAIT_SHOW + 1))
+        self.assertTrue(onlinebar.shown(join, now=1000))
+
+    def test_menu_of_a_waiting_game_shows_the_wait(self):
+        # No Matchmaker nao ha Close the party (la se esta no Matchmaker): o
+        # menu so mostra a barra da espera em cima.
+        wait = {'kind': 'wait', 'head': 'WAITING FOR AN OPPONENT', 'game': 'X-MEN', 'places': '1/4', 'since': 0,
+                'show': 10.0}
+        worker = self.osd.Worker()
+        for online in (wait, None, dict(wait, kind='join')):
+            menu = self.osd.Menu({'program': 'groovymame', 'core': ''}, self.MODE, worker, online=online)
+            self.assertNotIn('Close the party', self.labels(menu))
+            self.assertEqual(menu.online, wait if online is wait else None)
+
+    def test_menu_switches_the_online_radar_of_the_frontend(self):
+        # Com o frontend no radar (o fliperos-radar.json dele), o menu liga e
+        # desliga: o pedido vai no fliperos-radar.cmd, o menu fica aberto com
+        # o valor novo. Sem o arquivo, o item nao aparece.
+        run = Path(self.tmp.name) / 'run' / '1000'
+        run.mkdir(parents=True)
+        self.assertIsNone(self.osd.read_radar(str(run)))
+        (run / self.osd.RADAR_STATUS).write_text(json.dumps({'on': True}))
+        self.assertIs(self.osd.read_radar(str(run)), True)
+        (run / self.osd.RADAR_STATUS).write_text(json.dumps({'on': 'yes'}))
+        self.assertIsNone(self.osd.read_radar(str(run)))
+        worker = self.osd.Worker()
+        screen = {'program': 'groovymame', 'core': '', 'runtime': str(run)}
+        menu = self.osd.Menu(screen, self.MODE, worker, radar=True)
+        labels = self.labels(menu)
+        self.assertIn('Online radar: On', labels)
+        row = menu.page['rows'][labels.index('Online radar: On')]
+        self.assertEqual(row.icon, ('radar', 'GREEN'))
+        self.assertIn('radar', self.osd.Painter.ICONS)
+        row.action()
+        self.assertEqual((run / self.osd.RADAR_COMMAND).read_text(), 'radar off\n')
+        self.assertIn('Online radar: Off', self.labels(menu))
+        self.assertEqual(row.icon, ('radar', 'GRAY'))
+        row.action()
+        self.assertEqual((run / self.osd.RADAR_COMMAND).read_text(), 'radar on\n')
+        self.assertNotIn('Online radar: On', self.labels(self.osd.Menu(screen, self.MODE, worker)))
+
     def test_achievement_bar_runs_five_seconds_and_waits_for_the_volume(self):
         frames = []
 

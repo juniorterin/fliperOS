@@ -41,6 +41,25 @@ def page_of(system, netplay_core=None):
     return None
 
 
+SAVESTATE_PAGES = ("mame", "hbmame")
+
+
+def online_id(system, name, netplay_core=None, savestate_sets=None):
+    """O id online ("mame:sf2ce") de um jogo que joga online, ou None. Nas
+    pastas do GroovyMAME e do hbgroovymame, so com save state no driver
+    (savestate_sets(chave): a lista do pacote; sem ela, nenhum)."""
+    system = system or {}
+    page = page_of(system, netplay_core)
+    if page is None:
+        return None
+    key = system.get("emu") or system.get("key", "")
+    if key.split("/")[0] in SAVESTATE_PAGES:
+        sets = savestate_sets(key) if savestate_sets else None
+        if sets is None or (name or "").lower() not in sets:
+            return None
+    return game_id(page[0], {"Name": name, "_system": system})
+
+
 def pages(systems, netplay_core=None):
     """As paginas, na ordem fixa: GroovyMAME, hbgroovymame, os sistemas do
     Flycast (Naomi, Naomi 2, Atomiswave, Dreamcast), e os cores do RetroArch

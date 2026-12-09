@@ -20,10 +20,13 @@ Client to server:
                            keeps only an HMAC of each: a ban holds the machine too, FairPlay v3)
     {"t": "presence", "state": "looking", "game": "mame:sf2ce", "emu": "groovymame",
      "conn": "cable", "rtt": 28, "group": "m42", "kind": "match", "score": "2-1", "pct": null,
-     "show": true}      (show: SHOW MY GAME; off, it is left out of the rooms and the counts)
+     "show": true, "radar": false}
+                          (show: SHOW MY GAME; off, it is left out of the rooms and the counts.
+                           radar: online from the frontend's radar, not the Matchmaker: playing a
+                           game of its own it still gets the "favourite" notice)
     {"t": "watch", "game": "mame:sf2ce"}           (null: stop)
     {"t": "favourites", "games": ["mame:sf2ce", ...], "duels": {"mame:sf2ce": 7}}
-                          (at most 50; sent again on every connection. duels: the favourites with a
+                          (at most 200; sent again on every connection. duels: the favourites with a
                            versus scoreboard and the FT wanted in each, 0 free play or 3..15: while
                            the player is free, each is a duel card of it, duels.py)
     {"t": "cards", "page": "mame"}                 (the duel cards of the page's games)
@@ -144,7 +147,7 @@ NETSTATS_WINDOW = 3600.0      # ... in this many seconds
 NET_NUMBERS = ("frames", "waits", "waited_ms", "worst_ms", "hitches", "rtt_med", "rtt_max", "delay",
                "resends", "rollbacks", "resim", "deepest")
 NET_PATHS = ("direct", "relay")
-NET_VIAS = ("lan", "v6", "stun")
+NET_VIAS = ("lan", "v6", "map", "stun")
 
 
 def _number(v, most=1e9):

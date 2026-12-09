@@ -969,6 +969,39 @@ def draw_countdown(mm, back, room):
     feview.tv_off(back, feview.POP_ACT["play"] - left)
 
 
+def draw_mmguide(mm, ui, now):
+    """O guia daqui, depois do dos controles: os favoritos sao os mesmos do
+    frontend (as duas listas com as mesmas estrelas: os tres primeiros
+    favoritos que jogam online, ou tracos sem nenhum) e um party num deles e
+    um aviso, ate no meio de um jogo (o radar do frontend)."""
+    import tiny
+    pw, ph = T.SAFE_W, 162
+    px, py = T.SAFE_X, (HH - ph) // 2 + 6
+    feview.card(ui, (px, py, pw, ph))
+    title = "FAVOURITES"
+    ui.blit(W.big(title, 1, W.LABEL), (px + 10, py + 9))
+    for i, c in enumerate(W.RAINBOW):
+        pygame.draw.rect(ui, c, (px + 18 + W.width(title), py + 10 + i, pw - 28 - W.width(title), 1))
+    names = [n for n in (mm.ov or {}).get("favs") or () if n][:3]
+    cw = (pw - 36) // 2
+    for k, (name, color) in enumerate((("FRONTEND", T.CYAN), ("MATCHMAKER", T.PINK))):
+        x, y = px + 12 + k * (cw + 12), py + 30
+        tiny.text(ui, name, color, x, y)
+        pygame.draw.line(ui, color, (x, y + 8), (x + cw, y + 8))
+        for i in range(3):
+            yy = y + 13 + i * 13
+            if i < len(names):
+                W.text(ui, feview.fit(names[i].upper(), cw - 14), T.FG, x + 2, yy)
+                feview.star(ui, x + cw - 5, yy + 4, T.YELLOW, 4)
+            else:
+                W.text(ui, "- - -", T.COMMENT, x + 2, yy)
+    W.centered(ui, "THE SAME STARS IN BOTH", T.YELLOW, py + 92)
+    line = "A PARTY IN ONE OF THEM: A NOTICE, EVEN IN THE MIDDLE OF A GAME"
+    tiny.centered(ui, line, T.COMMENT, WW // 2, py + 108)
+    msg = "PRESS ANY BUTTON TO START"
+    ui.blit(W.big(msg, 1, W.LABEL), (px + (pw - W.width(msg)) // 2, py + ph - 16))
+
+
 def draw_leave(mm, ui, now):
     """Sair da sala (ou da copia do jogo): a pergunta SIM/NAO, como a de sair
     do frontend. Quem abriu a party fecha ela para todos."""
@@ -1617,9 +1650,10 @@ def draw(mm, now):
         back.blit(ui, (0, 0))
     mm.last_screen = back.copy()
     feview.draw_top(mm, back, now, t)
-    if getattr(mm, "overlay", None) in ("leave", "knock", "ft", "report"):
+    if getattr(mm, "overlay", None) in ("leave", "knock", "ft", "report", "mmguide"):
         top = pygame.Surface((WW, HH), pygame.SRCALPHA)       # (o escuro e o do draw_top)
-        {"leave": draw_leave, "knock": draw_knock, "ft": draw_ft, "report": draw_report}[mm.overlay](mm, top, t)
+        {"leave": draw_leave, "knock": draw_knock, "ft": draw_ft, "report": draw_report,
+         "mmguide": draw_mmguide}[mm.overlay](mm, top, t)
         back.blit(top, (0, 0))
     if mm.screen == "room":
         room = mm.room_view()

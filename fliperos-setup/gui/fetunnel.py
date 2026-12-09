@@ -10,9 +10,11 @@
 #    mapeamento).
 # 2. Pelo servidor (um "signal"), cada um manda ao outro a chave publica e os
 #    enderecos: o da rede de casa, o IPv6 e o publico do STUN.
+#    Antes, a porta e aberta no roteador (feportmap: NAT-PMP ou UPnP), quando
+#    ele deixa: o endereco "map", que chega mesmo num NAT simetrico.
 # 3. Cada lado aponta o WireGuard para o melhor endereco do outro: a mesma
-#    casa (o mesmo IP publico) primeiro, o IPv6 se os dois tem, depois o
-#    publico. Os dois mandam handshakes ao mesmo tempo, e os roteadores abrem.
+#    casa (o mesmo IP publico) primeiro, o IPv6 se os dois tem, a porta aberta
+#    no roteador, depois o publico. Os dois mandam handshakes ao mesmo tempo, e os roteadores abrem.
 #    O WireGuard repete o handshake a cada 5 s; TRY_DIRECT s por endereco.
 # 4. Se nenhum deu, nao tem partida: o par fica "failed" e a party acaba com a
 #    explicacao. Sem relay desde 2026-12-09 (como o Fightcade: pelo relay o
@@ -106,7 +108,7 @@ def clean_addr(value):
 def clean_cands(value):
     out = {}
     if isinstance(value, dict):
-        for kind in ("lan", "v6", "stun"):
+        for kind in ("lan", "v6", "map", "stun"):
             addr = clean_addr(value.get(kind))
             if addr:
                 out[kind] = addr
@@ -115,14 +117,18 @@ def clean_cands(value):
 
 def candidates(mine, theirs):
     """Os enderecos diretos do outro, na ordem de tentar: a mesma casa (o
-    mesmo IP publico), o IPv6 (se os dois tem) e o publico."""
+    mesmo IP publico), o IPv6 (se os dois tem), a porta aberta no roteador
+    dele (map) e o publico do STUN."""
     out = []
-    same_house = mine.get("stun") and theirs.get("stun") and mine["stun"][0] == theirs["stun"][0]
+    public = lambda side: {a[0] for a in (side.get("stun"), side.get("map")) if a}
+    same_house = bool(public(mine) & public(theirs))
     if same_house and theirs.get("lan"):
         out.append(("lan", theirs["lan"]))
     if mine.get("v6") and theirs.get("v6"):
         out.append(("v6", theirs["v6"]))
-    if theirs.get("stun"):
+    if theirs.get("map"):
+        out.append(("map", theirs["map"]))
+    if theirs.get("stun") and theirs.get("stun") != theirs.get("map"):
         out.append(("stun", theirs["stun"]))
     return out
 
@@ -136,12 +142,13 @@ class Tunnel:
     chegar do servidor."""
 
     def __init__(self, addr, send, helper=None, clock=time.monotonic, wall=time.time,
-                 stun=fenat.public_port, lan=fenat.lan_addrs, port=None, log=None):
+                 stun=fenat.public_port, lan=fenat.lan_addrs, port=None, log=None, portmap=None):
         self.log = log or (lambda *a: None)
         self.addr, self.send = addr, send
         self.helper = helper or Helper()
         self.clock, self.wall = clock, wall
         self.stun, self.lan = stun, lan
+        self.portmap = portmap      # o feportmap.PortMap (a porta aberta no roteador), ou None
         self.port = port
         self.lock = threading.Lock()
         self.inbox = queue.Queue()
@@ -226,6 +233,10 @@ class Tunnel:
         self.mine = {k: [ip, port] for k, ip in self.lan().items()}
         if public:
             self.mine["stun"] = list(public)
+        mapped = self.portmap.open(port) if self.portmap is not None else None
+        if mapped:
+            self.mine["map"] = list(mapped)
+            self.log("router mapped", mapped)
         self.key = self.helper.up(self.addr + "/24", port)
         if not KEY.match(self.key or ""):
             raise TunnelError("no tunnel key")
@@ -292,6 +303,8 @@ class Tunnel:
         if self.echo is not None:
             echo, self.echo = self.echo, None
             echo.close()
+        if self.portmap is not None:
+            self.portmap.close()
         try:
             self.helper.down()
         except (TunnelError, OSError):
@@ -369,7 +382,7 @@ class Tunnel:
         handshake que chegue depois ainda liga o par, check)."""
         if peer["todo"]:
             kind, (ip, port) = peer["todo"].pop(0)
-            peer["via"] = kind                          # lan, v6 ou stun: vai no resumo da rede
+            peer["via"] = kind                          # lan, v6, map ou stun: vai no resumo da rede
             peer["endpoint"] = endpoint_of(ip, port)
             peer["since"] = self.clock()
             self.log("try", kind, peer["endpoint"])
