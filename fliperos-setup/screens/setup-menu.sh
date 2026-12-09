@@ -573,11 +573,16 @@ screen_frontend() {
       entries+=("$name|$desc (not available yet)")
     fi
   done < <(launcher_all)
+  entries+=("+themes|Themes of the FliperOS frontend (HTML, beta)")
   entries+=("+add|Add a custom frontend")
   [[ -n $(launcher_custom_list) ]] && entries+=("+edit|Edit or delete a custom frontend")
   choice=$(ui_menu "Frontend" "Choose what starts when the computer turns on. Now: $(launcher_label "$current").$warning" \
     "$current" "${entries[@]}") || return 0
   case $choice in
+    +themes)
+      screen_frontend_themes
+      return 0
+      ;;
     +add)
       screen_frontend_custom
       return 0
@@ -648,6 +653,144 @@ screen_frontend() {
   lines=("$label will start when the computer turns on.")
   mapfile -t -O 1 lines < <(frontends_hint "$choice")
   ui_msg "Frontend" "${lines[@]}" "${theme[@]}"
+}
+
+# As telas em HTML do frontend do FliperOS (docs/wiki/Themes.md): o motor
+# (ui_engine no fliperos.conf: o classico em pygame ou o das telas em HTML,
+# que o config/fliperos-session abre) e o tema. Os temas sao do
+# config/fliperos-theme (que roda como o usuario do gabinete).
+THEME_TOOL=${FLIPEROS_THEME_TOOL:-/opt/fliperos/bin/fliperos-theme}
+THEME_ENGINE=$UI_ENGINE_LIB
+
+# themes_list: "id<TAB>nome<TAB>versao<TAB>origem<TAB>partes<TAB>ativo em<TAB>erro" por tema.
+themes_list() {
+  python3 "$THEME_TOOL" list --tsv 2> /dev/null
+}
+
+# screen_frontend_themes: o motor, o tema do frontend, instalar, copiar e apagar.
+screen_frontend_themes() {
+  local title="Frontend themes" engine choice id name version origin parts active error mark note
+  local -a entries
+  while true; do
+    engine=$(conf_get ui_engine) || engine=pygame
+    [[ $engine == web ]] || engine=pygame
+    entries=("engine|Engine: $([[ $engine == web ]] && echo "HTML themes (beta)" || echo "Classic")")
+    while IFS=$'\t' read -r id name version origin parts active error; do
+      [[ -n $id ]] || continue
+      if [[ -n $error ]]; then
+        entries+=("bad:$id|( ) $name (broken: $error)")
+        continue
+      fi
+      [[ ,$parts, == *,frontend,* ]] || continue
+      mark="( )"
+      [[ ,$active, == *,frontend,* ]] && mark="(*)"
+      note=""
+      [[ $origin == system ]] || note=" (yours)"
+      entries+=("theme:$id|$mark $name ${version}$note")
+    done < <(themes_list)
+    entries+=("+scan|Install the themes in the themes folder now" "+copy|Copy a theme to make your own"
+      "+delete|Delete a theme" "return|Return")
+    choice=$(ui_menu "$title" "The look of the FliperOS frontend. Drop a NAME.fliperos-theme.zip in the themes folder (network share themes) and it installs by itself. Making one: docs/wiki/Themes.md." \
+      "" "${entries[@]}") || return 0
+    case $choice in
+      return) return 0 ;;
+      engine) screen_frontend_engine ;;
+      theme:*)
+        if python3 "$THEME_TOOL" activate frontend "${choice#theme:}" > /dev/null 2>&1; then
+          if [[ $engine == web ]]; then
+            ui_msg "$title" "The frontend opens with this theme next time."
+          else
+            ui_msg "$title" "Theme chosen. It shows when the engine is HTML themes (the first item)."
+          fi
+        else
+          ui_msg "$title" "$(ui_bad "Could not choose this theme.")"
+        fi
+        ;;
+      bad:*)
+        ui_msg "$title" "This theme cannot open: fix its theme.json, or delete it in Delete a theme." ;;
+      +scan)
+        ui_info "$title" "Installing the themes of the themes folder..."
+        python3 "$THEME_TOOL" scan > /dev/null 2>&1
+        ui_msg "$title" "Done. A zip that did not install stays in the folder, with a .erro.txt beside it saying why."
+        ;;
+      +copy) screen_frontend_theme_copy ;;
+      +delete) screen_frontend_theme_delete ;;
+    esac
+  done
+}
+
+# screen_theme_install ZIP: um tema aberto pelo --install-package (o duplo
+# clique, um arquivo de fora de ~/themes). Status 1: nao instalou.
+screen_theme_install() {
+  local title="Install a theme" out name text
+  ui_info "$title" "Installing $(basename "$1")..."
+  if out=$(python3 "$THEME_TOOL" install --keep "$1" 2> /dev/null); then
+    name=$(python3 -c 'import json, sys; d = json.loads(sys.stdin.read()); print(d["name"], d["version"])' <<< "$out" 2> /dev/null)
+    ui_msg "$title" "Theme installed: ${name:-$(basename "$1")}." "" "Choose it in Setup > Games > Frontend > Themes."
+    return 0
+  fi
+  text=$(python3 -c 'import json, sys; print(json.loads(sys.stdin.read()).get("text", ""))' <<< "$out" 2> /dev/null)
+  ui_msg "$title" "$(ui_bad "$(basename "$1") was not installed.")" "" "${text:-It is not a FliperOS theme.}"
+  return 1
+}
+
+# screen_frontend_engine: o classico (pygame) ou as telas em HTML.
+screen_frontend_engine() {
+  local title="Frontend engine" current choice
+  current=$(conf_get ui_engine) || current=pygame
+  [[ $current == web ]] || current=pygame
+  choice=$(ui_radio "$title" "HTML themes draw the frontend with the graphics card from a theme (HTML+CSS+JS); the classic one is the frontend as it always was. If a theme does not open, the classic one opens." \
+    "$current" "pygame|Classic" "web|HTML themes (beta)") || return 0
+  if [[ $choice == web && ! -e $THEME_ENGINE ]]; then
+    ui_msg "$title" "$(ui_bad "The HTML engine (Qt WebEngine) is not installed.")" "" "Update FliperOS (Setup > System > Update) and try again."
+    return 0
+  fi
+  conf_set ui_engine "$choice"
+  ui_msg "$title" "The frontend opens with the $([[ $choice == web ]] && echo "HTML themes" || echo "classic engine") next time."
+}
+
+# screen_frontend_theme_copy: um tema (o Esqueleto, o padrao, um seu) vira uma
+# pasta nova em ~/themes, para editar pela rede.
+screen_frontend_theme_copy() {
+  local title="Copy a theme" id name version origin parts active error choice new slug
+  local -a entries=()
+  while IFS=$'\t' read -r id name version origin parts active error; do
+    [[ -n $id && -z $error ]] && entries+=("$id|$name $version")
+  done < <(themes_list)
+  choice=$(ui_menu "$title" "Which theme to start from? The Esqueleto theme is the smallest one, with every part explained." \
+    "esqueleto" "${entries[@]}") || return 0
+  new=$(ui_input "$title" "The name of your theme.") || return 0
+  slug=$(printf '%s' "$new" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]\+/-/g; s/^-//; s/-$//' | cut -c1-40)
+  if [[ -z $slug || $slug == fliperos ]]; then
+    ui_msg "$title" "$(ui_bad "Pick another name.")"
+    return 0
+  fi
+  if python3 "$THEME_TOOL" copy "$choice" "$slug" "$new" > /dev/null 2>&1; then
+    ui_msg "$title" "Your theme is in the themes folder, in $slug (network share themes)." "" \
+      "Edit its files there; choose it in Frontend themes. How the files work: docs/wiki/Themes.md."
+  else
+    ui_msg "$title" "$(ui_bad "Could not copy it: there may be a theme named $slug already.")"
+  fi
+}
+
+# screen_frontend_theme_delete: apaga um tema da pessoa (os da imagem ficam).
+screen_frontend_theme_delete() {
+  local title="Delete a theme" id name version origin parts active error choice
+  local -a entries=()
+  while IFS=$'\t' read -r id name version origin parts active error; do
+    [[ -n $id && $origin != system ]] && entries+=("$id|$name $version")
+  done < <(themes_list)
+  if ((${#entries[@]} == 0)); then
+    ui_msg "$title" "There are no themes of yours: the ones that come with FliperOS cannot be deleted."
+    return 0
+  fi
+  choice=$(ui_menu "$title" "Which theme to delete? Its folder in themes goes away." "" "${entries[@]}") || return 0
+  ui_yesno "$title" "Delete the theme ${choice}?" no || return 0
+  if python3 "$THEME_TOOL" remove "$choice" > /dev/null 2>&1; then
+    ui_msg "$title" "Deleted."
+  else
+    ui_msg "$title" "$(ui_bad "Could not delete it.")"
+  fi
 }
 
 # screen_bootgame: um jogo direto no boot (lib/launcher.sh). O sistema entre
@@ -1155,6 +1298,12 @@ screen_install_packages() {
       screen_custom_join "$zip" || return 1
       joined+=("$out")
       zip=$CG_JOINED
+    fi
+    # Um tema (NOME.fliperos-theme.zip, docs/wiki/Themes.md): vai para
+    # ~/themes pelo config/fliperos-theme; o zip escolhido fica onde estava.
+    if [[ ${zip,,} == *.fliperos-theme.zip ]]; then
+      [[ -f $zip ]] && screen_theme_install "$(realpath -- "$zip")" && ((roms++))
+      continue
     fi
     # Um pacote de ROM (TITULO.fliperos-EMULADOR.zip): o instalador dele, que
     # nao tem grupo (cada arquivo volta ao lugar de onde saiu).

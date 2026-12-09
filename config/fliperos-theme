@@ -1,0 +1,979 @@
+#!/usr/bin/env python3
+"""Os temas do frontend do FliperOS, feitos em
+HTML+CSS+JS (docs/wiki/Themes.md).
+
+Um tema e uma pasta com um theme.json na raiz:
+
+  {"id": "neon", "name": "Neon", "version": "1.0", "author": "...", "api": 1,
+   "parts": {"frontend": "frontend/index.html"},
+   "screen": "320x240" | "native", "vertical": false,
+   "sounds": {"move": "snd/move.wav", ...}, "music": ["music/a.ogg"],
+   "preview": "preview.png", "description": {"pt": "...", "en": "..."}}
+
+So o id, o nome, a api e pelo menos uma parte sao obrigatorios. A parte que
+o tema nao traz vem do tema padrao (fliperos).
+
+Onde ficam:
+  - os da imagem em gui/themes do fliperos-setup (so leitura; vem com o update);
+  - os da pessoa em ~/themes/<id> (o compartilhamento themes da rede). Um com o
+    id de um da imagem fica no lugar dele (a copia editada); o padrao
+    (fliperos) nao pode ser trocado: e a reserva de todos.
+
+Instalar: um NOME.fliperos-theme.zip largado em ~/themes se instala sozinho
+(scan: o fliperos-themes.path, a abertura do frontend e a tela de temas). O zip
+abre em ~/themes/<id> (trocando a versao de antes de uma vez so) e e apagado. Com
+erro, o zip fica e ganha ao lado um NOME.fliperos-theme.zip.erro.txt com o
+motivo (pt e en). Instalar nao ativa: o tema de cada parte e escolhido em
+no Setup, no painel ou pelo proprio tema (fliperos.themes.use; ~/.config/fliperos/themes.json). Apagar a
+pasta desinstala.
+
+O zip vem de qualquer lugar: nenhum caminho absoluto, nenhum "..", nenhum
+atalho (link), nenhum arquivo especial, so as extensoes de pagina, imagem, som,
+video e fonte, e um limite de tamanho e de arquivos.
+
+Uso:
+  fliperos-theme scan [--settle]      instala os zips de ~/themes (JSON por linha)
+  fliperos-theme install ZIP...       instala estes zips (de qualquer pasta)
+  fliperos-theme inspect ZIP|PASTA    confere sem instalar (JSON)
+  fliperos-theme list                 os temas (JSON)
+  fliperos-theme active               o tema de cada parte (JSON)
+  fliperos-theme activate PARTE ID    escolhe o tema da parte
+  fliperos-theme remove ID            apaga ~/themes/ID
+  fliperos-theme copy ID NOVO [NOME]  copia um tema para ~/themes/NOVO (para editar)
+  fliperos-theme pack PASTA [SAIDA]   faz o ID.fliperos-theme.zip de uma pasta
+"""
+
+import argparse
+import fcntl
+import json
+import os
+import pwd
+import re
+import shutil
+import stat
+import sys
+import time
+import zipfile
+
+ENV = os.environ.get
+USER = ENV("FLIPEROS_USER", "fliperos")
+HERE = os.path.dirname(os.path.realpath(__file__))
+SUFFIX = ".fliperos-theme.zip"
+ERROR_SUFFIX = ".erro.txt"
+API = 1                     # a versao da API (o SDK fliperos.js) que este sistema fala
+# So o frontend tem tema: o Matchmaker e o menu do Setup sao sempre os do
+# FliperOS. O "parts" do theme.json fica (um tema diz a pagina dele).
+PARTS = ("frontend",)
+DEFAULT = "fliperos"        # o tema padrao: a reserva de todas as partes
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+SCREENS = ("320x240", "native")
+SOUND_EVENTS = ("move", "enter", "back", "open", "close", "alert")   # os do gui/fesound.py
+PAGE_EXTS = {"html", "htm", "css", "js", "mjs", "json", "txt", "md"}
+IMAGE_EXTS = {"png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "bmp"}
+FONT_EXTS = {"ttf", "otf", "woff", "woff2"}
+AUDIO_EXTS = {"wav", "ogg", "mp3", "opus", "flac"}
+VIDEO_EXTS = {"webm", "mp4"}
+EXTS = PAGE_EXTS | IMAGE_EXTS | FONT_EXTS | AUDIO_EXTS | VIDEO_EXTS
+MAX_FILES = 4000
+MAX_BYTES = 300 << 20       # o tema aberto, somado
+MAX_MANIFEST = 64 << 10
+JUNK = (".DS_Store", "Thumbs.db", "desktop.ini")
+# Um zip ainda chegando (a copia pela rede): mexido ha menos que isso, espera.
+FRESH = 10.0
+CHUNK = 1 << 20
+
+
+def home():
+    if os.geteuid() == 0:
+        try:
+            return pwd.getpwnam(USER).pw_dir
+        except KeyError:
+            pass
+    return os.path.expanduser("~")
+
+
+def themes_dir():
+    return ENV("FLIPEROS_THEMES") or os.path.join(home(), "themes")
+
+
+def system_dir():
+    """Os temas da imagem: os do fliperos-setup instalado, ou os do
+    repositorio (ao lado deste arquivo, em config/)."""
+    env = ENV("FLIPEROS_SYSTEM_THEMES")
+    if env:
+        return env
+    for path in ("/usr/local/lib/fliperos-setup/gui/themes",
+                 os.path.join(HERE, "..", "fliperos-setup", "gui", "themes")):
+        if os.path.isdir(path):
+            return os.path.realpath(path)
+    return "/usr/local/lib/fliperos-setup/gui/themes"
+
+
+def config_dir():
+    return ENV("FLIPEROS_THEMES_CONFIG") or os.path.join(home(), ".config", "fliperos")
+
+
+def active_file():
+    return os.path.join(config_dir(), "themes.json")
+
+
+def settings_file(theme_id):
+    return os.path.join(config_dir(), "themes", theme_id + ".json")
+
+
+def cache_dir():
+    return ENV("FLIPEROS_THEMES_CACHE") or os.path.join(home(), ".cache", "fliperos")
+
+
+def news_file():
+    """Os temas instalados sem o frontend olhando (o .path): o frontend avisa
+    deles ao abrir e esvazia o arquivo."""
+    return os.path.join(cache_dir(), "themes-news.jsonl")
+
+
+# ── Os motivos de um zip recusado (o .erro.txt, em pt e en) ─────────
+
+MESSAGES = {
+    "name": ("O nome tem de terminar em .fliperos-theme.zip.",
+             "The name must end in .fliperos-theme.zip."),
+    "zip": ("Nao e um zip valido (ou chegou pela metade).",
+            "It is not a valid zip (or it arrived incomplete)."),
+    "unsafe": ("O zip tem um caminho perigoso, um atalho ou um arquivo especial: {arg}",
+               "The zip has an unsafe path, a link or a special file: {arg}"),
+    "encrypted": ("O zip tem senha: {arg}", "The zip is password protected: {arg}"),
+    "manifest": ("Falta o theme.json na raiz do zip (ou numa pasta so).",
+                 "theme.json is missing from the root of the zip (or from its only folder)."),
+    "json": ("O theme.json nao e um JSON valido: {arg}", "theme.json is not valid JSON: {arg}"),
+    "field": ("Campo errado no theme.json: {arg}", "Wrong field in theme.json: {arg}"),
+    "id": ("O id tem de ter so letras minusculas, numeros e '-' (ate 40): {arg}",
+           "The id may have only lowercase letters, digits and '-' (up to 40): {arg}"),
+    "reserved": ("O id '{arg}' e o do tema padrao: escolha outro.",
+                 "The id '{arg}' is the default theme's: pick another one."),
+    "api": ("O tema pede a API {arg}; este FliperOS fala a {api}. Atualize o sistema.",
+            "The theme needs API {arg}; this FliperOS speaks {api}. Update the system."),
+    "parts": ("O tema nao tem a parte frontend.",
+              "The theme has no frontend part."),
+    "missing": ("O theme.json aponta para um arquivo que nao esta no tema: {arg}",
+                "theme.json points to a file that is not in the theme: {arg}"),
+    "ext": ("Tipo de arquivo que um tema nao pode ter: {arg}",
+            "A theme cannot have this kind of file: {arg}"),
+    "size": ("O tema e grande demais (mais de {arg}).", "The theme is too big (over {arg})."),
+    "files": ("O tema tem arquivos demais (mais de {arg}).", "The theme has too many files (over {arg})."),
+    "write": ("Nao deu para gravar em ~/themes: {arg}", "Could not write to ~/themes: {arg}"),
+}
+
+
+class Bad(Exception):
+    def __init__(self, code, arg=""):
+        super().__init__(code)
+        self.code, self.arg = code, str(arg)
+
+    def text(self, lang="en"):
+        pt, en = MESSAGES.get(self.code, ("{arg}", "{arg}"))
+        return (pt if lang == "pt" else en).format(arg=self.arg, api=API)
+
+
+def human(size):
+    return "%d MB" % (size >> 20)
+
+
+# ── O theme.json ────────────────────────────────────────────────────
+
+def ext_of(name):
+    base = name.rsplit("/", 1)[-1]
+    return base.rsplit(".", 1)[-1].lower() if "." in base else ""
+
+
+def clean_rel(path):
+    """Um caminho de dentro do tema, relativo e sem subir de pasta; None se nao."""
+    if not isinstance(path, str) or not path or len(path) > 300:
+        return None
+    path = path.replace("\\", "/")
+    if path.startswith("/") or re.match(r"^[A-Za-z]:", path):
+        return None
+    parts = [p for p in path.split("/") if p not in ("", ".")]
+    if not parts or ".." in parts:
+        return None
+    return "/".join(parts)
+
+
+def validate(data, exists, reserved=True):
+    """O manifesto conferido e normalizado. exists(caminho relativo) diz se o
+    arquivo esta no tema. Bad no primeiro problema."""
+    if not isinstance(data, dict):
+        raise Bad("field", "the top must be an object {...}")
+    tid = data.get("id")
+    if not isinstance(tid, str) or not ID_RE.match(tid):
+        raise Bad("id", tid if isinstance(tid, str) else repr(tid))
+    if reserved and tid == DEFAULT:
+        raise Bad("reserved", tid)
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name) > 60:
+        raise Bad("field", "name (1 to 60 characters)")
+    api = data.get("api", 1)
+    if not isinstance(api, int) or isinstance(api, bool) or api < 1:
+        raise Bad("field", "api (a number)")
+    if api > API:
+        raise Bad("api", api)
+    parts = data.get("parts")
+    if not isinstance(parts, dict):
+        raise Bad("field", "parts {\"frontend\": \"frontend/index.html\", ...}")
+    out_parts = {}
+    for part, page in parts.items():
+        if part not in PARTS:
+            raise Bad("field", "parts.%s (only %s)" % (part, ", ".join(PARTS)))
+        rel = clean_rel(page)
+        if not rel or ext_of(rel) not in ("html", "htm"):
+            raise Bad("field", "parts.%s (an .html file inside the theme)" % part)
+        if not exists(rel):
+            raise Bad("missing", rel)
+        out_parts[part] = rel
+    if not out_parts:
+        raise Bad("parts")
+    screen = data.get("screen", "320x240")
+    if screen not in SCREENS:
+        raise Bad("field", "screen (%s)" % " or ".join(SCREENS))
+    vertical = data.get("vertical", False)
+    if not isinstance(vertical, bool):
+        raise Bad("field", "vertical (true or false)")
+    sounds = data.get("sounds", {})
+    if not isinstance(sounds, dict):
+        raise Bad("field", "sounds {\"move\": \"snd/move.wav\", ...}")
+    out_sounds = {}
+    for event, path in sounds.items():
+        rel = clean_rel(path)
+        if event not in SOUND_EVENTS or not rel or ext_of(rel) not in AUDIO_EXTS:
+            raise Bad("field", "sounds.%s (events: %s; an audio file)" % (event, ", ".join(SOUND_EVENTS)))
+        if not exists(rel):
+            raise Bad("missing", rel)
+        out_sounds[event] = rel
+    music = data.get("music", [])
+    if isinstance(music, str):
+        music = [music]
+    if not isinstance(music, list):
+        raise Bad("field", "music [\"music/a.ogg\", ...]")
+    out_music = []
+    for path in music:
+        rel = clean_rel(path)
+        if not rel or ext_of(rel) not in AUDIO_EXTS:
+            raise Bad("field", "music (audio files)")
+        if not exists(rel):
+            raise Bad("missing", rel)
+        out_music.append(rel)
+    preview = data.get("preview")
+    if preview is not None:
+        preview = clean_rel(preview)
+        if not preview or ext_of(preview) not in IMAGE_EXTS:
+            raise Bad("field", "preview (an image)")
+        if not exists(preview):
+            raise Bad("missing", preview)
+    desc = data.get("description", {})
+    if isinstance(desc, str):
+        desc = {"en": desc}
+    if not isinstance(desc, dict) or not all(isinstance(v, str) for v in desc.values()):
+        raise Bad("field", "description {\"pt\": \"...\", \"en\": \"...\"}")
+    text = lambda key, size: str(data.get(key, ""))[:size] if isinstance(data.get(key, ""), (str, int, float)) else ""
+    return {"id": tid, "name": name.strip(), "version": text("version", 20), "author": text("author", 60),
+            "api": api, "parts": out_parts, "screen": screen, "vertical": vertical, "sounds": out_sounds,
+            "music": out_music, "preview": preview,
+            "description": {k[:5]: v[:500] for k, v in desc.items()}}
+
+
+def read_folder(path, reserved=False):
+    """O manifesto de uma pasta de tema (Bad se nao vale)."""
+    manifest = os.path.join(path, "theme.json")
+    try:
+        if os.path.getsize(manifest) > MAX_MANIFEST:
+            raise Bad("json", "over %d KB" % (MAX_MANIFEST >> 10))
+        with open(manifest, encoding="utf-8-sig") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        raise Bad("manifest") from None
+    except (OSError, ValueError) as e:
+        raise Bad("json", str(e)[:200]) from None
+    root = os.path.realpath(path)
+
+    def exists(rel):
+        full = os.path.realpath(os.path.join(path, *rel.split("/")))
+        return full.startswith(root + os.sep) and os.path.isfile(full)
+
+    return validate(data, exists, reserved)
+
+
+# ── O zip ───────────────────────────────────────────────────────────
+
+class Package:
+    """Um NOME.fliperos-theme.zip lido e conferido (sem abrir nada no disco)."""
+
+    def __init__(self, path):
+        self.path = path
+        try:
+            self.zf = zipfile.ZipFile(path)
+        except (OSError, zipfile.BadZipFile, ValueError) as e:
+            raise Bad("zip", str(e)[:200]) from None
+        try:
+            self.read()
+        except Bad:
+            self.zf.close()
+            raise
+
+    def close(self):
+        self.zf.close()
+
+    def read(self):
+        entries = []
+        for info in self.zf.infolist():
+            name = info.filename.replace("\\", "/")
+            if name.startswith("/") or re.match(r"^[A-Za-z]:", name):
+                raise Bad("unsafe", info.filename)
+            parts = name.rstrip("/").split("/")
+            if ".." in parts:
+                raise Bad("unsafe", info.filename)
+            if info.flag_bits & 1:
+                raise Bad("encrypted", info.filename)
+            kind = stat.S_IFMT(info.external_attr >> 16) if info.create_system == 3 else 0
+            if kind == stat.S_IFLNK:
+                raise Bad("unsafe", info.filename)
+            if kind not in (0, stat.S_IFREG, stat.S_IFDIR):
+                raise Bad("unsafe", info.filename)
+            if name.startswith("__MACOSX/") or parts[-1] in JUNK or info.is_dir() or name.endswith("/"):
+                continue
+            entries.append((name, info))
+        # theme.json na raiz, ou tudo dentro de uma pasta so (o zip da pasta).
+        names = {n for n, _ in entries}
+        prefix = ""
+        if "theme.json" not in names:
+            tops = {n.split("/")[0] for n in names}
+            if len(tops) == 1 and all("/" in n for n in names):
+                prefix = next(iter(tops)) + "/"
+            if prefix + "theme.json" not in names:
+                raise Bad("manifest")
+        self.files = {}
+        total = 0
+        for name, info in entries:
+            if not name.startswith(prefix):
+                continue
+            inner = name[len(prefix):]
+            if any(p.startswith(".") for p in inner.split("/")):
+                continue        # .git/, .bundled, os ocultos do editor
+            if ext_of(inner) not in EXTS:
+                raise Bad("ext", inner)
+            self.files[inner] = info
+            total += info.file_size
+        if len(self.files) > MAX_FILES:
+            raise Bad("files", MAX_FILES)
+        if total > MAX_BYTES:
+            raise Bad("size", human(MAX_BYTES))
+        self.bytes = total
+        info = self.files["theme.json"]
+        if info.file_size > MAX_MANIFEST:
+            raise Bad("json", "over %d KB" % (MAX_MANIFEST >> 10))
+        try:
+            data = json.loads(self.zf.read(info).decode("utf-8-sig"))
+        except (ValueError, UnicodeDecodeError) as e:
+            raise Bad("json", str(e)[:200]) from None
+        except (zipfile.BadZipFile, OSError, RuntimeError) as e:
+            raise Bad("zip", str(e)[:200]) from None
+        self.manifest = validate(data, lambda rel: rel in self.files)
+
+    def extract(self, target):
+        """Abre os arquivos em target (que nao existe). O tamanho de verdade e
+        contado: um zip que mente o tamanho para no limite."""
+        os.makedirs(target)
+        root = os.path.realpath(target)
+        written = 0
+        for inner, info in sorted(self.files.items()):
+            dest = os.path.join(target, *inner.split("/"))
+            if not os.path.realpath(dest).startswith(root + os.sep):
+                raise Bad("unsafe", inner)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            try:
+                with self.zf.open(info) as src, open(dest, "wb") as out:
+                    while True:
+                        chunk = src.read(CHUNK)
+                        if not chunk:
+                            break
+                        written += len(chunk)
+                        if written > MAX_BYTES:
+                            raise Bad("size", human(MAX_BYTES))
+                        out.write(chunk)
+            except (zipfile.BadZipFile, RuntimeError, EOFError) as e:
+                raise Bad("zip", str(e)[:200]) from None
+            os.chmod(dest, 0o644)
+        for top, dirs, _ in os.walk(target):
+            for d in dirs:
+                os.chmod(os.path.join(top, d), 0o755)
+        os.chmod(target, 0o755)
+
+
+def signature(path):
+    st = os.stat(path)
+    return "%d %d" % (st.st_size, int(st.st_mtime))
+
+
+def error_path(zip_path):
+    return zip_path + ERROR_SUFFIX
+
+
+def write_error(zip_path, bad):
+    """O .erro.txt ao lado do zip: o motivo em portugues e em ingles, e a
+    assinatura do zip (um zip trocado e tentado de novo)."""
+    try:
+        sig = signature(zip_path)
+    except OSError:
+        sig = ""
+    body = ("O tema %s nao foi instalado.\n%s\n\nThe theme %s was not installed.\n%s\n\n"
+            "Arrume o zip e copie de novo para a pasta themes. / Fix the zip and copy it to the themes folder again.\n"
+            "# %s\n") % (os.path.basename(zip_path), bad.text("pt"), os.path.basename(zip_path), bad.text("en"), sig)
+    try:
+        with open(error_path(zip_path), "w", encoding="utf-8") as f:
+            f.write(body)
+    except OSError:
+        pass
+
+
+def error_is_current(zip_path):
+    """O zip ja foi recusado assim como esta (o .erro.txt tem a assinatura dele)."""
+    try:
+        with open(error_path(zip_path), encoding="utf-8", errors="replace") as f:
+            last = f.read().rstrip("\n").rsplit("\n", 1)[-1]
+        return last == "# " + signature(zip_path)
+    except OSError:
+        return False
+
+
+class Lock:
+    """Um scan/instalacao por vez (o .path, o frontend, o Setup e o painel)."""
+
+    def __enter__(self):
+        os.makedirs(cache_dir(), exist_ok=True)
+        self.fd = os.open(os.path.join(cache_dir(), "themes.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *exc):
+        fcntl.flock(self.fd, fcntl.LOCK_UN)
+        os.close(self.fd)
+
+
+def install(zip_path, delete=True, news=True):
+    """Instala um zip em ~/themes/<id>. Devolve o manifesto; Bad (e o
+    .erro.txt ao lado do zip, quando ele esta em ~/themes) no problema."""
+    base = os.path.basename(zip_path)
+    if not base.lower().endswith(SUFFIX):
+        raise Bad("name")
+    pkg = Package(zip_path)
+    try:
+        man = pkg.manifest
+        root = themes_dir()
+        try:
+            os.makedirs(root, exist_ok=True)
+        except OSError as e:
+            raise Bad("write", e.strerror or e) from None
+        dest = os.path.join(root, man["id"])
+        tmp = os.path.join(root, ".tmp-%s-%d" % (man["id"], os.getpid()))
+        shutil.rmtree(tmp, ignore_errors=True)
+        try:
+            pkg.extract(tmp)
+        except OSError as e:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise Bad("write", e.strerror or e) from None
+        except Bad:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
+    finally:
+        pkg.close()
+    old = None
+    try:
+        if os.path.lexists(dest):
+            old = os.path.join(root, ".old-%s-%d" % (man["id"], os.getpid()))
+            os.rename(dest, old)
+        os.rename(tmp, dest)
+    except OSError as e:
+        if old and not os.path.lexists(dest):
+            try:
+                os.rename(old, dest)
+                old = None
+            except OSError:
+                pass
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise Bad("write", e.strerror or e) from None
+    if old:
+        shutil.rmtree(old, ignore_errors=True)
+    if delete:
+        try:
+            os.remove(zip_path)
+        except OSError:
+            pass
+    try:
+        os.remove(error_path(zip_path))
+    except OSError:
+        pass
+    if news:
+        add_news({"installed": man["id"], "name": man["name"], "version": man["version"]})
+    return man
+
+
+def add_news(item):
+    try:
+        os.makedirs(cache_dir(), exist_ok=True)
+        with open(news_file(), "a", encoding="utf-8") as f:
+            f.write(json.dumps(item, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def take_news():
+    """As novidades ainda nao mostradas (e o arquivo esvaziado)."""
+    path = news_file()
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.readlines()
+        os.remove(path)
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            pass
+    return out
+
+
+def scan(now=None):
+    """Instala os zips largados em ~/themes. Uma lista de resultados:
+    {"zip", "id"/"error", "pending"}; pending = ainda chegando (tentar depois)."""
+    now = time.time() if now is None else now
+    root = themes_dir()
+    out = []
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return out
+    with Lock():
+        for name in names:
+            if not name.lower().endswith(SUFFIX):
+                continue
+            path = os.path.join(root, name)
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            if now - st.st_mtime < FRESH:
+                out.append({"zip": name, "pending": True})
+                continue
+            if error_is_current(path):
+                continue
+            try:
+                man = install(path)
+                out.append({"zip": name, "id": man["id"], "name": man["name"], "version": man["version"]})
+            except Bad as bad:
+                # Um zip que nao abre e ainda e novo pode estar chegando aos poucos.
+                if bad.code == "zip" and now - st.st_mtime < 60:
+                    out.append({"zip": name, "pending": True})
+                    continue
+                write_error(path, bad)
+                out.append({"zip": name, "error": bad.code, "text": bad.text("en"), "text_pt": bad.text("pt")})
+        # Restos de uma instalacao interrompida (a energia caiu no meio).
+        for name in names:
+            if name.startswith((".tmp-", ".old-")):
+                full = os.path.join(root, name)
+                try:
+                    if now - os.stat(full).st_mtime > 600:
+                        shutil.rmtree(full, ignore_errors=True)
+                except OSError:
+                    pass
+    return out
+
+
+# ── Os temas e o escolhido de cada parte ────────────────────────────
+
+def themes():
+    """Todos os temas, por id: os da imagem e os da pessoa (que trocam um da
+    imagem com o mesmo id, menos o padrao). Cada um com path e origin
+    (system, user, override); uma pasta da pessoa que nao vale vem com error."""
+    found = {}
+    sysdir = system_dir()
+    for name in sorted(os.listdir(sysdir)) if os.path.isdir(sysdir) else []:
+        path = os.path.join(sysdir, name)
+        if not os.path.isfile(os.path.join(path, "theme.json")):
+            continue
+        try:
+            man = read_folder(path, reserved=False)
+        except Bad:
+            continue
+        man.update(path=path, origin="system")
+        found[man["id"]] = man
+    root = themes_dir()
+    for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        path = os.path.join(root, name)
+        if name.startswith(".") or not os.path.isdir(path):
+            continue
+        if not os.path.isfile(os.path.join(path, "theme.json")):
+            continue
+        try:
+            man = read_folder(path, reserved=True)
+        except Bad as bad:
+            found.setdefault("folder:" + name, {"id": name, "name": name, "path": path, "origin": "user",
+                                                "error": bad.code, "text": bad.text("en"),
+                                                "text_pt": bad.text("pt"), "parts": {}})
+            continue
+        if man["id"] != name:
+            # A pasta vale pelo nome dela (a que o zip abriu); uma renomeada a mao
+            # segue com o id do theme.json so se ninguem mais o usa.
+            if man["id"] in found and found[man["id"]]["origin"] != "system":
+                continue
+        man.update(path=path, origin="override" if man["id"] in found else "user")
+        found[man["id"]] = man
+    return found
+
+
+def read_active():
+    try:
+        with open(active_file(), encoding="utf-8") as f:
+            data = json.load(f)
+        return {k: v for k, v in data.items() if k in PARTS and isinstance(v, str)}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def activate(part, theme_id):
+    if part not in PARTS:
+        raise ValueError("part")
+    found = themes()
+    man = found.get(theme_id)
+    if not man or man.get("error") or part not in man["parts"]:
+        raise ValueError("theme")
+    data = read_active()
+    data[part] = theme_id
+    write_json(active_file(), data)
+
+
+def resolve(part, vertical=False, found=None, skip=()):
+    """O tema que desenha a parte: o escolhido, se ele existe, tem a parte e
+    (no monitor vertical) aceita ficar em pe; senao o padrao. (manifesto,
+    caminho da pagina dentro do tema); None se nenhum tem a parte. skip: os
+    ids que nao abriram nesta sessao (o backend tenta o proximo)."""
+    found = themes() if found is None else found
+    chosen = read_active().get(part, DEFAULT)
+    # Depois do escolhido e do padrao, os outros da imagem (um sistema sem o
+    # padrao ainda tem o Esqueleto).
+    system = [t for t, m in sorted(found.items()) if m.get("origin") == "system"]
+    for tid in dict.fromkeys([chosen, DEFAULT] + system):
+        man = found.get(tid)
+        if not man or man.get("error") or part not in man["parts"] or tid in skip:
+            continue
+        if vertical and not man["vertical"] and tid != DEFAULT:
+            continue
+        return man, man["parts"][part]
+    return None
+
+
+def remove(theme_id):
+    found = themes()
+    man = found.get(theme_id) or found.get("folder:" + theme_id)
+    if not man or man["origin"] == "system":
+        raise ValueError("theme")
+    root = os.path.realpath(themes_dir())
+    path = os.path.realpath(man["path"])
+    if os.path.dirname(path) != root:
+        raise ValueError("path")
+    shutil.rmtree(path)
+
+
+def skill_dir():
+    """A skill do Claude para fazer temas (gui/theme-skill/fliperos-theme),
+    ao lado dos temas do sistema."""
+    return ENV("FLIPEROS_THEME_SKILL") or os.path.join(os.path.dirname(system_dir()), "theme-skill",
+                                                       "fliperos-theme")
+
+
+def add_skill(folder):
+    """Poe a skill em PASTA/.claude/skills/fliperos-theme: quem abre a pasta do
+    tema no Claude Code ja a tem. Oculta: o pack e a instalacao a deixam de
+    fora. Devolve o caminho, ou None sem a skill na imagem."""
+    src = skill_dir()
+    if not os.path.isfile(os.path.join(src, "SKILL.md")):
+        return None
+    dest = os.path.join(folder, ".claude", "skills", "fliperos-theme")
+    if os.path.isdir(dest):
+        shutil.rmtree(dest)
+    shutil.copytree(src, dest)
+    return dest
+
+
+def copy(theme_id, new_id, name=None):
+    """Copia um tema (o padrao, o Esqueleto, um da pessoa) para ~/themes/NOVO,
+    com o id e o nome novos no theme.json: o ponto de partida de um tema (com
+    a skill do Claude para fazer temas, add_skill)."""
+    if not ID_RE.match(new_id) or new_id == DEFAULT:
+        raise Bad("id", new_id)
+    found = themes()
+    man = found.get(theme_id)
+    if not man or man.get("error"):
+        raise ValueError("theme")
+    dest = os.path.join(themes_dir(), new_id)
+    if os.path.lexists(dest):
+        raise FileExistsError(dest)
+    os.makedirs(themes_dir(), exist_ok=True)
+    shutil.copytree(man["path"], dest, ignore=shutil.ignore_patterns(".*", "__pycache__"))
+    with open(os.path.join(dest, "theme.json"), encoding="utf-8-sig") as f:
+        data = json.load(f)
+    data["id"] = new_id
+    data["name"] = (name or "%s (copy)" % man["name"])[:60]
+    write_json(os.path.join(dest, "theme.json"), data)
+    try:
+        add_skill(dest)
+    except OSError:
+        pass
+    return read_folder(dest, reserved=True)
+
+
+def pack(folder, out=None):
+    """O ID.fliperos-theme.zip de uma pasta de tema: theme.json na raiz, os
+    arquivos em ordem, nada oculto."""
+    man = read_folder(folder, reserved=True)
+    out = out or os.path.join(os.getcwd(), man["id"] + SUFFIX)
+    if os.path.isdir(out):
+        out = os.path.join(out, man["id"] + SUFFIX)
+    files = []
+    for top, dirs, names in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d != "__pycache__")
+        for n in sorted(names):
+            if n.startswith(".") or n in JUNK:
+                continue
+            full = os.path.join(top, n)
+            rel = os.path.relpath(full, folder).replace(os.sep, "/")
+            if os.path.islink(full) or not os.path.isfile(full):
+                raise Bad("unsafe", rel)
+            if ext_of(rel) not in EXTS:
+                raise Bad("ext", rel)
+            files.append((rel, full))
+    tmp = out + ".tmp"
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
+        for rel, full in files:
+            info = zipfile.ZipInfo.from_file(full, rel, strict_timestamps=False)
+            info.external_attr = (stat.S_IFREG | 0o644) << 16
+            info.create_system = 3
+            info.compress_type = zipfile.ZIP_STORED if ext_of(rel) in VIDEO_EXTS | {"ogg", "mp3", "opus", "png",
+                                                                                     "jpg", "jpeg", "webp",
+                                                                                     "woff2"} \
+                else zipfile.ZIP_DEFLATED
+            with open(full, "rb") as src, zf.open(info, "w") as dst:
+                shutil.copyfileobj(src, dst, CHUNK)
+    os.replace(tmp, out)
+    Package(out).close()        # o zip feito passa no instalador
+    return out, man
+
+
+def settings(theme_id):
+    try:
+        with open(settings_file(theme_id), encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(theme_id, data):
+    if not ID_RE.match(theme_id):
+        raise ValueError("id")
+    write_json(settings_file(theme_id), data)
+
+
+def public(man):
+    """O que a lista mostra (sem o caminho no disco)."""
+    return {k: v for k, v in man.items() if k != "path"}
+
+
+# ── A linha de comando ──────────────────────────────────────────────
+
+def as_user():
+    """Como root (o Setup, o servico), roda de novo como o usuario: os
+    arquivos do tema sao dele."""
+    if os.geteuid() != 0:
+        return
+    try:
+        pw = pwd.getpwnam(USER)
+    except KeyError:
+        return
+    os.environ.update(HOME=pw.pw_dir, USER=USER, LOGNAME=USER)
+    os.initgroups(USER, pw.pw_gid)
+    os.setgid(pw.pw_gid)
+    os.setuid(pw.pw_uid)
+
+
+def message(text):
+    """Uma janela com o resultado (o duplo clique no desktop nao tem terminal)."""
+    if os.environ.get("DISPLAY") and shutil.which("gxmessage"):
+        try:
+            import subprocess
+            subprocess.run(["gxmessage", "-center", "-title", "FliperOS theme", "-buttons", "OK:0", text],
+                           timeout=600)
+        except Exception:      # (o tempo esgotado tambem: a janela ficou aberta)
+            pass
+
+
+def emit(item):
+    print(json.dumps(item, ensure_ascii=False), flush=True)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="fliperos-theme", description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("scan")
+    s.add_argument("--settle", action="store_true", help="espera os zips que ainda chegam (ate 2 min)")
+    s = sub.add_parser("install")
+    s.add_argument("zips", nargs="+")
+    s.add_argument("--keep", action="store_true", help="nao apaga o zip")
+    s.add_argument("--message", action="store_true", help="mostra o resultado numa janela (o duplo clique no desktop)")
+    s = sub.add_parser("inspect")
+    s.add_argument("path")
+    s = sub.add_parser("list")
+    s.add_argument("--tsv", action="store_true",
+                   help="uma linha por tema: id, nome, versao, origem, partes, ativo em, erro (o Setup)")
+    sub.add_parser("active")
+    s = sub.add_parser("activate")
+    s.add_argument("part", choices=PARTS)
+    s.add_argument("id")
+    s = sub.add_parser("remove")
+    s.add_argument("id")
+    s = sub.add_parser("copy")
+    s.add_argument("id")
+    s.add_argument("new_id")
+    s.add_argument("name", nargs="?")
+    s = sub.add_parser("skill", help="poe a skill do Claude para fazer temas em PASTA/.claude/skills")
+    s.add_argument("folder")
+    s = sub.add_parser("pack")
+    s.add_argument("folder")
+    s.add_argument("out", nargs="?")
+    args = ap.parse_args(argv)
+    as_user()
+
+    if args.cmd == "scan":
+        deadline = time.time() + 120
+        while True:
+            results = scan()
+            for r in results:
+                if not r.get("pending"):
+                    emit(r)
+            if not args.settle or not any(r.get("pending") for r in results) or time.time() > deadline:
+                return 0
+            time.sleep(3)
+    if args.cmd == "install":
+        rc = 0
+        lines = []
+        for z in args.zips:
+            try:
+                with Lock():
+                    man = install(os.path.abspath(z), delete=not args.keep)
+                emit({"zip": os.path.basename(z), "id": man["id"], "name": man["name"], "version": man["version"]})
+                lines.append("Installed: %s %s. Choose it in Setup > Games > Frontend > Themes."
+                             % (man["name"], man["version"]))
+            except Bad as bad:
+                if os.path.dirname(os.path.abspath(z)) == os.path.realpath(themes_dir()):
+                    write_error(z, bad)
+                emit({"zip": os.path.basename(z), "error": bad.code, "text": bad.text("en"),
+                      "text_pt": bad.text("pt")})
+                lines.append("Not installed: %s\n%s" % (os.path.basename(z), bad.text("en")))
+                rc = 1
+        if args.message:
+            message("\n\n".join(lines))
+        return rc
+    if args.cmd == "inspect":
+        try:
+            if os.path.isdir(args.path):
+                man = read_folder(args.path, reserved=True)
+            else:
+                pkg = Package(args.path)
+                man = pkg.manifest
+                pkg.close()
+            emit({"ok": True, **man})
+            return 0
+        except Bad as bad:
+            emit({"ok": False, "error": bad.code, "text": bad.text("en"), "text_pt": bad.text("pt")})
+            return 1
+    if args.cmd == "list":
+        found = themes()
+        if not args.tsv:
+            emit([public(m) for m in found.values()])
+            return 0
+        active = {}
+        for part in PARTS:
+            r = resolve(part, found=found)
+            if r:
+                active.setdefault(r[0]["id"], []).append(part)
+        clean = lambda v: str(v).replace("\t", " ").replace("\n", " ")
+        for m in found.values():
+            print("\t".join(clean(v) for v in (m["id"], m["name"], m.get("version", ""), m["origin"],
+                                                ",".join(m.get("parts", {})), ",".join(active.get(m["id"], [])),
+                                                m.get("text", "") if m.get("error") else "")))
+        return 0
+    if args.cmd == "active":
+        found = themes()
+        out = {}
+        for part in PARTS:
+            r = resolve(part, found=found)
+            out[part] = r[0]["id"] if r else None
+        emit(out)
+        return 0
+    if args.cmd == "activate":
+        try:
+            activate(args.part, args.id)
+        except ValueError:
+            print("fliperos-theme: no theme '%s' with the %s part" % (args.id, args.part), file=sys.stderr)
+            return 1
+        return 0
+    if args.cmd == "remove":
+        try:
+            remove(args.id)
+        except (ValueError, OSError) as e:
+            print("fliperos-theme: cannot remove '%s' (%s)" % (args.id, e), file=sys.stderr)
+            return 1
+        return 0
+    if args.cmd == "copy":
+        try:
+            man = copy(args.id, args.new_id, args.name)
+            emit(public(man))
+            return 0
+        except Bad as bad:
+            print("fliperos-theme: " + bad.text("en"), file=sys.stderr)
+        except (ValueError, OSError) as e:
+            print("fliperos-theme: cannot copy '%s' (%s)" % (args.id, e), file=sys.stderr)
+        return 1
+    if args.cmd == "skill":
+        try:
+            dest = add_skill(args.folder)
+        except OSError as e:
+            print("fliperos-theme: cannot add the skill (%s)" % e, file=sys.stderr)
+            return 1
+        if not dest:
+            print("fliperos-theme: the skill is not installed", file=sys.stderr)
+            return 1
+        print(dest)
+        return 0
+    if args.cmd == "pack":
+        try:
+            out, man = pack(args.folder, args.out)
+            emit({"zip": out, "id": man["id"]})
+            return 0
+        except Bad as bad:
+            print("fliperos-theme: " + bad.text("en"), file=sys.stderr)
+            return 1
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

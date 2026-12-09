@@ -1,0 +1,28 @@
+<!doctype html>
+<!--
+  The FliperOS default theme: the usual frontend (the pygame gui/feview.py)
+  in HTML+JS, drawn on a 320x240 canvas with the same drawings, pixel for
+  pixel (pg.js, theme.js and the bitmaps in assets.js). To make your own,
+  copy this theme or Esqueleto (docs/wiki/Themes.md).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FliperOS</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #0b0b12; overflow: hidden; }
+  canvas { display: block; image-rendering: pixelated; }
+  /* The smooth font of the wheel's cards (a game without a logo), the same as pygame's. */
+  @font-face { font-family: FliperOSCard; src: url("/fonts/DejaVuSans-Bold.ttf"); font-weight: bold; }
+</style>
+</head>
+<body>
+<canvas id="screen" width="320" height="240"></canvas>
+<script src="/sdk/fliperos.js"></script>
+<script src="/sdk/pixel/assets.js"></script>
+<script src="/sdk/pixel/pg.js"></script>
+<script src="/sdk/pixel/theme.js"></script>
+<script src="/sdk/pixel/view.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

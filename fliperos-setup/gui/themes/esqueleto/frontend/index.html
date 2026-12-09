@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<!--
+  Esqueleto, the example theme of FliperOS: the frontend part.
+
+  It shows everything a theme can do, in a look of its own (16-bit windows,
+  its own icons, system logos, sounds and music), and every file explains
+  itself. Start with README.md (in the theme's folder), then read:
+
+    index.html      this page: every element the theme draws into
+    style.css       the look: colours, windows, views, effects
+    js/main.js      where it starts, and what each button does
+    js/state.js     the theme's state and small helpers
+    js/data.js      systems, games, filters, groups and clones (the SDK)
+    js/views.js     the three views: LIST, TILES and SHOWCASE
+    js/side.js      the game's details beside the picture
+    js/boxes.js     the game menu, filters, versions, info, guide, exit
+    js/fx.js        transitions, the system banner, letters, notices,
+                    music bar, attract mode, background and colours
+
+  The page is 320x240 CSS pixels (240x320 on a vertical monitor); FliperOS
+  stretches it to the tube with sharp pixels. It reaches only the cabinet,
+  never the internet: everything comes through /sdk/fliperos.js.
+
+  The empty elements below are filled by the scripts. Under each one, a
+  comment shows what they put in it, as if the loop had run: the same
+  markup, with example games. Style those classes in style.css.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Esqueleto</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="/sdk/fliperos.js"></script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body data-colors="night" data-background="grid">
+  <!-- The animated background (Tab > Theme options > BACKGROUND). -->
+  <div id="bg"><div class="layer"></div></div>
+
+  <!-- The title bar: the system's logo (this theme's own), the filter, the
+       coin time and the position in the list. -->
+  <header id="title" class="window">
+    <span id="system-badge" class="badge"></span>
+    <!-- js/catalog.js systemBadge(): the emblem of the system's kind (a
+         mask over icons/sys-KIND.svg, in the system's own hue) and its name.
+    <span id="system-badge" class="badge" style="--hue: 212" data-kind="cabinet">
+      <i class="emblem" style="--emblem: url(../icons/sys-cabinet.svg)"></i>
+      <span class="word">ATOMISWAVE</span>
+    </span>
+         With Theme options > LOGOS > CLASSIC: FliperOS's own pictures of the
+         system (library.systemIcon, library.systemLogo); the word comes back
+         if the logo does not load.
+    <span id="system-badge" class="badge" style="--hue: 212" data-kind="cabinet">
+      <img class="icon" src="/sys/icon?path=demul.png" alt="">
+      <img class="written" src="/sys/logo?name=Atomiswave" alt="">
+    </span>
+    -->
+    <span id="filter-name"></span>
+    <!-- js/fx.js drawTitle(): the filter and the control type in use.
+    <span id="filter-name">FIGHTER - JOYSTICK (8-WAY)</span>
+    -->
+    <span id="credit" hidden></span>
+    <!-- js/fx.js drawCredit(), only in commercial mode; class "nag" blinks.
+    <span id="credit"><img src="../icons/coin.svg" alt=""> 10 MIN</span>
+    <span id="credit" class="nag"><img src="../icons/coin.svg" alt=""> INSERT COIN</span>
+    -->
+    <span id="count"></span>
+    <!-- <span id="count">6/18</span>   the cursor's row / all the rows -->
+  </header>
+
+  <!-- Where the views draw (one at a time; js/views.js). The transitions
+       between systems animate this box (js/fx.js). -->
+  <div id="stage">
+    <!-- LIST: the list on the left, the game's details on the right. -->
+    <main id="list-view" class="view">
+      <ol id="list" class="window"></ol>
+      <!-- js/views.js drawList(): one <li> per row on screen (only those:
+           rowsOnScreen()). A header row is a group, a folder or the clones
+           of a game ("open" when expanded); a game row takes the classes
+           that apply: clone, fav, recent, parent (has clones: "+ "),
+           inside (inside an open group). The cursor's row is "on", and its
+           text runs sideways when too long (class "run" on the span).
+      <ol id="list" class="window">
+        <li class="head"><span>+ RECENT</span><b>5</b></li>
+        <li class="head open"><span>- FAVOURITES</span><b>1</b></li>
+        <li class="fav inside"><span>Guilty Gear X ver. 1.5</span></li>
+        <li><span>Demolish Fist</span></li>
+        <li class="parent"><span>+ Dolphin Blue</span></li>
+        <li class="on recent"><span class="run" style="--run-by: -24px; --run-time: 2s">Fist Of The North Star / Hokuto No Ken</span></li>
+        <li class="clone"><span>Knights of Valour - The Seven Spirits (Japan)</span></li>
+      </ol>
+      -->
+      <aside id="side" class="window">
+        <!-- The picture, with the game's logo over its bottom edge. -->
+        <div id="snap" class="picture"><img alt=""><img id="game-logo" alt="" hidden></div>
+        <!-- js/side.js drawSide(): the picture (snap, else box art, else the
+             title screen; none, or a file that does not open: the
+             placeholder, js/side.js PLACEHOLDER), the logo when the game has
+             one, and the preview video, which js/side.js video() adds over
+             the picture after a moment.
+        <div id="snap" class="picture">
+          <img src="/media/snap?id=atomiswave/ggx15" alt="">
+          <img id="game-logo" src="/media/logo?id=atomiswave/ggx15" alt="">
+          <video src="blob:..." autoplay loop></video>
+        </div>
+        A game without a picture (the placeholder is a video here; PLACEHOLDER
+        can name a picture instead, then it is an <img class="placeholder">):
+        <div id="snap" class="picture">
+          <video class="placeholder" src="../placeholder/no-picture.webm" muted loop></video>
+          <img alt="" hidden>
+          <img id="game-logo" alt="" hidden>
+        </div>
+        -->
+        <p id="game-title"><span></span></p>
+        <!-- Only for a game without a logo: <p id="game-title"><span>DOLPHIN BLUE</span></p> -->
+        <!-- The tags (js/catalog.js TAGS); year and maker are in the footer only. -->
+        <ul id="tags"></ul>
+        <!-- js/side.js fillTags(list, game, null, true): two rows, the game's
+             own tags, then the person's (YOU); each row runs sideways when it
+             is wider than the panel. Each tag is a <b class="tag tag-ID">
+             with its icon (style.css colours .tag-ID).
+        <ul id="tags">
+          <li class="tag-row"><span class="run" style="--run-by: -60px; --run-time: 4s">
+            <b class="tag tag-genre"><img src="../icons/genre.svg" alt="">FIGHTER</b>
+            <b class="tag tag-subgenre"><img src="../icons/genre.svg" alt="">VERSUS</b>
+            <b class="tag tag-players"><img src="../icons/players.svg" alt="">2</b>
+            <b class="tag tag-control"><img src="../icons/control.svg" alt="">JOYSTICK (8-WAY)</b>
+            <b class="tag tag-buttons"><img src="../icons/buttons.svg" alt="">5 BUTTONS</b>
+            <b class="tag tag-status"><img src="../icons/warning.svg" alt="">PRELIMINARY</b>
+          </span></li>
+          <li class="tag-row"><span>
+            <b class="tag tag-favourite"><img src="../icons/heart.svg" alt="">FAVOURITE</b>
+            <b class="tag tag-trophies"><img src="../icons/cheevos.svg" alt="">0/24</b>
+            <b class="tag tag-video"><img src="../icons/video.svg" alt="">VIDEO</b>
+            <b class="tag tag-history"><img src="../icons/text.svg" alt="">HISTORY</b>
+          </span></li>
+        </ul>
+        -->
+        <div id="synopsis"><p></p></div>
+        <!-- The game's text; class "roll" scrolls it up when it is longer.
+        <div id="synopsis"><p class="roll" style="--roll-by: -80px; --roll-time: 13s">Taking place a few weeks after the first game...</p></div>
+        -->
+        <p id="looking" hidden><img src="../icons/looking.svg" alt=""> LOOKING FOR ART...</p>
+      </aside>
+    </main>
+
+    <!-- TILES: the pictures in a grid; the chosen one plays its video. -->
+    <main id="tile-view" class="view" hidden>
+      <div id="tiles"></div>
+      <!-- js/views.js drawTiles(): one tile per game on screen (only those:
+           tilesOnScreen()). "on" is the cursor's (its video plays inside
+           it), "fav" a favourite; a game without a picture shows its title
+           in a <b>; em.count says how many clones it has.
+      <div id="tiles">
+        <div class="tile"><img src="/media/snap?id=atomiswave/demofist"><span><span>DEMOLISH FIST</span></span></div>
+        <div class="tile fav"><img src="/media/snap?id=atomiswave/ggx15"><span><span>GUILTY GEAR X VER. 1.5</span></span></div>
+        <div class="tile on"><img src="/media/snap?id=atomiswave/kov7sprt"><em class="count">+2</em><span><span class="run">KNIGHTS OF VALOUR - THE SEVEN SPIRITS</span></span></div>
+        <div class="tile"><b>DOLPHIN BLUE</b><span><span>DOLPHIN BLUE</span></span></div>
+      </div>
+      -->
+    </main>
+
+    <!-- SHOWCASE: the game full screen, a shelf of games below. -->
+    <main id="show-view" class="view" hidden>
+      <div id="show-picture" class="picture"><img alt=""></div>
+      <div id="show-info">
+        <img id="show-logo" alt="" hidden>
+        <p id="show-title"><span></span></p>
+        <ul id="show-tags"></ul>
+        <!-- js/views.js drawShowcase(): fewer tags, wrapping, one <li> each.
+        <ul id="show-tags">
+          <li class="tag tag-genre"><img src="../icons/genre.svg" alt="">FIGHTER</li>
+          <li class="tag tag-players"><img src="../icons/players.svg" alt="">2</li>
+          <li class="tag tag-trophies"><img src="../icons/cheevos.svg" alt="">0/42</li>
+        </ul>
+        -->
+      </div>
+      <ol id="shelf"></ol>
+      <!-- Always five: two games before, the cursor's ("on"), two after;
+           "empty" past the ends of the list.
+      <ol id="shelf">
+        <li class="empty"></li>
+        <li><img src="/media/snap?id=atomiswave/demofist"></li>
+        <li class="on"><img src="/media/snap?id=atomiswave/ggx15"></li>
+        <li><b>DOLPHIN BLUE</b></li>
+        <li><img src="/media/snap?id=atomiswave/kov7sprt"></li>
+      </ol>
+      -->
+    </main>
+  </div>
+
+  <!-- The footer: the game's year and the logos of who made it
+       (js/catalog.js), or a notice. -->
+  <footer id="foot" class="window"><span id="info"></span></footer>
+  <!-- js/views.js drawFoot(): the year, then one logo per company
+       (js/catalog.js makerBadge(): its monogram in one of five shapes, in
+       its own hue, and its name). A game with nothing known shows its file
+       name (running); a header row shows how many games it holds.
+  <span id="info">
+    <b class="year">2003</b>
+    <span class="maker" style="--hue: 300"><i class="mono shape-shield">ASW</i><span class="name">ARC SYSTEM WORKS</span></span>
+    <span class="maker" style="--hue: 70"><i class="mono shape-circle">SM</i><span class="name">SAMMY</span></span>
+  </span>
+  <span id="info"><span class="file"><span class="run">DEMOFIST.ZIP</span></span></span>
+  <span id="info">5 GAMES</span>
+  -->
+
+  <!-- Over everything (js/fx.js): the system banner when switching, the big
+       letter of letter mode, a toast, the music bar and the attract badge. -->
+  <div id="banner" hidden><span class="badge big"></span><span id="banner-info"></span><span id="banner-count"></span></div>
+  <!-- js/fx.js switchSystem(): the system the banner moved to; data-side
+       is where it came from, class "in" replays its entrance.
+  <div id="banner" data-side="right" class="in">
+    <span class="badge big" style="--hue: 330" data-kind="board">
+      <i class="emblem" style="--emblem: url(../icons/sys-board.svg)"></i><span class="word">ODIN</span>
+    </span>
+    <span id="banner-info">SEGA - 1999 - HIKARU</span>
+    <span id="banner-count">9 GAMES</span>
+  </div>
+  -->
+  <div id="letter" hidden></div>
+  <div id="toast" class="window" hidden></div>
+  <div id="music" hidden><img src="../icons/note.svg" alt=""><span></span></div>
+  <!-- <div id="music" class="in"><img src="../icons/note.svg" alt=""><span>ESQUELETO LOOP</span></div> -->
+  <div id="attract" hidden>ATTRACT MODE</div>
+
+  <!-- The boxes (js/boxes.js). Each is a window; only one is open. -->
+  <div id="ctx" class="window box" hidden>
+    <p class="box-title"><span></span></p>
+    <ol class="box-list"></ol>
+    <footer class="keys"></footer>
+  </div>
+  <!-- js/boxes.js openGameMenu(): the items of fliperos.menu.items(game),
+       one <li> each with this theme's icon; "on" is the chosen one, and the
+       FAVOURITE icon gets class "spin" when it changes. The keys line is
+       js/state.js keys(): CSS buttons (.btn), never the text "B1".
+  <div id="ctx" class="window box opening">
+    <p class="box-title"><span>GUILTY GEAR X VER. 1.5</span></p>
+    <ol class="box-list">
+      <li class="on"><img src="../icons/play.svg" alt=""><span>PLAY</span></li>
+      <li><img src="../icons/unfav.svg" alt=""><span>UNFAVOURITE</span></li>
+      <li><img src="../icons/cheevos.svg" alt=""><span>ACHIEVEMENTS</span></li>
+      <li><img src="../icons/more.svg" alt=""><span>MORE</span></li>
+    </ol>
+    <footer class="keys"><i class="btn b1" data-n="1"></i> OK  <i class="btn b2" data-n="2"></i> BACK  <i class="btn b4" data-n="4"></i> FAV</footer>
+  </div>
+  -->
+  <div id="versions" class="window box" hidden>
+    <p class="box-title"><span>VERSIONS</span></p>
+    <ol class="box-list"></ol>
+    <footer class="keys"></footer>
+  </div>
+  <!-- js/boxes.js openVersions(): the parent and its clones, the same rows.
+    <ol class="box-list">
+      <li class="on"><img src="../icons/versions.svg" alt=""><span>MAIN: KNIGHTS OF VALOUR - THE SEVEN SPIRITS</span></li>
+      <li><img src="../icons/versions.svg" alt=""><span>KNIGHTS OF VALOUR - THE SEVEN SPIRITS (JAPAN)</span></li>
+    </ol>
+    <footer class="keys"><i class="btn b1" data-n="1"></i> CHOOSE  <i class="btn b2" data-n="2"></i> BACK</footer>
+  -->
+  <div id="filters" class="window box" hidden>
+    <p class="box-title"><span>FILTER</span><span id="filter-system"></span></p>
+    <p id="filter-ctrl"><span>CONTROL</span><span id="filter-ctrl-name"></span></p>
+    <ol id="filter-list" class="box-list"></ol>
+    <footer class="keys"></footer>
+  </div>
+  <!-- js/boxes.js drawFilters(): the CONTROL row ("on" while chosen), then
+       a window of the filters: "on" the chosen one, "in-use" the one
+       applied, "more" the dots when there are more above or below.
+    <span id="filter-system">ATOMISWAVE</span>
+    <p id="filter-ctrl"><span>CONTROL</span><span id="filter-ctrl-name">ALL</span></p>
+    <ol id="filter-list" class="box-list">
+      <li class="in-use">ALL GAMES</li>
+      <li class="on">FIGHTER</li>
+      <li>SHOOTER</li>
+      <li class="more">...</li>
+    </ol>
+  -->
+  <div id="page" class="window box" hidden>
+    <p class="box-title"><span></span></p>
+    <div id="page-pictures"></div>
+    <div id="page-body"></div>
+    <footer class="keys"></footer>
+  </div>
+  <!-- js/boxes.js openTextPage(): GAME INFO, ACHIEVEMENTS and CONTROLS are
+       the same page: the pictures, then one <p> per row, its label in <b>.
+    <div id="page-pictures"><img src="/media/snap?id=atomiswave/ggx15" alt=""><img src="/media/box?id=atomiswave/ggx15" alt=""></div>
+    <div id="page-body">
+      <p><b>YEAR </b>2003</p>
+      <p><b>MAKER </b>ARC SYSTEM WORKS / SAMMY</p>
+      <p><b>PANEL </b><i class="btn b1" data-n="1"></i> PUNCH  <i class="btn b2" data-n="2"></i> KICK  -  </p>
+      <p>Taking place a few weeks after the first game...</p>
+    </div>
+    <footer class="keys"><i class="btn b3" data-n="3"></i><i class="btn b6" data-n="6"></i> SCROLL  <i class="btn b2" data-n="2"></i> CLOSE</footer>
+  -->
+  <div id="ask" class="window box" hidden>
+    <p>EXIT FliperOS?</p>
+    <footer class="keys"></footer>
+  </div>
+</body>
+</html>

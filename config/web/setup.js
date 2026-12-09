@@ -53,6 +53,8 @@ const SETUP_TREE = [
   { id: "games", icon: "px-games", items: [
     { id: "emulators", link: "#library/install" },
     { id: "frontend", keys: ["launcher"], box: "frontends" },
+    // Frontend > Themes no Setup: o motor (classico ou HTML) e os temas.
+    { id: "themes", keys: ["ui_engine"], box: "themes", extra: true, title: true },
     { id: "extras", link: "#library/install" },
     { id: "custom", page: "custom" },
     { id: "folders", box: "folders", title: true },
@@ -109,7 +111,7 @@ const SETUP_ICON = { monitor: "px-video", geometry_reset: "px-reset", monitors: 
   lowdot: "px-outputs", osd: "px-layout", card: "px-system", volume: "px-audio", output: "px-audio", test: "px-audio", sounds: "px-audio",
   wifi: "px-network", live: "px-outputs", extras: "px-freeroms", custom: "px-customgames", folders: "px-dest",
   downloader: "px-install", cleaner: "px-filter", update: "px-reset", version: "px-reset", whatsnew: "px-romlist",
-  splash: "px-video", storage: "px-disk", controllers: "px-joysticks", other: "px-setup" };
+  splash: "px-video", storage: "px-disk", themes: "px-frontend", controllers: "px-joysticks", other: "px-setup" };
 // Os grupos do --settings, para um ajuste novo que nenhum item pega (ele vai
 // para "Outros ajustes" do grupo dele: nada some).
 const SETUP_ROW_GROUP = { Video: "video", Colour: "video", Scanlines: "video", "Interlaced hacks": "video",
@@ -118,7 +120,7 @@ const SETUP_ROW_GROUP = { Video: "video", Colour: "video", Scanlines: "video", "
 const SETUP_BOX_META = {
   frontends: { split: true, title: "fe_custom", note: "fe_boot" },
   folders: { note: "fo_note" }, quirks: { note: "qk_note" }, bluetooth: { note: "bt_howto" }, netshare: { note: "ns_note" },
-  osd: { note: "osd_note" }, sounds: { note: "snd_note" },
+  osd: { note: "osd_note" }, sounds: { note: "snd_note" }, themes: { note: "th_note" },
 };
 
 // O caminho dentro do Setup (app.js o poe: #system/setup/GRUPO/PAGINA).
@@ -460,6 +462,7 @@ const SETUP_BOXES = {
   wifi: () => wifiRows(),
   password: async () => [passwordRow()],
   frontends: () => frontendsRows(),
+  themes: () => themesRows(),
   folders: () => folderRows(""),
   netshare: () => netshareRows(),
   quirks: () => quirksRows(),
@@ -697,6 +700,107 @@ async function frontendsRows() {
   rows.push(uiRow({ label: t("fe_add"), sub: rows.length ? "" : t("fe_none"), after: [add],
     control: uiButton(t("fe_add_go"), () => { add.hidden = !add.hidden; }) }));
   return rows;
+}
+
+// ── Games > Themes: os temas do frontend do FliperOS (config/fliperos-theme) ──
+// Enviar um zip (ele se instala na hora), os temas com a previa, as partes e
+// onde cada um esta em uso, apagar os da pessoa, e os zips recusados da pasta
+// themes com o motivo.
+
+const TH_SUFFIX = ".fliperos-theme.zip";
+
+async function themesRows() {
+  const data = await (await api("/api/themes")).json();
+  const rows = [];
+  if (!data.engine_ok) rows.push(uiRow({ label: t("th_no_engine"), cls: "dim-row" }));
+  rows.push(themeSendRow());
+  for (const th of data.themes || []) rows.push(themeRow(th, data));
+  for (const z of data.broken || []) {
+    rows.push(uiRow({ label: z.zip, mono: true, cls: "dim-row",
+      sub: z.text === "waiting" ? t("th_waiting") : t("th_zip_bad").replace("%s", (lang === "pt" && z.text_pt) || z.text || "?"),
+      control: uiIconButton("g-close", t("th_dismiss").replace("%s", z.zip), async () => {
+        const r = await api("/api/themes", { method: "POST", body: JSON.stringify({ action: "dismiss", id: z.zip }) });
+        if (!r.ok) toast((await r.json().catch(() => ({}))).error || r.statusText, "bad");
+        loadSettings().catch(() => {});
+      }) }));
+  }
+  rows.push(uiRow({ label: t("th_scan"), sub: t("th_scan_sub"), control: uiButton(t("th_scan"), async () => {
+    const r = await api("/api/themes", { method: "POST", body: JSON.stringify({ action: "scan" }) });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) return toast(out.error || r.statusText, "bad");
+    const done = (out.results || []).filter((x) => x.id);
+    toast(done.length ? t("th_installed").replace("%s", done.map((x) => x.name).join(", ")) : t("th_scan_done"), "ok");
+    loadSettings().catch(() => {});
+  }) }));
+  return rows;
+}
+
+function themeSendRow() {
+  const input = el("input", { type: "file", accept: TH_SUFFIX + ",.zip,application/zip", hidden: "" });
+  const send = async (f) => {
+    if (!f) return;
+    if (!f.name.toLowerCase().endsWith(TH_SUFFIX) || f.size > 300 * 1024 * 1024) return toast(t("th_only_zip"), "bad");
+    const prog = row.querySelector(".srow-sub");
+    prog.textContent = t("th_sending").replace("%s", f.name);
+    const res = await cgPostFile("/api/themes/upload?name=" + encodeURIComponent(f.name), f,
+      (frac) => { prog.textContent = t("th_sending").replace("%s", f.name) + " " + Math.round(frac * 100) + "%"; }, true);
+    prog.textContent = t("th_drop");
+    if (res.status !== 200) return toast((res.data && res.data.error) || String(res.status || "network error"), "bad");
+    toast(t("th_installed").replace("%s", res.data.installed.name + " " + (res.data.installed.version || "")), "ok");
+    loadSettings().catch(() => {});
+  };
+  input.addEventListener("change", () => {
+    const f = input.files[0];
+    input.value = "";
+    send(f).catch(() => {});
+  });
+  const row = uiRow({ label: t("th_send"), sub: t("th_drop"), cls: "snd", control: [input, uiButton(t("th_send"), () => input.click())] });
+  row.addEventListener("dragover", (ev) => { ev.preventDefault(); row.classList.add("drop-on"); });
+  row.addEventListener("dragleave", () => row.classList.remove("drop-on"));
+  row.addEventListener("drop", (ev) => {
+    ev.preventDefault();
+    row.classList.remove("drop-on");
+    send(ev.dataTransfer.files[0]).catch(() => {});
+  });
+  return row;
+}
+
+function themeRow(th, data) {
+  const part = (p) => t("th_part_" + p);
+  const before = th.preview ? [el("img", { class: "th-prev", alt: "", loading: "lazy",
+    src: "/api/themes/preview?id=" + encodeURIComponent(th.id) })] : [];
+  const desc = (th.description || {})[lang] || (th.description || {}).en || "";
+  const origin = t({ system: "th_system", user: "th_yours", override: "th_override" }[th.origin] || "th_yours");
+  const subParts = th.error ? [t("th_broken").replace("%s", (lang === "pt" && th.text_pt) || th.text || th.error)]
+    : [[th.author, origin].filter(Boolean).join(" · ")];
+  if (!th.error) {
+    if (th.active.length) subParts.push(t("th_in_use").replace("%s", th.active.map(part).join(", ")) +
+      (data.engine === "web" ? "" : " · " + t("th_engine_off")));
+    if (th.vertical) subParts.push(t("th_vertical"));
+    if (desc) subParts.push(desc);
+  }
+  const controls = [];
+  if (!th.error) {
+    for (const p of th.parts) {
+      if (th.active.includes(p)) continue;
+      controls.push(uiButton(t("th_use").replace("%s", part(p)), async () => {
+        const r = await api("/api/themes", { method: "POST", body: JSON.stringify({ action: "activate", part: p, id: th.id }) });
+        if (!r.ok) return toast((await r.json().catch(() => ({}))).error || r.statusText, "bad");
+        loadSettings().catch(() => {});
+      }));
+    }
+  }
+  if (th.origin !== "system") {
+    controls.push(uiIconButton("g-trash", t("th_delete").replace("%s", th.name), async () => {
+      if (!(await ask({ title: th.name, text: t("th_delete_ask").replace("%s", th.name), yes: t("fe_delete"), danger: true }))) return;
+      const r = await api("/api/themes", { method: "POST", body: JSON.stringify({ action: "remove", id: th.id }) });
+      if (!r.ok) return toast((await r.json().catch(() => ({}))).error || r.statusText, "bad");
+      toast(t("th_deleted").replace("%s", th.name), "ok");
+      loadSettings().catch(() => {});
+    }));
+  }
+  return uiRow({ label: th.name + (th.version ? " " + th.version : ""), before, sub: subParts.join(" · "),
+    control: controls, cls: "theme" + (th.error ? " dim-row" : "") + (th.active.length ? " on" : "") });
 }
 
 // ── Games > Folders ──

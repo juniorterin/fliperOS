@@ -1,0 +1,11 @@
+[Unit]
+Description=FliperOS: install the themes dropped in ~/themes
+# Chamado pelo fliperos-themes.path. --settle espera o zip que ainda esta
+# chegando pela rede (ate 2 min). O zip instalado e apagado; o que tem erro
+# ganha um .erro.txt ao lado (config/fliperos-theme).
+
+[Service]
+Type=oneshot
+User=fliperos
+Nice=10
+ExecStart=/usr/bin/python3 /opt/fliperos/bin/fliperos-theme scan --settle

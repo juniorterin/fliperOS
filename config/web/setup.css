@@ -142,6 +142,10 @@ select.fld { -webkit-appearance: auto; appearance: auto; }
 @keyframes lvl-in { from { opacity: 0; transform: translateY(-4px); } }
 /* Um som do menu: a linha aceita um .wav arrastado. */
 .srow.snd.drop-on { outline: 2px dashed var(--pink); outline-offset: -5px; background: rgba(255, 121, 198, .06); }
+/* Um tema do frontend: a previa (320x240, pixel nitido) antes do nome; o em uso, com a borda. */
+.th-prev { width: 80px; height: 60px; flex: 0 0 80px; border: 1px solid var(--line); border-radius: 4px;
+  image-rendering: pixelated; object-fit: cover; background: #000; }
+.srow.theme.on .th-prev { border-color: var(--green); }
 .wav { padding: 3px 4px 2px; border: 1px solid rgba(189, 147, 249, .4); border-radius: 5px; font: 9px/1 var(--px); color: var(--purple);
   vertical-align: 1px; }
 .okmark { display: inline-flex; align-items: center; gap: 6px; color: var(--green); font-size: 13px; font-weight: 600; white-space: nowrap; }

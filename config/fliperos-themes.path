@@ -1,0 +1,12 @@
+[Unit]
+Description=FliperOS: watch ~/themes for new themes (NAME.fliperos-theme.zip)
+# Um zip largado em ~/themes (a pasta themes da rede, um pendrive, o desktop) se
+# instala sozinho: config/fliperos-theme scan (docs/wiki/Themes.md). A pasta e
+# criada pelo fliperos-roms no login; ate la o systemd vigia a de cima.
+
+[Path]
+PathChanged=/home/fliperos/themes
+Unit=fliperos-themes.service
+
+[Install]
+WantedBy=multi-user.target

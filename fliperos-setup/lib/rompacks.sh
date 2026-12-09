@@ -40,7 +40,7 @@ rompack_tool() {
 rompack_is_package() {
   local name=${1##*/}
   name=${name,,}
-  [[ $name =~ \.fliperos-[a-z0-9][a-z0-9_-]*\.zip$ && $name != *.fliperos-customgame.zip ]]
+  [[ $name =~ \.fliperos-[a-z0-9][a-z0-9_-]*\.zip$ && $name != *.fliperos-customgame.zip && $name != *.fliperos-theme.zip ]]
 }
 
 # rompack_packages: "ZIP|TITULO|EMULADOR|JOGOS|ESTADO|BYTES|MOTIVO" de cada

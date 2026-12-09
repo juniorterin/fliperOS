@@ -109,6 +109,9 @@ settings_opts() {
   printf '%s\n' "$opts"
 }
 
+# O Qt WebEngine do motor das telas em HTML (gui/fliperos-ui-shell).
+UI_ENGINE_LIB=${FLIPEROS_QTWEBENGINE:-/usr/lib/python3/dist-packages/PyQt5/QtWebEngine.abi3.so}
+
 settings_list() {
   local name desc key label state allowed help opts min max step entry monitor res value
   # ── Video (Setup > Video Setup) ──
@@ -260,6 +263,14 @@ settings_list() {
   fi
   printf 'launcher|System|What starts when the cabinet turns on|choice|%s|%s|The default launcher (Setup > Games > Frontend). To open one game, use Open at power on on its page in Frontend. Counts from the next boot.\n' \
     "$(launcher_current)" "$opts"
+  # O motor do frontend do FliperOS (Setup > Games > Frontend > Themes): o
+  # classico ou as telas em HTML, so com o Qt WebEngine instalado.
+  if [[ -e ${THEME_ENGINE:-$UI_ENGINE_LIB} ]]; then
+    value=$(conf_get ui_engine 2> /dev/null) || value=pygame
+    [[ $value == web ]] || value=pygame
+    printf 'ui_engine|System|FliperOS frontend engine|choice|%s|pygame=Classic;web=HTML themes (beta)|The FliperOS frontend drawn by the classic engine or by an HTML theme (the graphics card draws it; the themes are in Themes). If a theme does not open, the classic one opens. Counts the next time the frontend opens.\n' \
+      "$value"
+  fi
   opts=$(splash_list | settings_opts)
   if [[ -n $opts ]]; then
     printf 'splash|System|Boot splash|choice|%s|%s|The picture while the cabinet boots (Setup > Splash screen, where the preview is). The boot image is rebuilt: about a minute.\n' \
@@ -328,6 +339,10 @@ settings_set() {
     usage_report)
       [[ $value == on || $value == off ]] || return 2
       usage_report_set "$value"
+      ;;
+    ui_engine)
+      [[ $value == pygame || ($value == web && -e ${THEME_ENGINE:-$UI_ENGINE_LIB}) ]] || return 2
+      conf_set ui_engine "$value"
       ;;
     menu_sounds)
       [[ $value == on || $value == off ]] || return 2

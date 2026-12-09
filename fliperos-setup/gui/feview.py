@@ -1353,7 +1353,8 @@ def draw_list(fe, ui, now):
         # a lista nao conhece) a linha fica vazia: os icones sobem para ela.
         facts = facts_line(game)
         if facts:
-            W.text(s, fit(facts, pw), T.YELLOW, px, y)
+            # O ano e o fabricante que nao cabem correm, nunca cortados.
+            ticker(s, text_img(facts.upper(), T.YELLOW), px, y, pw, now)
             y += 12
     with part(fe, ui, "icons") as s:
         # Os icones numa fileira so: o genero, os jogadores, o controle e os botoes.
@@ -1929,7 +1930,7 @@ def draw_full(fe, ui, back, now):
         ticker(s, text_img(title.upper(), T.YELLOW, big=True), SX, y, right - SX, now)
         facts = facts_line(game)
         if facts:
-            W.text(s, fit(facts, right - SX), T.CYAN, SX, y + 12)
+            ticker(s, text_img(facts.upper(), T.CYAN), SX, y + 12, right - SX, now)
     # Sem ano e sem fabricante os icones sobem para a linha vazia.
     iy = y + 24 if facts_line(game) else y + 13
     with part(fe, ui, "icons") as s:
@@ -2691,17 +2692,14 @@ def draw_flow(fe, ui, now):
             if vertical:
                 title = (g.get("Title") or g["Name"]) if clone else fe.fd.short_title(g)
                 ticker(s, text_img(title.upper(), T.YELLOW), SX, y + 2, 92, now)
-            elif clone:
-                # O clone: o nome completo, correndo (o logo seria o do pai).
-                ticker(s, text_img((g.get("Title") or g["Name"]).upper(), T.YELLOW), SX, y + 2, 150, now)
             else:
-                W.text(s, fit(fe.fd.short_title(g), 150), T.YELLOW, SX, y + 2)
+                # O clone: o nome completo (o logo seria o do pai); o titulo
+                # que nao cabe corre.
+                title = (g.get("Title") or g["Name"]) if clone else fe.fd.short_title(g)
+                ticker(s, text_img(title.upper(), T.YELLOW), SX, y + 2, 150, now)
             facts_x, facts_w = (SX + 100, right - SX - 100) if vertical else (SX + 154, 150)
             tx = SX
-        if vertical:
-            ticker(s, text_img(facts_line(g).upper(), T.CYAN), facts_x, y + 2, facts_w, now)
-        else:
-            W.text(s, fit(facts_line(g), facts_w), T.CYAN, facts_x, y + 2)
+        ticker(s, text_img(facts_line(g).upper(), T.CYAN), facts_x, y + 2, facts_w, now)
     # Com o logo e sem ano nem fabricante, a linha do lado do logo fica vazia:
     # os icones sobem para ela.
     up = 11 if logo and not facts_line(g) else 0
@@ -3704,7 +3702,7 @@ def draw_popup(fe, ui, now):
     ph = 28 + size + 28 + drop + (22 if kind in LINK_KINDS else 0) + (4 if host else 0)
     px, py = (WW - pw) // 2, (HH - ph) // 2 - 4
     card(ui, (px, py, pw, ph))
-    W.text(ui, fit(fe.fd.short_title(g), pw - 16), T.YELLOW, px + 8, py + 8)
+    ticker(ui, text_img(fe.fd.short_title(g).upper(), T.YELLOW), px + 8, py + 8, pw - 16, now)
     tx0 = px + (pw - (n * size + (n - 1) * gap)) // 2
     ty = py + 24
     # O relogio do movimento (fe.abs_now); nos prints e sem ele, tudo parado.

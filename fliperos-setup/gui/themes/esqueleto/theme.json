@@ -1,0 +1,28 @@
+{
+  "id": "esqueleto",
+  "name": "Esqueleto",
+  "version": "2.0",
+  "author": "FliperOS",
+  "api": 1,
+  "parts": {
+    "frontend": "frontend/index.html"
+  },
+  "screen": "320x240",
+  "vertical": true,
+  "sounds": {
+    "move": "sounds/move.wav",
+    "enter": "sounds/enter.wav",
+    "back": "sounds/back.wav",
+    "open": "sounds/open.wav",
+    "close": "sounds/close.wav",
+    "alert": "sounds/alert.wav"
+  },
+  "music": [
+    "music/esqueleto-loop.ogg"
+  ],
+  "preview": "preview.png",
+  "description": {
+    "en": "The example theme: everything a theme can do (three views, groups, clones, filters, the game menu, transitions, letter mode, attract mode, music) in a 16-bit look of its own, with its own icons, system logos, sounds and music. Every file explains itself; start with README.md.",
+    "pt": "O tema de exemplo: tudo o que um tema pode fazer (tres vistas, grupos, clones, filtros, o menu do jogo, transicoes, modo letra, modo atracao, musica) num visual 16 bits proprio, com icones, logos de sistema, sons e musica proprios. Cada arquivo se explica; comece pelo README.md."
+  }
+}

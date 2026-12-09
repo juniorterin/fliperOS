@@ -1,0 +1,3341 @@
+/*
+ * view.js: the FliperOS frontend's drawing (gui/feview.py, with the same
+ * names and the same sums). draw(fe, now) draws into fe.back, the 320x240
+ * logical screen. The games are the SDK's with pygame's fields (Name,
+ * Title, Year...: app.js gameOf), so the sums stay the same as there.
+ */
+(function (root) {
+  "use strict";
+  const { Surface, draw: D, transform } = root.PG;
+  const { T, W, tiny } = root;
+  const V = {};
+
+  const SX = () => T.SAFE_X, SW = () => T.SAFE_W, WW = () => T.WIDTH, HH = () => T.HEIGHT;
+  const LIST_W = 174, LIST_SH = 74;
+  const MARQUEE_SPEED = 28.0, MARQUEE_HOLD = 1.6;   // running text: pixels per second, the wait
+  V.LIST_W = LIST_W;
+
+  // ── Pictures ──
+  // fe.media: the cache (key -> value), like pygame's.
+  function remember(fe, key, value) {
+    fe.media.set(key, value);
+    if (fe.media.size > 400) fe.media.delete(fe.media.keys().next().value);
+    return value;
+  }
+
+  V.media = (fe, game, kind) => (game ? fe.mediaUrl(game, kind) : null);
+
+  // The address's picture fitted to w x h (fit: whole; cover: cropped).
+  function image(fe, url, w, h, how) {
+    if (!url) return null;
+    const key = url + "|" + w + "|" + h + "|" + (how || "fit");
+    if (fe.media.has(key)) return fe.media.get(key);
+    const src = PG.image(url);
+    if (!src) return null;
+    const k = (how === "cover" ? Math.max : Math.min)(w / src.w, h / src.h);
+    const size = [Math.max(1, Math.round(src.w * k)), Math.max(1, Math.round(src.h * k))];
+    let img = transform.smoothscale(src, size);
+    if (how === "cover") {
+      const x = ((size[0] - w) / 2) | 0, y = ((size[1] - h) / 2) | 0;
+      img = img.subsurface([Math.max(0, x), Math.max(0, y), Math.min(w, size[0]), Math.min(h, size[1])]);
+    }
+    return remember(fe, key, img);
+  }
+  V.image = image;
+
+  function blit_center(surf, img, x, y, w, h) {
+    if (img) surf.blit(img, [x + ((w - img.w) >> 1), y + ((h - img.h) >> 1)]);
+  }
+
+  // Off-air TV snow (a game without a picture): frames of grey noise.
+  const STATIC_FRAMES = 10, _static = new Map();
+  const STATIC_GRAYS = Array.from({ length: 256 }, (_, i) => Math.round(16 + 200 * Math.pow(i / 255, 1.4)));
+  function staticNoise(fe, w, h, salt) {
+    if (w <= 0 || h <= 0) return null;
+    const key = w + "x" + h;
+    let frames = _static.get(key);
+    if (!frames) {
+      frames = [];
+      for (let k = 0; k < STATIC_FRAMES; k++) {
+        const s = new Surface(w, h, true), img = s.ctx.createImageData(w, h);
+        let seed = (k * 7919 + w * 31 + h) >>> 0 || 1;
+        for (let i = 0; i < w * h; i++) {
+          seed ^= seed << 13; seed >>>= 0; seed ^= seed >>> 17; seed ^= seed << 5; seed >>>= 0;
+          const g = STATIC_GRAYS[seed & 255];
+          img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = g; img.data[i * 4 + 3] = 255;
+        }
+        s.ctx.putImageData(img, 0, 0);
+        frames.push(s);
+      }
+      if (_static.size > 24) _static.clear();
+      _static.set(key, frames);
+    }
+    const now = fe.abs_now;
+    const tick = fe.shot ? 0 : Math.trunc(now * 30);
+    const img = frames[(tick * 131 + (salt || 0)) % STATIC_FRAMES].copy();
+    const band = Math.max(2, (h / 6) | 0);
+    const y = fe.shot ? 0 : (Math.trunc(now * h / 2.5) % (h + band)) - band;
+    img.ctx.save();
+    img.ctx.globalCompositeOperation = "lighter";
+    img.ctx.fillStyle = "rgb(22,22,22)";
+    img.ctx.fillRect(0, y, w, band);
+    img.ctx.restore();
+    return img;
+  }
+
+  // The game's video (fe.video: a playing <video>), the picture, or the snow.
+  function picture(fe, game, w, h) {
+    const v = fe.videoFrame && fe.videoFrame(game, w, h);
+    if (v) return v;
+    return image(fe, V.media(fe, game, "snap") || V.media(fe, game, "box"), w, h, "cover")
+      || (game._missing || fe.artPending(game) ? null : staticNoise(fe, w, h));
+  }
+
+  // The notice that the scrape-by-itself is looking for the game's art.
+  function looking(ui, x, y, w) {
+    const label = w == null || w >= tiny.width("LOOKING FOR ART...") + 6 ? "LOOKING FOR ART..." : "SCRAPING...";
+    w = w || tiny.width(label) + 8;
+    W.block(ui, [x, y, w, 10], T.BG_DEEP, null);
+    D.rect(ui, T.CYAN, [x, y, w, 10], 1);
+    tiny.centered(ui, label, T.CYAN, x + (w >> 1), y + 3);
+  }
+
+  function tile_frame(surf, rect, on, now) {
+    const [x, y, w, h] = rect;
+    W.block(surf, rect, T.BG_DEEP, on ? T.PURPLE : null);
+    if (on) W.glow(surf, [x + 2, y + 2, w - 4, h - 4], { now });
+  }
+
+  function fit(s, w) {
+    s = String(s).toUpperCase();
+    while (s && W.width(s) > w) s = s.slice(0, -1);
+    return s;
+  }
+
+  // ── Icons ──
+  function star(surf, cx, cy, color, r, outline, rot) {
+    r = r === undefined ? 7 : r;
+    const pts = [];
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (rot || 0) + i * Math.PI / 5;
+      const rr = i % 2 === 0 ? r : r * 0.45;
+      pts.push([cx + rr * Math.cos(a), cy + rr * Math.sin(a)]);
+    }
+    D.polygon(surf, color, pts, outline ? 1 : 0);
+  }
+  V.star = star;
+
+  const GLOBE_SMALL = ["...#####...", ".##..#..##.", ".#..#.#..#.", "#..#...#..#", "#..#...#..#", "###########",
+    "#..#...#..#", "#..#...#..#", ".#..#.#..#.", ".##..#..##.", "...#####..."];
+
+  function expand_mark(ui, x, y, opened, color) {
+    const c = color || (opened ? T.PINK : T.COMMENT);
+    const mark = new Surface(10, 10);
+    mark.fill(T.BG_DEEP);
+    D.rect(mark, c, [0, 0, 10, 10], 1);
+    mark.fill(c, [2, 4, 6, 2]);
+    if (!opened) mark.fill(c, [4, 2, 2, 6]);
+    mark.set_alpha(opened ? 190 : 120);
+    ui.blit(mark, [x, y]);
+  }
+
+  // ── Commercial mode ──
+  const COIN_W = 80, COIN_H = 30;
+  const COIN_CREAM = [236, 232, 218], COIN_GLASS = [178, 176, 170];
+  const COIN_CYCLE = 1.6, COIN_PLATE = [6, 6], COIN_TEXT = 27;
+  const COIN_FACE = [214, 216, 222], COIN_LINE = [150, 153, 162], COIN_EDGE = [128, 131, 140];
+  V.COIN_W = COIN_W; V.COIN_H = COIN_H;
+
+  const coin_slot = (x, y) => [x + 3, y + 8];
+
+  function coin_icon(ui, x, y) {
+    D.rect(ui, [112, 114, 120], [x - 1, y - 1, 19, 20], 1);
+    ui.fill(T.SPACE, [x, y, 17, 18]);
+    ui.fill(COIN_CREAM, [x + 1, y + 1, 5, 16]);
+    const [sx, sy] = coin_slot(x, y);
+    ui.fill(T.SPACE, [sx - 1, sy - 4, 3, 10]);
+    ui.fill(COIN_CREAM, [x + 7, y + 1, 9, 16]);
+    ui.fill(COIN_GLASS, [x + 7, y + 12, 9, 5]);
+  }
+
+  function coin_moving(ui, x, y, t) {
+    const [sx, sy] = coin_slot(x, y);
+    const p = (t % COIN_CYCLE) / COIN_CYCLE;
+    const h = 10, thick = 3;
+    let cx, face;
+    if (p < 0.3) {
+      const k = p / 0.3;
+      cx = Math.round(x - 14 + (sx - x + 14) * (1 - Math.pow(1 - k, 2))); face = 7;
+    } else if (p < 0.45) {
+      cx = sx; face = Math.round(7 - (p - 0.3) / 0.15 * 7);
+    } else return;
+    const w = face + thick;
+    const coin = new Surface(w, h);
+    D.ellipse(coin, COIN_EDGE, [thick, 0, Math.max(2, face), h]);
+    coin.fill(COIN_EDGE, [Math.max(1, face >> 1), 1, thick, h - 2]);
+    if (face >= 2) {
+      D.ellipse(coin, COIN_FACE, [0, 0, face, h]);
+      if (face >= 5) {
+        D.ellipse(coin, COIN_LINE, [0, 0, face, h], 1);
+        coin.fill(COIN_LINE, [face >> 1, 4, 1, 3]);
+      }
+    }
+    ui.blit(transform.flip(coin, true, false), [cx - (w >> 1), sy - 4]);
+  }
+
+  function clock_icon(ui, cx, cy, color, t) {
+    D.circle(ui, color, [cx, cy], 7, 2);
+    ui.fill(color, [cx - 1, cy - 10, 3, 2]);
+    D.line(ui, color, [cx, cy], [cx, cy - 4]);
+    const a = t * Math.PI / 2;
+    D.line(ui, color, [cx, cy], [cx + Math.round(5 * Math.sin(a)), cy - Math.round(5 * Math.cos(a))]);
+  }
+
+  function time_left(seconds) {
+    if (seconds < 60) return Math.ceil(seconds) + " SEC";
+    const minutes = Math.ceil(seconds / 60);
+    return minutes < 100 ? minutes + " MIN" : Math.floor(minutes / 60) + "H" + String(minutes % 60).padStart(2, "0");
+  }
+
+  function coin_box(fe, ui, x, y, t) {
+    const left = fe.left();
+    W.block(ui, [x, y, COIN_W, COIN_H], T.BG_DEEP, null);
+    let border;
+    if (left <= 0) {
+      const nag = fe.clock() - (fe.nag_at || 0) < 1.5;
+      const on = Math.trunc(t * (nag ? 6 : 2)) % 2 === 0;
+      coin_icon(ui, x + COIN_PLATE[0], y + COIN_PLATE[1]);
+      if (on) {
+        W.text(ui, "INSERT", T.YELLOW, x + COIN_TEXT, y + 6);
+        W.text(ui, "COIN", T.YELLOW, x + COIN_TEXT, y + 17);
+      }
+      border = nag && on ? T.YELLOW : T.PINK;
+    } else {
+      const last = left < 60;
+      const color = last ? T.RED : T.GREEN;
+      const fresh = fe.clock() - (fe.coin_at || 0) < 2;
+      clock_icon(ui, x + 14, y + 16, color, t);
+      if (!(last && Math.trunc(t * 2) % 2) && !(fresh && Math.trunc(t * 6) % 2)) {
+        W.text(ui, time_left(left), color, x + COIN_TEXT, y + 6);
+      }
+      tiny.text(ui, "LEFT", T.COMMENT, x + COIN_TEXT, y + 19);
+      border = color;
+    }
+    D.rect(ui, border, [x, y, COIN_W, COIN_H], 2);
+    if (left <= 0) coin_moving(ui, x + COIN_PLATE[0], y + COIN_PLATE[1], t);
+  }
+  V.coin_box = coin_box;
+
+  // ── Arcadeflow's icons (gui/icons/metapics, served by /sys/icon) ──
+  const afUrl = (kind, name) => "/sys/icon?path=" + encodeURIComponent("metapics/" + kind + "/" + name + ".png");
+
+  // The icon cropped from its transparent frame (only the solid part, alpha >= 180).
+  function af_source(fe, kind, name) {
+    const key = "afsrc|" + kind + "|" + name;
+    if (fe.media.has(key)) return fe.media.get(key);
+    const url = afUrl(kind, name);
+    const src = PG.image(url);
+    if (!src) return PG.image.failed(url) ? remember(fe, key, null) : null;
+    const rect = src.get_bounding_rect(180);
+    return remember(fe, key, rect[2] && rect[3] ? src.subsurface(rect) : null);
+  }
+
+  function af_icon(fe, kind, name, h, color) {
+    const key = "af|" + kind + "|" + name + "|" + h + "|" + color;
+    if (fe.media.has(key)) return fe.media.get(key);
+    const src = af_source(fe, kind, name);
+    if (!src) return null;
+    const w = Math.max(1, Math.round(src.w * h / src.h));
+    const small = src.h <= 2 * h;
+    const img = (small ? transform.scale : transform.smoothscale)(src, [Math.min(w, 4 * h), h]);
+    img.fill(color.concat([255]), null, PG.BLEND_RGBA_MULT);
+    return remember(fe, key, img);
+  }
+
+  // The genre icon (16x16, white with the drawing in black): only the drawing, in the colour.
+  function af_glyph(fe, name, color) {
+    const key = "glyph|" + name + "|" + color;
+    if (fe.media.has(key)) return fe.media.get(key);
+    const url = afUrl("category", name);
+    const src = PG.image(url);
+    if (!src) return PG.image.failed(url) ? remember(fe, key, null) : null;
+    const out = new Surface(src.w, src.h);
+    const d = src.ctx.getImageData(0, 0, src.w, src.h).data;
+    const o = out.ctx.createImageData(src.w, src.h);
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] > 128 && d[i] + d[i + 1] + d[i + 2] < 384) {
+        o.data[i] = color[0]; o.data[i + 1] = color[1]; o.data[i + 2] = color[2]; o.data[i + 3] = 255;
+      }
+    }
+    out.ctx.putImageData(o, 0, 0);
+    const rect = out.get_bounding_rect();
+    return remember(fe, key, rect[2] && rect[3] ? out.subsurface(rect) : null);
+  }
+
+  function genre_icon(fe, game, h, color) {
+    const cat = game.Category || "";
+    if (!cat) return null;
+    const full = cat.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const main = cat.split("/")[0].toLowerCase().replace(/[^a-z0-9]/g, "");
+    for (const name of [full, main, main.replace(/s+$/, "")]) {
+      let img = name ? af_glyph(fe, name, color) : null;
+      if (img && img.h > h) img = transform.smoothscale(img, [Math.max(1, Math.round(img.w * h / img.h)), h]);
+      if (img) return img;
+    }
+    return null;
+  }
+
+  const PLAYER_ICON = ["......####......", ".....######.....", "....########....", "....########....", "....########....",
+    "....########....", ".....######.....", "......####......", "................", "...##########...",
+    "..############..", ".##############.", ".##############.", ".##############.", ".##############.", ".##############."];
+
+  function players_icon(fe, color, h) {
+    const key = "players|" + color + "|" + h;
+    if (!fe.media.has(key)) {
+      let img = new Surface(16, 16);
+      PLAYER_ICON.forEach((row, y) => [...row].forEach((c, x) => { if (c === "#") img.set_at([x, y], color.concat([255])); }));
+      if (h && h !== 16) img = transform.smoothscale(img, [Math.round(16 * h / 16), h]);
+      remember(fe, key, img);
+    }
+    return fe.media.get(key);
+  }
+
+  function lightgun_icon(fe, h, color) {
+    const key = "lightgun|" + h + "|" + color;
+    if (!fe.media.has(key)) {
+      const k = 8, img = new Surface(64 * k, 40 * k);
+      const white = [255, 255, 255, 255], clear = [0, 0, 0, 0];
+      const rect = (x, y, w, hh, r, c) => roundRect(img, c || white, [x * k, y * k, w * k, hh * k], Math.round((r || 0) * k));
+      const poly = pts => D.polygon(img, white, pts.map(([x, y]) => [x * k, y * k]));
+      rect(22, 8, 20, 22, 8); rect(27, 13, 10, 12, 4, clear);
+      poly([[8, 12], [27, 12], [20, 36], [3, 36]]);
+      rect(2.5, 32, 17.5, 7, 3); rect(5, 3, 56, 13, 4); rect(52, 0.5, 4, 4, 1);
+      poly([[30, 15], [33, 15], [32, 22], [30, 22]]);
+      // The shadow (BLEND_RGBA_MULT of a gradient): white becomes the row's grey.
+      for (let y = 0; y < img.h; y++) {
+        const v = Math.round(255 - 85 * y / img.h);
+        img.fill([v, v, v, 255], [0, y, img.w, 1], PG.BLEND_RGBA_MULT);
+      }
+      let out = img.subsurface(img.get_bounding_rect());
+      out = transform.smoothscale(out, [Math.max(1, Math.round(out.w * h / out.h)), h]);
+      out.fill(color.concat([255]), null, PG.BLEND_RGBA_MULT);
+      remember(fe, key, out);
+    }
+    return fe.media.get(key);
+  }
+
+  function roundRect(surf, color, rect, r) {
+    const [x, y, w, h] = rect, ctx = surf.ctx;
+    ctx.save();
+    if (color[3] === 0) ctx.globalCompositeOperation = "destination-out";
+    ctx.fillStyle = PG.css(color[3] === 0 ? [0, 0, 0, 255] : color);
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function control_icon(fe, game, h, color) {
+    const c = (game.Control || "").toLowerCase();
+    let name = null;
+    if (c.includes("lightgun") || c.split(",").includes("gun")) return lightgun_icon(fe, h, color);
+    if (c.includes("trackball")) name = "control_trackball";
+    else if (c.includes("double joystick")) name = "control_double_joystick";
+    else if (c.includes("pedal")) name = "control_paddle_pedal";
+    else if (c.includes("paddle") || c.includes("dial")) name = "control_paddle";
+    else if (c.includes("analog")) name = "control_joystick_analog";
+    else if (c.includes("2-way")) name = "control_joystick_2way";
+    else if (c.includes("4-way")) name = "control_joystick_4way";
+    else if (c.includes("joystick")) name = "control_joystick_8way";
+    return name ? af_icon(fe, "overlaycontroller", name, h, color) : null;
+  }
+
+  function buttons_icon(fe, game, h, color) {
+    const n = String(game.Buttons || "").trim();
+    if (!/^\d+$/.test(n)) return null;
+    const v = +n;
+    const name = String([0, 1, 2, 3, 4, 6].includes(v) ? v : (v >= 5 ? 6 : 0));
+    return af_icon(fe, "overlaybuttons", name, h, color);
+  }
+
+  function control_short(control) {
+    const c = control.split(",")[0].trim().toLowerCase();
+    const inside = /\(([^()]*)\)/.exec(c);
+    if (c.includes("joystick") && inside) return (c.startsWith("double") ? "2x " : "") + inside[1];
+    return c;
+  }
+
+  function icon_rows(fe, game, h, iconsOnly) {
+    h = h || 10;
+    const rows = [];
+    if (game.Category) rows.push([genre_icon(fe, game, h, T.CYAN), game.Category.split(" / ")[0], T.CYAN]);
+    const players = String(game.Players || "").trim();
+    if (/^\d+$/.test(players) && !iconsOnly) rows.push([players_icon(fe, T.GREEN, h), players, T.GREEN]);
+    if (game.Control) rows.push([control_icon(fe, game, h, T.PINK), control_short(game.Control), T.PINK]);
+    const parts = [];
+    if (game.Buttons) parts.push(game.Buttons + " BTN");
+    if (players && !/^\d+$/.test(players) && !iconsOnly) parts.push(players + "P");
+    if (parts.length) rows.push([buttons_icon(fe, game, h, T.YELLOW), parts.join(", "), T.YELLOW]);
+    return rows;
+  }
+  V.icon_rows = icon_rows;
+
+  function icon_line(fe, ui, game, x, y, right, h, rows) {
+    h = h || 10;
+    for (const [img, text, color] of rows || icon_rows(fe, game, h)) {
+      if (img) {
+        if (x + img.w > right) break;
+        ui.blit(img, [x, y]);
+        x += img.w + 3;
+      }
+      const label = text.toUpperCase();
+      if (x + tiny.width(label) > right) break;
+      x += tiny.text(ui, label, T.FG, x, y + ((h - 5) >> 1)) + 10;
+    }
+    return x;
+  }
+  V.icon_line = icon_line;
+
+  // ── The game's info ──
+  const sameColor = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+
+  function facts_line(game) {
+    return [game.Year, (game.Manufacturer || "").split(" (")[0]].filter(Boolean).join(" ");
+  }
+  V.facts_line = facts_line;
+
+  function icon_strip(fe, ui, game, x, y, right) {
+    const players = String(game.Players || "").trim();
+    const width = ([img, text, color]) => (sameColor(color, T.GREEN) ? img.w + 2 + W.width(text) : img ? img.w : tiny.width(text));
+    let items = [], h;
+    for (h of [16, 13, 10]) {
+      items = [];
+      for (let [img, text, color] of icon_rows(fe, game, h, true)) {
+        if (sameColor(color, T.YELLOW)) img = buttons_icon(fe, game, Math.round(h * 0.75), T.YELLOW);
+        items.push([img, text.toUpperCase(), color]);
+        if (sameColor(color, T.CYAN) && /^\d+$/.test(players)) items.push([players_icon(fe, T.GREEN, h - 2), players, T.GREEN]);
+      }
+      if (/^\d+$/.test(players) && !items.some(i => sameColor(i[2], T.GREEN))) items.unshift([players_icon(fe, T.GREEN, h - 2), players, T.GREEN]);
+      if (!items.length) return 0;
+      if (items.reduce((s, i) => s + width(i), 0) + 6 * (items.length - 1) <= right - x || h === 10) break;
+    }
+    for (const item of items) {
+      const [img, text, color] = item;
+      if (x + width(item) > right) break;
+      if (sameColor(color, T.GREEN)) {
+        ui.blit(img, [x, y + ((h - img.h) >> 1)]);
+        W.text(ui, text, T.GREEN, x + img.w + 2, y + ((h - 8) >> 1));
+      } else if (img) ui.blit(img, [x, y + ((h - img.h) >> 1)]);
+      else tiny.text(ui, text, color, x, y + ((h - 5) >> 1));
+      x += width(item) + 6;
+    }
+    return h;
+  }
+
+  const TROPHY = [".YYYYY.", "YYYYYYY", "Y.YYY.Y", ".YYYYY.", "..YYY..", "...Y...", ".YYYYY."];
+
+  function play_chips(ui, game, x, y, trophy) {
+    const chips = [];
+    if (game.Favourite === "1") chips.push(["* FAV", T.YELLOW, false]);
+    if (game.PlayedCount) chips.push(["PLAYED " + game.PlayedCount + "X", T.COMMENT, false]);
+    if (trophy) {
+      const [have, total] = trophy;
+      chips.push([have + "/" + total, total && have >= total ? T.YELLOW : T.FG, true]);
+    }
+    for (const [text, color, icon] of chips) {
+      const lead = icon ? 11 : 4;
+      const w = tiny.width(text) + lead + 4;
+      W.block(ui, [x, y, w, 10], T.BG_DEEP, null);
+      D.rect(ui, T.LINE, [x, y, w, 10], 1);
+      if (icon) TROPHY.forEach((row, j) => [...row].forEach((c, i) => { if (c === "Y") ui.fill(T.YELLOW, [x + 3 + i, y + 2 + j, 1, 1]); }));
+      tiny.text(ui, text, color, x + lead, y + 3);
+      x += w + 4;
+    }
+    return chips.length ? 14 : 0;
+  }
+
+  // The synopsis rising slowly (the game's text, fe.description).
+  const SYNOPSIS_FADE = 10, SYNOPSIS_SPEED = 6.0, SYNOPSIS_WAIT = 2.0;
+  const TINY_SWAP = { '"': "'", "`": "'", ";": ",", "[": "(", "]": ")", "{": "(", "}": ")" };
+
+  function wrap_tiny(text, w) {
+    text = text.normalize("NFKD").replace(/[^\x00-\x7f]/g, "").replace(/["`;[\]{}]/g, c => TINY_SWAP[c]);
+    const lines = [];
+    for (const para of text.split("\n")) {
+      let line = "";
+      for (let word of para.split(/\s+/).filter(Boolean)) {
+        while (tiny.width(word) > w) {
+          const cut = Math.max(1, (w / 4) | 0);
+          if (line) { lines.push(line); line = ""; }
+          lines.push(word.slice(0, cut));
+          word = word.slice(cut);
+        }
+        const joined = (line + " " + word).trim();
+        if (tiny.width(joined) <= w) line = joined;
+        else { lines.push(line); line = word; }
+      }
+      lines.push(line);
+    }
+    while (lines.length && !lines[lines.length - 1]) lines.pop();
+    return lines;
+  }
+
+  function fade_mask(fe, w, h, top) {
+    const key = "fade|" + w + "|" + h + "|" + top;
+    if (!fe.media.has(key)) {
+      const mask = new Surface(w, h);
+      mask.fill([255, 255, 255, 255]);
+      for (let i = 0; i < SYNOPSIS_FADE; i++) mask.fill([255, 255, 255, Math.round(255 * i / SYNOPSIS_FADE)], [0, h - 1 - i, w, 1]);
+      for (let i = 0; i < top; i++) mask.fill([255, 255, 255, Math.round(255 * i / top)], [0, i, w, 1]);
+      remember(fe, key, mask);
+    }
+    return fe.media.get(key);
+  }
+
+  function draw_synopsis(fe, ui, game, box, now) {
+    const [x, y, w, h] = box;
+    const text = h >= 24 ? fe.description(game) : "";
+    if (!text) return;
+    const key = "desc-img|" + text.length + "|" + game.id + "|" + w;
+    let img = fe.media.get(key);
+    if (!img) {
+      const lines = wrap_tiny(text, w - 2);
+      img = new Surface(w, Math.max(1, lines.length * 7));
+      lines.forEach((line, i) => tiny.text(img, line, T.FG, 0, i * 7));
+      remember(fe, key, img);
+    }
+    if (fe.synopsis_game !== game.id) { fe.synopsis_game = game.id; fe.synopsis_at = now; }
+    const view = new Surface(w, h);
+    if (img.h <= h) view.blit(img, [0, 0]);
+    else {
+      const period = img.h + (h >> 1);
+      const moved = Math.trunc(Math.max(0, now - fe.synopsis_at - SYNOPSIS_WAIT) * SYNOPSIS_SPEED);
+      const off = moved % period;
+      view.blit(img, [0, -off]);
+      view.blit(img, [0, period - off]);
+      const top = Math.min(SYNOPSIS_FADE, moved);
+      // (the mask's BLEND_RGBA_MULT: only the alpha changes, the text is one colour)
+      view.ctx.save();
+      view.ctx.globalCompositeOperation = "destination-in";
+      view.ctx.drawImage(fade_mask(fe, w, h, top).canvas, 0, 0);
+      view.ctx.restore();
+    }
+    ui.blit(view, [x, y]);
+  }
+
+  // ── Running text ──
+  function text_img(s, color, big) {
+    if (big) return W.big(s, 1, W.LABEL);
+    const surf = new Surface(W.width(s) + 1, 10);
+    W.text(surf, s, color, 0, 0);
+    return surf;
+  }
+  V.text_img = text_img;
+
+  function ticker(ui, img, x, y, w, now, always) {
+    if (img.w <= w && !always) { ui.blit(img, [x, y]); return; }
+    const period = Math.max(img.w + 40, w);
+    const off = Math.trunc(now * MARQUEE_SPEED) % period;
+    const ctx = ui.ctx;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y - 2, w, img.h + 4);
+    ctx.clip();
+    ui.blit(img, [x - off, y]);
+    ui.blit(img, [x - off + period, y]);
+    ctx.restore();
+  }
+  V.ticker = ticker;
+
+  // ── The new list coming in (switching romlists) ──
+  // The old screen leaves (leave) and the new one comes in piece by piece
+  // (part), each on a layer of its own while it comes in, with the style's
+  // movement (enter).
+  const INTRO = 0.85, INTRO_EXIT = 0.25, INTRO_PART = 0.35;
+  const INTRO_DELAY = { title: 0.0, chrome: 0.05, row: 0.06, thumb: 0.06, picture: 0.1, logo: 0.2, icons: 0.26, text: 0.3 };
+  const INTRO_STEP = { row: 0.022, thumb: 0.045 };
+  V.INTRO = INTRO;
+
+  function intro_now(fe) {
+    const intro = fe.intro;
+    if (!intro || fe.shot || intro.style === "slide") return null;
+    const t = fe.abs_now - intro.start;
+    return t < INTRO && t >= 0 ? [intro.style, intro.side, t] : null;
+  }
+
+  function intro_progress(fe, name, order) {
+    const state = intro_now(fe);
+    if (!state) return null;
+    if (state[0] === "curtain") return state[2] < INTRO_EXIT ? 0 : null;
+    const t = state[2] - INTRO_EXIT * 0.6 - INTRO_DELAY[name] - (INTRO_STEP[name] || 0) * (order || 0);
+    const p = t / INTRO_PART;
+    return p >= 1 ? null : Math.max(0, p);
+  }
+
+  // A piece of the screen: outside a switch, straight onto ui; during one, onto a layer.
+  function part(fe, ui, name, order, draw) {
+    const p = intro_progress(fe, name, order);
+    if (p === null) { draw(ui); return; }
+    const pool = fe.layers || (fe.layers = []);
+    const i = fe.layer_n = (fe.layer_n || 0) + 1;
+    let layer = pool[i - 1];
+    if (!layer || layer.w !== ui.w || layer.h !== ui.h) layer = pool[i - 1] = new Surface(ui.w, ui.h);
+    layer.ctx.clearRect(0, 0, layer.w, layer.h);
+    layer.track = [layer.w, layer.h, 0, 0];
+    draw(layer);
+    if (p > 0) place(ui, layer, rect => enter(fe.intro.style, fe.intro.side, name, p, rect));
+    layer.track = null;
+  }
+
+  const ribbon_center = () => [WW() / 2, 118];
+
+  function bounce(p) {
+    if (p < 1 / 2.75) return 7.5625 * p * p;
+    if (p < 2 / 2.75) { p -= 1.5 / 2.75; return 7.5625 * p * p + 0.75; }
+    if (p < 2.5 / 2.75) { p -= 2.25 / 2.75; return 7.5625 * p * p + 0.9375; }
+    p -= 2.625 / 2.75;
+    return 7.5625 * p * p + 0.984375;
+  }
+
+  function enter(style, side, name, p, rect) {
+    const e = 1 - Math.pow(1 - p, 3);
+    const [rx, ry, rw, rh] = rect;
+    const cx = rx + rw / 2, cy = ry + rh / 2;
+    const plain = { dy: (1 - e) * (name === "title" ? -10 : 10), alpha: e };
+    if (style === "cascade") {
+      if (name === "title") return { dy: -(1 - e) * 24, alpha: e };
+      return { dx: side * (1 - e) * WW() * 0.55, alpha: Math.min(1, e * 1.6) };
+    }
+    if (style === "drum") {
+      if (name === "title") return { dy: -(1 - e) * 24, alpha: e };
+      if (name === "row") return { dy: (1 - e) * HH() * 0.7, sy: 0.55 + 0.45 * e, alpha: Math.min(1, e * 2) };
+      return { dy: (1 - e) * 70, alpha: e };
+    }
+    if (style === "blinds") return { sy: Math.max(0.02, e), alpha: Math.min(1, e * 2) };
+    if (style === "doors") {
+      if (name === "title") return { dy: -(1 - e) * 24, alpha: e };
+      const left = name === "row" || name === "chrome";
+      return { dx: (left ? -1 : 1) * (1 - e) * WW() * 0.6 };
+    }
+    if (style === "tv") {
+      if (name === "picture") {
+        if (p < 0.35) return { sx: Math.max(0.02, p / 0.35), sy: 0.012, glow: true };
+        const q = (p - 0.35) / 0.65;
+        return { sy: Math.max(0.012, 1 - Math.pow(1 - q, 3)), glow: q < 0.3 };
+      }
+      return plain;
+    }
+    if (style === "zoom") {
+      const [zx, zy] = ribbon_center();
+      return { dx: (zx - cx) * (1 - e), dy: (zy - cy) * (1 - e), sx: Math.max(0.02, e), sy: Math.max(0.02, e), alpha: Math.min(1, e * 2) };
+    }
+    if (style === "mosaic") return { pixel: 1 + Math.round((1 - e) * 14), alpha: Math.min(1, e * 1.8) };
+    if (style === "flip") return name === "thumb" ? { sx: Math.max(0.02, e), alpha: Math.min(1, e * 3) } : plain;
+    if (style === "fall") return name === "thumb" ? { dy: -(1 - bounce(p)) * (ry + rh + 8) } : plain;
+    if (style === "explode") {
+      if (name === "thumb") return { dx: (WW() / 2 - cx) * (1 - e), dy: (HH() / 2 - cy) * (1 - e), sx: 0.3 + 0.7 * e, sy: 0.3 + 0.7 * e, alpha: Math.min(1, e * 2) };
+      return plain;
+    }
+    if (style === "pop") {
+      if (name === "thumb") {
+        const s = 1 + 2.7 * Math.pow(p - 1, 3) + 1.7 * Math.pow(p - 1, 2);
+        return { sx: Math.max(0.02, s), sy: Math.max(0.02, s), alpha: Math.min(1, p * 3) };
+      }
+      return plain;
+    }
+    return {};
+  }
+
+  function place(ui, layer, move) {
+    const rect = layer.tracked();
+    if (!rect[2] || !rect[3]) return;
+    const m = move(rect);
+    const w = Math.max(1, Math.round(rect[2] * (m.sx == null ? 1 : m.sx)));
+    const h = Math.max(1, Math.round(rect[3] * (m.sy == null ? 1 : m.sy)));
+    let piece = layer.subsurface(rect);
+    if (w !== rect[2] || h !== rect[3]) piece = transform.smoothscale(piece, [w, h]);
+    const block = m.pixel || 1;
+    if (block > 1) piece = transform.scale(transform.scale(piece, [Math.max(1, (w / block) | 0), Math.max(1, (h / block) | 0)]), [w, h]);
+    if (m.glow) {
+      piece.ctx.save(); piece.ctx.globalCompositeOperation = "source-atop";
+      piece.ctx.fillStyle = "rgba(90,90,90,0.35)"; piece.ctx.fillRect(0, 0, w, h); piece.ctx.restore();
+    }
+    const alpha = m.alpha == null ? 1 : m.alpha;
+    if (alpha < 1) piece.set_alpha(Math.round(255 * Math.max(0, alpha)));
+    ui.blit(piece, [Math.round(rect[0] + rect[2] / 2 - w / 2 + (m.dx || 0)), Math.round(rect[1] + rect[3] / 2 - h / 2 + (m.dy || 0))]);
+  }
+
+  function scaled(img, k, center) {
+    const w = Math.max(1, Math.round(WW() * k)), h = Math.max(1, Math.round(HH() * k));
+    return [transform.smoothscale(img, [w, h]), [Math.round(center[0] - w / 2), Math.round(center[1] - h / 2)]];
+  }
+
+  function curtain_panels(back, k) {
+    const w = Math.round(WW() / 2 * k);
+    if (w <= 2) return;
+    for (const x of [0, WW() - w]) {
+      back.fill(T.BG_DEEP, [x, 0, w, HH()]);
+      for (let i = x + 6; i < x + w; i += 12) back.fill(T.SPACE, [i, 0, 2, HH()]);
+    }
+    D.line(back, T.PINK, [w - 1, 0], [w - 1, HH() - 1], 2);
+    D.line(back, T.PINK, [WW() - w, 0], [WW() - w, HH() - 1], 2);
+  }
+
+  function curtain_open(back, fe) {
+    const state = intro_now(fe);
+    if (!state || state[0] !== "curtain" || state[2] < INTRO_EXIT) return;
+    const q = (state[2] - INTRO_EXIT) / (INTRO - INTRO_EXIT);
+    curtain_panels(back, Math.pow(1 - q, 2));
+  }
+
+  function leave(back, fe) {
+    const state = intro_now(fe);
+    const old = state ? fe.intro.old : null;
+    if (!old || state[2] >= INTRO_EXIT) return;
+    const [style, side, t] = state;
+    const e = t / INTRO_EXIT, k = e * e;
+    const withAlpha = (img, a) => { const c = img.copy(); c.set_alpha(Math.round(255 * a)); return c; };
+    if (style === "drum") { back.blit(withAlpha(old, 1 - e), [0, Math.round(-k * HH() * 0.7)]); return; }
+    if (style === "blinds") {
+      for (let y = 0; y < HH(); y += 14) {
+        const h = Math.round(14 * (1 - k));
+        if (h > 0) back.blit(old, [0, y + ((14 - h) >> 1)], [0, y + ((14 - h) >> 1), WW(), h]);
+      }
+      return;
+    }
+    if (style === "doors") {
+      const cut = fe.mode === "list" && !T.VERTICAL ? list_geom()[1][0] - 7 : WW() >> 1;
+      back.blit(old, [Math.round(-k * cut), 0], [0, 0, cut, HH()]);
+      back.blit(old, [cut + Math.round(k * (WW() - cut)), 0], [cut, 0, WW() - cut, HH()]);
+      return;
+    }
+    if (style === "zoom") {
+      const [cx, cy] = ribbon_center();
+      const [img, at] = scaled(old, Math.max(0.02, 1 - k), [WW() / 2 + (cx - WW() / 2) * k, HH() / 2 + (cy - HH() / 2) * k]);
+      back.blit(img, at);
+      return;
+    }
+    if (style === "mosaic") {
+      const block = 1 + Math.round(e * 14);
+      const img = transform.scale(transform.scale(old, [(WW() / block) | 0, (HH() / block) | 0]), [WW(), HH()]);
+      img.set_alpha(Math.round(255 * Math.min(1, 2 * (1 - e))));
+      back.blit(img, [0, 0]);
+      return;
+    }
+    if (style === "curtain") { back.blit(old, [0, 0]); curtain_panels(back, 1 - Math.pow(1 - e, 2)); return; }
+    if (style === "fall") { back.blit(old, [0, Math.round(k * HH())]); return; }
+    if (style === "explode") { const [img, at] = scaled(old, 1 + 0.6 * e, [WW() / 2, HH() / 2]); back.blit(withAlpha(img, 1 - e), at); return; }
+    if (style === "pop") { const [img, at] = scaled(old, Math.max(0.02, 1 - k), [WW() / 2, HH() / 2]); back.blit(img, at); return; }
+    if (style === "tv") {
+      if (e < 0.6) {
+        const h = Math.max(2, Math.round(HH() * (1 - e / 0.6)));
+        const img = transform.smoothscale(old, [WW(), h]);
+        const v = Math.round(140 * e);
+        img.ctx.save(); img.ctx.globalCompositeOperation = "lighter";
+        img.ctx.fillStyle = "rgb(" + v + "," + v + "," + v + ")"; img.ctx.fillRect(0, 0, WW(), h); img.ctx.restore();
+        back.blit(img, [0, (HH() - h) >> 1]);
+      } else {
+        const w = Math.max(2, Math.round(WW() * (1 - (e - 0.6) / 0.4)));
+        back.fill([230, 230, 240], [(WW() - w) >> 1, (HH() >> 1) - 1, w, 2]);
+      }
+      return;
+    }
+    if (style === "flip") {
+      const w = Math.max(1, Math.round(WW() * (1 - k)));
+      back.blit(transform.smoothscale(old, [w, HH()]), [(WW() - w) >> 1, 0]);
+      return;
+    }
+    back.blit(withAlpha(old, 1 - e), [Math.round(-side * k * WW() * 0.6), 0]);
+  }
+
+  // ── The title ──
+  function title_text(text, room) {
+    const title = text.toUpperCase();
+    const scale = W.width(title) * 2 <= room ? 2 : 1;
+    const img = W.big(title, scale, W.MARQUEE);
+    const out = new Surface(img.w + scale, img.h + scale);
+    out.blit(W.big(title, scale, [0x40, 0x20, 0x70]), [scale, scale]);
+    out.blit(img, [0, 0]);
+    return out;
+  }
+
+  // The system's written logo (fliperos-syslogo, /sys/logo) inside w x h.
+  function system_logo(fe, name, w, h) {
+    const url = "/sys/logo?name=" + encodeURIComponent(name);
+    const src = PG.image(url);
+    if (!src) return null;
+    const key = "syslogo|" + name + "|" + w + "|" + h;
+    if (fe.media.has(key)) return fe.media.get(key);
+    const k = Math.min(w / src.w, h / src.h);
+    return remember(fe, key, transform.smoothscale(src, [Math.max(1, Math.round(src.w * k)), Math.max(1, Math.round(src.h * k))]));
+  }
+  V.system_logo = system_logo;
+
+  const TITLE_GAP = 5;
+
+  function title_logo(fe, ui, name, mark, text) {
+    const side = mark ? mark.w + TITLE_GAP : 0;
+    let logo = system_logo(fe, name, Math.min(180, T.SAFE_W - 2 * 24) - side, 18);
+    if (!logo) {
+      if (!mark || !text) return;
+      logo = title_text(text, 240 - side);
+    }
+    const gx = (WW() - logo.w - side) >> 1;
+    ui.fill([0, 0, 0, 0], [0, 8, WW(), 22]);
+    if (mark) ui.blit(mark, [gx, 9 + ((18 - mark.h) >> 1)]);
+    ui.blit(logo, [gx + side, 9 + ((18 - logo.h) >> 1)]);
+    const bar = gx - T.SAFE_X - 8;
+    if (bar >= 8) {
+      W.RAINBOW.forEach((color, i) => {
+        D.rect(ui, color, [T.SAFE_X, 12 + i * 2, bar, 2]);
+        D.rect(ui, color, [T.WIDTH - T.SAFE_X - bar, 12 + i * 2, bar, 2]);
+      });
+    }
+  }
+
+  function frame(fe, ui) {
+    const cat = fe.category();
+    W.frame(ui, {}, (cat && cat.name) || "FliperOS", []);
+    if (cat && cat.name) title_logo(fe, ui, cat.logo || cat.name, null, cat.name);
+    const name = fe.filterName();
+    const parts = name && name.toLowerCase() !== "all games" ? ["FILTER: " + name.replace(/©/g, "(C)")] : [];
+    if (fe.ctrl) parts.push("CONTROL: " + fe.ctrl);
+    if (parts.length) tiny.text(ui, parts.join("  "), T.CYAN, SX(), 29);
+  }
+  V.frame = frame;
+
+  function empty(fe, ui) {
+    frame(fe, ui);
+    let flt = fe.filterName() || "All games";
+    if (fe.ctrl) flt += ", control: " + fe.ctrl;
+    W.paragraph(ui, ["No games here.", "", "Filter: " + flt,
+      "Copy games to the folders in ~/roms (the network share \\\\fliperos\\roms)."], 80);
+  }
+
+  // ── List view ──
+  function list_geom() {
+    if (T.VERTICAL) return [[SX(), SW() - 8, 164, 10], [SX() + SW() - 87, 34, 87, 116]];
+    const px = SX() + LIST_W + 14;
+    return [[SX(), LIST_W, 36, 13], [px, 36, SX() + SW() - px, LIST_SH]];
+  }
+  V.list_geom = list_geom;
+
+  const isGroupHead = extra => Array.isArray(extra) && extra[0] === "group";
+  const isGroupItem = extra => Array.isArray(extra) && extra[0] === "in";
+
+  function draw_list(fe, ui, now) {
+    part(fe, ui, "title", 0, s => frame(fe, s));
+    let [[lx, lw, y0, rows], [px, py, pw, sh]] = list_geom();
+    const sep = 0;
+    if (fe.cursor < fe.top) fe.top = fe.cursor;
+    if (fe.cursor >= fe.top + rows) fe.top = fe.cursor - rows + 1;
+    fe.top = Math.max(0, Math.min(fe.top, Math.max(0, fe.rows.length - rows)));
+    for (let i = fe.top; i < Math.min(fe.rows.length, fe.top + rows); i++) {
+      part(fe, ui, "row", i - fe.top, s => list_row(fe, s, i, lx, lw, y0 + (i - fe.top) * 14, sep, now));
+    }
+    part(fe, ui, "chrome", 0, s => {
+      if (fe.rows.length > rows) W.scrollbar(s, lx + lw + 4, y0, rows * 14 - 2 + sep, fe.top, rows, fe.rows.length);
+      const count = (fe.cursor + 1) + "/" + fe.rows.length;
+      if (T.VERTICAL) tiny.text(s, count, T.LINE, lx + lw - tiny.width(count), y0 + rows * 14 + 2 + sep);
+      else W.text(s, count, T.LINE, lx + lw, y0 + rows * 14 + 1 + sep, true);
+    });
+    const game = fe.game();
+    y0 = py;
+    part(fe, ui, "picture", 0, s => {
+      W.block(s, [px, y0, pw, sh], T.BG_DEEP, T.PURPLE);
+      if (!game) {
+        D.rect(s, T.PINK, [px, y0, pw, sh], 2);
+        const head = fe.rows.length ? fe.rows[fe.cursor][2] : null;
+        if (isGroupHead(head)) {
+          const opened = fe.groups_open.has(head[1]);
+          tiny.centered(s, head[2] + " GAMES", T.FG, px + (pw >> 1), y0 + (sh >> 1) - 8);
+          tiny.centered(s, opened ? "1: CLOSE" : "1: OPEN", T.COMMENT, px + (pw >> 1), y0 + (sh >> 1) + 4);
+        }
+        return;
+      }
+      const shot = picture(fe, game, pw - 4, sh - 4);
+      const busy = fe.scraping === game.id;
+      if (shot) {
+        blit_center(s, shot, px + 2, y0 + 2, pw - 4, sh - 4);
+        if (busy) looking(s, px + 4, y0 + sh - 14, pw - 8);
+      } else if (busy) {
+        W.glow(s, [px + 2, y0 + 2, pw - 4, sh - 4], { now });
+        tiny.centered(s, "LOOKING FOR ART...", T.CYAN, px + (pw >> 1), y0 + (sh >> 1) - 2);
+      }
+      D.rect(s, T.PINK, [px, y0, pw, sh], 2);
+    });
+    if (!game) return;
+    const logo = image(fe, V.media(fe, game, "logo"), Math.min(pw - 8, 200), 28, "fit");
+    if (logo) part(fe, ui, "logo", 0, s => blit_center(s, logo, px, y0 + sh - 14, pw, 28));
+    if (T.VERTICAL) { part(fe, ui, "text", 0, s => list_info_vertical(fe, s, game, [SX(), y0, px - SX() - 6, sh], now)); return; }
+    let y = y0 + sh + 6;
+    part(fe, ui, "text", 0, s => {
+      if (logo) y = y0 + sh + 18;
+      else {
+        ticker(s, text_img(short_title(game).toUpperCase(), T.YELLOW), px, y, pw, now);
+        y += 12;
+      }
+      const facts = facts_line(game);
+      // (the year and maker that do not fit run, never cut)
+      if (facts) { ticker(s, text_img(facts.toUpperCase(), T.YELLOW), px, y, pw, now); y += 12; }
+    });
+    part(fe, ui, "icons", 0, s => {
+      const strip = icon_strip(fe, s, game, px, y, SX() + SW());
+      y += strip ? strip + 4 : 0;
+      y += play_chips(s, game, px, y, fe.cheevos(game));
+    });
+    part(fe, ui, "text", 1, s => {
+      if (fe.commercial) coin_box(fe, s, px, Math.min(y + 2, HH() - COIN_H - 6), now);
+      else draw_synopsis(fe, s, game, [px, y, pw, HH() - 6 - y], now);
+    });
+  }
+
+  function list_info_vertical(fe, ui, game, box, now) {
+    let [x, y, w, h] = box;
+    const bottom = y + h;
+    const facts = facts_line(game);
+    if (facts) { ticker(ui, text_img(facts.toUpperCase(), T.YELLOW), x, y + 1, w, now); y += 14; }
+    const cell = (w - 6) >> 1;
+    const rows = icon_rows(fe, game, 12);
+    rows.forEach(([img, text], i) => {
+      const cx = x + (i % 2) * (cell + 6);
+      if (img) ui.blit(img, [cx, y + 14 * ((i / 2) | 0)]);
+      const off = img ? img.w + 3 : 0;
+      tiny.text(ui, tiny.fit(text.toUpperCase(), cell - off), T.FG, cx + off, y + 14 * ((i / 2) | 0) + 3);
+    });
+    y += 14 * ((rows.length + 1) >> 1);
+    y += play_chips(ui, game, x, y + 2, fe.cheevos(game));
+    if (fe.commercial) coin_box(fe, ui, x + ((w - COIN_W) >> 1), y + Math.max(0, (bottom - y - COIN_H) >> 1), now);
+    else { y += 6; draw_synopsis(fe, ui, game, [x, y, w, bottom - y], now); }
+  }
+
+  const short_title = g => {
+    const title = g.Title || g.Name;
+    return title.split(" (")[0].split(" / ")[0].trim() || title;
+  };
+  V.short_title = short_title;
+
+  function variant(clone, parent) {
+    const title = clone.Title || clone.Name;
+    const short = title.split(" (")[0];
+    if (short !== (parent.Title || "").split(" (")[0]) return title;
+    const own = [...title.matchAll(/\(([^()]*)\)/g)].map(m => m[1]);
+    const theirs = new Set([...(parent.Title || "").matchAll(/\(([^()]*)\)/g)].map(m => m[1]));
+    const parts = own.filter(p => !theirs.has(p));
+    return parts.length ? parts.join(", ") : clone.Name;
+  }
+  V.variant = variant;
+
+  function list_row(fe, ui, i, lx, lw, y, sep, now) {
+    const [game, level, extra] = fe.rows[i];
+    const on = i === fe.cursor;
+    if (!game) { group_header(fe, ui, [lx, y, lw, 12], extra, on, now); return; }
+    const clones = Array.isArray(extra) && !isGroupItem(extra) && !isGroupHead(extra) ? extra : null;
+    let x, label, color;
+    if (level === 0) {
+      x = clones && clones.length ? lx + 14 : lx;
+      if (isGroupItem(extra)) {
+        x = lx + 12;
+        D.line(ui, T.LINE, [lx + 4, y - 1], [lx + 4, y + 13]);
+      }
+      if (clones && clones.length) expand_mark(ui, lx, y + 1, fe.opened.has(game.Name));
+      label = short_title(game);
+      color = fe.opened.has(game.Name) || isGroupItem(extra) ? T.FG : T.COMMENT;
+    } else {
+      x = lx + 26;
+      const last = i + 1 >= fe.rows.length || fe.rows[i + 1][1] === 0;
+      D.line(ui, T.LINE, [lx + 5, y - 3], [lx + 5, y + (last ? 5 : 14)]);
+      D.line(ui, T.LINE, [lx + 5, y + 5], [lx + 20, y + 5]);
+      label = extra === "main" ? "MAIN SET" : variant(game, extra);
+      color = T.CYAN;
+    }
+    if (on) {
+      tile_frame(ui, [x - 4, y, lx + lw - x + 4, 12], true, now);
+      D.rect(ui, T.PINK, [x - 4, y, lx + lw - x + 4, 12], 1);
+      color = T.FG;
+    }
+    if (game.Favourite === "1" && level === 0) star(ui, lx + lw - 6, y + 6, T.YELLOW, 4);
+    const room = lx + lw - x - 12;
+    if (on) ticker(ui, text_img(label.toUpperCase(), color), x, y + 2, room, now);
+    else W.text(ui, fit(label, room), color, x, y + 2);
+  }
+
+  const GROUP_NAMES = { recent: "RECENT", fav: "FAVOURITES" };
+
+  function group_header(fe, ui, rect, head, on, now) {
+    const [lx, y, lw] = rect;
+    const key = head[1], count = head[2];
+    const opened = fe.groups_open.has(key);
+    const x = lx + 14;
+    let color = opened ? T.FG : T.COMMENT;
+    if (on) {
+      tile_frame(ui, [x - 4, y, lx + lw - x + 4, 12], true, now);
+      D.rect(ui, T.PINK, [x - 4, y, lx + lw - x + 4, 12], 1);
+      color = T.FG;
+    }
+    if (key === "fav") star(ui, lx + 5, y + 6, opened ? T.PINK : T.COMMENT, 4);
+    else expand_mark(ui, lx, y + 1, opened);
+    let name = GROUP_NAMES[key];
+    if (!name) name = String(key).startsWith("dir:") ? String(key).slice(4).toUpperCase() : String(key).toUpperCase();
+    const room = lx + lw - x - 12 - W.width(String(count));
+    if (on && W.width(name) > room) ticker(ui, text_img(name, color), x, y + 2, room, now);
+    else W.text(ui, fit(name, room), color, x, y + 2);
+    W.text(ui, String(count), color, lx + lw - 6, y + 2, true);
+  }
+
+  // ── Position animations (ease) ──
+  function ease(fe, name, target, now, speed, reach) {
+    speed = speed || 16.0; reach = reach || 6;
+    let [v, last] = fe.anim[name] || [target, now];
+    if (fe.shot) v = target;
+    if (Math.abs(target - v) > reach) v = target > v ? target - reach : target + reach;
+    v += (target - v) * Math.min(1, Math.max(0, now - last) * speed);
+    if (Math.abs(target - v) < 0.01) v = target;
+    fe.anim[name] = [v, now];
+    return v;
+  }
+  V.ease = ease;
+
+  const is_clone = (fe, game) => !!(game.CloneOf || (fe.rows.length && fe.rows[fe.cursor][1]));
+
+  // ── Full screen ──
+  const WHEEL_SRC = [192, 96], WHEEL_IDLE = 2.0, WHEEL_HIDE = 0.35, WHEEL_SHOW = 0.30, LOGO_OUT = 0.10;
+  const sign = x => (x > 0) - (x < 0);
+
+  function full_shade(fe) {
+    const key = "full_shade|" + WW() + "|" + HH();
+    if (!fe.media.has(key)) {
+      const shade = new Surface(WW(), HH());
+      for (let y = 0; y < HH(); y++) {
+        const a = y < 40 ? Math.trunc(120 * (1 - y / 40)) : (y > HH() - 115 ? Math.trunc(165 * Math.min(1, (y - (HH() - 115)) / 60)) : 0);
+        if (a > 0) shade.fill(T.SPACE.concat([a]), [0, y, WW(), 1]);
+      }
+      remember(fe, key, shade);
+    }
+    return fe.media.get(key);
+  }
+
+  function full_picture(fe, i) {
+    const g = fe.rows[i][0];
+    if (i === fe.cursor) {
+      const v = fe.videoFrame && fe.videoFrame(g, WW(), HH());
+      if (v) return v;
+    }
+    return image(fe, V.media(fe, g, "snap") || V.media(fe, g, "box"), WW(), HH(), "cover")
+      || (fe.artPending(g) ? null : staticNoise(fe, WW(), HH(), i));
+  }
+
+  function full_background(fe, back) {
+    const pos = ease(fe, "full_bg", fe.cursor, fe.abs_now);
+    const base = Math.floor(pos), frac = pos - base;
+    const shown = frac < 0.002 ? [base] : [base, base + 1];
+    for (const i of shown) {
+      if (i >= 0 && i < fe.rows.length) {
+        const pic = full_picture(fe, i);
+        if (pic) back.blit(pic, [0, Math.round((i - pos) * HH())]);
+      }
+    }
+    back.blit(full_shade(fe), [0, 0]);
+  }
+
+  function wheel_shape(geo, d) {
+    const a = Math.abs(d), sg = sign(d);
+    return { x: geo.arc * d * d, y: geo.cy + geo.step * d, sc: a ? 1.06 - geo.sc * a : 1.06,
+      pitch: sg * Math.min(68.0, geo.pitch * a), dark: 1 - 0.30 * Math.min(1, a / geo.half) };
+  }
+
+  const wheelGeoms = new Map();
+  function wheel_geom() {
+    const key = [SX(), SW(), WW(), HH(), T.VERTICAL].join("|");
+    let geo = wheelGeoms.get(key);
+    if (!geo) {
+      const n = T.VERTICAL ? 7 : 5;
+      const bw = T.VERTICAL ? Math.min(88, Math.trunc(SW() * 0.38)) : Math.min(108, Math.trunc(SW() * 0.375));
+      geo = { n, half: n >> 1, bw, bh: Math.round(bw * 0.43), cy: HH() >> 1, arc: (n === 7 ? 3.4 : 4.0) * bw / 86.0,
+        sc: n === 7 ? 0.12 : 0.16, pitch: n === 7 ? 24.0 : 34.0, step: n === 7 ? 32 * HH() / 240.0 : HH() * 0.192 };
+      const outer = Math.max(...[-geo.half, geo.half].map(d => wheel_shape(geo, d).x + bw * wheel_shape(geo, d).sc / 2));
+      geo.xc = SX() + SW() - outer;
+      geo.left = Math.round(geo.xc) - (bw >> 1) - 6;
+      wheelGeoms.set(key, geo);
+    }
+    return geo;
+  }
+
+  function wheel_shade(fe, geo) {
+    const key = "wshade|" + geo.left + "|" + WW() + "|" + HH();
+    if (!fe.media.has(key)) {
+      const band = new Surface(WW(), HH());
+      for (let x = 0; x < WW(); x++) {
+        const a = Math.round(155 * clamp01((x - (geo.left - 20)) / 70));
+        if (a) band.fill(T.SPACE.concat([a]), [x, 0, 1, HH()]);
+      }
+      remember(fe, key, band);
+    }
+    return fe.media.get(key);
+  }
+
+  // The card of a game without a logo: the title in a smooth font over colours picked by the name.
+  function crc32(s) {
+    let c, crc = 0xFFFFFFFF;
+    const bytes = new TextEncoder().encode(s);
+    for (const b of bytes) {
+      c = (crc ^ b) & 0xFF;
+      for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xEDB88320 : c >>> 1;
+      crc = (crc >>> 8) ^ c;
+    }
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+  function hsv(h, s, v) {
+    h = ((h % 1) + 1) % 1;
+    const i = Math.floor(h * 6), f = h * 6 - i, p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
+    const [r, g, b] = [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][i % 6];
+    return [r, g, b].map(x => Math.round(x * 255));
+  }
+  function card_colors(key) {
+    const digest = crc32(key);
+    let seed = digest || 1;
+    const rnd = () => { seed ^= seed << 13; seed >>>= 0; seed ^= seed >>> 17; seed ^= seed << 5; seed >>>= 0; return seed / 4294967296; };
+    const uni = (a, b) => a + (b - a) * rnd();
+    const hue = (digest % 360) / 360, s = uni(0.62, 0.92), v = uni(0.62, 0.90);
+    return [hsv(hue, s, v), hsv(hue + uni(0.05, 0.14), s, v * 0.50), hsv(hue + 0.5, uni(0.30, 0.55), 1.0)];
+  }
+  function text_card(title, key) {
+    const cw = 128, ch = 96;
+    const [top, bottom, accent] = card_colors(key);
+    const card = new Surface(cw, ch), ctx = card.ctx;
+    const grad = ctx.createLinearGradient(0, 0, 0, ch);
+    grad.addColorStop(0, PG.css(top)); grad.addColorStop(1, PG.css(bottom));
+    ctx.fillStyle = grad;
+    ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(0, 0, cw, ch, 10); else ctx.rect(0, 0, cw, ch); ctx.fill();
+    ctx.strokeStyle = PG.css(accent); ctx.lineWidth = 3;
+    ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(3.5, 3.5, cw - 7, ch - 7, 8); else ctx.rect(3.5, 3.5, cw - 7, ch - 7); ctx.stroke();
+    const innerW = cw - 18, innerH = ch - 16;
+    let lines = [title], size = 8;
+    for (size = 24; size >= 8; size--) {
+      ctx.font = "bold " + size + "px FliperOSCard, sans-serif";
+      lines = []; let line = "";
+      for (const word of title.split(/\s+/)) {
+        const trial = (line + " " + word).trim();
+        if (ctx.measureText(trial).width <= innerW || !line) line = trial; else { lines.push(line); line = word; }
+      }
+      lines.push(line);
+      if (lines.every(t => ctx.measureText(t).width <= innerW) && Math.round(size * 1.17) * lines.length <= innerH) break;
+    }
+    const step = Math.round(size * 1.17);
+    let y = (ch - step * lines.length) >> 1;
+    ctx.fillStyle = "#fff"; ctx.textBaseline = "top"; ctx.textAlign = "center";
+    for (const l of lines) { ctx.fillText(l, cw / 2, y + 1); y += step; }
+    return card;
+  }
+
+  function wheel_source(fe, game) {
+    const url = V.media(fe, game, "logo");
+    const img = url ? image(fe, url, WHEEL_SRC[0], WHEEL_SRC[1], "fit") : null;
+    if (img) return [img, false];
+    if (url && fe.artPending(game, "logo")) return [null, false];
+    const key = "card|" + game.id;
+    if (!fe.media.has(key)) remember(fe, key, text_card(short_title(game), game.Name));
+    return [fe.media.get(key), true];
+  }
+
+  function wheel_warp(img, w, h, tilt) {
+    const base = transform.smoothscale(img, [w, h]);
+    if (Math.abs(tilt) < 1) return base;
+    const k = 0.30 * Math.sin(Math.min(Math.abs(tilt), 60) * Math.PI / 180);
+    const out = new Surface(w, h);
+    out.ctx.imageSmoothingEnabled = true;
+    for (let y = 0; y < h; y += 2) {
+      const t = (y + 1) / Math.max(1, h - 1);
+      const wc = Math.max(2, Math.round(w * (1 - k * (tilt > 0 ? t : 1 - t))));
+      const bh = Math.min(2, h - y);
+      out.ctx.drawImage(base.canvas, 0, y, w, bh, (w - wc) >> 1, y, wc, bh);
+    }
+    return out;
+  }
+
+  function wheel_fade(surf, outerTop, strength) {
+    if (strength <= 0.01) return;
+    const ctx = surf.ctx, h = surf.h;
+    ctx.save();
+    ctx.globalCompositeOperation = "destination-in";
+    for (let i = 0; i < h; i++) {
+      let u = i / Math.max(1, h - 1);
+      u = outerTop ? u : 1 - u;
+      ctx.fillStyle = "rgba(255,255,255," + (1 - strength * Math.pow(1 - u, 1.3)) + ")";
+      ctx.fillRect(0, i, surf.w, 1);
+    }
+    ctx.restore();
+  }
+
+  function wheel_alpha(a, n) {
+    if (n >= 7) {
+      if (a <= 1) return 1 - 0.06 * a;
+      if (a <= 2) return 0.94 - 0.20 * (a - 1);
+      if (a <= 3) return 0.74 - 0.40 * (a - 2);
+      return Math.max(0, 0.34 * (1 - (a - 3) / 0.5));
+    }
+    if (a <= 1) return 1 - 0.08 * a;
+    if (a <= 2) return 0.92 - 0.40 * (a - 1);
+    return Math.max(0, 0.52 * (1 - (a - 2) / 0.5));
+  }
+
+  function stack_badge(ui, clones, right, bottom) {
+    if (!Array.isArray(clones) || !clones.length || clones[0] === "in" || clones[0] === "group") return;
+    const label = String(clones.length + 1);
+    const w = tiny.width(label) + 14, x = right - w, y = bottom - 10;
+    ui.fill(T.BG_DEEP, [x, y, w, 10]);
+    D.rect(ui, T.PINK, [x, y, w, 10], 1);
+    D.rect(ui, T.CYAN, [x + 4, y + 3, 4, 4], 1);
+    D.rect(ui, T.CYAN, [x + 2, y + 2, 4, 4], 1);
+    tiny.text(ui, label, T.FG, x + 11, y + 2);
+  }
+
+  function wheel_item(fe, ui, i, d, geo, hide) {
+    const game = fe.rows[i][0];
+    const [src, isCard] = wheel_source(fe, game);
+    if (!src) return;
+    const a = Math.abs(d);
+    const p = wheel_shape(geo, d);
+    const x = geo.xc + p.x;
+    const boxH = geo.bh * (isCard ? 1.4 : 1.0), boxW = isCard ? boxH * 4 / 3 : geo.bw;
+    const k = Math.min(boxW * p.sc / src.w, boxH * p.sc / src.h);
+    const w = Math.max(6, Math.round(src.w * k));
+    const tall = pitch => Math.max(6, Math.round(src.h * k * Math.max(0.18, Math.cos(Math.min(Math.abs(pitch), 85) * Math.PI / 180) * 0.7)));
+    if (i === fe.cursor && a < 0.5) fe.sel_rect = [Math.round(x - w / 2), Math.round(p.y - tall(p.pitch) / 2), w, tall(p.pitch)];
+    const alpha = (1 - Math.pow(hide, 1.5)) * wheel_alpha(a, geo.n);
+    if (alpha <= 0.01) return;
+    const pitch = p.pitch * (1 - hide) + sign(p.pitch || 1) * 84 * hide;
+    const h = tall(pitch);
+    const strength = Math.round(clamp01((a - (geo.half - 0.8)) / 1.0) * 0.8 * 8) / 8;
+    const key = ["pic", game.id, w, h, Math.round(pitch), strength, d < 0, Math.round(p.dark * 20), isCard].join("|");
+    let pic = fe.media.get(key);
+    if (!pic) {
+      pic = wheel_warp(src, w, h, pitch);
+      wheel_fade(pic, d < 0, strength);
+      if (p.dark < 0.995) {
+        const s = Math.round(255 * p.dark);
+        pic.fill([s, s, s, 255], null, PG.BLEND_RGBA_MULT);
+      }
+      remember(fe, key, pic);
+    }
+    pic.set_alpha(Math.round(255 * clamp01(alpha)));
+    const left = Math.round(x - w / 2), top = Math.round(p.y - h / 2);
+    ui.blit(pic, [left, top]);
+    if (a < 1.5 && hide < 0.05) stack_badge(ui, fe.rows[i][2], left + w, top + h);
+  }
+
+  function full_logo(fe, ui, game, right, hide, now) {
+    let st = fe.logo_state;
+    if (!st) st = fe.logo_state = { game: null, alpha: 0, t: now, hide: 0 };
+    const dt = now == null || st.t == null ? 0 : Math.max(0, Math.min(0.1, now - st.t));
+    st.t = now;
+    const shown = st.game;
+    if (shown && shown.id !== game.id) {
+      st.alpha = Math.max(0, st.alpha - (dt ? dt / LOGO_OUT : 1));
+      if (st.alpha <= 0) st.game = null;
+    } else {
+      const want = clamp01((hide - 0.4) / 0.6);
+      if (!st.game && want > 0 && !is_clone(fe, game)) st.game = game;
+      if (want >= st.alpha) { if (hide >= st.hide) st.alpha = want; }
+      else st.alpha = Math.max(want, st.alpha - (dt ? dt / LOGO_OUT : 1));
+    }
+    st.hide = hide;
+    if (!st.game || st.alpha <= 0) return;
+    const logo = image(fe, V.media(fe, st.game, "logo"), Math.min(200, right - SX()), 44, "fit");
+    if (!logo) return;
+    logo.set_alpha(Math.round(255 * st.alpha));
+    ui.blit(logo, [SX(), HH() - 62 - logo.h]);
+    logo.set_alpha(255);
+  }
+
+  function wheel_hide(fe, now) {
+    const last = fe.last_input;
+    const busy = fe.shot || fe.overlay || last == null;
+    const target = busy || now - last < WHEEL_IDLE ? 0 : 1;
+    let [h, before] = fe.wheel_state || [0, now];
+    const dt = Math.max(0, Math.min(0.1, now - before));
+    if (target > h) h = Math.min(1, h + dt / WHEEL_HIDE);
+    else if (target < h) h = Math.max(0, h - dt / WHEEL_SHOW);
+    fe.wheel_state = [h, now];
+    return h * h * (3 - 2 * h);
+  }
+
+  // The balltop that shows when the wheel goes away.
+  const STICK_SIZE = [56, 44], STICK_TILT = 32.0, STICK_FOOT = 43, STICK_MOVE = 0.45, STICK_WAIT = [0.35, 2.0];
+  const STICK_PLATE = [[40, 30, 70], [255, 121, 198], [22, 16, 40]];
+  const STICK_BALL = [[90, 50, 140], [189, 147, 249], [222, 190, 255], [250, 236, 255]];
+  const STICK_SHAFT = [[139, 233, 253], [230, 250, 255], [50, 120, 140]];
+  const STICK_INK = [22, 22, 34];
+  const STICK_CAM = [40 * Math.PI / 180, 8 * Math.PI / 180];
+  const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+  const stick_pos = () => [SX() + SW() - STICK_SIZE[0] + 3, HH() - 20 - STICK_FOOT];
+  const _ellipse = (s, c, cx, cy, rx, ry, w) =>
+    D.ellipse(s, c, [Math.round(cx - rx), Math.round(cy - ry), Math.max(1, Math.round(2 * rx)), Math.max(1, Math.round(2 * ry))], w || 0);
+  const _line = (s, c, a, b, w) => D.line(s, c, [Math.round(a[0]), Math.round(a[1])], [Math.round(b[0]), Math.round(b[1])], w || 1);
+
+  function stick_draw(lean) {
+    const surf = new Surface(STICK_SIZE[0], STICK_SIZE[1]);
+    const cx = STICK_SIZE[0] >> 1, by = 33, baseRx = 15;
+    const ry = Math.max(3, Math.round(baseRx * 0.36));
+    const [face, rim, edge] = STICK_PLATE;
+    _ellipse(surf, STICK_INK, cx, by + 4, baseRx + 1, ry + 1);
+    _ellipse(surf, edge, cx, by + 3, baseRx, ry);
+    _ellipse(surf, face, cx, by, baseRx, ry);
+    _ellipse(surf, rim, cx, by, baseRx, ry, 1);
+    for (const sx of [-10, 10]) { surf.fill(STICK_INK, [cx + sx - 1, by - 1, 3, 2]); surf.fill([235, 238, 250], [cx + sx, by - 1, 1, 1]); }
+    const [elev, yaw] = STICK_CAM;
+    const phi = -lean * STICK_TILT * Math.PI / 180, length = 16;
+    const sx = length * Math.sin(phi) * Math.sin(yaw);
+    const sy = length * (Math.cos(phi) * Math.cos(elev) + Math.sin(phi) * Math.cos(yaw) * Math.sin(elev));
+    const scale = 1 - 0.22 * Math.sin(phi) * Math.cos(yaw);
+    const center = [cx + sx, by - 1 - sy];
+    const r = 8 * scale;
+    _ellipse(surf, edge, cx + sx * 0.5 + 2, by + 1 + ry * 0.3, Math.max(3, r * 0.8), Math.max(1, ry * 0.45));
+    const bootTop = [cx + sx * 0.28, by - 4], bw = 7;
+    D.polygon(surf, [24, 24, 36], [[cx - bw, by + 2], [cx + bw, by + 2], [Math.round(bootTop[0] + 2), Math.round(bootTop[1])],
+      [Math.round(bootTop[0] - 2), Math.round(bootTop[1])]]);
+    _ellipse(surf, [24, 24, 36], cx, by + 2, bw, 3);
+    _ellipse(surf, [62, 62, 88], cx - 1, by + 1, 4, 1, 1);
+    const [body, hi, lo] = STICK_SHAFT;
+    const dx = center[0] - bootTop[0], dy = center[1] - bootTop[1];
+    const dist = Math.hypot(dx, dy) || 1;
+    const tip = [center[0] - dx / dist * (r - 1), center[1] - dy / dist * (r - 1)];
+    _line(surf, STICK_INK, bootTop, tip, 5);
+    _line(surf, lo, bootTop, tip, 3);
+    _line(surf, body, [bootTop[0] - 1, bootTop[1]], [tip[0] - 1, tip[1]], 2);
+    _line(surf, hi, [bootTop[0] - 1, bootTop[1]], [tip[0] - 1, tip[1]], 1);
+    const bx = Math.round(center[0]), bz = Math.round(center[1]), rr = Math.max(3, Math.round(r));
+    D.circle(surf, STICK_INK, [bx, bz], rr + 1);
+    D.circle(surf, STICK_BALL[0], [bx, bz], rr);
+    D.circle(surf, STICK_BALL[1], [bx - 1, bz - 1], Math.max(2, rr - 2));
+    D.circle(surf, STICK_BALL[2], [bx - 2, bz - 2], Math.max(2, rr - 5));
+    surf.fill(STICK_BALL[3], [bx - (rr >> 1) - 1, bz - (rr >> 1) - 1, 3, 2]);
+    surf.fill([255, 255, 255], [bx - (rr >> 1), bz - (rr >> 1) - 1, 1, 1]);
+    return surf;
+  }
+
+  function stick_curve(u) {
+    if (u < 0 || u > STICK_MOVE) return 0;
+    if (u < 0.09) return 1.12 * (1 - Math.pow(1 - u / 0.09, 2));
+    if (u < 0.14) return 1.12 - 0.12 * (u - 0.09) / 0.05;
+    if (u < 0.27) return 1.0;
+    if (u < 0.34) return 1.0 - 1.18 * (u - 0.27) / 0.07;
+    return -0.18 * (1 - (u - 0.34) / 0.11);
+  }
+
+  function stick_lean(st, now) {
+    const sch = st.schedule;
+    while (!sch.length || sch[sch.length - 1][0] + STICK_MOVE < now) {
+      const begin = sch.length ? sch[sch.length - 1][0] + STICK_MOVE : st.t0 + 0.2;
+      sch.push([begin + STICK_WAIT[0] + Math.random() * (STICK_WAIT[1] - STICK_WAIT[0]), Math.random() < 0.5 ? -1 : 1]);
+    }
+    while (sch.length > 4) sch.shift();
+    for (const [begin, dir] of sch) if (begin <= now && now <= begin + STICK_MOVE) return dir * stick_curve(now - begin);
+    return 0;
+  }
+
+  function stick_dissolve(fe, surf, shown) {
+    const step = Math.round(clamp01(shown) * 4);
+    if (step >= 4) return surf;
+    const out = surf.copy();
+    const cut = step * 4;
+    out.ctx.save();
+    out.ctx.globalCompositeOperation = "destination-out";
+    out.ctx.fillStyle = "#000";
+    for (let y = 0; y < STICK_SIZE[1]; y++) for (let x = 0; x < STICK_SIZE[0]; x++) {
+      if (!(BAYER[y % 4][x % 4] < cut)) out.ctx.fillRect(x, y, 1, 1);
+    }
+    out.ctx.restore();
+    return out;
+  }
+
+  function draw_stick(fe, ui, now, hide) {
+    const shown = clamp01((hide - 0.5) / 0.5);
+    let st = fe.stick;
+    if (!st) st = fe.stick = { t0: null, schedule: [] };
+    if (shown <= 0) { if (hide < 0.5) { st.t0 = null; st.schedule = []; } return; }
+    if (st.t0 == null) st.t0 = now;
+    const lean = stick_lean(st, now);
+    const key = "stick|" + Math.round(lean * 24);
+    let sprite = fe.media.get(key);
+    if (!sprite) sprite = remember(fe, key, stick_draw(Math.round(lean * 24) / 24));
+    ui.blit(stick_dissolve(fe, sprite, shown), stick_pos());
+  }
+
+  function draw_full(fe, ui, back, now) {
+    const game = fe.game();
+    part(fe, back, "picture", 0, s => full_background(fe, s));
+    const cat = fe.category();
+    part(fe, ui, "title", 0, s => {
+      W.text(s, String((cat && cat.name) || "").toUpperCase().slice(0, 24), T.RED, SX(), 12);
+      W.RAINBOW.forEach((c, i) => D.rect(s, c, [SX(), 24 + i, 40, 1]));
+    });
+    part(fe, ui, "chrome", 0, s => {
+      W.text(s, (fe.cursor + 1) + "/" + fe.rows.length, T.FG, SX() + SW(), 12, true);
+      if (fe.commercial) coin_box(fe, s, SX(), 34, now);
+      if (fe.scraping === game.id) looking(s, SX(), fe.commercial ? 38 + COIN_H : 36);
+    });
+    const geo = wheel_geom();
+    const abs = fe.abs_now;
+    const pos = ease(fe, "full_sel", fe.cursor, abs, 12.0, 6);
+    const hide = wheel_hide(fe, abs);
+    if (hide < 0.999) {
+      let shade = wheel_shade(fe, geo);
+      if (hide > 0.001) { shade = shade.copy(); shade.set_alpha(Math.round(255 * (1 - hide))); }
+      part(fe, ui, "chrome", 0, s => s.blit(shade, [0, 0]));
+      const half = geo.half, first = Math.floor(pos) - half - 2;
+      const items = [];
+      for (let i = first; i < first + geo.n + 5; i++) if (i >= 0 && i < fe.rows.length && Math.abs(i - pos) < half + 0.6) items.push([i, i - pos]);
+      items.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+      items.forEach(([i, d], n) => part(fe, ui, "thumb", n, s => wheel_item(fe, s, i, d, geo, hide)));
+    }
+    part(fe, ui, "thumb", geo.n, s => draw_stick(fe, s, abs, hide));
+    const right = geo.left - 8;
+    const clone = is_clone(fe, game);
+    part(fe, ui, "logo", 0, s => full_logo(fe, s, game, right, hide, abs));
+    const y = HH() - 56;
+    const facts = facts_line(game);
+    part(fe, ui, "text", 0, s => {
+      const title = clone ? (game.Title || game.Name) : short_title(game);
+      ticker(s, text_img(title.toUpperCase(), T.YELLOW, true), SX(), y, right - SX(), now);
+      if (facts) ticker(s, text_img(facts.toUpperCase(), T.CYAN), SX(), y + 12, right - SX(), now);
+    });
+    const iy = facts ? y + 24 : y + 13;
+    part(fe, ui, "icons", 0, s => icon_line(fe, s, game, SX(), iy, right, 12));
+  }
+
+  // ── Grid ──
+  function grid_geom(fe) {
+    if (fe.vertical) return [[54, 72], [72, 96], T.VERTICAL ? 3 : 2, 14];
+    return [[80, 60], [112, 84], 2, 10];
+  }
+  const GRID_COLS = 3;
+  V.GRID_COLS = GRID_COLS;
+
+  function grid_image(fe, g, w, h) {
+    const shot = V.media(fe, g, "snap");
+    if (shot) return image(fe, shot, w, h, "cover");
+    return image(fe, V.media(fe, g, "box"), w, h, "fit");
+  }
+
+  function grid_picture(fe, g, w, h, index) {
+    if (index === fe.cursor) {
+      const v = fe.videoFrame && fe.videoFrame(g, w, h);
+      if (v) return v;
+    }
+    return grid_image(fe, g, w, h);
+  }
+
+  function clone_badge(ui, right, y) {
+    const label = "CLONE", w = tiny.width(label) + 6, x = right - w;
+    const shade = new Surface(w, 7);
+    shade.fill([0, 0, 0, 110]);
+    ui.blit(shade, [x, y]);
+    ui.fill(T.ORANGE, [x + 2, y + 1, 1, 1]);
+    ui.fill(T.ORANGE, [x + 1, y + 2, 3, 1]);
+    ui.fill(T.ORANGE, [x + 2, y + 3, 1, 3]);
+    tiny.text(ui, label, T.ORANGE, x + 5, y + 1);
+    return x;
+  }
+
+  function flow_thumb(fe, ui, i, x, y, tw, th) {
+    const g = fe.rows[i][0];
+    D.rect(ui, T.BG_DEEP, [x, y, tw, th]);
+    const img = grid_picture(fe, g, tw - 2, th - 2, i);
+    if (img) blit_center(ui, img, x, y, tw, th);
+    else if (!fe.artPending(g)) {
+      blit_center(ui, staticNoise(fe, tw - 2, th - 2, i), x, y, tw, th);
+      const top = fe.rows[i][1] ? 10 : 4;
+      const lines = W.wrap(short_title(g).toUpperCase(), tw - 6).slice(0, 4);
+      if (lines.length) {
+        const shade = new Surface(tw - 2, lines.length * 8 + 3);
+        shade.fill([0, 0, 0, 170]);
+        ui.blit(shade, [x + 1, y + top - 2]);
+      }
+      lines.forEach((line, k) => tiny.text(ui, tiny.fit(line, tw - 6), i === fe.cursor ? T.FG : T.COMMENT, x + 3, y + top + k * 8));
+    }
+    D.rect(ui, T.LINE, [x, y, tw, th], 1);
+    const clone = fe.rows[i][1];
+    if (clone) clone_badge(ui, x + tw - 1, y + 1);
+    if (g.Favourite === "1") star(ui, clone ? x + 6 : x + tw - 6, y + 6, T.YELLOW, 4);
+    stack_badge(ui, fe.rows[i][2], x + tw - 1, y + th - 1);
+    if (fe.scraping === g.id) looking(ui, x + 2, y + th - 12, tw - 4);
+  }
+
+  function bottom_tab(ui, label, side, x0, width, y) {
+    label = tiny.fit(label, width - 30);
+    const w = tiny.width(label) + 22, x = side > 0 ? x0 + width - w : x0;
+    W.block(ui, [x, y, w, 11], T.PINK, T.PURPLE);
+    if (side > 0) { tiny.text(ui, label, T.SPACE, x + 5, y + 3); arrow(ui, x + w - 7, y + 5, [1, 0], T.SPACE, 4); }
+    else { arrow(ui, x + 6, y + 5, [-1, 0], T.SPACE, 4); tiny.text(ui, label, T.SPACE, x + 15, y + 3); }
+  }
+
+  function draw_flow(fe, ui, now) {
+    part(fe, ui, "title", 0, s => frame(fe, s));
+    const [[tw, th], , rowsShown, gap] = grid_geom(fe);
+    const cols = GRID_COLS;
+    const x0 = SX() + ((SW() - 8 - (cols * tw + (cols - 1) * gap)) >> 1);
+    const y0 = th <= 60 ? 40 : 38;
+    const stepY = th + (th <= 60 ? 8 : 4);
+    const row = Math.floor(fe.cursor / cols);
+    let topRow = Math.floor(fe.top / cols);
+    if (row < topRow) topRow = row;
+    else if (row > topRow + rowsShown - 1) topRow = row - rowsShown + 1;
+    fe.top = topRow * cols;
+    const totalRows = Math.floor((fe.rows.length + cols - 1) / cols);
+    const abs = fe.abs_now;
+    const ftop = ease(fe, "flow_top", topRow, abs);
+    const frow = ease(fe, "flow_row", row, abs);
+    const fcol = ease(fe, "flow_col", fe.cursor % cols, abs);
+    const gw = cols * tw + (cols - 1) * gap;
+    const ctx = ui.ctx;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x0 - 3, y0 - 3, gw + 6, rowsShown * stepY + 2); ctx.clip();
+    let sel = null;
+    const firstRow = Math.floor(ftop);
+    for (let i = firstRow * cols; i < Math.min(fe.rows.length, (firstRow + rowsShown + 1) * cols); i++) {
+      const r = Math.floor(i / cols), c = i % cols;
+      const x = x0 + c * (tw + gap), y = Math.round(y0 + (r - ftop) * stepY);
+      if (i === fe.cursor) sel = fe.rows[i][0];
+      part(fe, ui, "thumb", r - firstRow + c, s => flow_thumb(fe, s, i, x, y, tw, th));
+    }
+    const fx = Math.round(x0 + fcol * (tw + gap)), fy = Math.round(y0 + (frow - ftop) * stepY);
+    part(fe, ui, "chrome", 0, s => D.rect(s, T.PINK, [fx - 2, fy - 2, tw + 4, th + 4], 2));
+    fe.sel_rect = [fx, fy, tw, th];
+    ctx.restore();
+    part(fe, ui, "chrome", 0, s => {
+      const bx_ = SX() + SW() - 2, by_ = y0 + 7, bh_ = rowsShown * stepY - 22;
+      W.scrollbar(s, bx_, by_, bh_, topRow, rowsShown, Math.max(rowsShown, totalRows));
+      arrow(s, bx_ + 2, by_ - 4, [0, -1], topRow > 0 ? T.PINK : T.LINE, 3);
+      arrow(s, bx_ + 2, by_ + bh_ + 4, [0, 1], topRow + rowsShown < totalRows ? T.PINK : T.LINE, 3);
+      if (sel) {
+        const col = fe.cursor % cols;
+        if (fe.cats.length > 1 && (col === cols - 1 || fe.cursor === fe.rows.length - 1 || col === 0)) {
+          const side = col === cols - 1 || fe.cursor === fe.rows.length - 1 ? 1 : -1;
+          const nxt = fe.cats[(fe.cat + side + fe.cats.length) % fe.cats.length].name.toUpperCase();
+          bottom_tab(s, nxt, side, x0, gw, y0 + rowsShown * stepY - 4);
+        }
+      }
+    });
+    draw_flow_info(fe, ui, now);
+  }
+
+  function draw_flow_info(fe, ui, now) {
+    const g = fe.game();
+    const commercial = fe.commercial;
+    const y = commercial ? HH() - 52 : HH() - 46;
+    const clone = is_clone(fe, g);
+    const vertical = !!fe.vertical;
+    const narrow = commercial && vertical;
+    const logo = clone || narrow ? null : image(fe, V.media(fe, g, "logo"), 110, 30, "fit");
+    const right = SX() + SW() - (vertical ? 8 : 0);
+    let tx = SX(), factsX, factsW;
+    if (logo) { part(fe, ui, "logo", 0, s => blit_center(s, logo, SX(), y, 110, 30)); tx = SX() + 118; factsX = tx; factsW = right - tx; }
+    else {
+      [factsX, factsW] = vertical ? [SX() + 100, right - SX() - 100] : [SX() + 154, 150];
+      tx = SX();
+    }
+    part(fe, ui, "text", 0, s => {
+      if (!logo) {
+        if (vertical) ticker(s, text_img((clone ? g.Title || g.Name : short_title(g)).toUpperCase(), T.YELLOW), SX(), y + 2, 92, now);
+        else ticker(s, text_img((clone ? g.Title || g.Name : short_title(g)).toUpperCase(), T.YELLOW), SX(), y + 2, 150, now);
+      }
+      ticker(s, text_img(facts_line(g).toUpperCase(), T.CYAN), factsX, y + 2, factsW, now);
+    });
+    const up = logo && !facts_line(g) ? 11 : 0;
+    part(fe, ui, "icons", 0, s => {
+      if (commercial) {
+        const bx = SX() + SW() - COIN_W, by = HH() - COIN_H - 8;
+        const rows = icon_rows(fe, g, 12);
+        icon_line(fe, s, g, tx, y + 13 - up, bx - 4, 12, rows.slice(0, 2));
+        icon_line(fe, s, g, tx, y + 26 - up, bx - 4, 12, rows.slice(2));
+        coin_box(fe, s, bx, by, now);
+      } else icon_line(fe, s, g, tx, y + 14 - up, right, 12);
+    });
+  }
+
+  // ── The game menu (the popup) ──
+  const clamp01 = x => Math.max(0, Math.min(1, x));
+  const out_cubic = p => 1 - Math.pow(1 - clamp01(p), 3);
+  const out_back = (p, s) => { s = s === undefined ? 1.70158 : s; p = clamp01(p) - 1; return 1 + p * p * ((s + 1) * p + s); };
+  const smooth01 = p => { p = clamp01(p); return p * p * (3 - 2 * p); };
+  V.clamp01 = clamp01; V.out_cubic = out_cubic; V.out_back = out_back; V.smooth01 = smooth01;
+  const GLINT = [210, 255, 225];
+  const LINK_KINDS = ["link", "join", "new", "closed"];
+  const POP_IN = 0.24, POP_OUT = 0.12, STAGGER = 0.035, TILE_PAD = 12;
+  const POP_ACT = { play: 0.30, more: 0.26, fav: 0.55, link: 0.30, new: 0.30, join: 0.30, closed: 0.30 };
+  const PRESS_FLASH = ["play", "link", "new", "join"];
+  const TV_HOLD = 0.07, TV_LINE = 0.21;
+  V.pop_time = kind => (kind in POP_ACT ? POP_ACT[kind] : POP_OUT);
+  const TAU = 2 * Math.PI;
+  const lerp_color = (a, b, k) => { k = clamp01(k); return [0, 1, 2].map(i => Math.round(a[i] + (b[i] - a[i]) * k)); };
+
+  function dim(back, alpha) {
+    if (alpha === undefined) alpha = 170;
+    if (alpha <= 0) return;
+    const ctx = back.ctx;
+    ctx.save();
+    ctx.fillStyle = PG.css(T.SPACE.concat([alpha]));
+    ctx.fillRect(0, 0, back.w, back.h);
+    ctx.restore();
+  }
+  V.dim = dim;
+
+  function card(ui, rect) {
+    W.block(ui, rect, T.BG_DEEP, T.PURPLE);
+    D.rect(ui, T.PINK, rect, 1);
+  }
+  V.card = card;
+
+  function arrow(surf, cx, cy, d, color, size) {
+    size = size || 6;
+    const [dx, dy] = d;
+    D.polygon(surf, color, [[cx + dx * size, cy + dy * size], [cx - dy * size - dx * 2, cy + dx * size - dy * 2],
+      [cx + dy * size - dx * 2, cy - dx * size - dy * 2]]);
+  }
+  V.arrow = arrow;
+
+  function play_icon(surf, cx, cy, c, s) {
+    s = s || 1;
+    D.polygon(surf, c, [[cx - Math.round(7 * s), cy - Math.round(10 * s)], [cx - Math.round(7 * s), cy + Math.round(10 * s)],
+      [cx + Math.round(10 * s), cy]]);
+  }
+
+  function plus_icon(surf, cx, cy, c, ang) {
+    ang = ang || 0;
+    if (Math.abs(Math.sin(2 * ang)) < 0.02) {
+      surf.fill(c, [cx - 2, cy - 10, 5, 21]);
+      surf.fill(c, [cx - 10, cy - 2, 21, 5]);
+      return;
+    }
+    const w = 2.5, n = 10.5;
+    const cross = [[-w, -n], [w, -n], [w, -w], [n, -w], [n, w], [w, w], [w, n], [-w, n], [-w, w], [-n, w], [-n, -w], [-w, -w]];
+    const s = Math.sin(ang), k = Math.cos(ang);
+    D.polygon(surf, c, cross.map(([x, y]) => [cx + 0.5 + x * k - y * s, cy + 0.5 + x * s + y * k]));
+  }
+
+  function trophy_icon(ui, cx, cy, scale, color) {
+    scale = scale || 1;
+    const rows = T.ICONS.achievements;
+    const x0 = cx - 8 * scale, y0 = cy - 8 * scale;
+    rows.forEach((row, j) => [...row].forEach((c, i) => {
+      if (c !== ".") ui.fill(color || T.ICON_COLORS[c], [x0 + i * scale, y0 + j * scale, scale, scale]);
+    }));
+  }
+  V.trophy_icon = trophy_icon;
+
+  const play_flash = age => age < 0.035 || age >= TV_HOLD;
+
+  function play_pulse(now) {
+    const steps = [1.0, 1.1, 1.2, 1.1, 1.0];
+    const i = Math.trunc((now % 1.8) / 0.07);
+    const s = i < steps.length ? steps[i] : 1.0;
+    return [s, lerp_color(T.GREEN, GLINT, s >= 1.2 ? 0.9 : s > 1.0 ? 0.45 : 0.0)];
+  }
+
+  function popup_icon(ui, kind, cx, cy, on, lit, net, now, act) {
+    if (kind === "play") {
+      let dx = 0, color = on ? T.GREEN : T.COMMENT, s = 1.0;
+      if (act && act[0] === "play") {
+        dx = Math.round(6 * out_cubic(act[1] / 0.2));
+        if (play_flash(act[1])) color = T.SPACE;
+      } else if (on && now != null) [s, color] = play_pulse(now);
+      play_icon(ui, cx + dx, cy, color, s);
+    } else if (kind === "fav") {
+      let r = 11.0, rot = 0.0, color = on ? T.YELLOW : T.COMMENT;
+      if (act && act[0] === "fav") {
+        const p = clamp01(act[1] / 0.45);
+        if (act.length > 2 && act[2]) { r = 11 * (0.25 + 0.75 * out_back(p, 3.2)); rot = -1.2 * (1 - out_cubic(p)); }
+        else { r = 11 * (1 - 0.25 * out_cubic(p)); color = lerp_color(T.YELLOW, T.COMMENT, p); }
+      } else if (on && now != null) {
+        r = 11 * (1 + 0.16 * Math.pow(Math.abs(Math.sin(now * 4.1)), 8));
+        rot = 0.18 * Math.sin(now * 2.3);
+      }
+      star(ui, cx, cy, color, r, false, rot);
+      if (on && now != null && !act && (now % 1.6) < 0.3) {
+        const g = Math.round(4 * Math.sin(Math.PI * (now % 1.6) / 0.3));
+        D.line(ui, T.FG, [cx + 9 - g, cy - 9], [cx + 9 + g, cy - 9]);
+        D.line(ui, T.FG, [cx + 9, cy - 9 - g], [cx + 9, cy - 9 + g]);
+      }
+    } else if (kind === "cheevos") {
+      trophy_icon(ui, cx, cy, 2, on ? null : T.COMMENT);
+    } else {
+      let ang = 0;
+      if (act && act[0] === "more") ang = Math.PI * Math.pow(clamp01(act[1] / POP_ACT.more), 2);
+      else if (on && now != null) ang = (Math.PI / 2) * smooth01((now % 1.8) / 0.55);
+      plus_icon(ui, cx, cy, on ? T.CYAN : T.COMMENT, ang);
+    }
+  }
+
+  function popup_tile(ui, spark, tile, rect, on, now, idle, k, alpha, act) {
+    const [x, y, size] = rect;
+    const pad = TILE_PAD;
+    let cell = new Surface(size + 2 * pad, size + 2 * pad);
+    const local = [pad, pad, size, size];
+    tile_frame(cell, local, on, now);
+    D.rect(cell, on ? T.PINK : T.LINE, local, on ? 2 : 1);
+    if (act && PRESS_FLASH.includes(act[0]) && play_flash(act[1])) {
+      cell.fill(T.GREEN, [pad + 2, pad + 2, size - 4, size - 4]);
+      D.rect(cell, T.FG, local, 2);
+    }
+    popup_icon(cell, tile.kind, pad + (size >> 1), pad + (size >> 1), on, !!tile.lit, !!tile.net, idle, act);
+    const cx = x + (size >> 1), cy = y + (size >> 1);
+    if (Math.abs(k - 1) >= 0.01) cell = transform.smoothscale(cell, [Math.round(cell.w * k), Math.round(cell.h * k)]);
+    if (alpha < 1) cell.set_alpha(Math.round(255 * clamp01(alpha)));
+    ui.blit(cell, [cx - (cell.w >> 1), cy - (cell.h >> 1)]);
+    if (act) popup_spark(spark, tile.kind, cx, cy, size, act);
+  }
+
+  function popup_spark(layer, kind, cx, cy, size, act) {
+    if (kind === "play" || LINK_KINDS.includes(kind)) return;
+    const age = act[1];
+    if (kind === "fav") {
+      const p = clamp01(age / 0.5);
+      if (act.length > 2 && act[2] && p < 1) {
+        const d = 8 + 24 * out_cubic(p), s = p < 0.5 ? 3 : 2;
+        for (let j = 0; j < 8; j++) {
+          const ang = j * Math.PI / 4 + 0.4;
+          layer.fill(T.YELLOW.concat([Math.round(255 * (1 - p))]),
+            [Math.round(cx + d * Math.cos(ang)) - (s >> 1), Math.round(cy + d * Math.sin(ang)) - (s >> 1), s, s]);
+        }
+      }
+      return;
+    }
+    const p = clamp01(age / POP_ACT[kind]);
+    D.circle(layer, T.CYAN.concat([Math.round(210 * (1 - p))]), [cx, cy], Math.round(14 + 34 * out_cubic(p)),
+      Math.max(1, Math.round(4 * (1 - p))));
+  }
+
+  function draw_popup(fe, ui, now) {
+    const g = fe.game();
+    const tiles = fe.popup_tiles();
+    const n = tiles.length;
+    const gap = n <= 3 ? 12 : 6;
+    const size = n <= 3 ? 52 : Math.min(40, Math.floor((WW() - 4 - 28 - gap * (n - 1)) / n));
+    const pw = n <= 3 ? Math.max(216, n * size + (n - 1) * gap + 28) : Math.min(WW() - 4, n * size + (n - 1) * gap + 28);
+    const ov = fe.ov;
+    const sel = ((ov.sel % n) + n) % n;
+    const ph = 28 + size + 28;
+    const px = (WW() - pw) >> 1, py = ((HH() - ph) >> 1) - 4;
+    card(ui, [px, py, pw, ph]);
+    ticker(ui, text_img(short_title(g).toUpperCase(), T.YELLOW), px + 8, py + 8, pw - 16, now);
+    const tx0 = px + ((pw - (n * size + (n - 1) * gap)) >> 1);
+    const ty = py + 24;
+    const clock = fe.abs_now;
+    const still = fe.shot;
+    let seen = ov._seen;
+    if (!seen || seen[0] !== sel) ov._seen = seen = [sel, seen ? clock : -9];
+    const spark = new Surface(ui.w, ui.h);
+    tiles.forEach((tile, i) => {
+      const x = tx0 + i * (size + gap), on = i === sel;
+      let k = 1, alpha = 1, act = null;
+      if (!still) {
+        if (ov.t0 != null) {
+          const e = out_back((clock - ov.t0 - STAGGER * i) / 0.18);
+          k = 0.45 + 0.55 * e; alpha = clamp01(e * 1.6);
+        }
+        if (on) k *= 1 + 0.14 * Math.sin(Math.PI * clamp01((clock - seen[1]) / 0.18));
+        const pressed = on ? ov.act : null;
+        const burst = tile.kind === "fav" ? ov.burst : null;
+        if (pressed && pressed[0] in POP_ACT) act = [pressed[0], clock - pressed[1]].concat(pressed.slice(2));
+        else if (burst && clock - burst[0] < 0.5) act = ["fav", clock - burst[0], burst[1]];
+        if (act) {
+          const a = act[1];
+          if (act[0] === "fav") k *= 1 + 0.2 * Math.sin(Math.PI * clamp01(a / 0.3));
+          else if (act[0] === "more") k *= 1 + 0.25 * out_cubic(a / POP_ACT.more);
+        }
+      }
+      popup_tile(ui, spark, tile, [x, ty, size], on, now, on && !still ? clock : null, k, alpha, act);
+    });
+    ui.blit(spark, [0, 0]);
+    const label = tiles[sel].label;
+    ui.blit(W.big(label, 1, W.LABEL), [px + ((pw - W.width(label)) >> 1), ty + size + 10]);
+    return [px, py, pw, ph];
+  }
+
+  function popup_motion(fe, now) {
+    const ov = fe.ov;
+    if (fe.shot || !ov) return [1, 1, 1];
+    let scale = 1, alpha = 1, dark = 1;
+    if (ov.t0 != null && now - ov.t0 < POP_IN) {
+      const p = (now - ov.t0) / POP_IN;
+      scale = 0.78 + 0.22 * out_back(p); alpha = clamp01(p / 0.45); dark = ov.keep_dim ? 1 : clamp01(p);
+    }
+    if (ov.act) {
+      const kind = ov.act[0], age = now - ov.act[1];
+      const p = clamp01(age / V.pop_time(kind));
+      if (kind === "play" || kind === "closed") { /* the menu stays */ }
+      else if (kind === "more") { scale = 1 + 0.45 * p * p; alpha = 1 - clamp01((p - 0.3) / 0.7); }
+      else {
+        const q = clamp01((age - (V.pop_time(kind) - POP_OUT)) / POP_OUT);
+        scale = 1 - 0.1 * q; alpha = 1 - q; dark = 1 - q;
+      }
+    }
+    return [scale, alpha, dark];
+  }
+
+  function scale_fade(top, box, scale, alpha) {
+    if (Math.abs(scale - 1) < 0.004 && alpha >= 1) return top;
+    let [x, y, w, h] = box;
+    const x0 = Math.max(0, x), y0 = Math.max(0, y);
+    w = Math.min(top.w, x + w) - x0; h = Math.min(top.h, y + h) - y0;
+    let crop = top.subsurface([x0, y0, w, h]);
+    if (Math.abs(scale - 1) >= 0.004) crop = transform.smoothscale(crop, [Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))]);
+    if (alpha < 1) crop.set_alpha(Math.round(255 * clamp01(alpha)));
+    const out = new Surface(top.w, top.h);
+    out.blit(crop, [x0 + (w >> 1) - (crop.w >> 1), y0 + (h >> 1) - (crop.h >> 1)]);
+    return out;
+  }
+
+  function popup_fx(fe, top, rect, now) {
+    const [scale, alpha] = popup_motion(fe, now);
+    const [x, y, w, h] = rect;
+    return scale_fade(top, [x - 44, y - 44, w + 88, h + 88], scale, alpha);
+  }
+
+  function tv_off(back, age) {
+    if (age < TV_HOLD) return;
+    if (age >= POP_ACT.play - 0.001) { back.fill(T.SPACE); return; }
+    const w = back.w, h = back.h;
+    const frame = back.copy();
+    back.fill(T.SPACE);
+    if (age < TV_LINE) {
+      const p = (age - TV_HOLD) / (TV_LINE - TV_HOLD);
+      const rows = Math.max(3, Math.round(h * (1 - p * p)));
+      const squashed = transform.scale(frame, [w, rows]);
+      const v = Math.round(200 * Math.pow(p, 3));
+      squashed.ctx.save(); squashed.ctx.globalCompositeOperation = "lighter";
+      squashed.ctx.fillStyle = "rgb(" + v + "," + v + "," + v + ")"; squashed.ctx.fillRect(0, 0, w, rows);
+      squashed.ctx.restore();
+      back.blit(squashed, [0, (h - rows) >> 1]);
+    } else {
+      const q = (age - TV_LINE) / (POP_ACT.play - TV_LINE);
+      const length = Math.max(4, Math.round(w * (1 - q * q)));
+      back.fill([255, 255, 255], [(w - length) >> 1, (h >> 1) - 1, length, 3]);
+    }
+  }
+  V.tv_off = tv_off;
+
+  // ── The music bar ("NOW PLAYING") ──
+  const MUSIC_SECONDS = 5.0, MUSIC_ENTER = 0.45, MUSIC_LEAVE = 0.3, MUSIC_RING = 1.1;
+  const MUSIC_HOLD_START = 1.0, MUSIC_HOLD_END = 0.7, MUSIC_SPEED = 34.0, MUSIC_MAX_SECONDS = 16.0, MUSIC_MARGIN = 4;
+  V.MUSIC_LEAVE = MUSIC_LEAVE;
+  const MUSIC_NOTE = ["................", "................", "........KKKK....", "........KKKKK...",
+    "........K..KKK..", "........K...KK..", "........K.......", "........K.......",
+    "........K.......", "........K.......", "....KKK.K.......", "...KKKKKK.......",
+    "...KKKKKK.......", "....KKK.........", "................", "................"];
+  const ringCache = new Map();
+  const ease_out = f => 1 - Math.pow(1 - clamp01(f), 3);
+
+  function ring_color(behind) {
+    if (behind < 15) return lerp_color(T.FG, T.PINK, behind / 15);
+    if (behind < 110) return lerp_color(T.PINK, T.PURPLE, (behind - 15) / 95);
+    if (behind < 230) return lerp_color(T.PURPLE, T.COMMENT, (behind - 110) / 120);
+    return T.COMMENT;
+  }
+
+  function ring_pixels(r) {
+    if (!ringCache.has(r)) {
+      const ring = [], inner = r - 2.5;
+      for (let py = -r; py < r; py++) for (let px = -r; px < r; px++) {
+        const d = Math.hypot(px + 0.5, py + 0.5);
+        if (d >= inner && d < r) ring.push([px, py, Math.atan2(py + 0.5, px + 0.5) * 180 / Math.PI]);
+      }
+      ringCache.set(r, ring);
+    }
+    return ringCache.get(r);
+  }
+
+  function music_metrics() {
+    const h = 24, r = 12, x0 = T.SAFE_X + MUSIC_MARGIN, rightFull = WW() - x0, cx = x0 + r, tx = cx + r + 6;
+    return [h, r, rightFull, cx, tx, rightFull - 6 - tx];
+  }
+  const music_right = title => { const [, , rf, , tx] = music_metrics(); return Math.min(rf, tx + Math.max(W.width(title.toUpperCase()) + 1, tiny.width("NOW PLAYING")) + 6); };
+  V.music_seconds = function (title) {
+    const travel = W.width(title.toUpperCase()) + 1 - music_metrics()[5];
+    if (travel <= 0) return MUSIC_SECONDS;
+    return Math.min(MUSIC_MAX_SECONDS, Math.max(MUSIC_SECONDS, MUSIC_ENTER + MUSIC_HOLD_START + travel / MUSIC_SPEED + MUSIC_HOLD_END));
+  };
+
+  function draw_music_bar(ui, title, age, y) {
+    const seconds = V.music_seconds(title);
+    if (age >= seconds + MUSIC_LEAVE) return;
+    const [h, r, , cx, tx] = music_metrics();
+    const rightFull = music_right(title), aw = rightFull - 6 - tx, cy = y + (h >> 1);
+    let sweep, grow;
+    if (age < MUSIC_ENTER) { sweep = ease_out(age / 0.2); grow = ease_out((age - 0.15) / 0.3); }
+    else if (age >= seconds) { const back = (age - seconds) / MUSIC_LEAVE; grow = 1 - ease_out(back / 0.6); sweep = 1 - ease_out((back - 0.5) / 0.5); }
+    else sweep = grow = 1;
+    const right = Math.round(cx + (rightFull - cx) * grow);
+    if (right - cx > 2) {
+      const bar = [cx, y, right - cx, h];
+      ui.fill(T.BG_DEEP, bar);
+      D.rect(ui, T.PURPLE, bar, 1);
+      ui.ctx.save(); ui.ctx.beginPath(); ui.ctx.rect(tx, y + 1, Math.max(0, Math.min(aw, right - 2 - tx)), h - 2); ui.ctx.clip();
+      tiny.text(ui, "NOW PLAYING", T.PINK, tx, y + 4);
+      const img = text_img(title.toUpperCase(), T.FG);
+      const travel = img.w - aw;
+      let offset = 0;
+      if (travel > 0) {
+        const room = seconds - MUSIC_ENTER - MUSIC_HOLD_START - MUSIC_HOLD_END;
+        offset = Math.min(travel, Math.max(0, age - MUSIC_ENTER - MUSIC_HOLD_START) * Math.max(MUSIC_SPEED, travel / room));
+      }
+      ui.blit(img, [tx - Math.round(offset), y + 11]);
+      const left = Math.max(0, seconds - age);
+      ui.fill(T.LINE, [tx, y + h - 3, Math.max(0, aw), 1]);
+      ui.fill(T.GREEN, [tx, y + h - 3, Math.max(0, Math.round(aw * left / seconds)), 1]);
+      ui.ctx.restore();
+    }
+    if (sweep <= 0) return;
+    D.circle(ui, T.BG_DEEP, [cx, cy], r);
+    const head = ((-90 + 360 * age / MUSIC_RING) % 360 + 360) % 360;
+    for (const [px, py, ang] of ring_pixels(r)) {
+      if ((((ang + 90) % 360) + 360) % 360 / 360 > sweep) continue;
+      ui.fill(sweep < 1 ? T.PINK : ring_color((((head - ang) % 360) + 360) % 360), [cx + px, cy + py, 1, 1]);
+    }
+    if (sweep < 1) return;
+    const glint = (age - MUSIC_ENTER) * 40 - 4;
+    MUSIC_NOTE.forEach((line, j) => [...line].forEach((c, i) => {
+      if (c !== ".") ui.fill(Math.abs((i + j) / 2 - glint) < 1.2 ? T.FG : T.PINK, [cx - 8 + i, cy - 8 + j, 1, 1]);
+    }));
+  }
+
+  function draw_toast(ui, text) {
+    const w = W.width(text) + 16;
+    const x = (WW() - w) >> 1, y = 30;
+    W.block(ui, [x, y, w, 16], T.BG_DEEP, T.PURPLE);
+    D.rect(ui, T.PINK, [x, y, w, 16], 1);
+    W.text(ui, text, T.FG, x + 8, y + 4);
+  }
+
+  // ── The systems ribbon ──
+  const RIBBON_WIDE = 2.2, RIBBON_STEP = 112;
+  V.RIBBON_FADE = 0.25;
+
+  function spring(fe, name, target, now, omega) {
+    omega = omega || 16.0;
+    let [x, v, last] = fe.anim[name] || [target, 0, now];
+    if (fe.shot) { x = target; v = 0; }
+    const t = Math.min(0.1, Math.max(0, now - last));
+    let e = x - target;
+    const k = Math.exp(-omega * t);
+    const e2 = (e + (v + omega * e) * t) * k;
+    v = (v - omega * (v + omega * e) * t) * k;
+    e = e2;
+    if (Math.abs(e) < 0.002 && Math.abs(v) < 0.02) { e = 0; v = 0; }
+    fe.anim[name] = [target + e, v, now];
+    return target + e;
+  }
+  V.spring = spring;
+
+  const logoUrl = name => "/sys/logo?name=" + encodeURIComponent(name);
+  const logo_source = name => PG.image(logoUrl(name));
+
+  function ribbon_icon(fe, cat, name, size) {
+    const px = Math.min(56, Math.round(size));
+    const key = "ricon|" + (name || cat.name.slice(0, 1).toUpperCase()) + "|" + px;
+    if (fe.media.has(key)) return fe.media.get(key);
+    let img = name ? T.icon(name, 2) : null;
+    if (name && !img && !PG.image.failed("/sys/icon?path=" + encodeURIComponent((T.IMAGES[name] || name) + ".png")) && !T.ICONS[name]) return null;
+    if (!img) img = W.big(cat.name.slice(0, 1).toUpperCase(), 3, W.MARQUEE);
+    if (px < 56) {
+      const k = px / 56;
+      img = transform.smoothscale(img, [Math.max(1, Math.round(img.w * k)), Math.max(1, Math.round(img.h * k))]);
+    }
+    return remember(fe, key, img);
+  }
+
+  function draw_ribbon(fe, ui, now) {
+    const bandY = 70, bandH = 104;
+    W.block(ui, [0, bandY, WW(), bandH], T.BG_DEEP, null);
+    D.line(ui, T.PINK, [0, bandY], [WW(), bandY]);
+    D.line(ui, T.PINK, [0, bandY + bandH - 1], [WW(), bandY + bandH - 1]);
+    tiny.centered(ui, "GAME LIST", T.COMMENT, WW() >> 1, bandY + 7);
+    const n = fe.cats.length;
+    const pick = fe.pick || 0;
+    const catPos = fe.cat_pos == null ? fe.cat : fe.cat_pos;
+    const pos = spring(fe, "ribbon", catPos, fe.abs_now);
+    const base = Math.floor(pos);
+    const tiles = [];
+    for (let k = -3; k < 5; k++) {
+      const d = base + k - pos;
+      if (Math.abs(d) > 2.6 || (n < 2 && Math.abs(d) > 0.5)) continue;
+      tiles.push([Math.abs(d), d, (((fe.cat + pick + Math.round(base + k - catPos)) % n) + n) % n]);
+    }
+    const badges = [];
+    tiles.sort((a, b) => b[0] - a[0] || b[1] - a[1]);
+    for (const [dist, d, idx] of tiles) {
+      const c = fe.cats[idx];
+      const sf = 32 + 24 / (1 + 2 * dist * dist);
+      const on = dist < 0.5;
+      const src = logo_source(c.logo || c.name);
+      let wf = sf;
+      if (src) wf = Math.max(sf, Math.min(RIBBON_WIDE * sf, 0.45 * sf * src.w / src.h / 0.8));
+      const cx = WW() / 2 + d * RIBBON_STEP, cy = bandY + 48;
+      const x = Math.round(cx - wf / 2), y = Math.round(cy - sf / 2);
+      const w = Math.round(cx + wf / 2) - x, size = Math.round(cy + sf / 2) - y;
+      tile_frame(ui, [x, y, w, size], on, now);
+      const lit = Math.max(0, 1 - dist);
+      D.rect(ui, lerp_color(T.LINE, T.PINK, lit), [x, y, w, size], on ? 2 : 1);
+      const name = c.icon;
+      const alpha = dist > 0.05 ? Math.round(255 - 145 * Math.min(1, dist)) : null;
+      const logo = src ? system_logo(fe, c.logo || c.name, Math.round(wf * 0.8), Math.round(sf * 0.8)) : null;
+      if (logo) {
+        let l = logo;
+        if (alpha != null) { l = logo.copy(); l.set_alpha(alpha); }
+        ui.blit(l, [Math.round(cx - l.w / 2), Math.round(cy - l.h / 2)]);
+        let badge = name ? T.icon(name, 1) : null;
+        if (badge) {
+          if (alpha != null) { badge = badge.copy(); badge.set_alpha(Math.max(alpha, 200)); }
+          badges.push([badge, [x + w - Math.round(badge.w * 0.65), y + size - Math.round(badge.h * 0.65)]]);
+        }
+        continue;
+      }
+      let icon = ribbon_icon(fe, c, name, sf);
+      if (!icon) continue;
+      if (alpha != null) { icon = icon.copy(); icon.set_alpha(alpha); }
+      ui.blit(icon, [Math.round(cx - icon.w / 2), Math.round(cy - icon.h / 2)]);
+    }
+    for (const [badge, at] of badges) ui.blit(badge, at);
+    const c = fe.cats[(((fe.cat + pick) % n) + n) % n];
+    let countY = bandY + 84;
+    if (!logo_source(c.logo || c.name)) {
+      const label = fit(c.name, WW() - 20);
+      ui.blit(W.big(label, 1, W.LABEL), [(WW() - W.width(label)) >> 1, bandY + 80]);
+      countY = bandY + 93;
+    }
+    let shown = c.count;
+    if (shown == null && !pick) shown = fe.rows.filter(r => r[0] && !isGroupItem(r[2])).length;
+    if (shown != null) tiny.centered(ui, shown + " GAMES", T.CYAN, WW() >> 1, countY);
+  }
+
+  // ── The game's "+" page ──
+  const PAGE_SLIDE = 0.16, ROW_GAP = 0.08, ROW_REVEAL = 0.16, LABEL_FLASH = 0.06, PRESS_GAP = 0.12;
+  const TV_START = 0.06, TV_GAP = 0.14, TV_ON = 0.34, STAR_GAP = 0.11, LINE_GAP = 0.07, SETTLED = 1e9;
+  const FLAT = 0.62, LIFT = 4;
+  V.PAGE_SLIDE = PAGE_SLIDE;
+  const fx_age = (fx, delay) => (!fx ? SETTLED : fx[0] - fx[1] - (delay || 0));
+
+  function marquee(ui, s, color, x, y, w, now) {
+    s = String(s).toUpperCase();
+    const full = W.width(s);
+    if (full <= w) { W.text(ui, s, color, x, y); return; }
+    const travel = full - w, run = travel / MARQUEE_SPEED;
+    const t = now % (2 * MARQUEE_HOLD + run);
+    if (t < MARQUEE_HOLD) { W.text(ui, fit(s, w - W.width("...")) + "...", color, x, y); return; }
+    const offset = Math.min(travel, (t - MARQUEE_HOLD) * MARQUEE_SPEED);
+    ui.ctx.save(); ui.ctx.beginPath(); ui.ctx.rect(x, y - 2, w, 12); ui.ctx.clip();
+    W.text(ui, s, color, x - Math.round(offset), y);
+    ui.ctx.restore();
+  }
+
+  function more_rows(ui, rows, x, y, right, lw, now, small, fx) {
+    const span = right - x - lw;
+    let n = 0;
+    for (const [label, value] of rows) {
+      if (!value) continue;
+      const age = fx_age(fx, 0.05 + n * ROW_GAP);
+      n++;
+      if (age >= 0) {
+        const color = age < LABEL_FLASH ? T.PINK : T.COMMENT;
+        if (T.VERTICAL || small) tiny.text(ui, label, color, x, y + 2); else W.text(ui, label, color, x, y);
+        const reveal = clamp01((age - 0.03) / ROW_REVEAL);
+        if (reveal >= 1) marquee(ui, String(value), T.FG, x + lw, y, span, now);
+        else if (reveal > 0) {
+          const shown = Math.min(span, Math.ceil(reveal * Math.min(W.width(String(value).toUpperCase()), span) / 4) * 4);
+          ui.ctx.save(); ui.ctx.beginPath(); ui.ctx.rect(x + lw, y - 2, shown, 14); ui.ctx.clip();
+          marquee(ui, String(value), T.FG, x + lw, y, span, now);
+          ui.ctx.restore();
+          ui.fill(T.FG, [x + lw + shown, y, 4, 8]);
+        }
+      }
+      y += small ? 11 : 13;
+    }
+    return y;
+  }
+
+  function tv_on(surf, img, x, y, w, h, age) {
+    if (!img || age < 0) return;
+    if (age >= TV_ON) { blit_center(surf, img, x, y, w, h); return; }
+    const p = age / TV_ON;
+    const iw = img.w, ih = img.h, cx = x + (w >> 1), cy = y + (h >> 1);
+    if (p < 0.22) surf.fill([255, 255, 255], [cx - 1, cy - 1, 3, 3]);
+    else if (p < 0.52) {
+      const length = Math.max(4, Math.round(iw * out_cubic((p - 0.22) / 0.30) / 4) * 4);
+      surf.fill([255, 255, 255], [cx - (length >> 1), cy - 1, length, 3]);
+    } else {
+      const q = out_cubic((p - 0.52) / 0.48);
+      const rows = Math.max(3, Math.round(ih * q));
+      const squashed = transform.scale(img, [iw, rows]);
+      const v = Math.round(190 * Math.pow(1 - q, 2));
+      squashed.ctx.save(); squashed.ctx.globalCompositeOperation = "lighter";
+      squashed.ctx.fillStyle = "rgb(" + v + "," + v + "," + v + ")"; squashed.ctx.fillRect(0, 0, iw, rows); squashed.ctx.restore();
+      surf.blit(squashed, [cx - (iw >> 1), cy - (rows >> 1)]);
+    }
+  }
+
+  function tv_border(age, color) {
+    const done = age - TV_ON;
+    if (done < 0) return null;
+    return done < 0.04 || (done >= 0.08 && done < 0.12) ? T.FG : color;
+  }
+
+  const shade = (color, k) => (k < 1 ? color.map(c => Math.trunc(c * k)) : color.map(c => Math.min(255, Math.trunc(c + (255 - c) * (k - 1)))));
+  V.shade = shade;
+  const ellipse = (ui, color, cx, cy, rx, ry, width) => D.ellipse(ui, color, [cx - rx, cy - ry, 2 * rx, 2 * ry], width || 0);
+
+  function button3d(ui, cx, cy, r, color, lift) {
+    lift = lift == null ? LIFT : lift;
+    const ry = Math.round(r * FLAT);
+    ellipse(ui, [0x10, 0x10, 0x16], cx, cy + lift + 1, r + 4, ry + 3);
+    ellipse(ui, T.LINE, cx, cy + lift + 1, r + 4, ry + 3, 1);
+    ellipse(ui, shade(color, 0.35), cx, cy + lift, r, ry);
+    ui.fill(shade(color, 0.5), [cx - r, cy, 2 * r, lift]);
+    D.line(ui, shade(color, 0.7), [cx - r + 2, cy + 1], [cx - r + 2, cy + lift]);
+    ellipse(ui, color, cx, cy, r, ry);
+    ellipse(ui, shade(color, 1.35), cx - Math.floor(r / 3), cy - Math.floor(ry / 3), r >> 1, Math.max(1, Math.floor(ry / 3)));
+    ellipse(ui, shade(color, 0.6), cx, cy, r, ry, 1);
+  }
+  V.button3d = button3d;
+
+  // The Arcade Database's named colours (pygame.Color) that the buttons use.
+  const NAMED = { red: [255, 0, 0], green: [0, 255, 0], blue: [0, 0, 255], yellow: [255, 255, 0], white: [255, 255, 255],
+    black: [0, 0, 0], orange: [255, 165, 0], purple: [160, 32, 240], pink: [255, 192, 203], gray: [190, 190, 190],
+    grey: [190, 190, 190], cyan: [0, 255, 255], magenta: [255, 0, 255], brown: [165, 42, 42] };
+  function namedColor(s) {
+    s = String(s || "").toLowerCase().trim();
+    if (NAMED[s]) return NAMED[s];
+    const m = /^#?([0-9a-f]{6})$/.exec(s);
+    return m ? [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4), 16)] : null;
+  }
+
+  function draw_button_panel(ui, cells, x, y, w, fx) {
+    const r = 8, step = 21, ry = Math.round(r * FLAT);
+    const bx0 = x + ((w - 2 * step) >> 1), by0 = y + 22;
+    const order = cells.filter(Boolean).map(c => c.button).sort((a, b) => a - b);
+    cells.forEach((cell, i) => {
+      const col = i % 3, row = Math.floor(i / 3);
+      const cx = bx0 + col * step, cy = by0 + row * 22 - (col === 1 ? 2 : 0);
+      let color = T.LINE, age = SETTLED;
+      if (cell) {
+        color = cell.color ? namedColor(cell.color) || T.PURPLE : T.PURPLE;
+        age = fx_age(fx, 0.12 + order.indexOf(cell.button) * PRESS_GAP);
+        if (age < 0) color = T.LINE;
+        else if (age < 0.04) color = [255, 255, 255];
+      }
+      if (cell && age >= 0 && age < 0.09) button3d(ui, cx, cy + 3, r, color, 1);
+      else button3d(ui, cx, cy, r, color);
+      if (!cell || age < 0.09) return;
+      const text = tiny.fit(String(cell.label || cell.button).toUpperCase(), 70);
+      const tw = tiny.width(text);
+      const tx = [cx + 3 - tw, cx - (tw >> 1), cx - 3][col];
+      const top = cy - ry - 3, bottom = cy + LIFT + ry + 4;
+      const out = col === 1 ? 8 : 0;
+      let ty, y0, y1, d;
+      if (row === 0) { ty = by0 - 16 - out; y0 = by0 - 9 - out; y1 = top; d = [0, 1]; }
+      else { ty = bottom + 9 + out; y0 = bottom + 7 + out; y1 = bottom; d = [0, -1]; }
+      const reveal = clamp01((age - 0.09) / 0.16);
+      if (reveal >= 1) tiny.text(ui, text, T.FG, tx, ty);
+      else {
+        ui.ctx.save(); ui.ctx.beginPath(); ui.ctx.rect(tx, ty - 1, Math.min(tw + 1, Math.ceil(reveal * tw / 3) * 3), 9); ui.ctx.clip();
+        tiny.text(ui, text, T.FG, tx, ty);
+        ui.ctx.restore();
+      }
+      D.line(ui, T.COMMENT, [cx, y0], [cx, y1 - d[1] * 2]);
+      arrow(ui, cx, y1, d, T.COMMENT, 2);
+    });
+    return 78;
+  }
+
+  function stars5(surf, x, y, rate, r, fx) {
+    const n = Math.max(0, Math.min(5, rate / 20));
+    for (let i = 0; i < 5; i++) {
+      const cx = x + r + i * (2 * r + 4);
+      star(surf, cx, y + r, T.LINE, r);
+      const age = fx_age(fx, 0.2 + i * STAR_GAP);
+      if (age < 0) continue;
+      const color = age < 0.05 ? [255, 255, 255] : T.YELLOW;
+      if (n >= i + 1) star(surf, cx, y + r, color, r);
+      else if (n > i) {
+        const half = new Surface(2 * r + 2, 2 * r + 2);
+        star(half, r + 1, r + 1, color, r);
+        surf.blit(half, [cx - r - 1, y - 1], [0, 0, r + 1, 2 * r + 2]);
+      }
+    }
+  }
+
+  function text_box(fe, ui, box, parts, empty, fx, delay, scroll) {
+    const [x, y, w, h] = box;
+    W.block(ui, box, T.BG_DEEP, null);
+    D.rect(ui, T.LINE, box, 1);
+    const lines = [];
+    for (const [color, text] of parts.length ? parts : [[T.FG, empty]]) {
+      for (const para of String(text).split("\n")) {
+        (para.trim() ? W.wrap(para, w - 20) : [""]).forEach(line => lines.push([color, line]));
+      }
+    }
+    const shown = Math.max(1, Math.floor((h - 8) / 11) - 1);
+    const top = Math.min(scroll == null ? fe.ov.scroll || 0 : scroll, Math.max(0, lines.length - shown));
+    if (scroll == null) fe.ov.scroll = top;
+    lines.slice(top, top + shown).forEach(([color, line], i) => {
+      const age = fx_age(fx, (delay == null ? 0.2 : delay) + i * LINE_GAP);
+      if (age < 0) return;
+      W.text(ui, line, color === T.PINK && age < 0.08 ? T.FG : color, x + 6, y + 5 + i * 11);
+    });
+    if (lines.length > shown) {
+      const lit = fx && fx[0] - (fe.ov.scroll_t || -9) < 0.25;
+      W.scrollbar(ui, x + w - 7, y + 4, h - 8, top, shown, lines.length, lit ? T.FG : null);
+    }
+  }
+
+  function page_arrow(ui, now, side) {
+    if (Math.trunc(now * 2.5) % 2 === 0) return;
+    arrow(ui, side > 0 ? WW() - 5 : 5, HH() >> 1, [side, 0], T.PINK, 5);
+  }
+
+  function more_page(fe, ui, now, page, fx, scroll, arrows) {
+    if (arrows === undefined) arrows = true;
+    const g = fe.ov.game;
+    const data = fe.ov.data || {};
+    const info = data.info || {};
+    W.frame(ui, {}, fit(short_title(g), 240) || "Game", []);
+    const y0 = 34;
+    const lw = T.VERTICAL ? 34 : 62;
+    const right = SX() + SW() - 8;
+    if (page === 0) {
+      const [bw, bh] = T.VERTICAL ? [60, 82] : [84, 122];
+      W.block(ui, [SX(), y0, bw, bh], T.BG_DEEP, T.PURPLE);
+      const cover = fx_age(fx, TV_START);
+      tv_on(ui, image(fe, V.media(fe, g, "box") || V.media(fe, g, "snap"), bw - 6, bh - 6, "fit") || staticNoise(fe, bw - 6, bh - 6),
+        SX(), y0, bw, bh, cover);
+      const border = tv_border(cover, T.PINK);
+      if (border) D.rect(ui, border, [SX(), y0, bw, bh], 2);
+      const x = SX() + bw + 10;
+      let y = more_rows(ui, [
+        ["YEAR", [info.year || g.Year, info.manufacturer || g.Manufacturer].filter(Boolean).join(" ")],
+        ["GENRE", info.genre || g.Category], ["PLAYERS", info.nplayers || g.Players],
+        ["CONTROL", info.input_controls || g.Control]], x, y0 + 2, right, lw, now, false, fx);
+      const cells = data.panel || [];
+      if (cells.length) y += 2 + draw_button_panel(ui, cells, x, y + 2, Math.min(right - x, 180), fx);
+      const ty = Math.max(y0 + bh, y) + 8;
+      const box = [SX(), ty, right - SX(), HH() - 12 - ty];
+      if (fe.ov.loading) {
+        W.block(ui, box, T.BG_DEEP, null);
+        W.glow(ui, [box[0] + 2, box[1] + 2, box[2] - 4, box[3] - 4], { now });
+        W.centered(ui, "LOOKING IT UP...", T.CYAN, ty + (box[3] >> 1) - 4);
+      } else {
+        const empty = data.arcade ? "Not in the Arcade Database." : "No information yet. Tab > Scrape this game brings it.";
+        text_box(fe, ui, box, data.description ? [[T.FG, data.description]] : [], empty, fx, 0.2, scroll);
+      }
+      if (arrows) page_arrow(ui, now, 1);
+      return;
+    }
+    let yy = y0;
+    const pics = ["snap", "marquee", "box", "logo"].map(k => V.media(fe, g, k)).filter(Boolean).slice(0, 3);
+    const ph = T.VERTICAL ? 44 : 50;
+    if (pics.length) {
+      const pw = Math.floor((right - SX() - 6 * (pics.length - 1)) / pics.length);
+      pics.forEach((url, i) => {
+        const px = SX() + i * (pw + 6);
+        W.block(ui, [px, yy, pw, ph], T.BG_DEEP, null);
+        tv_on(ui, image(fe, url, pw - 4, ph - 4, "fit"), px, yy, pw, ph, fx_age(fx, TV_START + i * TV_GAP));
+        D.rect(ui, T.LINE, [px, yy, pw, ph], 1);
+      });
+      yy += ph + 8;
+    }
+    const parent = g.CloneOf;
+    let y = more_rows(ui, [
+      ["MAKER", info.manufacturer || g.Manufacturer], ["SERIES", info.serie || g.Series],
+      ["SCREEN", [info.screen_resolution, info.screen_orientation].filter(Boolean).join(", ")],
+      ["STATUS", info.status || g.Status], ["LANGUAGE", info.languages],
+      ["SET", g.Name + (parent ? " (clone of " + parent + ")" : "")]], SX(), yy, right, 40, now, true, fx);
+    if (info.rate) { tiny.text(ui, "RATING", T.COMMENT, SX(), y + 3); stars5(ui, SX() + 40, y, parseFloat(info.rate), 4, fx); y += 11; }
+    const parts = [];
+    for (const [title, body] of data.sections || []) parts.push([T.PINK, title.toUpperCase()], [T.FG, body]);
+    const ty = y + 6;
+    if (HH() - 12 - ty >= 30) text_box(fe, ui, [SX(), ty, right - SX(), HH() - 12 - ty], parts, "Nothing more about this game.", fx, 0.95, scroll);
+    const source = String(info.history_copyright_short || "").toUpperCase();
+    if (source) tiny.text(ui, tiny.fit(source, SW() - 20), T.COMMENT, right - 4, HH() - 9, true);
+    if (arrows) page_arrow(ui, now, -1);
+  }
+
+  function draw_more(fe, ui, now) {
+    const ov = fe.ov;
+    const page = ov.page || 0;
+    const clock = fe.abs_now;
+    if (fe.shot) return more_page(fe, ui, now, page, null);
+    const fx = [clock, ov.pt != null ? ov.pt : ov.t0];
+    const slide = ov.slide;
+    if (!slide || clock - slide[2] >= PAGE_SLIDE) return more_page(fe, ui, now, page, fx);
+    const [src, dst, t0, srcScroll] = slide;
+    const old = new Surface(WW(), HH()), neu = new Surface(WW(), HH());
+    more_page(fe, old, now, src, null, srcScroll, false);
+    more_page(fe, neu, now, dst, fx, undefined, false);
+    const p = (clock - t0) / PAGE_SLIDE;
+    const d = Math.round(WW() * out_cubic(p) / 8) * 8;
+    const sg = dst > src ? 1 : -1;
+    ui.blit(neu, [0, 0], [0, 0, WW(), 31]);
+    ui.ctx.save(); ui.ctx.beginPath(); ui.ctx.rect(0, 31, WW(), HH() - 31); ui.ctx.clip();
+    ui.blit(old, [-sg * d, 0]);
+    ui.blit(neu, [sg * (WW() - d), 0]);
+    ui.ctx.restore();
+    const nudge = Math.round(3 * (1 - clamp01(p / 0.6)));
+    arrow(ui, src < dst ? WW() - 5 + nudge : 5 - nudge, HH() >> 1, [src < dst ? 1 : -1, 0], T.PINK, 5);
+  }
+
+  // ── The controls guide (when the frontend opens) ──
+  function menu_icon(s, cx, cy, c) { for (const dy of [-4, 0, 4]) s.fill(c, [cx - 5, cy + dy - 1, 11, 2]); }
+  function back_icon(s, cx, cy, c) { D.polygon(s, c, [[cx - 6, cy], [cx - 1, cy - 5], [cx - 1, cy + 5]]); s.fill(c, [cx - 1, cy - 2, 7, 4]); }
+  function chevrons(s, cx, cy, c, up) {
+    const sg = up ? -1 : 1;
+    for (const k of [0, 1]) {
+      const tip = cy + sg * (3 - 5 * k);
+      D.polygon(s, c, [[cx - 5, tip - 4 * sg], [cx, tip + sg], [cx + 5, tip - 4 * sg], [cx + 5, tip - 2 * sg], [cx, tip + 3 * sg], [cx - 5, tip - 2 * sg]]);
+    }
+  }
+  function funnel(s, cx, cy, c) { D.polygon(s, c, [[cx - 6, cy - 5], [cx + 6, cy - 5], [cx + 1, cy + 1], [cx + 1, cy + 6], [cx - 1, cy + 6], [cx - 1, cy + 1]]); }
+  function view_icon(s, cx, cy, c) { for (const dx of [-4, 1]) for (const dy of [-4, 1]) s.fill(c, [cx + dx, cy + dy, 4, 4]); }
+  const options_icon = menu_icon;
+  const FUNCTION_NAMES = { up: "GAMES UP", down: "GAMES DOWN", left: "LIST LEFT", right: "LIST RIGHT", b1: "SELECT", b2: "BACK",
+    b3: "PAGE UP", b6: "PAGE DOWN", b4: "FAVOURITE", b5: "FILTER", start: "VIEW MODE", tab: "GAME OPTIONS" };
+  const FUNCTION_STYLE = {
+    up: [T.CYAN, (s, x, y, c) => arrow(s, x, y, [0, -1], c, 6)], down: [T.CYAN, (s, x, y, c) => arrow(s, x, y, [0, 1], c, 6)],
+    left: [T.PINK, (s, x, y, c) => arrow(s, x, y, [-1, 0], c, 6)], right: [T.PINK, (s, x, y, c) => arrow(s, x, y, [1, 0], c, 6)],
+    b1: [T.GREEN, menu_icon], b2: [T.RED, back_icon], b3: [T.CYAN, (s, x, y, c) => chevrons(s, x, y, c, true)],
+    b6: [T.CYAN, (s, x, y, c) => chevrons(s, x, y, c, false)], b4: [T.YELLOW, (s, x, y, c) => star(s, x, y + 1, c)],
+    b5: [T.PURPLE, funnel], start: [T.ORANGE, view_icon], tab: [T.PINK, options_icon] };
+  const STICK_NAMES = { up: "GAMES", down: "GAMES", left: "GAME LIST", right: "GAME LIST" };
+  const PANEL_COUNT = { 6: 6, 4: 4, 3: 3, 2: 2, "2v": 2, 1: 1 };
+
+  function panel_slots(layout, where, buttons, step) {
+    const slots = {};
+    for (const b of buttons) {
+      const n = parseInt(b.slice(1), 10);
+      if (layout === "6") {
+        const i = where[n - 1] - 1, col = i % 3, row = Math.floor(i / 3);
+        slots[b] = [(col - 1) * step, row * 32, col === 1 ? 3 : 0, row ? "down" : "up", col - 1];
+      } else if (layout === "2v") slots[b] = [0, (n - 1) * 32, 0, n > 1 ? "down" : "up", 0];
+      else {
+        const count = PANEL_COUNT[layout], i = n - 1;
+        slots[b] = [Math.round((i - (count - 1) / 2) * step), 16, i > 0 && i < count - 1 ? 3 : 0, i % 2 ? "down" : "up", 0];
+      }
+    }
+    return slots;
+  }
+
+  function stick_parts(pad) {
+    const parts = [];
+    for (const d of ["up", "down", "left", "right"]) {
+      const f = pad[d];
+      if (f) parts.push([d, f, f === d ? STICK_NAMES[f] : FUNCTION_NAMES[f], FUNCTION_STYLE[f][0]]);
+    }
+    const widths = {};
+    parts.forEach(([d, , label]) => { widths[d] = tiny.width(label); });
+    const hold = ["up", "down"].includes(pad.down) || ["up", "down"].includes(pad.up);
+    const side = Math.max(35, (widths.up || 0) >> 1, (widths.down || 0) >> 1, ...(hold ? [tiny.width("3 S: LETTER BY LETTER") >> 1] : []));
+    const left = -Math.max(side, 19 + (widths.left || 0)), right = Math.max(side, 19 + (widths.right || 0));
+    const top = "up" in widths ? -44 : -35, bottom = hold ? 61 : ("down" in widths ? 45 : 35);
+    return [parts, hold, [left, top, right, bottom]];
+  }
+
+  function button_parts(layout, where, pad, buttons, step, r) {
+    step = step || 30; r = r || 12;
+    const ry = Math.round(r * FLAT);
+    const slots = panel_slots(layout, where, buttons, step);
+    const middle = {};
+    for (const b in slots) { const [, dy, , , align] = slots[b]; if (layout === "6" && align === 0) middle[dy] = tiny.width(b.slice(1) + " " + FUNCTION_NAMES[pad[b]]); }
+    const parts = [], xs = [], ys = [];
+    for (const b of buttons) {
+      const [dx, dy, raised, side, align] = slots[b];
+      const cy = dy - raised;
+      const text = b.slice(1) + " " + FUNCTION_NAMES[pad[b]];
+      const w = tiny.width(text);
+      const mid = ((middle[dy] || 0) >> 1) + 4;
+      const tx = { "-1": Math.min(dx + 3, dx + step - mid) - w, 0: dx - (w >> 1), 1: Math.max(dx - 3, dx - step + mid) }[align];
+      const ty = side === "up" ? dy - 30 : cy + LIFT + ry + 18;
+      parts.push([b, pad[b], dx, cy, text, tx, ty, side]);
+      xs.push(dx - r - 4, dx + r + 4, tx, tx + w);
+      ys.push(cy - ry - 4, cy + LIFT + ry + 4, ty, ty + 5);
+    }
+    return [parts, parts.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : [0, 0, 0, 0]];
+  }
+
+  function func_icon(f, color, w, h) {
+    const icon = new Surface(24, 24);
+    FUNCTION_STYLE[f][1](icon, 12, 12, shade(color, 0.3));
+    return transform.smoothscale(icon, [w, h]);
+  }
+
+  function dpad(ui, cx, cy) {
+    for (const [grow, color] of [[2, [0x10, 0x10, 0x16]], [0, [0x3C, 0x3E, 0x48]]]) {
+      roundFill(ui, color, [cx - 7 - grow, cy - 20 - grow, 14 + 2 * grow, 40 + 2 * grow], 3);
+      roundFill(ui, color, [cx - 20 - grow, cy - 7 - grow, 40 + 2 * grow, 14 + 2 * grow], 3);
+    }
+    for (const d of [[0, -1], [0, 1], [-1, 0], [1, 0]]) arrow(ui, cx + d[0] * 14, cy + d[1] * 14, d, [0x22, 0x23, 0x2A], 4);
+    D.circle(ui, [0x30, 0x32, 0x3A], [cx, cy], 5);
+  }
+  function roundFill(ui, color, rect, r) {
+    const ctx = ui.ctx;
+    ctx.fillStyle = PG.css(color);
+    ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(rect[0], rect[1], rect[2], rect[3], r); else ctx.rect(rect[0], rect[1], rect[2], rect[3]); ctx.fill();
+  }
+
+  // The joypad (the fepads drawing, made by the backend) with each function's name beside it.
+  function joypad_labels(fe, g, joy, limit) {
+    const pos = (g.pad && g.pad.pos) || {};
+    const c = 90;
+    const img = g.pad ? PG.image(g.pad.url) : null;
+    let box = [0, 0, 180, 180];
+    if (img) {
+      if (!g._box) { const b = img.get_bounding_rect(); g._box = b[2] ? b : box; }
+      box = g._box;
+    }
+    const top = box[1] - c, bottom = box[1] + box[3] - c, bl = box[0], br = box[0] + box[2];
+    const sides = { "-1": [], 1: [] }, above = [], below = [];
+    for (const role in pos) {
+      const f = joy[role];
+      if (!f) continue;
+      const [x, y, r] = pos[role];
+      const item = [FUNCTION_NAMES[f], FUNCTION_STYLE[f][0], tiny.width(FUNCTION_NAMES[f]), x - c, y - c, r];
+      if (Math.abs(x - c) < (r >> 1)) (y < c ? above : below).push(item);
+      else sides[x < c ? "-1" : 1].push(item);
+    }
+    const fits = (group, item) => {
+      for (let level = 0; level < 3; level++) {
+        if (group.filter(o => o[6] === level).every(o => Math.abs(o[3] - item[3]) * 2 >= o[2] + item[2] + 6)) return level;
+      }
+      return null;
+    };
+    for (const group of [above, below]) for (const item of group.slice()) item.push(fits(group.filter(o => o.length > 6), item) || 0);
+    const width = () => {
+      const cols = ["-1", 1].map(s => Math.max(0, ...sides[s].map(o => o[2])));
+      const xs = [bl - c - (cols[0] ? cols[0] + 5 : 0), br - c + (cols[1] ? cols[1] + 5 : 0)];
+      for (const o of above.concat(below)) xs.push(o[3] - (o[2] >> 1), o[3] + o[2] - (o[2] >> 1));
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    while (width() > limit) {
+      const side = ["-1", 1].reduce((a, s) => (Math.max(0, ...sides[s].map(o => o[2])) > Math.max(0, ...sides[a].map(o => o[2])) ? s : a), "-1");
+      if (!sides[side].length) break;
+      let moved = false;
+      for (const [pick, group] of [["min", above], ["max", below]]) {
+        const item = sides[side].reduce((a, o) => (pick === "min" ? (o[4] < a[4] ? o : a) : (o[4] > a[4] ? o : a)));
+        const level = fits(group, item);
+        if (level !== null) { sides[side].splice(sides[side].indexOf(item), 1); group.push(item.concat([level])); moved = true; break; }
+      }
+      if (!moved) break;
+    }
+    const labels = [];
+    for (const [text, color, w, bx, by, r, level] of above) {
+      const ty = top - 8 - 7 * level;
+      labels.push([text, color, bx - (w >> 1), ty, [bx, by - Math.round(r * FLAT) - 2], [bx, ty + 6]]);
+    }
+    for (const [text, color, w, bx, by, r, level] of below) {
+      const ty = bottom + 3 + 7 * level;
+      labels.push([text, color, bx - (w >> 1), ty, [bx, by + Math.round(r * FLAT) + LIFT + 2], [bx, ty - 1]]);
+    }
+    for (const side of ["-1", 1]) {
+      const sg = +side;
+      const column = sides[side].sort((a, b) => a[4] - b[4]);
+      let last = null;
+      for (const [text, color, w, bx, by, r] of column) {
+        const ty = last === null ? by - 2 : Math.max(by - 2, last + 7);
+        last = ty;
+        const edge = sg < 0 ? bl - c - 5 : br - c + 5;
+        labels.push([text, color, sg < 0 ? edge - w : edge, ty, [bx + sg * (r + 1), by], [edge - sg, ty + 2]]);
+      }
+    }
+    const drawn = new Set(Object.keys(pos));
+    const order = ["l1", "r1", "l2", "r2", "select", "start", "south", "east", "west", "north"];
+    const rest = Object.keys(joy).filter(r => !drawn.has(r) && !["up", "down", "left", "right"].includes(r) && !["b3", "b6", "b4", "b5"].includes(joy[r]))
+      .sort((a, b) => (order.indexOf(a) < 0 ? 99 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 99 : order.indexOf(b)));
+    const words = rest.map(r => [(g.joy_names || {})[r] || r.toUpperCase(), FUNCTION_NAMES[joy[r]], FUNCTION_STYLE[joy[r]][0]]);
+    const wordsW = ws => ws.reduce((s, [r, f]) => s + tiny.width(r) + 4 + tiny.width(f), 0) + 12 * (ws.length - 1);
+    let per = 1;
+    if (words.length) {
+      let ok = true;
+      for (let i = 0; i < words.length; i += 2) if (wordsW(words.slice(i, i + 2)) > limit) ok = false;
+      per = ok ? 2 : 1;
+    }
+    const xs = [bl - c, br - c].concat(labels.map(t => t[2]), labels.map(t => t[2] + tiny.width(t[0])));
+    const ys = [top, bottom].concat(labels.map(t => t[3]), labels.map(t => t[3] + 5));
+    let y = Math.max(...ys) + 6;
+    const lines = [];
+    for (let i = 0; i < words.length; i += per) {
+      const w = wordsW(words.slice(i, i + per));
+      xs.push(-(w >> 1), w - (w >> 1));
+      lines.push([words.slice(i, i + per), y]);
+      y += 7;
+    }
+    return [img, c, labels, lines, [Math.min(...xs), Math.min(...ys), Math.max(...xs), lines.length ? y - 1 : Math.max(...ys)], wordsW];
+  }
+
+  function draw_guide(fe, ui) {
+    const g = fe.guide;
+    if (!g) return;
+    const vertical = T.VERTICAL != null;
+    const pw = SW(), ph = vertical ? 276 : 162, px = SX(), py = ((HH() - ph) >> 1) + 6;
+    card(ui, [px, py, pw, ph]);
+    const title = "CONTROLS";
+    ui.blit(W.big(title, 1, W.LABEL), [px + 10, py + 9]);
+    W.RAINBOW.forEach((c, i) => D.rect(ui, c, [px + 18 + W.width(title), py + 10 + i, pw - 28 - W.width(title), 1]));
+    const joypad = g.kind === "joypad";
+    let pad, bparts, bl, bt, br, bb, jimg, jc, jlabels, jlines, wordsW;
+    if (joypad) {
+      const joy = {};
+      for (const f of ["up", "down", "left", "right", "b1", "b2", "b3", "b6", "b4", "b5", "start", "tab"]) {
+        const role = (g.binds[f] || {}).joy;
+        if (role) { const k = g.roles[role] || role; if (!(k in joy)) joy[k] = f; }
+      }
+      pad = {};
+      for (const d of ["up", "down", "left", "right"]) if (joy[d]) pad[d] = joy[d];
+      const sp = Object.keys(pad).length ? stick_parts(pad)[2] : null;
+      const limit = pw - 16 - (sp && !vertical ? sp[2] - sp[0] + 24 : 0);
+      [jimg, jc, jlabels, jlines, [bl, bt, br, bb], wordsW] = joypad_labels(fe, g, joy, limit);
+      bparts = jlabels.length || jlines.length ? [null] : [];
+    } else {
+      pad = {};
+      for (const f in g.binds) {
+        const p = g.binds[f].pad;
+        if (p && !(p[0] === "b" && parseInt(p.slice(1), 10) > g.count)) pad[p] = f;
+      }
+      const buttons = [];
+      for (let n = 1; n <= PANEL_COUNT[g.panel]; n++) if (pad["b" + n]) buttons.push("b" + n);
+      [bparts, [bl, bt, br, bb]] = button_parts(g.panel, g.where, pad, buttons);
+    }
+    const [sparts, hold, [sl, st, sr, sb]] = stick_parts(pad);
+    const split = !!(sparts.length && bparts.length);
+    const top = py + 28, bottom = py + ph - 22, gap = 24;
+    let jx, jy, mx, by0;
+    if (vertical) {
+      const hs = sparts.length ? sb - st : 0, hb = bparts.length ? bb - bt : 0;
+      const y = (top + bottom - hs - hb - (split ? gap : 0)) >> 1;
+      jx = (WW() >> 1) - ((sl + sr) >> 1); jy = y - st;
+      mx = (WW() >> 1) - ((bl + br) >> 1); by0 = y + hs + (split ? gap : 0) - bt;
+      if (split) D.line(ui, T.LINE, [px + 10, y + hs + (gap >> 1)], [px + pw - 11, y + hs + (gap >> 1)]);
+    } else {
+      const ws = sparts.length ? sr - sl : 0, wb = bparts.length ? br - bl : 0;
+      const x = (WW() >> 1) - ((ws + wb + (split ? gap : 0)) >> 1);
+      jx = x - sl; mx = x + ws + (split ? gap : 0) - bl;
+      jy = ((top + bottom) >> 1) - ((st + sb) >> 1); by0 = ((top + bottom) >> 1) - ((bt + bb) >> 1);
+      if (split) D.line(ui, T.LINE, [x + ws + (gap >> 1), top], [x + ws + (gap >> 1), bottom - 4]);
+      if (joypad && jlines.length) {
+        const last = sparts.length && hold ? jy + 56 : bottom - 6;
+        const first = last - 7 * (jlines.length - 1);
+        const btm = jlines[0][1] - 6;
+        by0 = Math.max(top - bt, ((top + first - 4) >> 1) - ((bt + btm) >> 1));
+        jlines = jlines.map(([words], i) => [words, first + 7 * i - by0]);
+      }
+    }
+    if (sparts.length && joypad) dpad(ui, jx, jy);
+    else if (sparts.length) {
+      D.circle(ui, T.SPACE, [jx, jy], 21);
+      D.circle(ui, T.LINE, [jx, jy], 21, 2);
+      D.circle(ui, T.RED, [jx, jy], 9);
+      D.circle(ui, [0xff, 0xa0, 0xa0], [jx - 3, jy - 3], 3);
+    }
+    for (const [d, , label, color] of sparts) {
+      const v = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[d];
+      arrow(ui, jx + v[0] * 30, jy + v[1] * 30, v, color, 5);
+      if (d === "up") tiny.centered(ui, label, color, jx, jy - 44);
+      else if (d === "down") tiny.centered(ui, label, color, jx, jy + 40);
+      else if (d === "left") tiny.text(ui, label, color, jx - 19 - tiny.width(label), jy + 9);
+      else tiny.text(ui, label, color, jx + 19, jy + 9);
+    }
+    if (sparts.length && hold) {
+      tiny.centered(ui, "HOLD: FASTER", T.COMMENT, jx, jy + 49);
+      tiny.centered(ui, "3 S: LETTER BY LETTER", T.COMMENT, jx, jy + 56);
+    }
+    if (joypad && bparts.length) {
+      if (jimg) ui.blit(jimg, [mx - jc, by0 - jc]);
+      for (const [text, , tx, ty, end, start] of jlabels) {
+        D.line(ui, T.COMMENT, [mx + start[0], by0 + start[1]], [mx + end[0], by0 + end[1]]);
+        tiny.text(ui, text, T.FG, mx + tx, by0 + ty);
+      }
+      for (const [words, ly] of jlines) {
+        let x = mx - (wordsW(words) >> 1);
+        for (const [r, f] of words) {
+          tiny.text(ui, r, T.COMMENT, x, by0 + ly); x += tiny.width(r) + 4;
+          tiny.text(ui, f, T.FG, x, by0 + ly); x += tiny.width(f) + 12;
+        }
+      }
+      bparts = [];
+    }
+    const r = 12, ry = Math.round(r * FLAT);
+    for (const [, f, dx, dy, text, tx, ty, side] of bparts) {
+      const color = FUNCTION_STYLE[f][0];
+      const cx = mx + dx, cy = by0 + dy;
+      button3d(ui, cx, cy, r, color);
+      const key = "ficon|" + f + "|24";
+      let icon = fe.media.get(key);
+      if (!icon) icon = remember(fe, key, func_icon(f, color, 24, Math.round(24 * FLAT)));
+      ui.blit(icon, [cx - 12, cy - (icon.h >> 1)]);
+      tiny.text(ui, text, T.FG, mx + tx, by0 + ty);
+      let y0, y1, d;
+      if (side === "up") { y0 = by0 + ty + 7; y1 = cy - ry - 4; d = [0, 1]; }
+      else { y0 = by0 + ty - 2; y1 = cy + LIFT + ry + 5; d = [0, -1]; }
+      D.line(ui, T.COMMENT, [cx, y0], [cx, y1 - d[1] * 2]);
+      arrow(ui, cx, y1, d, T.COMMENT, 3);
+    }
+    const msg = "PRESS ANY BUTTON TO START";
+    ui.blit(W.big(msg, 1, W.LABEL), [px + ((pw - W.width(msg)) >> 1), py + ph - 16]);
+  }
+
+  // ── The filters menu (button 5), letter mode's letter and the exit question ──
+  function draw_filter(fe, ui, now) {
+    const pw = 236, ph = 196, px = (WW() - pw) >> 1, py = 30;
+    const ov = fe.ov;
+    card(ui, [px, py, pw, ph]);
+    ui.blit(W.big("FILTER", 1, W.LABEL), [px + ((pw - W.width("FILTER")) >> 1), py + 7]);
+    let y = py + 22;
+    let on = ov.sel === 0;
+    if (on) { tile_frame(ui, [px + 6, y - 2, pw - 12, 12], true, now); D.rect(ui, T.PINK, [px + 6, y - 2, pw - 12, 12], 1); }
+    W.text(ui, "CONTROL", T.PINK, px + 10, y);
+    const kind = ov.ctrls[ov.ctrl] || "All";
+    const lx = px + 80, rx = px + pw - 14;
+    arrow(ui, lx, y + 4, [-1, 0], on ? T.CYAN : T.COMMENT, 4);
+    arrow(ui, rx, y + 4, [1, 0], on ? T.CYAN : T.COMMENT, 4);
+    const label = fit(kind, rx - lx - 14);
+    W.text(ui, label, on ? T.FG : T.COMMENT, (lx + rx - W.width(label)) >> 1, y);
+    D.line(ui, T.COMMENT, [px + 8, y + 13], [px + pw - 8, y + 13]);
+    const items = ov.items, rows = 12, sel = ov.sel - 1;
+    let top = ov.top || 0;
+    if (sel >= 0 && sel < top) top = sel;
+    if (sel >= top + rows) top = sel - rows + 1;
+    ov.top = top;
+    const y0 = py + 39;
+    for (let n = top; n < Math.min(items.length, top + rows); n++) {
+      y = y0 + (n - top) * 13;
+      on = n === sel;
+      if (on) { tile_frame(ui, [px + 6, y - 2, pw - 22, 12], true, now); D.rect(ui, T.PINK, [px + 6, y - 2, pw - 22, 12], 1); }
+      W.text(ui, fit(items[n].replace(/©/g, "(C)"), pw - 52), on ? T.FG : T.COMMENT, px + 26, y);
+      if (items[n] === fe.filterName()) D.lines(ui, T.GREEN, false, [[px + 10, y + 4], [px + 13, y + 7], [px + 18, y]], 2);
+    }
+    if (items.length > rows) W.scrollbar(ui, px + pw - 10, y0 - 2, rows * 13, top, rows, items.length);
+  }
+
+  function draw_letter(ui, letter) {
+    const size = 80, x = (WW() - size) >> 1, y = ((HH() - size) >> 1) + 6;
+    W.block(ui, [x, y, size - 2, size - 2], T.BG_DEEP, T.PURPLE);
+    D.rect(ui, T.PINK, [x, y, size - 2, size - 2], 2);
+    const big = W.big(letter, 7, W.MARQUEE), shadow = W.big(letter, 7, [0x40, 0x20, 0x70]);
+    const lx = x + ((size - 2 - big.w) >> 1), ly = y + ((size - 2 - big.h) >> 1) + 2;
+    ui.blit(shadow, [lx + 3, ly + 3]);
+    ui.blit(big, [lx, ly]);
+  }
+
+  function draw_exit(fe, ui) {
+    const pw = 220, ph = 74, px = (WW() - pw) >> 1, py = (HH() - ph) >> 1;
+    card(ui, [px, py, pw, ph]);
+    W.centered(ui, "BACK TO THE FliperOS MENU?", T.FG, py + 12);
+    W.button(ui, "YES", (WW() >> 1) - 50, py + 40, fe.ov.sel === 0);
+    W.button(ui, "NO", (WW() >> 1) + 50, py + 40, fe.ov.sel === 1);
+  }
+
+  // ── Tab > Delete this game, Classify and Rename ──
+  function draw_delete(fe, ui) {
+    const g = fe.ov.game, files = fe.ov.files || [];
+    const pw = Math.min(248, WW() - 6), ph = 98, px = (WW() - pw) >> 1, py = (HH() - ph) >> 1;
+    card(ui, [px, py, pw, ph]);
+    W.centered(ui, "DELETE THIS GAME?", T.RED, py + 10);
+    tiny.centered(ui, tiny.fit(g.Title || g.Name, pw - 16), T.FG, WW() >> 1, py + 24);
+    tiny.centered(ui, tiny.fit(files.join(", "), pw - 16), T.COMMENT, WW() >> 1, py + 34);
+    tiny.centered(ui, "THE FILES CANNOT BE BROUGHT BACK", T.ORANGE, WW() >> 1, py + 44);
+    W.button(ui, "YES", (WW() >> 1) - 50, py + 60, fe.ov.sel === 0);
+    W.button(ui, "NO", (WW() >> 1) + 50, py + 60, fe.ov.sel === 1);
+  }
+
+  const LABELS = { Category: "GENRE", Players: "PLAYERS", Buttons: "BUTTONS", Control: "CONTROL", Year: "YEAR",
+    Manufacturer: "MAKER", Rotation: "ROTATION", Series: "SERIES" };
+
+  function draw_classify(fe, ui, now) {
+    const g = fe.ov.game;
+    W.frame(ui, {}, "Classify", []);
+    tiny.centered(ui, tiny.fit(g.Title || g.Name, SW()), T.COMMENT, WW() >> 1, 32);
+    const y0 = 42, fields = fe.ov.fields || [];
+    if (!fields.length) { tiny.centered(ui, "LOOKING...", T.COMMENT, WW() >> 1, 100); return; }
+    fields.forEach(([field, values, k], i) => {
+      const y = y0 + i * 20, on = i === fe.ov.sel;
+      tile_frame(ui, [SX(), y, SW(), 17], on, now);
+      D.rect(ui, on ? T.PINK : T.LINE, [SX(), y, SW(), 17], on ? 2 : 1);
+      W.text(ui, LABELS[field] || field.toUpperCase(), on ? T.YELLOW : T.COMMENT, SX() + 8, y + 5);
+      const value = values.length ? values[k] : "-";
+      const vx = SX() + 92;
+      if (on && values.length) D.polygon(ui, T.PINK, [[vx - 8, y + 8], [vx - 3, y + 4], [vx - 3, y + 12]]);
+      const shown = fit(value, SX() + SW() - vx - 14);
+      W.text(ui, shown, T.FG, vx, y + 5);
+      if (on && values.length) { const ax = vx + W.width(shown) + 4; D.polygon(ui, T.PINK, [[ax + 5, y + 8], [ax, y + 4], [ax, y + 12]]); }
+    });
+    const y = y0 + fields.length * 20 + 2;
+    W.button(ui, "SAVE", WW() >> 1, y, fe.ov.sel === fields.length, 90);
+    tiny.centered(ui, "SAVED WITH THE GAME'S INFO - THE FILTERS USE IT", T.GREEN, WW() >> 1, y + 24);
+  }
+
+  V.KEYS = ["1234567890", "QWERTYUIOP", "ASDFGHJKL-", "ZXCVBNM.:/"];
+
+  function draw_rename(fe, ui, now) {
+    W.frame(ui, {}, "Rename", []);
+    const g = fe.ov.game, value = fe.ov.value;
+    W.block(ui, [SX(), 36, SW(), 22], T.BG_DEEP, T.PURPLE);
+    D.rect(ui, T.PINK, [SX(), 36, SW(), 22], 2);
+    let shown = value.toUpperCase();
+    while (W.width(shown) > SW() - 24) shown = shown.slice(1);
+    const w = W.text(ui, shown, T.FG, SX() + 8, 43);
+    D.rect(ui, T.PINK, [SX() + 9 + w, 42, 7, 10]);
+    tiny.text(ui, tiny.fit("ORIGINAL: " + (g.Title || g.Name), SW()), T.COMMENT, SX(), 62);
+    const kw = Math.min(28, Math.floor((SW() + 4) / 10)), kh = 22, kx0 = (WW() - 10 * kw) >> 1;
+    const [r0, c0] = fe.ov.key;
+    V.KEYS.forEach((row, r) => [...row].forEach((ch, c) => {
+      const x = kx0 + c * kw, y = 74 + r * (kh + 3), on = r === r0 && c === c0;
+      tile_frame(ui, [x, y, kw - 3, kh], on, now);
+      D.rect(ui, on ? T.PINK : T.LINE, [x, y, kw - 3, kh], on ? 2 : 1);
+      W.text(ui, ch, on ? T.FG : T.COMMENT, x + ((kw - 3 - W.width(ch)) >> 1) + 1, y + 7);
+    }));
+    const y = 74 + 4 * (kh + 3), k = kw / 28;
+    [["SPACE", Math.round(92 * k), 0], ["DELETE", Math.round(72 * k), Math.round(98 * k)], ["SAVE", Math.round(72 * k), Math.round(176 * k)]]
+      .forEach(([label, wd, xo], i) => {
+        const x = kx0 + xo, on = r0 === 4 && c0 === i;
+        tile_frame(ui, [x, y, wd, kh], on, now);
+        D.rect(ui, on ? T.PINK : (label === "SAVE" ? T.GREEN : T.LINE), [x, y, wd, kh], on ? 2 : 1);
+        W.text(ui, label, on ? T.FG : (label === "SAVE" ? T.GREEN : T.COMMENT), x + ((wd - W.width(label)) >> 1), y + 7);
+      });
+  }
+
+  // ── Tab > Hidden games ──
+  function draw_hidden(fe, ui, now) {
+    const pw = Math.min(236, WW() - 4), ph = 224, px = (WW() - pw) >> 1, py = Math.max(8, (HH() - ph) >> 1);
+    card(ui, [px, py, pw, ph]);
+    ui.blit(W.big("HIDDEN GAMES", 1, W.LABEL), [px + 10, py + 8]);
+    const rows = fe.ov.rows || [], sel = fe.ov.sel;
+    if (!rows.length) { tiny.centered(ui, fe.ov.loading ? "LOOKING..." : "NO HIDDEN GAMES", T.COMMENT, px + (pw >> 1), py + (ph >> 1)); return; }
+    const shown = Math.floor((ph - 34) / 15);
+    const top = Math.max(0, Math.min(sel - (shown >> 1), rows.length - shown));
+    for (let i = top; i < Math.min(rows.length, top + shown); i++) {
+      const r = rows[i], y = py + 26 + (i - top) * 15, on = i === sel;
+      tile_frame(ui, [px + 8, y, pw - 16, 14], on, now);
+      D.rect(ui, on ? T.PINK : T.LINE, [px + 8, y, pw - 16, 14], on ? 2 : 1);
+      eye(ui, px + 19, y + 7, on ? T.PURPLE : T.LINE, true);
+      const label = tiny.fit(String(r.folder).toUpperCase(), 70);
+      tiny.text(ui, label, on ? T.CYAN : T.LINE, px + pw - 14, y + 5, true);
+      const room = pw - 16 - 28 - tiny.width(label) - 10;
+      if (on) ticker(ui, text_img(String(r.title).toUpperCase(), T.FG), px + 30, y + 3, room, now);
+      else W.text(ui, fit(r.title, room), T.COMMENT, px + 30, y + 3);
+    }
+    if (rows.length > shown) W.scrollbar(ui, px + pw - 6, py + 26, shown * 15 - 1, top, shown, rows.length);
+  }
+
+  // ── The game's achievements (the game menu's trophy) ──
+  const CHEEVO_ROW = 21;
+
+  function draw_cheevos(fe, ui, now) {
+    const g = fe.ov.game;
+    W.frame(ui, {}, fit(short_title(g), 240) || "Game", []);
+    const y0 = 34, right = SX() + SW();
+    const rows = fe.ov.list;
+    if (fe.ov.loading || !rows || !rows.length) {
+      const box = [SX(), y0, SW(), HH() - 12 - y0];
+      W.block(ui, box, T.BG_DEEP, null);
+      let msg, color;
+      if (fe.ov.loading) { W.glow(ui, [box[0] + 2, box[1] + 2, box[2] - 4, box[3] - 4], { now }); msg = "LOOKING IT UP..."; color = T.CYAN; }
+      else if (fe.ov.error) { msg = "NO ANSWER FROM RETROACHIEVEMENTS.ORG"; color = T.ORANGE; }
+      else { msg = "NO ACHIEVEMENTS"; color = T.COMMENT; }
+      tiny.centered(ui, msg, color, SX() + (SW() >> 1), y0 + (box[3] >> 1) - 2);
+      return;
+    }
+    const done = rows.filter(a => a.earned).length;
+    const points = rows.filter(a => a.earned).reduce((s, a) => s + a.points, 0);
+    trophy_icon(ui, SX() + 8, y0 + 4, 1);
+    W.text(ui, done + "/" + rows.length, done === rows.length ? T.YELLOW : T.FG, SX() + 20, y0 + 1);
+    tiny.text(ui, points + "/" + rows.reduce((s, a) => s + a.points, 0) + " POINTS", T.COMMENT, right, y0 + 3, true);
+    const top = y0 + 16;
+    const visible = Math.max(1, Math.floor((HH() - 12 - top) / CHEEVO_ROW));
+    const sel = ((fe.ov.sel % rows.length) + rows.length) % rows.length;
+    const first = Math.max(0, Math.min(sel - (visible >> 1), rows.length - visible));
+    rows.slice(first, first + visible).forEach((a, i) => {
+      const y = top + i * CHEEVO_ROW, on = first + i === sel;
+      if (on) { W.block(ui, [SX(), y, SW(), CHEEVO_ROW - 2], T.LINE, null); D.rect(ui, T.PINK, [SX(), y, SW(), CHEEVO_ROW - 2], 1); }
+      TROPHY.forEach((line, j) => [...line].forEach((c, k) => { if (c === "Y") ui.fill(a.earned ? T.YELLOW : T.COMMENT, [SX() + 4 + k, y + 3 + j, 1, 1]); }));
+      const pts = String(a.points);
+      tiny.text(ui, pts, a.earned ? T.CYAN : T.COMMENT, right - 4, y + 3, true);
+      const tx = SX() + 15, tw = right - 10 - tiny.width(pts) - tx;
+      if (on) {
+        marquee(ui, a.title, T.PINK, tx, y + 2, tw, now);
+        const img = new Surface(tiny.width(a.description) + 1, 6);
+        tiny.text(img, a.description, T.FG, 0, 0);
+        ticker(ui, img, tx, y + 12, right - 4 - tx, now);
+      } else {
+        W.text(ui, fit(a.title.toUpperCase(), tw), a.earned ? T.FG : T.COMMENT, tx, y + 2);
+        tiny.text(ui, tiny.fit(a.description, right - 4 - tx), a.earned ? T.PURPLE : T.COMMENT, tx, y + 12);
+      }
+    });
+    if (first > 0) D.polygon(ui, T.COMMENT, [[right - 2, top - 2], [right - 8, top - 2], [right - 5, top - 5]]);
+    if (first + visible < rows.length) {
+      const bottom = top + visible * CHEEVO_ROW;
+      D.polygon(ui, T.COMMENT, [[right - 2, bottom], [right - 8, bottom], [right - 5, bottom + 3]]);
+    }
+  }
+
+  // ── The clones dialog (full screen and grid) ──
+  const CLONES_OPEN = 0.20, CLONES_CLOSE = 0.12, CLONES_FLASH = 0.14;
+  const CLONES_HEAD = 30, CLONES_ROW = 14, CLONES_FOOT = 16;
+  V.CLONES_OPEN = CLONES_OPEN; V.CLONES_CLOSE = CLONES_CLOSE; V.CLONES_FLASH = CLONES_FLASH;
+
+  const clones_rows_max = () => Math.max(3, Math.floor((HH() - 2 * (T.SAFE_Y + 4) - CLONES_HEAD - CLONES_FOOT) / CLONES_ROW));
+  V.clones_pos = (ov, now) => ov.prev + (ov.sel - ov.prev) * clamp01((now - ov.sel_t) / 0.04);
+
+  function clones_geom(fe, ov) {
+    if (!ov.geom) {
+      const rows = ov.rows;
+      const shown = Math.min(rows.length, clones_rows_max());
+      const h = CLONES_HEAD + shown * CLONES_ROW + CLONES_FOOT;
+      const title = short_title(rows[0][1]).toUpperCase();
+      const widest = Math.max(W.width(title), ...rows.map(r => W.width(r[0])).filter(w => w <= 210));
+      const w = Math.max(208, Math.min(SW() - 8, widest + 24));
+      ov.geom = [[(WW() - w) >> 1, ((HH() - h) >> 1) - 4, w, h], shown];
+    }
+    return ov.geom;
+  }
+
+  function clones_progress(fe, ov) {
+    if (fe.shot) return [1, false];
+    const now = fe.abs_now, t0 = ov.t0;
+    const close = ov.close_t || (ov.pick_t ? ov.pick_t + CLONES_FLASH : null);
+    if (close == null || now < close) return [clamp01((now - t0) / CLONES_OPEN), false];
+    const u0 = clamp01((close - t0) / CLONES_OPEN);
+    return [u0 * (1 - clamp01((now - close) / CLONES_CLOSE)), true];
+  }
+
+  function clones_dim(fe, now) {
+    const ov = fe.ov;
+    if (fe.shot || !ov) return 160;
+    const [u, closing] = clones_progress(fe, ov);
+    return closing && ov.pick_t ? 160 : Math.round(160 * clamp01(u * 1.4));
+  }
+
+  function clones_layer(fe, ov, ui, t) {
+    const [rect, shown] = clones_geom(fe, ov);
+    const [rx, ry, rw, rh] = rect;
+    const rows = ov.rows, sel = ov.sel;
+    card(ui, rect);
+    const title = short_title(rows[0][1]).toUpperCase();
+    ticker(ui, text_img(title, T.YELLOW), rx + 8, ry + 8, rw - 16, Math.max(0, fe.abs_now - ov.t0 - 0.5));
+    tiny.text(ui, rows.length + " VERSIONS", T.COMMENT, rx + 8, ry + 20);
+    let top = Math.max(0, Math.min(ov.top || 0, rows.length - shown));
+    if (sel < top) top = sel; else if (sel >= top + shown) top = sel - shown + 1;
+    ov.top = top;
+    let lit = false;
+    if (ov.pick_t && !fe.shot) { const age = fe.abs_now - ov.pick_t; lit = age < 0.035 || age >= 0.07; }
+    const frameY = ry + CLONES_HEAD + Math.round((V.clones_pos(ov, fe.abs_now) - top) * CLONES_ROW);
+    const fr = [rx + 6, frameY, rw - 12, 12];
+    if (lit) { ui.fill(T.PINK, fr); D.rect(ui, [255, 255, 255], fr, 1); }
+    else { tile_frame(ui, fr, true, t); D.rect(ui, T.PINK, fr, 1); }
+    const x = rx + 12, room = rw - 24 - (rows.length > shown ? 6 : 0);
+    for (let k = top; k < top + shown; k++) {
+      const y = ry + CLONES_HEAD + (k - top) * CLONES_ROW;
+      const label = rows[k][0];
+      if (k === sel) ticker(ui, text_img(label, lit ? T.SPACE : T.FG), x, y + 2, room, Math.max(0, fe.abs_now - Math.max(ov.t0, ov.sel_t) - 0.5));
+      else W.text(ui, fit(label, room), T.CYAN, x, y + 2);
+    }
+    if (rows.length > shown) W.scrollbar(ui, rx + rw - 8, ry + CLONES_HEAD, shown * CLONES_ROW - 2, top, shown, rows.length);
+    const foot = ry + rh - 12;
+    tiny.text(ui, "1: SELECT   2: BACK", T.COMMENT, rx + 8, foot);
+    const count = (sel + 1) + "/" + rows.length;
+    tiny.text(ui, count, T.COMMENT, rx + rw - 8 - tiny.width(count), foot);
+  }
+
+  function draw_clones(fe, ui, t) {
+    const ov = fe.ov;
+    const [u] = clones_progress(fe, ov);
+    if (u <= 0) return;
+    if (u >= 1) { clones_layer(fe, ov, ui, t); return; }
+    const rect = clones_geom(fe, ov)[0];
+    const origin = ov.origin || [rect[0] + rect[2] / 2 - 20, rect[1] + rect[3] / 2 - 15, 40, 30];
+    const q = Math.max(1, Math.ceil(u * 5 - 1e-6)) / 5;
+    card(ui, [Math.round(origin[0] + (rect[0] - origin[0]) * q), Math.round(origin[1] + (rect[1] - origin[1]) * q),
+      Math.round(origin[2] + (rect[2] - origin[2]) * q), Math.round(origin[3] + (rect[3] - origin[3]) * q)]);
+  }
+
+  // ── The Tab menu ──
+  V.TRANSITIONS = { list: "doors", full: "mosaic", flow: "pop" };
+  V.TRANSITION_CHOICES = { list: ["slide", "cascade", "drum", "blinds", "doors"], full: ["slide", "tv", "zoom", "mosaic", "curtain"],
+    flow: ["slide", "flip", "fall", "explode", "pop"] };
+  const TRANSITION_NAMES = { slide: "SLIDE", cascade: "CASCADE", drum: "SLOT DRUM", blinds: "BLINDS", doors: "DOUBLE DOOR",
+    tv: "TV", zoom: "ZOOM", mosaic: "MOSAIC", curtain: "CURTAIN", flip: "CARD FLIP", fall: "FALLING CARDS",
+    explode: "EXPLOSION", pop: "POP" };
+  V.TRANSITION_NAMES = TRANSITION_NAMES;
+  V.transition = fe => {
+    const picked = (fe.transitions || {})[fe.mode];
+    return (V.TRANSITION_CHOICES[fe.mode] || []).includes(picked) ? picked : V.TRANSITIONS[fe.mode] || "slide";
+  };
+
+  function eye(ui, cx, cy, c, crossed) {
+    D.ellipse(ui, c, [cx - 7, cy - 4, 15, 9], 1);
+    D.circle(ui, c, [cx, cy], 2);
+    if (crossed) D.line(ui, c, [cx - 7, cy + 5], [cx + 7, cy - 5], 2);
+  }
+
+  function trash(ui, cx, cy, c) {
+    ui.fill(c, [cx - 6, cy - 6, 13, 2]);
+    ui.fill(c, [cx - 2, cy - 8, 5, 2]);
+    D.polygon(ui, c, [[cx - 5, cy - 3], [cx + 5, cy - 3], [cx + 4, cy + 7], [cx - 4, cy + 7]]);
+    for (const dx of [-2, 0, 2]) ui.fill(T.BG_DEEP, [cx + dx, cy - 1, 1, 6]);
+  }
+  V.trash = trash;
+
+  function option_row(ui, rect, label, on, now) {
+    const [x, y] = rect;
+    tile_frame(ui, rect, on, now);
+    D.rect(ui, on ? T.PINK : T.LINE, rect, on ? 2 : 1);
+    W.text(ui, label, on ? T.FG : T.COMMENT, x + 28, y + 4);
+  }
+
+  const GAME_ITEMS = [["CLASSIFY", T.YELLOW], ["RENAME", T.CYAN], ["SCRAPE THIS GAME", T.GREEN],
+    ["HIDE THIS GAME", T.PURPLE], ["DELETE THIS GAME", T.RED]];
+
+  function game_option(ui, i, rect, on, now) {
+    const [label, color] = GAME_ITEMS[i];
+    option_row(ui, rect, label, on, now);
+    const ix = rect[0] + 12, iy = rect[1] + 8;
+    if (i === 0) {
+      D.polygon(ui, color, [[ix - 6, iy - 4], [ix + 2, iy - 4], [ix + 6, iy], [ix + 2, iy + 4], [ix - 6, iy + 4]]);
+      D.circle(ui, T.BG_DEEP, [ix - 3, iy], 1);
+    } else if (i === 1) {
+      D.polygon(ui, color, [[ix - 5, iy + 5], [ix - 5, iy + 2], [ix + 3, iy - 6], [ix + 6, iy - 3], [ix - 2, iy + 5]]);
+    } else if (i === 2) {
+      ui.fill(color, [ix - 1, iy - 6, 3, 7]);
+      D.polygon(ui, color, [[ix - 5, iy], [ix + 5, iy], [ix, iy + 4]]);
+      ui.fill(color, [ix - 6, iy + 5, 13, 2]);
+    } else if (i === 3) eye(ui, ix, iy, color, true);
+    else trash(ui, ix, iy - 1, color);
+  }
+
+  V.FE_OPTIONS = [["mode", "VIEW"], ["transition", "TRANSITION"], ["clones", "SHOW CLONES"], ["folders", "GROUP BY FOLDER"],
+    ["hidden", "HIDDEN GAMES"], ["controls", "FRONTEND CONTROLS"], ["sounds", "FRONTEND SOUNDS"], ["power", "POWER CLOSES GAME"],
+    ["commercial", "COMMERCIAL MODE"], ["coin", "MINUTES PER COIN"], ["tsounds", "THEME SOUNDS"], ["theme", "THEME"]];
+  // The frontend's (FRONTEND OPTIONS) and the theme's (THEME OPTIONS: its
+  // view, animation and sounds, kept in the theme's settings); minutes per
+  // coin only with commercial mode on.
+  // THEME OPTIONS are the items the theme declares (fe.theme_items: "t0",
+  // "t1"...) and THEME SOUNDS (15), which is FliperOS's and holds in every theme.
+  V.theme_options = fe => (fe.theme_items || []).map((_, i) => "t" + i).concat([15]);
+  V.fe_options = fe => [16, 7, 8, 9, 10, 11, 12, 13].concat(fe.commercial ? [14] : []);
+
+  function chip(ui, right, y, text, lit, on) {
+    const w = tiny.width(text) + 8;
+    if (lit) W.block(ui, [right - w, y + 3, w, 10], on ? T.PINK : T.PURPLE, null);
+    else { W.block(ui, [right - w, y + 3, w, 10], T.BG_DEEP, null); D.rect(ui, T.LINE, [right - w, y + 3, w, 10], 1); }
+    tiny.text(ui, text, lit ? T.SPACE : T.COMMENT, right - w + 4, y + 6);
+    return right - w;
+  }
+
+  // A THEME OPTIONS item: the values side by side when they fit (like VIEW),
+  // otherwise the current value with arrows (like TRANSITION); an action
+  // (action) gets the ">".
+  function draw_theme_item(fe, ui, item, rect, on, right, now) {
+    const [x, y] = rect;
+    option_row(ui, rect, "", on, now);
+    const label = tiny.upper(item.label || item.key || "");
+    W.text(ui, label, on ? T.FG : T.COMMENT, x + 8, y + 4);
+    if (item.action) { tiny.text(ui, ">", on ? T.PINK : T.COMMENT, right, y + 6, true); return; }
+    const values = item.values || [];
+    const text = v => tiny.upper(v[1] != null ? v[1] : v[0]);
+    const room = right - (x + 8 + W.width(label) + 10);
+    const all = values.reduce((w, v) => w + tiny.width(text(v)) + 8 + 3, -3);
+    if (values.length && all <= room) {
+      let cx = right;
+      for (let i = values.length - 1; i >= 0; i--) cx = chip(ui, cx, y, text(values[i]), values[i][0] === item.value, on) - 3;
+      return;
+    }
+    const cur = values.find(v => v[0] === item.value) || values[0];
+    if (!cur) return;
+    const cx = chip(ui, right - 10, y, tiny.fit(text(cur), Math.max(16, room - 18)), true, on);
+    if (on && values.length > 1) { arrow(ui, cx - 5, y + 8, [-1, 0], T.PINK, 3); arrow(ui, right - 4, y + 8, [1, 0], T.PINK, 3); }
+  }
+
+  function draw_option(fe, ui, opt, rect, on, right, now) {
+    if (typeof opt === "string") {
+      const item = (fe.theme_items || [])[Number(opt.slice(1))];
+      if (item) draw_theme_item(fe, ui, item, rect, on, right, now);
+      return;
+    }
+    const [x, y] = rect;
+    const [what, label] = V.FE_OPTIONS[opt - 5];
+    option_row(ui, rect, "", on, now);
+    W.text(ui, label, on ? T.FG : T.COMMENT, x + 8, y + 4);
+    const onoff = v => chip(ui, right, y, v ? "ON" : "OFF", v, on);
+    if (what === "mode") {
+      let cx = right;
+      for (const [mode, l] of [["flow", "GRID"], ["full", "FULL SCREEN"], ["list", "LIST"]]) cx = chip(ui, cx, y, l, fe.mode === mode, on) - 3;
+    } else if (what === "transition") {
+      const cx = chip(ui, right - 10, y, TRANSITION_NAMES[V.transition(fe)], true, on);
+      if (on) { arrow(ui, cx - 5, y + 8, [-1, 0], T.PINK, 3); arrow(ui, right - 4, y + 8, [1, 0], T.PINK, 3); }
+    } else if (what === "clones") onoff(fe.show_clones);
+    else if (what === "folders") onoff(!!fe.group_folders);
+    else if (what === "hidden") tiny.text(ui, (fe.hidden_count == null ? "" : fe.hidden_count) + "  >", on ? T.PINK : T.COMMENT, right, y + 6, true);
+    else if (what === "controls" || what === "sounds") tiny.text(ui, ">", on ? T.PINK : T.COMMENT, right, y + 6, true);
+    else if (what === "power") onoff(fe.power_exit);
+    else if (what === "commercial") onoff(fe.commercial);
+    else if (what === "theme") {
+      // The theme picked with left/right (1 switches); lit, the current one.
+      const list = fe.themes || [];
+      const pick = list[fe.theme_pick] || list.find(t => t.active) || { name: fe.theme_name || "" };
+      const name = tiny.upper(pick.name || pick.id || "");
+      const room = right - 10 - (x + 8 + W.width(label) + 16);
+      const cx = chip(ui, right - 10, y, tiny.fit(name, Math.max(16, room - 8)), !!pick.active, on);
+      if (on && list.length > 1) { arrow(ui, cx - 5, y + 8, [-1, 0], T.PINK, 3); arrow(ui, right - 4, y + 8, [1, 0], T.PINK, 3); }
+    } else if (what === "tsounds") {
+      // Without sounds of its own the theme has nothing to switch on.
+      if (fe.sounds && !fe.sounds.theme_sounds) chip(ui, right, y, "NONE", false, on);
+      else onoff(fe.theme_sounds_on !== false);
+    }
+    else if (what === "coin") {
+      const cx = chip(ui, right - 8, y, String(fe.coin_minutes), true, on);
+      if (on) { arrow(ui, cx - 5, y + 8, [-1, 0], T.PINK, 3); arrow(ui, right - 3, y + 8, [1, 0], T.PINK, 3); }
+    }
+  }
+
+  function draw_options(fe, ui, now) {
+    const g = fe.game();
+    const pw = Math.min(236, WW() - 4), ph = 200;
+    const px = (WW() - pw) >> 1, py = Math.max(8, (HH() - ph) >> 1);
+    const sel = fe.ov.sel;
+    card(ui, [px, py, pw, ph]);
+    const lines = [];
+    let y = 0;
+    lines.push([y, g ? 22 : 14, "game-title"]); y += g ? 22 : 14;
+    for (let i = 0; i < 5; i++) { lines.push([y, 17, i]); y += 17; }
+    y += 4;
+    lines.push([y, 14, "fe-title"]); y += 14;
+    const shownOpts = V.fe_options(fe);
+    for (const opt of shownOpts) { lines.push([y, 17, opt]); y += 17; }
+    y += 4;
+    lines.push([y, 14, "theme-title"]); y += 14;
+    const themeOpts = V.theme_options(fe);
+    for (const opt of themeOpts) { lines.push([y, 17, opt]); y += 17; }
+    const firsts = [shownOpts[0], themeOpts[0]].filter(v => v != null);
+    const total = y;
+    // The boxes at the bottom: the automatic scrape's (where it always was) and,
+    // above it, the BIOS downloader's. One that has finished leaves the menu, and
+    // the list takes its place.
+    const st = fe.status || {};
+    const harvest = st.harvest, bios = st.bios;
+    const hy = py + ph - 44;
+    const by = harvest ? hy - 34 : hy;
+    const top0 = bios ? by : harvest ? hy : py + ph - 4;
+    const vx = px + 8, vy = py + 8, vw = pw - 16, vh = top0 - 4 - vy;
+    let scroll = fe.ov.scroll || 0;
+    for (const [ly, lh, what] of lines) {
+      if (what === sel) {
+        let top = ly;
+        if (sel === 0) top = 0;
+        else if (firsts.includes(sel)) top = ly - 14;
+        scroll = Math.min(scroll, top);
+        scroll = Math.max(scroll, ly + lh - vh);
+      }
+    }
+    scroll = Math.max(0, Math.min(scroll, total - vh));
+    const starts = lines.map(l => l[0]).filter(ly => ly >= scroll);
+    scroll = fe.ov.scroll = starts.length ? Math.min(...starts) : 0;
+    const fits = lines.filter(([ly, lh]) => ly + lh <= scroll + vh).map(([ly, lh]) => ly + lh);
+    const shown = (fits.length ? Math.max(...fits) : vh) - scroll;
+    const right = vx + vw - 14;
+    const ctx = ui.ctx;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(vx - 2, vy, vw + 4, shown); ctx.clip();
+    for (const [ly, lh, what] of lines) {
+      const sy = vy + ly - scroll;
+      if (sy + lh < vy || sy > vy + vh) continue;
+      if (what === "game-title") {
+        ui.blit(W.big("GAME OPTIONS", 1, W.LABEL), [px + 10, sy]);
+        if (g) tiny.text(ui, tiny.fit(g.Title || g.Name, pw - 20), T.COMMENT, px + 10, sy + 12);
+      } else if (what === "theme-title") {
+        ui.blit(W.big("THEME OPTIONS", 1, W.LABEL), [px + 10, sy + 2]);
+        // The theme's name, against the right edge.
+        const name = tiny.upper(fe.theme_name || "");
+        tiny.text(ui, tiny.fit(name, vw - W.width("THEME OPTIONS") - 24), T.COMMENT, right, sy + 4, true);
+      } else if (what === "fe-title") ui.blit(W.big("FRONTEND OPTIONS", 1, W.LABEL), [px + 10, sy + 2]);
+      else if (typeof what === "number" && what < 5) game_option(ui, what, [vx, sy, vw - 8, 16], what === sel, now);
+      else draw_option(fe, ui, what, [vx, sy, vw - 8, 16], what === sel, right, now);
+    }
+    ctx.restore();
+    if (total > vh) W.scrollbar(ui, px + pw - 7, vy, vh, scroll, vh, total);
+    if (harvest) draw_harvest(ui, px + 8, hy, pw - 16, harvest);
+    if (bios) draw_bios(ui, px + 8, by, pw - 16, bios);
+  }
+
+  // The BIOS downloader (febios.py): what it is downloading and the bar, or
+  // what went wrong. The same size and look as the scrape box.
+  function draw_bios(ui, x, y, w, box) {
+    D.rect(ui, T.LINE, [x, y, w, 31], 1);
+    W.text(ui, "BIOS DOWNLOAD", T.COMMENT, x + 8, y + 3);
+    tiny.text(ui, box.right, T[String(box.color).toUpperCase()] || T.FG, x + w - 8, y + 5, true);
+    const bx = x + 8, by = y + 13, bw = w - 16;
+    if (box.pct != null) {
+      W.block(ui, [bx, by, bw, 6], T.BG_DEEP, null);
+      if (box.pct) ui.fill(T.PINK, [bx, by, Math.round(bw * box.pct / 100), 6]);
+      D.rect(ui, T.LINE, [bx, by, bw, 6], 1);
+    }
+    tiny.text(ui, tiny.fit(String(box.info).toUpperCase(), bw), T.COMMENT, bx, y + 22);
+  }
+
+  // The automatic scrape (feharvest.py): the bar of the games that already
+  // have their data, how many are left and the progress of the logo and video torrents.
+  function draw_harvest(ui, x, y, w, h) {
+    const packs = h.packs;
+    D.rect(ui, T.LINE, [x, y, w, packs ? 39 : 31], 1);
+    if (packs) tiny.text(ui, tiny.fit(packs, w - 16), T.YELLOW, x + 8, y + 31);
+    W.text(ui, "AUTO SCRAPE", T.COMMENT, x + 8, y + 3);
+    if (!h.scanned) { tiny.text(ui, "COUNTING THE GAMES...", T.COMMENT, x + w - 8, y + 5, true); return; }
+    const done = h.total - h.left;
+    const text = h.left ? h.left + " GAMES LEFT" : "ALL " + h.total + " GAMES DONE";
+    tiny.text(ui, text, h.left ? T.CYAN : T.GREEN, x + w - 8, y + 5, true);
+    const bx = x + 8, by = y + 13, bw = w - 16;
+    W.block(ui, [bx, by, bw, 6], T.BG_DEEP, null);
+    const fill = h.total ? Math.round(bw * done / h.total) : bw;
+    if (fill) ui.fill(h.left ? T.PINK : T.GREEN, [bx, by, fill, 6]);
+    D.rect(ui, T.LINE, [bx, by, bw, 6], 1);
+    let info = done + " OF " + h.total + " HAVE THEIR DATA";
+    if (h.current != null) info = "NOW: " + h.current;
+    if (h.paused) info = "PAUSED: A GAME IS OPEN";
+    tiny.text(ui, tiny.fit(info.toUpperCase(), bw), T.COMMENT, bx, y + 22);
+  }
+
+  // ── Tab > Frontend options > Frontend sounds ──
+  // The six events (Setup > Audio > Menu sounds), the music, its volume and
+  // the preview video's. Left and right change the volume, 1 opens the
+  // picker, 4 plays and 5 goes back to the default. The state comes from the
+  // backend (fe.sounds: {rows {key: [text, volume]}, music_pause, preview_volume}).
+  V.SOUND_ROWS = [["move", "BROWSE"], ["enter", "ENTER"], ["back", "BACK"], ["open", "OPEN GAME"],
+    ["close", "CLOSE GAME"], ["alert", "ALERT DIALOG"], ["music", "MUSIC"],
+    ["music_volume", "MUSIC VOLUME"], ["music_pause", "PAUSE MUSIC"], ["preview", "PREVIEW VOLUME"]];
+  const SOUND_HINTS = { move: "WHEN THE CURSOR MOVES", enter: "WHEN YOU GO INTO SOMETHING",
+    back: "WHEN YOU GO BACK", open: "WHEN A GAME OPENS", close: "WHEN THE GAME CLOSES",
+    alert: "WHEN AN ALERT OPENS", music: "A FILE, OR A FOLDER AT RANDOM",
+    music_volume: "HOW LOUD THE MUSIC PLAYS", music_pause: "PAUSE IT WHEN A PREVIEW HAS SOUND",
+    preview: "SOUND OF THE GAME PREVIEW" };
+
+  function volume_bar(ui, x, y, w, vol, on) {
+    ui.fill(T.LINE, [x, y + 5, w, 4]);
+    ui.fill(on ? T.GREEN : T.PURPLE, [x, y + 5, Math.round(w * vol / 100), 4]);
+  }
+
+  // Small text on a surface (for the ticker).
+  function tiny_img(s, color) {
+    const surf = new Surface(tiny.width(s) + 1, 7);
+    tiny.text(surf, s, color, 0, 0);
+    return surf;
+  }
+
+  function draw_sounds(fe, ui, now) {
+    const pw = Math.min(290, WW() - 6), ph = 226;
+    const px = (WW() - pw) >> 1, py = Math.max(4, (HH() - ph) >> 1);
+    const sel = fe.ov.sel;
+    const st = fe.sounds || { rows: {} };
+    card(ui, [px, py, pw, ph]);
+    ui.blit(W.big("FRONTEND SOUNDS", 1, W.LABEL), [px + 10, py + 7]);
+    const label_w = 112;
+    const avail = pw - 16 - label_w - 16;
+    const bar_w = Math.max(24, Math.trunc(avail * 3 / 10));
+    let y = py + 21;
+    V.SOUND_ROWS.forEach(([key, label], i) => {
+      const on = i === sel;
+      const rect = [px + 8, y, pw - 16, 14];
+      tile_frame(ui, rect, on, now);
+      D.rect(ui, on ? T.PINK : T.LINE, rect, on ? 2 : 1);
+      W.text(ui, label, on ? T.FG : T.COMMENT, px + 14, y + 3);
+      const [text, vol, themed] = st.rows[key] || [null, null, false];
+      const vx = px + 8 + label_w + 6;
+      const right = px + pw - 14;
+      // (the theme's sound on top: its name in green)
+      const color = themed ? (on ? T.GREEN : T.COMMENT) : on ? T.CYAN : T.LINE;
+      let room;
+      if (key === "music_pause") {
+        const paused = !!st.music_pause;
+        chip(ui, right, y, paused ? "ON" : "OFF", paused, on);
+        room = 0;
+      } else if (vol != null) {
+        tiny.text(ui, String(vol), on ? T.FG : T.COMMENT, right, y + 6, true);
+        const bx = right - 14 - bar_w;
+        volume_bar(ui, bx, y, bar_w, vol, on);
+        if (on) {
+          arrow(ui, bx - 5, y + 8, [-1, 0], T.PINK, 3);
+          arrow(ui, bx + bar_w + 5, y + 8, [1, 0], T.PINK, 3);
+        }
+        room = bx - 12 - vx;
+      } else room = right - vx;
+      if (text) {
+        if (on) ticker(ui, tiny_img(text, color), vx, y + 5, room, now);
+        else tiny.text(ui, tiny.fit(text, room), color, vx, y + 6);
+      }
+      y += 15;
+    });
+    const selRow = st.rows[V.SOUND_ROWS[sel][0]] || [];
+    const hint = selRow[2] ? "REPLACED BY THE THEME SOUND - TAB > THEME OPTIONS" : SOUND_HINTS[V.SOUND_ROWS[sel][0]];
+    ticker(ui, text_img(hint, T.YELLOW), px + 12, py + 21 + 15 * V.SOUND_ROWS.length + 4, pw - 24, now);
+    tiny.centered(ui, "LEFT/RIGHT VOLUME   B1 CHOOSE FILE", T.COMMENT, px + (pw >> 1), py + ph - 22);
+    tiny.centered(ui, "B4 PLAY   B5 DEFAULT   B2 BACK", T.COMMENT, px + (pw >> 1), py + ph - 14);
+  }
+
+  // The file picker: the default and mute at the top, then the folders and
+  // sound files (only from the fliperos-sounds folder down). For the music,
+  // USE THIS FOLDER plays every track in the folder, shuffled.
+  function draw_sndpick(fe, ui, now) {
+    const ov = fe.ov;
+    const pw = Math.min(290, WW() - 6), ph = 214;
+    const px = (WW() - pw) >> 1, py = Math.max(4, (HH() - ph) >> 1);
+    card(ui, [px, py, pw, ph]);
+    const music = ov.for === "music";
+    ui.blit(W.big(music ? "CHOOSE THE MUSIC" : "CHOOSE A SOUND", 1, W.LABEL), [px + 10, py + 8]);
+    ticker(ui, tiny_img(ov.rel || "", T.CYAN), px + 10, py + 21, pw - 20, now);
+    const entries = ov.entries || [], sel = ov.sel;
+    const shown = Math.trunc((ph - 56) / 15);
+    const top = Math.max(0, Math.min(sel - (shown >> 1), entries.length - shown));
+    for (let i = top; i < Math.min(entries.length, top + shown); i++) {
+      const [kind, name] = entries[i];
+      const y = py + 32 + (i - top) * 15;
+      const on = i === sel;
+      tile_frame(ui, [px + 8, y, pw - 16, 14], on, now);
+      D.rect(ui, on ? T.PINK : T.LINE, [px + 8, y, pw - 16, 14], on ? 2 : 1);
+      const color = { default: T.CYAN, off: T.ORANGE, use: T.GREEN, up: T.COMMENT, dir: T.YELLOW }[kind] || (on ? T.FG : T.COMMENT);
+      if (kind === "dir") {
+        D.rect(ui, T.YELLOW, [px + 14, y + 4, 4, 2]);
+        D.rect(ui, T.YELLOW, [px + 14, y + 5, 11, 6]);
+      } else if (kind === "file") {
+        ui.fill(T.PINK, [px + 20, y + 3, 1, 7]);
+        ui.fill(T.PINK, [px + 16, y + 8, 5, 3]);
+        ui.fill(T.PINK, [px + 20, y + 3, 3, 1]);
+      }
+      const room = pw - 16 - 28 - 8;
+      if (on) ticker(ui, text_img(name.toUpperCase(), color), px + 30, y + 3, room, now);
+      else W.text(ui, fit(name, room), kind !== "file" ? color : T.COMMENT, px + 30, y + 3);
+    }
+    if (entries.length > shown) W.scrollbar(ui, px + pw - 6, py + 32, shown * 15 - 1, top, shown, entries.length);
+    tiny.centered(ui, music ? "B1 OPEN/CHOOSE   B2 CANCEL" : "B1 OPEN/CHOOSE   B4 PLAY   B2 CANCEL",
+      T.COMMENT, px + (pw >> 1), py + ph - 10);
+  }
+
+  // The Tab menu (/sdk/menu/menu.js) draws with these: the same menu in every theme.
+  Object.assign(V, { draw_options, draw_sounds, draw_sndpick, draw_hidden, draw_classify, draw_rename,
+    draw_delete, draw_toast, tile_frame, chip });
+  // The game menu (B1's popup) is /sdk/menu's too: the same in every theme.
+  Object.assign(V, { draw_popup, popup_motion, popup_fx, draw_more, draw_cheevos,
+    TV: { hold: TV_HOLD, line: TV_LINE, end: POP_ACT.play } });
+
+  // ── What goes on top (draw_top) ──
+  function draw_top(fe, back, now, t) {
+    // (the Tab menu, fliperos.menu, draws itself on a canvas of its own on top)
+    const o = fe.overlay === "menu" || fe.overlay === "launch" ? null : fe.overlay;
+    if (fe.letter && now < fe.letter[1] && fe.letter[0]) {
+      const top = fe.top_layer;
+      top.ctx.clearRect(0, 0, top.w, top.h);
+      draw_letter(top, fe.letter[0]);
+      back.blit(top, [0, 0]);
+    }
+    if (!o && now < fe.ribbon_until && fe.cats.length) {
+      // Once the system is picked, the ribbon fades away (RIBBON_FADE) and the new list comes in.
+      const k = Math.min(1, (fe.ribbon_until - now) / V.RIBBON_FADE);
+      dim(back, Math.round(120 * k));
+      const top = fe.top_layer;
+      top.ctx.clearRect(0, 0, top.w, top.h);
+      draw_ribbon(fe, top, t);
+      top.set_alpha(k < 1 ? Math.round(255 * k) : 255);
+      back.blit(top, [0, 0]);
+      top.set_alpha(255);
+    }
+    if (o === "more" || o === "cheevos" || o === "classify" || o === "rename") {
+      // A full page swaps the list for the background (only darkened, the lines got mixed up).
+      fe.bg.draw(back, fe.shot ? 0 : t);
+      const top = fe.top_layer;
+      top.ctx.clearRect(0, 0, top.w, top.h);
+      if (o === "more") draw_more(fe, top, t);
+      else if (o === "cheevos") draw_cheevos(fe, top, t);
+      else if (o === "classify") draw_classify(fe, top, t);
+      else draw_rename(fe, top, t);
+      back.blit(top, [0, 0]);
+    } else if (o) {
+      dim(back, o === "popup" ? Math.round(160 * popup_motion(fe, now)[2]) : o === "clones" ? clones_dim(fe, now) : o === "guide" ? 175 : 160);
+      let top = fe.top_layer;
+      top.ctx.clearRect(0, 0, top.w, top.h);
+      if (o === "popup" && fe.rows.length) top = popup_fx(fe, top, draw_popup(fe, top, t), now);
+      else if (o === "options") draw_options(fe, top, t);
+      else if (o === "clones") draw_clones(fe, top, t);
+      else if (o === "filter") draw_filter(fe, top, t);
+      else if (o === "guide") draw_guide(fe, top);
+      else if (o === "hidden") draw_hidden(fe, top, t);
+      else if (o === "delete") draw_delete(fe, top, t);
+      else if (o === "exit") draw_exit(fe, top, t);
+      else if (o === "sounds") draw_sounds(fe, top, t);
+      else if (o === "sndpick") draw_sndpick(fe, top, t);
+      else if (fe.drawOverlay) fe.drawOverlay(o, top, t, now);
+      back.blit(top, [0, 0]);
+    }
+    if (fe.toast && now < fe.toast[1]) {
+      const top = fe.top_layer;
+      top.ctx.clearRect(0, 0, top.w, top.h);
+      draw_toast(top, fe.toast[0]);
+      back.blit(top, [0, 0]);
+    }
+    const playing = fe.nowplaying;
+    if (playing && playing[1] == null) playing[1] = now;   // counts from the first frame that shows it
+    if (playing && now - playing[1] < V.music_seconds(playing[0]) + MUSIC_LEAVE) {
+      const top = fe.top_layer;
+      top.ctx.clearRect(0, 0, top.w, top.h);
+      draw_music_bar(top, playing[0], Math.max(0, now - playing[1]), HH() - 50);
+      back.blit(top, [0, 0]);
+    }
+    if (o === "popup" && !fe.shot && fe.ov && fe.ov.act && fe.ov.act[0] === "play") tv_off(back, now - fe.ov.act[1]);
+  }
+
+  // ── The screen ──
+  V.draw = function (fe, now) {
+    const back = fe.back;
+    const t = now - fe.start;
+    fe.abs_now = now;
+    fe.video_used = false;
+    fe.video_ok = !["more", "classify", "rename", "controls"].includes(fe.overlay);
+    fe.layer_n = 0;
+    fe.bg.draw(back, fe.shot ? 0 : t);
+    // Switching romlists: the old screen stays still until the ribbon closes;
+    // then it leaves (leave, underneath) and the new one comes in piece by piece
+    // (part), or, in the "slide" style, the whole screen slides to one side.
+    const intro = fe.intro;
+    let waiting = null;
+    if (intro) {
+      if (!intro.style) intro.style = V.transition(fe);
+      if (now < intro.start) waiting = intro.old;
+      else if (intro.style !== "slide" && now - intro.start < INTRO) leave(back, fe);
+    }
+    const ui = fe.ui;
+    ui.ctx.clearRect(0, 0, ui.w, ui.h);
+    if (!fe.rows.length) empty(fe, ui);
+    else if (fe.mode === "list") draw_list(fe, ui, t);
+    else if (fe.mode === "full") draw_full(fe, ui, back, t);
+    else draw_flow(fe, ui, t);
+    if (waiting && !fe.shot) back.blit(waiting, [0, 0]);
+    else if (intro && intro.style === "slide" && !fe.shot && now - intro.start < SLIDE) {
+      let p = (now - intro.start) / SLIDE;
+      p = 1 - Math.pow(1 - p, 3);
+      back.blit(intro.oldUi, [Math.round(-intro.side * p * WW()), 0]);
+      back.blit(ui, [Math.round(intro.side * (1 - p) * WW()), 0]);
+    } else {
+      back.blit(ui, [0, 0]);
+      curtain_open(back, fe);
+      if (intro && (fe.shot || now - intro.start >= (intro.style === "slide" ? SLIDE : INTRO))) fe.intro = null;
+    }
+    // The screen as it was (without the ribbon on top): the one before the next switch.
+    if (fe.picking || now < fe.ribbon_until) {
+      fe.last_ui = copyInto(fe.last_ui, ui);
+      fe.last_screen = copyInto(fe.last_screen, back);
+    }
+    draw_top(fe, back, now, t);
+  };
+  const SLIDE = 0.3;
+
+  function copyInto(dest, src) {
+    if (!dest || dest.w !== src.w || dest.h !== src.h) dest = new Surface(src.w, src.h);
+    dest.ctx.clearRect(0, 0, dest.w, dest.h);
+    dest.ctx.drawImage(src.canvas, 0, 0);
+    return dest;
+  }
+
+  root.V = V;
+})(this);

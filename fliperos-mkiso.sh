@@ -312,6 +312,7 @@ apt-get install -y --no-install-recommends \
   gnome-themes-extra gtk2-engines-murrine gtk2-engines-pixbuf librsvg2-common gxmessage \
   htop joy2key qjoypad hwinfo lshw read-edid i2c-tools mc \
   shared-mime-info desktop-file-utils \
+  python3-pyqt5 python3-pyqt5.qtquick python3-pyqt5.qtwebengine qml-module-qtwebengine qml-module-qtquick2 qml-module-qtquick-window2 \
   bluez espeak-ng triggerhappy zsh picom
 
 # O transmission-daemon e o do Setup > Games > Downloader (fliperos-transmission, do

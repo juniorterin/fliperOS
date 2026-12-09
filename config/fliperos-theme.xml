@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  O tipo de arquivo dos temas do FliperOS (NOME.fliperos-theme.zip, config/fliperos-theme,
+  docs/wiki/Themes.md). Com ele o duplo clique no desktop abre
+  config/applications/fliperos-theme-install.desktop, que instala o tema em ~/themes.
+  O glob (peso 60) vence o dos pacotes de ROM (*.fliperos-*.zip, 55, config/fliperos-customgame.xml),
+  que tambem casaria com este nome. fliperos-rootfs.sh o poe em /usr/share/mime/packages.
+-->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-fliperos-theme">
+    <comment>FliperOS theme</comment>
+    <comment xml:lang="pt-BR">Tema do FliperOS</comment>
+    <sub-class-of type="application/zip"/>
+    <generic-icon name="package-x-generic"/>
+    <glob pattern="*.fliperos-theme.zip" weight="60"/>
+  </mime-type>
+</mime-info>

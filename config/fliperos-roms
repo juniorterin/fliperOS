@@ -18,6 +18,8 @@
 #   ~/config  links para as configuracoes de cada emulador e frontend
 #             instalado (os que ja criaram a sua).
 #   ~/splashscreen  os temas do splash (Plymouth), um por pasta.
+#   ~/themes  os temas do frontend em HTML (NOME.fliperos-theme.zip se instala
+#             sozinho: config/fliperos-theme), um por pasta.
 # So cria o que falta; roda a cada login (fliperos-tty1) e no build da imagem.
 set -u
 roms=${FLIPEROS_ROMS:-$HOME/roms}
@@ -27,6 +29,7 @@ config=${FLIPEROS_CONFIG_LINKS:-$HOME/config}
 info=${FLIPEROS_CORE_INFO:-/opt/fliperos/retroarch/info}
 etc=${FLIPEROS_ETC:-/etc/fliperos}
 splash=${FLIPEROS_SPLASH:-$HOME/splashscreen}
+themes=${FLIPEROS_THEMES:-$HOME/themes}
 
 # Setup > Games > Folders (lib/folders.sh) faz de qualquer uma destas pastas um link
 # para a "custom folder" da pessoa (um disco externo) e guarda a de antes ao
@@ -476,6 +479,12 @@ for theme in "$splash_bundled"/*/; do
   fi
   cp -r "${theme%/}" "$splash/" 2> /dev/null && splash_sum "$dest" > "$dest/.bundled"
 done
+
+# ── ~/themes ────────────────────────────────────────────────────────
+# Os temas das telas em HTML (docs/wiki/Themes.md). Um NOME.fliperos-theme.zip
+# largado aqui se instala sozinho (o fliperos-themes.path); os da imagem nao
+# ficam aqui (Copy to edit os traz).
+folder "$themes" "FliperOS themes (HTML+CSS+JS). Drop a NAME.fliperos-theme.zip here and it installs by itself (the zip is deleted; a zip with a problem stays, with a .erro.txt beside it). One folder per theme, with its theme.json. Choose one in Setup > Games > Frontend > Themes. Delete a folder to uninstall. How to make one: docs/wiki/Themes.md."
 
 # ── ~/config ────────────────────────────────────────────────────────
 folder "$config" "Shortcuts to the settings of each installed emulator and frontend. They appear at login once the program has created its settings; a deleted one comes back."

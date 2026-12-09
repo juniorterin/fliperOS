@@ -1,0 +1,1065 @@
+/*
+ * app.js: the FliperOS frontend (gui/fliperos-frontend) on top of the theme
+ * SDK: the lists, the cursor, the RECENT and FAVOURITES groups, clones,
+ * commercial mode and the controls. The drawing is view.js (feview.py). It
+ * opens on the list and game the classic frontend was on (boot.frontend).
+ *
+ * ?shot=1 in the address: the comparison screenshots with pygame (its
+ * --shot): the star sky of seed 7, the clock stopped, no video.
+ */
+(function () {
+  "use strict";
+  const { T, V, BG, tiny } = window;
+  const params = new URLSearchParams(location.search);
+  const SHOT = params.get("shot") === "1";
+  const ROWS_PAGE = 13;
+  const MODES = ["list", "full", "flow"];
+  const MODE_NAMES = { list: "LIST", full: "FULL SCREEN", flow: "GRID" };
+  const GROUPS = [["recent", "RECENT"], ["fav", "FAVOURITES"]];
+
+  const canvas = document.getElementById("screen");
+  const back = new PG.Surface(T.WIDTH, T.HEIGHT, true);
+  back.canvas = canvas;
+  back.ctx = canvas.getContext("2d", { alpha: false });
+  back.ctx.imageSmoothingEnabled = false;
+
+  // The SDK's game with pygame's fields (feview.py's sums use these names).
+  function gameOf(g, cat) {
+    return {
+      id: g.id, Name: g.name, Title: g.title || g.name, Year: g.year || "", Manufacturer: g.manufacturer || "",
+      Players: g.players || "", Category: g.category || "", CloneOf: g.cloneof || "", Buttons: g.buttons || "",
+      Control: g.control || "", Rotation: g.rotation || "", Folder: g.folder || "", Series: g.series || "",
+      Favourite: g.favourite ? "1" : "", PlayedCount: g.played ? String(g.played) : "", art: g.art || "",
+      system: cat, _sdk: g,
+    };
+  }
+
+  const fe = {
+    shot: SHOT, back, ui: new PG.Surface(T.WIDTH, T.HEIGHT), media: new Map(), anim: {},
+    start: performance.now() / 1000, abs_now: 0, bg: null,
+    cats: [], cat: 0, games: [], rows: [], cursor: 0, top: 0, mode: "list",
+    opened: new Set(), groups_open: new Set(), positions: {}, recent: [], show_clones: true,
+    commercial: false, credit_until: 0, nag_at: 0, coin_at: 0, ctrl: null, filters: [""], flt: 0,
+    descriptions: new Map(), loading: 0,
+
+    clock: () => performance.now() / 1000,
+    left() { return Math.max(0, this.credit_until - Date.now() / 1000); },
+    category() { return this.cats[this.cat] || null; },
+    // Each system's filter and control type (frontend.json filters and control_filters).
+    filter_by: {}, ctrl_by: {},
+    filterName() {
+      const cat = this.category();
+      const name = cat ? this.filter_by[cat.key] : null;
+      return name && this.filters.includes(name) ? name : "All games";
+    },
+    // The game under the cursor; with a version picked in the clones dialog, that one.
+    game() {
+      const r = this.rows[this.cursor];
+      const row = r ? r[0] : null;
+      const v = this.version;
+      if (v && row && (row.Name === v.Name || row.Name === v.CloneOf)) return v;
+      return row;
+    },
+    // (after a scrape, &v= changes the address: the new picture, not the cached one)
+    mediaUrl(game, kind) {
+      const url = fliperos.library.media(game._sdk, kind);
+      const v = this.artVer && this.artVer[game.id];
+      return url && v ? url + "&v=" + v : url;
+    },
+    artPending(game, kind) {
+      const url = kind ? this.mediaUrl(game, kind) : this.mediaUrl(game, "snap") || this.mediaUrl(game, "box");
+      return !!url && !PG.image.failed(url) && !PG.image(url);
+    },
+    // The synopsis (the saved arcade-history or ~/media/texto), read once per game.
+    description(game) {
+      if (!game.art.includes("t") && !(game.system && game.system.arcade)) return "";
+      if (!this.descriptions.has(game.id)) {
+        this.descriptions.set(game.id, "");
+        fliperos.library.game(game.id).then(d => { this.descriptions.set(game.id, (d && d.text) || ""); }).catch(() => {});
+      }
+      return this.descriptions.get(game.id);
+    },
+    // The achievements (the badge and the trophy): asked of the backend, again
+    // every 2 s while it is still looking.
+    cheevosSeen: new Map(),
+    cheevos(game) {
+      const c = this.cheevosSeen.get(game.id);
+      const now = this.clock();
+      if (!c || (c.value === null && now - c.at > 2 && !c.busy)) {
+        const e = { value: c ? c.value : null, at: now, busy: true };
+        this.cheevosSeen.set(game.id, e);
+        fliperos.library.cheevos(game.id).then(r => {
+          e.value = r && r.have != null ? [r.have, r.total] : null;
+          e.busy = false; e.at = this.clock();
+        }).catch(() => { e.busy = false; });
+      }
+      return c ? c.value : null;
+    },
+    overlay: null, ov: null, toast: null, top_layer: new PG.Surface(T.WIDTH, T.HEIGHT),
+    popup_tiles() {
+      const g = this.game();
+      const tiles = [{ kind: "play", label: "PLAY" }];
+      tiles.push({ kind: "fav", label: g && g.Favourite === "1" ? "UNFAVOURITE" : "FAVOURITE" });
+      if (g && this.cheevos(g)) tiles.push({ kind: "cheevos", label: "ACHIEVEMENTS" });
+      tiles.push({ kind: "more", label: "MORE" });
+      return tiles;
+    },
+    say(text, seconds) { this.toast = [text, this.clock() + (seconds || 1.6)]; },
+  };
+  window.fe = fe;
+
+  // ── The game's video (fevideo.Player: starts 0.45 s after the cursor stops) ──
+  const player = { want: null, since: 0, el: null, surf: null, holding: false };
+  // The game's video comes from the SDK's window (fliperos.library.video:
+  // already loading, from 5 before to 5 after what is on screen); stopping
+  // only pauses and mutes it: the window lets the video go when it leaves it.
+  function stopVideo() {
+    if (player.el) { player.el.pause(); player.el.muted = true; player.el = null; }
+    if (player.holding) { player.holding = false; fliperos.music.hold(false); }
+  }
+  fe.videoFrame = function (game, w, h) {
+    if (SHOT || !fe.video_ok) return null;
+    const url = game.art.includes("v") ? fe.mediaUrl(game, "preview") : null;
+    const key = url ? url + "|" + w + "|" + h : null;
+    const now = fe.clock();
+    if (key !== player.want) { player.want = key; player.since = now; stopVideo(); }
+    if (!key) return null;
+    fe.video_used = true;
+    if (!player.el && now - player.since >= 0.45) {
+      const el = fliperos.library.video(game._sdk);
+      if (!el) return null;
+      el.currentTime = 0;
+      el.muted = false;
+      // The PREVIEW VOLUME (Tab > Frontend sounds).
+      el.volume = Math.max(0, Math.min(1, ((fe.sounds && fe.sounds.preview_volume) || 0) / 100));
+      // Only after the first real frame does the video take the picture's place
+      // (without the codec, or still opening, the game's picture stays).
+      el._frames = 0;
+      if (el.requestVideoFrameCallback) {
+        const count = () => { el._frames++; if (player.el === el) el.requestVideoFrameCallback(count); };
+        el.requestVideoFrameCallback(count);
+      } else el.addEventListener("timeupdate", () => { if (el.currentTime > 0) el._frames++; });
+      el.play().catch(() => {});
+      player.el = el;
+    }
+    const el = player.el;
+    if (!el || el.readyState < 2 || !el.videoWidth || !el._frames) return null;
+    // PAUSE MUSIC on: a video with sound makes the music wait (off, the
+    // default, both play together), as in the classic one.
+    const vol = ((fe.sounds && fe.sounds.preview_volume) || 0) / 100;
+    if (Math.abs(el.volume - vol) > 0.001) el.volume = Math.max(0, Math.min(1, vol));
+    const sound = (el.webkitAudioDecodedByteCount || 0) > 0 && vol > 0;
+    const hold = !!(fe.sounds && fe.sounds.music_pause) && sound;
+    if (hold !== player.holding) { player.holding = hold; fliperos.music.hold(hold); }
+    if (!player.surf || player.surf.w !== w || player.surf.h !== h) player.surf = new PG.Surface(w, h);
+    const k = Math.max(w / el.videoWidth, h / el.videoHeight);
+    const vw = el.videoWidth * k, vh = el.videoHeight * k;
+    const ctx = player.surf.ctx;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(el, (w - vw) / 2, (h - vh) / 2, vw, vh);
+    return player.surf;
+  };
+
+  // ── The window: only what is on screen and near it stays in memory ──
+  // Every WINDOW_EVERY s: the games on screen (the list, the full-screen one
+  // or the grid's) go to fliperos.library.window, and the theme's caches (the
+  // whole picture and the resized ones) let go of the media of games that left it.
+  const WINDOW_EVERY = 0.25;
+  let windowAt = -1, windowKey = "";
+  const baseUrl = url => String(url).replace(/&v=\d+$/, "");
+  function onScreen() {
+    const n = fe.rows.length;
+    if (!n) return [0, -1];
+    if (fe.mode === "full") return [fe.cursor, fe.cursor];
+    if (fe.mode === "flow") {
+      const rows = fe.vertical ? 3 : 2;
+      return [fe.top, Math.min(n - 1, fe.top + V.GRID_COLS * rows - 1)];
+    }
+    return [fe.top, Math.min(n - 1, fe.top + (fe.vertical ? 10 : 13) - 1)];
+  }
+  function windowTick(now) {
+    if (now - windowAt < WINDOW_EVERY) return;
+    windowAt = now;
+    const [first, last] = onScreen();
+    const key = fe.cat + ":" + fe.mode + ":" + first + ":" + last + ":" + fe.rows.length;
+    if (key === windowKey) return;
+    windowKey = key;
+    const games = fe.rows.map(r => (r[0] ? r[0]._sdk : null));
+    fliperos.library.window(games, first, last, { kinds: ["snap", "box", "logo"] });
+    const keep = url => !String(url).startsWith("/media/") || fliperos.library.wanted(baseUrl(url));
+    PG.image.prune(keep);
+    // Each game's drawings (the card, the synopsis, the wheel picture) for the
+    // games from 10 before to 10 after the screen.
+    const ids = new Set();
+    for (let i = Math.max(0, first - 10); i <= Math.min(fe.rows.length - 1, last + 10); i++) if (fe.rows[i][0]) ids.add(fe.rows[i][0].id);
+    const PER_GAME = { "card": 1, "pic": 1, "desc-img": 2 };
+    for (const k of [...fe.media.keys()]) {
+      if (typeof k !== "string") continue;
+      const parts = k.split("|");
+      if (!keep(parts[0])) fe.media.delete(k);
+      else if (parts[0] in PER_GAME && !ids.has(parts[PER_GAME[parts[0]]])) fe.media.delete(k);
+    }
+  }
+
+  // ── The rows (fliperos-frontend's rebuild, list view) ──
+  function tree(games) {
+    const byName = new Map(games.map(g => [g.Name, g])), children = new Map();
+    for (const g of games) {
+      const p = g.CloneOf;
+      if (p && byName.has(p) && p !== g.Name) { if (!children.has(p)) children.set(p, []); children.get(p).push(g); }
+    }
+    return games.filter(g => !(g.CloneOf && byName.has(g.CloneOf) && g.CloneOf !== g.Name)).map(g => [g, children.get(g.Name) || []]);
+  }
+
+  const isGroupItem = extra => Array.isArray(extra) && extra[0] === "in";
+  const isGroupHead = extra => Array.isArray(extra) && extra[0] === "group";
+  const isElsewhere = extra => extra === "elsewhere" || (Array.isArray(extra) && extra[0] === "party");
+
+  // The screen's rows: [game, level, extra]. In the list the clones sit under
+  // their parent (open or not); in full screen and the grid, grouped in it.
+  function rebuild(keep) {
+    const games = fe.games;
+    const old = fe.rows[fe.cursor] ? fe.rows[fe.cursor][2] : null;
+    let rows = [];
+    // Grouped by folder (list only): {folder: [rows, n]}; a clone stays in its
+    // parent's folder (under it).
+    const byFolder = fe.group_folders && fe.mode === "list";
+    const folders = new Map();
+    for (const [game, clones] of tree(games)) {
+      let out = rows;
+      if (byFolder && game.Folder) {
+        if (!folders.has(game.Folder)) folders.set(game.Folder, [[], 0]);
+        const f = folders.get(game.Folder);
+        f[1] += 1;
+        out = f[0];
+      }
+      if (!fe.show_clones) { out.push([game, 0, []]); continue; }
+      out.push([game, 0, clones]);
+      if (fe.mode === "list" && clones.length && fe.opened.has(game.Name)) {
+        out.push([game, 1, "main"]);
+        clones.forEach(c => out.push([c, 1, game]));
+      }
+    }
+    // Folders before the loose games: the header and, when open, its games.
+    const body = [];
+    [...folders.keys()].sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0)
+      .forEach(folder => {
+        const [items, n] = folders.get(folder);
+        const key = "dir:" + folder;
+        body.push([null, 0, ["group", key, n]]);
+        if (fe.groups_open.has(key)) body.push(...items);
+      });
+    rows = body.concat(rows);
+    // In the list, at the top, the RECENT and FAVOURITES groups.
+    const head = [];
+    for (const [key] of fe.mode === "list" ? GROUPS : []) {
+      const items = key === "recent"
+        ? fe.recent.map(id => games.find(g => g.id === id)).filter(Boolean)
+        : games.filter(g => g.Favourite === "1");
+      if (items.length) {
+        head.push([null, 0, ["group", key, items.length]]);
+        if (fe.groups_open.has(key)) items.forEach(g => head.push([g, 0, ["in", key]]));
+      }
+    }
+    rows = head.concat(rows);
+    // The games other cabinets are playing now (the link), at the top of the list.
+    if (fe.linkRows) rows = fe.linkRows(games).concat(rows);
+    fe.rows = rows;
+    if (keep) {
+      // The same game wherever it is now: its own row, not the "MAIN SET" one nor
+      // the one repeating the game at the top.
+      const found = [];
+      rows.forEach(([g, , extra], i) => {
+        if (g && g.Name === keep && extra !== "main" && !isElsewhere(extra) && (!isGroupItem(extra) || extra === old)) found.push(i);
+      });
+      if (found.length) {
+        const score = i => [rows[i][2] !== old ? 1 : 0, rows[i][1] ? Math.abs(i - fe.cursor) : -1];
+        fe.cursor = found.reduce((best, i) => {
+          const a = score(i), b = score(best);
+          return a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]) ? i : best;
+        });
+      } else {
+        const g = games.find(x => x.Name === keep);
+        const parent = g ? g.CloneOf : null;
+        if (g && byFolder) {
+          // A game in a closed folder: the folder opens (the parent's, if it is under its parent).
+          const owner = parent ? games.find(p => p.Name === parent) || g : g;
+          const key = owner.Folder ? "dir:" + owner.Folder : null;
+          if (key && !fe.groups_open.has(key)) { fe.groups_open.add(key); return rebuild(keep); }
+        }
+        if (parent && fe.mode === "list" && fe.show_clones && !fe.opened.has(parent)) {
+          fe.opened.add(parent);
+          return rebuild(keep);
+        }
+        if (parent && fe.mode !== "list") {
+          const i = rows.findIndex(([g0, , extra]) => g0 && g0.Name === parent && Array.isArray(extra) && !isGroupHead(extra) && !isGroupItem(extra));
+          if (i >= 0) fe.cursor = i;
+        }
+      }
+    }
+    fe.cursor = Math.max(0, Math.min(fe.cursor, rows.length - 1));
+  }
+
+  // The folder (the header's "dir:FOLDER" key) of a row inside an open folder
+  // (Group by folder); otherwise null.
+  function inFolder(row) {
+    const [game, level, extra] = row;
+    if (!game || !(fe.group_folders && fe.mode === "list")) return null;
+    let owner;
+    if (level) owner = extra === "main" ? game : extra;
+    else if (Array.isArray(extra) && !isGroupHead(extra) && !isGroupItem(extra) && extra[0] !== "party") owner = game;
+    else return null;
+    return owner && owner.Folder ? "dir:" + owner.Folder : null;
+  }
+
+  async function openCategory(i, keep) {
+    fe.cat = (i + fe.cats.length) % fe.cats.length;
+    const cat = fe.cats[fe.cat];
+    const ticket = ++fe.loading;
+    fe.ctrl = fe.ctrl_by[cat.key] || null;
+    const flt = fe.filterName();
+    const data = await fliperos.library.games(cat.key, flt.toLowerCase() === "all games" ? "" : flt, fe.ctrl || "");
+    if (ticket !== fe.loading) return;
+    fe.games = (data.items || []).map(g => gameOf(g, cat));
+    fe.recent = data.recent || [];
+    fe.cursor = 0; fe.top = 0;
+    rebuild(keep || fe.positions[cat.key]);
+  }
+
+  // ── The systems ribbon (switch_category and pick_category) ──
+  const PICK_WAIT = 0.6, RIBBON_HOLD = 0.8, RIBBON_FADE = 0.25;
+  Object.assign(fe, { pick: 0, picking: false, pick_at: 0, ribbon_until: 0, cat_pos: null, intro: null });
+
+  // ── The marquee (Pixelcade and ZeDMD): the system's logo, as in the classic one ──
+  const IDLE_SECONDS = 30;
+  const catName = i => (fe.cats.length ? fe.cats[((i % fe.cats.length) + fe.cats.length) % fe.cats.length].name || "" : "");
+  function marqueeLogo(name, before, step) {
+    if (SHOT || !name) return;
+    fe.announced = name;
+    fliperos.marquee("logo", { name, before: before || "", step: step < 0 ? -1 : 1 }).catch(() => {});
+  }
+  // The marquee's screensaver: IDLE_SECONDS without touching anything, the
+  // logo animation; the first touch brings back the current system's logo.
+  fe.marquee_idle = false;
+  function marqueeIdle(now) {
+    const active = fe.last_input || fe.start;
+    const idle = now - active >= IDLE_SECONDS;
+    if (idle === fe.marquee_idle || SHOT) return;
+    fe.marquee_idle = idle;
+    const name = idle ? "" : catName(fe.cat);
+    if (name) { marqueeLogo(name, "", 1); return; }
+    fliperos.marquee("screensaver", { on: idle }).catch(() => {});
+  }
+
+  function switchCategory(step) {
+    if (fe.cats.length < 2) return;
+    const now = fe.clock();
+    // The marquee follows the tile under the ribbon's cursor.
+    const before = catName(fe.cat + fe.pick);
+    const old = fe.cat_pos == null ? fe.cat : fe.cat_pos;
+    if (!fe.anim.ribbon) fe.anim.ribbon = [old, 0, now];
+    fe.cat_pos = old + step;
+    fe.pick += step;
+    fe.pick_at = now;
+    fe.picking = true;
+    fe.ribbon_until = Infinity;
+    marqueeLogo(catName(fe.cat + fe.pick), before, step);
+  }
+
+  function cancelPick() {
+    // The ribbon goes back to the list's system (and the marquee with it).
+    if (fe.pick % Math.max(1, fe.cats.length)) marqueeLogo(catName(fe.cat), catName(fe.cat + fe.pick), fe.pick > 0 ? -1 : 1);
+    fe.cat_pos = (fe.cat_pos == null ? fe.cat : fe.cat_pos) - fe.pick;
+    fe.pick = 0;
+    fe.picking = false;
+    fe.ribbon_until = fe.clock() + 0.4;
+  }
+
+  async function pickCategory(now) {
+    const step = fe.pick;
+    fe.pick = 0;
+    fe.picking = false;
+    const hold = now ? 0 : RIBBON_HOLD, at = fe.clock();
+    fe.ribbon_until = at + hold + RIBBON_FADE;
+    if (!(step % fe.cats.length)) return;
+    keepPosition();
+    const oldUi = fe.last_ui ? fe.last_ui.copy() : null, old = fe.last_screen ? fe.last_screen.copy() : null;
+    const start = now ? at : at + hold + RIBBON_FADE;
+    fe.opened.clear();
+    const before = catName(fe.cat);
+    if (catName(fe.cat + step) !== fe.announced) marqueeLogo(catName(fe.cat + step), before, step);
+    await openCategory(fe.cat + step);
+    remember();
+    if (oldUi && old) fe.intro = { side: step > 0 ? 1 : -1, start, old, oldUi };
+  }
+
+  // ── The filters menu (button 5): the control type and the filters with games ──
+  async function openFilters() {
+    const cat = fe.category();
+    if (!cat) return;
+    const d = await fliperos.library.filtersOf(cat.key);
+    const now = fe.filterName();
+    const items = (d.items || []).filter(n => n === now || (d.present || []).includes(n));
+    if (!items.includes(now)) items.unshift(now);
+    const ctrls = [null].concat(d.ctrls || []);
+    if (fe.ctrl && !ctrls.includes(fe.ctrl)) ctrls.push(fe.ctrl);
+    fe.overlay = "filter";
+    fe.ov = { items, sel: 1 + items.indexOf(now), top: 0, ctrls, ctrl: Math.max(0, ctrls.indexOf(fe.ctrl)) };
+  }
+
+  function filterAct(a) {
+    const ov = fe.ov, n = 1 + ov.items.length;
+    if (a === "up" || a === "down") { ov.sel = (ov.sel + (a === "down" ? 1 : -1) + n) % n; }
+    else if (a === "b3" || a === "b6") ov.sel = Math.max(0, Math.min(n - 1, ov.sel + (a === "b3" ? -10 : 10)));
+    else if (a === "left" || a === "right") {
+      ov.sel = 0;
+      ov.ctrl = (ov.ctrl + (a === "right" ? 1 : -1) + ov.ctrls.length) % ov.ctrls.length;
+    } else if (a === "b1") {
+      const cat = fe.category(), g = fe.game();
+      if (ov.sel) fe.filter_by[cat.key] = ov.items[ov.sel - 1];
+      const kind = ov.ctrls[ov.ctrl];
+      if (kind) fe.ctrl_by[cat.key] = kind; else delete fe.ctrl_by[cat.key];
+      fe.overlay = null; fe.ov = null;
+      saveFrontend({ filters: fe.filter_by, control_filters: fe.ctrl_by });
+      openCategory(fe.cat, g ? g.Name : null);
+    } else if (a === "b5" || a === "b2" || a === "esc") {
+      fe.overlay = null; fe.ov = null;
+    }
+  }
+
+  // ── Letter mode: holding up or down 3 s, letter by letter ──
+  const LETTERS = 3.0, LRATE0 = 3.0, LRATE1 = 10.0, LSPEEDUP = 0.8, LETTER_IDLE = 2.0;
+  const firstLetter = g => { const c = V.short_title(g).slice(0, 1).toUpperCase(); return c >= "A" && c <= "Z" ? c : "#"; };
+
+  function letterJump(step, wrap) {
+    if (!fe.rows.length) return;
+    const letters = [];
+    fe.rows.forEach(([g, level, extra], i) => {
+      if (level || !g || (Array.isArray(extra) && extra[0] === "in")) return;
+      const c = firstLetter(g);
+      if (!letters.length || letters[letters.length - 1][0] !== c) letters.push([c, i]);
+    });
+    if (!letters.length) return;
+    const here = fe.rows[fe.cursor][0] ? firstLetter(fe.rows[fe.cursor][0]) : null;
+    let idx = Math.max(0, letters.findIndex(([c]) => c === here));
+    idx = wrap ? (idx + step + letters.length) % letters.length : Math.max(0, Math.min(letters.length - 1, idx + step));
+    fe.cursor = letters[idx][1];
+    fe.letter = [letters[idx][0], Infinity];
+    if (fe.letter_mode) fe.letter_mode.last = fe.clock();
+  }
+
+  // ── Scrape by itself: a game idle AUTO_SCRAPE s without some art looks for what is missing ──
+  const AUTO_SCRAPE = 2.0;
+  const autoTried = new Set();
+  function autoScrapeTick(now) {
+    const g = fe.game();
+    if (SHOT || !g || fe.overlay || fe.letter_mode || fe.picking) { fe.rest = null; return; }
+    if (!fe.rest || fe.rest[0] !== g.id) { fe.rest = [g.id, now]; return; }
+    if (now - fe.rest[1] >= AUTO_SCRAPE && fe.saved_at !== g.id) { fe.saved_at = g.id; remember(); }
+    if (now - fe.rest[1] < AUTO_SCRAPE || fe.scraping || autoTried.has(g.id)) return;
+    autoTried.add(g.id);
+    // (the backend decides: it only looks for what is missing, and not again for 30 days)
+    fliperos.call("scrape", { id: g.id, auto: true }).then(ok => { if (ok) fe.scraping = g.id; }).catch(() => {});
+  }
+
+  // A game's new art: its letters again and its cached pictures dropped.
+  fe.artVer = {};
+  fliperos.on("scraped", ev => {
+    fe.scraping = null;
+    const g = fe.games.find(x => x.id === ev.id);
+    if (!ev.auto) fe.say(ev.files ? ev.files + " FILES" : "NOTHING FOUND");
+    else if (ev.more && fe.game() && fe.game().id === ev.id) fe.say("ART DOWNLOADED");
+    if (!g || !(ev.files || ev.more)) return;
+    fe.artVer[ev.id] = (fe.artVer[ev.id] || 0) + 1;
+    fe.media.clear();
+    fe.descriptions.delete(ev.id);
+    fliperos.library.game(ev.id).then(d => { if (d) { g.art = d.art || g.art; g._sdk.art = g.art; } }).catch(() => {});
+  });
+
+  // The automatic scrape (the backend's or the service's) brought art: its
+  // games with the new address and their letters again (the open list's).
+  fliperos.on("art", ev => {
+    const ids = new Set(ev.items || []);
+    if (!ids.size) return;
+    ids.forEach(id => { fe.artVer[id] = (fe.artVer[id] || 0) + 1; fe.descriptions.delete(id); });
+    fe.media.clear();
+    fe.games.filter(g => ids.has(g.id)).slice(0, 40).forEach(g => {
+      fliperos.library.game(g.id).then(d => { if (d) { g.art = d.art || g.art; g._sdk.art = g.art; } }).catch(() => {});
+    });
+  });
+
+  // The Tab boxes (the automatic scrape and the BIOS downloader): read every
+  // second while the Tab is open.
+  fe.status = null;
+  let statusAt = -1e9;
+  // ── Tab > Frontend options > Frontend sounds (the classic one's sounds_act) ──
+  // Up and down the row, left and right the volume (on PAUSE MUSIC, on and
+  // off), 1 opens the picker (on volume rows, plays), 4 plays and 5 goes back
+  // to the default. Each change counts at once and is saved (the backend).
+  // ── Attract mode (attract_tick): idle ATTRACT s, a random game every STEP s ──
+  const ATTRACT = 60, ATTRACT_STEP = 30;
+  function attractTick(now) {
+    if (SHOT || now - (fe.last_input || fe.start) < ATTRACT || (fe.overlay && fe.overlay !== "guide") || fe.letter_mode || fe.picking) {
+      fe.attract_next = fe.attract_home = null;
+      return;
+    }
+    if (fe.attract_next != null && now < fe.attract_next) return;
+    if (fe.attract_next == null) fe.attract_home = [fe.cursor, fe.game()];
+    fe.attract_next = now + ATTRACT_STEP;
+    const picks = [];
+    fe.rows.forEach(([g, level, extra], i) => { if (!level && g && !(Array.isArray(extra) && extra[0] === "in") && i !== fe.cursor) picks.push(i); });
+    if (picks.length) { fe.overlay = null; fe.cursor = picks[Math.floor(Math.random() * picks.length)]; }
+  }
+
+  // The waking touch: the cursor goes back to where the person was, and the touch counts there.
+  function attractRestore() {
+    const home = fe.attract_home;
+    fe.attract_next = fe.attract_home = null;
+    if (!home) return;
+    const [cursor, game] = home;
+    const i = game ? fe.rows.findIndex(r => r[0] && r[0].id === game.id) : -1;
+    fe.cursor = i >= 0 ? i : Math.min(cursor, fe.rows.length - 1);
+  }
+
+  // ── The game's achievements (the trophy) ──
+  // ── The game's "+" page ──
+  // ── Tab > Hidden games: button 1 brings the picked one back ──
+
+  // ── The clones dialog (full screen and grid: a parent with clones) ──
+  function openClones(g, clones) {
+    const rows = [["MAIN SET", g]].concat(clones.map(c => [V.variant(c, g).toUpperCase(), c]));
+    fe.overlay = "clones";
+    fe.ov = { rows, sel: 0, prev: 0, sel_t: -9, t0: fe.clock(), origin: fe.sel_rect ? fe.sel_rect.slice() : null };
+  }
+
+  function clonesAct(a) {
+    const ov = fe.ov, n = ov.rows.length, now = fe.clock();
+    if (ov.pick_t || ov.close_t) return;
+    if (a === "up" || a === "down") {
+      ov.prev = V.clones_pos(ov, now); ov.sel_t = now;
+      ov.sel = (ov.sel + (a === "down" ? 1 : -1) + n) % n;
+    } else if (a === "b3" || a === "b6") {
+      ov.prev = V.clones_pos(ov, now); ov.sel_t = now;
+      ov.sel = Math.max(0, Math.min(n - 1, ov.sel + (a === "b3" ? -5 : 5)));
+    } else if (a === "b1") {
+      fe.version = ov.rows[ov.sel][1];
+      ov.pick_t = now;
+    } else if (a === "b2" || a === "esc") {
+      ov.close_t = now;
+    }
+  }
+
+  function clonesTick(now) {
+    const ov = fe.ov;
+    if (ov.pick_t && now >= ov.pick_t + V.CLONES_FLASH + V.CLONES_CLOSE) {
+      openGameMenu(fe.game(), true);
+    } else if (ov.close_t && now >= ov.close_t + V.CLONES_CLOSE) {
+      fe.overlay = null; fe.ov = null;
+    }
+  }
+
+  // ── The Tab menu (the game options and the frontend's, in frontend.json) ──
+  const COIN_MINUTES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 45, 50, 60];
+  const OPT = { mode: 5, transition: 6, clones: 7, folders: 8, hidden: 9, controls: 10, sounds: 11, power: 12, commercial: 13, coin: 14, tsounds: 15, theme: 16 };
+
+  // FRONTEND OPTIONS > THEME: the installed themes that have the frontend.
+  fe.themes = [];
+  fe.theme_pick = 0;
+  // This theme's settings (THEME OPTIONS): the view, each view's animation and
+  // THEME SOUNDS, in ~/.config/fliperos/themes/fliperos.json.
+  function saveTheme(patch) {
+    Object.assign(fe.theme_settings, patch);
+    return fliperos.settings.set(fe.theme_settings).catch(() => null);
+  }
+
+  function saveFrontend(data) {
+    return fliperos.call("frontend", { data }).then(r => {
+      if (r && "commercial" in r) {
+        fe.commercial = r.commercial;
+        fe.credit_until = Date.now() / 1000 + (r.credit || 0);
+      }
+      return r;
+    }).catch(() => null);
+  }
+  fe.saveFrontend = saveFrontend;
+
+  // The classic one's remember: where the cursor is (the view, the system, the
+  // game and each system's positions) in frontend.json, which opens it there again.
+  function remember() {
+    keepPosition();
+    const cat = fe.category(), g = fe.game();
+    return saveFrontend({ category: cat ? cat.key : "", game: g ? g.Name : "", positions: fe.positions });
+  }
+  fe.remember = remember;
+
+
+  // ── Tab > Classify, Rename and Delete this game ──
+  // ── The Tab: FliperOS's menu (fliperos.menu), the same in every theme, with
+  // this theme's THEME OPTIONS (the view and the view's animation) ──
+  function transitionItem() {
+    return { key: "transition", label: "TRANSITION",
+      values: V.TRANSITION_CHOICES[fe.mode].map(n => [n, V.TRANSITION_NAMES[n] || n.toUpperCase()]), value: V.transition(fe) };
+  }
+
+  function openMenu() {
+    const g = fe.game();
+    const items = [{ key: "mode", label: "VIEW", values: [["list", "LIST"], ["full", "FULL SCREEN"], ["flow", "GRID"]], value: fe.mode },
+      transitionItem()];
+    fe.overlay = "menu"; fe.ov = {};
+    fliperos.menu.open({
+      game: g ? g._sdk : null,
+      options: items,
+      background: (surf, t) => fe.bg.draw(surf, t),
+      onLeave: remember,
+      onOption(key, value) {
+        if (key === "mode") {
+          fe.setMode(value);
+          saveTheme({ mode: fe.mode });
+          Object.assign(items[1], transitionItem());   // the new view's animations
+        } else if (key === "transition") {
+          fe.transitions = Object.assign({}, fe.transitions, { [fe.mode]: value });
+          saveTheme({ transitions: fe.transitions });
+        }
+      },
+    }).then(r => {
+      fe.overlay = null; fe.ov = null;
+      if (!r) return;
+      const f = r.frontend || {};
+      const cur = fe.game();
+      let again = false;
+      if ("clones" in f) { fe.show_clones = f.clones; again = true; }
+      if ("folders" in f) { fe.group_folders = f.folders; again = true; }
+      if ("power_exit" in f) fe.power_exit = f.power_exit;
+      if ("coin_minutes" in f) fe.coin_minutes = f.coin_minutes;
+      if ("commercial" in f) {
+        fe.commercial = !!fliperos.boot.commercial;
+        fe.credit_until = Date.now() / 1000 + (fliperos.boot.credit || 0);
+      }
+      fe.sounds = fliperos.boot.sounds || fe.sounds;
+      if (fe.sounds) fe.theme_sounds_on = fe.sounds.theme_sounds_on !== false;
+      if (r.deleted) { stopVideo(); fe.media.clear(); }
+      if (r.refresh) openCategory(fe.cat, r.keep || (cur && !r.deleted ? cur.Name : null));
+      else if (again) rebuild(cur ? (cur.CloneOf && !fe.show_clones ? cur.CloneOf : cur.Name) : null);
+      if (r.say) fe.say(r.say[0], r.say[1]);
+    }).catch(() => { fe.overlay = null; fe.ov = null; });
+  }
+
+  // The viewing mode (list, full screen, grid), on the same game.
+  fe.setMode = function (mode) {
+    const g = fe.game();
+    fe.mode = mode;
+    rebuild(g ? g.Name : null);
+  };
+
+  function keepPosition() {
+    const g = fe.game(), cat = fe.category();
+    if (g && cat) fe.positions[cat.key] = g.Name;
+  }
+
+  // ── The controls ──
+  function move(d, wrap) {
+    if (!fe.rows.length) return;
+    const last = fe.rows.length - 1;
+    if (wrap !== false && d > 0 && fe.cursor === last) fe.cursor = 0;
+    else if (wrap !== false && d < 0 && fe.cursor === 0) fe.cursor = last;
+    else fe.cursor = Math.max(0, Math.min(last, fe.cursor + d));
+  }
+
+  function toggleRow() {
+    const row = fe.rows[fe.cursor];
+    if (!row) return false;
+    const [game, level, extra] = row;
+    if (!game && Array.isArray(extra) && extra[0] === "group") {
+      if (fe.groups_open.has(extra[1])) fe.groups_open.delete(extra[1]); else fe.groups_open.add(extra[1]);
+      rebuild();
+      return true;
+    }
+    if (fe.mode === "list" && game && level === 0 && Array.isArray(extra) && extra[0] !== "in" && extra.length && !fe.opened.has(game.Name)) {
+      fe.opened.add(game.Name);
+      rebuild(game.Name);
+      return true;
+    }
+    return false;
+  }
+
+  // Button 1 on a game: the game menu (in commercial mode without time, the notice).
+  function play() {
+    const g = fe.game();
+    if (!g) return;
+    const row = fe.rows[fe.cursor];
+    const clones = row && Array.isArray(row[2]) && row[2][0] !== "in" && row[2][0] !== "group" ? row[2] : null;
+    if (fe.mode !== "list" && fe.show_clones && clones && clones.length && !(fe.commercial && fe.left() <= 0)) {
+      openClones(g, clones);
+      return;
+    }
+    if (fe.commercial && fe.left() <= 0) {
+      fe.nag_at = fe.clock();
+      fe.say("INSERT COIN");
+      fliperos.buzz("error");
+      fliperos.sound("alert");
+      return;
+    }
+    openGameMenu(g, false);
+  }
+
+  // The game menu is FliperOS's (fliperos.menu.game), the same in every
+  // theme; the launch animation is this theme's: the TV switching off, over
+  // the screen with the menu as it was at PLAY.
+  function openGameMenu(g, keepDim) {
+    fe.overlay = "menu"; fe.ov = {};
+    fliperos.menu.game({ game: g._sdk, keep_dim: keepDim, background: (surf, t) => fe.bg.draw(surf, t) }).then(r => {
+      fe.overlay = null; fe.ov = null;
+      if (!r) return;
+      if ("favourite" in r) { g.Favourite = r.favourite ? "1" : ""; g._sdk.favourite = !!r.favourite; rebuild(g.Name); }
+      if (r.say) fe.say(r.say[0], r.say[1]);
+      if (r.action === "play") { fe.overlay = "launch"; fe.launch_anim = { start: performance.now() / 1000, frame: r.frame, done: false }; }
+    }).catch(() => { fe.overlay = null; fe.ov = null; });
+  }
+
+  // The TV switching off (the classic one's tv_off) and the game opening at its end.
+  function launchTick() {
+    const an = fe.launch_anim;
+    if (!an) return;
+    const age = performance.now() / 1000 - an.start;
+    if (an.frame) fe.back.blit(an.frame, [0, 0]);
+    V.tv_off(fe.back, age);
+    if (age >= V.TV.end && !an.done) {
+      an.done = true;
+      launchNow();
+    }
+  }
+
+  // The game menu: the pressed tile animates (POP_ACT) and only then comes the effect.
+  function toggleFav() {
+    const g = fe.game();
+    if (!g) return Promise.resolve(false);
+    return fliperos.favourite(g.id, g.Favourite !== "1").then(on => {
+      g.Favourite = on ? "1" : ""; g._sdk.favourite = !!on;
+      fe.say(on ? "ADDED TO FAVOURITES" : "REMOVED FROM FAVOURITES");
+      rebuild(g.Name);
+      return on;
+    });
+  }
+
+  function launchNow() {
+    const g = fe.game();
+    if (!g) return;
+    remember();
+    stopVideo();
+    fliperos.launch(g.id);
+  }
+
+  // ── The controls, as in the classic one: a touch plays its sound (sfx_for)
+  // and goes to act; holding repeats through inputTick (the SDK's repeats do
+  // not count here). Screenshots and tests press through fe.press.
+  const SOUND_OF = { up: "move", down: "move", left: "move", right: "move", b3: "move", b6: "move",
+    b1: "enter", start: "enter", tab: "enter", b4: "enter", b5: "enter", b2: "back" };
+  const ALERT_OVERLAYS = ["exit", "delete", "storage"];
+  const FIRST = 0.4, RATE0 = 6.0, RATE1 = 30.0;
+  const repeat = {};
+  fe.acc = 0;
+
+  function sfxFor(a) {
+    const event = SOUND_OF[a];
+    if (!event) return;
+    const o = fe.overlay, ov = fe.ov || {};
+    // Picking a shortcut's key or button, each press is the pick.
+    if (o === "exitkey" || o === "exitpad" || (o === "controls" && ov.wait)) return;
+    if (o === "clones" && (ov.pick_t || ov.close_t)) return;   // the press flashes and the dialog closes
+    if (o === "popup") {
+      if (ov.act) return;                       // the pressed tile is still animating
+      if (a === "b1") {
+        const tiles = fe.popup_tiles();
+        const tile = tiles.length ? tiles[((ov.sel % tiles.length) + tiles.length) % tiles.length] : null;
+        if (tile && tile.kind === "play") return;   // PLAY: only the "Open game" (at launch)
+      }
+    }
+    fliperos.sound(event);
+  }
+
+  function press(a) {
+    fe.last_input = fe.clock();
+    if (fe.attract_next != null) attractRestore();
+    sfxFor(a);
+    act(a);
+  }
+  fe.press = press;
+  fliperos.input.on(ev => { if (ev.type === "press" && !ev.repeat) press(ev.action); });
+
+  // The classic one's tick: the repeats while held, the acceleration and letter mode.
+  function inputTick() {
+    const now = performance.now() / 1000;
+    const dt = Math.min(0.1, now - (fe.last_tick == null ? now : fe.last_tick));
+    fe.last_tick = now;
+    const held = a => fliperos.input.held(a);
+    if (fe.overlay && !["filter", "classify", "rename", "more", "sndpick"].includes(fe.overlay)) return;
+    // Letter mode ends after LETTER_IDLE seconds without moving.
+    if (fe.letter_mode && held("up") == null && held("down") == null && fe.clock() - fe.letter_mode.last > LETTER_IDLE) {
+      fe.letter_mode = null; fe.letter = null;
+    }
+    for (const a of ["up", "down"]) {
+      const h = held(a);
+      if (h == null) { delete repeat[a]; continue; }
+      if (fe.overlay) {
+        // In the menus, the plain repeat (no acceleration).
+        if (!(a in repeat)) repeat[a] = now + FIRST;
+        else if (now >= repeat[a]) { repeat[a] = now + 0.12; fliperos.sound("move"); act(a); }
+        continue;
+      }
+      const step = a === "down" ? 1 : -1;
+      if (fe.letter_mode) {
+        // Holding in letter mode: repeats the letter, slowly and then faster.
+        const lheld = fe.clock() - fe.letter_mode.press;
+        if (lheld >= FIRST && now >= (repeat[a] || 0)) {
+          const rate = lheld < LSPEEDUP ? LRATE0 : Math.min(LRATE1, LRATE0 + (lheld - LSPEEDUP) * 9);
+          letterJump(step, false);
+          fliperos.sound("move");
+          repeat[a] = now + 1 / rate;
+        }
+      } else if (h >= LETTERS) {
+        // 3 s holding: letter mode starts, already moving.
+        fe.letter_mode = { press: fe.clock() - FIRST, last: fe.clock() };
+        letterJump(step, false);
+        fliperos.sound("move");
+        repeat[a] = now + 1 / LRATE0;
+      } else if (h >= FIRST) {
+        const k = Math.min(1, (h - FIRST) / (LETTERS - FIRST));
+        fe.acc += (RATE0 + (RATE1 - RATE0) * Math.pow(k, 1.5)) * dt;
+        const n = Math.trunc(fe.acc);
+        if (n) {
+          fe.acc -= n;
+          const before = fe.cursor;
+          move(step * n * (fe.mode === "flow" ? V.GRID_COLS : 1), false);
+          // Holding: one tick only when the list moved (at its end, nothing).
+          if (fe.cursor !== before) { fliperos.buzz("up"); fliperos.sound("move"); }
+        }
+      }
+    }
+    for (const [a, gap] of [["left", 0.5], ["right", 0.5], ["b3", 0.18], ["b6", 0.18]]) {
+      const h = held(a);
+      if (h == null || fe.overlay) continue;
+      if (h >= gap && now >= (repeat[a] || 0)) {
+        repeat[a] = now + (a === "left" || a === "right" ? 0.35 : 0.15);
+        sfxFor(a);
+        act(a);
+      }
+    }
+  }
+
+  function act(a) {
+    if (fe.overlay) { overlayAct(a); return; }
+    listAct(a);
+  }
+
+  function overlayAct(a) {
+    if (fe.overlay === "guide") {
+      // The controls guide: the directions do nothing; any other button closes it.
+      if (!["up", "down", "left", "right"].includes(a)) { fe.overlay = null; fe.ov = null; }
+      return;
+    }
+    if (fe.overlay === "clones") { clonesAct(a); return; }
+    if (fe.overlay === "filter") { filterAct(a); return; }
+    if (fe.overlay === "exit") {
+      if (["left", "right", "up", "down"].includes(a)) fe.ov.sel ^= 1;
+      else if (a === "b1") {
+        if (fe.ov.sel === 0) {
+          if (!SHOT) fliperos.marquee("home").catch(() => {});
+          remember().then(() => fliperos.exit());
+        }
+        else { fe.overlay = null; fe.ov = null; }
+      }
+      else if (a === "b2") { fe.overlay = null; fe.ov = null; }
+      return;
+    }
+  }
+
+  function listAct(a) {
+    if (fe.picking) {
+      // The ribbon moving: left and right go on in it, 1 picks, 2 goes back to
+      // the previous system; another button picks and does what it does.
+      if (a === "left" || a === "right") { switchCategory(a === "right" ? 1 : -1); return; }
+      if (a === "b2") { cancelPick(); return; }
+      pickCategory(a === "b1");
+      if (a === "b1") { return; }
+    }
+    const nowc = fe.clock();
+    if (fe.ribbon_until > nowc + RIBBON_FADE && fe.ribbon_until !== Infinity) {
+      // The ribbon still showing with the number of games: moving the list closes it.
+      fe.ribbon_until = nowc + RIBBON_FADE;
+      if (fe.intro && fe.intro.start > fe.ribbon_until) fe.intro.start = fe.ribbon_until;
+    }
+    const page = { list: ROWS_PAGE, full: 1, flow: V.GRID_COLS * (fe.vertical ? 3 : 2) }[fe.mode];
+    if (fe.letter_mode && (a === "up" || a === "down")) {
+      // In letter mode, each touch moves one letter; holding repeats it (inputTick).
+      fe.letter_mode.press = fe.clock();
+      letterJump(a === "down" ? 1 : -1, true);
+      repeat[a] = performance.now() / 1000 + FIRST;
+      return;
+    }
+    if (fe.letter_mode) { fe.letter_mode = null; fe.letter = null; }
+    if (a === "up" || a === "down") {
+      move((a === "down" ? 1 : -1) * (fe.mode === "flow" ? V.GRID_COLS : 1));
+      repeat[a] = performance.now() / 1000 + FIRST;
+      fe.acc = 0;
+    }
+    else if (a === "b3") move(-page);
+    else if (a === "b6") move(page);
+    else if (a === "left" || a === "right") {
+      const step = a === "right" ? 1 : -1;
+      if (fe.mode === "flow") {
+        const col = fe.cursor % V.GRID_COLS;
+        const edge = (step < 0 && col === 0) || (step > 0 && (col === V.GRID_COLS - 1 || fe.cursor === fe.rows.length - 1));
+        if (!edge) { move(step); return; }
+      }
+      switchCategory(step);
+    } else if (a === "start") {
+      fe.setMode(MODES[(MODES.indexOf(fe.mode) + 1) % MODES.length]);
+      fe.say(MODE_NAMES[fe.mode]);
+      saveTheme({ mode: fe.mode });
+    } else if (a === "tab") {
+      openMenu();
+    } else if (a === "b1") {
+      if (!toggleRow()) play();
+    } else if (a === "b2") {
+      // In an open group, clone or folder: closes it and goes back to the header
+      // (or the parent); otherwise asks whether to leave. In commercial mode
+      // (kiosk) the customer does not close the frontend.
+      const row = fe.rows[fe.cursor] || [null, 0, null];
+      const [g, level, parent] = row;
+      const headOf = key => Math.max(0, fe.rows.findIndex(([g0, , e]) => !g0 && isGroupHead(e) && e[1] === key));
+      if (isGroupItem(parent)) {
+        fe.groups_open.delete(parent[1]);
+        rebuild();
+        fe.cursor = headOf(parent[1]);
+        fe.closed_group = fe.clock();
+      } else if (level) {
+        const owner = parent === "main" ? g : parent;
+        fe.opened.delete(owner.Name);
+        rebuild(owner.Name);
+        fe.closed_group = fe.clock();
+      } else if (inFolder(row)) {
+        const key = inFolder(row);
+        fe.groups_open.delete(key);
+        rebuild();
+        fe.cursor = headOf(key);
+        fe.closed_group = fe.clock();
+      } else if (fe.closeParty && fe.closeParty(row)) {
+        fe.closed_group = fe.clock();
+      } else if (!fe.commercial) {
+        fe.overlay = "exit"; fe.ov = { sel: 1 };
+      }
+    } else if (a === "b4") {
+      toggleFav();
+    } else if (a === "b5") {
+      openFilters();
+    } else if (a === "esc" && fe.commercial && fe.clock() - (fe.closed_group || 0) > 0.3) {
+      // The keyboard's Esc (the operator) closes the frontend even in commercial
+      // mode; the controller's button 2 (the customer) does not.
+      fe.overlay = "exit"; fe.ov = { sel: 1 };
+    }
+  }
+
+  fliperos.on("credit", ev => {
+    fe.credit_until = Date.now() / 1000 + (ev.left || 0);
+    if (ev.coin) fe.coin_at = fe.clock();
+    if (ev.nag) fe.nag_at = fe.clock();
+  });
+  fliperos.on("library", async () => {
+    keepPosition();
+    const key = fe.category() ? fe.category().key : null;
+    const g = fe.game();
+    if (fe.picking) cancelPick();
+    try { fe.cats = (await fliperos.library.categories()).filter(c => c.count !== 0); } catch (_) { /* */ }
+    const i = Math.max(0, fe.cats.findIndex(c => c.key === key));
+    await openCategory(i, g ? g.Name : null);
+    const name = catName(fe.cat);
+    if (name && name !== fe.announced) marqueeLogo(name, "", 1);
+  });
+  fliperos.on("notice", ev => fe.say(String(ev.text || "").toUpperCase(), ev.seconds || 1.6));
+  // A new music track: the "NOW PLAYING" bar (counting from the first frame that draws it).
+  fliperos.on("music", ev => { if (ev.title) fe.nowplaying = [String(ev.title), null]; });
+
+  fliperos.state.provider = () => {
+    keepPosition();
+    const cat = fe.category();
+    return { cat: cat && cat.key, mode: fe.mode, positions: fe.positions, opened: [...fe.opened], groups: [...fe.groups_open] };
+  };
+
+  // ── The loop ──
+  function frame() {
+    const now = SHOT ? fe.start : performance.now() / 1000;
+    if (fe.overlay === "clones") clonesTick(performance.now() / 1000);
+    if (fe.version && !fe.overlay) fe.version = null;   // nothing uses the picked version any more
+    if (fe.picking && fe.clock() - fe.pick_at >= PICK_WAIT) pickCategory(false);
+    inputTick();
+    windowTick(fe.clock());
+    if (fe.overlay !== fe.last_overlay) {
+      if (ALERT_OVERLAYS.includes(fe.overlay)) fliperos.sound("alert");
+      fe.last_overlay = fe.overlay;
+    }
+    attractTick(fe.clock());
+    marqueeIdle(fe.clock());
+    const paid = fe.commercial && fe.left() > 0;
+    if (fe.paid && !paid) fe.say("TIME IS UP - INSERT COIN", 3);
+    fe.paid = paid;
+    autoScrapeTick(fe.clock());
+    V.draw(fe, now);
+    launchTick();
+    if (!fe.video_used && player.want) { player.want = null; stopVideo(); }
+    requestAnimationFrame(frame);
+  }
+
+  async function startUp() {
+    const boot = await fliperos.start();
+    fe.sounds = boot.sounds || null;
+    if (boot.screen && boot.screen.vertical) {
+      // Upright: the 240x320 screen, and the ones born lying down (before boot)
+      // at the new size.
+      T.set_orientation(boot.screen.orientation);
+      canvas.width = T.WIDTH; canvas.height = T.HEIGHT;
+      back.ctx.imageSmoothingEnabled = false;
+      fe.ui = new PG.Surface(T.WIDTH, T.HEIGHT);
+      fe.top_layer = new PG.Surface(T.WIDTH, T.HEIGHT);
+    }
+    fe.bg = BG.pick(SHOT ? "stars7" : null);
+    const cfg = boot.frontend || {};
+    const st = boot.state || {};
+    fe.positions = Object.assign({}, cfg.positions || {}, boot.returned ? st.positions || {} : {});
+    if (boot.returned) {
+      (st.opened || []).forEach(n => fe.opened.add(n));
+      (st.groups || []).forEach(k => fe.groups_open.add(k));
+    }
+    fe.show_clones = cfg.clones !== false;
+    const ts = (boot.theme && boot.theme.settings && typeof boot.theme.settings === "object") ? boot.theme.settings : {};
+    fe.theme_settings = Object.assign({}, ts);
+    fe.theme_name = (boot.theme && boot.theme.name) || "";
+    fe.theme_sounds_on = ts.sounds !== false;
+    fe.transitions = ts.transitions && typeof ts.transitions === "object" ? ts.transitions
+      : cfg.transitions && typeof cfg.transitions === "object" ? cfg.transitions : {};
+    fe.group_folders = !!cfg.folders;
+    fe.power_exit = cfg.power_exit !== false;
+    fe.coin_minutes = COIN_MINUTES.includes(cfg.coin_minutes) ? cfg.coin_minutes : 5;
+    fe.mode = boot.returned && MODES.includes(st.mode) ? st.mode : MODES.includes(ts.mode) ? ts.mode
+      : MODES.includes(cfg.mode) ? cfg.mode : "list";
+    fe.vertical = !!(boot.screen && boot.screen.vertical);
+    fe.commercial = !!boot.commercial;
+    fe.credit_until = Date.now() / 1000 + (boot.credit || 0);
+    fe.filters = await fliperos.library.filters();
+    if (!fe.filters.some(n => n.toLowerCase() === "all games")) fe.filters.unshift("All games");
+    fe.filter_by = cfg.filters && typeof cfg.filters === "object" ? Object.assign({}, cfg.filters) : {};
+    fe.ctrl_by = cfg.control_filters && typeof cfg.control_filters === "object" ? Object.assign({}, cfg.control_filters) : {};
+    fe.cats = (await fliperos.library.categories()).filter(c => c.count !== 0);
+    const want = (boot.returned && st.cat) || cfg.category;
+    const i = Math.max(0, fe.cats.findIndex(c => c.key === want));
+    await openCategory(i, params.get("game") || null);
+    // The marquee with the current system (on opening and on returning from a
+    // game: the game watcher's "end" does not always arrive).
+    marqueeLogo(catName(fe.cat), "", 1);
+    // The controls guide when the frontend opens (not when returning from a game).
+    try { fe.guide = await fliperos.controls(); } catch (e) { fe.guide = null; }
+    if (fe.guide && (boot.first || params.get("guide") === "1") && !boot.returned) { fe.overlay = "guide"; fe.ov = {}; }
+    requestAnimationFrame(frame);
+    fliperos.ready();
+  }
+  startUp().catch(e => fliperos.log("start: " + e));
+})();

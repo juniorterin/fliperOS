@@ -105,7 +105,7 @@ USER = ENV("FLIPEROS_USER", "fliperos")
 BIN = ENV("FLIPEROS_BIN", "/opt/fliperos/bin")
 SUFFIX = ".fliperos-customgame.zip"
 # O nome de um pacote de ROM (config/fliperos-rompack), na mesma pasta.
-ROMPACK_RE = re.compile(r"^.+\.fliperos-(?!customgame\.)[a-z0-9][a-z0-9_-]*\.zip$")
+ROMPACK_RE = re.compile(r"^.+\.fliperos-(?!customgame\.|theme\.)[a-z0-9][a-z0-9_-]*\.zip$")
 FORMAT = "1"
 
 IMAGE_EXTS = ("png", "jpg", "jpeg", "webp", "gif")

@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""A casca das telas em HTML (docs/wiki/Themes.md): um Qt WebEngine (o
+Chromium do Qt) desenhando direto no KMS (eglfs_kms), sem X e sem compositor.
+
+O backend (gui/fliperos-ui) a abre e a fecha: fecha antes de um jogo (o video
+fica para ele) e abre de novo depois. Ela so mostra a pagina do tema:
+
+- a pagina e desenhada no tamanho logico (--logical, 320x240 no padrao)
+  dentro de uma camada do Qt Quick, que a GPU estica ate o modo da tela sem
+  filtro (2x1 no 240p, 2x2 no 480i) e gira no monitor em pe (--rotate);
+- a entrada do Qt fica desligada: os controles sao lidos pelo backend e
+  chegam a pagina pelo WebSocket;
+- a rede: so o proprio backend (127.0.0.1:--port). Tres camadas: o
+  interceptor abaixo, um proxy morto para o resto e um DNS que nao resolve
+  nada. O tema nunca alcanca a internet nem a rede de casa.
+
+Rodar sob o fliperos-kms-run (o QT_QPA_PLATFORM=eglfs, o filtro do 480i e a
+cor). SIGUSR1 grava o quadro em $XDG_RUNTIME_DIR/fliperos-ui-shot.png (os
+prints e os testes: o kmsgrab nao le o video de toda placa); SIGUSR2 poe o
+texto e o tamanho da pagina no log.
+"""
+import argparse
+import glob
+import json
+import os
+import signal
+import sys
+import tempfile
+import time
+
+T0 = time.time()
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--url", required=True)
+ap.add_argument("--port", type=int, required=True)
+ap.add_argument("--logical", default="320x240", help="o tamanho da pagina; 'native' = o da tela")
+ap.add_argument("--rotate", type=int, default=0, choices=(0, 90, -90))
+ap.add_argument("--smooth", action="store_true", help="esticar com filtro (o padrao e sem: pixel nitido)")
+ap.add_argument("--shot", default="", help="grava o quadro neste PNG em --shot-at segundos")
+ap.add_argument("--shot-at", type=float, default=3.0)
+ap.add_argument("--dump-at", type=float, default=0.0, help="grava o texto da pagina no log (os testes)")
+ap.add_argument("--quit-at", type=float, default=0.0, help="sai depois de tantos segundos (os testes)")
+ap.add_argument("--flags", default="", help="flags extras do Chromium")
+args = ap.parse_args()
+
+
+def log(kind, **kw):
+    kw.update(kind=kind, t=round(time.time() - T0, 3))
+    print(json.dumps(kw, ensure_ascii=False), file=sys.stderr, flush=True)
+
+
+# ── O modo da tela ───────────────────────────────────────────────────
+# O nome que o Qt da a cada saida (qkmsdevice.cpp: o tipo e o numero do
+# conector), a partir do que o kernel chama de outro jeito (/sys/class/drm).
+QT_TYPE = {"VGA": "VGA", "DVI-I": "DVI", "DVI-D": "DVI", "DVI-A": "DVI", "Composite": "Composite",
+           "SVIDEO": "TV", "LVDS": "LVDS", "Component": "CTV", "DIN": "DIN", "DP": "DP", "HDMI-A": "HDMI",
+           "HDMI-B": "HDMI", "TV": "TV", "eDP": "eDP", "Virtual": "Virtual", "DSI": "DSI", "DPI": "DPI"}
+
+
+def kms_config():
+    """O QT_QPA_EGLFS_KMS_CONFIG: cada saida ligada no modo em que ja esta (o
+    do boot, que o Setup escolheu; o padrao do Qt seria o "preferido" do
+    EDID), sem cursor de hardware, em XRGB8888 (a Intel Ironlake nao abre o
+    ARGB). As desligadas ficam de fora (o fliperos-kms-run ja desligou os
+    monitores extras)."""
+    outputs = []
+    for status in sorted(glob.glob("/sys/class/drm/card[0-9]*-*/status")):
+        try:
+            with open(status) as f:
+                if f.read().strip() != "connected":
+                    continue
+        except OSError:
+            continue
+        name = os.path.basename(os.path.dirname(status)).split("-", 1)[1]   # VGA-1, DVI-I-1, HDMI-A-1
+        kind, _, number = name.rpartition("-")
+        # O nome do Qt e, por garantia, os outros jeitos de escrever (o que
+        # nao casa com nenhuma saida e ignorado).
+        for candidate in dict.fromkeys((QT_TYPE.get(kind, kind) + number, kind + number, name)):
+            outputs.append({"name": candidate, "mode": "current", "format": "xrgb8888"})
+    return {"hwcursor": False, "outputs": outputs}
+
+
+if os.environ.get("QT_QPA_PLATFORM", "eglfs") == "eglfs" and not os.environ.get("QT_QPA_EGLFS_KMS_CONFIG"):
+    fd, path = tempfile.mkstemp(prefix="fliperos-ui-kms-", suffix=".json",
+                                dir=os.environ.get("XDG_RUNTIME_DIR") or None)
+    with os.fdopen(fd, "w") as f:
+        json.dump(kms_config(), f)
+    os.environ["QT_QPA_EGLFS_KMS_CONFIG"] = path
+os.environ["QT_QPA_EGLFS_DISABLE_INPUT"] = "1"
+os.environ["QT_QPA_EGLFS_HIDECURSOR"] = "1"
+os.environ.setdefault("QT_QPA_EGLFS_INTEGRATION", "eglfs_kms")
+os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.*=false;js.warning=false")
+
+# As flags do Chromium vao como argumentos do app, cada uma inteira (a
+# variavel QTWEBENGINE_CHROMIUM_FLAGS corta nos espacos, e a regra do DNS tem
+# espacos).
+flags = [
+    "--proxy-server=http://127.0.0.1:9",
+    "--proxy-bypass-list=127.0.0.1",
+    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+    "--ignore-gpu-blocklist",
+    "--autoplay-policy=no-user-gesture-required",
+    # Sem o antialias subpixel (LCD): no tubo ele vira franja colorida.
+    "--disable-lcd-text",
+    "--disable-features=MediaRouter,DialMediaRouteProvider,Translate,AutofillServerCommunication",
+    "--disable-background-networking",
+    "--disable-sync",
+    "--no-pings",
+]
+flags += args.flags.split()
+
+from PyQt5.QtCore import QCoreApplication, QMetaObject, QObject, Qt, QTimer, QUrl, pyqtSlot  # noqa: E402
+from PyQt5.QtWebEngine import QtWebEngine  # noqa: E402
+from PyQt5.QtWebEngineCore import QWebEngineUrlRequestInterceptor  # noqa: E402
+from PyQt5.QtWebEngineWidgets import QWebEngineProfile  # noqa: E402
+from PyQt5.QtWidgets import QApplication  # noqa: E402
+from PyQt5.QtQml import QQmlApplicationEngine  # noqa: E402
+from PyQt5.QtQuick import QQuickWindow  # noqa: E402,F401 (a raiz vira QQuickWindow: grabWindow)
+
+QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
+QCoreApplication.setOrganizationName("fliperos")
+QCoreApplication.setApplicationName("fliperos-ui-shell")
+QtWebEngine.initialize()
+app = QApplication(sys.argv[:1] + flags)
+PORT = args.port
+
+
+class Gate(QWebEngineUrlRequestInterceptor):
+    """So o backend (http e ws do 127.0.0.1:PORT), data: e blob:."""
+
+    def interceptRequest(self, info):
+        url = info.requestUrl()
+        scheme = url.scheme()
+        if scheme in ("data", "blob"):
+            return
+        if scheme in ("http", "ws") and url.host() == "127.0.0.1" and url.port() == PORT:
+            return
+        info.block(True)
+        log("blocked", url=url.toString()[:200])
+
+
+gate = Gate()
+profile = QWebEngineProfile.defaultProfile()
+if hasattr(profile, "setUrlRequestInterceptor"):
+    profile.setUrlRequestInterceptor(gate)
+else:
+    profile.setRequestInterceptor(gate)
+# Nada em disco do cache (o cartao SD/CF agradece); o localStorage fica.
+profile.setHttpCacheType(QWebEngineProfile.MemoryHttpCache)
+
+
+class Shell(QObject):
+    crashes = 0
+
+    @pyqtSlot(int)
+    def loaded(self, status):
+        log("load", status=status)
+
+    @pyqtSlot(int, str, int, str)
+    def console(self, level, message, line, source):
+        log("console", level=level, msg=message[:2000], line=line, src=source[-80:])
+
+    @pyqtSlot(int, int)
+    def crashed(self, status, code):
+        # O processo da pagina caiu: carrega de novo (o tema pega o estado no
+        # backend); caindo sempre, sai e o backend decide.
+        Shell.crashes += 1
+        log("render-crash", status=status, code=code, count=Shell.crashes)
+        if Shell.crashes > 3:
+            app.exit(3)
+        else:
+            QTimer.singleShot(300, lambda: web.reload() if web is not None else None)
+
+    @pyqtSlot(str)
+    def text(self, body):
+        log("dump", body=body[:4000])
+
+
+shell = Shell()
+screen = app.primaryScreen()
+sw, sh = screen.size().width(), screen.size().height()
+if args.logical == "native":
+    lw, lh = (sh, sw) if args.rotate else (sw, sh)
+else:
+    lw, lh = (int(v) for v in args.logical.lower().split("x"))
+engine = QQmlApplicationEngine()
+ctx = engine.rootContext()
+ctx.setContextProperty("shell", shell)
+ctx.setContextProperty("lw", lw)
+ctx.setContextProperty("lh", lh)
+ctx.setContextProperty("rot", args.rotate)
+ctx.setContextProperty("smoothLayer", args.smooth)
+ctx.setContextProperty("startUrl", QUrl(args.url))
+engine.load(QUrl.fromLocalFile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "uishell.qml")))
+if not engine.rootObjects():
+    log("qml-failed")
+    sys.exit(4)
+win = engine.rootObjects()[0]
+web = win.findChild(QObject, "web")
+log("window", screen=[sw, sh], refresh=round(screen.refreshRate(), 3), logical=[lw, lh], rotate=args.rotate)
+
+
+def shot(path):
+    img = win.grabWindow()
+    ok = img.save(path)
+    log("shot", path=path, ok=ok, size=[img.width(), img.height()])
+
+
+pending_shot = []
+signal.signal(signal.SIGTERM, lambda *_: app.quit())
+signal.signal(signal.SIGINT, lambda *_: app.quit())
+signal.signal(signal.SIGUSR1, lambda *_: pending_shot.append(
+    os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "fliperos-ui-shot.png")))
+pending_dump = []
+signal.signal(signal.SIGUSR2, lambda *_: pending_dump.append(1))
+
+
+def tick():
+    # O Python so trata os sinais quando o laco do Qt o deixa rodar.
+    while pending_shot:
+        shot(pending_shot.pop())
+    if pending_dump:
+        pending_dump.clear()
+        QMetaObject.invokeMethod(win, "dump")
+
+
+timer = QTimer()
+timer.timeout.connect(tick)
+timer.start(150)
+if args.shot:
+    QTimer.singleShot(int(args.shot_at * 1000), lambda: shot(args.shot))
+if args.dump_at:
+    QTimer.singleShot(int(args.dump_at * 1000), lambda: QMetaObject.invokeMethod(win, "dump"))
+if args.quit_at:
+    QTimer.singleShot(int(args.quit_at * 1000), app.quit)
+rc = app.exec_()
+log("exit", rc=rc)
+path = os.environ.get("QT_QPA_EGLFS_KMS_CONFIG", "")
+if os.path.basename(path).startswith("fliperos-ui-kms-"):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+sys.exit(rc)

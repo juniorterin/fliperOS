@@ -1615,10 +1615,10 @@ class RomFoldersTests(unittest.TestCase):
     def test_cheats_folder_is_one_more_user_folder(self):
         # O Folders do Setup (custom folder), o painel web e o Samba a conhecem como as outras.
         folders = (ROOT / 'fliperos-setup/lib/folders.sh').read_text()
-        self.assertIn('FOLDERS_NAMES="roms bios media nvram save cheats splashscreen"', folders)
+        self.assertIn('FOLDERS_NAMES="roms bios media nvram save cheats splashscreen themes"', folders)
         self.assertIn('cheats) echo "cheat files" ;;', folders)
         self.assertRegex(folders, r'(?m)^    roms \| bios \| media \| nvram \| cheats \| .*\| cheats/retroarch\) return 0 ;;$')
-        self.assertRegex((ROOT / 'config/fliperos-web').read_text(), r'"roms bios media nvram save cheats splashscreen home"')
+        self.assertRegex((ROOT / 'config/fliperos-web').read_text(), r'"roms bios media nvram save cheats splashscreen themes home"')
 
     def test_old_mame_ini_gets_the_cheats_on(self):
         # Um mame.ini de antes tem o "cheat 0" do -createconfig: passa para o 1.
@@ -2001,7 +2001,7 @@ class RomFoldersTests(unittest.TestCase):
         self.assertIn('Dreamcast.BiosPath = /home/fliperos/bios/dc', flycast)
         self.assertIn('FLYCAST_BIOS_PATH=', (ROOT / 'config/fliperos-x11-run').read_text())
         smb = (ROOT / 'config/smb.conf').read_text()
-        for share in ('roms', 'bios', 'media', 'nvram', 'save', 'cheats', 'config', 'splashscreen'):
+        for share in ('roms', 'bios', 'media', 'nvram', 'save', 'cheats', 'config', 'splashscreen', 'themes'):
             self.assertIn('[%s]\n' % share, smb)
             self.assertIn('path = /home/fliperos/%s\n' % share, smb)
         self.assertIn('wide links = yes', smb)
@@ -7198,8 +7198,12 @@ class FrontendDataTests(unittest.TestCase):
         # linha dos dois some e os icones ocupam o lugar dela.
         view = (ROOT / 'fliperos-setup/gui/feview.py').read_text()
         draw = view.split('def draw_list(')[1].split('\ndef ')[0]
-        self.assertIn('facts = facts_line(game)\n        if facts:\n            W.text(s, fit(facts, pw), T.YELLOW, px, y)\n'
+        # (o que nao cabe corre, nunca cortado)
+        self.assertIn('facts = facts_line(game)\n        if facts:\n'
+                      '            # O ano e o fabricante que nao cabem correm, nunca cortados.\n'
+                      '            ticker(s, text_img(facts.upper(), T.YELLOW), px, y, pw, now)\n'
                       '            y += 12\n', draw)
+        self.assertNotIn('fit(facts', view)
         vertical = view.split('def list_info_vertical(')[1].split('\ndef ')[0]
         self.assertIn('if facts:\n        ticker(ui, text_img(facts.upper(), T.YELLOW), x, y + 1, w, now)\n        y += 14', vertical)
         full = view.split('def draw_full(')[1].split('\ndef ')[0]
@@ -7269,6 +7273,146 @@ class FrontendDataTests(unittest.TestCase):
             got.clear()
             fd.scrape(Lib(), game)
             self.assertEqual(len(got), 5)
+        finally:
+            fd.download = old
+            os.environ.pop('FLIPEROS_HOME', None)
+
+    def test_a_web_page_is_not_kept_as_a_picture(self):
+        # O Arcade Database responde 200 com a pagina inicial (HTML) para um
+        # set que nao conhece (Odin, Planet Harriers): gravada como .png, o
+        # tema mostrava uma imagem quebrada e o scrape nao buscava de novo.
+        fd = self.fd
+        page = b"<!DOCTYPE HTML><html><head><title>Arcade Database</title></head>" + b" " * 200
+        png = b"\x89PNG\r\n\x1a\n" + b"\0" * 100
+        self.assertFalse(fd.media_bytes_ok(page, "/m/snap/odin/pharrier.png"))
+        self.assertFalse(fd.media_bytes_ok(page, "/m/preview/odin/pharrier.mp4"))
+        self.assertFalse(fd.media_bytes_ok(png, "/m/preview/odin/pharrier.mp4"))
+        for data in (png, b"\xff\xd8\xff\xe0" + b"\0" * 100, b"GIF89a" + b"\0" * 100,
+                     b"RIFF\0\0\0\0WEBPVP8 " + b"\0" * 100, b"BM" + b"\0" * 100):
+            self.assertTrue(fd.media_bytes_ok(data, "/m/box/mame/sf2.png"), data[:12])
+        for data in (b"\0\0\0\x18ftypisom" + b"\0" * 100, b"\x1a\x45\xdf\xa3" + b"\0" * 100,
+                     b"RIFF\0\0\0\0AVI LIST" + b"\0" * 100):
+            self.assertTrue(fd.media_bytes_ok(data, "/m/preview/mame/sf2.mp4"), data[:12])
+
+        import urllib.request
+
+        class Res:
+            headers = {}
+
+            def __init__(self, data):
+                self.data = data
+
+            def read(self, n):
+                return self.data[:n]
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        target = os.path.join(tmp, "snap", "odin", "pharrier.png")
+        old = urllib.request.urlopen
+        try:
+            urllib.request.urlopen = lambda req, timeout=0: Res(page)
+            self.assertFalse(fd.download("https://adb.example/x.png", target))
+            self.assertFalse(os.path.exists(target))
+            urllib.request.urlopen = lambda req, timeout=0: Res(png)
+            self.assertTrue(fd.download("https://adb.example/x.png", target))
+            self.assertEqual(open(target, "rb").read(), png)
+        finally:
+            urllib.request.urlopen = old
+
+    def test_update_136_removes_the_pages_already_saved_as_pictures(self):
+        # As que o scrape ja tinha gravado saem (o scrape busca de novo); um
+        # PNG de verdade, um arquivo que nao e de midia e as pastas de fora
+        # (~/media/snap como link para outro disco) ficam como estavam.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            media = tmp / 'media'
+            (media / 'box' / 'odin').mkdir(parents=True)
+            (tmp / 'disk' / 'odin').mkdir(parents=True)
+            (media / 'snap').symlink_to(tmp / 'disk')
+            page = b'<!DOCTYPE HTML><html><head><title>Arcade Database</title>'
+            png = b'\x89PNG\r\n\x1a\n' + b'\0' * 64
+            (media / 'box/odin/pharrier.png').write_bytes(page)
+            (media / 'box/odin/airtrix.png').write_bytes(png)
+            (media / 'box/odin/readme.txt').write_bytes(page)
+            (tmp / 'disk/odin/pharrier.png').write_bytes(b'\n  <html>')
+            (tmp / 'disk/odin/swracer.mp4').write_bytes(b'<?xml version="1.0"?>')
+            r = subprocess.run(['bash', str(ROOT / 'updates/0136.sh')], capture_output=True, text=True,
+                               env=dict(os.environ, FLIPEROS_HOME=str(tmp)))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn('3 web pages saved as pictures or videos removed', r.stdout)
+            self.assertFalse((media / 'box/odin/pharrier.png').exists())
+            self.assertFalse((tmp / 'disk/odin/pharrier.png').exists())
+            self.assertFalse((tmp / 'disk/odin/swracer.mp4').exists())
+            self.assertEqual((media / 'box/odin/airtrix.png').read_bytes(), png)
+            self.assertTrue((media / 'box/odin/readme.txt').exists())
+            self.assertTrue((media / 'snap').is_symlink())
+            # Sem ~/media, nada a fazer.
+            r = subprocess.run(['bash', str(ROOT / 'updates/0136.sh')], capture_output=True, text=True,
+                               env=dict(os.environ, FLIPEROS_HOME=str(tmp / 'nobody')))
+            self.assertEqual((r.returncode, r.stdout), (0, ''))
+
+    def test_arcade_database_gzip_answer_and_the_moved_decal(self):
+        # Desde 2026-11 o Arcade Database manda o JSON com Content-Encoding:
+        # gzip mesmo sem pedir (o urllib nao descompacta: o json.loads caia e
+        # o scrape parava antes das imagens) e o decal mudou de endereco.
+        import gzip
+        fd, web = self.fd, self.fd.web
+
+        class Res:
+            def __init__(self, data, encoding=None):
+                self.data, self.headers = data, ({'Content-Encoding': encoding} if encoding else {})
+
+            def read(self, n):
+                return self.data[:n]
+
+        body = b'{"result": [{"title": "Street Fighter II"}]}'
+        self.assertEqual(web.http_body(Res(gzip.compress(body), 'gzip'), 1 << 20), body)
+        self.assertEqual(web.http_body(Res(body), 1 << 20), body)
+        with self.assertRaises(ValueError):
+            web.http_body(Res(b'not gzip', 'gzip'), 1 << 20)
+
+        class Info:
+            cache = {}
+            answer = None
+
+            def path(self, *a):
+                return None
+
+            def arcade(self, *a):
+                if isinstance(self.answer, Exception):
+                    raise self.answer
+                return self.answer, None
+
+        class Lib:
+            info = Info()
+
+            def media(self, game, kind):
+                return None
+
+            def video(self, game):
+                return None
+
+        game = {'Name': 'sf2', '_system': {'key': 'mame', 'arcade': True}}
+        urls = []
+        old = fd.download
+        try:
+            os.environ['FLIPEROS_HOME'] = '/nonexistent'
+            fd.PACKS_FILE = '/nonexistent'
+            fd.download = lambda url, path: urls.append(url) or url.endswith('/decal')
+            # A resposta quebrada nao derruba o scrape (os pacotes ainda vem).
+            Lib.info.answer = ValueError('Expecting value')
+            self.assertEqual(fd.scrape(Lib(), game), 0)
+            # O logo sai do endereco novo (o antigo so se o novo falhar).
+            Lib.info.answer = {'title': 'Street Fighter II'}
+            urls.clear()
+            fd.scrape(Lib(), game)
+            self.assertEqual(urls, [web.ADB_ORIGIN + '/media/mame/machines/sf2/decal'])
         finally:
             fd.download = old
             os.environ.pop('FLIPEROS_HOME', None)
@@ -9443,7 +9587,7 @@ class FrontendDataTests(unittest.TestCase):
         self.assertIn('&& ((!${FRONTENDS_RESYNC_FULL:-0}))', frontends)
         session = (ROOT / 'config/fliperos-session').read_text()
         self.assertIn('env "${sdl[@]}" FLIPEROS_POWERKEY="games:${XDG_RUNTIME_DIR:-/tmp}/fliperos-frontend.game" \\\n'
-                      '          "$BIN/fliperos-kms-run" "${program[@]}"', session)
+                      '            "$BIN/fliperos-kms-run" "${program[@]}"', session)
         self.assertIn('"fliperos-frontend"', (ROOT / 'config/fliperos-web').read_text())
 
     def test_frontend_keeps_the_screen_lit_for_groovymame_in_kms(self):
@@ -11141,6 +11285,11 @@ class WebSetupBase(unittest.TestCase):
                    FLIPEROS_OSD_PROFILES=str(tmp / 'osd-profiles.conf'), FLIPEROS_MENU_SOUNDS=str(tmp / 'sounds'),
                    FLIPEROS_WEB_AVAHI_SERVICE=str(tmp / 'avahi.service'), FLIPEROS_AVAHI_BROWSE=str(tmp / 'none'),
                    FLIPEROS_LOGS=str(tmp / 'logs'),
+                   # Os temas do frontend: o instalador de verdade, as pastas no tmp, sem o Qt WebEngine.
+                   FLIPEROS_THEME_TOOL=str(ROOT / 'config/fliperos-theme'), FLIPEROS_THEMES=str(tmp / 'themes'),
+                   FLIPEROS_THEMES_CONFIG=str(tmp / 'theme-config'), FLIPEROS_THEMES_CACHE=str(tmp / 'theme-cache'),
+                   FLIPEROS_SYSTEM_THEMES=str(ROOT / 'fliperos-setup/gui/themes'),
+                   FLIPEROS_QTWEBENGINE=str(tmp / 'no-qtwebengine'),
                    # O tamanho das partes de um pacote (de verdade, MB de 1 MiB, padrao 2000 e no maximo 999 partes), em
                    # numeros de brinquedo: 1 "MB" vale 100 bytes, o padrao e 4 "MB" (400 bytes) e o maximo, 6 partes.
                    FLIPEROS_PACKAGE_PART_UNIT='100', FLIPEROS_PACKAGE_PART_MB='4', FLIPEROS_PACKAGE_MAX_PARTS='6')
@@ -12481,6 +12630,56 @@ class WebSetupTests(WebSetupBase):
         self.assertEqual(post({'action': 'remove', 'name': 'other'}),
                          (400, {'error': 'There is no network folder called other.'}))
         self.assertEqual(post({'action': 'nuke'})[0], 400)
+
+    def test_frontend_themes(self):
+        # Setup > Games > Frontend > Themes no painel, com o config/fliperos-theme de verdade.
+        status, data = self.call('GET', '/api/themes')
+        self.assertEqual(status, 200)
+        self.assertEqual((data['engine'], data['engine_ok'], data['parts']),
+                         ('pygame', False, ['frontend']))
+        self.assertEqual({t['id']: t['origin'] for t in data['themes']}['esqueleto'], 'system')
+        # Enviar um zip: instala na hora, com a previa.
+        buf = io.BytesIO()
+        png = b'\x89PNG\r\n\x1a\n' + b'\0' * 16
+        with zipfile.ZipFile(buf, 'w') as zf:
+            zf.writestr('theme.json', json.dumps({'id': 'neon', 'name': 'Neon', 'version': '2.0', 'api': 1,
+                                                  'parts': {'frontend': 'fe/index.html'}, 'preview': 'preview.png'}))
+            zf.writestr('fe/index.html', '<p>neon</p>')
+            zf.writestr('preview.png', png)
+        status, data = self.call('POST', '/api/themes/upload?name=neon.fliperos-theme.zip', buf.getvalue())
+        self.assertEqual((status, data['installed']['id']), (200, 'neon'))
+        neon = {t['id']: t for t in data['themes']}['neon']
+        self.assertEqual((neon['origin'], neon['preview'], neon['active']), ('user', True, []))
+        self.assertTrue((self.dir / 'themes/neon/fe/index.html').is_file())
+        self.assertEqual(list((self.dir / 'stage').glob('theme-*')), [])
+        self.assertEqual(self.call('GET', '/api/themes/preview?id=neon'), (200, png))
+        self.assertEqual(self.call('GET', '/api/themes/preview?id=esqueleto')[1][:8], b'\x89PNG\r\n\x1a\n')
+        self.assertEqual(self.call('GET', '/api/themes/preview?id=nope')[0], 404)
+        status, data = self.call('POST', '/api/themes', {'action': 'activate', 'part': 'frontend', 'id': 'neon'})
+        self.assertEqual({t['id']: t for t in data['themes']}['neon']['active'], ['frontend'])
+        self.assertEqual(self.call('POST', '/api/themes', {'action': 'activate', 'part': 'menu', 'id': 'neon'})[0], 400)
+        # Um zip que nao e tema, ou com outro nome: recusado com o motivo.
+        status, data = self.call('POST', '/api/themes/upload?name=x.fliperos-theme.zip', b'not a zip')
+        self.assertEqual(status, 400)
+        self.assertIn('not a valid zip', data['error'])
+        self.assertEqual(self.call('POST', '/api/themes/upload?name=x.zip', buf.getvalue())[0], 400)
+        self.assertEqual(self.call('POST', '/api/themes/upload?name=../x.fliperos-theme.zip', buf.getvalue())[0], 400)
+        # Um zip recusado na pasta aparece com o motivo e sai pelo painel.
+        bad = self.dir / 'themes/old.fliperos-theme.zip'
+        bad.write_bytes(b'junk')
+        (self.dir / 'themes/old.fliperos-theme.zip.erro.txt').write_text(
+            'O tema old nao foi instalado.\nNao e um zip.\n\nThe theme old was not installed.\nIt is not a zip.\n\nArrume.\n# 4 0\n')
+        data = self.call('GET', '/api/themes')[1]
+        self.assertEqual(data['broken'], [{'zip': 'old.fliperos-theme.zip', 'text': 'It is not a zip.',
+                                           'text_pt': 'Nao e um zip.'}])
+        data = self.call('POST', '/api/themes', {'action': 'dismiss', 'id': 'old.fliperos-theme.zip'})[1]
+        self.assertEqual(data['broken'], [])
+        self.assertFalse(bad.exists())
+        # Os da imagem nao se apagam; os da pessoa, sim.
+        self.assertEqual(self.call('POST', '/api/themes', {'action': 'remove', 'id': 'esqueleto'})[0], 400)
+        self.assertEqual(self.call('POST', '/api/themes', {'action': 'remove', 'id': 'neon'})[0], 200)
+        self.assertFalse((self.dir / 'themes/neon').exists())
+        self.assertEqual(self.call('POST', '/api/themes', {'action': 'nuke'})[0], 400)
 
     def test_custom_frontends(self):
         status, data = self.call('GET', '/api/frontends')
@@ -14137,7 +14336,7 @@ class WebPanelTests(unittest.TestCase):
     def test_files_browse_upload_download_and_delete(self):
         cookie = self.login()
         listing = json.loads(self.request('GET', '/api/files?root=roms&path=', cookie=cookie)[2])
-        self.assertEqual(listing['roots'], ['roms', 'bios', 'media', 'nvram', 'save', 'cheats', 'splashscreen', 'home'])
+        self.assertEqual(listing['roots'], ['roms', 'bios', 'media', 'nvram', 'save', 'cheats', 'splashscreen', 'themes', 'home'])
         # A pasta pessoal inteira (~): sem os ocultos e sem sair dela.
         home = json.loads(self.request('GET', '/api/files?root=home&path=', cookie=cookie)[2])
         self.assertIn('roms', [e['name'] for e in home['entries']])

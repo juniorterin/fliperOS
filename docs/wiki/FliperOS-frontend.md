@@ -2,7 +2,7 @@ The game list that opens at power on: FliperOS's own frontend, in the look of th
 
 <img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/anim/frontend-list.webp" width="480" alt="The FliperOS frontend: game list">
 
-The buttons and their shortcuts have their own page: [Frontend controls](Frontend-controls.md).
+The buttons and their shortcuts have their own page: [Frontend controls](Frontend-controls.md). The frontend can also be drawn by an HTML theme, yours or someone else's (beta): [Themes](Themes.md).
 
 ## The system strip
 

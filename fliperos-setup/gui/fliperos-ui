@@ -1,0 +1,1593 @@
+#!/usr/bin/env python3
+"""As telas do FliperOS em HTML+CSS+JS (docs/wiki/Themes.md): o backend.
+
+Vive a sessao toda, como o frontend em pygame: le os controles (o mesmo
+gui/feinput.py, o Button mapping e o Frontend controls), toca os sons e a
+trilha (gui/fesound.py), tem a biblioteca de jogos (gui/fedata.py) e abre os
+jogos (o mesmo codigo do gui/fliperos-frontend). A tela e uma pagina do tema
+ativo, mostrada pela casca (gui/fliperos-ui-shell, um Qt WebEngine no KMS),
+que este processo abre e fecha: fecha antes de um jogo e abre de novo depois.
+A pagina fala com ele pelo servidor do gui/uiserver.py (127.0.0.1, so ela).
+
+  fliperos-ui [frontend] [--headless] [--theme ID]
+
+O tema de cada parte e o do ~/.config/fliperos/themes.json (config/fliperos-theme);
+um tema que nao abre (sem fliperos.ready() em READY_WAIT) da lugar ao padrao e
+depois a outro da imagem. Sem nenhum, ou sem a casca, sai com EXIT_FALLBACK: o
+config/fliperos-session abre o frontend em pygame.
+
+Saida de emergencia: o Esc de um teclado segurado ESC_HOLD segundos fecha (um
+tema quebrado nao prende ninguem).
+
+--headless: sem casca e sem tela (o SDL dummy); imprime o endereco da pagina
+(os testes e o render sem tela abrem nele um Chromium).
+"""
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import os
+import queue
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+
+PARTS = ("frontend",)          # so o frontend tem tema (o Matchmaker e o menu do Setup nao)
+FPS = 60
+READY_WAIT = float(os.environ.get("FLIPEROS_UI_READY_WAIT", "8"))
+EXIT_FALLBACK = 75             # o fliperos-session abre o frontend em pygame
+ESC_HOLD = 3.0
+DEBUG = bool(os.environ.get("FLIPEROS_UI_DEBUG"))
+SCAN_EVERY = 3.0               # os zips largados em ~/themes
+LIBRARY_EVERY = 4.0            # as pastas de jogos que mudaram
+SHELL = os.path.join(HERE, "fliperos-ui-shell")
+THEME_TOOL = os.environ.get("FLIPEROS_THEME_TOOL", "/opt/fliperos/bin/fliperos-theme")
+LOGS = os.environ.get("FLIPEROS_LOGS", "/opt/fliperos/logs")
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+# As acoes que a pagina recebe (as do feinput); as de direcao repetem
+# segurando (o SDK faz a repeticao, com o tempo segurado no evento).
+ACTIONS = ("up", "down", "left", "right", "b1", "b2", "b3", "b4", "b5", "b6", "start", "tab", "coin")
+# Os campos de cada jogo na lista (/api/games): o nome no JSON e o da romlist.
+GAME_FIELDS = (("title", "Title"), ("year", "Year"), ("manufacturer", "Manufacturer"), ("players", "Players"),
+               ("category", "Category"), ("cloneof", "CloneOf"), ("buttons", "Buttons"), ("control", "Control"),
+               ("rotation", "Rotation"), ("folder", "Folder"), ("series", "Series"), ("status", "Status"))
+
+
+def load_module(name, path):
+    loader = importlib.machinery.SourceFileLoader(name, path)
+    spec = importlib.util.spec_from_loader(name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def theme_tool():
+    path = THEME_TOOL if os.path.exists(THEME_TOOL) else os.path.join(HERE, "..", "..", "config", "fliperos-theme")
+    return load_module("fliperos_theme", path)
+
+
+def log(*parts):
+    print("fliperos-ui:", *parts, file=sys.stderr, flush=True)
+
+
+# ── O jogo: o mesmo codigo do frontend em pygame ────────────────────
+
+class Launcher:
+    """O que o Frontend.play do gui/fliperos-frontend usa dele: os atalhos
+    (fechar o jogo, o menu do emulador), o botao de desligar e o modo
+    comercial, lidos do frontend.json como la. Os metodos sao os de la."""
+
+    def __init__(self, fefront, cfg, notice):
+        self.fefront = fefront
+        self.notice = notice
+        import feinput
+
+        def shortcut(name, default):
+            key = cfg.get(name + "_key")
+            combo = cfg.get(name + "_combo")
+            combo = [c for c in combo if feinput.combo_item_ok(c)] if isinstance(combo, list) else []
+            if cfg.get("shortcuts") is None and not combo:
+                combo = list(default)
+            return (key if isinstance(key, list) and len(key) == 2 else None), combo
+        self.exit_key, self.exit_combo = shortcut("exit", fefront.DEFAULT_EXIT_COMBO)
+        self.menu_key, self.menu_combo = shortcut("menu", fefront.DEFAULT_MENU_COMBO)
+        self.power_exit = cfg.get("power_exit", True) is not False
+        self.commercial = cfg.get("commercial") is True
+        if self.commercial:
+            self.exit_combo = [] if any(c.endswith("coin") for c in self.exit_combo) else self.exit_combo
+            self.menu_combo = [] if any(c.endswith("coin") for c in self.menu_combo) else self.menu_combo
+        self.coin_minutes = cfg.get("coin_minutes") if cfg.get("coin_minutes") in fefront.COIN_MINUTES else 5
+        self.credit_until = float(cfg.get("credit_until") or 0)
+        self.coin_at = 0.0
+
+    play = None
+    stop = None
+    menu_argv = None
+    hotkeys = None
+    left = None
+    locked = None
+    insert_coin = None
+
+    def say(self, text, seconds=1.6):
+        self.notice(text)
+
+    def remember(self):
+        """O tempo comprado no frontend.json (o resto dele fica como esta)."""
+        cfg = self.fefront.load_config()
+        cfg["credit_until"] = self.credit_until
+        self.fefront.save_config(cfg)
+
+
+def borrow(fefront):
+    for name in ("play", "stop", "menu_argv", "hotkeys", "left", "locked", "insert_coin"):
+        setattr(Launcher, name, getattr(fefront.Frontend, name))
+
+
+class ThemeSounds:
+    """Os seis sons do frontend (fesound.Frontend) com os do tema por cima:
+    com o THEME SOUNDS do tema ligado (Tab > Theme options), o som que o tema
+    traz substitui o do Frontend sounds; o volume continua o da linha."""
+
+    def __init__(self, base, files, on=True):
+        self.base, self.files, self.on = base, files, on
+        self.menu = base.menu
+        self.scope = base.scope
+
+    def enabled(self):
+        return self.base.enabled()
+
+    def volume(self, event):
+        return self.base.volume(event)
+
+    def themed(self, event):
+        return bool(self.on and self.files.get(event))
+
+    def file(self, event):
+        return self.files[event] if self.themed(event) else self.base.file(event)
+
+
+# ── O backend ───────────────────────────────────────────────────────
+
+class Backend:
+    def __init__(self, args):
+        self.args = args
+        self.part = args.part
+        self.headless = args.headless
+        import pygame
+        self.pg = pygame
+        self.video_init()
+        pygame.joystick.init()
+        import fedata
+        import feinput
+        import fesound
+        self.fedata, self.feinput, self.fs = fedata, feinput, fesound
+        self.themes = theme_tool()
+        self.fefront = load_module("fliperos_frontend", os.path.join(HERE, "fliperos-frontend"))
+        borrow(self.fefront)
+        # Os testes e os prints: outro frontend.json (o modo comercial, uma lista).
+        if os.environ.get("FLIPEROS_FRONTEND_CONFIG"):
+            self.fefront.CONFIG = os.environ["FLIPEROS_FRONTEND_CONFIG"]
+        cfg = self.fefront.load_config()
+        self.cfg = cfg
+        try:
+            orientation = fedata.web.conf_values().get("orientation", "")
+        except OSError:
+            orientation = ""
+        self.orientation = os.environ.get("FLIPEROS_FE_ORIENTATION", orientation)
+        self.vertical = self.orientation in ("vertical-cw", "vertical-ccw")
+        self.input = feinput.Input(pygame, feinput.load_binds(pygame, cfg.get("controls")))
+        self.lib = fedata.Library()
+        self.media_index = fedata.web.MediaIndex()
+        self.feview = None         # o desenho do frontend classico (os logotipos dos sistemas: sys_file)
+        self.scraping = None       # o id do jogo que o scrape busca agora
+        self.scraped = set()       # (pasta, jogo) ja buscados nesta sessao (o scrape sozinho)
+        # O scrape automatico de todos os jogos (feharvest.py), como no frontend
+        # classico: o laco e daqui, ou o do servico (fliperos-scrape --daemon)
+        # quando ele roda; os jogos que ele buscou (dirty) vao para a pagina no
+        # evento "art". O estado dele (scrape-state.json) vale tambem para o
+        # scrape sozinho do jogo parado: buscado nos ultimos RETRY_DAYS dias,
+        # nao busca de novo.
+        self.dirty = set()
+        self.harvest_at = 0.0
+        try:
+            import types
+            import feharvest
+            self.harvest = feharvest.Harvester(types.SimpleNamespace(fd=fedata, lib=self.lib, dirty=self.dirty,
+                                                                     scraping=None))
+        except Exception:
+            self.harvest = None
+        # O baixador de BIOS (febios.py): o andamento no Tab, como o do scrape.
+        try:
+            import febios
+            self.febios, self.bios = febios, febios.BiosStatus()
+        except Exception:
+            self.febios = self.bios = None
+        # As conquistas do RetroAchievements (gui/fecheevos.py), como no frontend classico.
+        try:
+            import fecheevos
+            self.cheevos = fecheevos.Cheevos(os.path.join(fedata.cache_dir(), "cheevos"))
+        except Exception:
+            self.cheevos = None
+        self.index = {}            # chave do sistema -> (lista, {nome: jogo})
+        self.notices = []          # avisos para a pagina (os de antes dela abrir ficam aqui)
+        self.launcher = Launcher(self.fefront, cfg, self.notice)
+        # Os sons: os do Setup/frontend, com os do tema onde ficou o padrao.
+        self.snd = fesound.Frontend(cfg.get("sounds"))
+        self.sound_ok = not self.headless and fesound.audio_opens(pygame)
+        self.sfx = None
+        self.music = None
+        # O estado de cada parte (o tema guarda onde estava antes do jogo).
+        self.state_path = os.path.join(RUNTIME, "fliperos-ui-state.json")
+        self.state = self.read_state()
+        self.returned = None       # o jogo que acabou de fechar (a pagina nova recebe)
+        self.calls = queue.Queue()
+        self.ws = None
+        self.ws_lock = threading.Lock()
+        self.ready = False
+        self.shown = False         # uma pagina ja abriu nesta sessao (boot.first)
+        self.failed = set()        # os temas que nao abriram nesta sessao
+        self.theme = None
+        self.page = None
+        self.shell = None
+        self.shell_started = 0.0
+        self.shell_restarts = []
+        self.engine_fails = 0
+        self.reached = False       # a pagina da casca de agora ja abriu o WebSocket
+        self.held = set()
+        self.running = True
+        self.rc = 0
+        self.pending_launch = None
+        self.scan_at = 0.0
+        self.scan_job = None
+        self.theme_sig = None      # os arquivos do tema aberto (theme_signature)
+        self.theme_chosen = None   # o escolhido para a parte em themes.json
+        self.reload_wanted = None  # "same" (os arquivos mudaram) ou "pick" (outro escolhido)
+        self.library_at = time.monotonic()
+        self.generation = self.lib.generation
+        import uiserver
+        self.server = uiserver.Server(self)
+        if not self.pick_theme(args.theme):
+            log("no theme with the part", self.part)
+            raise SystemExit(EXIT_FALLBACK)
+        self.open_sound()
+        self.music_track = None
+
+    # ── O SDL so para os controles ──
+    def video_init(self):
+        """O SDL sem tela: o driver evdev (o dummy com o teclado do console
+        pelo /dev/input), so para os controles; a tela e da casca. A variavel
+        volta ao que era: o jogo e a casca herdam o ambiente."""
+        old = os.environ.get("SDL_VIDEODRIVER")
+        os.environ["SDL_VIDEODRIVER"] = "dummy" if self.headless else "evdev"
+        try:
+            self.pg.display.init()
+        except self.pg.error:
+            os.environ["SDL_VIDEODRIVER"] = "dummy"
+            self.pg.display.init()
+        finally:
+            if old is None:
+                os.environ.pop("SDL_VIDEODRIVER", None)
+            else:
+                os.environ["SDL_VIDEODRIVER"] = old
+
+    def theme_sounds_on(self):
+        """O THEME SOUNDS do tema (o ajuste "sounds", padrao ligado)."""
+        try:
+            return self.themes.settings(self.theme["id"]).get("sounds") is not False
+        except Exception:
+            return True
+
+    def open_sound(self):
+        files = {}
+        music_dir = ""
+        if self.theme:
+            base = self.theme["path"]
+            files = {e: os.path.join(base, *p.split("/")) for e, p in self.theme.get("sounds", {}).items()
+                     if e in self.fs.EVENTS}
+            if self.theme.get("music"):
+                music_dir = os.path.dirname(os.path.join(base, *self.theme["music"][0].split("/")))
+        on = self.theme_sounds_on()
+        self.sound_settings = settings = ThemeSounds(self.snd, files, on)
+        self.theme_music = music_dir if on else ""
+        self.sfx = self.fs.Bank(self.pg, settings)
+        self.sfx.usable = self.sound_ok
+        self.sfx.reload()
+        # A trilha do tema (com o THEME SOUNDS ligado) no lugar da do Frontend sounds.
+        source = self.theme_music or self.snd.music_source()
+        if self.music is None:
+            self.music = self.fs.Music(self.pg, source, self.snd.music_volume(), self.snd.music_last())
+            self.music.usable = self.sound_ok
+        else:
+            self.music.configure(source, self.snd.music_volume())
+
+    # ── O tema ──
+    def pick_theme(self, wanted=None):
+        found = self.themes.themes()
+        if wanted:
+            man = found.get(wanted)
+            if man and not man.get("error") and self.part in man["parts"] and wanted not in self.failed:
+                self.theme, self.page = man, man["parts"][self.part]
+                return True
+        r = self.themes.resolve(self.part, self.vertical, found, skip=self.failed)
+        if not r:
+            return False
+        self.theme, self.page = r
+        return True
+
+    def theme_path(self, tid):
+        if self.theme and tid == self.theme["id"]:
+            return self.theme["path"]
+        man = self.themes.themes().get(tid)
+        return man["path"] if man and not man.get("error") else None
+
+    def start_page(self):
+        # FLIPEROS_UI_QUERY: o que vai depois do ? (os prints do tema padrao: shot=1&game=NOME).
+        query = os.environ.get("FLIPEROS_UI_QUERY", "")
+        return "/theme/%s/%s%s" % (self.theme["id"], self.page, "?" + query if query else "")
+
+    def logical(self):
+        if self.theme.get("screen") == "native":
+            return "native"
+        return "240x320" if self.vertical else "320x240"
+
+    def rotation(self):
+        return {"vertical-cw": 90, "vertical-ccw": -90}.get(self.orientation, 0)
+
+    # ── A casca ──
+    def open_shell(self):
+        self.ready = False
+        self.reached = False
+        self.shell_started = time.monotonic()
+        if self.headless:
+            print(self.server.start_url(), flush=True)
+            return
+        argv = [sys.executable, SHELL, "--url", self.server.start_url(), "--port", str(self.server.port),
+                "--logical", self.logical(), "--rotate", str(self.rotation())]
+        path = os.path.join(LOGS, "fliperos-ui-shell.log")
+        try:
+            if os.path.getsize(path) > 2 << 20:
+                os.replace(path, path + ".old")
+        except OSError:
+            pass
+        try:
+            out = open(path, "a")
+        except OSError:
+            out = subprocess.DEVNULL
+        try:
+            self.shell = subprocess.Popen(argv, stdout=out, stderr=out)
+        except OSError as e:
+            log("shell did not start:", e)
+            self.shell = None
+        finally:
+            if out is not subprocess.DEVNULL:
+                out.close()
+
+    def close_shell(self):
+        """Fecha a casca e espera o video ficar livre (o DRM master)."""
+        shell, self.shell = self.shell, None
+        self.ready = False
+        with self.ws_lock:
+            ws, self.ws = self.ws, None
+        if ws:
+            ws.close()
+        if not shell:
+            return
+        shell.terminate()
+        try:
+            shell.wait(4)
+        except subprocess.TimeoutExpired:
+            shell.kill()
+            shell.wait()
+
+    def check_shell(self, now):
+        """A casca caiu ou o tema nao disse que abriu: o proximo tema, ou o
+        frontend em pygame."""
+        if self.headless:
+            return
+        dead = self.shell is None or self.shell.poll() is not None
+        late = not self.ready and now - self.shell_started > READY_WAIT
+        if not dead and not late:
+            return
+        code = None if self.shell is None else self.shell.poll()
+        tid = self.theme["id"]
+        log("theme %s: %s" % (tid, "shell exited %s" % code if dead else "not ready"))
+        reached = self.reached
+        self.close_shell()
+        # A casca que cai sem nunca chegar a pagina e o motor (o Qt, o video),
+        # nao o tema: duas vezes seguidas, o frontend em pygame.
+        self.engine_fails = 0 if reached else self.engine_fails + 1
+        if self.engine_fails >= 2:
+            log("the shell does not open: back to the pygame frontend")
+            self.running, self.rc = False, EXIT_FALLBACK
+            return
+        self.shell_restarts.append(tid)
+        if late or self.shell_restarts.count(tid) >= 3:
+            self.failed.add(tid)
+        name = self.theme["name"]
+        if self.theme["id"] in self.failed:
+            if not self.pick_theme():
+                self.running, self.rc = False, EXIT_FALLBACK
+                return
+            self.notice("THEME %s DID NOT OPEN - USING %s" % (name.upper(), self.theme["name"].upper()))
+            self.open_sound()
+        self.open_shell()
+
+    # ── A pagina (chamado pelas threads do servidor) ──
+    def connected(self, ws):
+        self.reached = True
+        if DEBUG:
+            log("page connected")
+        with self.ws_lock:
+            old, self.ws = self.ws, ws
+        if old and old is not ws:
+            old.close()
+
+    def disconnected(self, ws):
+        with self.ws_lock:
+            if self.ws is ws:
+                self.ws = None
+
+    def message(self, ws, obj):
+        self.calls.put((ws, obj))
+
+    def send(self, obj):
+        with self.ws_lock:
+            ws = self.ws
+        if ws:
+            ws.send_json(obj)
+
+    def event(self, name, **data):
+        self.send({"ev": name, **data})
+
+    def notice(self, text, seconds=None):
+        self.notices.append((text, seconds))
+        if self.ready:
+            self.flush_notices()
+
+    def flush_notices(self):
+        while self.notices:
+            text, seconds = self.notices.pop(0)
+            if seconds:
+                self.event("notice", text=text, seconds=seconds)
+            else:
+                self.event("notice", text=text)
+
+    # ── O marquee (Pixelcade, ZeDMD): o fliperos-pixelcade, como no classico ──
+    def marquee(self, a):
+        """op logo {name, before, step}: o logotipo do sistema (a varredura do
+        lado em que a lista andou); screensaver {on}: o protetor de tela;
+        home: fora do frontend, a animacao do logo. Em segundo plano; sem
+        marquee o fliperos-pixelcade nao faz nada (no --headless, nada)."""
+        op = a.get("op")
+        if op == "logo":
+            name, before = str(a.get("name") or ""), str(a.get("before") or "")
+            if not name:
+                return False
+            argv = ["bg", "logo", name, before, "-1" if a.get("step") == -1 else "1"]
+        elif op == "screensaver":
+            argv = ["bg", "screensaver", "start" if a.get("on") else "stop"]
+        elif op == "home":
+            argv = ["bg", "home"]
+        else:
+            raise ValueError("op")
+        if self.headless:
+            return False
+        try:
+            subprocess.Popen([self.fefront.PIXELCADE_TOOL] + argv, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError:
+            return False
+        return True
+
+    # ── Os dados (GET /api/...) ──
+    def get(self, name, q):
+        if name == "boot":
+            return self.boot()
+        if name == "categories":
+            counts = self.lib.counts
+            if self.feview is None:
+                import feview
+                self.feview = feview
+            # icon: o icone do emulador (um de theme.ICONS ou gui/icons/NOME.png,
+            # o do frontend classico); logo: o nome do logotipo escrito (/sys/logo).
+            # system: o que a tabela dos sistemas sabe dele (system_facts).
+            return {"generation": self.lib.generation,
+                    "items": [{"key": c["key"], "name": c["name"], "arcade": bool(c.get("arcade")),
+                               "platform": c.get("platform", ""), "count": counts.get(c["key"]),
+                               "icon": self.feview.system_icon(c), "logo": self.feview.cat_logo(c),
+                               "system": self.system_facts(c)}
+                              for c in self.lib.categories()]}
+        if name == "games":
+            return self.games(q.get("cat", ""), q.get("filter", ""), q.get("ctrl", ""))
+        if name == "game":
+            g = self.find(q.get("id", ""))
+            return self.game_detail(g) if g else None
+        if name == "guide":
+            return self.guide()
+        if name == "status":
+            return self.status()
+        if name == "romfiles":
+            # Os arquivos que Delete this game apaga (a ROM e, no MAME, a pasta dos CHDs).
+            g = self.find(q.get("id", ""))
+            return {"files": [os.path.basename(p) + ("/" if os.path.isdir(p) else "") for p in self.lib.rom_files(g)]} if g else None
+        if name == "classify":
+            # Tab > Classify: [campo, os valores que as listas ja tem, o do jogo].
+            g = self.find(q.get("id", ""))
+            if not g:
+                return None
+            fields = []
+            for field in ("Category", "Players", "Buttons", "Control", "Year", "Manufacturer", "Rotation", "Series"):
+                values = self.lib.values(g["_system"], field)
+                cur = g.get(field) or ""
+                if cur and cur not in values:
+                    values.insert(0, cur)
+                fields.append([field, values, values.index(cur) if cur in values else 0])
+            return {"fields": fields}
+        if name == "hidden":
+            # Tab > Hidden games: [{key, name, folder, title}], pelo titulo.
+            return {"items": [{"key": k, "name": n, "folder": f, "title": t} for k, n, f, t in self.lib.hidden_games()]}
+        if name == "achievements":
+            # A lista das conquistas (o trofeu do menu do jogo), buscada agora no
+            # RetroAchievements: {"list": [{title, description, points, earned}]}
+            # ou {"error": true} (sem resposta do site).
+            g = self.find(q.get("id", ""))
+            if not g or self.cheevos is None:
+                return {"list": [], "error": False}
+            try:
+                got = self.cheevos.achievements(g)
+            except Exception:
+                return {"list": [], "error": True}
+            return {"list": got or [], "error": got is None}
+        if name == "info":
+            # A pagina "+" do jogo: o que o Arcade Database sabe (os de arcade;
+            # o scrape guarda em ~/media/info), a descricao e as secoes do
+            # arcade-history e os botoes no painel (o Buttons layout).
+            g = self.find(q.get("id", ""))
+            if not g:
+                return None
+            web = self.fedata.web
+            info = None
+            if g["_system"].get("arcade"):
+                try:
+                    info, _ = self.lib.info.arcade(g["_system"]["key"], g["Name"], "en")
+                except (OSError, ValueError):
+                    info = None
+            description, sections = web.history_parts((info or {}).get("history"))
+            if info:
+                panel = web.button_panel(info)
+            else:
+                try:
+                    count = min(web.PANEL_SIZE, int(g.get("Buttons") or 0))
+                except ValueError:
+                    count = 0
+                panel = [None] * web.PANEL_SIZE if count else []
+                for n, pos in zip(range(1, count + 1), web.button_layout(count) if count else ()):
+                    panel[pos - 1] = {"button": n, "color": "", "label": ""}
+            keep = ("year", "manufacturer", "genre", "nplayers", "input_controls", "serie", "screen_resolution",
+                    "screen_orientation", "status", "languages", "rate", "history_copyright_short")
+            return {"info": {k: info.get(k) for k in keep if info.get(k) not in (None, "")} if info else {},
+                    "description": description, "sections": [[t, b] for t, b in sections], "panel": panel,
+                    "arcade": bool(g["_system"].get("arcade"))}
+        if name == "cheevos":
+            # As conquistas do RetroAchievements do jogo (o selo e o trofeu):
+            # {"have", "total"}, ou {"have": null} (sem conta, sem conquistas,
+            # ou ainda buscando: a proxima pergunta ja sabe).
+            g = self.find(q.get("id", ""))
+            got = None
+            if g and self.cheevos is not None:
+                try:
+                    got = self.cheevos.lookup(g)
+                except Exception:
+                    got = None
+            return {"have": got[0], "total": got[1]} if got else {"have": None, "total": None}
+        if name == "filters":
+            # Com cat=: os filtros que deixam ao menos um jogo nesse sistema
+            # (present) e os tipos de controle que os jogos dele tem (ctrls),
+            # o menu do botao 5 do frontend.
+            out = {"items": [f.get("name", "") for f in self.lib.filters]}
+            cat = self.system(q.get("cat", "")) if q.get("cat") else None
+            if cat:
+                games = self.visible(cat)
+                out["present"] = [f.get("name", "") for f in self.lib.filters if self.fedata.has_games(games, f)]
+                out["ctrls"] = self.fedata.controls_present(games)
+            return out
+        if name == "themes":
+            # Os que abrem nesta parte (e neste monitor), o aberto marcado.
+            items = []
+            for m in self.themes.themes().values():
+                if m.get("error") or self.part not in m["parts"]:
+                    continue
+                if self.vertical and not m.get("vertical") and m["id"] != self.themes.DEFAULT:
+                    continue
+                items.append({"id": m["id"], "name": m["name"], "version": m.get("version", ""),
+                              "author": m.get("author", ""), "vertical": bool(m.get("vertical")),
+                              "description": m.get("description", {}), "active": m["id"] == self.theme["id"]})
+            return {"items": sorted(items, key=lambda i: i["name"].lower())}
+        return None
+
+    def boot(self):
+        t = self.theme
+        try:
+            settings = self.themes.settings(t["id"])
+        except Exception:
+            settings = {}
+        lang = (os.environ.get("LANG") or "en")[:2].lower()
+        # O que o frontend classico guarda (frontend.json): a lista em que ele
+        # estava, onde o cursor parou em cada uma, o modo e as opcoes; o tema
+        # padrao abre igual a ele.
+        cfg = self.cfg
+        frontend = {k: cfg.get(k) for k in ("mode", "category", "game", "positions", "filters", "clones",
+                                            "transitions", "coin_minutes", "folders", "power_exit",
+                                            "control_filters")}
+        # first: a primeira pagina desta sessao do frontend (o guia dos controles
+        # abre so nela, como no classico, e nao na volta de um jogo).
+        return {"api": self.themes.API, "part": self.part, "frontend": frontend, "first": not self.shown,
+                "theme": {"id": t["id"], "name": t["name"], "version": t.get("version", ""), "settings": settings},
+                "screen": {"width": 240 if self.vertical else 320, "height": 320 if self.vertical else 240,
+                           "vertical": self.vertical, "orientation": self.orientation or "horizontal",
+                           "native": t.get("screen") == "native"},
+                "lang": lang if lang.isalpha() else "en",
+                "version": self.version(),
+                "state": self.state.get(self.state_key()),
+                "returned": self.returned,
+                "commercial": self.launcher.commercial,
+                "credit": max(0, int(self.launcher.left())) if self.launcher.commercial else None,
+                "sounds": self.sounds_state()}
+
+    # ── Tab > Frontend options > Frontend sounds (o do frontend classico) ──
+    SOUND_KEYS = ("move", "enter", "back", "open", "close", "alert", "music", "music_volume", "music_pause",
+                  "preview")
+
+    def sound_value(self, key):
+        """(texto, volume) da linha, como o feview.sound_value."""
+        fs, snd = self.fs, self.snd
+        if key in fs.EVENTS:
+            return fs.describe(snd.file(key)).upper(), snd.volume(key)
+        if key == "music":
+            source = snd.music_source()
+            if source == "off":
+                return "OFF", None
+            if not source:
+                return "DEFAULT (THE MUSIC FOLDER)", None
+            name = os.path.basename(source.rstrip("/"))
+            return ("FOLDER " + name if os.path.isdir(source) else name).upper(), None
+        if key == "music_volume":
+            return None, snd.music_volume()
+        if key == "music_pause":
+            return None, None
+        return None, snd.preview_volume()
+
+    def sounds_state(self):
+        """As linhas do Frontend sounds ({chave: [texto, volume, do tema]}), o
+        PAUSE MUSIC, o volume do video de preview (o tema o poe no <video>) e
+        se o tema tem sons (o THEME SOUNDS do Tab). Uma linha que o som do tema
+        substitui traz o nome dele e o terceiro valor true."""
+        rows = {}
+        st = getattr(self, "sound_settings", None)
+        for k in self.SOUND_KEYS:
+            text, vol = self.sound_value(k)
+            themed = False
+            if st and k in self.fs.EVENTS and st.themed(k):
+                text, themed = "THEME: " + os.path.basename(st.files[k]).upper(), True
+            elif k == "music" and getattr(self, "theme_music", ""):
+                text, themed = "THEME MUSIC", True
+            rows[k] = [text, vol, themed]
+        has = bool(self.theme and (any(e in self.fs.EVENTS for e in self.theme.get("sounds", {}))
+                                   or self.theme.get("music")))
+        return {"rows": rows, "music_pause": self.snd.music_pause(), "preview_volume": self.snd.preview_volume(),
+                "theme_sounds": has, "theme_sounds_on": self.theme_sounds_on()}
+
+    def sounds_save(self):
+        cfg = self.fefront.load_config()
+        cfg["sounds"] = self.snd.data
+        self.fefront.save_config(cfg)
+        self.cfg = cfg
+
+    @staticmethod
+    def inside(path, root):
+        path, root = os.path.realpath(path), os.path.realpath(root)
+        return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+    def sndpick_entries(self, target, folder):
+        """As linhas do seletor na pasta (o sndpick_build): (tipo, nome, valor)."""
+        fs = self.fs
+        music = target == "music"
+        root = fs.sounds_dir()
+        entries = [["default", "DEFAULT (THE MUSIC FOLDER)" if music else "DEFAULT SOUND", ""],
+                   ["off", "NO MUSIC" if music else "NO SOUND", "off"]]
+        if music and self.inside(folder, fs.music_dir()):
+            entries.append(["use", "USE THIS FOLDER", folder])
+        if os.path.realpath(folder) != os.path.realpath(root):
+            entries.append(["up", "..", os.path.dirname(folder.rstrip(os.sep))])
+        try:
+            names = sorted(os.listdir(folder), key=str.lower)
+        except OSError:
+            names = []
+        paths = [(n, os.path.join(folder, n)) for n in names if not n.startswith(".")]
+        entries += [["dir", n + "/", p] for n, p in paths if os.path.isdir(p)]
+        entries += [["file", n, p] for n, p in paths if n.lower().endswith(fs.EXTS) and os.path.isfile(p)]
+        return entries
+
+    def sndpick(self, target, folder=None, select=None):
+        """O seletor de um evento (ou da trilha): na pasta pedida, que tem de
+        estar em ~/media/fliperos-sounds, ou na do som de agora."""
+        fs, snd = self.fs, self.snd
+        fs.seed()
+        root = fs.sounds_dir()
+        music = target == "music"
+        current = snd.music_source() if music else snd.file(target)
+        if folder is None:
+            folder = fs.music_dir() if music else root
+            if current and current != "off":
+                here = current if os.path.isdir(current) else os.path.dirname(current)
+                if os.path.isdir(here) and self.inside(here, root):
+                    folder = here
+            select = current
+        elif not self.inside(folder, root) or not os.path.isdir(folder):
+            folder = root
+        entries = self.sndpick_entries(target, folder)
+        rel = os.path.relpath(folder, os.path.dirname(root)) if self.inside(folder, root) else folder
+        sel = next((i for i, e in enumerate(entries) if select and e[2] == select), 0)
+        return {"for": target, "dir": folder, "rel": rel.replace(os.sep, "/").upper(), "entries": entries, "sel": sel}
+
+    def sounds_call(self, a):
+        """Uma acao do Frontend sounds: op volume (key, step), reset, test,
+        pause, pick (target, dir, select), apply (target, value) e play_file
+        (target, path). Devolve o estado novo (pick: o seletor)."""
+        fs, snd, sfx = self.fs, self.snd, self.sfx
+        op, key = a.get("op"), a.get("key")
+        root = fs.sounds_dir()
+        if op == "state":
+            return self.sounds_state()
+        if op == "pick":
+            target = a.get("target")
+            if target not in fs.EVENTS and target != "music":
+                raise ValueError("target")
+            folder = a.get("dir")
+            return self.sndpick(target, folder if isinstance(folder, str) else None,
+                                a.get("select") if isinstance(a.get("select"), str) else None)
+        if op == "play_file":
+            path = a.get("path")
+            target = a.get("target")
+            if (isinstance(path, str) and target in fs.EVENTS and self.inside(path, root) and os.path.isfile(path)
+                    and path.lower().endswith(fs.EXTS) and sfx):
+                sfx.play_file(path, snd.volume(target))
+            return self.sounds_state()
+        if op == "apply":
+            target, value = a.get("target"), a.get("value")
+            if not isinstance(value, str) or (value not in ("", "off") and not self.inside(value, root)):
+                raise ValueError("value")
+            if target == "music":
+                snd.set_music_source(value)
+                if self.music and not getattr(self, "theme_music", ""):
+                    self.music.configure(value, snd.music_volume())
+            elif target in fs.EVENTS:
+                snd.set_file(target, value)
+                if sfx:
+                    sfx.reload_one(target)
+                    sfx.play(target)
+            else:
+                raise ValueError("target")
+        elif op == "volume" and isinstance(a.get("step"), int):
+            step = a["step"]
+            if key in fs.EVENTS:
+                snd.set_volume(key, snd.volume(key) + step)
+                if sfx:
+                    sfx.reload_one(key)
+                    sfx.play(key)
+            elif key == "music_volume":
+                snd.set_music_volume(snd.music_volume() + step)
+                if self.music:
+                    self.music.configure(snd.music_source(), snd.music_volume())
+            elif key == "preview":
+                snd.set_preview_volume(snd.preview_volume() + step)
+        elif op == "pause":
+            snd.set_music_pause(not snd.music_pause())
+            if not snd.music_pause() and self.music:
+                self.music.hold(False)
+        elif op == "test":
+            if key in fs.EVENTS and sfx:
+                sfx.play(key)
+        elif op == "reset":
+            if key in fs.EVENTS:
+                snd.set_file(key, "")
+                snd.set_volume(key, fs.DEFAULT_VOLUME[key])
+                if sfx:
+                    sfx.reload_one(key)
+                    sfx.play(key)
+            elif key == "music":
+                snd.set_music_source("")
+                if self.music:
+                    self.music.configure("", snd.music_volume())
+            elif key == "music_volume":
+                snd.set_music_volume(fs.MUSIC_VOLUME)
+                if self.music:
+                    self.music.configure(snd.music_source(), snd.music_volume())
+            elif key == "music_pause":
+                snd.set_music_pause(False)
+                if self.music:
+                    self.music.hold(False)
+            elif key == "preview":
+                snd.set_preview_volume(fs.PREVIEW_VOLUME)
+        else:
+            raise ValueError("op")
+        self.sounds_save()
+        return self.sounds_state()
+
+    def version(self):
+        try:
+            return self.fedata.web.version()
+        except Exception:
+            return ""
+
+    def system(self, key):
+        return next((s for s in self.lib.categories() if s["key"] == key), None)
+
+    def listing(self, key):
+        """(jogos, {nome: jogo}) do sistema, sem os escondidos."""
+        cat = self.system(key)
+        if not cat:
+            return [], {}
+        games = self.lib.games(cat)
+        hit = self.index.get(key)
+        if hit and hit[0] is games:
+            return games, hit[1]
+        by_name = {}
+        for g in games:
+            by_name.setdefault((g["_system"]["key"], g["Name"]), g)
+        self.index[key] = (games, by_name)
+        return games, by_name
+
+    def find(self, gid):
+        system, sep, name = gid.partition(":")
+        if not sep:
+            return None
+        _, by_name = self.listing(system)
+        return by_name.get((system, name))
+
+    def art_sets(self, key, sets):
+        """[(letra, nomes com arte)] do sistema, uma vez por pedido: olhar a
+        pasta de cada tipo para cada jogo (o MediaIndex.art) levava 11 s nos
+        24 mil jogos do Arcade."""
+        if key not in sets:
+            sets[key] = [(letter, self.media_index.names(kind, key))
+                         for kind, letter in self.fedata.web.ART_LETTERS]
+        return sets[key]
+
+    def row(self, g, sets=None):
+        key = g["_system"]["key"]
+        names = (g["Name"], g.get("CloneOf"))
+        art = "".join(letter for letter, have in self.art_sets(key, {} if sets is None else sets)
+                      if any(n and n in have for n in names))
+        out = {"id": "%s:%s" % (key, g["Name"]), "name": g["Name"], "system": key,
+               "favourite": g.get("Favourite") == "1", "played": int(g.get("PlayedCount") or 0),
+               "playtime": int(g.get("PlayedTime") or 0), "art": art}
+        for field, src in GAME_FIELDS:
+            v = g.get(src)
+            if v not in (None, ""):
+                out[field] = v
+        out.setdefault("title", g["Name"])
+        return out
+
+    def visible(self, cat):
+        """Os jogos do sistema sem os escondidos (Hide this game: pares (pasta, nome))."""
+        games = self.lib.games(cat)
+        try:
+            hidden = self.lib.hidden()
+        except Exception:
+            hidden = set()
+        if hidden:
+            games = [g for g in games if (g["_system"]["key"], g["Name"]) not in hidden]
+        return games
+
+    def games(self, key, filter_name="", ctrl=""):
+        cat = self.system(key)
+        if not cat:
+            return None
+        games = self.visible(cat)
+        if ctrl:
+            games = self.fedata.apply_control(games, ctrl)
+        if filter_name:
+            flt = next((f for f in self.lib.filters if f.get("name") == filter_name), None)
+            games = self.fedata.apply_filter(games, flt) if flt else games
+        sets = {}
+        rows = [self.row(g, sets) for g in games]
+        try:
+            recent = ["%s:%s" % (g["_system"]["key"], g["Name"]) for g in self.lib.recent(games)]
+        except OSError:
+            recent = []
+        self.lib.set_count(key, len(rows))
+        return {"key": key, "generation": self.lib.generation, "items": rows, "recent": recent}
+
+    def game_detail(self, g):
+        """O jogo com o texto: o comeco da historia do arcade-history que o
+        scrape ja guardou em ~/media/info (so do disco, sem rede; o clone sem a
+        sua usa a do pai) e, sem ela, ~/media/texto (o feview.game_description)."""
+        out = self.row(g)
+        system = g["_system"]
+        for name in (g["Name"], g.get("CloneOf")) if system.get("arcade") else ():
+            try:
+                path = self.lib.info.path(system["key"], name, "en") if name else None
+                info = ((self.lib.info.load(path) if path else None) or {}).get("info")
+            except (OSError, ValueError, AttributeError):
+                info = None
+            if info:
+                first = self.fedata.web.history_parts(info.get("history"))[0]
+                if first:
+                    out["text"] = first
+                    return out
+        text = self.media_path("texto", g)
+        if text:
+            try:
+                with open(text, encoding="utf-8", errors="replace") as f:
+                    out["text"] = " ".join(f.read(4000).split())
+            except OSError:
+                pass
+        return out
+
+    def media_path(self, kind, g):
+        web = self.fedata.web
+        names = (g["Name"], g.get("CloneOf"))
+        key = g["_system"]["key"]
+        if kind == "preview":
+            return self.lib.video(g)
+        if kind == "texto":
+            return web.media_file(key, names, "texto", (".txt",))
+        if kind in ("snap", "box", "logo", "marquee", "dmd", "title", "fanart"):
+            return web.media_file(key, names, kind, self.fedata.IMAGE_EXTS)
+        return None
+
+    def media(self, kind, gid):
+        g = self.find(gid)
+        return self.media_path(kind, g) if g else None
+
+    def guide(self):
+        """O guia dos controles (o sync_guide do frontend classico): o formato
+        do painel ou o videogame do joypad (em AUTO, o do player 1), as funcoes
+        de cada comando (Frontend controls), a posicao de cada botao no painel
+        de 6 (Buttons layout) e, no joypad, o desenho (/sys/pad) e onde fica
+        cada botao nele."""
+        import feinput
+        import fepads
+        if self.feview is None:
+            import feview
+            self.feview = feview
+        cfg = self.cfg
+        pads = [k for k, _, _ in fepads.PADS]
+        kind = "joypad" if cfg.get("guide") == "joypad" else "arcade"
+        panel = cfg.get("panel_layout") if cfg.get("panel_layout") in self.feview.PANEL_COUNT else "6"
+        joypad = cfg.get("joypad_layout") if cfg.get("joypad_layout") in pads else pads[0]
+        mode = cfg.get("guide_mode") if cfg.get("guide_mode") in ("auto", "arcade", "joypad") else "auto"
+        if mode != "auto":
+            kind = mode
+        visual = feinput.player_visual() if mode == "auto" else None
+        if visual and visual.startswith("pad:") and visual[4:] in pads:
+            kind, joypad = "joypad", visual[4:]
+        elif visual in feinput.VISUAL_PANEL:
+            kind, panel = "arcade", feinput.VISUAL_PANEL[visual]
+        try:
+            where = self.fedata.web.button_layout(6)
+        except Exception:
+            where = list(range(1, 7))
+        try:
+            roles = feinput.interface_roles()
+        except Exception:
+            roles = {"accept": "south", "cancel": "east"}
+        binds = {f: {"pad": b.get("pad"), "joy": b.get("joy")} for f, b in self.input.binds.items()}
+        out = {"kind": kind, "panel": panel, "count": self.feview.PANEL_COUNT[panel], "binds": binds,
+               "where": list(where), "roles": roles, "joypad": joypad,
+               "joy_names": {r: feinput.joy_name(r) for r in
+                             {"l1", "r1", "l2", "r2", "select", "start", "south", "east", "west", "north"}
+                             | {b["joy"] for b in binds.values() if b.get("joy")}}}
+        if kind == "joypad":
+            path = os.path.join(RUNTIME, "fliperos-ui-pad-%s.png" % joypad)
+            surf = self.pg.Surface((180, 180), self.pg.SRCALPHA)
+            pos = fepads.draw(surf, joypad, 90, 90)
+            if not os.path.isfile(path):
+                self.pg.image.save(surf, path)
+            out["pad"] = {"url": "/sys/pad?name=" + joypad, "pos": {k: list(v) for k, v in pos.items()}}
+        return out
+
+    # ── O que se sabe de cada sistema (para os temas) ──
+    # A tabela dos sistemas que a imagem ja traz para os logotipos escritos
+    # (config/syslogo/data_systems.txt, a do Arcadeflow, com a autorizacao do
+    # autor): uma entrada por sistema (16 campos separados por virgula) e,
+    # nas linhas seguintes, os apelidos; uma linha em branco entre eles.
+    SYSTEM_TYPES = {"ARCADE": "arcade", "CONSOLE": "console", "COMPUTER": "computer", "HANDHELD": "handheld",
+                    "PINBALL": "pinball", "COLLECTIONS": "collection"}
+    SYSTEM_MEDIA = {"rom": "rom", "iso": "disc", "dossier": "folder", "fichier": "file"}
+
+    def system_table(self):
+        """{nome ou apelido em minusculas: o dicionario do sistema}, lido uma vez."""
+        if getattr(self, "_systems", None) is not None:
+            return self._systems
+        self._systems = {}
+        try:
+            self._syslogo = load_module("fliperos_syslogo", os.environ.get("FLIPEROS_SYSLOGO", "/opt/fliperos/bin/fliperos-syslogo"))
+            folder = self._syslogo.theme_dir()
+        except Exception:
+            self._syslogo, folder = None, os.environ.get("FLIPEROS_SYSLOGO_DATA", "/usr/local/share/fliperos/syslogo")
+        try:
+            with open(os.path.join(folder, "data_systems.txt"), encoding="utf-8") as f:
+                blocks = f.read().replace("\r", "").split("\n\n")
+        except OSError:
+            return self._systems
+        for block in blocks:
+            lines = [ln.strip() for ln in block.split("\n") if ln.strip()]
+            if not lines:
+                continue
+            fields = lines[0].split(",")
+            if len(fields) < 16 or fields[0].strip().lower() == "null":
+                continue
+            clean = lambda v: "" if v.strip().lower() in ("null", "none", "") else v.strip()
+            try:
+                width, height = int(fields[1]), int(fields[2])
+            except ValueError:
+                width = height = 0
+            try:
+                aspect = (int(fields[6]), int(fields[7]))
+            except ValueError:
+                aspect = (0, 0)
+            try:
+                year = int(fields[10])
+            except ValueError:
+                year = None
+            try:
+                pads = int(fields[15])
+            except ValueError:
+                pads = None
+            info = {"type": self.SYSTEM_TYPES.get(fields[8].strip().upper(), "other"),
+                    "maker": clean(fields[9]), "year": year, "label": clean(fields[11]),
+                    "short": clean(fields[3]), "display": clean(fields[4]).lower(),
+                    "resolution": [width, height] if width and height else None,
+                    "vertical": aspect[0] < 0,
+                    "media": self.SYSTEM_MEDIA.get(fields[13].strip().lower(), clean(fields[13]).lower()),
+                    "control": clean(fields[14]), "controllers": pads}
+            for name in [fields[0]] + lines[1:]:
+                self._systems.setdefault(name.strip().lower(), info)
+        return self._systems
+
+    # Os que a tabela nao tem, ou acha pelo apelido de outro (a pasta chihiro
+    # cai no "Arcade" generico): pela chave da pasta.
+    SYSTEM_EXTRA = {
+        "chihiro": {"type": "arcade", "maker": "Sega", "year": 2002, "label": "Chihiro", "short": "CHI", "display": "crt",
+                    "resolution": [640, 480], "vertical": False, "media": "rom", "control": "", "controllers": None},
+    }
+
+    def system_facts(self, cat):
+        """O que se sabe do sistema de uma pasta: {type (arcade, console,
+        computer, handheld, pinball, collection, other), maker, year, label,
+        short, display (crt, lcd), resolution, vertical, media (rom, disc,
+        folder, file), control, controllers}, ou None. Procura pelo nome da
+        tela, ele sem parenteses e os apelidos que o Setup grava (como o
+        logotipo escrito), e depois pela pasta e pela plataforma."""
+        key = str(cat.get("key") or "").lower().split("/")[-1]
+        if key in self.SYSTEM_EXTRA:
+            return self.SYSTEM_EXTRA[key]
+        table = self.system_table()
+        if not table:
+            return None
+        name = str(cat.get("name") or "")
+        names = []
+        try:
+            names = self._syslogo.names_of(name) if self._syslogo else []
+        except Exception:
+            names = []
+        names = names or [name.lower()]
+        names += [str(cat.get("key") or "").lower().split("/")[-1], str(cat.get("platform") or "").lower()]
+        for n in names:
+            if n and n in table:
+                return table[n]
+        return None
+
+    def sys_file(self, kind, q):
+        """Os desenhos do FliperOS para os temas (/sys/KIND): "logo" o logotipo
+        escrito de um sistema (o do frontend classico, feito pelo
+        fliperos-syslogo; name=), "icon" um PNG de gui/icons (path=: os
+        icones dos programas e os do Arcadeflow em metapics/)."""
+        import uiserver
+        if kind == "logo":
+            name = str(q.get("name", ""))[:80]
+            if not name:
+                return None
+            if self.feview is None:
+                import feview
+                self.feview = feview
+            return self.feview.logo_file(name, self.feview.logo_stamp(name))
+        if kind == "pad":
+            # O desenho do joypad do guia (o fepads, feito no /api/guide).
+            name = str(q.get("name", ""))
+            path = os.path.join(RUNTIME, "fliperos-ui-pad-%s.png" % name)
+            return path if name.replace("-", "").replace("_", "").isalnum() and os.path.isfile(path) else None
+        if kind == "icon":
+            rel = str(q.get("path", ""))
+            return uiserver.safe_join(os.path.join(HERE, "icons"), rel) if rel.lower().endswith(".png") else None
+        return None
+
+    # ── As chamadas da pagina (no laco principal) ──
+    def handle(self, ws, msg):
+        if DEBUG:
+            log("call", json.dumps(msg)[:300])
+        call, args, mid = msg.get("call"), msg.get("args") or {}, msg.get("id")
+        result, error = None, None
+        try:
+            result = self.dispatch(call, args)
+        except KeyError as e:
+            error = "unknown %s" % e
+        except Exception as e:     # um pedido errado do tema nao derruba o backend
+            error = "%s: %s" % (type(e).__name__, e)
+        if mid is not None:
+            ws.send_json({"id": mid, "ok": error is None, "result": result, "error": error})
+
+    def dispatch(self, call, a):
+        if call == "ready":
+            if not self.ready:
+                log("theme %s ready in %.2f s" % (self.theme["id"], time.monotonic() - self.shell_started))
+            self.ready = True
+            self.shown = True
+            self.returned = None
+            self.flush_notices()
+            return True
+        if call == "sound":
+            if self.sfx and a.get("event") in self.fs.EVENTS:
+                self.sfx.play(a["event"])
+            return True
+        if call == "music":
+            if self.music:
+                self.music.hold(bool(a.get("hold")))
+            return True
+        if call == "sounds":
+            return self.sounds_call(a)
+        if call == "favourite":
+            g = self.find(a.get("id", ""))
+            if not g:
+                raise ValueError("no such game")
+            return self.lib.set_favourite(g, bool(a.get("on")))
+        if call == "launch":
+            if not self.find(a.get("id", "")):
+                raise ValueError("no such game")
+            self.pending_launch = a["id"]
+            return True
+        if call == "state":
+            self.state[self.state_key()] = a.get("data")
+            self.save_state()
+            return True
+        if call == "settings":
+            if "data" in a:
+                before = self.theme_sounds_on()
+                self.themes.save_settings(self.theme["id"], a["data"] if isinstance(a["data"], dict) else {})
+                if self.theme_sounds_on() != before:
+                    self.open_sound()      # os sons do tema entram ou saem na hora
+            return self.themes.settings(self.theme["id"])
+        if call == "marquee":
+            return self.marquee(a)
+        if call == "buzz":
+            # O toque no controle em uso (gui/fehaptic.py): "error" ou o de uma acao.
+            buzzer = getattr(self.input, "buzzer", None)
+            event = a.get("event")
+            if buzzer and isinstance(event, str):
+                import fehaptic
+                if event in ACTIONS:
+                    self.input.feel([event], buzzer.pad)
+                elif event in fehaptic.PATTERNS:
+                    buzzer.feel(event)
+            return True
+        if call == "frontend":
+            # As opcoes do frontend (o Tab do tema padrao) no frontend.json, o
+            # mesmo do frontend classico: o modo, a animacao de cada modo, os
+            # clones, as pastas, o botao de desligar, o modo comercial e os
+            # minutos por ficha; e onde o cursor esta (a lista e o jogo).
+            return self.frontend_set(a.get("data") if isinstance(a.get("data"), dict) else {})
+        if call == "scrape":
+            # Scrape this game (auto: o scrape sozinho do jogo parado, so o que
+            # falta e uma vez por jogo nesta sessao). Numa thread; no fim, o
+            # evento "scraped" {id, files, more} (more: veio arte nova).
+            g = self.find(str(a.get("id", "")))
+            auto = bool(a.get("auto"))
+            if not g or (auto and (self.scraping or (g["_system"]["key"], g["Name"]) in self.scraped)):
+                return False
+            key = (g["_system"]["key"], g["Name"])
+            self.scraped.add(key)
+            before = self.fedata.missing_art(self.lib, g)
+            h = self.harvest
+            if auto:
+                # Com tudo, nada a buscar; o que ja foi buscado assim nos
+                # ultimos dias (a fonte nao tem o que falta) espera.
+                if not before and not (h and h.missing(g)):
+                    return False
+                rested = h.state.setdefault("rested", {}) if h else {}
+                if h and time.time() - rested.get(h.key(g), 0) < h.RETRY_DAYS * 86400:
+                    return False
+            self.scraping = str(a["id"])
+            gid = self.scraping
+
+            def work():
+                n = 0
+                try:
+                    n = self.fedata.scrape(self.lib, g, only_missing=auto) or 0
+                except Exception as e:      # sem rede, um site fora
+                    log("scrape:", e)
+                if auto and h:
+                    rested[h.key(g)] = int(time.time())
+                    h.save()
+                after = self.fedata.missing_art(self.lib, g)
+                self.scraping = None
+                self.index.clear()
+                self.event("scraped", id=gid, files=n, more=len(after) < len(before), auto=auto)
+            threading.Thread(target=work, daemon=True).start()
+            return True
+        if call == "edit":
+            # Rename e Classify: o titulo e os campos do jogo, gravados com as
+            # informacoes dele (os filtros usam); a lista e lida de novo.
+            g = self.find(str(a.get("id", "")))
+            changes = a.get("changes") if isinstance(a.get("changes"), dict) else {}
+            changes = {str(k): str(v)[:200] for k, v in changes.items()}
+            if not g or not changes or not self.lib.save_edits(g, changes):
+                return False
+            self.lib.forget()
+            self.index.clear()
+            return True
+        if call == "delete":
+            # Delete this game: os arquivos dele na pasta (a arte em ~/media fica).
+            g = self.find(str(a.get("id", "")))
+            if not g:
+                return 0
+            n = self.lib.delete(g)
+            self.index.clear()
+            return n
+        if call == "hide":
+            # Esconder (id do jogo) ou trazer de volta (key + name, da lista dos escondidos).
+            on = a.get("on", True) is not False
+            g = self.find(str(a.get("id", ""))) if a.get("id") else None
+            key, name = (g["_system"]["key"], g["Name"]) if g else (str(a.get("key", "")), str(a.get("name", "")))
+            if not key or not name or (on and not g):
+                return False
+            self.lib.set_hidden(key, name, on)
+            return True
+        if call == "theme":
+            # O tema escolhido pelo menu de temas de um tema: grava e abre o novo.
+            tid = str(a.get("id", ""))
+            self.themes.activate(self.part, tid)
+            self.failed.discard(tid)
+            self.reload_wanted = "pick"
+            return True
+        if call == "text":
+            self.input.text = bool(a.get("on"))
+            return True
+        if call == "exit":
+            self.running = False
+            return True
+        if call == "log":
+            log("[%s] %s" % (self.theme["id"], str(a.get("text", ""))[:500]))
+            return True
+        raise KeyError(call)
+
+    FRONTEND_KEYS = {"mode": str, "transitions": dict, "clones": bool, "folders": bool, "power_exit": bool,
+                     "commercial": bool, "coin_minutes": int, "category": str, "game": str, "positions": dict,
+                     "filters": dict, "control_filters": dict}
+
+    def frontend_set(self, data):
+        """Grava no frontend.json o que veio (so as chaves de FRONTEND_KEYS, no
+        tipo certo) e devolve o boot.frontend novo. O modo comercial e os
+        minutos valem na hora (a ficha, o jogo travado)."""
+        cfg = self.fefront.load_config()
+        for key, kind in self.FRONTEND_KEYS.items():
+            if key in data and isinstance(data[key], kind) and not (kind is int and isinstance(data[key], bool)):
+                cfg[key] = data[key]
+        if cfg.get("coin_minutes") not in self.fefront.COIN_MINUTES:
+            cfg["coin_minutes"] = 5
+        launcher = self.launcher
+        if "commercial" in data and isinstance(data["commercial"], bool) and data["commercial"] != launcher.commercial:
+            launcher.commercial = data["commercial"]
+            if not launcher.commercial:
+                launcher.credit_until = 0.0     # desligado, o tempo que restava some
+            cfg["credit_until"] = launcher.credit_until
+        launcher.coin_minutes = cfg["coin_minutes"]
+        launcher.power_exit = cfg.get("power_exit", True) is not False
+        self.fefront.save_config(cfg)
+        self.cfg = cfg
+        return {"frontend": self.boot()["frontend"], "commercial": launcher.commercial,
+                "credit": max(0, int(launcher.left())) if launcher.commercial else None}
+
+    # ── O estado de cada parte ──
+    def state_key(self):
+        """O estado e de cada tema em cada parte (o de um tema nao serve a outro)."""
+        return "%s:%s" % (self.part, self.theme["id"] if self.theme else "")
+
+    def read_state(self):
+        try:
+            with open(self.state_path, encoding="utf-8") as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def save_state(self):
+        try:
+            tmp = self.state_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.state, f)
+            os.replace(tmp, self.state_path)
+        except (OSError, TypeError, ValueError):
+            pass
+
+    # ── Abrir um jogo ──
+    def launch(self, gid):
+        g = self.find(gid)
+        f = self.fefront
+        if not g:
+            return
+        if g.get("Packed"):
+            self.alert("OPEN THIS GAME ONCE IN THE CLASSIC FRONTEND")
+            return
+        argv = self.lib.command(g)
+        if not argv:
+            self.alert("CANNOT OPEN THIS GAME")
+            return
+        if self.launcher.locked():
+            self.alert("INSERT COIN")
+            self.event("credit", left=0, nag=True)
+            return
+        missing = f.missing_core(argv) or f.missing_emulator(argv) or f.missing_chihiro_image(argv)
+        if missing:
+            self.alert("INSTALL IT IN THE CLASSIC FRONTEND FIRST: %s" % str(missing).upper()[:40])
+            return
+        pg = self.pg
+        self.sfx.play_outside("open")
+        self.music.stop()
+        self.close_shell()
+        self.input.close()
+        try:
+            pg.mixer.quit()
+        except pg.error:
+            pass
+        pg.display.quit()          # o teclado do console fica para o jogo
+        started = time.monotonic()
+        if self.harvest:
+            self.harvest.paused = True
+        try:
+            ended = self.launcher.play(argv)
+        finally:
+            if self.harvest:
+                self.harvest.paused = False
+                self.harvest.wake.set()
+        played = time.monotonic() - started
+        if played > 10:
+            self.lib.played(g, played)
+        self.video_init()
+        self.input.open()
+        self.held.clear()
+        pg.event.clear()
+        self.sfx.reload()
+        self.sfx.play("close")
+        self.returned = {"id": gid, "seconds": int(played), "message": ended}
+        if ended:
+            self.notice(ended)
+        self.open_shell()
+
+    def alert(self, text):
+        if self.sfx:
+            self.sfx.play("alert")
+        self.notice(text)
+
+    # ── O laco ──
+    def scan_themes(self):
+        """Os zips largados em ~/themes (numa thread: um zip grande demora)."""
+        if self.scan_job and self.scan_job.is_alive():
+            return
+
+        def work():
+            try:
+                self.themes.scan()
+            except Exception as e:
+                log("theme scan:", e)
+            for item in self.themes.take_news():
+                if item.get("installed"):
+                    self.notice("THEME %s INSTALLED" % str(item.get("name", "")).upper()[:30])
+            # Quem faz um tema edita os arquivos pela rede: a pagina abre de
+            # novo quando eles mudam (uma versao nova do zip tambem). Outro
+            # tema escolhido (Setup, painel) entra na hora.
+            sig = self.theme_signature()
+            # (So o mesmo tema conta: o padrao no lugar de um que quebrou nao recarrega.)
+            if self.theme_sig and sig and sig[0] == self.theme_sig[0] and sig != self.theme_sig:
+                self.reload_wanted = self.reload_wanted or "same"
+            self.theme_sig = sig
+            chosen = self.themes.read_active().get(self.part)
+            if self.theme_chosen is not None and chosen != self.theme_chosen:
+                self.reload_wanted = "pick"
+            self.theme_chosen = chosen
+        self.scan_job = threading.Thread(target=work, daemon=True)
+        self.scan_job.start()
+
+    def theme_signature(self):
+        """Os arquivos do tema aberto (o id, quantos, o mais novo, o tamanho
+        somado); so o id para os da imagem, que so mudam num update."""
+        theme = self.theme
+        if not theme:
+            return None
+        if theme.get("origin") == "system":
+            return (theme["id"],)
+        count = size = newest = 0
+        for top, dirs, names in os.walk(theme["path"]):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for n in names:
+                try:
+                    st = os.stat(os.path.join(top, n))
+                except OSError:
+                    continue
+                count += 1
+                size += st.st_size
+                newest = max(newest, st.st_mtime_ns)
+        try:
+            newest = max(newest, os.stat(theme["path"]).st_mtime_ns)
+        except OSError:
+            return (theme["id"], 0, 0, 0)
+        return theme["id"], count, newest, size
+
+    def reload_theme(self, how):
+        """A pagina de novo: o mesmo tema com os arquivos novos, ou o tema
+        escolhido agora. Outro tamanho de tela (320x240 ou nativo) reabre a casca."""
+        before = self.logical()
+        if not self.pick_theme(self.theme["id"] if how == "same" else None):
+            return
+        self.theme_sig = self.theme_signature()
+        log("theme %s: reload (%s)" % (self.theme["id"], how))
+        # Os sons e a trilha do tema novo (ou os arquivos novos do mesmo).
+        self.open_sound()
+        if self.logical() != before or not self.reached:
+            self.close_shell()
+            self.open_shell()
+        else:
+            self.event("reload", url=self.start_page())
+
+    def input_tick(self, now):
+        actions = self.input.poll()
+        for a in actions:
+            if a == "quit":
+                self.running = False
+            elif a in ACTIONS or a in ("esc", "delete", "backspace") or a.startswith("char:"):
+                if a == "coin" and self.launcher.commercial:
+                    # O modo comercial: a ficha soma o tempo dela (o frontend.json).
+                    self.launcher.insert_coin()
+                    self.event("credit", left=self.launcher.left(), coin=True)
+                self.send({"ev": "input", "type": "press", "action": a})
+        held = {a for a in ACTIONS if self.input.held(a) is not None}
+        for a in self.held - held:
+            self.send({"ev": "input", "type": "release", "action": a})
+        self.held = held
+
+    def start_background(self):
+        """O scrape automatico e a checagem das BIOS, como o frontend classico
+        faz ao abrir (no --headless, so o andamento do servico)."""
+        if self.harvest:
+            self.harvest.external = self.harvest.follow()
+            if not self.headless:
+                self.harvest.start()
+        if self.febios and not self.headless:
+            self.febios.start_check()
+
+    def background_tick(self, now):
+        """O andamento do servico do scrape e os jogos com arte nova."""
+        if self.bios:
+            self.bios.refresh(now)
+        if self.harvest and now - self.harvest_at > 3:
+            self.harvest_at = now
+            self.harvest.external = self.harvest.follow()
+        if self.dirty:
+            ids = sorted("%s:%s" % pair for pair in list(self.dirty)[:200])
+            self.dirty.clear()
+            self.event("art", items=ids)
+
+    def status(self):
+        """O quadro do scrape automatico e o do baixador de BIOS (o Tab)."""
+        out = {"harvest": None, "bios": None}
+        h = self.harvest
+        if h and h.visible():
+            out["harvest"] = {"scanned": h.scanned, "total": h.total, "left": h.left,
+                              "current": self.fedata.short_title(h.current) if h.current is not None else None,
+                              "paused": h.paused, "packs": h.pack_line()}
+        box = self.bios.box() if self.bios else None
+        if box:
+            right, color, pct, info = box
+            out["bios"] = {"right": right, "color": color, "pct": pct, "info": info}
+        return out
+
+    def run(self):
+        clock = self.pg.time.Clock()
+        self.scan_themes()
+        self.start_background()
+        self.open_shell()
+        esc_since = None
+        while self.running:
+            now = time.monotonic()
+            self.input_tick(now)
+            # A saida de emergencia: o Esc de um teclado segurado ESC_HOLD s.
+            keys = self.pg.key.get_pressed()
+            if keys[self.pg.K_ESCAPE]:
+                esc_since = esc_since or now
+                if now - esc_since > ESC_HOLD:
+                    log("Esc held: exit")
+                    self.running = False
+            else:
+                esc_since = None
+            while True:
+                try:
+                    ws, msg = self.calls.get_nowait()
+                except queue.Empty:
+                    break
+                self.handle(ws, msg)
+            if self.pending_launch:
+                gid, self.pending_launch = self.pending_launch, None
+                self.launch(gid)
+                continue
+            if self.music:
+                title = self.music.tick()
+                if title:
+                    self.event("music", title=title)
+                    # A faixa que comecou fica gravada: a proxima abertura do
+                    # frontend sorteia outra (como no classico).
+                    if self.music.current:
+                        self.snd.set_music_last(os.path.basename(self.music.current))
+                        self.sounds_save()
+            self.background_tick(now)
+            self.check_shell(now)
+            if self.reload_wanted:
+                how, self.reload_wanted = self.reload_wanted, None
+                self.reload_theme(how)
+            if now - self.scan_at > SCAN_EVERY:
+                self.scan_at = now
+                self.scan_themes()
+            if now - self.library_at > LIBRARY_EVERY:
+                self.library_at = now
+                # Jogos postos ou tirados das pastas: o Setup refaz as listas
+                # em segundo plano (as de arcade pelo XML do MAME), como no
+                # frontend classico; a lista nova chega no "library" abaixo.
+                if not self.lib.refreshing and self.lib.changed():
+                    self.notice("UPDATING THE LISTS...", 3)
+                    self.lib.refresh()
+                if self.lib.generation != self.generation:
+                    self.generation = self.lib.generation
+                    self.index.clear()
+                    self.event("library", changed=[])
+            clock.tick(FPS)
+        self.close()
+        return self.rc
+
+    def close(self):
+        if self.music:
+            self.music.stop()
+        self.close_shell()
+        try:
+            self.server.stop()
+        except Exception:
+            pass
+        try:
+            self.input.close()
+        except Exception:
+            pass
+
+
+def main():
+    ap = argparse.ArgumentParser(description="FliperOS HTML screens (themes)")
+    ap.add_argument("part", nargs="?", default="frontend", choices=PARTS)
+    ap.add_argument("--headless", action="store_true", help="sem casca e sem tela: imprime o endereco")
+    ap.add_argument("--theme", default="", help="este tema (sem mudar o escolhido)")
+    args = ap.parse_args()
+    if not args.headless and not os.path.exists(SHELL):
+        return EXIT_FALLBACK
+    try:
+        backend = Backend(args)
+    except SystemExit as e:
+        return e.code
+    signal.signal(signal.SIGTERM, lambda *_: setattr(backend, "running", False))
+    return backend.run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

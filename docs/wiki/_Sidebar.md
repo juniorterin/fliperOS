@@ -33,6 +33,7 @@
 
 - [Frontends](Frontends.md)
   - [FliperOS frontend](FliperOS-frontend.md)
+  - [Themes](Themes.md)
   - [Frontend controls](Frontend-controls.md)
   - [Physical media](Physical-media.md)
   - [Attract-Mode Plus](Attract-Mode-Plus.md)

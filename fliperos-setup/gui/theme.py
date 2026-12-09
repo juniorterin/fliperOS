@@ -1812,6 +1812,9 @@ for _alias, _name in {
     "auto": "reset",
     # (push, pull e autosync tem desenho proprio: um icone por item.)
     "sync": "cloud", "what": "filter", "forget": "remove",
+    # Setup > Frontend > Themes: o motor (classico ou HTML), instalar os zips da
+    # pasta agora e copiar um tema para editar.
+    "+themes": "frontend", "engine": "video", "+scan": "scan", "+copy": "dest",
 }.items():
     ICONS[_alias] = ICONS[_name]
 # As pastas de Setup > Games > Folders (e o link do romset no Downloader).
@@ -1882,6 +1885,10 @@ def guess(title, value, label):
         return "torrent"
     if value.isdigit() and value not in label:
         return "romlist"        # um arquivo, pelo numero dele na lista
+    if value.startswith("bad:"):
+        return "alert"          # um tema que nao abre (Frontend themes)
+    if value.startswith("theme:"):
+        return "frontend"       # um tema (Frontend themes)
     for word, name in (("screen switch", "screens"),
                        ("wi-fi", "network"), ("network", "network"), ("monitor", "video"), ("output", "outputs"),
                        ("card", "audio"), ("audio", "audio"), ("folder", "dest"), ("usb", "usb"),

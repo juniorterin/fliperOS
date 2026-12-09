@@ -63,7 +63,12 @@ API (JSON; tudo menos o login pede a sessao, o cookie fliperos_session):
     GET  /api/files?root=roms&path=PASTA   GET /api/download?root=&path=
     POST /api/upload?root=&path=&name=[&overwrite=1] (o corpo e o arquivo)
     POST /api/mkdir {"root", "path", "name"}   POST /api/delete {"root", "path"}
-    (root: roms, bios, media, nvram, save, cheats ou splashscreen, as pastas de ~)
+    (root: roms, bios, media, nvram, save, cheats, splashscreen ou themes, as pastas de ~)
+    GET  /api/themes      os temas do frontend (config/fliperos-theme), os zips
+                      recusados de ~/themes e o motor; /api/themes/preview?id=
+    POST /api/themes  {"action": "activate", "part", "id"}, {"action": "remove",
+                      "id"}, {"action": "dismiss", "id": ZIP} ou {"action": "scan"}
+    POST /api/themes/upload?name=NOME.fliperos-theme.zip (o corpo e o zip): instala
     GET  /api/screenshot  um PNG do que esta na tela (o jogo, o frontend,
                       o menu grafico pela camada OpenGL; o desktop pelo X)
     GET  /api/terminal    WebSocket: o shell do usuario num pty (binario =
@@ -181,7 +186,7 @@ BIN = ENV("FLIPEROS_BIN", "/opt/fliperos/bin")
 # Os comandos que o painel abre: os mesmos lancadores dos frontends.
 LAUNCHERS = (BIN + "/fliperos-kms-run", BIN + "/fliperos-x11-run")
 # As pastas de ~ que o painel mostra em Files.
-FILE_ROOTS = ENV("FLIPEROS_WEB_FILE_ROOTS", "roms bios media nvram save cheats splashscreen home").split()
+FILE_ROOTS = ENV("FLIPEROS_WEB_FILE_ROOTS", "roms bios media nvram save cheats splashscreen themes home").split()
 SESSION_HOURS = 12
 # O modo lab (config/fliperos-lab): a chave do endereco temporario, no /run.
 LAB = ENV("FLIPEROS_LAB", BIN + "/fliperos-lab")
@@ -1541,12 +1546,14 @@ VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".avi", ".mov", ".flv")
 # Os videos que o navegador toca.
 WEB_VIDEO_EXTS = (".mp4", ".webm", ".mov")
 MEDIA_EXTS = {"snap": IMAGE_EXTS, "box": IMAGE_EXTS, "logo": IMAGE_EXTS, "marquee": IMAGE_EXTS, "dmd": IMAGE_EXTS,
-              "preview": WEB_VIDEO_EXTS, "texto": (".txt",)}
+              "title": IMAGE_EXTS, "fanart": IMAGE_EXTS, "preview": WEB_VIDEO_EXTS, "texto": (".txt",)}
 MEDIA_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
                ".gif": "image/gif", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
                ".txt": "text/plain; charset=utf-8"}
-# A letra de cada tipo no campo "art" dos jogos (/api/games).
-ART_LETTERS = (("snap", "s"), ("box", "b"), ("logo", "l"), ("marquee", "m"), ("dmd", "d"), ("preview", "v"), ("texto", "t"))
+# A letra de cada tipo no campo "art" dos jogos (/api/games). title (a tela de
+# titulo) e fanart: so quem poe a arte em ~/media/title e ~/media/fanart.
+ART_LETTERS = (("snap", "s"), ("box", "b"), ("logo", "l"), ("marquee", "m"), ("dmd", "d"), ("preview", "v"),
+               ("texto", "t"), ("title", "i"), ("fanart", "f"))
 
 
 def media_dir(kind, key):
@@ -1712,6 +1719,25 @@ ADB_FIELDS = ("title", "short_title", "cloneof", "manufacturer", "year", "genre"
               "url_image_title", "url_image_marquee", "url_image_cabinet", "url_image_flyer", "url_video_shortplay",
               "youtube_video_id")
 THUMBS_URL = "https://thumbnails.libretro.com"
+
+
+def http_body(res, limit):
+    """O corpo de uma resposta HTTP (ate LIMIT bytes), descompactado: o Arcade
+    Database manda o JSON com Content-Encoding: gzip mesmo sem o pedido pedir
+    (desde 2026-11), e o urllib nao descompacta sozinho."""
+    data = res.read(limit)
+    encoding = (res.headers.get("Content-Encoding") or "").strip().lower()
+    try:
+        if encoding in ("gzip", "x-gzip"):
+            data = zlib.decompress(data, 16 + zlib.MAX_WBITS)
+        elif encoding == "deflate":
+            try:
+                data = zlib.decompress(data)
+            except zlib.error:          # o deflate cru, sem o cabecalho do zlib
+                data = zlib.decompress(data, -zlib.MAX_WBITS)
+    except zlib.error as e:
+        raise ValueError("bad %s body: %s" % (encoding, e)) from None
+    return data
 # Plataforma (a do Skyscraper, scraper.sh) -> a lista do libretro-thumbnails.
 THUMB_SYSTEMS = {
     "snes": "Nintendo - Super Nintendo Entertainment System", "nes": "Nintendo - Nintendo Entertainment System",
@@ -1802,7 +1828,7 @@ class GameInfo:
             url = "%s?ajax=query_mame&game_name=%s&lang=%s" % (ADB_URL, quote(name), lang)
             request = urllib.request.Request(url, headers={"User-Agent": "FliperOS web panel"})
             with urllib.request.urlopen(request, timeout=10) as res:
-                data = json.loads(res.read(2 << 20).decode("utf-8", "replace"))
+                data = json.loads(http_body(res, 2 << 20).decode("utf-8", "replace"))
             rows = data.get("result") or []
             info = None
             if rows:
@@ -3494,7 +3520,7 @@ CUSTOMGAME_TOOL = ENV("FLIPEROS_CUSTOMGAME", BIN + "/fliperos-customgame")
 ROMPACK_TOOL = ENV("FLIPEROS_ROMPACK", BIN + "/fliperos-rompack")
 # Os metadados editados de cada jogo (config/fliperos-gamemeta).
 GAMEMETA_TOOL = ENV("FLIPEROS_GAMEMETA_TOOL", BIN + "/fliperos-gamemeta")
-ROMPACK_NAME = re.compile(r"^.+\.fliperos-(?!customgame\.zip$)[a-z0-9][a-z0-9_-]*\.zip$")
+ROMPACK_NAME = re.compile(r"^.+\.fliperos-(?!customgame\.zip$|theme\.zip$)[a-z0-9][a-z0-9_-]*\.zip$")
 ROMPACK_KINDS = ("bios", "media", "nvram", "save", "cheats", "config")
 CUSTOMGAME_FIELDS = ("group", "name", "platform", "folder", "exe", "command", "mode", "category", "controls",
                      "buttons", "players", "snap", "video", "text", "text_string", "wine", "key", "ppdb", "runner", "logo",
@@ -3638,6 +3664,76 @@ def stage_clean():
                 os.unlink(path)
         except OSError:
             pass
+
+
+# ── Os temas do frontend do FliperOS (Setup > Games > Frontend > Themes) ──
+# O config/fliperos-theme faz tudo: como modulo, so para ler (a lista e a
+# previa); o que grava roda pelo comando, que passa para o usuario do gabinete
+# (os arquivos de ~/themes e ~/.config/fliperos sao dele).
+THEME_TOOL = ENV("FLIPEROS_THEME_TOOL", BIN + "/fliperos-theme")
+THEME_SUFFIX = ".fliperos-theme.zip"
+THEME_MAX_ZIP = 300 << 20
+THEME_PREVIEW_TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif",
+                       "webp": "image/webp"}
+QTWEBENGINE = ENV("FLIPEROS_QTWEBENGINE", "/usr/lib/python3/dist-packages/PyQt5/QtWebEngine.abi3.so")
+_theme_module = None
+
+
+def theme_module():
+    global _theme_module
+    if _theme_module is None:
+        loader = SourceFileLoader("fliperos_theme", THEME_TOOL)
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(module)
+        _theme_module = module
+    return _theme_module
+
+
+def theme_tool(*args, timeout=120):
+    """O fliperos-theme ARGS: (status, os objetos JSON das linhas da saida)."""
+    done = subprocess.run([sys.executable, THEME_TOOL, *args], capture_output=True, text=True, timeout=timeout)
+    out = []
+    for line in done.stdout.splitlines():
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            pass
+    return done.returncode, out
+
+
+def themes_state():
+    """Os temas para o painel: cada um com as partes, onde esta ativo, se tem
+    previa e o erro (uma pasta que nao abre); os zips recusados de ~/themes
+    (com o motivo do .erro.txt) e o motor escolhido."""
+    mod = theme_module()
+    found = mod.themes()
+    active = {}
+    for part in mod.PARTS:
+        r = mod.resolve(part, found=found)
+        if r:
+            active.setdefault(r[0]["id"], []).append(part)
+    rows = []
+    for man in found.values():
+        rows.append({"id": man["id"], "name": man["name"], "version": man.get("version", ""),
+                     "author": man.get("author", ""), "origin": man["origin"], "parts": list(man.get("parts", {})),
+                     "active": active.get(man["id"], []) if not man.get("error") else [],
+                     "description": man.get("description", {}), "vertical": bool(man.get("vertical")),
+                     "preview": bool(man.get("preview")) and mod.ext_of(man.get("preview") or "") in THEME_PREVIEW_TYPES,
+                     "error": man.get("error", ""), "text": man.get("text", ""), "text_pt": man.get("text_pt", "")})
+    rows.sort(key=lambda r: (r["origin"] != "system", r["name"].lower()))
+    broken = []
+    root = mod.themes_dir()
+    for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        if not name.lower().endswith(THEME_SUFFIX) or name.startswith("."):
+            continue
+        text = read(os.path.join(root, name) + mod.ERROR_SUFFIX)
+        # O motivo em ingles e em portugues (o .erro.txt tem pt, en e a assinatura).
+        blocks = text.split("\n\n") if text.count("\n\n") >= 2 else ["", ""]
+        pt, en = (b.split("\n", 1)[-1].strip() if "\n" in b else "" for b in blocks[:2])
+        broken.append({"zip": name, "text": en or ("" if text else "waiting"), "text_pt": pt})
+    engine = conf_values().get("ui_engine", "pygame")
+    return {"engine": engine if engine == "web" else "pygame", "engine_ok": os.path.exists(QTWEBENGINE),
+            "parts": list(mod.PARTS), "themes": rows, "broken": broken}
 
 
 def stage_path(token):
@@ -4659,6 +4755,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.setup_get(url)
         if url.path in ("/api/osd/profiles", "/api/sounds", "/api/sounds/file"):
             return self.osd_sounds_get(url)
+        if url.path in ("/api/themes", "/api/themes/preview"):
+            return self.themes_get(url)
         if url.path == "/api/terminal":
             return self.open_terminal(user == LAB_USER)
         if url.path == "/api/lab":
@@ -4985,6 +5083,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.setup_post(url.path, self.body())
         if url.path in ("/api/osd/profiles", "/api/sounds", "/api/sounds/upload"):
             return self.osd_sounds_post(url)
+        if url.path in ("/api/themes", "/api/themes/upload"):
+            return self.themes_post(url)
         if url.path == "/api/stream/offer":
             return self.stream_offer(self.body())
         if url.path == "/api/lab":
@@ -5817,6 +5917,97 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, {"error": "bad request"})
         return self.send(500 if done.returncode != 1 else 400,
                          {"error": out[-300:] or (done.stderr or "").strip()[-300:] or "failed"})
+
+    # ── Os temas do frontend (Setup > Games > Frontend > Themes) ──
+
+    def themes_get(self, url):
+        """/api/themes: os temas, os zips recusados e o motor; /api/themes/preview?id=: a previa de um."""
+        try:
+            if url.path == "/api/themes":
+                return self.send(200, themes_state())
+            tid = (parse_qs(url.query).get("id") or [""])[0]
+            man = theme_module().themes().get(tid)
+            rel = (man or {}).get("preview")
+            ctype = THEME_PREVIEW_TYPES.get(rel.rsplit(".", 1)[-1].lower()) if rel else None
+            if not ctype or man.get("error"):
+                return self.send(404, {"error": "no preview"})
+            root = os.path.realpath(man["path"])
+            path = os.path.realpath(os.path.join(root, *rel.split("/")))
+            if not path.startswith(root + os.sep):
+                return self.send(404, {"error": "no preview"})
+            return self.send_inline(path, ctype, MEDIA_CACHE)
+        except (OSError, ValueError, ImportError, SyntaxError) as exc:
+            return self.send(500, {"error": str(exc)})
+
+    def themes_post(self, url):
+        """/api/themes: activate (part, id), remove (id) ou scan (os zips de
+        ~/themes agora); /api/themes/upload?name=NOME.fliperos-theme.zip: o
+        corpo e o zip, guardado na pasta de espera e instalado dali (o zip
+        some no fim, instalado ou nao; o motivo volta na resposta)."""
+        try:
+            if url.path == "/api/themes/upload":
+                return self.theme_upload(parse_qs(url.query))
+            data = self.body()
+            action, tid, part = str(data.get("action", "")), str(data.get("id", "")), str(data.get("part", ""))
+            mod = theme_module()
+            if action == "activate" and part in mod.PARTS and mod.ID_RE.match(tid):
+                rc, _ = theme_tool("activate", part, tid, timeout=30)
+                return self.send(200, themes_state()) if rc == 0 else \
+                    self.send(400, {"error": "the theme %s has no %s part" % (tid, part)})
+            if action == "remove" and re.fullmatch(r"[A-Za-z0-9._ -]{1,80}", tid):
+                rc, _ = theme_tool("remove", tid, timeout=60)
+                return self.send(200, themes_state()) if rc == 0 else \
+                    self.send(400, {"error": "only your own themes can be deleted"})
+            if action == "scan":
+                rc, out = theme_tool("scan", timeout=300)
+                return self.send(200, dict(themes_state(), results=out))
+            if action == "dismiss" and valid_name(tid) and tid.lower().endswith(THEME_SUFFIX):
+                # Um zip recusado sai de ~/themes, com o .erro.txt dele.
+                path = os.path.join(mod.themes_dir(), tid)
+                for p in (path, path + mod.ERROR_SUFFIX):
+                    try:
+                        os.unlink(p)
+                    except FileNotFoundError:
+                        pass
+                return self.send(200, themes_state())
+            return self.send(400, {"error": "action activate (part, id), remove (id), dismiss (id) or scan"})
+        except (OSError, ValueError, ImportError, SyntaxError, subprocess.SubprocessError) as exc:
+            return self.send(500, {"error": str(exc)})
+
+    def theme_upload(self, query):
+        name = (query.get("name") or [""])[0]
+        try:
+            size = int(self.headers.get("Content-Length") or -1)
+        except ValueError:
+            size = -1
+        if not valid_name(name) or not name.lower().endswith(THEME_SUFFIX) or not 0 < size <= THEME_MAX_ZIP:
+            self.close_connection = True
+            return self.send(400, {"error": "a NAME%s of up to %d MB" % (THEME_SUFFIX, THEME_MAX_ZIP >> 20)})
+        # Na pasta de espera com o nome do zip (o tema e as mensagens usam o nome).
+        folder = os.path.join(stage_dir(), "theme-" + secrets.token_hex(8))
+        os.makedirs(folder)
+        path = os.path.join(folder, name)
+        try:
+            with open(path, "wb") as f:
+                left = size
+                while left > 0:
+                    chunk = self.rfile.read(min(left, 1 << 20))
+                    if not chunk:
+                        raise OSError("the upload was cut")
+                    f.write(chunk)
+                    left -= len(chunk)
+            give_to_player(folder)
+            give_to_player(path)
+            rc, out = theme_tool("install", path, timeout=300)
+        except OSError as exc:
+            self.close_connection = True
+            return self.send(500, {"error": str(exc)})
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        result = out[0] if out else {}
+        if rc != 0 or "id" not in result:
+            return self.send(400, {"error": result.get("text") or "not a FliperOS theme", "code": result.get("error", "")})
+        return self.send(200, dict(themes_state(), installed=result))
 
     # ── Pacotes de ROM (Game Packages > ROMs e Create package) ──
 

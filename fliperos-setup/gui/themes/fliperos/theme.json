@@ -1,0 +1,16 @@
+{
+  "id": "fliperos",
+  "name": "FliperOS",
+  "version": "1.0",
+  "author": "FliperOS",
+  "api": 1,
+  "parts": {
+    "frontend": "frontend/index.html"
+  },
+  "screen": "320x240",
+  "vertical": true,
+  "description": {
+    "en": "The FliperOS frontend as it always was, drawn by the graphics card: the same screens, pixel for pixel.",
+    "pt": "O frontend do FliperOS de sempre, desenhado pela placa de video: as mesmas telas, pixel a pixel."
+  }
+}

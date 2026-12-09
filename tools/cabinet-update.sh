@@ -175,6 +175,10 @@ packages+=(wireguard-tools)
 # e config/applications/fliperos-customgame-install.desktop): o update-mime-database e o
 # update-desktop-database que o fliperos-rootfs.sh roda.
 packages+=(shared-mime-info desktop-file-utils)
+# As telas em HTML dos temas (gui/fliperos-ui-shell, docs/wiki/Themes.md): o Qt
+# WebEngine (o Chromium do Qt, o mesmo do Falkon) pelo PyQt5, no KMS.
+packages+=(python3-pyqt5 python3-pyqt5.qtquick python3-pyqt5.qtwebengine qml-module-qtwebengine qml-module-qtquick2
+  qml-module-qtquick-window2)
 [[ -f /etc/apt/sources.list.d/fliperos.list ]] && packages+=(fliperos-attractplus)
 # O SDL2 do GroovyMAME no KMS (config/fliperos-groovymame), quando o
 # repositorio local o tem (o das imagens anteriores nao tem: fica no X).
@@ -540,6 +544,9 @@ systemctl enable fliperos-gunkeys.service > /dev/null 2>&1 || true
 systemctl restart fliperos-gunkeys.service
 systemctl enable fliperos-osd.service > /dev/null 2>&1 || true
 systemctl restart fliperos-osd.service
+# O vigia de ~/themes (config/fliperos-themes.path): um tema largado na pasta
+# se instala sozinho ja agora, sem esperar o proximo boot.
+systemctl enable --now fliperos-themes.path > /dev/null 2>&1 || true
 # O vigia da troca de tela pelo cabo (fliperos-setup/lib/screens.sh): com a
 # troca desligada ele so confere a cada 5 s se ela foi ligada.
 systemctl enable fliperos-screen-watch.service > /dev/null 2>&1 || true

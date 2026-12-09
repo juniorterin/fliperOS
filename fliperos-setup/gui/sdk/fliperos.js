@@ -1,0 +1,544 @@
+/*
+ * The FliperOS theme SDK (docs/wiki/Themes.md), API 1.
+ *
+ * A theme only loads this file and calls fliperos.start():
+ *
+ *   <script src="/sdk/fliperos.js"></script>
+ *   <script>
+ *     fliperos.start().then(boot => { ... draw ...; fliperos.ready(); });
+ *     fliperos.input.on(ev => { if (ev.type === "press" && ev.action === "down") ... });
+ *   </script>
+ *
+ * Everything goes through the cabinet's backend (gui/fliperos-ui), at the
+ * page's own address: the internet and the home network do not exist for
+ * the theme.
+ *
+ * The controls arrive already translated (Button mapping and Frontend controls):
+ *   up down left right   the stick (repeats while held: ev.repeat, ev.held)
+ *   b1 picks, b2 goes back, b3/b6 page, b4 favourite, b5 filters,
+ *   start the view, tab the options, coin the coin;
+ *   esc, delete, backspace and char:X only from a real keyboard.
+ * The browser is Qt 5.15's Chromium 87: no :has(), aspect-ratio, container
+ * queries or nested CSS.
+ */
+(function () {
+  "use strict";
+
+  const API = 1;
+  const DIRECTIONS = ["up", "down", "left", "right"];
+  // Repeating while a direction is held: starts after FIRST s, from RATE0 to
+  // RATE1 per second until FAST s (the same numbers as the pygame frontend).
+  const REPEAT = { first: 0.4, rate0: 6, rate1: 30, fast: 3 };
+
+  let ws = null;
+  let seq = 0;
+  const pending = new Map();
+  const queued = [];
+  const inputHandlers = [];
+  const eventHandlers = {};
+  const held = new Map();        // action -> {since, next, count}
+  let boot = null;
+  let stateProvider = null;
+  let readySent = false;
+
+  function emit(name, data) {
+    (eventHandlers[name] || []).slice().forEach(fn => {
+      try { fn(data); } catch (e) { console.error(e); }
+    });
+  }
+
+  function connect() {
+    ws = new WebSocket("ws://" + location.host + "/ws");
+    ws.onopen = () => { while (queued.length) ws.send(queued.shift()); };
+    ws.onmessage = e => {
+      let msg;
+      try { msg = JSON.parse(e.data); } catch (_) { return; }
+      if (msg.id !== undefined && pending.has(msg.id)) {
+        const p = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.ok) p.resolve(msg.result); else p.reject(new Error(msg.error || "error"));
+        return;
+      }
+      if (msg.ev === "input") return onInput(msg);
+      if (msg.ev === "reload") return reload(msg.url);
+      if (msg.ev) emit(msg.ev, msg);
+    };
+    ws.onclose = () => {
+      pending.forEach(p => p.reject(new Error("closed")));
+      pending.clear();
+      setTimeout(connect, 500);
+    };
+  }
+
+  function call(name, args) {
+    return new Promise((resolve, reject) => {
+      const id = ++seq;
+      pending.set(id, { resolve, reject });
+      const text = JSON.stringify({ id, call: name, args: args || {} });
+      if (ws && ws.readyState === 1) ws.send(text); else queued.push(text);
+    });
+  }
+
+  // The theme's files changed (its maker saved them over the network) or
+  // another theme was picked: the page opens again where it was (the state
+  // is saved first).
+  async function reload(url) {
+    try { await fliperos.state.flush(); } catch (_) { /* */ }
+    location.replace(url || location.pathname);
+  }
+
+  async function get(path) {
+    const r = await fetch("/api/" + path, { cache: "no-store" });
+    if (!r.ok) throw new Error(path + ": " + r.status);
+    return r.json();
+  }
+
+  // ── The controls ──
+  function dispatch(ev) {
+    // The Tab menu is open (fliperos.menu.open): the controls are its own.
+    if (fliperos._menuInput) {
+      try { fliperos._menuInput(ev); } catch (e) { console.error(e); }
+      return;
+    }
+    inputHandlers.slice().forEach(fn => {
+      try { fn(ev); } catch (e) { console.error(e); }
+    });
+  }
+
+  // ── The Tab menu: its scripts (and the /sdk/pixel library) only the first time ──
+  let menuLoading = null;
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const el = document.createElement("script");
+      el.src = src;
+      el.onload = resolve;
+      el.onerror = () => reject(new Error("could not load " + src));
+      document.head.appendChild(el);
+    });
+  }
+  function loadMenu() {
+    if (window.FliperOSMenu) return Promise.resolve();
+    if (!menuLoading) {
+      const pixel = window.PG && window.V ? [] : ["/sdk/pixel/assets.js", "/sdk/pixel/pg.js", "/sdk/pixel/theme.js", "/sdk/pixel/view.js"];
+      menuLoading = pixel.concat(["/sdk/menu/menu.js"]).reduce((p, src) => p.then(() => loadScript(src)), Promise.resolve());
+    }
+    return menuLoading;
+  }
+
+  function onInput(msg) {
+    const now = performance.now() / 1000;
+    if (msg.type === "press") {
+      if (DIRECTIONS.includes(msg.action)) held.set(msg.action, { since: now, next: now + REPEAT.first, count: 0 });
+      else held.set(msg.action, { since: now, next: Infinity, count: 0 });
+      dispatch({ type: "press", action: msg.action, repeat: false, held: 0, count: 0 });
+    } else if (msg.type === "release") {
+      const h = held.get(msg.action);
+      held.delete(msg.action);
+      dispatch({ type: "release", action: msg.action, held: h ? now - h.since : 0 });
+    }
+  }
+
+  function repeatTick() {
+    const now = performance.now() / 1000;
+    held.forEach((h, action) => {
+      if (now < h.next) return;
+      const t = now - h.since;
+      const k = Math.min(1, Math.max(0, (t - REPEAT.first) / (REPEAT.fast - REPEAT.first)));
+      const rate = REPEAT.rate0 + (REPEAT.rate1 - REPEAT.rate0) * k;
+      h.count += 1;
+      h.next = now + 1 / rate;
+      dispatch({ type: "press", action, repeat: true, held: t, count: h.count });
+    });
+    requestAnimationFrame(repeatTick);
+  }
+
+  // ── A game's media ──
+  // The letters of game.art (what the game has in ~/media): s snap, b box,
+  // l logo, m marquee, d dmd, v preview (video), t text, i title (the title
+  // screen), f fanart.
+  const ART = { snap: "s", box: "b", logo: "l", marquee: "m", dmd: "d", preview: "v", texto: "t", title: "i", fanart: "f" };
+
+  function media(game, kind) {
+    if (!game) return null;
+    const letter = ART[kind];
+    if (letter && game.art !== undefined && game.art.indexOf(letter) < 0) return null;
+    return "/media/" + kind + "?id=" + encodeURIComponent(game.id);
+  }
+
+  // ── The window: only the games on screen and near it stay in memory ──
+  // window() marks what is on screen; the pictures of the BEFORE/AFTER items
+  // around it stay downloaded and decoded, and the videos of the VIDEOS items
+  // around it keep loading. What leaves the window is let go: the picture is
+  // dropped and the video stops and unloads. A list of 20 thousand games costs
+  // only the ~30 pictures and ~15 videos around the cursor.
+  const WINDOW = { before: 10, after: 10, videos: 5, kinds: ["snap"] };
+  const winImages = new Map();     // url -> HTMLImageElement
+  const winVideos = new Map();     // url -> {el, blob, abort, queued}
+  let winWanted = new Set();
+  // The videos download one at a time, into memory (a blob), from the nearest
+  // to the screen to the farthest: a <video preload> for each one held the 6
+  // connections the browser opens per address, and the whole page waited.
+  let winQueue = [];               // urls in download order
+  let winBusy = false;
+
+  function winImage(url) {
+    let img = winImages.get(url);
+    if (!img) {
+      img = new Image();
+      img.decoding = "async";
+      img.src = url;
+      winImages.set(url, img);
+    }
+    return img;
+  }
+
+  function winEntry(url) {
+    let e = winVideos.get(url);
+    if (!e) {
+      const el = document.createElement("video");
+      el.preload = "auto";
+      el.muted = true;           // whoever plays it turns the sound on (video.muted = false)
+      el.loop = true;
+      el.playsInline = true;
+      e = { el, blob: null, abort: null, queued: false };
+      winVideos.set(url, e);
+    }
+    return e;
+  }
+
+  function winNext() {
+    if (winBusy) return;
+    const url = winQueue.shift();
+    if (!url) return;
+    const e = winVideos.get(url);
+    if (!e || e.blob || e.el.getAttribute("src")) { winNext(); return; }
+    winBusy = true;
+    const ctrl = new AbortController();
+    e.abort = ctrl;
+    fetch(url, { signal: ctrl.signal }).then(r => (r.ok ? r.blob() : null)).then(b => {
+      if (b && winVideos.get(url) === e && !e.el.getAttribute("src")) {
+        e.blob = URL.createObjectURL(b);
+        e.el.src = e.blob;
+      }
+    }).catch(() => {}).then(() => {
+      e.abort = null;
+      winBusy = false;
+      winNext();
+    });
+  }
+
+  /* The game's <video>: already downloaded (by the window), or playing
+   * straight from the cabinet if it has not arrived yet. */
+  function winVideo(url) {
+    const e = winEntry(url);
+    if (!e.blob && !e.el.getAttribute("src")) {
+      if (e.abort) { e.abort.abort(); e.abort = null; }
+      e.el.src = url;
+    }
+    return e.el;
+  }
+
+  function winDrop(keepImages, keepVideos) {
+    winImages.forEach((img, url) => {
+      if (keepImages.has(url)) return;
+      img.src = "";
+      winImages.delete(url);
+    });
+    winVideos.forEach((e, url) => {
+      if (keepVideos.has(url)) return;
+      if (e.abort) e.abort.abort();
+      e.el.pause();
+      e.el.removeAttribute("src");
+      e.el.load();               // lets go of the decoder and what was buffered
+      if (e.blob) URL.revokeObjectURL(e.blob);
+      winVideos.delete(url);
+    });
+    winQueue = winQueue.filter(url => keepVideos.has(url));
+  }
+
+  function window_(games, first, last, opts) {
+    const o = Object.assign({}, WINDOW, opts || {});
+    games = games || [];
+    const n = games.length;
+    const keepImages = new Set(), keepVideos = new Set();
+    if (n) {
+      first = Math.max(0, Math.min(n - 1, first | 0));
+      last = Math.max(first, Math.min(n - 1, last == null ? first : last | 0));
+      for (let i = Math.max(0, first - o.before); i <= Math.min(n - 1, last + o.after); i++) {
+        for (const kind of o.kinds) {
+          const url = media(games[i], kind);
+          if (url) { keepImages.add(url); winImage(url); }
+        }
+      }
+      // From the middle of the screen outwards: the near ones download first.
+      const mid = (first + last) / 2, order = [];
+      for (let i = Math.max(0, first - o.videos); i <= Math.min(n - 1, last + o.videos); i++) {
+        const url = media(games[i], "preview");
+        if (url) { keepVideos.add(url); order.push([Math.abs(i - mid), url]); }
+      }
+      order.sort((a, b) => a[0] - b[0]);
+      winQueue = [];
+      for (const [, url] of order) {
+        const e = winEntry(url);
+        if (!e.blob && !e.el.getAttribute("src") && !e.abort) winQueue.push(url);
+      }
+    }
+    winWanted = new Set([...keepImages, ...keepVideos]);
+    winDrop(keepImages, keepVideos);
+    winNext();
+  }
+
+  const fliperos = {
+    api: API,
+    boot: null,
+
+    /* Opens the talk with the backend; returns the boot: {part, theme {id, name,
+     * settings}, screen {width, height, vertical}, lang, version, state (what
+     * the theme saved before the game), returned (the game that has just
+     * closed), commercial, credit}. */
+    async start() {
+      if (boot) return boot;
+      connect();
+      requestAnimationFrame(repeatTick);
+      boot = await get("boot");
+      fliperos.boot = boot;
+      if (boot.api > API) console.warn("FliperOS speaks API " + boot.api);
+      return boot;
+    },
+
+    /* The theme has finished opening (the first screen is drawn). Without this
+     * within 8 s FliperOS takes the theme as broken and opens the default one. */
+    ready() {
+      if (readySent) return Promise.resolve(true);
+      readySent = true;
+      // The Tab menu loads before it is asked for (it opens at once on the first Tab).
+      setTimeout(() => loadMenu().catch(() => {}), 1500);
+      return call("ready");
+    },
+
+    input: {
+      on(fn) { inputHandlers.push(fn); return fn; },
+      off(fn) { const i = inputHandlers.indexOf(fn); if (i >= 0) inputHandlers.splice(i, 1); },
+      /* How long the action has been held (s), or null. */
+      held(action) { const h = held.get(action); return h ? performance.now() / 1000 - h.since : null; },
+      /* Typing: a keyboard's keys become char:X and backspace. */
+      text(on) { return call("text", { on: !!on }); },
+      /* A fake press (and release), in this page only: to try the theme in a PC
+       * browser, without the cabinet's controller. */
+      press(action) {
+        onInput({ type: "press", action: String(action) });
+        onInput({ type: "release", action: String(action) });
+      },
+      repeat: REPEAT,
+    },
+
+    library: {
+      /* The systems: [{key, name, arcade, platform, count, icon, logo, system}].
+       * system: what FliperOS knows about the system (null for the person's own
+       * group): {type (arcade, console, computer, handheld, pinball, collection,
+       * other), maker, year, label (the full name), short, display (crt, lcd),
+       * resolution [w, h], vertical, media (rom, disc, folder, file), control,
+       * controllers}. */
+      async categories() { return (await get("categories")).items; },
+      /* A system's games: {key, items [{id, name, title, year, manufacturer,
+       * players, category, cloneof, favourite, played, playtime, art, ...}],
+       * recent [ids]}. filter: a filter's name. */
+      games(key, filter, ctrl) {
+        return get("games?cat=" + encodeURIComponent(key) + (filter ? "&filter=" + encodeURIComponent(filter) : "")
+          + (ctrl ? "&ctrl=" + encodeURIComponent(ctrl) : ""));
+      },
+      /* One game, with its text (the history, from ~/media/texto). */
+      game(id) { return get("game?id=" + encodeURIComponent(id)); },
+      /* The names of all the filters (the same in every system). */
+      async filters() { return (await get("filters")).items; },
+      /* A system's filter menu: {items (all of them), present (the ones with
+       * games here), ctrls (the control types of its games)}. */
+      filtersOf(key) { return get("filters?cat=" + encodeURIComponent(key)); },
+      /* The game's RetroAchievements: {have, total}; have is null without an
+       * account, without achievements or while still looking (ask again later). */
+      cheevos(id) { return get("cheevos?id=" + encodeURIComponent(id)); },
+      /* The list of the game's achievements, fetched now from RetroAchievements:
+       * {list [{title, description, points, earned}], error}. */
+      achievements(id) { return get("achievements?id=" + encodeURIComponent(id)); },
+      /* What is known about the game (the info page): {info {year, manufacturer,
+       * genre, nplayers, input_controls, serie, status, rate...}, description,
+       * sections [[title, text]], panel [6 buttons or null], arcade}. Arcade ones
+       * come from the Arcade Database (it can take a while). */
+      info(id) { return get("info?id=" + encodeURIComponent(id)); },
+      /* The media's address (snap, box, logo, marquee, dmd, title, fanart, preview) or null. */
+      media,
+      /* A system's written logo (the same as FliperOS's, a transparent PNG): its
+       * address, for an <img>. */
+      systemLogo(cat) { return cat ? "/sys/logo?name=" + encodeURIComponent(cat.logo || cat.name || "") : null; },
+      /* A system's icon (its emulator's, a PNG), or null. */
+      systemIcon(cat) { return cat && cat.icon ? "/sys/icon?path=" + encodeURIComponent(cat.icon + ".png") : null; },
+      /* The window (see above): window(games, first, last, {kinds, before, after,
+       * videos}) with the first and the last game on screen; the defaults are 10
+       * before and after with the pictures of kinds (["snap"]) and 5 before and
+       * after with the video. Call it whenever what is on screen changes. */
+      window: window_,
+      /* The ready picture (an <img>, maybe still arriving) of a game in the window. */
+      image(game, kind) { const url = media(game, kind); return url ? winImage(url) : null; },
+      /* The <video> of the game's preview, already loading (muted: whoever plays
+       * it turns the sound on). Out of the window it is let go on the next window(). */
+      video(game) { const url = media(game, "preview"); return url ? winVideo(url) : null; },
+      /* Is the address in the window? (So the theme can let its own caches go.) */
+      wanted(url) { return winWanted.has(url); },
+      /* Looks for the game's art and info on the internet (through FliperOS: the
+       * theme never leaves the cabinet). auto: only what is missing, and not
+       * again for 30 days (the idle game's "scrape by itself"). The end arrives
+       * as the "scraped" event {id, files, more, auto}. Returns whether it started. */
+      scrape(id, auto) { return call("scrape", { id, auto: !!auto }); },
+    },
+
+    /* Opens the game: the page closes (the state is saved first) and opens
+     * again when the game closes, with boot.returned. */
+    async launch(id) {
+      await fliperos.state.flush();
+      return call("launch", { id });
+    },
+
+    favourite(id, on) { return call("favourite", { id, on: !!on }); },
+
+    /* The frontend's controls (Frontend controls and the guide): {kind "arcade"
+     * or "joypad", panel (the panel's layout), binds {function: {pad, joy}},
+     * where (each button's place on the 6-button panel), roles, joy_names, pad
+     * {url, pos} (the joypad drawing)}. */
+    controls() { return get("guide"); },
+
+    /* What FliperOS is doing in the background: {harvest {scanned, total, left,
+     * current, paused, packs} (the automatic scrape; null with nothing to do),
+     * bios {right, color, pct, info} (the BIOS downloader; null with nothing)}. */
+    status() { return get("status"); },
+
+    /* FliperOS's sounds (the theme's own, if it brings them): move, enter,
+     * back, open, close, alert. */
+    sound(event) { call("sound", { event }); },
+
+    music: {
+      /* hold(true) pauses the music (for a video with sound), hold(false) resumes it. */
+      hold(on) { return call("music", { hold: !!on }); },
+    },
+
+    /* The frontend's sounds (Tab > Frontend sounds, the same as the classic
+     * one): boot.sounds is the state {rows {key: [text, volume]}, music_pause,
+     * preview_volume}; sounds(op, args) changes it and returns the new state.
+     * op: volume {key, step}, reset {key}, test {key}, pause, pick {target, dir,
+     * select} (returns {for, dir, rel, entries [[kind, name, value]], sel}),
+     * apply {target, value}, play_file {target, path}. */
+    sounds(op, args) { return call("sounds", Object.assign({ op }, args || {})); },
+
+    /* The marquee (Pixelcade, ZeDMD), as the classic frontend does it: op
+     * "logo" {name, before, step} (the system's logo), "screensaver" {on} or
+     * "home" (leaving the frontend). Without a marquee, nothing happens. */
+    marquee(op, args) { return call("marquee", Object.assign({ op }, args || {})); },
+
+    /* A buzz on the controller in use (if it vibrates): "error", or an action. */
+    buzz(event) { return call("buzz", { event }); },
+
+    /* The theme's settings (~/.config/fliperos/themes/ID.json): they survive a
+     * new version of it. */
+    settings: {
+      get() { return call("settings"); },
+      set(data) { return call("settings", { data }); },
+    },
+
+    /* The installed themes and switching (a theme menu inside the theme).
+     * list(): [{id, name, version, author, vertical, active}] of the ones with
+     * this part; use(id): picks one, and the new theme's page opens instead. */
+    /* FliperOS's Tab menu, the same in every theme: GAME OPTIONS, FRONTEND
+     * OPTIONS and THEME OPTIONS, with the screens of each. open({game, options,
+     * onOption, onLeave, background}): game is the game under the cursor (or
+     * null); options are the theme's items in THEME OPTIONS: [{key, label,
+     * values: [[value, text]...], value}] or [{key, label, action: true}];
+     * onOption(key, value) tells each change at once; onLeave() runs before
+     * switching themes; background(surface, t) draws the background of the
+     * full pages (Classify, Rename). The promise gives, on closing, {action (the
+     * action picked), changed {key: value}, frontend (the frontend options that
+     * changed), refresh (the games changed: read them again), keep (the game to
+     * keep the cursor on), say [text, seconds] (the notice still running)}.
+     * While it is open, the controls are its own. */
+    menu: {
+      async open(opts) {
+        // Until it shows (the first time it downloads the scripts), presses do not reach the list.
+        if (!fliperos._menuInput) fliperos._menuInput = () => {};
+        try {
+          await loadMenu();
+        } catch (e) {
+          fliperos._menuInput = null;
+          throw e;
+        }
+        return window.FliperOSMenu.open(fliperos, opts || {});
+      },
+      /* The game menu (B1 on a game), the same in every theme: PLAY, FAVOURITE,
+       * ACHIEVEMENTS and MORE (the "+" page), with the achievements list.
+       * game({game, background}) gives, on closing, {action ("play" or null),
+       * frame (a surface with the menu's picture at the PLAY press: the
+       * launch animation is the theme's, starting from it), favourite (the
+       * favourite changed), say}. After "play", the theme animates whatever it
+       * likes and calls fliperos.launch(id). */
+      async game(opts) {
+        if (!fliperos._menuInput) fliperos._menuInput = () => {};
+        try {
+          await loadMenu();
+        } catch (e) {
+          fliperos._menuInput = null;
+          throw e;
+        }
+        return window.FliperOSMenu.game(fliperos, opts || {});
+      },
+      /* The game menu's items, FliperOS's own in the same order and with the
+       * same rules, for a theme that draws its own: [{kind, label}] with play,
+       * fav (FAVOURITE or UNFAVOURITE), cheevos (only on a game with
+       * achievements) and more (the game's page). */
+      async items(game) {
+        const out = [{ kind: "play", label: "PLAY" }, { kind: "fav", label: game && game.favourite ? "UNFAVOURITE" : "FAVOURITE" }];
+        try {
+          const c = game ? await fliperos.library.cheevos(game.id) : null;
+          if (c && c.have != null && c.total) out.push({ kind: "cheevos", label: "ACHIEVEMENTS" });
+        } catch (e) { /* no achievements */ }
+        out.push({ kind: "more", label: "MORE" });
+        return out;
+      },
+      get active() { return !!(window.FliperOSMenu && window.FliperOSMenu.active); },
+    },
+
+    themes: {
+      async list() { return (await get("themes")).items; },
+      use(id) { return call("theme", { id: String(id) }); },
+    },
+
+    /* Where the theme was: FliperOS keeps it (the page closes during the game)
+     * and gives it back in boot.state. provider: a function that tells the
+     * state; it is called before a game and on leaving. */
+    state: {
+      save(data) { return call("state", { data }); },
+      load() { return boot ? boot.state : null; },
+      set provider(fn) { stateProvider = fn; },
+      get provider() { return stateProvider; },
+      flush() { return stateProvider ? call("state", { data: stateProvider() }) : Promise.resolve(true); },
+    },
+
+    /* FliperOS's events: "notice" {text, seconds}, "library" (the games
+     * changed: read them again), "music" {title} (a track started), "art"
+     * {items [ids]} (the automatic scrape brought new art for these games),
+     * "scraped" {id, files, more, auto} (a game's scrape finished). */
+    on(name, fn) { (eventHandlers[name] = eventHandlers[name] || []).push(fn); return fn; },
+    off(name, fn) { const l = eventHandlers[name] || []; const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1); },
+
+    /* Closes the frontend (back to FliperOS's session menu). */
+    async exit() {
+      await fliperos.state.flush();
+      return call("exit");
+    },
+
+    log(text) { call("log", { text: String(text) }); },
+    call,
+  };
+
+  window.addEventListener("error", e => {
+    try { call("log", { text: "error: " + e.message + " (" + e.filename + ":" + e.lineno + ")" }); } catch (_) { /* */ }
+  });
+
+  window.fliperos = fliperos;
+})();

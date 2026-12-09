@@ -707,13 +707,32 @@ def first_letter(game):
 
 # ── Scrape de um jogo ──────────────────────────────────────────────
 
+# O logo de um set no Arcade Database: o endereco de hoje e o de antes.
+ADB_DECALS = ("%s/media/mame/machines/%s/decal", "%s/media/mame.current/decals/%s.png")
+
+
+def media_bytes_ok(data, path):
+    """Os bytes sao mesmo do tipo do arquivo? Um site que nao tem a imagem
+    pode responder 200 com a sua pagina HTML (o Arcade Database devolve a
+    pagina inicial para um set que nao conhece): gravada como .png, o tema
+    mostrava uma imagem quebrada e o scrape nunca mais buscava (o arquivo
+    "existia"). Imagem: PNG, JPEG, GIF, WebP ou BMP; video: MP4/MOV (ftyp),
+    WebM/MKV (EBML) ou AVI."""
+    ext = os.path.splitext(path)[1].lower()
+    head = data[:16]
+    if ext in VIDEO_EXTS:
+        return head[4:8] == b"ftyp" or head[:4] == b"\x1a\x45\xdf\xa3" or (head[:4] == b"RIFF" and head[8:12] == b"AVI ")
+    return (head[:8] == b"\x89PNG\r\n\x1a\n" or head[:3] == b"\xff\xd8\xff" or head[:6] in (b"GIF87a", b"GIF89a")
+            or (head[:4] == b"RIFF" and head[8:12] == b"WEBP") or head[:2] == b"BM")
+
+
 def download(url, path):
     import urllib.request
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "FliperOS frontend"})
         with urllib.request.urlopen(req, timeout=20) as res:
-            data = res.read(16 << 20)
-        if len(data) < 64:
+            data = web.http_body(res, 16 << 20)
+        if len(data) < 64 or not media_bytes_ok(data, path):
             return False
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path + ".tmp", "wb") as f:
@@ -772,7 +791,7 @@ def fetch_text(url, cache_name):
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "FliperOS frontend"})
         with urllib.request.urlopen(req, timeout=30) as res:
-            text = res.read(32 << 20).decode("utf-8", "replace")
+            text = web.http_body(res, 32 << 20).decode("utf-8", "replace")
     except (OSError, ValueError):
         return None
     try:
@@ -873,7 +892,12 @@ def scrape(library, game, lang="en", only_missing=False, bulk=False):
         if path and os.path.exists(path):
             os.remove(path)            # pedido de novo: busca de verdade
         library.info.cache.clear()
-        info, _ = library.info.arcade(system["key"], game["Name"], lang)
+        try:
+            info, _ = library.info.arcade(system["key"], game["Name"], lang)
+        except (OSError, ValueError, AttributeError):
+            # Sem rede, o Arcade Database fora ou respondendo outra coisa: a
+            # arte dos pacotes (abaixo) ainda vem.
+            info = None
         for field, kind in (("url_image_ingame", "snap"), ("url_image_marquee", "marquee"),
                             ("url_image_flyer", "box"), ("url_video_shortplay", "preview")):
             url = (info or {}).get(field)
@@ -886,13 +910,16 @@ def scrape(library, game, lang="en", only_missing=False, bulk=False):
                 target = os.path.join(home, "media", kind, system["key"], game["Name"] + ext)
                 got += download(url, target)
         # O logo: o "decal" do Arcade Database (fora da API, o mesmo que o
-        # Skyscraper busca), o do set ou o do pai.
+        # Skyscraper busca), o do set ou o do pai. Desde 2026-11 ele fica ao
+        # lado das imagens da API (media/mame/machines/SET/decal); o endereco
+        # antigo (media/mame.current/decals) responde 403.
         if info and (want is None or "logo" in want):
             target = os.path.join(home, "media", "logo", system["key"], game["Name"] + ".png")
-            for name in (game["Name"], game.get("CloneOf")):
-                if name and download("%s/media/mame.current/decals/%s.png" % (web.ADB_ORIGIN, name), target):
-                    got += 1
-                    break
+            from urllib.parse import quote
+            names = [n for n in (game["Name"], game.get("CloneOf")) if n]
+            if any(download(url % (web.ADB_ORIGIN, quote(n)), target)
+                   for n in names for url in ADB_DECALS):
+                got += 1
         got += 1 if info else 0
     else:
         for item in web.thumbnails(system, game):

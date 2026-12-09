@@ -17,7 +17,7 @@
 FOLDERS_HOME=${FOLDERS_HOME:-/home/$FLIPEROS_USER}
 # As raizes. A ~/config fica de fora: so tem links para as configuracoes,
 # que o fliperos-roms refaz.
-FOLDERS_NAMES="roms bios media nvram save cheats splashscreen"
+FOLDERS_NAMES="roms bios media nvram save cheats splashscreen themes"
 # Onde o fliperos-automount monta os discos: o navegador de pastas abre ali.
 FOLDERS_MOUNTS=${FOLDERS_MOUNTS:-/media/$FLIPEROS_USER}
 FOLDERS_SCRIPT=${FOLDERS_SCRIPT:-/opt/fliperos/bin/fliperos-roms}
@@ -79,6 +79,7 @@ folders_description() {
     save) echo "Your saves and save states, one folder per emulator." ;;
     cheats) echo "Cheat files, one folder per emulator and RetroArch core that reads them: each one finds its own when the game starts." ;;
     splashscreen) echo "The boot splash themes." ;;
+    themes) echo "The frontend themes (HTML): a NAME.fliperos-theme.zip dropped here installs by itself." ;;
     roms/retroarch) echo "The games of RetroArch: one folder per core (roms/retroarch/snes9x for the Super Nintendo)." ;;
     media/*/retroarch) echo "The art of the RetroArch games: one folder per core, as in ~/roms/retroarch." ;;
     *)
@@ -100,6 +101,7 @@ folders_purpose() {
     save) echo "saves and states" ;;
     cheats) echo "cheat files" ;;
     splashscreen) echo "boot themes" ;;
+    themes) echo "frontend themes" ;;
   esac
   return 0
 }

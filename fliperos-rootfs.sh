@@ -56,7 +56,8 @@ install -Dm644 "$src/config/fliperos-sessions.conf" "$root/etc/fliperos/sessions
 # O frontend do FliperOS abre ao ligar (Setup > Games > Frontend troca).
 [[ -f "$root/etc/fliperos/session" ]] || printf 'fliperos\n' > "$root/etc/fliperos/session"
 chmod 755 "$root/usr/local/lib/fliperos-setup/gui/fliperos-frontend" "$root/usr/local/lib/fliperos-setup/gui/fliperos-scrape" \
-  "$root/usr/local/lib/fliperos-setup/gui/fliperos-matchmaker"
+  "$root/usr/local/lib/fliperos-setup/gui/fliperos-matchmaker" "$root/usr/local/lib/fliperos-setup/gui/fliperos-ui" \
+  "$root/usr/local/lib/fliperos-setup/gui/fliperos-ui-shell"
 for name in fliperos-session fliperos-bootgame fliperos-kms-run fliperos-x11-run fliperos-x11-client fliperos-lxde fliperos-launch \
   fliperos-tty1 fliperos-ini-set fliperos-resolution fliperos-logout fliperos-escquit fliperos-powerkey fliperos-desktop-deflicker fliperos-osd-x11 \
   fliperos-panning fliperos-automount fliperos-multiscreen fliperos-dlopen-links fliperos-browser fliperos-magnet fliperos-cheevos fliperos-cloud fliperos-openbor-meta fliperos-gpufit fliperos-wine-renderer; do
@@ -236,6 +237,13 @@ install -Dm755 "$src/config/fliperos-squashgames" "$root/opt/fliperos/bin/fliper
 # Os pacotes de jogo custom (JOGO.fliperos-customgame.zip: conferir, instalar,
 # fazer) e o executor que os NOME.sh dos jogos custom chamam.
 install -Dm755 "$src/config/fliperos-customgame" "$root/opt/fliperos/bin/fliperos-customgame"
+# Os temas das telas em HTML (docs/wiki/Themes.md): o instalador e o vigia de
+# ~/themes (um NOME.fliperos-theme.zip largado ali se instala sozinho).
+install -Dm755 "$src/config/fliperos-theme" "$root/opt/fliperos/bin/fliperos-theme"
+install -Dm644 "$src/config/fliperos-themes.path" "$root/etc/systemd/system/fliperos-themes.path"
+install -Dm644 "$src/config/fliperos-themes.service" "$root/etc/systemd/system/fliperos-themes.service"
+mkdir -p "$root/etc/systemd/system/multi-user.target.wants"
+ln -sfn /etc/systemd/system/fliperos-themes.path "$root/etc/systemd/system/multi-user.target.wants/fliperos-themes.path"
 # O PortProton dos jogos do Windows: o instalador (so roda quando o primeiro
 # jogo do Windows aparece) e o curl dele, que vai por https.
 install -Dm755 "$src/config/fliperos-portproton" "$root/opt/fliperos/bin/fliperos-portproton"
@@ -616,6 +624,9 @@ fi
 # So com o sistema em pe: num rootfs sem proc (os testes) nao ha o que rodar, e
 # no update das maquinas e este mesmo passo que as gera.
 install -Dm644 "$src/config/fliperos-customgame.xml" "$root/usr/share/mime/packages/fliperos-customgame.xml"
+# E o NOME.fliperos-theme.zip (config/fliperos-theme.xml): o duplo clique instala o tema
+# (config/applications/fliperos-theme-install.desktop).
+install -Dm644 "$src/config/fliperos-theme.xml" "$root/usr/share/mime/packages/fliperos-theme.xml"
 # E o icone dele (config/icons/mimetypes): o do tipo de arquivo tem o nome do tipo com "-" no
 # lugar da "/" (application-x-fliperos-customgame), e o tema de icones o acha no hicolor, onde
 # todo tema cai quando nao tem o icone.

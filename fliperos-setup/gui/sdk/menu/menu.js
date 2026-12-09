@@ -1,0 +1,572 @@
+/*
+ * FliperOS's Tab menu (docs/wiki/Themes.md): the same in every theme.
+ * GAME OPTIONS (classify, rename, scrape, hide, delete), FRONTEND OPTIONS
+ * (the theme, clones, folders, hidden games, controls, sounds, the power
+ * button, commercial mode and minutes per coin) and THEME OPTIONS (the items
+ * the theme declares, and THEME SOUNDS), with the screens of each (Hidden
+ * games, Classify, Rename, Delete, Frontend sounds and the file picker).
+ * It is the classic frontend's Tab (fliperos-frontend), drawn with the
+ * default theme's library (/sdk/pixel) on a canvas over the page.
+ *
+ * A theme does not load this file: it calls fliperos.menu.open({...}) and
+ * the SDK brings it (with /sdk/pixel, if the theme does not use it). While
+ * the menu is open the controls are its own; on closing, open's promise
+ * says what changed.
+ */
+(function (root) {
+  "use strict";
+
+  const { T, W, tiny, V, BG } = root;
+  const PG = root.PG;
+  const SOUND_OF = { up: "move", down: "move", left: "move", right: "move", b3: "move", b6: "move",
+    b1: "enter", start: "enter", tab: "enter", b4: "enter", b5: "enter", b2: "back" };
+  const ALERT = ["delete"];
+  const REPEATS = ["classify", "rename", "sndpick"];   // the screens where up/down repeat (the classic one's tick)
+  const FIRST = 0.4;
+  const COIN_MINUTES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 45, 50, 60];
+  const OPT = { clones: 7, folders: 8, hidden: 9, controls: 10, sounds: 11, power: 12, commercial: 13, coin: 14, tsounds: 15, theme: 16 };
+  const EVENTS = ["move", "enter", "back", "open", "close", "alert"];
+  const CLASSIC_ONLY = "OPEN THE CLASSIC FRONTEND FOR THIS";
+
+  let sdk = null, m = null, canvas = null, back = null, bg = null, done = null, repeat = {};
+
+  const clock = () => performance.now() / 1000;
+
+  // ── Opening and closing ──
+  function open(fliperos, opts) {
+    if (m) return Promise.resolve(null);
+    sdk = fliperos;
+    opts = opts || {};
+    const boot = sdk.boot || {};
+    if (boot.screen && boot.screen.vertical && !T.VERTICAL) T.set_orientation(boot.screen.orientation);
+    const fr = boot.frontend || {};
+    const g = opts.game || null;
+    m = {
+      overlay: "options", ov: null, start: clock(), opts,
+      // The SDK's game with its fields in the Classify format (the classic list's).
+      game_: g ? Object.assign({ Title: g.title || g.name, Name: g.name, Category: g.category || "",
+        Players: g.players || "", Buttons: g.buttons || "", Control: g.control || "", Year: g.year || "",
+        Manufacturer: g.manufacturer || "", Rotation: g.rotation || "", Series: g.series || "" }, g) : null,
+      game() { return this.game_; },
+      clock,
+      say(text, seconds) { this.toast = [text, clock() + (seconds || 1.6)]; },
+      toast: null,
+      theme_items: opts.options || [],      // the theme's, not copied (it may change one in onOption)
+      theme_name: (boot.theme && boot.theme.name) || "",
+      themes: [], theme_pick: 0,
+      sounds: boot.sounds || null,
+      theme_sounds_on: !(boot.sounds && boot.sounds.theme_sounds_on === false),
+      show_clones: fr.clones !== false, group_folders: !!fr.folders, power_exit: fr.power_exit !== false,
+      commercial: !!boot.commercial, coin_minutes: COIN_MINUTES.includes(fr.coin_minutes) ? fr.coin_minutes : 5,
+      hidden_count: null, status: null, status_at: -9,
+      result: { action: null, changed: {}, frontend: {}, refresh: false, keep: null, say: null },
+      // The game menu (fliperos.menu.game): what the popup drawing reads.
+      shot: false, abs_now: clock(), media: new Map(), cheevos_: null,
+      mediaUrl(game, kind) { return sdk.library.media(game, kind); },
+      cheevos(g) { return this.cheevos_ && this.cheevos_.total ? this.cheevos_ : null; },
+      popup_tiles() {
+        const g = this.game();
+        const tiles = [{ kind: "play", label: "PLAY" }];
+        tiles.push({ kind: "fav", label: g && g.Favourite === "1" ? "UNFAVOURITE" : "FAVOURITE" });
+        if (g && this.cheevos(g)) tiles.push({ kind: "cheevos", label: "ACHIEVEMENTS" });
+        tiles.push({ kind: "more", label: "MORE" });
+        return tiles;
+      },
+    };
+    if (m.game_) m.game_.Favourite = g.favourite ? "1" : "";
+    if (opts.kind === "game") {
+      m.overlay = "popup";
+      m.ov = { sel: 0, t0: clock(), keep_dim: !!opts.keep_dim };
+      sdk.library.cheevos(g.id).then(c => { if (m && c && c.have != null) m.cheevos_ = c; }).catch(() => {});
+    } else {
+      const rows = optionRows();
+      m.ov = { sel: m.game_ ? 0 : rows[5] };
+    }
+    canvas = document.createElement("canvas");
+    canvas.width = T.WIDTH; canvas.height = T.HEIGHT;
+    canvas.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;image-rendering:pixelated;z-index:2147483647";
+    document.body.appendChild(canvas);
+    back = new PG.Surface(T.WIDTH, T.HEIGHT);
+    back.canvas = canvas;
+    back.ctx = canvas.getContext("2d");
+    back.ctx.imageSmoothingEnabled = false;
+    bg = opts.background ? null : BG.pick("stars");
+    repeat = {};
+    sdk.themes.list().then(list => {
+      if (!m) return;
+      m.themes = list || [];
+      m.theme_pick = Math.max(0, m.themes.findIndex(t => t.active));
+    }).catch(() => {});
+    hiddenCount();
+    sdk._menuInput = onInput;
+    requestAnimationFrame(frame);
+    return new Promise(resolve => { done = resolve; });
+  }
+
+  function close() {
+    if (!m) return;
+    const r = m.result;
+    if (m.toast && clock() < m.toast[1]) r.say = [m.toast[0], m.toast[1] - clock()];
+    sdk._menuInput = null;
+    if (m.overlay === "rename") sdk.input.text(false);
+    canvas.remove();
+    m = null;
+    const fn = done;
+    done = null;
+    fn(r);
+  }
+
+  // ── The drawing: the page's background darkened (the full pages with the animated background) ──
+  function frame() {
+    if (!m) return;
+    const now = clock(), t = now - m.start;
+    back.ctx.clearRect(0, 0, back.w, back.h);
+    const o = m.overlay;
+    m.abs_now = now;
+    if (o === "popup") { popupFrame(now, t); requestAnimationFrame(frame); return; }
+    if (o === "classify" || o === "rename" || o === "more" || o === "cheevos") {
+      if (m.opts.background) m.opts.background(back, t);
+      else bg.draw(back, t);
+    } else V.dim(back, 160);
+    let top = new PG.Surface(T.WIDTH, T.HEIGHT);
+    if (o === "more") V.draw_more(m, top, t);
+    else if (o === "cheevos") V.draw_cheevos(m, top, t);
+    else if (o === "options") V.draw_options(m, top, t);
+    else if (o === "sounds") V.draw_sounds(m, top, t);
+    else if (o === "sndpick") V.draw_sndpick(m, top, t);
+    else if (o === "hidden") V.draw_hidden(m, top, t);
+    else if (o === "classify") V.draw_classify(m, top, t);
+    else if (o === "rename") V.draw_rename(m, top, t);
+    else if (o === "delete") V.draw_delete(m, top);
+    if (m.toast && now < m.toast[1]) V.draw_toast(top, m.toast[0]);
+    back.blit(top, [0, 0]);
+    if (o === "options" && now - m.status_at > 1) {
+      m.status_at = now;
+      sdk.status().then(st => { if (m) m.status = st; }).catch(() => {});
+    }
+    repeatTick(now);
+    if (o !== m.last_overlay) {
+      if (ALERT.includes(o)) sdk.sound("alert");
+      m.last_overlay = o;
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // ── The controls (the classic one's sfx_for and tick) ──
+  function onInput(ev) {
+    if (!m || ev.type !== "press" || ev.repeat) return;
+    const a = ev.action;
+    const o = m.overlay;
+    if (o === "popup") {
+      if (m.ov.act) return;
+      const tiles = m.popup_tiles(), n = tiles.length;
+      if (a === "b1" && tiles[((m.ov.sel % n) + n) % n].kind === "play") { act(a); return; }
+    }
+    if (SOUND_OF[a] && !(o === "rename" && a.startsWith("char:"))) sdk.sound(SOUND_OF[a]);
+    act(a);
+  }
+
+  function repeatTick(now) {
+    if (!m || !REPEATS.includes(m.overlay)) { repeat = {}; return; }
+    for (const a of ["up", "down"]) {
+      const h = sdk.input.held(a);
+      if (h == null) { delete repeat[a]; continue; }
+      if (!(a in repeat)) repeat[a] = now + FIRST;
+      else if (now >= repeat[a]) { repeat[a] = now + 0.12; sdk.sound("move"); act(a); }
+    }
+  }
+
+  function act(a) {
+    const o = m.overlay;
+    if (o === "options") optionsAct(a);
+    else if (o === "sounds") soundsAct(a);
+    else if (o === "sndpick") sndpickAct(a);
+    else if (o === "hidden") hiddenAct(a);
+    else if (o === "classify") classifyAct(a);
+    else if (o === "rename") renameAct(a);
+    else if (o === "delete") deleteAct(a);
+    else if (o === "popup") popupAct(a);
+    else if (o === "more") moreAct(a);
+    else if (o === "cheevos") cheevosAct(a);
+  }
+
+  // ── The game menu (the popup): the tiles animate before the effect ──
+  // Drawn as in the default theme: the page darkened and the card coming in.
+  // PLAY closes the menu at once (with its picture in result.frame): the
+  // launch animation is the theme's (the TV switching off, in the default one).
+  function popupFrame(now, t) {
+    popupDone(now);
+    if (!m || m.overlay !== "popup") return;
+    V.dim(back, Math.round(160 * V.popup_motion(m, now)[2]));
+    let top = new PG.Surface(T.WIDTH, T.HEIGHT);
+    top = V.popup_fx(m, top, V.draw_popup(m, top, t), now);
+    if (m.toast && now < m.toast[1]) V.draw_toast(top, m.toast[0]);
+    back.blit(top, [0, 0]);
+  }
+
+  // PLAY (in the popup, on the "+" page or in the achievements): the menu
+  // leaves with a picture of how it was, for the theme to animate from it.
+  function play() {
+    m.result.action = "play";
+    m.result.frame = back.copy();
+    close();
+  }
+
+  function popupAct(a) {
+    const ov = m.ov;
+    if (ov.act) return;
+    const tiles = m.popup_tiles();
+    const n = tiles.length;
+    const tile = tiles[((ov.sel % n) + n) % n];
+    const now = clock();
+    if (a === "left" || a === "right") ov.sel = (ov.sel + (a === "right" ? 1 : -1) + n) % n;
+    else if (a === "b2" || a === "esc") ov.act = ["back", now];
+    else if (a === "b4") toggleFav().then(on => { if (m) ov.burst = [clock(), !!on]; });
+    else if (a === "b1") {
+      if (tile.kind === "play") play();
+      else if (tile.kind === "fav") toggleFav().then(on => { if (m) ov.act = ["fav", clock(), !!on]; });
+      else if (tile.kind === "more") ov.act = ["more", now];
+      else if (tile.kind === "cheevos") openCheevos();
+      else m.say(tile.label);
+    }
+  }
+
+  function popupDone(now) {
+    const ov = m.ov;
+    if (!ov || !ov.act) return;
+    const [kind, start] = ov.act;
+    if (now - start < V.pop_time(kind)) return;
+    if (kind === "more") openMore();
+    else close();
+  }
+
+  function toggleFav() {
+    const g = m.game();
+    if (!g) return Promise.resolve(false);
+    return sdk.favourite(g.id, g.Favourite !== "1").then(on => {
+      g.Favourite = on ? "1" : ""; g.favourite = !!on;
+      m.result.favourite = !!on;
+      m.say(on ? "ADDED TO FAVOURITES" : "REMOVED FROM FAVOURITES");
+      return on;
+    });
+  }
+
+  function backToPopup(kind) {
+    m.overlay = "popup";
+    m.ov = { sel: Math.max(0, m.popup_tiles().findIndex(t => t.kind === kind)), t0: clock() };
+  }
+
+  // The "+" page: what is known about the game (and page 2, the pictures); 1 plays.
+  function openMore() {
+    const g = m.game();
+    m.overlay = "more";
+    const ov = m.ov = { game: g, data: null, loading: true, scroll: 0, t0: clock(), page: 0 };
+    sdk.library.info(g.id).then(d => { ov.data = d; ov.loading = false; })
+      .catch(() => { ov.data = {}; ov.loading = false; });
+  }
+
+  function moreAct(a) {
+    const ov = m.ov;
+    if (a === "up" || a === "down") {
+      ov.scroll = Math.max(0, (ov.scroll || 0) + (a === "down" ? 1 : -1));
+      ov.scroll_t = clock();
+    } else if (a === "left" || a === "right") {
+      const page = a === "right" ? 1 : 0;
+      if (page !== (ov.page || 0)) {
+        const now = clock();
+        ov.slide = [ov.page || 0, page, now, ov.scroll || 0];
+        ov.pt = now + V.PAGE_SLIDE;
+        ov.page = page; ov.scroll = 0;
+      }
+    } else if (a === "b1") play();
+    else if (a === "b4") toggleFav();
+    else if (a === "b2" || a === "esc") backToPopup("more");
+  }
+
+  // The achievements list (the trophy): 1 plays.
+  function openCheevos() {
+    const g = m.game();
+    m.overlay = "cheevos";
+    const ov = m.ov = { game: g, list: null, loading: true, error: false, sel: 0 };
+    sdk.library.achievements(g.id).then(d => { ov.list = d.list || []; ov.error = !!d.error; ov.loading = false; })
+      .catch(() => { ov.error = true; ov.loading = false; });
+  }
+
+  function cheevosAct(a) {
+    const ov = m.ov, n = (ov.list || []).length;
+    if (n && (a === "up" || a === "down")) ov.sel = (ov.sel + (a === "down" ? 1 : -1) + n) % n;
+    else if (n && (a === "b3" || a === "b6")) ov.sel = Math.max(0, Math.min(n - 1, ov.sel + (a === "b3" ? -6 : 6)));
+    else if (a === "b1") play();
+    else if (a === "b4") toggleFav();
+    else if (a === "b2" || a === "esc") backToPopup("cheevos");
+  }
+
+  // ── GAME / THEME / FRONTEND OPTIONS ──
+  function optionRows() {
+    return [0, 1, 2, 3, 4].concat(V.fe_options(m), V.theme_options(m));
+  }
+
+  function saveFrontend(data) {
+    Object.assign(m.result.frontend, data);
+    return sdk.call("frontend", { data }).then(r => {
+      if (r && r.frontend && sdk.boot) {
+        sdk.boot.frontend = r.frontend;
+        sdk.boot.commercial = r.commercial;
+        sdk.boot.credit = r.credit;
+      }
+      return r;
+    }).catch(() => null);
+  }
+
+  function setThemeItem(item, step) {
+    const values = item.values || [];
+    if (!values.length) return;
+    const i = Math.max(0, values.findIndex(v => v[0] === item.value));
+    item.value = values[(i + step + values.length) % values.length][0];
+    m.result.changed[item.key] = item.value;
+    if (m.opts.onOption) {
+      try { m.opts.onOption(item.key, item.value, item); } catch (e) { console.error(e); }
+    }
+  }
+
+  function optionsAct(a) {
+    const ov = m.ov, sel = ov.sel, g = m.game();
+    const rows = optionRows();
+    const toggle = a === "left" || a === "right" || a === "b1";
+    const item = typeof sel === "string" ? m.theme_items[Number(sel.slice(1))] : null;
+    if (a === "up" || a === "down") {
+      m.theme_pick = Math.max(0, m.themes.findIndex(t => t.active));   // leaving the THEME row without switching
+      const at = Math.max(0, rows.indexOf(sel));
+      ov.sel = rows[(at + (a === "down" ? 1 : -1) + rows.length) % rows.length];
+    } else if (a === "tab" || a === "b2" || a === "esc") {
+      close();
+    } else if (item && item.action && a === "b1") {
+      m.result.action = item.key;
+      close();
+    } else if (item && !item.action && toggle) {
+      setThemeItem(item, a === "left" ? -1 : 1);
+    } else if (sel === OPT.theme && (a === "left" || a === "right")) {
+      if (m.themes.length > 1) m.theme_pick = (m.theme_pick + (a === "right" ? 1 : -1) + m.themes.length) % m.themes.length;
+    } else if (sel === OPT.theme && a === "b1") {
+      const t = m.themes[m.theme_pick];
+      if (!t || t.active) m.say(t ? "THEME IN USE" : "NO OTHER THEME", 2);
+      else {
+        m.say("OPENING " + tiny.upper(t.name || t.id), 3);
+        Promise.resolve(m.opts.onLeave ? m.opts.onLeave() : null).catch(() => {}).then(() => sdk.themes.use(t.id));
+      }
+    } else if (sel === OPT.tsounds && toggle) {
+      if (m.sounds && !m.sounds.theme_sounds) m.say("THIS THEME HAS NO SOUNDS OF ITS OWN", 2.2);
+      else {
+        m.theme_sounds_on = !m.theme_sounds_on;
+        m.say(m.theme_sounds_on ? "THEME SOUNDS ON" : "THEME SOUNDS OFF");
+        const on = m.theme_sounds_on;
+        sdk.settings.get().then(cur => sdk.settings.set(Object.assign({}, cur || {}, { sounds: on })))
+          .then(() => sdk.sounds("state")).then(st => { if (st && sdk.boot) sdk.boot.sounds = st; if (m && st) m.sounds = st; })
+          .catch(() => {});
+      }
+    } else if (sel === OPT.clones && toggle) {
+      m.show_clones = !m.show_clones;
+      saveFrontend({ clones: m.show_clones });
+      m.say(m.show_clones ? "CLONES SHOWN" : "CLONES HIDDEN");
+    } else if (sel === OPT.folders && toggle) {
+      m.group_folders = !m.group_folders;
+      saveFrontend({ folders: m.group_folders });
+      m.say(m.group_folders ? "GAMES GROUPED BY FOLDER" : "FOLDERS NOT GROUPED");
+    } else if (sel === OPT.power && toggle) {
+      m.power_exit = !m.power_exit;
+      saveFrontend({ power_exit: m.power_exit });
+      m.say(m.power_exit ? "POWER BUTTON CLOSES THE GAME" : "POWER BUTTON OFF IN GAMES", 2.2);
+    } else if (sel === OPT.commercial && toggle) {
+      m.commercial = !m.commercial;
+      saveFrontend({ commercial: m.commercial });
+      m.say(m.commercial ? "COMMERCIAL MODE ON" : "COMMERCIAL MODE OFF");
+    } else if (sel === OPT.coin && (a === "left" || a === "right")) {
+      const i = COIN_MINUTES.indexOf(m.coin_minutes) + (a === "right" ? 1 : -1);
+      m.coin_minutes = COIN_MINUTES[Math.max(0, Math.min(COIN_MINUTES.length - 1, i))];
+      saveFrontend({ coin_minutes: m.coin_minutes });
+    } else if (a === "b1" && sel === OPT.hidden) {
+      openHidden();
+    } else if (a === "b1" && sel === OPT.sounds) {
+      m.overlay = "sounds"; m.ov = { sel: 0 };
+    } else if (a === "b1" && sel === OPT.controls) {
+      m.say(CLASSIC_ONLY, 2.2);
+    } else if (a === "b1" && sel === 3 && g) {
+      sdk.call("hide", { id: g.id, on: true }).then(() => {
+        m.result.refresh = true;
+        m.say("HIDDEN: TAB > HIDDEN GAMES BRINGS IT BACK", 2.5);
+        close();
+      }).catch(() => {});
+    } else if (a === "b1" && sel === 0 && g) {
+      openClassify();
+    } else if (a === "b1" && sel === 1 && g) {
+      m.overlay = "rename"; m.ov = { game: g, value: g.Title || g.Name, key: [1, 0] };
+      sdk.input.text(true);
+    } else if (a === "b1" && sel === 4 && g) {
+      openDelete();
+    } else if (a === "b1" && sel === 2 && g) {
+      // Scrape this game: everything again; only the notice, as in the classic one.
+      m.say("SCRAPING...", 60);
+      sdk.call("scrape", { id: g.id, auto: false }).catch(() => {});
+      close();
+    }
+  }
+
+  // ── Hidden games ──
+  function hiddenCount() {
+    fetch("/api/hidden", { cache: "no-store" }).then(r => r.json()).then(d => { if (m) m.hidden_count = (d.items || []).length; }).catch(() => {});
+  }
+
+  function openHidden() {
+    m.overlay = "hidden";
+    const ov = m.ov = { rows: [], sel: 0, loading: true };
+    fetch("/api/hidden", { cache: "no-store" }).then(r => r.json()).then(d => { ov.rows = d.items || []; ov.loading = false; })
+      .catch(() => { ov.loading = false; });
+  }
+
+  function hiddenAct(a) {
+    const ov = m.ov, rows = ov.rows;
+    if ((a === "up" || a === "down") && rows.length) ov.sel = (ov.sel + (a === "down" ? 1 : -1) + rows.length) % rows.length;
+    else if (a === "b1" && rows.length) {
+      const r = rows.splice(ov.sel, 1)[0];
+      ov.sel = Math.min(ov.sel, Math.max(0, rows.length - 1));
+      m.hidden_count = rows.length;
+      m.result.refresh = true;
+      sdk.call("hide", { key: r.key, name: r.name, on: false }).catch(() => {});
+      m.say("BACK IN THE LIST: " + String(r.title).toUpperCase(), 2);
+    } else if (a === "b2" || a === "tab" || a === "esc") {
+      m.overlay = "options"; m.ov = { sel: OPT.hidden };
+    }
+  }
+
+  // ── Classify, Rename and Delete this game ──
+  function openClassify() {
+    const g = m.game();
+    m.overlay = "classify";
+    const ov = m.ov = { game: g, fields: [], sel: 0 };
+    fetch("/api/classify?id=" + encodeURIComponent(g.id), { cache: "no-store" }).then(r => r.json())
+      .then(d => { ov.fields = d.fields || []; }).catch(() => {});
+  }
+
+  function classifyAct(a) {
+    const ov = m.ov, fields = ov.fields, n = fields.length + 1;
+    if (a === "up" || a === "down") ov.sel = (ov.sel + (a === "down" ? 1 : -1) + n) % n;
+    else if ((a === "left" || a === "right") && ov.sel < fields.length) {
+      const f = fields[ov.sel];
+      if (f[1].length) f[2] = (f[2] + (a === "right" ? 1 : -1) + f[1].length) % f[1].length;
+    } else if (a === "b1") {
+      const changes = {};
+      for (const [field, values, i] of fields) if (values.length && values[i] !== (ov.game[field] || "")) changes[field] = values[i];
+      if (Object.keys(changes).length) {
+        sdk.call("edit", { id: ov.game.id, changes }).then(ok => {
+          if (ok) { m.result.refresh = true; m.result.keep = ov.game.Name; m.say("SAVED"); close(); }
+        }).catch(() => {});
+      } else close();
+    } else if (a === "b2" || a === "esc") { m.overlay = "options"; m.ov = { sel: 0 }; }
+  }
+
+  function renameAct(a) {
+    const ov = m.ov;
+    let [r, c] = ov.key;
+    if (a.startsWith("char:")) ov.value += a.slice(5);
+    else if (a === "backspace") ov.value = ov.value.slice(0, -1);
+    else if (a === "up" || a === "down") r = (r + (a === "down" ? 1 : -1) + 5) % 5;
+    else if (a === "left" || a === "right") c = (c + (a === "right" ? 1 : -1) + (r < 4 ? 10 : 3)) % (r < 4 ? 10 : 3);
+    else if (a === "b1") {
+      if (r < 4) ov.value += V.KEYS[r][c];
+      else if (c === 0) ov.value += " ";
+      else if (c === 1) ov.value = ov.value.slice(0, -1);
+      else {
+        const title = ov.value.trim(), g = ov.game;
+        sdk.input.text(false);
+        if (title) {
+          sdk.call("edit", { id: g.id, changes: { Title: title } }).then(ok => {
+            if (ok) { m.result.refresh = true; m.result.keep = g.Name; m.say("RENAMED"); }
+            close();
+          }).catch(() => close());
+        } else close();
+        return;
+      }
+    } else if (a === "b2" || a === "esc") { sdk.input.text(false); m.overlay = "options"; m.ov = { sel: 1 }; return; }
+    if (r === 4) c = Math.min(c, 2);
+    ov.key = [r, c];
+  }
+
+  function openDelete() {
+    const g = m.game();
+    fetch("/api/romfiles?id=" + encodeURIComponent(g.id), { cache: "no-store" }).then(r => r.json()).then(d => {
+      if (!m) return;
+      const files = d.files || [];
+      if (!files.length) { m.say("NO FILE OF ITS OWN (IT IS IN THE PARENT'S)", 2.5); close(); return; }
+      m.overlay = "delete"; m.ov = { sel: 1, game: g, files };
+    }).catch(() => {});
+  }
+
+  function deleteAct(a) {
+    const ov = m.ov;
+    if (["left", "right", "up", "down"].includes(a)) ov.sel ^= 1;
+    else if (a === "b1") {
+      if (ov.sel === 0) {
+        m.result.refresh = true;
+        m.result.deleted = ov.game.id;
+        sdk.call("delete", { id: ov.game.id }).then(n => { if (m) { m.say(n ? "GAME DELETED" : "COULD NOT DELETE IT"); close(); } })
+          .catch(() => close());
+      } else { m.overlay = "options"; m.ov = { sel: 4 }; }
+    } else if (a === "b2" || a === "esc") { m.overlay = "options"; m.ov = { sel: 4 }; }
+  }
+
+  // ── Frontend sounds and the file picker ──
+  function soundsOp(op, args) {
+    return sdk.sounds(op, args).then(st => { if (st && sdk.boot) sdk.boot.sounds = st; if (m && st) m.sounds = st; return st; })
+      .catch(() => null);
+  }
+
+  function soundRow(key) { return V.SOUND_ROWS.findIndex(r => r[0] === key); }
+
+  function soundsAct(a) {
+    const rows = V.SOUND_ROWS, ov = m.ov, sel = ov.sel, key = rows[sel][0];
+    if (a === "up" || a === "down") ov.sel = (sel + (a === "down" ? 1 : -1) + rows.length) % rows.length;
+    else if (a === "left" || a === "right") {
+      if (key === "music_pause") soundsOp("pause");
+      else soundsOp("volume", { key, step: a === "right" ? 5 : -5 });
+    } else if (a === "b1") {
+      if (EVENTS.includes(key) || key === "music") sndpickOpen(key);
+      else if (key === "music_pause") soundsOp("pause");
+      else soundsOp("test", { key });
+    } else if (a === "b4") soundsOp("test", { key });
+    else if (a === "b5") soundsOp("reset", { key });
+    else if (a === "b2" || a === "tab") { m.overlay = "options"; m.ov = { sel: OPT.sounds }; }
+  }
+
+  function sndpickOpen(target, dir, select) {
+    const args = { target };
+    if (dir != null) { args.dir = dir; if (select != null) args.select = select; }
+    return sdk.sounds("pick", args).then(p => {
+      if (!p || !m || (m.overlay !== "sndpick" && m.overlay !== "sounds")) return;
+      m.overlay = "sndpick"; m.ov = p;
+    }).catch(() => {});
+  }
+
+  function sndpickAct(a) {
+    const ov = m.ov, entries = ov.entries || [], sel = ov.sel;
+    const back = () => { m.overlay = "sounds"; m.ov = { sel: soundRow(ov.for) }; };
+    if (!entries.length) { if (a === "b2" || a === "tab") back(); return; }
+    if (a === "up" || a === "down") ov.sel = (sel + (a === "down" ? 1 : -1) + entries.length) % entries.length;
+    else if (a === "b3" || a === "b6") ov.sel = Math.max(0, Math.min(entries.length - 1, sel + (a === "b3" ? -8 : 8)));
+    else if (a === "b1") {
+      const [kind, , value] = entries[sel];
+      if (kind === "dir") sndpickOpen(ov.for, value);
+      else if (kind === "up") sndpickOpen(ov.for, value, ov.dir);
+      else soundsOp("apply", { target: ov.for, value }).then(back);
+    } else if (a === "b4") {
+      const [kind, , value] = entries[sel];
+      if (kind === "file" && ov.for !== "music") soundsOp("play_file", { target: ov.for, path: value });
+    } else if (a === "b2" || a === "tab") back();
+  }
+
+  root.FliperOSMenu = {
+    open,
+    game(fliperos, opts) { return open(fliperos, Object.assign({}, opts, { kind: "game" })); },
+    close,
+    get active() { return !!m; },
+  };
+})(window);

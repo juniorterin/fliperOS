@@ -1,0 +1,519 @@
+/*
+ * Esqueleto: the look. 16-bit windows (a gradient, a double light frame,
+ * a little see-through so the animated background shows), its own fonts,
+ * icons, system logos and effects.
+ *
+ * The page is 320x240 (240x320 on a vertical monitor: the portrait block at
+ * the end). The tube cuts a little off every edge (overscan): keep text
+ * inside --safe-x / --safe-y. Use whole pixels; the pixel font at 8px (or
+ * 16px) lands every letter on the tube's pixels. Steps in the animations
+ * (steps(n)) keep the movement crisp on a CRT instead of blurred.
+ *
+ * Sections: fonts - colours (the palettes) - page - windows - title bar and
+ * system logos - LIST - details - TILES - SHOWCASE - boxes - buttons -
+ * overlays (banner, letter, toast, music, attract) - transitions - opening a
+ * game - backgrounds - vertical monitor.
+ */
+
+/* ── Fonts: they come inside the theme (fonts/, each with its licence) ──
+ *   Pixel  Press Start 2P   titles, labels, the system logos
+ *   Mono   JetBrains Mono   the lists
+ *   Sans   DejaVu Sans      the game's details and texts */
+@font-face { font-family: "Pixel"; src: url("../fonts/PressStart2P-Regular.ttf"); }
+@font-face { font-family: "Mono"; src: url("../fonts/JetBrainsMono-Bold.ttf"); }
+@font-face { font-family: "Sans"; src: url("../fonts/DejaVuSans-Bold.ttf"); }
+
+/* ── Colours: one palette per body[data-colors] (Theme options: COLORS) ──
+ * Every colour of the theme comes from these variables: a new palette is a
+ * new block here and its name in js/fx.js COLORS. */
+:root {
+  --safe-x: 16px;
+  --safe-y: 10px;
+  --row: 11px;                 /* one list row: the Mono font at 10px + 1px */
+}
+body, body[data-colors="night"] {
+  --back: #050818;             /* behind everything */
+  --sky: #2a0848;              /* the background's far colour */
+  --grid: rgba(255, 96, 200, 0.55);
+  --win-top: rgba(48, 72, 168, 0.92);   /* the windows' gradient */
+  --win-bottom: rgba(16, 24, 80, 0.92);
+  --frame-hi: #e8e8f8;         /* the windows' outer frame */
+  --frame-lo: #182060;         /* and the inner one */
+  --text: #f0f0ff;
+  --dim: #8890c8;
+  --select: #f8d850;           /* the chosen row */
+  --select-2: #f0a030;
+  --select-text: #101020;
+  --accent: #ff6090;           /* marks: favourites, the cursor, the boxes' titles */
+}
+body[data-colors="ember"] {
+  --back: #100400; --sky: #481008; --grid: rgba(255, 180, 80, 0.5);
+  --win-top: rgba(168, 72, 40, 0.92); --win-bottom: rgba(64, 16, 8, 0.92);
+  --frame-hi: #f8e0c8; --frame-lo: #501808; --text: #fff0e0; --dim: #d09078;
+  --select: #ffd060; --select-2: #ff9030; --select-text: #200800; --accent: #ff4848;
+}
+body[data-colors="forest"] {
+  --back: #020a04; --sky: #0c3014; --grid: rgba(160, 255, 120, 0.45);
+  --win-top: rgba(40, 120, 56, 0.92); --win-bottom: rgba(8, 40, 16, 0.92);
+  --frame-hi: #e0f8e0; --frame-lo: #0c3014; --text: #f0fff0; --dim: #88c090;
+  --select: #f0f070; --select-2: #b0d040; --select-text: #102008; --accent: #ff8050;
+}
+body[data-colors="mono"] {
+  --back: #000000; --sky: #202028; --grid: rgba(255, 255, 255, 0.35);
+  --win-top: rgba(104, 104, 120, 0.94); --win-bottom: rgba(32, 32, 40, 0.94);
+  --frame-hi: #f0f0f0; --frame-lo: #202028; --text: #ffffff; --dim: #a0a0a8;
+  --select: #ffffff; --select-2: #c0c0c8; --select-text: #000000; --accent: #c8c8d0;
+}
+
+/* ── The page ── */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--back);
+  color: var(--text);
+  font: 8px/10px "Pixel", monospace;
+  image-rendering: pixelated;
+  cursor: none;
+  user-select: none;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: var(--safe-y) var(--safe-x);
+}
+[hidden] { display: none !important; }
+img { image-rendering: pixelated; }
+
+/* ── Windows: the 16-bit look of every box ── */
+.window {
+  background: linear-gradient(var(--win-top), var(--win-bottom));
+  border: 1px solid var(--frame-hi);
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--frame-lo), 0 0 0 1px #000, 2px 2px 0 1px rgba(0, 0, 0, 0.5);
+}
+
+/* ── The title bar and the system logos ── */
+#title, #foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 5px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#title { height: 19px; }
+#foot { height: 14px; color: var(--dim); }
+#filter-name { color: var(--select); overflow: hidden; }
+#count { margin-left: auto; color: var(--dim); }
+#credit { margin-left: auto; display: flex; align-items: center; gap: 2px; color: var(--select); }
+#credit:not([hidden]) + #count { margin-left: 0; }
+#credit img { width: 9px; height: 9px; }
+#credit.nag { color: var(--accent); animation: blink 1s steps(2, start) infinite; }
+@keyframes blink { 50% { visibility: hidden; } }
+
+/* A system's logo (js/fx.js systemBadge): the emblem of its kind, painted
+   in the system's own hue (--hue), and its name in a gradient. */
+.badge {
+  --hue: 200;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.badge .emblem {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  background: linear-gradient(hsl(var(--hue), 95%, 78%), hsl(var(--hue), 85%, 52%));
+  -webkit-mask: var(--emblem) center / contain no-repeat;
+}
+.badge .word {
+  background: linear-gradient(#ffffff 0 30%, hsl(var(--hue), 100%, 88%) 40% 55%, hsl(var(--hue), 95%, 70%) 65% 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(1px 1px 0 #000);
+}
+.badge.big .emblem { width: 26px; height: 26px; }
+/* LOGOS > CLASSIC: FliperOS's own pictures of the system (js/catalog.js
+   systemBadge): its emulator's icon and its written logo, kept sharp. */
+.badge img { image-rendering: pixelated; filter: drop-shadow(1px 1px 0 #000); }
+.badge img.icon { width: 13px; height: 13px; object-fit: contain; }
+.badge img.written { height: 13px; max-width: 140px; object-fit: contain; }
+.badge.big img.icon { width: 26px; height: 26px; }
+.badge.big img.written { height: 26px; max-width: 200px; }
+.badge.big .word { font-size: 16px; line-height: 18px; }
+
+/* ── The stage: where the views draw ── */
+#stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; }
+.view { flex: 1 1 auto; min-width: 0; min-height: 0; }
+
+/* ── LIST ── */
+#list-view { display: flex; gap: 3px; }
+#list {
+  flex: 1 1 auto;
+  min-width: 0;
+  list-style: none;
+  padding: 2px 2px;
+  overflow: hidden;
+  font: 10px/11px "Mono", monospace;
+}
+#list li {
+  position: relative;
+  height: var(--row);
+  padding: 0 3px 0 9px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#list li.head { color: var(--select); font: 8px/11px "Pixel", monospace; display: flex; justify-content: space-between; }
+#list li.head b { font-weight: normal; color: var(--dim); }
+#list li.clone { color: var(--dim); padding-left: 17px; }
+#list li.inside { padding-left: 13px; }
+#list li.fav::after { content: " \2665"; color: var(--accent); }
+#list li.recent:not(.fav)::after { content: " \2022"; color: var(--dim); }
+/* The chosen row: the yellow bar, and the arrow that sways in front of it. */
+#list li.on {
+  background: linear-gradient(90deg, var(--select), var(--select-2));
+  color: var(--select-text);
+  border-radius: 2px;
+}
+#list li.on::before {
+  content: "\25B6";
+  position: absolute;
+  left: 1px;
+  font-size: 7px;
+  color: var(--accent);
+  animation: sway 0.6s steps(2, end) infinite;
+}
+@keyframes sway { 50% { transform: translateX(1px); } }
+#list li.on.head b { color: var(--select-text); }
+/* A name longer than the row runs side to side (never cut for good). */
+span.run { display: inline-block; animation: run var(--run-time, 4s) linear infinite alternate; }
+@keyframes run {
+  0%, 15% { transform: translateX(0); }
+  85%, 100% { transform: translateX(var(--run-by, 0)); }
+}
+
+/* ── The details (js/side.js) ── */
+#side {
+  flex: 0 0 126px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px;
+  overflow: hidden;
+  font: 9px/10px "Sans", sans-serif;
+}
+.picture { position: relative; background: #000; overflow: hidden; }
+.picture img, .picture video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; }
+.picture img:not([src]) { display: none; }
+/* The placeholder (js/side.js PLACEHOLDER): a game without a picture, or one whose file does not open. */
+.picture .placeholder { image-rendering: pixelated; }
+#snap { flex: 0 0 auto; height: 90px; border: 1px solid var(--frame-lo); border-radius: 2px; }
+/* The game's logo over the bottom of its picture (more room for the text). */
+#snap #game-logo {
+  top: auto; bottom: 2px; left: 4px; width: calc(100% - 8px); height: 26px; z-index: 1;
+  object-fit: contain; object-position: 50% 100%;
+  filter: drop-shadow(1px 1px 0 #000) drop-shadow(-1px -1px 0 #000);
+}
+#game-title { flex: 0 0 auto; color: var(--select); font: 8px/10px "Pixel", monospace; white-space: nowrap; overflow: hidden; }
+#tags, #show-tags { list-style: none; display: flex; flex-wrap: wrap; gap: 1px 5px; color: var(--dim); }
+#tags li, #show-tags li { display: flex; align-items: center; gap: 2px; white-space: nowrap; max-width: 100%; overflow: hidden; }
+#tags img, #show-tags img { width: 9px; height: 9px; flex: 0 0 9px; }
+/* LIST: two lines of tags (js/side.js fillTags rows), each running sideways
+   when it is too long, so the synopsis below keeps its room. */
+#tags { display: block; flex: 0 0 auto; }
+#tags li.tag-row { display: block; white-space: nowrap; overflow: hidden; height: 10px; }
+#tags li.tag-row > span { display: inline-block; }
+#tags b.tag { display: inline-flex; align-items: center; gap: 2px; font-weight: normal; vertical-align: top; }
+#tags b.tag + b.tag { margin-left: 5px; }
+/* The tags (js/catalog.js TAGS) take a colour by what they say: what the
+   game is, how it plays, where it comes from, what the person did with it. */
+.tag-genre, .tag-subgenre, .tag-series { color: var(--text); }
+.tag-players, .tag-control, .tag-buttons, .tag-lightgun, .tag-vertical { color: var(--dim); }
+.tag-region, .tag-clone, .tag-folder, .tag-status { color: var(--dim); }
+.tag-favourite, .tag-recent, .tag-played, .tag-time, .tag-trophies { color: var(--select); }
+.tag-video, .tag-history { color: var(--dim); opacity: 0.8; }
+/* Only the synopsis gives way to a long text (it scrolls up); the title and
+   the tags above keep their lines. */
+#synopsis { flex: 1 1 0; min-height: 0; overflow: hidden; color: var(--dim); }
+#synopsis p.roll { animation: roll var(--roll-time, 12s) linear 2s infinite; }
+@keyframes roll {
+  0%, 8% { transform: translateY(0); }
+  92%, 100% { transform: translateY(var(--roll-by, 0)); }
+}
+#looking { display: flex; align-items: center; gap: 3px; color: #8be9fd; animation: blink 0.8s steps(2, start) infinite; }
+#looking img { width: 9px; height: 9px; }
+
+/* ── TILES ── */
+#tiles { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 1fr; gap: 4px; height: 100%; padding: 2px; }
+.tile {
+  position: relative;
+  min-height: 0;
+  background: #000;
+  border: 1px solid var(--frame-lo);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.tile img, .tile video { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - 11px); object-fit: contain; }
+.tile > span {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 11px;
+  padding: 1px 3px; background: linear-gradient(var(--win-top), var(--win-bottom));
+  white-space: nowrap; overflow: hidden; font-size: 7px; line-height: 9px;
+}
+.tile b { position: absolute; inset: 3px 3px 13px; display: flex; align-items: center; justify-content: center;
+  text-align: center; font: 8px/10px "Pixel", monospace; color: var(--dim); overflow: hidden; }
+.tile em.count { position: absolute; right: 2px; top: 2px; z-index: 1; padding: 0 2px; font-style: normal; font-size: 7px;
+  background: var(--accent); color: #000; border-radius: 2px; }
+.tile.fav::after { content: "\2665"; position: absolute; left: 3px; top: 1px; z-index: 1; color: var(--accent); font-size: 9px; }
+.tile.on {
+  z-index: 1;
+  border-color: var(--select);
+  box-shadow: 0 0 0 1px #000, 0 0 6px var(--select);
+  animation: bob 0.8s steps(2, end) infinite;
+}
+.tile.on > span { background: linear-gradient(90deg, var(--select), var(--select-2)); color: var(--select-text); }
+@keyframes bob { 0% { transform: scale(1.06); } 50% { transform: scale(1.06) translateY(-1px); } 100% { transform: scale(1.06); } }
+
+/* ── SHOWCASE ── */
+#show-view { position: relative; overflow: hidden; border: 1px solid var(--frame-hi); border-radius: 3px; background: #000; }
+#show-picture { position: absolute; inset: 0; }
+#show-picture img, #show-picture video { object-fit: cover; }
+#show-view::after {             /* a vignette, so the texts read over any picture */
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 40%, transparent 40%, rgba(0, 0, 0, 0.75) 100%),
+    linear-gradient(transparent 55%, rgba(0, 0, 0, 0.85) 100%);
+}
+#show-info { position: absolute; z-index: 1; left: 6px; top: 6px; right: 6px; font: 9px/11px "Sans", sans-serif; text-shadow: 1px 1px 0 #000; }
+#show-logo { max-width: 150px; max-height: 40px; object-fit: contain; filter: drop-shadow(1px 1px 0 #000); }
+#show-title { font: 8px/10px "Pixel", monospace; color: var(--select); white-space: nowrap; overflow: hidden; }
+#shelf { position: absolute; z-index: 1; left: 0; right: 0; bottom: 4px; display: flex; justify-content: center; align-items: flex-end; gap: 4px; list-style: none; }
+#shelf li {
+  width: 44px; height: 33px; background: #000; border: 1px solid var(--frame-lo); border-radius: 2px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; font-size: 6px; text-align: center; color: var(--dim);
+}
+#shelf li img { width: 100%; height: 100%; object-fit: cover; }
+#shelf li.on { width: 60px; height: 45px; border-color: var(--select); box-shadow: 0 0 0 1px #000, 0 0 6px var(--select); }
+#shelf li.empty { visibility: hidden; }
+
+/* ── The footer: the year and who made the game (js/views.js drawFoot) ──
+   A company's logo (js/catalog.js makerBadge) is its monogram in a shape
+   and a colour of its own (--hue, from its name), and its name. */
+#info { display: flex; align-items: center; gap: 5px; overflow: hidden; white-space: nowrap; }
+#info .file { overflow: hidden; }
+#info .year { font-weight: normal; color: var(--select); }
+.maker { --hue: 0; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; color: var(--text); }
+.maker .mono {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 13px; height: 11px; padding: 0 2px;
+  font: 6px/11px "Pixel", monospace; font-style: normal; color: #000;
+  background: linear-gradient(hsl(var(--hue), 90%, 78%), hsl(var(--hue), 80%, 52%));
+}
+.maker .mono.shape-circle { border-radius: 6px; }
+.maker .mono.shape-square { border-radius: 1px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.4); }
+.maker .mono.shape-shield { border-radius: 1px 1px 6px 6px; }
+.maker .mono.shape-diamond { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); min-width: 17px; height: 13px; }
+.maker .mono.shape-hex { clip-path: polygon(20% 0, 80% 0, 100% 50%, 80% 100%, 20% 100%, 0 50%); min-width: 16px; }
+
+/* ── The boxes (js/boxes.js) ──
+   A window that unfolds when it opens and folds when it closes. */
+.box {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 10;
+  transform: translate(-50%, -50%);
+  padding: 4px 0;
+  min-width: 150px;
+  max-width: 290px;
+}
+.box.opening { animation: unfold 0.16s steps(4, end); }
+.box.closing { animation: unfold 0.12s steps(3, end) reverse forwards; }
+@keyframes unfold { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+.box-title {
+  display: flex; justify-content: space-between; gap: 8px;
+  padding: 0 7px 3px; color: var(--accent); white-space: nowrap; overflow: hidden;
+  border-bottom: 1px solid var(--frame-lo);
+}
+.box-list { list-style: none; margin: 3px 4px; font: 10px/13px "Mono", monospace; }
+.box-list li { position: relative; display: flex; align-items: center; gap: 5px; height: 13px; padding: 0 6px 0 12px; border-radius: 2px; white-space: nowrap; overflow: hidden; }
+.box-list li img { width: 9px; height: 9px; flex: 0 0 9px; }
+.box-list li.on { background: linear-gradient(90deg, var(--select), var(--select-2)); color: var(--select-text); }
+.box-list li.on::before { content: "\25B6"; position: absolute; left: 2px; font-size: 7px; color: var(--accent); animation: sway 0.6s steps(2, end) infinite; }
+.box-list li.press { animation: press 0.18s steps(1, end); }
+@keyframes press { 0% { filter: invert(1); } 33% { filter: none; } 66% { filter: invert(1); } }
+.box-list li img.spin { animation: spin 0.4s steps(8, end); }
+@keyframes spin { from { transform: rotate(0deg) scale(1.6); } to { transform: rotate(360deg) scale(1); } }
+.box-list li.more { justify-content: center; color: var(--dim); }
+.box-list li.in-use::after { content: " \2665"; color: var(--accent); }
+.box .keys { padding: 3px 7px 0; color: var(--dim); white-space: nowrap; border-top: 1px solid var(--frame-lo); }
+#ctx { left: 30px; transform: none; width: 220px; }
+#filters { width: 252px; }
+#filter-ctrl { display: flex; justify-content: space-between; gap: 8px; margin: 3px 6px 0; padding: 1px 4px; border: 1px solid var(--frame-lo); border-radius: 2px; color: var(--dim); white-space: nowrap; }
+#filter-ctrl.on { border-color: var(--select); color: var(--text); }
+#filter-ctrl.on #filter-ctrl-name::before { content: "< "; color: var(--accent); }
+#filter-ctrl.on #filter-ctrl-name::after { content: " >"; color: var(--accent); }
+#page { width: 288px; height: 206px; display: flex; flex-direction: column; }
+#page-pictures { display: flex; gap: 3px; padding: 3px 7px; }
+#page-pictures img { height: 44px; max-width: 86px; object-fit: contain; background: #000; border: 1px solid var(--frame-lo); }
+#page-body { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 2px 7px; font: 9px/11px "Sans", sans-serif; }
+#page-body p { margin-bottom: 2px; overflow-wrap: break-word; }
+#page-body b { font-weight: normal; color: var(--accent); }
+#ask { text-align: center; padding: 8px 12px 6px; }
+#ask p { margin-bottom: 6px; }
+
+/* ── The buttons: drawn, never written as "B1" (state.js button()) ──
+   A round arcade button in the colour FliperOS gives its function (the same
+   as the default theme's controls guide), with its number on it. START,
+   TAB and COIN are keys. */
+.btn {
+  --c: #6272a4;
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin: 0 1px;
+  border-radius: 50%;
+  vertical-align: -1px;
+  background: radial-gradient(circle at 34% 28%, rgba(255, 255, 255, 0.75) 0 14%, transparent 16%), var(--c);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.35), 0 1px 0 #000;
+  color: #10101a;
+  font: 7px/9px "Mono", monospace;
+  font-style: normal;
+  text-align: center;
+}
+.btn::after { content: attr(data-n); }
+.btn.b1 { --c: #50fa7b; }
+.btn.b2 { --c: #ff5555; }
+.btn.b3, .btn.b6 { --c: #8be9fd; }
+.btn.b4 { --c: #f1fa8c; }
+.btn.b5 { --c: #bd93f9; }
+.btn.start, .btn.tab, .btn.coin, .btn.key { width: auto; padding: 0 3px; border-radius: 2px; font-size: 6px; }
+.btn.start { --c: #ffb86c; }
+.btn.tab { --c: #ff79c6; }
+.btn.coin { --c: #f8f8f2; }
+
+/* ── Overlays (js/fx.js) ── */
+/* The system banner, while left/right runs through the systems. */
+#banner {
+  position: absolute; z-index: 20; left: 50%; top: 40%; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 8px 14px; min-width: 170px;
+  background: linear-gradient(var(--win-top), var(--win-bottom)); border: 1px solid var(--frame-hi); border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--frame-lo), 0 0 0 1px #000, 3px 3px 0 1px rgba(0, 0, 0, 0.5);
+}
+#banner.in[data-side="right"] { animation: in-right 0.14s steps(4, end); }
+#banner.in[data-side="left"] { animation: in-left 0.14s steps(4, end); }
+@keyframes in-right { from { transform: translate(-10%, -50%); opacity: 0.4; } }
+@keyframes in-left { from { transform: translate(-90%, -50%); opacity: 0.4; } }
+#banner-info { color: var(--text); font-size: 8px; }
+#banner-count { color: var(--dim); }
+/* The big letter of letter mode. */
+#letter {
+  position: absolute; z-index: 20; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 64px; height: 64px; display: flex; align-items: center; justify-content: center;
+  font: 48px/48px "Pixel", monospace; color: var(--select); text-shadow: 3px 3px 0 #000;
+  background: linear-gradient(var(--win-top), var(--win-bottom)); border: 1px solid var(--frame-hi); border-radius: 4px;
+}
+/* A notice that pops on top. */
+#toast { position: absolute; z-index: 30; left: 50%; top: 30px; transform: translateX(-50%); padding: 4px 9px; white-space: nowrap; color: var(--select); }
+#toast.pop { animation: pop 0.2s steps(4, end); }
+@keyframes pop { from { transform: translateX(-50%) scale(0.4); } }
+/* The music that started. */
+#music {
+  position: absolute; z-index: 25; left: calc(var(--safe-x) + 4px); bottom: calc(var(--safe-y) + 20px);
+  display: flex; align-items: center; gap: 4px; max-width: 220px; padding: 3px 7px; overflow: hidden; white-space: nowrap;
+  background: linear-gradient(var(--win-top), var(--win-bottom)); border: 1px solid var(--frame-hi); border-radius: 3px;
+}
+#music img { width: 9px; height: 9px; }
+#music.in { animation: in-up 0.2s steps(4, end); }
+@keyframes in-up { from { transform: translateY(30px); } }
+/* Attract mode. */
+#attract { position: absolute; z-index: 25; right: calc(var(--safe-x) + 4px); bottom: calc(var(--safe-y) + 20px);
+  padding: 2px 5px; color: #000; background: var(--accent); border-radius: 2px; animation: blink 1s steps(2, start) infinite; }
+
+/* ── Transitions between systems (Theme options: TRANSITION, js/fx.js) ── */
+#stage.tr-fade { animation: tr-fade 0.24s steps(6, end); }
+@keyframes tr-fade { from { opacity: 0; } }
+#stage.tr-slide.from-right { animation: tr-slide-r 0.2s steps(8, end); }
+#stage.tr-slide.from-left { animation: tr-slide-l 0.2s steps(8, end); }
+@keyframes tr-slide-r { from { transform: translateX(100%); } }
+@keyframes tr-slide-l { from { transform: translateX(-100%); } }
+#stage.tr-flip { animation: tr-flip 0.26s steps(8, end); transform-origin: 50% 50%; }
+@keyframes tr-flip { from { transform: perspective(400px) rotateY(90deg); } }
+#stage.tr-zoom { animation: tr-zoom 0.22s steps(6, end); }
+@keyframes tr-zoom { from { transform: scale(0.5); opacity: 0; } }
+#stage.tr-wipe.from-right { animation: tr-wipe-r 0.22s steps(8, end); }
+#stage.tr-wipe.from-left { animation: tr-wipe-l 0.22s steps(8, end); }
+@keyframes tr-wipe-r { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0); } }
+@keyframes tr-wipe-l { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+
+/* ── Opening a game: this theme's animation (after PLAY in the game menu) ──
+   The screen brightens, grows towards the picture and goes dark. */
+body.launching #stage, body.launching #title, body.launching #foot {
+  animation: launch 0.45s steps(9, end) forwards;
+}
+@keyframes launch {
+  0% { transform: none; filter: none; opacity: 1; }
+  30% { filter: brightness(1.8); }
+  100% { transform: scale(1.5); filter: brightness(0.2); opacity: 0; }
+}
+
+/* ── Backgrounds (Theme options: BACKGROUND), behind the windows ── */
+#bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: var(--back); }
+#bg .layer { position: absolute; inset: 0; }
+/* GRID: a perspective grid running towards you under a dark sky. */
+body[data-background="grid"] #bg { background: linear-gradient(var(--back) 0 40%, var(--sky) 62%, var(--back) 100%); }
+body[data-background="grid"] #bg .layer {
+  left: -60%; right: -60%; top: 55%; bottom: -40%;
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 16px;
+  transform: perspective(90px) rotateX(55deg);
+  transform-origin: 50% 0;
+  animation: grid-run 0.8s steps(8, end) infinite;
+}
+@keyframes grid-run { to { background-position: 0 16px; } }
+/* STARS: three layers of dots, each slower than the one in front. */
+body[data-background="stars"] #bg .layer,
+body[data-background="stars"] #bg .layer::before,
+body[data-background="stars"] #bg .layer::after {
+  background-image:
+    radial-gradient(1px 1px at 20px 30px, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 90px 120px, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 170px 60px, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 250px 180px, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 300px 20px, #fff 50%, transparent 51%);
+  background-size: 320px 240px;
+}
+body[data-background="stars"] #bg .layer { animation: stars 16s linear infinite; opacity: 0.9; }
+body[data-background="stars"] #bg .layer::before,
+body[data-background="stars"] #bg .layer::after { content: ""; position: absolute; inset: 0; }
+body[data-background="stars"] #bg .layer::before { background-size: 160px 120px; animation: stars 32s linear infinite; opacity: 0.5; }
+body[data-background="stars"] #bg .layer::after { background-size: 80px 60px; animation: stars 64s linear infinite; opacity: 0.3; }
+@keyframes stars { to { background-position: -320px 0; } }
+/* PLASMA: two slow gradients changing colour. */
+body[data-background="plasma"] #bg .layer {
+  background: radial-gradient(circle at 30% 40%, var(--sky), transparent 60%),
+    radial-gradient(circle at 70% 70%, var(--accent), transparent 55%), var(--back);
+  opacity: 0.6;
+  animation: plasma 12s steps(48, end) infinite alternate;
+}
+@keyframes plasma { to { filter: hue-rotate(160deg); transform: scale(1.3) rotate(8deg); } }
+
+/* ── A vertical monitor: the page is 240x320 ── */
+@media (orientation: portrait) {
+  :root { --safe-x: 10px; --safe-y: 16px; }
+  #list-view { flex-direction: column; }
+  #side { flex: 0 0 auto; display: grid; grid-template-columns: 110px 1fr; grid-auto-rows: min-content; column-gap: 4px; }
+  #snap { grid-row: span 4; height: 82px; }
+  #synopsis { display: none; }
+  #tiles { grid-template-columns: repeat(2, 1fr); }
+  #shelf li { width: 34px; height: 26px; }
+  #shelf li.on { width: 48px; height: 36px; }
+  #page { width: 224px; height: 270px; }
+  #filters { width: 220px; }
+  #banner { min-width: 150px; }
+}

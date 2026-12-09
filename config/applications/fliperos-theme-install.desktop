@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Install FliperOS theme
+Comment=Installs a FliperOS theme (NAME.fliperos-theme.zip) in the themes folder
+# O duplo clique num NOME.fliperos-theme.zip (o tipo application/x-fliperos-theme,
+# config/fliperos-theme.xml): o tema vai para ~/themes/<id> (config/fliperos-theme
+# install), o zip fica onde estava, e uma janela diz o que aconteceu. Instalar nao
+# ativa: o tema e escolhido em Setup > Games > Frontend > Themes.
+# Sem entrada no menu: o Abrir com e o duplo clique a acham.
+Exec=/opt/fliperos/bin/fliperos-theme install --keep --message %F
+Terminal=false
+Icon=application-x-fliperos-theme
+NoDisplay=true
+MimeType=application/x-fliperos-theme;

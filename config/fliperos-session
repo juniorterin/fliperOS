@@ -156,13 +156,27 @@ case $backend in
       # disco (--media).
       fliperos | physical)
         [[ $_name == physical ]] && program+=(--media)
-        sdl=()
-        kms_sdl=${FLIPEROS_SDL2_KMS:-/usr/local/lib/fliperos/sdl2-kms}
-        [[ -f $kms_sdl/libSDL2-2.0.so.0 ]] &&
-          sdl=("FLIPEROS_FRONTEND_SDL=$kms_sdl" "LD_LIBRARY_PATH=$kms_sdl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
-        env "${sdl[@]}" FLIPEROS_POWERKEY="games:${XDG_RUNTIME_DIR:-/tmp}/fliperos-frontend.game" \
-          "$BIN/fliperos-kms-run" "${program[@]}"
-        rc=$?
+        # As telas em HTML (Setup > Games > Frontend > Engine: ui_engine=web,
+        # docs/wiki/Themes.md): o backend gui/fliperos-ui, que abre a casca do Qt
+        # WebEngine. Sem o Qt WebEngine, ou com ela sem abrir (status 75), o
+        # frontend em pygame abre logo depois, como sempre.
+        rc=75
+        if [[ $_name == fliperos ]] &&
+          grep -qx 'ui_engine=web' "${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}" 2> /dev/null &&
+          [[ -e ${FLIPEROS_QTWEBENGINE:-/usr/lib/python3/dist-packages/PyQt5/QtWebEngine.abi3.so} ]]; then
+          FLIPEROS_POWERKEY="games:${XDG_RUNTIME_DIR:-/tmp}/fliperos-frontend.game" \
+            "$BIN/fliperos-kms-run" "${program[0]%/*}/fliperos-ui" frontend
+          rc=$?
+        fi
+        if ((rc == 75)); then
+          sdl=()
+          kms_sdl=${FLIPEROS_SDL2_KMS:-/usr/local/lib/fliperos/sdl2-kms}
+          [[ -f $kms_sdl/libSDL2-2.0.so.0 ]] &&
+            sdl=("FLIPEROS_FRONTEND_SDL=$kms_sdl" "LD_LIBRARY_PATH=$kms_sdl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
+          env "${sdl[@]}" FLIPEROS_POWERKEY="games:${XDG_RUNTIME_DIR:-/tmp}/fliperos-frontend.game" \
+            "$BIN/fliperos-kms-run" "${program[@]}"
+          rc=$?
+        fi
         ;;
       # Um jogo direto no boot (config/fliperos-bootgame): o comando ja traz o
       # fliperos-kms-run ou o fliperos-x11-run. FLIPEROS_POWERKEY=game: o
