@@ -2058,10 +2058,36 @@ class ProgramTests(unittest.TestCase):
         mm.host_look["until"] = 0
         mm.host_tick(time.monotonic())
         self.assertEqual(mm.pending["game"]["ft"], 7)
+        self.assertEqual(mm.straight["ft"], 7)               # no room: the DUEL! screen
         # A game with no online party here: the notice and back to the frontend.
         mm.pending = None
         mm.start_host("mame:nothere", None)
         self.assertIsNotNone(mm.quit_at)
+
+    def test_a_notice_goes_straight_to_the_duel_screen_and_the_knock_is_one_notice(self):
+        # By a notice (or the frontend's ONLINE) there is no room: the big
+        # DUEL! screen until the game opens; a host that approves shows only
+        # who has to accept, with the time left.
+        mm = self.with_parties(self.make())
+        note = dict(self.shots.favourite_note("p8", "mame:sf2ce", "MANGO", "a7k2", "1/2", 2), ft=5)
+        mm.notice_join(note)
+        self.assertEqual((mm.screen, mm.straight["ft"]), ("room", 5))
+        drawn = []
+        real = mm.mmv.versus
+        self.addCleanup(setattr, mm.mmv, "versus", real)
+        mm.mmv.versus = lambda *a, **k: (drawn.append(a[3:7]), real(*a, **k))
+        mm.draw(time.monotonic())
+        title, left, right, gid = drawn[-1]
+        self.assertEqual((title, left.get("nick"), right, gid), ("DUEL!", "MANGO", {"you": True}, "mame:sf2ce"))
+        mm.pending["waiting"] = {"id": 9, "nick": "MANGO", "tag": "a7k2"}
+        self.assertAlmostEqual(mm.room_view()["knock"], 1.0, places=1)
+        mm.pending["at"] -= self.prog.KNOCK_WAIT / 2
+        self.assertAlmostEqual(mm.room_view()["knock"], 0.5, places=1)
+        drawn.clear()
+        mm.draw(time.monotonic())
+        self.assertEqual(drawn, [])                          # the waiting notice, not the duel screen
+        mm.leave_party()
+        self.assertIsNone(mm.straight)
 
     def test_a_full_room_counts_down_in_the_middle_and_switches_off_like_a_tv(self):
         mm = self.with_parties(self.make())

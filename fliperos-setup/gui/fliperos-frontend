@@ -3721,7 +3721,8 @@ class Frontend:
         if img is None:
             return None
         w = img.get_width()
-        return (w, lambda ui, right, y, on: ui.blit(img, (right - w + 1, y + 1)), None)
+        # Na altura da estrela do favorito (o meio dela em y + 6).
+        return (w, lambda ui, right, y, on: ui.blit(img, (right - w + 1, y + 6 - img.get_height() // 2)), None)
 
     def glove_icon(self, lit):
         cache = getattr(self, "_gloves", None)

@@ -289,6 +289,10 @@
     "....########....", ".....######.....", "......####......", "................", "...##########...",
     "..############..", ".##############.", ".##############.", ".##############.", ".##############.", ".##############."];
 
+  // Onde comeca o numero de jogadores no boneco: logo depois da cabeca (ela
+  // vai ate a coluna 12 de 16 do PLAYER_ICON), com 1 pixel de folga.
+  const players_num_x = img => Math.round(img.w * 12 / PLAYER_ICON[0].length) + 1;
+
   function players_icon(fe, color, h) {
     const key = "players|" + color + "|" + h;
     if (!fe.media.has(key)) {
@@ -406,7 +410,7 @@
 
   function icon_strip(fe, ui, game, x, y, right) {
     const players = String(game.Players || "").trim();
-    const width = ([img, text, color]) => (sameColor(color, T.GREEN) ? img.w + 2 + W.width(text) : img ? img.w : tiny.width(text));
+    const width = ([img, text, color]) => (sameColor(color, T.GREEN) ? Math.max(img.w, players_num_x(img) + tiny.width(text)) : img ? img.w : tiny.width(text));
     let items = [], h;
     for (h of [16, 13, 10]) {
       items = [];
@@ -423,8 +427,10 @@
       const [img, text, color] = item;
       if (x + width(item) > right) break;
       if (sameColor(color, T.GREEN)) {
-        ui.blit(img, [x, y + ((h - img.h) >> 1)]);
-        W.text(ui, text, T.GREEN, x + img.w + 2, y + ((h - 8) >> 1));
+        const top = y + ((h - img.h) >> 1);
+        ui.blit(img, [x, top]);
+        // O numero pequeno e cinza no alto, junto da cabeca (no vao acima do ombro).
+        tiny.text(ui, text, T.COMMENT, x + players_num_x(img), top);
       } else if (img) ui.blit(img, [x, y + ((h - img.h) >> 1)]);
       else tiny.text(ui, text, color, x, y + ((h - 5) >> 1));
       x += width(item) + 6;

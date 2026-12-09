@@ -715,7 +715,7 @@ def slot_row(ui, y, row, on, now):
 
 ROOM_STATUS = {"connecting": ("CONNECTING...", T.CYAN), "fetch": ("GETTING THE ROM", T.ORANGE),
                "waiting": ("WAITING HOST", T.COMMENT), "more": ("WAITING PLAYERS", T.COMMENT),
-               "start": ("1: START", T.GREEN), "failed": ("", T.ORANGE), "closed": ("PARTY OVER", T.ORANGE),
+               "start": ("", T.GREEN), "failed": ("", T.ORANGE), "closed": ("PARTY OVER", T.ORANGE),
                "knocking": ("WAITING FOR THE HOST", T.COMMENT)}
 # Os avisos da espera pulsam com o sonar (mm.pulse): do apagado ao aceso.
 PULSING = {"connecting": (T.COMMENT, T.CYAN), "waiting": (T.COMMENT, T.CYAN), "more": (T.COMMENT, T.CYAN),
@@ -742,6 +742,8 @@ def draw_room(mm, ui, now):
     as vagas, os lugares (o numero, a conexao, o apelido e o ping) e, no
     painel, a imagem, as vagas com o caminho (direto ou relay), quem abriu e
     o que se espera."""
+    if getattr(mm, "straight", None) is not None:
+        return draw_go(mm, ui, mm.room_view())
     draw_title(mm, ui, mm.category())
     lx, lw, y0, _, _ = geom()
     room = mm.room_view()
@@ -785,6 +787,9 @@ def draw_room(mm, ui, now):
         if room["status"] in PULSING:
             dim, lit = PULSING[room["status"]]
             color = fade(lit, dim, mm.pulse(mm.abs_now))
+        if room["status"] == "start":
+            # O botao que a pessoa pos para aceitar (o desenho do guia), e o START.
+            feview.button_hint(s, px, y - 4, [("b1", "START")])
         for i, part in enumerate(wrap(text, pw + 8)[:3]):
             W.text(s, part, color, px, y + i * 11)
 
@@ -949,7 +954,8 @@ def draw_countdown(mm, back, room):
     top = pygame.Surface((WW, HH), pygame.SRCALPHA)
     beat = math.ceil(left) - left if left > 0 else 1.0
     # (quem tem atraso a mais no plano comeca com mais que COUNTDOWN: as luvas esperam)
-    if draw_bump(top, felink.COUNTDOWN - left, beat):
+    # (na tela grande de quem entrou direto, mm.straight, as luvas ja estao la embaixo)
+    if getattr(mm, "straight", None) is None and draw_bump(top, felink.COUNTDOWN - left, beat):
         back.fill(BUMP_TINT)
     n = max(1, math.ceil(left))
     fresh = beat < COUNT_FLASH and left > 0
@@ -1464,7 +1470,16 @@ def draw_duel(mm, back, now):
     aparece em cima, e embaixo os dois nomes (o P1 a esquerda, o da luva
     vermelha; este gabinete em rosa, YOU), o logotipo do jogo e o FT."""
     d = mm.duel
-    since = now - d["since"]
+    me = mm.me_id()
+    you = [dict(p or {}, you=(p or {}).get("id") == me) for p in (d.get("p1"), d.get("p2"))]
+    foot = "FREE PLAY" if d.get("ft") == 0 else ft_label(d.get("ft"))
+    versus(mm, back, now - d["since"], "DUEL!", you[0], you[1], d.get("game"), foot)
+
+
+def versus(mm, back, since, title, p1, p2, gid, foot, now=0.0):
+    """A tela grande: as luvas entram e se tocam, title em cima, os dois
+    nomes (p1 a esquerda; {"you": True} e este gabinete, YOU; None, ainda
+    ninguem: ... piscando), o logotipo do jogo e foot embaixo."""
     touch = len(BUMP_IN) * BUMP_STEP
     back.fill(T.SPACE)
     top = pygame.Surface((WW, HH), pygame.SRCALPHA)
@@ -1472,11 +1487,14 @@ def draw_duel(mm, back, now):
     if draw_bump(top, since, 1.0, BUMP_Y + dy):
         back.fill(BUMP_TINT)
     if since >= touch + 0.1:
-        shadowed(top, "DUEL!", T.PINK, WW // 2, 8 + dy, 3)
+        shadowed(top, title, T.PINK, WW // 2, 8 + dy, 3)
     if since >= touch + 0.3:
-        me = mm.me_id()
-        for cx, p in ((WW // 4, d.get("p1") or {}), (3 * WW // 4, d.get("p2") or {})):
-            if p.get("id") == me:
+        for cx, p in ((WW // 4, p1), (3 * WW // 4, p2)):
+            if p is None:
+                if int(now * 2) % 2 == 0:
+                    shadowed(top, "...", T.COMMENT, cx, 108 + dy)
+                continue
+            if p.get("you"):
                 shadowed(top, "YOU", T.PINK, cx, 108 + dy)
                 continue
             # NICK#tag: o apelido em maiusculas e a tag em minusculas, apagada (como na carta).
@@ -1486,7 +1504,7 @@ def draw_duel(mm, back, now):
             for text, color in ((nick, T.YELLOW), (tag, fade(T.YELLOW, T.SPACE, 0.55))):
                 W.text(top, text, TEXT_SHADOW, x + 1, 109 + dy)
                 x += W.text(top, text, color, x, 108 + dy)
-        g = mm.page_ids().get(d.get("game") or "")
+        g = mm.page_ids().get(gid or "")
         logo = None
         if g is not None:
             try:
@@ -1496,9 +1514,61 @@ def draw_duel(mm, back, now):
         if logo is not None:
             feview.blit_center(top, logo, 0, 126 + dy, WW, 44)
         else:
-            shadowed(top, (mm.game_title(d.get("game")) or "").upper()[:36], T.CYAN, WW // 2, 142 + dy)
-        shadowed(top, "FREE PLAY" if d.get("ft") == 0 else ft_label(d.get("ft")), T.CYAN, WW // 2, 186 + dy, 2)
+            shadowed(top, (mm.game_title(gid) or "").upper()[:36], T.CYAN, WW // 2, 142 + dy)
+        shadowed(top, foot, T.CYAN, WW // 2, 186 + dy, 2)
     back.blit(top, (0, 0))
+
+
+KNOCK_BAR = 160                         # a barra do tempo do pedido (draw_go)
+
+
+def draw_go(mm, ui, room):
+    """Entrou por um aviso ou pelo ONLINE do frontend (mm.straight): no lugar
+    da sala, a tela grande ate o jogo abrir (o 3 2 1 vem por cima, draw);
+    pedindo para entrar numa party que aprova, so o aviso de quem tem de
+    aceitar e a barra do tempo."""
+    now = getattr(mm, "abs_now", 0.0)
+    st = mm.straight
+    gid = (room["game"] and mm.gid_of(room["game"])) or (mm.party_row or {}).get("id")
+    host = room.get("host") or dict((mm.pending or {}).get("host") or {}, you=False)
+    if room["status"] == "knocking":
+        ui.fill(T.SPACE)
+        y = DUEL_DY + 40
+        shadowed(ui, "WAITING FOR", T.CYAN, WW // 2, y, 2)
+        tag = "#" + host.get("tag", "")
+        nick = feview.fit((host.get("nick") or "?").upper(), WW - 40 - W.width(tag))
+        x = (WW - W.width(nick) - W.width(tag)) // 2
+        for text, color in ((nick, T.YELLOW), (tag, fade(T.YELLOW, T.SPACE, 0.55))):
+            W.text(ui, text, TEXT_SHADOW, x + 1, y + 29)
+            x += W.text(ui, text, color, x, y + 28)
+        shadowed(ui, "TO ACCEPT", T.CYAN, WW // 2, y + 46, 2)
+        bx, by = (WW - KNOCK_BAR) // 2, y + 80
+        pygame.draw.rect(ui, T.LINE, (bx - 2, by - 2, KNOCK_BAR + 4, 8), 1)
+        ui.fill(T.CYAN, (bx, by, round(KNOCK_BAR * (room.get("knock") or 0.0)), 4))
+        hint_center(ui, by + 16, [("b2", "CANCEL")])
+        return
+    duel = st.get("ft") is not None or room.get("ft") is not None
+    ft = room.get("ft") if room.get("ft") is not None else st.get("ft")
+    me = {"you": True}
+    others = [r["player"] for r in room["rows"] if r.get("kind") == "slot" and not r.get("free") and not r.get("you")]
+    if host.get("you") or not host.get("nick"):
+        left, right = me, (others[0] if others else None)
+    else:
+        left, right = host, me
+    if duel:
+        title, foot = "DUEL!", "FREE PLAY" if ft == 0 else ft_label(ft)
+    else:
+        title, foot = "PARTY!", "%d/%d PLAYERS" % (room["count"], room["capacity"])
+    versus(mm, ui, now - st["since"], title, left, right, gid, foot, now)
+    if room["status"] == "start":
+        # Quem abriu uma party que nao encheu: o botao de comecar ja.
+        hint_center(ui, HH - feview.HINT_H - 8, [("b1", "START")])
+
+
+def hint_center(ui, y, items):
+    """As dicas com os botoes do guia (feview.button_hint), no meio da largura."""
+    w = sum(2 * 7 + 16 + W.width(label) + 8 for _, label in items) + 6 * (len(items) - 1)
+    feview.button_hint(ui, (WW - w) // 2, y, items)
 
 
 VERDICT = {"win": ("YOU WIN!", T.GREEN), "lose": ("YOU LOSE", T.RED), "draw": ("DRAW", T.YELLOW),
@@ -1512,6 +1582,29 @@ COUNTED = {"wait": ("COUNTING...", T.COMMENT), "counted": ("COUNTED IN YOUR RECO
            "you_left": ("YOU LEFT: COUNTED AS A LOSS", T.RED)}
 
 
+WIN_HORIZON = 60                        # a linha do horizonte da grade, do alto do cartao
+WIN_SPEED = 0.8                         # as linhas que vem chegando, por segundo (de 8)
+
+
+def win_grid(ui, rect, now):
+    """O fundo do YOU WIN!: a grade synthwave andando para quem olha, em rosa
+    apagado (as linhas mais perto, mais acesas), com o horizonte ciano; tudo
+    em pixel inteiro, por baixo dos textos."""
+    x0, y0, w, h = rect
+    hz = y0 + WIN_HORIZON
+    clip = ui.get_clip()
+    ui.set_clip(rect)
+    for i in range(-12, 13):                     # as linhas ate o horizonte
+        pygame.draw.line(ui, fade(T.PINK, T.BG_DEEP, 0.35), (x0 + w // 2 + i * 6, hz), (x0 + w // 2 + i * 60, y0 + h))
+    k = (now * WIN_SPEED) % 1.0
+    for j in range(8):                           # as de traves, chegando
+        z = (j + k) / 8
+        y = hz + int(z * z * (y0 + h - hz))
+        pygame.draw.line(ui, fade(T.PINK, T.BG_DEEP, 0.15 + 0.3 * z), (x0, y), (x0 + w, y))
+    pygame.draw.line(ui, fade(T.CYAN, T.BG_DEEP, 0.5), (x0, hz), (x0 + w, hz))
+    ui.set_clip(clip)
+
+
 def draw_result(mm, ui, now):
     """O resultado de um duelo, depois do jogo: no fundo a arte do jogo
     apagada; o jogo e o FT; quem ganhou, grande; YOU e o placar e o outro;
@@ -1522,14 +1615,14 @@ def draw_result(mm, ui, now):
     art_base(mm, ui, g, title_of(g) if g is not None else "DUEL", now)
     cx0, cy0, cw, ch = 14, 28, WW - 28, 146
     feview.card(ui, (cx0, cy0, cw, ch))
+    if v["verdict"] == "win":
+        win_grid(ui, (cx0 + 2, cy0 + 2, cw - 4, ch - 4), now)
     head = "DUEL " + ("FREE PLAY" if v["ft"] == 0 else ft_label(v["ft"]))
     if v["series"]:
         head += "  SERIES %d-%d" % v["series"]
     shadowed(ui, head, T.CYAN, WW // 2, cy0 + 7)
     text, color = VERDICT[v["verdict"]]
     shadowed(ui, text, color, WW // 2, cy0 + 20, 3)
-    bw = W.big(text, 3, [color]).get_width()
-    ui.fill(color, ((WW - bw) // 2, cy0 + 47, bw, 2))
     # As duas colunas: o nome em cima, o placar grande embaixo (o de quem
     # ganhou na cor do resultado), e quem ja pediu a revanche.
     mine, theirs = v["score"]

@@ -396,6 +396,9 @@ class Matchmaker(fefront.Frontend):
         self.seen = {k for k in self.cfg.get("seen") or [] if isinstance(k, str)}   # as cartas ja vistas
         self.cards_next = 0.0           # quando pedir as cartas de novo (nas cartas)
         self.duel = None                # a tela DUEL!: {"since", "p1", "p2", "game", "ft"}
+        # Entrou por um aviso ou pelo ONLINE do frontend: nada da sala, a tela
+        # DUEL! (ou PARTY!) ate o jogo abrir (mmview.draw_go): {"since", "ft"}.
+        self.straight = None
         self.strip_at = 0.0             # quando a fileira DUEL ganhou o foco (as cartas sobem SWIPE_WAIT s depois)
         self.ft_cache = {}              # (sistema, jogo) -> o jogo tem placar versus (ft_ok)
         self.versus = None              # o fliperos-versus carregado (versus_module); False se nao ha
@@ -1642,7 +1645,7 @@ class Matchmaker(fefront.Frontend):
             return
         have = row["have"]
         rom = (self.lib.rom_files(g) or [None])[0] if have else None
-        self.pending = {"op": "join", "row": row, "at": time.monotonic(),
+        self.pending = {"op": "join", "row": row, "at": time.monotonic(), "host": party.get("host") or {},
                         "game": {"system": g["_system"]["key"], "name": g["Name"], "profile": prof, "rom": rom,
                                  "have": have}}
         self.online.send({"t": "party", "op": "join", "party": party["id"]})
@@ -1792,6 +1795,12 @@ class Matchmaker(fefront.Frontend):
             used, most = 1, m.get("max") or 2
         self.join_party(row, {"id": m["party"], "host": m.get("host") or {}, "used": used,
                               "max": m.get("max") or most})
+        self.go_straight(m.get("ft"))
+
+    def go_straight(self, ft):
+        """Na party (ou pedindo para entrar): a tela grande no lugar da sala."""
+        if self.pending is not None or self.party is not None:
+            self.straight = {"since": time.monotonic(), "ft": ft}
 
     def start_host(self, gid, ft):
         """O ONLINE do frontend: o jogo daqui, o perfil da party e, num duelo,
@@ -1830,6 +1839,7 @@ class Matchmaker(fefront.Frontend):
             self.join_party(look["row"], same[0])
         else:
             self.host_party(look["row"], look["prof"], ft=look["ft"])
+        self.go_straight(look["ft"])
 
     def go_back(self, message=None):
         """Aberto pelo frontend: o Matchmaker fecha (com o aviso, se ha, a vista
@@ -1924,6 +1934,7 @@ class Matchmaker(fefront.Frontend):
         elif self.pending is not None and self.online is not None:
             self.online.send({"t": "party", "op": "leave"})
         self.pending = None
+        self.straight = None
         if message:
             self.warn(message, 10 if message == self.mp.NO_PATH else 4)
             if self.from_frontend and self.quit_at is None:
@@ -2419,9 +2430,11 @@ class Matchmaker(fefront.Frontend):
             rows = [{"kind": "group", "name": "PLAYERS", "count": "1/%d" % prof["max"], "open": True},
                     {"kind": "slot", "number": 1, "player": me, "you": True, "ready": False, "last": True}]
             waiting = (self.pending or {}).get("waiting")
+            # (o que falta dos KNOCK_WAIT s do pedido, de 1 a 0: a barra da espera)
+            knock = max(0.0, 1.0 - (time.monotonic() - self.pending["at"]) / KNOCK_WAIT) if waiting else None
             return {"game": game, "count": 1, "capacity": prof["max"], "rows": rows, "path": None,
                     "host": dict(waiting, you=False) if waiting else None,
-                    "status": "knocking" if waiting else "connecting"}
+                    "status": "knocking" if waiting else "connecting", "knock": knock}
         st = p.state()
         conns = {q.get("id"): q.get("conn") for q in (self.snap.get("rooms") or {}).get(row.get("id")) or []}
         me["addr"] = p.addr

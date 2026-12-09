@@ -706,6 +706,12 @@ PLAYER_ICON = (
 )
 
 
+def players_num_x(img):
+    """Onde comeca o numero de jogadores no boneco: logo depois da cabeca
+    (ela vai ate a coluna 12 de 16 do PLAYER_ICON), com 1 pixel de folga."""
+    return round(img.get_width() * 12 / len(PLAYER_ICON[0])) + 1
+
+
 def players_icon(fe, color, h=None):
     """h: a altura pedida (o bitmap tem 16); sem h, o tamanho do bitmap."""
     key = ("players", color, h)
@@ -1643,7 +1649,7 @@ def icon_strip(fe, ui, game, x, y, right):
     def width(item):
         img, text, color = item
         if color == T.GREEN:
-            return img.get_width() + 2 + W.width(text)
+            return max(img.get_width(), players_num_x(img) + tiny.width(text))
         return img.get_width() if img else tiny.width(text)
     for h in (16, 13, 10):
         items = []
@@ -1664,8 +1670,10 @@ def icon_strip(fe, ui, game, x, y, right):
         if x + width((img, text, color)) > right:
             break
         if color == T.GREEN:
-            ui.blit(img, (x, y + (h - img.get_height()) // 2))
-            W.text(ui, text, T.GREEN, x + img.get_width() + 2, y + (h - 8) // 2)
+            top = y + (h - img.get_height()) // 2
+            ui.blit(img, (x, top))
+            # O numero pequeno e cinza no alto, junto da cabeca (no vao acima do ombro).
+            tiny.text(ui, text, T.COMMENT, x + players_num_x(img), top)
         elif img:
             ui.blit(img, (x, y + (h - img.get_height()) // 2))
         else:
