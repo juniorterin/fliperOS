@@ -852,7 +852,14 @@ class ProgramTests(unittest.TestCase):
         mm.act("b1")
         self.assertEqual(mm.overlay, "mmguide")
         self.assertEqual(sorted(mm.ov["favs"]), sorted([mm.game_title("mame:kof98"), mm.game_title("mame:sf2ce")]))
-        mm.draw(time.monotonic())
+        drawn = []
+        real = mm.mmv.draw_mmguide
+        mm.mmv.draw_mmguide = lambda *a: drawn.append(1) or real(*a)
+        try:
+            mm.draw(time.monotonic())                           # on the home screen too (not only a dark veil)
+        finally:
+            mm.mmv.draw_mmguide = real
+        self.assertEqual(drawn, [1])
         mm.act("down")
         self.assertEqual(mm.overlay, "mmguide")
         mm.act("b3")

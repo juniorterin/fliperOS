@@ -2538,10 +2538,12 @@ class Matchmaker(fefront.Frontend):
                     self.mmv.draw_card(self, top, now - self.start)
                 self.mmv.draw_message(self, top, now - self.start)
                 self.back.blit(top, (0, 0))
-            if self.overlay == "ft":
-                # O numero do FIRST TO (o feview so escurece o fundo de um menu que nao e dele).
+            if self.overlay in ("ft", "mmguide"):
+                # O numero do FIRST TO e o guia dos favoritos (o feview so escurece o
+                # fundo de um menu que nao e dele: sem isto, a tela ficava so escura).
                 top = self.pg.Surface((self.T.WIDTH, self.T.HEIGHT), self.pg.SRCALPHA)
-                self.mmv.draw_ft(self, top, now - self.start)
+                draw = self.mmv.draw_ft if self.overlay == "ft" else self.mmv.draw_mmguide
+                draw(self, top, now - self.start)
                 self.back.blit(top, (0, 0))
             if self.swipe_down is not None:
                 # Voltando das cartas: a tela delas desce por cima da lista, de 8 em 8 pixels.
