@@ -118,15 +118,16 @@ class LobbyRowsTests(unittest.TestCase):
 
 
 class SeparateProgramTests(unittest.TestCase):
-    """The Matchmaker is its own program (a frontend of the sessions table,
-    with its own icon) built on the standard frontend: it inherits the class,
-    and the frontend never loads anything of the online."""
+    """The Matchmaker is a launcher of its own (a frontend of the sessions
+    table, with its own icon) that opens the frontend in its Matchmaker mode:
+    it inherits the class, and the frontend loads nothing of the online until
+    the Matchmaker opens."""
 
     def test_it_is_a_session_of_its_own(self):
         with open(os.path.join(ROOT, "config", "fliperos-sessions.conf"), encoding="utf-8") as f:
             rows = [line.split("|") for line in f.read().splitlines() if line and not line.startswith("#")]
         row = next(r for r in rows if r[0] == "matchmaker")
-        self.assertEqual(row[1:4], ["kms", "/usr/local/lib/fliperos-setup/gui/fliperos-matchmaker", ""])
+        self.assertEqual(row[1:4], ["kms", "/usr/local/lib/fliperos-setup/gui/fliperos-frontend", ""])
         with open(os.path.join(ROOT, "fliperos-rootfs.sh"), encoding="utf-8") as f:
             self.assertIn('"$root/usr/local/lib/fliperos-setup/gui/fliperos-matchmaker"', f.read())
 
@@ -1826,9 +1827,7 @@ class ProgramTests(unittest.TestCase):
         clone = next(g for g in games.values() if g.get("CloneOf") and fe.online_id(g))
         self.assertEqual(fe.online_tile(clone)["kind"], "online")            # num clone tambem
         opened = []
-        fe.launch = lambda argv=None, game=None, media=False: opened.append(argv)
-        self.addCleanup(setattr, self.prog.fefront, "MATCHMAKER", self.prog.fefront.MATCHMAKER)
-        self.prog.fefront.MATCHMAKER = sys.executable
+        fe.run_matchmaker = opened.append
         fe.cursor = next(i for i, r in enumerate(fe.rows) if r[0] is not None and r[0]["Name"] == "sf2ce"
                          and r[1] == 0 and not fe.fd.group_item(r[2]))
         fe.overlay, fe.ov = "popup", {"sel": 0}
@@ -1837,7 +1836,7 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(kinds[:2], ["play", "online"])
         fe.act("right")
         fe.act("b1")
-        self.assertEqual(opened, [[sys.executable, "--host", "mame:sf2ce"]])     # sem placar: a party direto
+        self.assertEqual(opened, [["--host", "mame:sf2ce"]])     # sem placar: a party direto
         # Com placar versus: PARTY ou DUEL; no DUEL, cima e baixo mudam o FT.
         fe.ft_ok = lambda g: True
         for keys, want in ((["b1"], ["--host", "mame:sf2ce"]),
@@ -1851,7 +1850,7 @@ class ProgramTests(unittest.TestCase):
             fe.draw(time.monotonic())
             for k in keys:
                 fe.act(k)
-            self.assertEqual(opened, [[sys.executable] + want], keys)
+            self.assertEqual(opened, [want], keys)
             self.assertIsNone(fe.overlay)
         fe.overlay, fe.ov = "popup", {"sel": 1}
         fe.act("b1")
@@ -1897,13 +1896,11 @@ class ProgramTests(unittest.TestCase):
         # De volta ao frontend: o Matchmaker abre com --join no aviso.
         opened = []
         status = os.path.join(run, feradar.STATUS)
-        fe.launch = lambda argv=None, game=None, media=False: opened.append((argv, os.path.exists(status)))
-        self.addCleanup(setattr, self.prog.fefront, "MATCHMAKER", self.prog.fefront.MATCHMAKER)
-        self.prog.fefront.MATCHMAKER = sys.executable
+        fe.run_matchmaker = lambda argv: opened.append((argv, os.path.exists(status)))
         fe.radar_tick(time.monotonic())
         argv, shown = opened[0]
-        self.assertEqual(argv[:2], [sys.executable, "--join"])
-        self.assertEqual(json.loads(argv[2])["party"], "p1")
+        self.assertEqual(argv[0], "--join")
+        self.assertEqual(json.loads(argv[1])["party"], "p1")
         self.assertFalse(shown)                         # no Matchmaker, o Online radar some da OSD
         self.assertTrue(os.path.exists(status))         # e volta depois
         fe.radar.stop()
@@ -2071,6 +2068,117 @@ class ProgramTests(unittest.TestCase):
         mm.pending = None
         mm.start_host("mame:nothere", None)
         self.assertIsNotNone(mm.quit_at)
+
+    def test_inside_the_frontend_it_stays_warm_and_each_entry_starts_clean(self):
+        # The frontend runs the Matchmaker in its own process (host=): one
+        # Matchmaker for the whole session; each ONLINE or notice is a reenter,
+        # with nothing left of the last entry and the scrape left to the frontend.
+        self.with_parties(self.make())
+        mm = self.prog.Matchmaker(types.SimpleNamespace(shot="x", host="mame:sf2ce", ft=None),
+                                  library=self.shots.fake_library(None), online=self.online,
+                                  check=lambda: "ok", netplay_core=lambda k: k == "retroarch/fbneo",
+                                  nick="FLIPEROS", host=object())
+        self.assertTrue(mm.hosted)
+        self.assertTrue(mm.harvest.paused)
+        mm.straight, mm.played, mm.quit_at, mm.message = {"since": 0, "ft": None}, True, 5.0, ("X", 9)
+        mm.duel, mm.fists_out, mm.cursor = {"since": 0}, {"k": 1}, 4
+        lib = mm.lib
+        mm.leave_all()
+        mm.ft_ok = lambda g: True
+        mm.reenter(types.SimpleNamespace(shot="x", join=None, game=None, host="mame:sf2ce", ft=3))
+        self.assertIs(mm.lib, lib)                           # the lists already read stay
+        self.assertEqual(mm.host_ft, 3)
+        self.assertEqual((mm.host_look or {}).get("ft"), 3)  # (connected: looking at the room of the game)
+        self.assertTrue(mm.from_frontend)
+        self.assertEqual((mm.straight, mm.played, mm.quit_at, mm.message[0], mm.duel, mm.fists_out),
+                         (None, False, None, "LOOKING FOR A DUEL...", None, {}))
+        self.assertEqual(mm.rows[mm.cursor][0]["Name"], "sf2ce")       # on the game, not where it was
+        self.assertIsNone(mm.overlay)
+        self.assertTrue(mm.harvest.paused)                  # (step_in opens the rest, not the scrape)
+        self.assertEqual(mm.screen, "home")                  # (shot: the check runs at once)
+        self.assertIsNotNone(mm.window)
+
+    def test_leave_all_lets_go_of_its_own_connection(self):
+        # Its own Online (not a test's): stopped and dropped, the next entry opens another.
+        mm = self.prog.Matchmaker(types.SimpleNamespace(shot="x"), library=self.shots.fake_library(None),
+                                  online=self.shots.FakeOnline(), check=lambda: "ok", nick="FLIPEROS")
+        mm.online_given = False
+        stopped = []
+        mm.online = types.SimpleNamespace(stop=lambda: stopped.append(1))
+        mm.leave_all()
+        self.assertEqual((stopped, mm.online), ([1], None))
+
+    def test_the_frontend_runs_it_in_its_own_process(self):
+        # Frontend.run_matchmaker: the first ONLINE builds the Matchmaker with
+        # host=, the next ones reenter it; an error in it does not close the
+        # frontend (the next one is built again) and the screen always comes back.
+        fe_mod = self.load_frontend()
+        made, calls = [], []
+
+        class FakeMM:
+            def __init__(self, args, host=None):
+                made.append((args.host, host))
+                self.fail = False
+
+            def reenter(self, args):
+                calls.append(("reenter", args.host))
+
+            def run(self):
+                calls.append("run")
+                if made[-1][0] == "mame:boom":
+                    raise RuntimeError("boom")
+
+            def step_out(self):
+                calls.append("mm out")
+
+        module = types.SimpleNamespace(Matchmaker=FakeMM, parser=self.prog.parser)
+        fe = types.SimpleNamespace(pg=types.SimpleNamespace(display=types.SimpleNamespace(quit=lambda: None),
+                                                            mixer=types.SimpleNamespace(quit=lambda: None)))
+        fe.remember = lambda: None
+        fe.step_out = lambda: calls.append("fe out")
+        fe.step_in = lambda: calls.append("fe in")
+        fe.category = lambda: {"name": "MAME"}
+        fe.marquee_logo = lambda *a: None
+        said = []
+        fe.say = lambda text, *a: said.append(text)
+        old = fe_mod.matchmaker_module
+        fe_mod.matchmaker_module = lambda: module
+        try:
+            run = fe_mod.Frontend.run_matchmaker
+            run(fe, ["--host", "mame:sf2ce"])
+            run(fe, ["--host", "mame:xmen", "--ft", "3"])
+            self.assertEqual(made, [("mame:sf2ce", fe)])
+            self.assertEqual(calls, ["fe out", "run", "mm out", "fe in",
+                                     "fe out", ("reenter", "mame:xmen"), "run", "mm out", "fe in"])
+            fe.mm_warm = None
+            run(fe, ["--host", "mame:boom"])
+            self.assertIsNone(fe.mm_warm)
+            self.assertEqual(calls[-1], "fe in")
+            self.assertEqual(said, ["THE MATCHMAKER CLOSED WITH AN ERROR"])
+        finally:
+            fe_mod.matchmaker_module = old
+
+    def test_the_launcher_opens_the_frontend_in_matchmaker_mode(self):
+        fe_mod = self.load_frontend()
+        got = []
+        old, argv = fe_mod.matchmaker_module, sys.argv
+        fe_mod.matchmaker_module = lambda: types.SimpleNamespace(main=lambda a: got.append(a) or 0)
+        sys.argv = ["fliperos-frontend", "--matchmaker", "--host", "mame:sf2ce"]
+        try:
+            self.assertEqual(fe_mod.main(), 0)
+        finally:
+            fe_mod.matchmaker_module, sys.argv = old, argv
+        self.assertEqual(got, [["--host", "mame:sf2ce"]])
+        conf = open(os.path.join(ROOT, "config", "fliperos-sessions.conf"), encoding="utf-8").read()
+        self.assertIn("\nmatchmaker|kms|/usr/local/lib/fliperos-setup/gui/fliperos-frontend||", conf)
+        session = open(os.path.join(ROOT, "config", "fliperos-session"), encoding="utf-8").read()
+        self.assertIn("fliperos | physical | matchmaker)", session)
+        self.assertIn("[[ $_name == matchmaker ]] && program+=(--matchmaker)", session)
+
+    def load_frontend(self):
+        """The frontend module the Matchmaker itself uses (one copy per process)."""
+        self.assertIs(sys.modules["fliperos_frontend"], self.prog.fefront)
+        return self.prog.fefront
 
     def test_the_start_line_fills_from_the_time_start_went_down(self):
         # The OSD draws the line by the time START went down (held), at each

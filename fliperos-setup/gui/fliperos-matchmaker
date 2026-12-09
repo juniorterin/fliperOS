@@ -52,9 +52,14 @@ sys.path.insert(0, HERE)
 
 def load_frontend(path=os.path.join(HERE, "fliperos-frontend")):
     """O frontend (um script sem .py) como modulo: o Matchmaker herda a classe dele."""
+    # Aberto pelo proprio frontend (o mesmo processo): a classe dele, nao uma copia.
+    module = sys.modules.get("fliperos_frontend")
+    if module is not None:
+        return module
     loader = importlib.machinery.SourceFileLoader("fliperos_frontend", path)
     spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[loader.name] = module
     loader.exec_module(module)
     return module
 
@@ -322,7 +327,7 @@ class Matchmaker(fefront.Frontend):
     STRIP_ROW = True                 # a fileira DUEL embaixo da tira dos sistemas (feview.draw_ribbon)
     EXIT_QUESTION = "LEAVE THE MATCHMAKER?"   # a pergunta de sair (feview.draw_exit)
 
-    def __init__(self, args, library=None, online=None, check=None, netplay_core=None, nick=None, prober=None):
+    def __init__(self, args, library=None, online=None, check=None, netplay_core=None, nick=None, prober=None, host=None):
         import felink
         import feonline
         import feping
@@ -334,6 +339,41 @@ class Matchmaker(fefront.Frontend):
         import feident
         self.fl, self.fo, self.md, self.mp, self.play_mod, self.mmv = felink, feonline, mmdata, mmparty, mmplay, mmview
         self.ob = onlinebar
+        # Dentro do frontend (host: o Frontend que o abriu, no mesmo processo):
+        # o Matchmaker fica aquecido entre as entradas (reenter) e o scrape e
+        # o do frontend (o daqui fica parado).
+        self.hosted = host is not None
+        self.ident = feident
+        self.restore_sel = 0
+        self.cfg = read_json(CONFIG)
+        self.library = library
+        self.netplay_core = netplay_core or felink.netplay_core
+        self.check_fn = check or feonline.check
+        self.nick = nick
+        self.online = online
+        self.online_given = online is not None
+        # O ping de um gabinete ao outro (feping): o dos cards e do lobby. Com
+        # um Online de teste, so o prober que o teste der.
+        self.prober = prober
+        self.prober_factory = None if self.online_given else feping.Prober
+        self.missing = {}               # id -> o jogo que este gabinete nao tem (o mesmo dict sempre)
+        self.seen = {k for k in self.cfg.get("seen") or [] if isinstance(k, str)}   # as cartas ja vistas
+        self.ft_cache = {}              # (sistema, jogo) -> o jogo tem placar versus (ft_ok)
+        self.versus = None              # o fliperos-versus carregado (versus_module); False se nao ha
+        self.entry(args)
+        super().__init__(args)
+        if self.hosted:
+            self.harvest.paused = True
+        # O guia (ou, na primeira vez, o Frontend controls) espera a conexao.
+        self.after_connect = self.overlay, self.ov
+        self.overlay, self.ov = None, {}
+        self.groups_open.add(ONLINE)
+        self.rebuild(keep=self.positions.get((self.category() or {}).get("key")))
+        self.begin_check()
+
+    def entry(self, args):
+        """O que e de cada entrada (o --join, o --host, o --game) e o estado
+        da tela, da party e das cartas: tudo do comeco (__init__ e reenter)."""
         # A espera dentro do jogo: quem abriu a party joga sozinho ate alguem
         # chegar (WAIT_IN_GAME). solo: a da vez ({"party", "launch", "since", "places"});
         # solo_done: a party que ja teve a sua (fechado o jogo, a sala fica).
@@ -353,23 +393,9 @@ class Matchmaker(fefront.Frontend):
         self.played = False             # uma partida da party ja foi jogada (from_frontend: fecha)
         self.quit_at = None             # quando fechar sozinho (go_back)
         self.solo_held = None           # desde quando o START esta segurado no jogo da espera (watch_start)
-        self.ident = feident
-        self.restore_sel = 0
-        self.cfg = read_json(CONFIG)
-        self.library = library
-        self.netplay_core = netplay_core or felink.netplay_core
-        self.check_fn = check or feonline.check
-        self.nick = nick
-        self.online = online
-        self.online_given = online is not None
-        # O ping de um gabinete ao outro (feping): o dos cards e do lobby. Com
-        # um Online de teste, so o prober que o teste der.
-        self.prober = prober
-        self.prober_factory = None if self.online_given else feping.Prober
         self.snap ={"status": "connecting", "counts": {}, "rooms": {}, "me": None}
         self.screen = "loading"
         self.intro = None
-        self.missing = {}               # id -> o jogo que este gabinete nao tem (o mesmo dict sempre)
         self.ids = (None, None, {})     # (pagina, lista, {id: jogo}) da pagina de agora
         # O lobby e a sala: as linhas deles (a lista do inicio fica em rows).
         self.mm_rows, self.mm_cursor, self.mm_repeat = [], 0, {}
@@ -393,27 +419,40 @@ class Matchmaker(fefront.Frontend):
         self.swipe_down = None          # (o ultimo quadro das cartas, quando) descendo ao voltar a lista
         self.fists_in = {}              # id -> a carta de quem deu o punho neste gabinete (WANTS A DUEL)
         self.fists_out = {}             # card_key -> quando este gabinete deu o punho nela
-        self.seen = {k for k in self.cfg.get("seen") or [] if isinstance(k, str)}   # as cartas ja vistas
         self.cards_next = 0.0           # quando pedir as cartas de novo (nas cartas)
         self.duel = None                # a tela DUEL!: {"since", "p1", "p2", "game", "ft"}
         # Entrou por um aviso ou pelo ONLINE do frontend: nada da sala, a tela
         # DUEL! (ou PARTY!) ate o jogo abrir (mmview.draw_go): {"since", "ft"}.
         self.straight = None
         self.strip_at = 0.0             # quando a fileira DUEL ganhou o foco (as cartas sobem SWIPE_WAIT s depois)
-        self.ft_cache = {}              # (sistema, jogo) -> o jogo tem placar versus (ft_ok)
-        self.versus = None              # o fliperos-versus carregado (versus_module); False se nao ha
         self.fav_notices = []               # os avisos de party num favorito, na fila: [(mensagem, quando chegou)]
         self.fav_notice = None              # o da tela: {"msg", "since", "until"}
         self.outcome = None                 # a tela do resultado de um duelo (show_outcome)
         self.worker = None
         self.result = None
-        super().__init__(args)
-        # O guia (ou, na primeira vez, o Frontend controls) espera a conexao.
-        self.after_connect = self.overlay, self.ov
+
+
+    def reenter(self, args):
+        """De novo, no mesmo processo do frontend (o ONLINE, o aviso segurado):
+        o estado de cada entrada volta ao comeco, a tela, o som e os controles
+        abrem de novo e a conexao com o servidor tambem (leave_all a fechou).
+        A biblioteca e as imagens ja lidas ficam."""
+        self.cfg = read_json(CONFIG)
+        self.entry(args)
+        self.step_in()
         self.overlay, self.ov = None, {}
+        self.after_connect = None
+        self.cursor, self.top, self.fresh, self.built = 0, 0, True, None
+        self.picking, self.pick, self.strip = False, 0, None
+        self.positions = {}
         self.groups_open.add(ONLINE)
-        self.rebuild(keep=self.positions.get((self.category() or {}).get("key")))
+        self.rebuild()
         self.begin_check()
+
+    def step_in(self):
+        super().step_in()
+        if self.hosted:
+            self.harvest.paused = True      # o scrape e o do frontend
 
     # ── O que vem do frontend, trocado ──
     def load_settings(self):
@@ -2498,6 +2537,7 @@ class Matchmaker(fefront.Frontend):
             self.party = None
         if self.online is not None and not self.online_given:
             self.online.stop()
+            self.online = None
         if self.prober is not None:
             self.prober.stop()
             self.prober = None
@@ -2776,7 +2816,7 @@ def parse_join(text):
     return m
 
 
-def main():
+def parser():
     parser = argparse.ArgumentParser(description="FliperOS Matchmaker (online)")
     parser.add_argument("--shot", help="no video: write PREFIX.png of the first screen and quit")
     parser.add_argument("--join", help="the radar's notice (JSON: party, game, places, max, host): "
@@ -2786,7 +2826,13 @@ def main():
                                        "playing while waiting; back to the frontend after the match "
                                        "(the frontend's ONLINE tile)")
     parser.add_argument("--ft", type=int, help="with --host: a duel, first to N (0: free play)")
-    args = parser.parse_args()
+    return parser
+
+
+def main(argv=None):
+    """O Matchmaker sozinho: este script, ou o fliperos-frontend --matchmaker
+    (o lancador do Setup no FliperOS Matchmaker)."""
+    args = parser().parse_args(argv)
     mm = Matchmaker(args)
     if args.shot:
         mm.draw(time.monotonic())

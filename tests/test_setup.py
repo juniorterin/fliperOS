@@ -3533,7 +3533,7 @@ class BootGameTests(Base):
         # web; hidden_frontends=1 o mostra para quem desenvolve. O Matchmaker ja
         # aparece (update 124).
         table = (ROOT / "config" / "fliperos-sessions.conf").read_text()
-        self.assertIn("\nmatchmaker|kms|/usr/local/lib/fliperos-setup/gui/fliperos-matchmaker||FliperOS Matchmaker\n",
+        self.assertIn("\nmatchmaker|kms|/usr/local/lib/fliperos-setup/gui/fliperos-frontend||FliperOS Matchmaker\n",
                       table)
         (self.env.etc / "sessions.conf").write_text("setup|none|||Menu\nlab|kms|/bin/true||Lab program|hidden\n"
                                                     "desk|kms|/bin/true||Desktop\n")
@@ -3664,7 +3664,7 @@ class BootMediaTests(Base):
         table = (ROOT / "config" / "fliperos-sessions.conf").read_text()
         self.assertIn("\nphysical|kms|/usr/local/lib/fliperos-setup/gui/fliperos-frontend||Boot from media\n", table)
         session = (ROOT / "config" / "fliperos-session").read_text()
-        self.assertIn("      fliperos | physical)\n        [[ $_name == physical ]] && program+=(--media)", session)
+        self.assertIn("      fliperos | physical | matchmaker)\n        [[ $_name == physical ]] && program+=(--media)", session)
         # No primeiro boot ainda nao ha drive escolhido: fica de fora.
         (self.env.etc / "sessions.conf").write_text("setup|none|||Menu\nphysical|kms|/bin/true||Boot from media\n")
         self.assertEqual(self.env.out("launcher_available").splitlines(), ["setup|Menu"])

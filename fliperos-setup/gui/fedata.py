@@ -426,15 +426,16 @@ class Library:
         o disco, como sempre); a conferencia com o disco fica na fila."""
         key = system["key"]
         with self.lock:
-            if key in self.from_disk:
+            done = self.__dict__.setdefault("from_disk", set())   # (uma Library sem o __init__: os testes)
+            if key in done:
                 return None
-            self.from_disk.add(key)
+            done.add(key)
         try:
             with open(self.list_path(system), encoding="utf-8") as f:
                 data = json.load(f)
             # A pasta mudou (um jogo posto ou tirado): o disco, ja.
             if (data.get("v") != LIST_VERSION or data.get("folder") != system.get("folder")
-                    or data.get("stamp") != self.stamps.get(key)):
+                    or data.get("stamp") != getattr(self, "stamps", {}).get(key)):
                 return None
             rows = data["games"]
             if not isinstance(rows, list):
@@ -453,7 +454,7 @@ class Library:
 
     def save_list(self, system, rows):
         """Grava a lista lida (sem o _system) para a proxima vez."""
-        data = {"v": LIST_VERSION, "folder": system.get("folder"), "stamp": self.stamps.get(system["key"]),
+        data = {"v": LIST_VERSION, "folder": system.get("folder"), "stamp": getattr(self, "stamps", {}).get(system["key"]),
                 "games": [{k: v for k, v in g.items() if k != "_system"} for g in rows]}
         try:
             folder = os.path.join(cache_dir(), LISTS)
@@ -470,8 +471,8 @@ class Library:
         mudou desde a guardada, troca a da memoria e grava a nova (a tela se
         refaz pelo generation, no mesmo jogo)."""
         with self.lock:
-            self.checking.append(system)
-            if self.checker:
+            self.__dict__.setdefault("checking", []).append(system)
+            if getattr(self, "checker", False):
                 return
             self.checker = True
 

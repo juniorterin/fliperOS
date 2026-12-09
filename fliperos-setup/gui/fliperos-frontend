@@ -44,6 +44,8 @@
 
 import argparse
 import atexit
+import importlib.machinery
+import importlib.util
 import json
 import os
 import random
@@ -54,6 +56,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -3352,6 +3355,24 @@ class Frontend:
         # O video, o som, os controles (e a rede) ficam para o jogo. O som de
         # abrir toca num aplay a parte, que segue depois de o mixer fechar.
         self.sfx.play_outside("open")
+        self.step_out()
+        started = time.monotonic()
+        ended = self.play(argv, game=g)
+        played = time.monotonic() - started
+        if played > 10 and g:
+            self.lib.played(g, played)
+            self.rebuild(keep=g["Name"])          # o grupo RECENT acompanha
+            if getattr(self, "cheevos", None) is not None:
+                self.cheevos.refresh_game(g)      # as conquistas desta partida no selo
+        self.step_in()
+        self.sfx.play("close")
+        if ended:
+            self.say(ended, 3)
+
+    def step_out(self):
+        """O video, o som e os controles soltos (para um jogo, ou para o
+        Matchmaker no mesmo processo): a trilha, os videos e o scrape param."""
+        pg = self.pg
         self.music.stop()
         self.player.stop()
         self.grid.stop()
@@ -3362,28 +3383,19 @@ class Frontend:
         except pg.error:
             pass
         self.close()
-        started = time.monotonic()
-        ended = self.play(argv, game=g)
-        played = time.monotonic() - started
-        if played > 10 and g:
-            self.lib.played(g, played)
-            self.rebuild(keep=g["Name"])          # o grupo RECENT acompanha
-            if getattr(self, "cheevos", None) is not None:
-                self.cheevos.refresh_game(g)      # as conquistas desta partida no selo
+
+    def step_in(self):
+        """De volta (o jogo ou o Matchmaker fechou): a tela, os controles e o
+        mixer abrem de novo; a trilha volta com a faixa seguinte (sound_tick)."""
         self.harvest.paused = False
         self.open()
         self.input.open()
         self.media.clear()
         self.repeat.clear()
-        pg.event.clear()
-        # O jogo fechou: o mixer foi fechado para ele, abre de novo, o som de
-        # fechar toca e a trilha volta (com a faixa seguinte, no sound_tick).
+        self.pg.event.clear()
         self.sfx.reload()
-        self.sfx.play("close")
         if self.sfx.usable:
             self.measure_sync()        # a configuracao do som pode ter mudado
-        if ended:
-            self.say(ended, 3)
 
     def play(self, argv, game=None):
         """Abre o jogo e espera ele fechar. Enquanto isso: o atalho que o
@@ -3693,7 +3705,7 @@ class Frontend:
         """O aviso segurado: o Matchmaker abre direto na party dele (--join) e,
         ao sair dele, o frontend volta. O radar para enquanto ele roda (o pid
         dele em onlinebar.MATCHMAKER_PID)."""
-        if not os.access(MATCHMAKER, os.X_OK):
+        if not os.access(MATCHMAKER, os.R_OK):
             self.say("THE MATCHMAKER IS NOT INSTALLED", 3)
             return
         radar = self.radar
@@ -3701,10 +3713,41 @@ class Frontend:
             radar.drop()                 # (a mesma identidade online: um link so)
             radar.hide_status()          # no Matchmaker, a OSD nao mostra o Online radar
         try:
-            self.launch(argv=[MATCHMAKER] + (args or ["--join", json.dumps(notice)]), media=True)
+            self.run_matchmaker(args or ["--join", json.dumps(notice)])
         finally:
             if radar is not None:
                 radar.write_status()
+
+    def run_matchmaker(self, argv):
+        """O Matchmaker no mesmo processo (um modo do frontend, nao um programa
+        a parte): sem subir o Python, o pygame e as listas de novo. Ele fica
+        aquecido (mm_warm) e a proxima entrada so troca de tela (reenter)."""
+        self.remember()
+        mod = matchmaker_module()
+        args = mod.parser().parse_args(argv)
+        self.step_out()
+        mm = getattr(self, "mm_warm", None)
+        try:
+            if mm is None:
+                mm = self.mm_warm = mod.Matchmaker(args, host=self)
+            else:
+                mm.reenter(args)
+            mm.run()
+            mm.step_out()
+        except Exception:
+            # Um erro no Matchmaker nao fecha o frontend: o proximo abre do zero.
+            traceback.print_exc()
+            self.mm_warm = None
+            try:
+                self.pg.display.quit()
+                self.pg.mixer.quit()
+            except Exception:
+                pass
+            self.say("THE MATCHMAKER CLOSED WITH AN ERROR", 3)
+        finally:
+            self.step_in()
+            self.last_input = time.monotonic()
+            self.marquee_logo((self.category() or {}).get("name", ""), "", 1)
 
     def row_side(self, game, level, extra):
         """As luvas na ponta da linha de um jogo que joga online (so o pai),
@@ -3943,7 +3986,7 @@ class Frontend:
                         self.radar.stop()
                     # Fora do frontend (o menu): o marquee sai do sistema e toca
                     # a animacao do logo.
-                    if not self.shot:
+                    if not self.shot and not getattr(self, "hosted", False):
                         try:
                             subprocess.Popen([PIXELCADE_TOOL, "bg", "home"], stdin=subprocess.DEVNULL,
                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -4096,7 +4139,26 @@ class Frontend:
         self.view.draw(self, now)   # (o desenho fica em gui/feview.py)
 
 
+def matchmaker_module():
+    """O Matchmaker (gui/fliperos-matchmaker, um script sem .py), lido uma vez
+    e com a classe Frontend deste processo (nao uma segunda copia)."""
+    module = sys.modules.get("fliperos_matchmaker")
+    if module is None:
+        if sys.modules.get(__name__) is not None:
+            sys.modules.setdefault("fliperos_frontend", sys.modules[__name__])
+        loader = importlib.machinery.SourceFileLoader("fliperos_matchmaker", MATCHMAKER)
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        sys.modules[loader.name] = module
+    return module
+
+
 def main():
+    # O lancador no FliperOS Matchmaker (Setup > Games > Frontend): o mesmo
+    # programa, aberto no modo Matchmaker.
+    if sys.argv[1:2] == ["--matchmaker"]:
+        return matchmaker_module().main(sys.argv[2:])
     parser = argparse.ArgumentParser(description="FliperOS frontend")
     parser.add_argument("--shot", help="no video: write PREFIX-N.png after each key of --keys")
     parser.add_argument("--keys", default="", help="actions to run first, e.g. 'b1 right b1'")

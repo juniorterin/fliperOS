@@ -12,6 +12,8 @@ On the network cable at home, the [party and net play](Net-play.md) of the front
 - **Start Matchmaker** in the FliperOS menu (the menu the Setup opens on), right after Start frontend. It goes back to that menu when it closes.
 - Or make it the frontend in **Setup > Games > Frontend**, like Fightcade and the others: then it is what opens at boot.
 
+It is the same program as the FliperOS frontend, opened in its Matchmaker mode: the choice in the Setup only sets which of the two you land on. From the frontend, the **ONLINE** tile and a held radar notice switch to the Matchmaker inside the same program, without starting another one: the game lists are already read, and after the first time the Matchmaker stays ready in the background (only the connection to the server is made again).
+
 It needs update 124 or the 0.31 ISO, and the internet. When it opens it checks the internet and the server; without one of them it says so, with TRY AGAIN and BACK.
 
 ## The list
