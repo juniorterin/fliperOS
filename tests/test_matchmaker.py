@@ -216,6 +216,17 @@ class ProgramTests(unittest.TestCase):
         return (self.shots.online_row if online else self.shots.list_row)(mm, gid)
 
     # ── The frontend, inherited ──
+    def test_it_always_opens_at_the_top_of_the_list(self):
+        mm = self.make()
+        key = mm.category()["key"]
+        mm.cursor = self.row_of(mm, "mame:xmen", online=False)
+        mm.remember()
+        self.assertEqual(self.read(self.prog.CONFIG)["positions"][key], "xmen")
+        mm = self.make()                                 # opened again: the top, the page kept
+        self.assertEqual(mm.category()["key"], key)
+        self.assertEqual(mm.cursor, 0)                   # the very top: ONLINE NOW
+        self.assertNotEqual(mm.gid_of(mm.game()), "mame:xmen")
+
     def test_pages_are_the_emulators_with_the_system_logo_and_online_now_on_top(self):
         mm = self.make()
         self.assertEqual([p["name"] for p in mm.cats], ["GROOVYMAME", "NAOMI", "ATOMISWAVE", "FBNEO"])

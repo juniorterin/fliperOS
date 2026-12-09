@@ -425,6 +425,10 @@ class Matchmaker(fefront.Frontend):
         if "category" not in cfg and self.cfg.get("page"):
             cfg["category"] = PAGE + self.cfg["page"]       # (o matchmaker.json de antes)
         cfg["mode"] = "list"
+        # Ao abrir, sempre o comeco da lista (a pagina e os filtros ficam):
+        # nada do jogo de onde se saiu da outra vez.
+        cfg.pop("game", None)
+        cfg["positions"] = {}
         return cfg
 
     def save_settings(self, data):
@@ -872,7 +876,8 @@ class Matchmaker(fefront.Frontend):
         cursor = getattr(self, "cursor", 0)
         here = rows[cursor] if 0 <= cursor < len(rows) else None
         key = (self.category() or {}).get("key")
-        same_page = getattr(self, "built", None) == key
+        before = getattr(self, "built", None)
+        same_page = before == key
         self.built = key
         top = 0
         while top < len(rows) and self.online_row(rows[top]):
@@ -892,6 +897,13 @@ class Matchmaker(fefront.Frontend):
         elif self.rows:
             self.cursor = min(len(self.rows) - 1, self.cursor + len(head))
         self.cursor = max(0, self.cursor)
+        # Ao abrir, o comeco da lista (a linha 0, o ONLINE NOW, que se enche
+        # depois) ate o cursor sair dela; um jogo pedido (keep) ou outra
+        # pagina, nao.
+        if keep is not None or cursor != 0 or (before is not None and not same_page):
+            self.fresh = False
+        if getattr(self, "fresh", True):
+            self.cursor = 0
 
     def game(self):
         """O jogo do cursor (o do ONLINE NOW tambem, o que nao esta aqui)."""
