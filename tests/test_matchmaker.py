@@ -95,6 +95,14 @@ class LobbyRowsTests(unittest.TestCase):
         self.assertEqual([r["level"] for r in rows[4:6]], [2, 2])
         self.assertEqual(rows[7]["right"], "2/2")
 
+    def test_this_cabinet_is_you_in_the_rows(self):
+        kiwi = next(p for p in self.PLAYERS if p["nick"] == "KIWI")["id"]
+        otter = next(p for p in self.PLAYERS if p["nick"] == "OTTER")["id"]
+        texts = [r["text"] for r in mmdata.lobby_rows(self.PLAYERS, me=kiwi) if r["kind"] == "sub"]
+        self.assertEqual(texts, ["YOU VS LYNX", "PARTY OTTER"])
+        texts = [r["text"] for r in mmdata.lobby_rows(self.PLAYERS, me=otter) if r["kind"] == "sub"]
+        self.assertEqual(texts, ["KIWI VS LYNX", "PARTY YOU"])
+
     def test_idle_opens_and_a_match_closes(self):
         rows = mmdata.lobby_rows(self.PLAYERS, opened={"IDLE": True}, open_subs={"m1": False})
         names = [r.get("name") or r.get("text") or r["player"]["nick"] for r in rows]
@@ -2063,6 +2071,78 @@ class ProgramTests(unittest.TestCase):
         mm.pending = None
         mm.start_host("mame:nothere", None)
         self.assertIsNotNone(mm.quit_at)
+
+    def test_the_start_line_fills_from_the_time_start_went_down(self):
+        # The OSD draws the line by the time START went down (held), at each
+        # frame: smooth, not in the steps of the game loop.
+        import onlinebar
+        spec = onlinebar.join_state("p1", True, "MANGO", "a7k2", "SF2", 0.0, since=100.0, held=1000.0)
+        self.assertEqual(onlinebar.fill_of(spec, 1000.0), 0.0)
+        self.assertAlmostEqual(onlinebar.fill_of(spec, 1000.0 + onlinebar.HOLD_SECONDS / 2), 0.5)
+        self.assertEqual(onlinebar.fill_of(spec, 1000.0 + 2 * onlinebar.HOLD_SECONDS), 1.0)
+        self.assertEqual(onlinebar.fill_of(dict(spec, held=None, fill=0.25)), 0.25)
+        import feradar
+        radar = feradar.Radar.__new__(feradar.Radar)
+        radar.notice = {"msg": {"party": "p1", "game": "mame:sf2ce", "host": {"nick": "MANGO", "tag": "a7k2"}},
+                        "since": 0.0, "fill": 0.0, "wall": 1.0}
+        radar.joined = None
+        before = time.time()
+        radar.hold(1.0)
+        held = radar.spec()["held"]
+        self.assertTrue(before - 1.0 - 0.1 <= held <= time.time() - 1.0 + 0.1)
+        radar.hold(None)
+        self.assertIsNone(radar.spec()["held"])
+
+    def test_the_game_lists_open_from_the_cache_and_are_checked_after(self):
+        # The first read of each system comes from the list saved last time
+        # (no folder, no stats); the disk is checked in the background and a
+        # change comes in by the generation. A changed folder reads the disk.
+        import fedata
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        system = {"key": "mame", "folder": folder, "name": "MAME", "args": "", "arcade": False}
+        rows = [{"Name": "sf2ce", "Title": "SF2"}]
+        favs = set()
+        calls = []
+
+        def games(s, f):                                 # (the favourites marked, as web.games does)
+            calls.append(s["key"])
+            return [dict(r, Favourite="1") if (s["key"], r["Name"]) in f else dict(r) for r in rows]
+        for mod, name, value in ((fedata, "cached", lambda name, fresh: ""),
+                                 (fedata, "parse_systems", lambda text: [system]),
+                                 (fedata, "CHECK_WAIT", 0.0), (fedata, "PRELOAD_REST", 0.0),
+                                 (fedata.web, "parse_filters", lambda text: []),
+                                 (fedata.web, "games", games),
+                                 (fedata.web, "favourite_set", lambda systems: set(favs))):
+            self.addCleanup(setattr, mod, name, getattr(mod, name))
+            setattr(mod, name, value)
+        lib = fedata.Library()
+        self.assertEqual([g["Name"] for g in lib.games(system)], ["sf2ce"])
+        self.assertEqual(calls, ["mame"])
+        rows.append({"Name": "xmen", "Title": "X-MEN"})
+        favs.add(("mame", "sf2ce"))
+        lib = fedata.Library()
+        first = lib.games(system)                        # the saved list, at once
+        self.assertEqual([(g["Name"], g.get("Favourite")) for g in first], [("sf2ce", "1")])
+        self.assertIs(first[0]["_system"], system)
+        for _ in range(100):                             # checked after: the new list, generation up
+            if lib.generation:
+                break
+            time.sleep(0.02)
+        self.assertEqual(lib.generation, 1)
+        self.assertEqual([g["Name"] for g in lib.games(system)], ["sf2ce", "xmen"])
+        self.assertEqual(calls, ["mame", "mame"])
+        lib = fedata.Library()                           # the list saved by the check: nothing new
+        self.assertEqual(len(lib.games(system)), 2)
+        time.sleep(0.2)
+        self.assertEqual(lib.generation, 0)
+        stamp = os.stat(folder).st_mtime + 10            # a game put in the folder: the disk, now
+        os.utime(folder, (stamp, stamp))
+        rows.append({"Name": "kof98", "Title": "KOF 98"})
+        lib = fedata.Library()
+        n = len(calls)
+        self.assertEqual(len(lib.games(system)), 3)
+        self.assertEqual(len(calls), n + 1)
 
     def test_a_notice_goes_straight_to_the_duel_screen_and_the_knock_is_one_notice(self):
         # By a notice (or the frontend's ONLINE) there is no room: the big

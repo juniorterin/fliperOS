@@ -111,11 +111,23 @@ def wait_state(game, places, since=None):
             "since": time.time() if since is None else since, "show": WAIT_SHOW}
 
 
-def join_state(notice_id, duel, nick, tag, game, fill=0.0, since=None):
-    """O aviso de party (ou de duelo) num favorito, com a linha de START em fill."""
+def join_state(notice_id, duel, nick, tag, game, fill=0.0, since=None, held=None):
+    """O aviso de party (ou de duelo) num favorito, com a linha de START em
+    fill. held: a hora (time.time) em que o START foi apertado: quem desenha
+    enche a linha por ela a cada quadro (lisa, sem esperar o proximo estado)."""
     return {"kind": "join", "id": notice_id, "head": "DUEL IN A FAVOURITE" if duel else "PARTY IN A FAVOURITE",
             "nick": nick, "tag": tag, "game": game, "fill": max(0.0, min(1.0, fill)),
-            "since": time.time() if since is None else since}
+            "since": time.time() if since is None else since, "held": held}
+
+
+def fill_of(spec, wall=None):
+    """O quanto a linha do START esta cheia agora (pelo held, se ha)."""
+    fill = float(spec.get("fill") or 0)
+    held = spec.get("held")
+    if isinstance(held, (int, float)) and not isinstance(held, bool):
+        now = time.time() if wall is None else wall
+        fill = max(fill, (now - held) / HOLD_SECONDS)
+    return max(0.0, min(1.0, fill))
 
 
 def clock(seconds):
@@ -256,7 +268,7 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
         since = float(spec.get("since") or 0)
         side = clock((time.time() if wall is None else wall) - since) if since else ""
     else:
-        fill = float(spec.get("fill") or 0)
+        fill = fill_of(spec, wall)
         side = "JOINING..." if fill >= 1 else "HOLD START TO JOIN"
     head = str(spec.get("head") or "")
     accent = t.GREEN if wait else t.YELLOW

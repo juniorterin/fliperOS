@@ -1103,7 +1103,7 @@ class Matchmaker(fefront.Frontend):
     def rebuild_mm(self):
         """As linhas do lobby (a sala refaz as dela a cada quadro, tick)."""
         keep = row_key(self.mm_rows[self.mm_cursor]) if 0 <= self.mm_cursor < len(self.mm_rows) else None
-        self.mm_rows = self.md.lobby_rows(self.room(), self.lobby_open, self.lobby_subs)
+        self.mm_rows = self.md.lobby_rows(self.room(), self.lobby_open, self.lobby_subs, self.me_id())
         keys = [row_key(r) for r in self.mm_rows]
         if keep in keys:
             self.mm_cursor = keys.index(keep)

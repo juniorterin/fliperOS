@@ -145,6 +145,7 @@ ONLINE_STATE = "fliperos-osd-online.json"
 # o pedido do menu ("radar on" / "radar off").
 RADAR_STATUS, RADAR_COMMAND = "fliperos-radar.json", "fliperos-radar.cmd"
 ONLINE_FPS = 15
+HELD_FPS = 30                  # com o START segurado no aviso: a linha enche lisa
 NOTICE_SECONDS = 14.0
 NOTICE_HEADS = ("VIDEO CARD WARNING", "VIDEO CARD", "WARNING")
 WARNING_ICON = """
@@ -2897,7 +2898,8 @@ class Service:
         conquistas (elas esperam, o tempo delas parado). Sem estado, ou o
         volume por cima: some."""
         now = time.monotonic()
-        if now - self.online_polled >= 1.0 / ONLINE_FPS:
+        fps = HELD_FPS if (self.online or {}).get("held") else ONLINE_FPS
+        if now - self.online_polled >= 1.0 / fps:
             self.online_polled = now
             screen = on_screen()
             self.online = read_online(screen.get("runtime")) if screen else None

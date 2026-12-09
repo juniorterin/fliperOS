@@ -5714,20 +5714,26 @@ def draw_exit(fe, ui, now):
     W.button(ui, "NO", WW // 2 + 50, py + 40, fe.ov["sel"] == 1)
 
 
-RADAR_ASK = ("WHO IS ONLINE SEES WHAT YOU PLAY AND CAN JOIN.",
-             "A PARTY IN A FAVOURITE: A NOTICE. HOLD START.",
-             "SAME FAVOURITES AS THE MATCHMAKER.",
-             "TURN IT OFF: TAB OR THE OSD MENU.")
+# A pergunta em frases inteiras (a fonte pequena: ate 53 letras por linha); "" e uma linha em branco.
+RADAR_TITLE = "PLAY WITH PEOPLE ONLINE?"
+RADAR_ASK = ("OTHER PLAYERS WILL SEE WHICH GAME YOU ARE PLAYING",
+             "AND CAN ASK TO PLAY WITH YOU OVER THE INTERNET.",
+             "",
+             "WHEN SOMEONE OPENS A MATCH IN ONE OF YOUR FAVOURITE",
+             "GAMES, A NOTICE POPS UP: HOLD START FOR 3 SECONDS",
+             "TO JOIN THEM. (THE SAME FAVOURITES AS THE MATCHMAKER.)",
+             "",
+             "YOU CAN TURN THIS OFF ANYTIME IN TAB OR THE OSD MENU.")
 
 
 def draw_radarask(fe, ui, now):
     """A pergunta do radar online (depois do guia dos controles, com rede)."""
     import onlinebar
-    pw, ph = 236, 105
+    pw, ph = 236, 32 + 9 * len(RADAR_ASK) + 34
     px, py = (WW - pw) // 2, (HH - ph) // 2
     card(ui, (px, py, pw, ph))
     onlinebar.radar(pygame, ui, px + 18, py + 17, 9, (now - fe.start) * 2 * 3.14159 / onlinebar.RADAR_PERIOD)
-    W.text(ui, "ENTER THE ONLINE RADAR?", T.FG, px + 32, py + 12)
+    W.text(ui, RADAR_TITLE, T.FG, px + 32, py + 12)
     for i, line in enumerate(RADAR_ASK):
         tiny.text(ui, line, T.COMMENT, px + 12, py + 32 + 9 * i)
     # O par sim/nao do Matchmaker (o visto e o X; o mmview.yes_no).

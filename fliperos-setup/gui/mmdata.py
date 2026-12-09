@@ -100,11 +100,15 @@ def game_id(page_key, game):
 GROUPS = ("LOOKING", "PLAYING", "IN PARTY", "IDLE")
 
 
-def lobby_rows(players, opened=None, open_subs=None):
+def lobby_rows(players, opened=None, open_subs=None, me=None):
     """As linhas do lobby de um jogo: LOOKING, PLAYING (cada partida uma linha
     com o placar e os dois jogadores dentro), IN PARTY (cada party uma linha
     com os membros dentro, quem baixa a ROM tambem) e IDLE. opened: {grupo:
-    aberto}; open_subs: {id do grupo: aberto} (o padrao: aberto)."""
+    aberto}; open_subs: {id do grupo: aberto} (o padrao: aberto); me: o id
+    deste gabinete (o nome dele nas linhas e YOU)."""
+
+    def nick(p):
+        return "YOU" if me is not None and p.get("id") == me else p.get("nick", "?")
     opened = dict({"LOOKING": True, "PLAYING": True, "IN PARTY": True, "IDLE": False}, **(opened or {}))
     open_subs = open_subs or {}
     looking = [p for p in players if p.get("state") == "looking"]
@@ -142,11 +146,11 @@ def lobby_rows(players, opened=None, open_subs=None):
                                  "outer": not last_sub})
 
     def match_label(members):
-        names = " VS ".join(p.get("nick", "?") for p in members[:2])
+        names = " VS ".join(nick(p) for p in members[:2])
         return names, next((p.get("score") for p in members if p.get("score")), "")
 
     def party_label(members):
-        host = next((p for p in members if p.get("host")), members[0]).get("nick", "?")
+        host = nick(next((p for p in members if p.get("host")), members[0]))
         return "PARTY " + host, next((p.get("score") for p in members if p.get("score")), "%d" % len(members))
 
     players_of("LOOKING", looking)

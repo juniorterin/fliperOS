@@ -238,10 +238,13 @@ def player_row(ui, y, row, on, now, me_id=None):
     you = me_id is not None and p.get("id") == me_id
     downloading = p.get("state") == "download"
     color = T.FG if on else T.PINK if you else T.ORANGE if downloading else T.CYAN
-    nick = p.get("nick", "?")
-    W.text(ui, nick, color, x, y + 2)
-    bg = (0x2C, 0x2C, 0x3C) if on else T.SPACE
-    W.text(ui, "#" + p.get("tag", ""), fade(color, bg, 0.5), x + W.width(nick), y + 2)
+    if you:                                 # este gabinete: YOU, sem o apelido e a #tag
+        W.text(ui, "YOU", color, x, y + 2)
+    else:
+        nick = p.get("nick", "?")
+        W.text(ui, nick, color, x, y + 2)
+        bg = (0x2C, 0x2C, 0x3C) if on else T.SPACE
+        W.text(ui, "#" + p.get("tag", ""), fade(color, bg, 0.5), x + W.width(nick), y + 2)
     right = lx + lw - 6
     if downloading and p.get("pct") is not None:
         W.text(ui, "%d%%" % p["pct"], T.ORANGE, right, y + 2, right=True)
@@ -357,8 +360,9 @@ def panel_player(mm, ui, p, game, players):
     px, y, pw = art_box(mm, ui, game)
     if T.VERTICAL:
         return
+    you = p.get("id") is not None and p.get("id") == mm.me_id()
     with feview.part(mm, ui, "text") as s:
-        W.text(s, tag_text(p, pw + 8), T.YELLOW, px, y)
+        W.text(s, "YOU" if you else tag_text(p, pw + 8), T.PINK if you else T.YELLOW, px, y)
     with feview.part(mm, ui, "icons") as s:
         y += 16
         x = px + mid(s, icon("wifi_10" if p.get("conn") == "wifi" else "cable_10"), px, y) + 4
@@ -372,7 +376,7 @@ def panel_player(mm, ui, p, game, players):
         group = p.get("group")
         mates = [q for q in players if group and q.get("group") == group and q.get("id") != p.get("id")]
         if st == "playing" and mates:
-            text = tag_text(mates[0], pw + 8, "VS ")
+            text = "VS YOU" if mates[0].get("id") == mm.me_id() else tag_text(mates[0], pw + 8, "VS ")
         elif st in ("party", "download") and group:
             text = "PARTY OF %d" % (len(mates) + 1)
         W.text(s, text if st == "playing" and mates else feview.fit(text, pw + 8), color, px, y)

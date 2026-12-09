@@ -154,6 +154,7 @@ class Radar:
         if self.notice is None:
             return False
         self.notice["fill"] = 0.0 if seconds is None else min(1.0, seconds / onlinebar.HOLD_SECONDS)
+        self.notice["held"] = None if seconds is None else time.time() - seconds
         if self.notice["fill"] >= 1.0:
             self.joined, self.notice = self.notice["msg"], None
             return True
@@ -169,7 +170,7 @@ class Radar:
         host = m.get("host") or {}
         return onlinebar.join_state(m["party"], m.get("ft") is not None, host.get("nick") or "?",
                                     host.get("tag") or "", (title(m["game"]) if title else None) or m["game"], n["fill"],
-                                    since=n.get("wall"))
+                                    since=n.get("wall"), held=n.get("held"))
 
     def quiet(self):
         """Numa party (o link da rede local): os avisos que havia saem e os

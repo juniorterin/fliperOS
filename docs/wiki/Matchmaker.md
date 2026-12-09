@@ -44,7 +44,7 @@ The **lobby** of a game lists who is LOOKING, who is PLAYING (with the score as 
 
 ## The online radar
 
-The [FliperOS frontend](FliperOS-frontend.md) asks, every time it opens with the internet (after the controls guide): **ENTER THE ONLINE RADAR?** With YES, while you play from the frontend the cabinet is on the Matchmaker's server: whoever is online sees the game you are playing and can come in.
+The [FliperOS frontend](FliperOS-frontend.md) asks, every time it opens with the internet (after the controls guide): **PLAY WITH PEOPLE ONLINE?** With YES, while you play from the frontend the cabinet is on the Matchmaker's server: whoever is online sees the game you are playing and can come in.
 
 - A party (or a duel) opening in one of your favourites shows a bar at the bottom: **DUEL IN A FAVOURITE** (a game with a scoreboard) or **PARTY IN A FAVOURITE**, with who opened it and the game. In the frontend and over the game (the on-screen menu draws it). **Hold START for 3 seconds**: a line fills up, the game you were playing closes and the Matchmaker opens straight in that party. Back from it, you are in the frontend again.
 - While you are on the radar, a game that plays online has **gloves** on the right in the list (only on the parent's row): grey, or red and blue when someone online is in that game.

@@ -306,6 +306,16 @@ def elsewhere(extra):
 
 # ── A biblioteca ───────────────────────────────────────────────────
 
+LISTS = "lists"              # ~/.cache/fliperos/lists: a lista de cada sistema da ultima vez
+LIST_VERSION = 1
+CHECK_WAIT = 2.0             # a conferencia das listas guardadas comeca depois da abertura
+
+
+def strip(rows):
+    """A lista sem o _system (o que se compara e se grava)."""
+    return [{k: v for k, v in g.items() if k != "_system"} for g in rows]
+
+
 class Library:
     """As pastas, os jogos e os filtros. reload() le de novo; changed() diz
     se alguma pasta mudou desde a ultima leitura."""
@@ -316,6 +326,11 @@ class Library:
         self.filters = [FAVOURITES] + web.parse_filters(cached("frontend-filters", lambda: setup("--filters")))
         self.info = web.GameInfo()
         self.cache = {}            # chave -> lista de jogos
+        # As listas da ultima vez (LISTS): a primeira leitura de cada sistema
+        # vem delas, na hora; o disco e conferido depois (revalidate).
+        self.from_disk = set()     # os sistemas que ja usaram a lista guardada
+        self.checking = []         # os que ainda vao ser conferidos
+        self.checker = False
         self.epoch = 0             # muda quando o cache esvazia (uma lista lida antes nao entra)
         self.counts = load_counts()
         self.count_lock = threading.Lock()
@@ -372,6 +387,16 @@ class Library:
             out.sort(key=lambda e: (e.get("Title") or e["Name"]).lower())
             return self.keep(key, out, epoch)
         system = category
+        saved = self.saved_list(system)
+        if saved is not None:
+            return self.keep(key, saved, epoch)
+        rows = self.read_system(system)
+        self.save_list(system, rows)
+        return self.keep(key, rows, epoch)
+
+    def read_system(self, system):
+        """Os jogos do sistema lidos do disco (a pasta, a romlist, as
+        estatisticas), com o que a pessoa mudou."""
         try:
             rows = web.games(system, self.favourites())
         except OSError:
@@ -389,7 +414,93 @@ class Library:
             if edits:
                 g.update(edits)
                 g["Edited"] = "1"
-        return self.keep(key, rows, epoch)
+        return rows
+
+    # ── As listas guardadas (abrir sem o LOADING THE GAMES) ──
+    def list_path(self, system):
+        name = re.sub(r"[^A-Za-z0-9._-]", "_", system["key"])
+        return os.path.join(cache_dir(), LISTS, name + ".json")
+
+    def saved_list(self, system):
+        """A lista guardada do sistema, so na primeira vez de cada um (depois,
+        o disco, como sempre); a conferencia com o disco fica na fila."""
+        key = system["key"]
+        with self.lock:
+            if key in self.from_disk:
+                return None
+            self.from_disk.add(key)
+        try:
+            with open(self.list_path(system), encoding="utf-8") as f:
+                data = json.load(f)
+            # A pasta mudou (um jogo posto ou tirado): o disco, ja.
+            if (data.get("v") != LIST_VERSION or data.get("folder") != system.get("folder")
+                    or data.get("stamp") != self.stamps.get(key)):
+                return None
+            rows = data["games"]
+            if not isinstance(rows, list):
+                return None
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            return None
+        favs = self.favourites()            # (os de agora: o arquivo e pequeno)
+        for g in rows:
+            g["_system"] = system
+            if (key, g.get("Name")) in favs:
+                g["Favourite"] = "1"
+            else:
+                g.pop("Favourite", None)
+        self.revalidate(system)
+        return rows
+
+    def save_list(self, system, rows):
+        """Grava a lista lida (sem o _system) para a proxima vez."""
+        data = {"v": LIST_VERSION, "folder": system.get("folder"), "stamp": self.stamps.get(system["key"]),
+                "games": [{k: v for k, v in g.items() if k != "_system"} for g in rows]}
+        try:
+            folder = os.path.join(cache_dir(), LISTS)
+            os.makedirs(folder, exist_ok=True)
+            path = self.list_path(system)
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(data, f, separators=(",", ":"))
+            os.replace(path + ".tmp", path)
+        except (OSError, TypeError, ValueError):
+            pass
+
+    def revalidate(self, system):
+        """Em segundo plano, um sistema de cada vez: le do disco e, se a lista
+        mudou desde a guardada, troca a da memoria e grava a nova (a tela se
+        refaz pelo generation, no mesmo jogo)."""
+        with self.lock:
+            self.checking.append(system)
+            if self.checker:
+                return
+            self.checker = True
+
+        def work():
+            time.sleep(CHECK_WAIT)            # (a abertura primeiro)
+            while True:
+                with self.lock:
+                    if not self.checking:
+                        self.checker = False
+                        return
+                    system = self.checking.pop(0)
+                    epoch = self.epoch
+                try:
+                    rows = self.read_system(system)
+                except Exception:  # uma pasta fora (o disco saiu): fica a guardada
+                    continue
+                key = system["key"]
+                with self.lock:
+                    old = self.cache.get(key)
+                    same = old is not None and strip(old) == strip(rows)
+                    if not same and self.epoch == epoch:
+                        self.cache[key] = rows
+                        self.cache.pop("@arcade", None)
+                        self.generation += 1
+                if not same:
+                    self.save_list(system, rows)
+                time.sleep(PRELOAD_REST)
+
+        threading.Thread(target=work, daemon=True).start()
 
     def keep(self, key, games, epoch):
         """Guarda a lista lida, se o cache nao esvaziou enquanto ela era lida
