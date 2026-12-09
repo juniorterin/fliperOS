@@ -1,22 +1,23 @@
 #!/bin/bash
 # The Matchmaker's NAT lab: does the party tunnel (fliperos-setup/gui/fetunnel.py)
-# find its way between two cabinets behind their own routers, and say so when
-# there is no direct way (no relay since 2026-12-09)?
+# find its way between two cabinets behind their own routers, and use the
+# relay only when there is no other way?
 #
 #   docker build -t fliperos-natlab tools/matchmaker/natlab
 #   MSYS_NO_PATHCONV=1 docker run --rm --privileged -v "$(pwd -W):/w:ro" fliperos-natlab \
 #       bash /w/tools/matchmaker/natlab/natlab.sh [eim|symmetric|samehouse ...]
 #
 # The "internet" is a bridge (203.0.113.0/24) with the real Matchmaker server
-# (ws://203.0.113.2:8080) and a STUN responder (:3479). Each cabinet sits
-# behind a Linux router that masquerades (eim: keeps the port, the common home router;
+# (ws://203.0.113.2:8080), a STUN responder (:3479) and coturn (:3478, the
+# lab's stand-in for Cloudflare's TURN). Each cabinet sits behind a Linux
+# router that masquerades (eim: keeps the port, the common home router;
 # symmetric: --random-fully, a new port per destination, like many CGNATs).
 #   eim        both behind ordinary NATs       -> direct
-#   symmetric  both behind symmetric NATs      -> failed (no direct way, no relay)
+#   symmetric  both behind symmetric NATs      -> relay
 #   samehouse  both behind the same router     -> direct, by the LAN address
 #   party-eim  the felink party in the tunnel: the guest copies the game
 #              from the host (direct), and both start with the ping's delay
-#   party-symmetric  the same: the guest stops with NO DIRECT PATH
+#   party-symmetric  the same through the relay: NEEDS THE ROM
 set -uo pipefail
 REPO=/w
 LAB=$REPO/tools/matchmaker/natlab
@@ -28,6 +29,7 @@ ns() { ip netns exec "$@"; }
 cleanup() {
   pkill -f natlab_cab.py 2> /dev/null
   pkill -f natlab_server.py 2> /dev/null
+  pkill -x turnserver 2> /dev/null
   sleep 0.3
   for n in cab1 cab2 r1 r2 inet; do ip netns del "$n" 2> /dev/null; done
   rm -rf "$STATE"
@@ -89,6 +91,9 @@ scenario() {
     samehouse) router r1 203.0.113.11 x eim
                cabinet cab1 r1 192.168.1; cabinet cab2 r1 192.168.3 ;;
   esac
+  ns inet turnserver -n --listening-ip=203.0.113.2 --relay-ip=203.0.113.2 --listening-port=3478 \
+    --lt-cred-mech --user=lab:lab --realm=lab --no-tls --no-dtls --fingerprint \
+    --min-port=49152 --max-port=49999 --no-cli --log-file=stdout > "$STATE/turn.log" 2>&1 &
   ns inet python3 "$LAB/natlab_server.py" "$REPO" 203.0.113.2 > "$STATE/server.log" 2>&1 &
   for _ in $(seq 50); do grep -q "server ready" "$STATE/server.log" && break; sleep 0.1; done
   local prog=natlab_cab.py
@@ -109,23 +114,23 @@ scenario() {
       grep -q "FILE copied" "$STATE/cab2.log" || ok=0
       grep -q "BIOS kept" "$STATE/cab2.log" || ok=0 ;;
     party-symmetric)
-      grep -q "FAILED NO DIRECT PATH" "$STATE/cab2.log" || ok=0 ;;
+      grep -q "FAILED NEEDS THE ROM" "$STATE/cab2.log" || ok=0 ;;
     *)
       grep -q "] PATH $expect" "$STATE/cab1.log" || ok=0
       grep -q "] PATH $expect" "$STATE/cab2.log" || ok=0
       [[ $name != samehouse ]] || grep -q "] PATH direct 192.168" "$STATE/cab2.log" || ok=0
-      [[ $expect == failed ]] || grep -q "ECHO ok" "$STATE/cab2.log" || ok=0 ;;
+      grep -q "ECHO ok" "$STATE/cab2.log" || ok=0 ;;
   esac
   if ((ok)); then
     echo "--- $name: PASS"
   else
     echo "--- $name: FAIL"
-    tail -n 20 "$STATE/server.log"
+    tail -n 20 "$STATE/server.log" "$STATE/turn.log"
     fails=$((fails + 1))
   fi
 }
 
-declare -A expect=([eim]=direct [symmetric]=failed [samehouse]=direct [party-eim]=launch [party-symmetric]=refusal)
+declare -A expect=([eim]=direct [symmetric]=relay [samehouse]=direct [party-eim]=launch [party-symmetric]=refusal)
 for s in "${@:-eim symmetric samehouse party-eim party-symmetric}"; do
   for one in $s; do
     scenario "$one" "${expect[$one]}"

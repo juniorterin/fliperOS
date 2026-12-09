@@ -60,7 +60,8 @@ Client to server:
     {"t": "party", "op": "lock", "open": false}  (the host: no more cabinets)
     {"t": "signal", "to": 7, "data": {...}}        (to another cabinet of the party)
     {"t": "probe", "to": 7, "data": {"c": {"lan", "stun"}, "k", "r"}}   (the ping between two cabinets: feping.py)
-    {"t": "turn"}                                  (the old relay: always "off" now, see relay())
+    {"t": "turn"}                                  (relay credentials, in a party)
+    {"t": "turn", "op": "used", "username": "...", "bytes": 123456}
 Server to client:
     {"t": "welcome", "id": 7, "nick": "MANGO", "tag": "a7k2"}
     {"t": "profile", "profile": {"kid", "payload", "sig"}}   (right after welcome, and on {"t": "profile"})
@@ -105,7 +106,7 @@ Server to client:
     {"t": "party", "op": "error", "code": "gone" | "full" | "closed" | "busy" | "nets" | "bad" | "declined"}
     {"t": "signal", "from": 7, "data": {...}}
     {"t": "probe", "from": 7, "data": {...}}
-    {"t": "turn", "error": "off"}                  (no relay: a cabinet without a direct path does not play)
+    {"t": "turn", "ice": {"urls", "username", "credential", "ttl"}}  or  {"t": "turn", "error": "off" | "cap" | ...}
 """
 import asyncio
 import contextlib
@@ -128,6 +129,7 @@ from .duels import Duels, clean_duels
 from .ledger import GENESIS, Ledger
 from .results import Results
 from .parties import Parties, clean_signal
+from .turn import Turn, TurnError
 from .store import HW_SIGNUPS, REPORT_REASONS, Store
 
 LEDGER_GENESIS = GENESIS        # the ledger's head before any match (ledger.py chains the matches)
@@ -187,11 +189,12 @@ log = logging.getLogger("matchmaker")
 
 
 class Server:
-    def __init__(self, db_path=":memory:", clock=time.monotonic, signer=None):
+    def __init__(self, db_path=":memory:", clock=time.monotonic, signer=None, turn=None):
         self.store = Store(db_path)
         self.hub = Hub()
         # (the party ids from the clock: never one of a duel kept from before a restart)
         self.parties = Parties(self.hub, card=self.card, start=int(time.time()) << 8)
+        self.turn = turn or Turn.from_env(self.store, os.environ)
         self.clock = clock
         self.duels = Duels(self.hub, self.parties, clock, self.duel_card)
         self.signer = signer or profile.Signer.from_env()
@@ -536,11 +539,19 @@ class Server:
             await player.send({"t": "party", "op": "error", "code": party})
 
     async def relay(self, player, msg):
-        """No relay any more (2026-12-09: like Fightcade, a cabinet without a
-        direct path does not play). The Matchmakers that still ask get "off":
-        their peer turns "failed" and the party ends with a message."""
-        if msg.get("op") != "used":
-            await player.send({"t": "turn", "error": "off"})
+        """The relay's credentials, only to a cabinet in a party; or what it used."""
+        if msg.get("op") == "used":
+            self.turn.used(player.id, msg.get("username"), msg.get("bytes"))
+            return
+        if not self.parties.party_of(player):
+            await player.send({"t": "turn", "error": "party"})
+            return
+        try:
+            ice = await self.turn.credentials(player.id)
+        except TurnError as e:
+            await player.send({"t": "turn", "error": e.code})
+            return
+        await player.send({"t": "turn", "ice": ice})
 
     async def ticker(self):
         checked = sampled = self.clock()

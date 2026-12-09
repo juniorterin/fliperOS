@@ -1,5 +1,5 @@
-"""The party tunnel of the Matchmaker (phase 2): STUN (fenat.py), the order
-of the direct ways between two cabinets (no relay since 2026-12-09)
+"""The party tunnel of the Matchmaker (phase 2): STUN and TURN (fenat.py),
+the order of the ways between two cabinets and the relay handshake
 (fetunnel.py), and the root helper's checks (config/fliperos-online-tunnel).
 
 No network and no WireGuard: the real thing runs in the NAT lab
@@ -7,10 +7,14 @@ No network and no WireGuard: the real thing runs in the NAT lab
 
     MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/w" -w /w python:3.12-slim python3 tests/test_tunnel.py
 """
+import binascii
+import hashlib
+import hmac
 import importlib.machinery
 import importlib.util
 import os
 import socket
+import struct
 import sys
 import threading
 import time
@@ -48,6 +52,18 @@ class FakePortMap:
 
     def close(self):
         self.calls.append(("close",))
+
+
+class PartyPortTests(unittest.TestCase):
+    def test_the_party_uses_the_fixed_port_and_another_when_it_is_taken(self):
+        # A fixed UDP port, so the user can open it in the router (the notice says which).
+        self.assertEqual(fenat.party_port(), fenat.PARTY_PORT)
+        busy = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        busy.bind(("0.0.0.0", fenat.PARTY_PORT))
+        try:
+            self.assertNotEqual(fenat.party_port(), fenat.PARTY_PORT)
+        finally:
+            busy.close()
 
 
 class PortMapTests(unittest.TestCase):
@@ -145,6 +161,26 @@ class StunMessageTests(unittest.TestCase):
         self.assertIsNone(fenat.parse(b"\x40\x00\x00\x04abcd"))         # ChannelData
         self.assertIsNone(fenat.parse(b"short"))
 
+    def test_the_udp_turn_url(self):
+        urls = ["turns:turn.cloudflare.com:443?transport=tcp", "turn:turn.cloudflare.com:3478?transport=tcp",
+                "turn:turn.cloudflare.com:3478?transport=udp"]
+        self.assertEqual(fenat.turn_url(urls), ("turn.cloudflare.com", 3478))
+        self.assertIsNone(fenat.turn_url(["turns:x:443?transport=tcp"]))
+
+    def test_the_integrity_and_fingerprint_follow_the_rfc(self):
+        t = fenat.Turn.__new__(fenat.Turn)
+        t.username, t.realm, t.nonce = b"user", b"realm", b"nonce"
+        t.key = hashlib.md5(b"user:realm:pass").digest()
+        tid = os.urandom(12)
+        raw = t.signed(fenat.ALLOCATE | fenat.REQUEST, tid, [(fenat.A_TRANSPORT, b"\x11\0\0\0")])
+        kind, _, attrs = fenat.parse(raw)
+        mi_at = raw.index(struct.pack("!HH", fenat.A_INTEGRITY, 20))
+        head = raw[:2] + struct.pack("!H", mi_at - 20 + 24) + raw[4:mi_at]
+        self.assertEqual(attrs[fenat.A_INTEGRITY][0], hmac.new(t.key, head, hashlib.sha1).digest())
+        fp_at = len(raw) - 8
+        crc = (binascii.crc32(raw[:2] + struct.pack("!H", len(raw) - 20) + raw[4:fp_at]) ^ 0x5354554E) & 0xFFFFFFFF
+        self.assertEqual(attrs[fenat.A_FINGERPRINT][0], struct.pack("!I", crc))
+
     def test_stun_against_a_local_responder(self):
         srv = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         srv.bind(("127.0.0.1", 0))
@@ -160,6 +196,67 @@ class StunMessageTests(unittest.TestCase):
         self.assertEqual(fenat.stun_mapped(s, srv.getsockname()), s.getsockname())
         s.close()
         srv.close()
+
+
+class FakeTurnSocket:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, data):
+        self.sent.append(data)
+
+
+class RelayTests(unittest.TestCase):
+    def relay(self, rate=fenat.RATE):
+        class T:
+            relayed = ("104.30.146.175", 35613)
+            lifetime = 600
+            reader = None
+            pending = {}
+
+            def __init__(self):
+                self.sock = FakeTurnSocket()
+                self.calls = []
+
+            def permit(self, ip):
+                self.calls.append(("permit", ip))
+
+            def bind(self, channel, peer):
+                self.calls.append(("bind", channel, peer))
+        wg = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        wg.bind(("127.0.0.1", 0))
+        wg.settimeout(1)
+        self.addCleanup(wg.close)
+        r = fenat.Relay({"urls": ["turn:x:3478"], "username": "u", "credential": "c"}, wg.getsockname()[1],
+                        turn=T(), rate=rate)
+        return r, wg
+
+    def test_a_peer_gets_a_permission_a_channel_and_a_local_port(self):
+        r, _ = self.relay()
+        port = r.add_peer(("104.30.147.180", 61756))
+        self.assertEqual(r.turn.calls, [("permit", "104.30.147.180"), ("bind", 0x4000, ("104.30.147.180", 61756))])
+        self.assertGreater(port, 0)
+
+    def test_channel_data_goes_to_wireguard(self):
+        r, wg = self.relay()
+        r.add_peer(("104.30.147.180", 61756))
+        r.from_turn(struct.pack("!HH", 0x4000, 5) + b"hello")
+        self.assertEqual(wg.recvfrom(100)[0], b"hello")
+
+    def test_a_data_indication_goes_to_wireguard_too(self):
+        r, wg = self.relay()
+        r.add_peer(("104.30.147.180", 61756))
+        tid = os.urandom(12)
+        r.from_turn(fenat.message(fenat.DATA | fenat.INDICATION, tid,
+                                  [(fenat.A_PEER, fenat.xor_addr("104.30.147.180", 61756)), (fenat.A_DATA, b"early")]))
+        self.assertEqual(wg.recvfrom(100)[0], b"early")
+
+    def test_the_rate_limit(self):
+        r, _ = self.relay(rate=100)
+        r.add_peer(("104.30.147.180", 61756))
+        peer = r.peers[0x4000]
+        self.assertTrue(r.allow(peer, 80))
+        self.assertFalse(r.allow(peer, 80))
 
 
 class CandidateTests(unittest.TestCase):
@@ -198,17 +295,23 @@ class CandidateTests(unittest.TestCase):
 
 
 class World:
-    """Two cabinets' WireGuards: a path works if the scenario says so."""
+    """Two cabinets' WireGuards: a path works if the scenario says so (direct)
+    or if both point at their relay port and only one of them started."""
 
     def __init__(self, direct_ok):
         self.direct_ok = direct_ok
         self.helpers = {}
         self.wall = 1000.0
+        self.linked = set()
 
     def link_up(self, a, b):
         pa, pb = self.helpers[a].peers.get(self.helpers[b].key), self.helpers[b].peers.get(self.helpers[a].key)
         if not pa or not pb or not pa["endpoint"] or not pb["endpoint"]:
             return False
+        if pa["endpoint"].startswith("127.0.0.1:") and pb["endpoint"].startswith("127.0.0.1:"):
+            if pa["quiet"] != pb["quiet"]:              # one starts, one answers: linked
+                self.linked.add("relay")
+            return "relay" in self.linked
         return self.direct_ok(pa["endpoint"]) and self.direct_ok(pb["endpoint"])
 
 
@@ -223,9 +326,13 @@ class FakeHelper:
         self.calls.append(("up", addr))
         return self.key
 
-    def peer(self, key, addr, endpoint=None):
-        self.calls.append(("peer", endpoint))
-        self.peers[key] = {"addr": addr, "endpoint": endpoint}
+    def peer(self, key, addr, endpoint=None, quiet=False):
+        self.calls.append(("peer", endpoint, quiet))
+        self.peers[key] = {"addr": addr, "endpoint": endpoint, "quiet": quiet}
+
+    def keep(self, key):
+        self.calls.append(("keep",))
+        self.peers[key]["quiet"] = False
 
     def remove(self, key):
         self.peers.pop(key, None)
@@ -241,6 +348,29 @@ class FakeHelper:
 
     def down(self):
         self.calls.append(("down",))
+
+
+class FakeRelay:
+    count = 0
+
+    def __init__(self, ice, port):
+        FakeRelay.count += 1
+        self.relayed = ("104.30.146.%d" % FakeRelay.count, 40000)
+        self.carried = 0
+        self.ports = {}
+
+    def open(self):
+        return self.relayed
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def add_peer(self, addr):
+        self.ports[tuple(addr)] = 50000 + len(self.ports)
+        return self.ports[tuple(addr)]
 
 
 class Clock:
@@ -265,7 +395,7 @@ class TunnelStateTests(unittest.TestCase):
             t = fetunnel.Tunnel(addr, lambda m, name=name: self.outbox.append((name, m)), helper=helper,
                                 clock=self.clock, wall=lambda: self.world.wall, port=40000,
                                 stun=lambda port, pub=pub: (pub, port), lan=lambda lan=lan: {"lan": lan},
-                                portmap=(maps or {}).get(name))
+                                relay_factory=FakeRelay, portmap=(maps or {}).get(name))
             t.open()
             cabs[name] = t
         self.a, self.b = cabs["a"], cabs["b"]
@@ -273,19 +403,24 @@ class TunnelStateTests(unittest.TestCase):
         self.a.know({"id": 2, "nick": "B", "tag": "bbbb", "addr": "10.207.0.2"})
         self.b.know({"id": 1, "nick": "A", "tag": "aaaa", "addr": "10.207.0.1"})
 
-    def deliver(self):
-        """What the server would do with the messages sent so far (the signals)."""
+    def deliver(self, turn_error=None):
+        """What the server would do with the messages sent so far."""
         while self.outbox:
             who, m = self.outbox.pop(0)
-            self.assertNotEqual(m["t"], "turn")                            # nobody asks for a relay
             other = self.b if who == "a" else self.a
+            me = self.a if who == "a" else self.b
             if m["t"] == "signal":
                 other.on_message({"t": "signal", "from": self.ids[who], "data": m["data"]})
+            elif m["t"] == "turn" and m.get("op") != "used":
+                if turn_error:
+                    me.on_message({"t": "turn", "error": turn_error})
+                else:
+                    me.on_message({"t": "turn", "ice": {"urls": ["turn:x:3478"], "username": who, "credential": "c"}})
 
-    def run_for(self, seconds, step=0.5):
+    def run_for(self, seconds, step=0.5, turn_error=None):
         end = self.clock.t + seconds
         while self.clock.t < end:
-            self.deliver()
+            self.deliver(turn_error)
             for t in (self.a, self.b):
                 t.check()
             self.clock.t += step
@@ -295,12 +430,11 @@ class TunnelStateTests(unittest.TestCase):
         return t.snapshot()["peers"][0]["path"]
 
     def test_direct_when_the_routers_open(self):
-        self.make(lambda ep: True)
+        self.make(lambda ep: not ep.startswith("127."))
         self.run_for(2)
         self.assertEqual((self.path(self.a), self.path(self.b)), ("direct", "direct"))
         self.assertTrue(self.a.direct("10.207.0.2"))
         self.assertTrue(self.a.ready() and self.b.ready())
-        self.assertEqual(self.a.snapshot()["peers"][0]["via"], "stun")     # (the network summary's path)
 
     def test_the_port_opened_in_the_router_reaches_a_symmetric_nat(self):
         # B's router changes the port for each destination (the STUN port does
@@ -312,33 +446,42 @@ class TunnelStateTests(unittest.TestCase):
         self.run_for(2)
         self.assertEqual((self.path(self.a), self.path(self.b)), ("direct", "direct"))
         self.assertEqual(self.a.snapshot()["peers"][0]["via"], "map")
+        self.assertEqual((self.a.snapshot()["mapped"], self.b.snapshot()["mapped"]), (False, True))
         self.b.close()
         self.assertEqual(router.calls, [("open", 40000), ("close",)])
 
-    def test_no_direct_way_is_a_failed_path_and_no_relay(self):
+    def test_relay_when_no_direct_way_and_only_one_starts(self):
         self.make(lambda ep: False)
         self.run_for(fetunnel.TRY_DIRECT + 3)
-        self.assertEqual((self.path(self.a), self.path(self.b)), ("failed", "failed"))
-        self.assertFalse(self.a.ready() or self.a.direct("10.207.0.2"))
-        self.assertTrue(all(c[1] is None or not c[1].startswith("127.") for c in self.a.helper.calls if c[0] == "peer"))
-        # WireGuard stays on the last address: a handshake that comes late still links them.
-        self.world.direct_ok = lambda ep: True
-        self.run_for(1)
-        self.assertEqual((self.path(self.a), self.path(self.b)), ("direct", "direct"))
+        self.assertEqual((self.path(self.a), self.path(self.b)), ("relay", "relay"))
+        self.assertFalse(self.a.direct("10.207.0.2"))                    # no ROM through the relay
+        a_relay = [c for c in self.a.helper.calls if c[0] == "peer" and c[1] and c[1].startswith("127.")]
+        b_relay = [c for c in self.b.helper.calls if c[0] == "peer" and c[1] and c[1].startswith("127.")]
+        self.assertEqual((a_relay[-1][2], b_relay[-1][2]), (False, True))   # .1 starts, .2 answers
+        self.assertIn(("keep",), self.b.helper.calls)                    # then the quiet one keeps it alive
 
-    def test_a_peer_with_no_address_still_takes_the_other_handshake(self):
-        self.make(lambda ep: True)
-        self.a.mine = {}                    # (no STUN, no LAN: b has nothing to try)
+    def test_relay_only_never_shows_an_address(self):
+        self.make(lambda ep: not ep.startswith("127."))
+        self.a.relay_only = True
+        self.a.mine = {}
         for p in self.a.peers.values():
             p["sent"] = False
         self.outbox = [m for m in self.outbox if m[0] != "a"]
         self.a.say_to(2)
-        self.deliver()
-        self.assertEqual(self.path(self.b), "failed")
-        self.assertIn(("peer", None), self.b.helper.calls)                 # the key is known, no endpoint
+        self.assertEqual(self.outbox[-1][1]["data"]["cands"], {})
+        self.run_for(fetunnel.TRY_DIRECT + 3)
+        self.assertEqual((self.path(self.a), self.path(self.b)), ("relay", "relay"))
+        direct = [c for c in self.a.helper.calls if c[0] == "peer" and c[1] and not c[1].startswith("127.")]
+        self.assertEqual(direct, [])                                     # a never sent straight to b
+
+    def test_no_relay_credentials_is_a_failed_path(self):
+        self.make(lambda ep: False)
+        self.run_for(fetunnel.TRY_DIRECT + 3, turn_error="cap")
+        self.assertEqual(self.path(self.a), "failed")
+        self.assertEqual(self.a.snapshot()["relay_error"], "cap")
 
     def test_a_lost_signal_is_asked_again(self):
-        self.make(lambda ep: True)
+        self.make(lambda ep: not ep.startswith("127."))
         self.outbox = [m for m in self.outbox if m[0] != "a"]              # a's first signal is lost
         self.run_for(fetunnel.RESEND + 2)
         self.assertEqual((self.path(self.a), self.path(self.b)), ("direct", "direct"))

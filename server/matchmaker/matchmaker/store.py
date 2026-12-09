@@ -2,8 +2,8 @@
 
 Phase 1 keeps the cabinets (by the hash of their secret, never the secret),
 their NICK#tag, the bans, and when new identities were made from an address
-(a limit against making accounts in a loop). Phase 2 added the relay
-credentials handed out (the turn table, kept: the relay left on 2026-12-09) and
+(a limit against making accounts in a loop). Phase 2 adds the relay
+credentials handed out (turn.py: the month's count against the cap) and
 the last game each cabinet played (the card a host sees before letting it
 into a party), with the history of its last HISTORY_MAX different games
 online (the Matchmaker's RECENT).
@@ -770,3 +770,24 @@ class Store:
                             (now - 2 * 86400,))
             self.db.execute("DELETE FROM duels WHERE COALESCE(done, started) < ?", (now - DUEL_DAYS * 86400,))
             self.db.execute("DELETE FROM netstats WHERE at < ?", (now - NETSTATS_DAYS * 86400,))
+
+    # -- The relay's credentials (turn.py) --
+    def turn_bytes(self, month):
+        row = self.db.execute("SELECT COALESCE(SUM(bytes), 0) FROM turn WHERE month = ?", (month,)).fetchone()
+        return row[0]
+
+    def turn_issued_since(self, cab_id, since):
+        row = self.db.execute("SELECT COUNT(*) FROM turn WHERE cabinet_id = ? AND at > ?", (cab_id, since)).fetchone()
+        return row[0]
+
+    def turn_issue(self, cab_id, username, month, reserve, now):
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO turn VALUES (?, ?, ?, ?, 0, ?)",
+                            (username, cab_id, month, reserve, now))
+
+    def turn_report(self, cab_id, username, nbytes):
+        """The bytes a credential carried, once, by the cabinet it was given to."""
+        with self.lock:
+            cur = self.db.execute("UPDATE turn SET bytes = ?, reported = 1 WHERE username = ? AND cabinet_id = ? "
+                                  "AND reported = 0", (nbytes, username, cab_id))
+            return cur.rowcount == 1

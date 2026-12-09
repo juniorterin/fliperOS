@@ -54,7 +54,7 @@ It is the same online identity as the Matchmaker: while the Matchmaker is open t
 
 ## The game comes from the other cabinet
 
-A cabinet without the game gets it from one that has it: the ROM, its parent, the BIOS and the devices it needs, and the tracks of a Dreamcast .gdi or .cue. Only the files it lacks are copied, straight from cabinet to cabinet, with the speed on screen. **The server never keeps a ROM.**
+A cabinet without the game gets it from one that has it: the ROM, its parent, the BIOS and the devices it needs, and the tracks of a Dreamcast .gdi or .cue. Only the files it lacks are copied, straight from cabinet to cabinet, with the speed on screen. **The server never keeps a ROM.** The copy happens only over a direct connection: over the relay the game shows as NEEDS THE ROM.
 
 ## Emulators online
 
@@ -67,7 +67,7 @@ See also [GroovyMAME](GroovyMAME.md), [Flycast](Flycast.md) and [RetroArch](Retr
 
 ## The connection
 
-Each match gets its own **WireGuard tunnel** between the cabinets, with a key of its own. The Matchmaker opens a direct path through the routers (the server only introduces the cabinets): the same house by the LAN, then IPv6 when both have it, then the public address. **There is no relay**: when both cabinets sit behind a NAT that blocks it (CGNAT, symmetric NAT), the party ends with NO DIRECT PATH TO THE OTHER CABINET. IPv6 on both routers usually solves it. After each online game the cabinet sends the server a short summary of how the network went (frames that waited, the ping in the game, the path), so a match that stuttered can be explained.
+Each match gets its own **WireGuard tunnel** between the cabinets, with a key of its own. The Matchmaker first opens a direct path through the routers (the server only introduces the cabinets): the same house by the LAN, then IPv6 when both have it, then the party port opened in the router, then the public address. The party uses the fixed **UDP port 51888**: the cabinet asks the router to open it (UPnP or NAT-PMP). When the router does not answer, the room shows a notice once per opening: open UDP port 51888 to the cabinet in the router (port forwarding), or turn on UPnP, as Fightcade asks for its own port. Only when no direct path works (CGNAT, symmetric NAT) the match goes through a **relay** (Cloudflare's, near each player), which carries only the inputs, never files: a game that is missing has to come by a direct path. **RELAY ONLY** in the options always uses the relay and keeps your IP hidden from the other player. When the relay is not available either, the party ends with NO WAY TO THE OTHER CABINET; opening the port usually solves it. After each online game the cabinet sends the server a short summary of how the network went (frames that waited, the ping in the game, the path), so a match that stuttered can be explained.
 
 A network cable plays better than Wi-Fi: every player shows a cable or a Wi-Fi icon, and the ping bars go green, yellow, orange and red.
 
@@ -94,4 +94,5 @@ Tab opens the frontend's options with a MATCHMAKER OPTIONS section:
 | CONNECTION | Cable or Wi-Fi and the ping to the server |
 | SHOW MY GAME | Shows the others which game you are playing |
 | AUTO-ACCEPT | Takes duels and lets people into your party without asking |
+| RELAY ONLY | Always through the relay, your IP hidden |
 | ROOM SONAR | The pulse sound of the waiting room |

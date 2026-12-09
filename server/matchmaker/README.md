@@ -2,7 +2,7 @@
 
 The online lobby of the FliperOS Matchmaker ([plan](../../docs/research/matchmaker-plan.md)). Phase 1: who a cabinet is (`NICK#tag`), who is online and what they play, the counts per game and the room of a game. Python 3.12, one WebSocket, SQLite on a volume.
 
-The server opens no UDP port. The cabinets find their public address with Cloudflare's STUN (`stun.cloudflare.com`) and connect directly (LAN, IPv6 or the punched public IPv4). There is no relay since 2026-12-09: like Fightcade, a cabinet without a direct path does not play. That is why it can run behind CGNAT, reached only through a Cloudflare Tunnel.
+The server opens no UDP port. The cabinets find their public address with Cloudflare's STUN (`stun.cloudflare.com`) and, when a direct connection is impossible, relay through Cloudflare Realtime TURN (phase 2: the server asks Cloudflare for short-lived TURN credentials per match). That is why it can run behind CGNAT, reached only through a Cloudflare Tunnel.
 
 ## Protocol
 
@@ -106,5 +106,5 @@ Live since 2026-11-27 at **`wss://fliperos-matchmaker.juniorter.in/ws`** (`https
 - **Resource:** the application `fliperos-matchmaker` in the Coolify project **FliperOS** (environment `production`), a Docker Compose app built from this repository through the same GitHub App as the site, branch `main`, base directory `/server/matchmaker` (`docker-compose.yml`). No port is published.
 - **Updates:** automatic. A push that touches `server/matchmaker/**` (the app's watch paths) deploys it again; other pushes don't.
 - **Domain:** `http://fliperos-matchmaker.juniorter.in:8080` in Coolify's domain for the `matchmaker` service: plain HTTP on purpose, Cloudflare puts the HTTPS in front. The server's Cloudflare Tunnel already sends `*.juniorter.in` to Coolify's proxy and the DNS has a wildcard, so a new subdomain needs no change in the tunnel. The proxy only routes to the container once its health check passes (a few seconds after each deploy, `/health` answers 404).
-- **Environment:** `MATCHMAKER_SIGNING_KEY` (the Ed25519 seed of the profiles, 32 bytes base64url; without it the server signs with a throwaway key and says so in its log).
+- **Environment:** `MATCHMAKER_SIGNING_KEY` (the Ed25519 seed of the profiles, 32 bytes base64url; without it the server signs with a throwaway key and says so in its log); phase 2: `CF_TURN_KEY_ID` and `CF_TURN_API_TOKEN` (the Cloudflare Realtime TURN key, kept only here), `TURN_MONTHLY_GB_CAP` (default 800: past it the server stops handing out relay credentials for the month, below the 1,000 GB free tier).
 - **Data:** the `matchmaker-data` volume (`/data/matchmaker.db`).

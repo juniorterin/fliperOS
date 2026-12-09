@@ -1,5 +1,5 @@
-"""The lab's "internet" side: the real Matchmaker server (no relay since
-2026-12-09) and a STUN responder.
+"""The lab's "internet" side: the real Matchmaker server (relay credentials
+pointing at the lab's coturn instead of Cloudflare) and a STUN responder.
 
     python3 natlab_server.py REPO PUBLIC_IP
 """
@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(REPO, "server", "matchmaker"))
 sys.path.insert(0, os.path.join(REPO, "fliperos-setup", "gui"))
 
 import fenat  # noqa: E402
-from matchmaker import app  # noqa: E402
+from matchmaker import app, turn  # noqa: E402
 
 
 def stun_responder(port=3479):
@@ -28,10 +28,15 @@ def stun_responder(port=3479):
         s.sendto(fenat.message(fenat.BINDING | fenat.SUCCESS, msg[1], [(fenat.A_XOR_MAPPED, fenat.xor_addr(*src))]), src)
 
 
+def lab_turn(key_id, token, ttl):
+    return {"iceServers": [{"urls": ["turn:%s:3478?transport=udp" % PUBLIC], "username": "lab", "credential": "lab"}]}
+
+
 async def main():
     ready = asyncio.get_running_loop().create_future()
     task = asyncio.create_task(app.run("0.0.0.0", 8080, ":memory:", ready))
     server, _ = await ready
+    server.turn = turn.Turn(server.store, "lab", "lab", fetch=lab_turn)
     print("server ready", flush=True)
     await task
 

@@ -1157,7 +1157,7 @@ def draw_message(mm, ui, now):
     msg = getattr(mm, "message", None)
     if not msg or mm.abs_now > msg[1]:
         return
-    lines = wrap(msg[0], WW - 40)[:2]
+    lines = wrap(msg[0], WW - 40)       # (a caixa cresce para cima: o aviso nunca e cortado)
     w = max(W.width(ln) for ln in lines) + 16
     h = 8 + 11 * len(lines)
     x, y = (WW - w) // 2, HH - h - 20

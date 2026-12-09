@@ -302,7 +302,7 @@ class ProgramTests(unittest.TestCase):
                                            fe.OPT_SOUNDS, fe.OPT_POWER])
         mm.cursor = self.row_of(mm, "mame:garou", online=False)
         mm.act("tab")
-        for _ in range(11):
+        for _ in range(12):
             mm.act("down")                            # past the game's and the Matchmaker's: TRANSITION, not VIEW
         self.assertEqual(mm.ov["sel"], fe.OPT_TRANSITION)
         mm.act("up")
@@ -327,11 +327,11 @@ class ProgramTests(unittest.TestCase):
     def test_the_tab_has_a_matchmaker_options_area(self):
         fe = self.prog.fefront
         mm = self.make()
-        keys = ["player", "pin", "connection", "show", "auto", "sonar"]
+        keys = ["player", "pin", "connection", "show", "auto", "relay", "sonar"]
         self.assertEqual(mm.tab_sections(), [("MATCHMAKER OPTIONS", keys)])
         rows = mm.tab_rows()
-        self.assertEqual(rows[5:11], [("row", k) for k in keys])
-        self.assertEqual(rows[11], fe.OPT_TRANSITION)
+        self.assertEqual(rows[5:12], [("row", k) for k in keys])
+        self.assertEqual(rows[12], fe.OPT_TRANSITION)
         mm.cursor = self.row_of(mm, "mame:garou", online=False)
         mm.act("tab")
         for _ in range(5):
@@ -344,7 +344,11 @@ class ProgramTests(unittest.TestCase):
         mm.overlay, mm.ov = "options", {"sel": ("row", "player")}
         for _ in range(5):
             mm.act("down")
-        self.assertEqual((mm.ov["sel"], mm.option_on("sonar")), (("row", "sonar"), True))   # (no RELAY ONLY)
+        self.assertEqual((mm.ov["sel"], mm.option_on("relay")), (("row", "relay"), False))
+        mm.act("b1")
+        self.assertTrue(mm.option_on("relay"))
+        self.assertTrue(self.read(self.prog.CONFIG)["relay_only"])
+        mm.act("down")
         mm.act("left")
         self.assertFalse(mm.option_on("sonar"))
         mm.draw(time.monotonic())
@@ -764,7 +768,7 @@ class ProgramTests(unittest.TestCase):
         shots = self.shots
 
         class Party(shots.FakeParty):
-            def __init__(self, online, msg, game, home, name):
+            def __init__(self, online, msg, game, home, name, relay_only=False):
                 super().__init__(msg["addr"], [], shots.lobby_of([msg["addr"]], role="host"), role="host")
                 self.started = False
                 made.append((msg, game))
@@ -772,6 +776,26 @@ class ProgramTests(unittest.TestCase):
             def start(self):
                 self.started = True
         return Party
+
+    def test_the_router_did_not_open_the_port_so_a_notice_says_which(self):
+        # No UPnP/NAT-PMP on the router: once per opening, the notice names the
+        # fixed UDP port to open by hand (as Fightcade asks); a mapped port, no notice.
+        mm = self.make()
+        party = self.shots.FakeParty("10.207.0.1", [], self.shots.lobby_of(["10.207.0.1"], role="host"), role="host")
+        state = party.state
+        mapped = [True]
+        party.state = lambda: dict(state(), tunnel=dict(state()["tunnel"], mapped=mapped[0]))
+        mm.party = party
+        mm.party_tick(time.monotonic())
+        self.assertFalse(mm.port_warned)
+        mapped[0] = False
+        mm.party_tick(time.monotonic())
+        self.assertEqual(mm.message[0], mm.mp.OPEN_PORT)
+        self.assertIn("UDP PORT 51888", mm.message[0])
+        mm.message = None
+        mm.party_tick(time.monotonic())
+        self.assertIsNone(mm.message)                                        # only once
+        self.assertIn("51888", mm.mp.NO_PATH)
 
     # ── The favourites of the Matchmaker and the notice of a party in one ──
     # ── The backup PIN: the online identity sealed for the cloud (feident.py) ──

@@ -4,9 +4,9 @@
 #
 # Quem abre (host): o servidor da a party (opened) -> o tunel sobe -> a sala
 # do felink abre no endereco do tunel (o numero 1) e serve os arquivos do jogo
-# a quem esta ligado pelo tunel (sem relay desde 2026-12-09: tudo e direto).
-# Quem entra (guest): joined -> o tunel liga ao anfitriao (sem caminho direto,
-# NO_PATH) -> se falta o jogo, os arquivos vem dele (fetch_files) -> a sala.
+# so a quem chega direto (o relay so leva os controles).
+# Quem entra (guest): joined -> o tunel liga ao anfitriao -> se falta o jogo
+# e o caminho e direto, os arquivos vem dele (fetch_files) -> entra na sala.
 #
 # O atraso de entrada vai no plano (felink.online_delay, pelo ping do pior par
 # do tunel): o anfitriao o poe no perfil antes de comecar.
@@ -17,13 +17,18 @@ import threading
 import time
 
 import felink
+import fenat
 import feportmap
 import fetunnel
 
 RTT_WAIT = 5.0          # o anfitriao espera o ping do tunel ate isso antes de comecar
 RTT_DEFAULT = 100       # sem ping nenhum medido, o atraso e o de 100 ms
-# Sem caminho direto (nao ha relay): os dois lados atras de CGNAT ou NAT simetrico. O IPv6 nos dois resolve.
-NO_PATH = "NO DIRECT PATH TO THE OTHER CABINET (BOTH NETWORKS BLOCK IT). IPV6 ON THE ROUTER HELPS"
+# Sem caminho direto e sem o relay (o servidor sem credenciais, o teto do mes):
+# abrir a porta no roteador costuma resolver.
+NO_PATH = ("NO WAY TO THE OTHER CABINET (NO DIRECT PATH AND NO RELAY). OPEN UDP PORT %d ON THE ROUTER"
+           " (OR TURN ON UPNP)" % fenat.PARTY_PORT)
+# O roteador nao abriu a porta sozinho (sem UPnP/NAT-PMP): o aviso, uma vez por abertura do Matchmaker.
+OPEN_PORT = "OPEN UDP PORT %d ON THE ROUTER (OR TURN ON UPNP): THE LINK GOES DIRECT MORE OFTEN" % fenat.PARTY_PORT
 # A lista dos arquivos (/manifest) recusada ou sem resposta: cada lado do
 # tunel marca o caminho direto no seu ritmo, e quem entra pode pedir antes de o
 # anfitriao o ver direto (ele recusa: a ROM so vai direto). Tenta de novo.
@@ -99,9 +104,9 @@ class OnlineLink(felink.Link):
         return self.profile["input_delay"]
 
     def unmeasured(self):
-        """Os pares ja ligados ainda sem o ping medido."""
+        """Os pares ja ligados (direto ou pelo relay) ainda sem o ping medido."""
         return [p for p in self.tunnel.snapshot()["peers"]
-                if p.get("path") == "direct" and p.get("rtt") is None]
+                if p.get("path") in ("direct", "relay") and p.get("rtt") is None]
 
     def start_now(self):
         if self.role == "host":
@@ -134,7 +139,7 @@ class OnlineParty:
     tunnel_factory e link_factory: os testes trocam."""
 
     def __init__(self, online, msg, game, home, name, tunnel_factory=None, link_factory=None,
-                 clock=time.monotonic):
+                 relay_only=False, clock=time.monotonic):
         self.online, self.game, self.home, self.name = online, game, home, name
         self.role = "host" if msg.get("op") == "opened" else "guest"
         self.party_id = msg["party"]
@@ -142,7 +147,7 @@ class OnlineParty:
         self.host = msg.get("host")                     # o anfitriao (guest)
         self.members = list(msg.get("members") or [])
         self.clock = clock
-        make_tunnel = tunnel_factory or (lambda addr: fetunnel.Tunnel(addr, online.send,
+        make_tunnel = tunnel_factory or (lambda addr: fetunnel.Tunnel(addr, online.send, relay_only=relay_only,
                                                                      portmap=feportmap.PortMap()))
         self.tunnel = make_tunnel(self.addr)
         self.link_factory = link_factory or (lambda: OnlineLink(home, self.tunnel, name))
@@ -194,7 +199,7 @@ class OnlineParty:
                 peer = self.host_peer()
                 if peer and peer["path"] == "failed":
                     return self.finish("failed", NO_PATH)
-                if peer and peer["path"] == "direct":
+                if peer and peer["path"] in ("direct", "relay"):
                     self.after_tunnel(peer)
         elif self.stage == "fetch" and self.fetching is not None and not self.fetching.is_alive():
             self.fetching = None
@@ -225,10 +230,12 @@ class OnlineParty:
         self.stage = "lobby"
 
     def after_tunnel(self, peer):
-        """O guest ligado ao anfitriao: sem o jogo, copia o que falta e entra
-        na sala; com o jogo, entra direto."""
+        """O guest ligado ao anfitriao: sem o jogo, copia o que falta (so pelo
+        caminho direto) e entra na sala; com o jogo, entra direto."""
         if self.game.get("have", True):
             return self.join_room()
+        if peer["path"] != "direct":
+            return self.finish("failed", "NEEDS THE ROM (NOT THROUGH THE RELAY)")
         self.stage = "fetch"
         self.progress = (0, 0)
 
