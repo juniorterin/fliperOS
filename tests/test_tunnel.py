@@ -446,7 +446,6 @@ class TunnelStateTests(unittest.TestCase):
         self.run_for(2)
         self.assertEqual((self.path(self.a), self.path(self.b)), ("direct", "direct"))
         self.assertEqual(self.a.snapshot()["peers"][0]["via"], "map")
-        self.assertEqual((self.a.snapshot()["mapped"], self.b.snapshot()["mapped"]), (False, True))
         self.b.close()
         self.assertEqual(router.calls, [("open", 40000), ("close",)])
 

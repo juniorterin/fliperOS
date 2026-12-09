@@ -366,7 +366,6 @@ class Matchmaker(fefront.Frontend):
         self.card = None
         self.pending = None
         self.party = None
-        self.port_warned = False        # o aviso de abrir a porta no roteador (uma vez)
         self.party_row = None
         self.party_back = None          # para onde volta quando a party acaba ("home" ou o lobby)
         self.message = None
@@ -1879,11 +1878,6 @@ class Matchmaker(fefront.Frontend):
         if st in ("failed", "closed"):
             self.leave_party(p.message or "THE PARTY IS OVER")
             return
-        if not self.port_warned:
-            t = p.state()["tunnel"]
-            if t.get("status") == "up" and t.get("mapped") is False:
-                self.port_warned = True
-                self.warn(self.mp.OPEN_PORT, 8)
         if st == "fetch":
             self.screen = "transfer"
             done, total = p.progress or (0, 0)

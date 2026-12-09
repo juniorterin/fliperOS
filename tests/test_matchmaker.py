@@ -777,26 +777,6 @@ class ProgramTests(unittest.TestCase):
                 self.started = True
         return Party
 
-    def test_the_router_did_not_open_the_port_so_a_notice_says_which(self):
-        # No UPnP/NAT-PMP on the router: once per opening, the notice names the
-        # fixed UDP port to open by hand (as Fightcade asks); a mapped port, no notice.
-        mm = self.make()
-        party = self.shots.FakeParty("10.207.0.1", [], self.shots.lobby_of(["10.207.0.1"], role="host"), role="host")
-        state = party.state
-        mapped = [True]
-        party.state = lambda: dict(state(), tunnel=dict(state()["tunnel"], mapped=mapped[0]))
-        mm.party = party
-        mm.party_tick(time.monotonic())
-        self.assertFalse(mm.port_warned)
-        mapped[0] = False
-        mm.party_tick(time.monotonic())
-        self.assertEqual(mm.message[0], mm.mp.OPEN_PORT)
-        self.assertIn("UDP PORT 51888", mm.message[0])
-        mm.message = None
-        mm.party_tick(time.monotonic())
-        self.assertIsNone(mm.message)                                        # only once
-        self.assertIn("51888", mm.mp.NO_PATH)
-
     # ── The favourites of the Matchmaker and the notice of a party in one ──
     # ── The backup PIN: the online identity sealed for the cloud (feident.py) ──
     def fake_ident(self, mm, pending=False):

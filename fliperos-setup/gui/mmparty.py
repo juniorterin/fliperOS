@@ -27,8 +27,6 @@ RTT_DEFAULT = 100       # sem ping nenhum medido, o atraso e o de 100 ms
 # abrir a porta no roteador costuma resolver.
 NO_PATH = ("NO WAY TO THE OTHER CABINET (NO DIRECT PATH AND NO RELAY). OPEN UDP PORT %d ON THE ROUTER"
            " (OR TURN ON UPNP)" % fenat.PARTY_PORT)
-# O roteador nao abriu a porta sozinho (sem UPnP/NAT-PMP): o aviso, uma vez por abertura do Matchmaker.
-OPEN_PORT = "OPEN UDP PORT %d ON THE ROUTER (OR TURN ON UPNP): THE LINK GOES DIRECT MORE OFTEN" % fenat.PARTY_PORT
 # A lista dos arquivos (/manifest) recusada ou sem resposta: cada lado do
 # tunel marca o caminho direto no seu ritmo, e quem entra pode pedir antes de o
 # anfitriao o ver direto (ele recusa: a ROM so vai direto). Tenta de novo.

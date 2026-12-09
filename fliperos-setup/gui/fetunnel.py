@@ -195,9 +195,6 @@ class Tunnel:
     def snapshot(self):
         with self.lock:
             return {"status": self.status, "error": self.error, "addr": self.addr, "relay_error": self.relay_error,
-                    "port": self.port,
-                    # o roteador abriu a porta (UPnP/NAT-PMP); None no RELAY ONLY (nada direto)
-                    "mapped": None if self.relay_only else "map" in self.mine,
                     "peers": [dict({k: p.get(k) for k in ("id", "nick", "tag", "addr", "path", "endpoint", "via")},
                                    rtt=median(p.get("rtts")))
                               for p in self.peers.values()]}
