@@ -178,6 +178,15 @@ case $backend in
           rc=$?
         fi
         ;;
+      # O Matchmaker abre jogos como o frontend (os da party e os da espera
+      # pelo mmplay, os outros pelo Frontend.play): o PID deles fica no arquivo
+      # do FLIPEROS_POWERKEY, e o botao de desligar fecha o jogo em vez de
+      # desligar a maquina; sem jogo, desliga.
+      matchmaker)
+        FLIPEROS_POWERKEY="games:${XDG_RUNTIME_DIR:-/tmp}/fliperos-matchmaker.game" \
+          "$BIN/fliperos-kms-run" "${program[@]}"
+        rc=$?
+        ;;
       # Um jogo direto no boot (config/fliperos-bootgame): o comando ja traz o
       # fliperos-kms-run ou o fliperos-x11-run. FLIPEROS_POWERKEY=game: o
       # botao de desligar fecha o jogo e o menu volta.

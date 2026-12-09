@@ -94,6 +94,23 @@ def stop(proc, state, sig=signal.SIGTERM):
     state["kill"] = time.monotonic() + 4 if sig == signal.SIGTERM else None
 
 
+def power_mark(pid, power_exit, env=None):
+    """O arquivo do botao de desligar (FLIPEROS_POWERKEY games:ARQ, do
+    config/fliperos-session), como no Frontend.play: o PID do jogo (o botao o
+    fecha e o Matchmaker volta), ou "hold" com o botao desligado nos jogos.
+    Devolve o arquivo (para apagar quando o jogo fecha), ou None."""
+    role = (os.environ if env is None else env).get("FLIPEROS_POWERKEY", "")
+    mark = role[len("games:"):] if role.startswith("games:") else None
+    if not mark:
+        return None
+    try:
+        with open(mark, "w") as f:
+            f.write("%d\n" % pid if power_exit else "hold\n")
+    except OSError:
+        return None
+    return mark
+
+
 def run(argv, cfg, combo_ok, should_stop=None, popen=subprocess.Popen, tool=None):
     """Abre o jogo e espera ele fechar; o atalho de sair o fecha. should_stop():
     o Matchmaker pede o fim (a party acabou do outro lado). True se abriu."""
@@ -124,6 +141,7 @@ def run(argv, cfg, combo_ok, should_stop=None, popen=subprocess.Popen, tool=None
         if watch is not None:
             watch.terminate()
         return False
+    mark = power_mark(proc.pid, cfg.get("power_exit", True) is not False)
     try:
         while proc.poll() is None:
             if state.pop("exit", False) or (should_stop and should_stop() and "asked" not in state):
@@ -135,6 +153,11 @@ def run(argv, cfg, combo_ok, should_stop=None, popen=subprocess.Popen, tool=None
     finally:
         if proc.poll() is None:
             stop(proc, state)
+        if mark:
+            try:
+                os.unlink(mark)
+            except OSError:
+                pass
         if watch is not None:
             watch.terminate()
             try:

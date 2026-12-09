@@ -2075,6 +2075,26 @@ class ProgramTests(unittest.TestCase):
 
     def test_the_game_runs_with_the_exit_shortcut_of_the_frontend(self):
         import mmplay
+        # The power button closes a game the Matchmaker opened (the party's or
+        # the wait's, through mmplay), as in the frontend: its PID goes to the
+        # FLIPEROS_POWERKEY file while it runs ("hold" with the button off in
+        # games), and the file goes away when it closes.
+        with tempfile.TemporaryDirectory() as tmp:
+            mark, seen = os.path.join(tmp, "mm.game"), os.path.join(tmp, "seen")
+            saved = os.environ.get("FLIPEROS_POWERKEY")
+            os.environ["FLIPEROS_POWERKEY"] = "games:" + mark
+            try:
+                for cfg, want in (({}, r"^\d+\n$"), ({"power_exit": False}, r"^hold\n$")):
+                    self.assertTrue(mmplay.run(["sh", "-c", "cat %s > %s" % (mark, seen)], cfg, lambda c: True,
+                                               tool="/nonexistent"))
+                    with open(seen) as f:
+                        self.assertRegex(f.read(), want)
+                    self.assertFalse(os.path.exists(mark))
+            finally:
+                if saved is None:
+                    os.environ.pop("FLIPEROS_POWERKEY", None)
+                else:
+                    os.environ["FLIPEROS_POWERKEY"] = saved
         args = mmplay.hotkey_args({}, ["/opt/fliperos/bin/fliperos-kms-run", "groovymame", "sf2ce"],
                                   lambda c: True)
         self.assertEqual(args[:4], ["--combo", "coin+start", "--hold", "1.0"])
