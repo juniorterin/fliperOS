@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from websockets.asyncio.client import connect  # noqa: E402
 
-from matchmaker import app, turn  # noqa: E402
+from matchmaker import app  # noqa: E402
 from matchmaker.hub import Hub, Player, clean_favourites, clean_presence  # noqa: E402
 from matchmaker.parties import Parties, clean_signal  # noqa: E402
 from matchmaker.store import Store  # noqa: E402
@@ -216,90 +216,12 @@ class PartyRuleTests(unittest.TestCase):
         self.assertEqual(clean_favourites("mame:sf2ce"), frozenset())
 
 
-class FakeCloudflare:
-    def __init__(self):
-        self.calls = 0
-
-    def __call__(self, key_id, token, ttl):
-        self.calls += 1
-        return {"iceServers": [{"urls": ["stun:stun.cloudflare.com:3478"]},
-                               {"urls": ["turn:turn.cloudflare.com:3478?transport=udp",
-                                         "turns:turn.cloudflare.com:443?transport=tcp"],
-                                "username": "u%d" % self.calls, "credential": "c%d" % self.calls}]}
-
-
-class TurnRuleTests(unittest.IsolatedAsyncioTestCase):
-    async def test_off_without_a_key(self):
-        t = turn.Turn(Store(":memory:"))
-        with self.assertRaises(turn.TurnError) as e:
-            await t.credentials(1)
-        self.assertEqual(e.exception.code, "off")
-
-    async def test_the_turn_urls_of_the_answer(self):
-        t = turn.Turn(Store(":memory:"), "k", "t", fetch=FakeCloudflare())
-        ice = await t.credentials(1)
-        self.assertEqual(ice["urls"], ["turn:turn.cloudflare.com:3478?transport=udp",
-                                       "turns:turn.cloudflare.com:443?transport=tcp"])
-        self.assertEqual((ice["username"], ice["ttl"]), ("u1", turn.TTL))
-
-    async def test_the_old_answer_shape_too(self):
-        old = {"iceServers": {"urls": ["turn:turn.cloudflare.com:3478"], "username": "u", "credential": "c"}}
-        self.assertEqual(turn.ice_of(old)["username"], "u")
-
-    async def test_the_monthly_cap(self):
-        st = Store(":memory:")
-        t = turn.Turn(st, "k", "t", cap_gb=(turn.RESERVE * 2) / 10**9, fetch=FakeCloudflare())
-        await t.credentials(1)
-        await t.credentials(2)
-        with self.assertRaises(turn.TurnError) as e:
-            await t.credentials(3)
-        self.assertEqual(e.exception.code, "cap")
-
-    async def test_a_report_replaces_the_reserve_once(self):
-        st = Store(":memory:")
-        t = turn.Turn(st, "k", "t", fetch=FakeCloudflare())
-        ice = await t.credentials(1)
-        month = turn.month_of(t.clock())
-        self.assertEqual(st.turn_bytes(month), turn.RESERVE)
-        self.assertFalse(t.used(2, ice["username"], 10))          # not that cabinet's
-        self.assertTrue(t.used(1, ice["username"], 1234))
-        self.assertFalse(t.used(1, ice["username"], 1))            # only once
-        self.assertEqual(st.turn_bytes(month), 1234)
-        self.assertFalse(t.used(1, ice["username"], -5))
-
-    async def test_a_report_never_beyond_what_a_credential_carries(self):
-        st = Store(":memory:")
-        t = turn.Turn(st, "k", "t", fetch=FakeCloudflare())
-        ice = await t.credentials(1)
-        t.used(1, ice["username"], 10**15)
-        self.assertEqual(st.turn_bytes(turn.month_of(t.clock())), turn.TTL * turn.CEILING)
-
-    async def test_credentials_per_cabinet_per_day(self):
-        t = turn.Turn(Store(":memory:"), "k", "t", fetch=FakeCloudflare())
-        for _ in range(turn.PER_DAY):
-            await t.credentials(1)
-        with self.assertRaises(turn.TurnError) as e:
-            await t.credentials(1)
-        self.assertEqual(e.exception.code, "daily")
-        await t.credentials(2)
-
-    async def test_cloudflare_down_is_fail(self):
-        def broken(*a):
-            raise OSError("down")
-        t = turn.Turn(Store(":memory:"), "k", "t", fetch=broken)
-        with self.assertRaises(turn.TurnError) as e:
-            await t.credentials(1)
-        self.assertEqual(e.exception.code, "fail")
-
-
 class PartyServerTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         loop = asyncio.get_running_loop()
         ready = loop.create_future()
         self.task = asyncio.create_task(app.run("127.0.0.1", 0, ":memory:", ready))
         self.server, ws_server = await asyncio.wait_for(ready, 5)
-        self.cloudflare = FakeCloudflare()
-        self.server.turn = turn.Turn(self.server.store, "k", "t", fetch=self.cloudflare)
         self.url = "ws://127.0.0.1:%d/ws" % ws_server.sockets[0].getsockname()[1]
         self.open_ws = []
 
@@ -375,16 +297,16 @@ class PartyServerTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.TimeoutError):
             await self.next_of(b, "signal", timeout=0.5)
 
-    async def test_relay_credentials_only_in_a_party(self):
+    async def test_no_relay_for_anyone(self):
+        # The relay left (2026-12-09): an old Matchmaker that asks gets "off", in a party or not.
         a, _ = await self.cabinet("MANGO")
         await self.send(a, t="turn")
-        self.assertEqual((await self.next_of(a, "turn"))["error"], "party")
+        self.assertEqual((await self.next_of(a, "turn"))["error"], "off")
         await self.send(a, t="party", op="open", game="mame:sf2ce", emu="groovymame", max=2)
         await self.next_of(a, "party", "opened")
         await self.send(a, t="turn")
-        got = await self.next_of(a, "turn")
-        self.assertEqual(got["ice"]["username"], "u1")
-        self.assertTrue(all(u.startswith(("turn:", "turns:")) for u in got["ice"]["urls"]))
+        self.assertEqual((await self.next_of(a, "turn"))["error"], "off")
+        await self.send(a, t="turn", op="used", username="u1", bytes=5)     # nothing answers
 
     async def test_join_errors(self):
         a, _ = await self.cabinet("MANGO")

@@ -40,7 +40,7 @@ The **lobby** of a game lists who is LOOKING, who is PLAYING (with the score as 
 
 ## The game comes from the other cabinet
 
-A cabinet without the game gets it from one that has it: the ROM, its parent, the BIOS and the devices it needs, and the tracks of a Dreamcast .gdi or .cue. Only the files it lacks are copied, straight from cabinet to cabinet, with the speed on screen. **The server never keeps a ROM.** The copy happens only over a direct connection: over the relay the game shows as NEEDS THE ROM.
+A cabinet without the game gets it from one that has it: the ROM, its parent, the BIOS and the devices it needs, and the tracks of a Dreamcast .gdi or .cue. Only the files it lacks are copied, straight from cabinet to cabinet, with the speed on screen. **The server never keeps a ROM.**
 
 ## Emulators online
 
@@ -52,7 +52,7 @@ See also [GroovyMAME](GroovyMAME.md), [Flycast](Flycast.md) and [RetroArch](Retr
 
 ## The connection
 
-Each match gets its own **WireGuard tunnel** between the cabinets, with a key of its own. The Matchmaker first opens a direct path through the routers (the server only introduces the cabinets). Only when both are behind a NAT that blocks it (CGNAT, symmetric NAT) the match goes through a **relay**, which carries only the inputs, never files. **RELAY ONLY** in the options always uses the relay and keeps your IP hidden from the other player.
+Each match gets its own **WireGuard tunnel** between the cabinets, with a key of its own. The Matchmaker opens a direct path through the routers (the server only introduces the cabinets): the same house by the LAN, then IPv6 when both have it, then the public address. **There is no relay**: when both cabinets sit behind a NAT that blocks it (CGNAT, symmetric NAT), the party ends with NO DIRECT PATH TO THE OTHER CABINET. IPv6 on both routers usually solves it. After each online game the cabinet sends the server a short summary of how the network went (frames that waited, the ping in the game, the path), so a match that stuttered can be explained.
 
 A network cable plays better than Wi-Fi: every player shows a cable or a Wi-Fi icon, and the ping bars go green, yellow, orange and red.
 
@@ -79,5 +79,4 @@ Tab opens the frontend's options with a MATCHMAKER OPTIONS section:
 | CONNECTION | Cable or Wi-Fi and the ping to the server |
 | SHOW MY GAME | Shows the others which game you are playing |
 | AUTO-ACCEPT | Takes duels and lets people into your party without asking |
-| RELAY ONLY | Always through the relay, your IP hidden |
 | ROOM SONAR | The pulse sound of the waiting room |

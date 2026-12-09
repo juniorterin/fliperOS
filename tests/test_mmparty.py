@@ -1,6 +1,6 @@
 """The Matchmaker's online party (phase 2): felink's party inside the tunnel
 (mmparty.py), the input delay from the tunnel's ping and the file server
-that never sends a ROM through the relay.
+that only serves cabinets on the tunnel (there is no relay since 2026-12-09).
 
 The real thing (two cabinets behind NATs) is the NAT lab's party-eim and
 party-symmetric (tools/matchmaker/natlab/natlab.sh). Plain Python 3:
@@ -98,7 +98,7 @@ class DelayTests(unittest.TestCase):
 
 
 class FileServerTests(unittest.TestCase):
-    def test_the_relay_gets_no_file(self):
+    def test_a_cabinet_not_allowed_gets_no_file(self):
         home = tempfile.mkdtemp()
         os.makedirs(os.path.join(home, "roms"))
         with open(os.path.join(home, "roms", "g.zip"), "wb") as f:
@@ -244,31 +244,13 @@ class OnlinePartyTests(unittest.TestCase):
         self.assertEqual(self.link.calls, [("host", "sf2ce", ("roms/mame/sf2ce.zip",))])
         self.assertEqual(p.state()["stage"], "lobby")
 
-    def test_a_guest_with_the_game_joins_over_the_relay(self):
-        p = self.party({"op": "joined", "party": "p1", "addr": "10.207.0.2", "members": [],
-                        "host": {"id": 7, "addr": "10.207.0.1"}},
-                       {"system": "mame", "name": "sf2ce", "profile": dict(LOCKSTEP), "have": True})
-        self.tunnel.peers = [{"id": 7, "addr": "10.207.0.1", "path": "relay"}]
-        p.tick(0)
-        self.assertEqual(self.link.calls, [("join", "10.207.0.1")])
-
-    def test_a_guest_without_the_game_never_gets_it_through_the_relay(self):
-        p = self.party({"op": "joined", "party": "p1", "addr": "10.207.0.2", "members": [],
-                        "host": {"id": 7, "addr": "10.207.0.1"}},
-                       {"system": "mame", "name": "sf2ce", "profile": dict(LOCKSTEP), "have": False})
-        self.tunnel.peers = [{"id": 7, "addr": "10.207.0.1", "path": "relay"}]
-        p.tick(0)
-        self.assertEqual(p.state()["stage"], "failed")
-        self.assertIn("NEEDS THE ROM", p.state()["message"])
-        self.assertEqual(self.link.calls, [])
-
     def test_no_way_to_the_host(self):
         p = self.party({"op": "joined", "party": "p1", "addr": "10.207.0.2", "members": [],
                         "host": {"id": 7, "addr": "10.207.0.1"}},
                        {"system": "mame", "name": "sf2ce", "profile": dict(LOCKSTEP), "have": True})
         self.tunnel.peers = [{"id": 7, "addr": "10.207.0.1", "path": "failed"}]
         p.tick(0)
-        self.assertEqual(p.state()["message"], "NO WAY TO THE OTHER CABINET")
+        self.assertEqual(p.state()["message"], mmparty.NO_PATH)
 
     def test_the_host_closing_ends_the_party(self):
         p = self.party({"op": "joined", "party": "p1", "addr": "10.207.0.2", "members": [],

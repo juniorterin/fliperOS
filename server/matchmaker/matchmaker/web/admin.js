@@ -47,7 +47,6 @@ function dur(s) {
   if (s < 3600) return Math.floor(s / 60) + ' min';
   return Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min';
 }
-const gb = (b) => (b / 1e9).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' GB';
 const TZ = -new Date().getTimezoneOffset() * 60;
 
 const STATES = {
@@ -287,7 +286,6 @@ function drawVisao() {
   if (!o) return;
   const online = live ? live.players.length : 0;
   const playing = live ? live.players.filter((p) => p.state === 'playing').length : 0;
-  const turn = live ? live.turn : null;
   const kpis = el('div', { class: 'kpis', id: 'kpis' },
     kpi('Online agora', n(online), `${n(playing)} jogando · pico hoje ${n(Math.max(o.peak_today, online))}`, 'live'),
     state.installs ? kpi('Gabinetes com FliperOS', n(state.installs.month),
@@ -301,8 +299,7 @@ function drawVisao() {
     kpi('Integridade', o.integrity ? (o.integrity.ok ? 'ok' : 'PROBLEMA') : '–',
       o.integrity ? (o.integrity.ok ? `ledger e recordes conferidos ${ago(o.integrity.at)}`
         : `ledger ${o.integrity.ledger.ok ? 'ok' : 'QUEBRADO'} · ${n(o.integrity.gaps.length)} partidas sem entrada · ${n(o.integrity.drift.length)} recordes fora (Moderação)`)
-        : 'a conferência diária ainda não rodou', o.integrity && !o.integrity.ok ? 'bad' : ''),
-    turn ? kpi('Relay do mês', gb(turn.bytes), turn.enabled ? `de ${gb(turn.cap)} (${turn.month})` : 'relay desligado') : null);
+        : 'a conferência diária ainda não rodou', o.integrity && !o.integrity.ok ? 'bad' : ''));
   const days = o.days.map((d) => ({ ...d, label: DAYF.format(new Date(d.day + 'T12:00:00Z')), title: new Date(d.day + 'T12:00:00Z').toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }) }));
   const hours = o.hours.map((h) => {
     const d = new Date(h.at * 1000);
@@ -364,10 +361,6 @@ function drawAoVivo() {
     el('td', {}, d.done ? [pill(...(DUEL_STATUS[d.status] || [d.status || 'fechado', 'gray'])),
       d.why && d.why !== d.status ? [' ', pill(WHY[d.why] || d.why, 'orange')] : null]
       : pill(`${d.reports}/2 relatórios`, 'gray'))));
-  const t = live.turn;
-  const pct = t.cap ? Math.min(100, (100 * t.bytes) / t.cap) : 0;
-  const meter = el('div', { class: 'meter' + (pct > 80 ? ' hot' : '') }, el('div'));
-  meter.firstChild.style.width = pct + '%';
   box.replaceChildren(
     el('div', { class: 'kpis' },
       kpi('Online', n(live.players.length), 'gabinetes conectados agora', 'live'),
@@ -379,10 +372,7 @@ function drawAoVivo() {
     el('section', { class: 'card' }, el('h2', {}, 'Parties abertas'),
       table(['Jogo', 'Host', 'Convidados', '#Lugares', 'Tipo', 'Situação', 'Aberta há', ''], parties, 'Nenhuma party aberta.')),
     el('section', { class: 'card' }, el('h2', {}, 'Duelos em andamento'),
-      table(['Jogo', 'Jogadores', 'Série', 'Tempo', 'Resultado'], duels, 'Nenhum duelo agora.')),
-    el('section', { class: 'card' }, el('h2', {}, 'Relay da Cloudflare', el('span', { class: 'sub' }, t.month)),
-      t.enabled ? [meter, el('div', { class: 'note mono' }, `${gb(t.bytes)} de ${gb(t.cap)} (${pct.toFixed(1)}%)`)]
-        : el('div', { class: 'empty' }, 'Relay desligado neste servidor (sem a chave TURN).')));
+      table(['Jogo', 'Jogadores', 'Série', 'Tempo', 'Resultado'], duels, 'Nenhum duelo agora.')));
 }
 
 // Jogadores

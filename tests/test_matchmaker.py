@@ -253,7 +253,7 @@ class ProgramTests(unittest.TestCase):
                                            fe.OPT_SOUNDS, fe.OPT_POWER])
         mm.cursor = self.row_of(mm, "mame:garou", online=False)
         mm.act("tab")
-        for _ in range(12):
+        for _ in range(11):
             mm.act("down")                            # past the game's and the Matchmaker's: TRANSITION, not VIEW
         self.assertEqual(mm.ov["sel"], fe.OPT_TRANSITION)
         mm.act("up")
@@ -278,11 +278,11 @@ class ProgramTests(unittest.TestCase):
     def test_the_tab_has_a_matchmaker_options_area(self):
         fe = self.prog.fefront
         mm = self.make()
-        keys = ["player", "pin", "connection", "show", "auto", "relay", "sonar"]
+        keys = ["player", "pin", "connection", "show", "auto", "sonar"]
         self.assertEqual(mm.tab_sections(), [("MATCHMAKER OPTIONS", keys)])
         rows = mm.tab_rows()
-        self.assertEqual(rows[5:12], [("row", k) for k in keys])
-        self.assertEqual(rows[12], fe.OPT_TRANSITION)
+        self.assertEqual(rows[5:11], [("row", k) for k in keys])
+        self.assertEqual(rows[11], fe.OPT_TRANSITION)
         mm.cursor = self.row_of(mm, "mame:garou", online=False)
         mm.act("tab")
         for _ in range(5):
@@ -295,11 +295,7 @@ class ProgramTests(unittest.TestCase):
         mm.overlay, mm.ov = "options", {"sel": ("row", "player")}
         for _ in range(5):
             mm.act("down")
-        self.assertEqual((mm.ov["sel"], mm.option_on("relay")), (("row", "relay"), False))
-        mm.act("b1")
-        self.assertTrue(mm.option_on("relay"))
-        self.assertTrue(self.read(self.prog.CONFIG)["relay_only"])
-        mm.act("down")
+        self.assertEqual((mm.ov["sel"], mm.option_on("sonar")), (("row", "sonar"), True))   # (no RELAY ONLY)
         mm.act("left")
         self.assertFalse(mm.option_on("sonar"))
         mm.draw(time.monotonic())
@@ -717,7 +713,7 @@ class ProgramTests(unittest.TestCase):
         shots = self.shots
 
         class Party(shots.FakeParty):
-            def __init__(self, online, msg, game, home, name, relay_only=False):
+            def __init__(self, online, msg, game, home, name):
                 super().__init__(msg["addr"], [], shots.lobby_of([msg["addr"]], role="host"), role="host")
                 self.started = False
                 made.append((msg, game))

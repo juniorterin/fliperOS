@@ -2,7 +2,7 @@
 (mmparty.OnlineParty). The host has the game (a file in its home) and serves
 it; the guest has not: on a direct path the files come over the tunnel, then
 both join the room and the party starts with the input delay of the ping.
-Through the relay the guest must stop with NEEDS THE ROM.
+With no direct way (no relay) the guest stops with NO DIRECT PATH.
 
     python3 natlab_party.py REPO SERVER_IP host|guest NAME STATEDIR
 

@@ -4,7 +4,7 @@ A party is one game, a host and up to `max` cabinets. The server gives each
 party a /24 inside 10.207.0.0/16 (the host is .1, the guests .2, .3...) and
 passes the tunnel's signals between any two of its cabinets (a mesh): the WireGuard
 public key and the addresses where a cabinet can be reached (its LAN address,
-IPv6, the public IPv4 from STUN, the TURN relay). Everything else (who takes
+IPv6, the public IPv4 from STUN; no relay). Everything else (who takes
 which player, the countdown, the game's command) runs inside the tunnel, in
 the same party code the cabinets use on a cable (felink).
 

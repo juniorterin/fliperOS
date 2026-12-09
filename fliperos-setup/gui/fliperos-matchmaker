@@ -83,9 +83,9 @@ PULSE_STEPS = 5                  # os degraus de cor do aviso da sala pulsando c
 # Tab > MATCHMAKER OPTIONS, na ordem: o jogador (NICK#tag, o apelido), a conexao
 # (cabo ou Wi-Fi e o ping ao servidor), SHOW MY GAME (o lobby ve o que voce
 # joga), AUTO-ACCEPT (quem pede entra direto; desligado, voce aceita ou nao,
-# vendo o card dele), so pelo relay (o IP fica escondido; a ROM nao vem) e o
-# sonar da sala.
-MM_OPTIONS = ("player", "pin", "connection", "show", "auto", "relay", "sonar")
+# vendo o card dele) e o sonar da sala. Sem RELAY ONLY: nao ha relay desde
+# 2026-12-09 (a chave relay_only de antes sai do matchmaker.json ao abrir).
+MM_OPTIONS = ("player", "pin", "connection", "show", "auto", "sonar")
 KNOCK_WAIT = 60.0               # quem pediu para entrar espera o sim do anfitriao ate isso
 NICK_MAX = 12                    # o apelido: ate 12 (o NICK_MAX do servidor, server/matchmaker/matchmaker/identity.py)
 NICK_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -"
@@ -327,6 +327,7 @@ class Matchmaker(fefront.Frontend):
         self.ident = feident
         self.restore_sel = 0
         self.cfg = read_json(CONFIG)
+        self.cfg.pop("relay_only", None)          # (a opcao RELAY ONLY saiu com o relay)
         self.library = library
         self.netplay_core = netplay_core or felink.netplay_core
         self.check_fn = check or feonline.check
@@ -512,7 +513,6 @@ class Matchmaker(fefront.Frontend):
     # Os liga/desliga daqui: (chave no matchmaker.json, o padrao, o aviso ligado, desligado).
     SWITCHES = {"show": ("show_game", True, "THE LOBBY SEES WHAT YOU PLAY", "YOUR GAMES STAY HIDDEN"),
                 "auto": ("auto_accept", True, "EVERYONE GETS IN AT ONCE", "YOU LET EACH ONE IN"),
-                "relay": ("relay_only", False, "RELAY ONLY: YOUR IP STAYS HIDDEN", "DIRECT PATH WHEN IT CAN"),
                 "sonar": ("sonar", True, "ROOM SONAR ON", "ROOM SONAR OFF")}
 
     def option_on(self, key):
@@ -1697,12 +1697,10 @@ class Matchmaker(fefront.Frontend):
             self.leave_party(reasons.get(m.get("code"), "COULD NOT OPEN THE PARTY"))
             return
         nick = self.my_nick()
-        relay_only = bool(self.cfg.get("relay_only"))
         ft = m.get("ft")
         if isinstance(ft, int) and not isinstance(ft, bool) and ft in FT_STEPS:
             p["game"]["ft"] = ft                # quem entra fica sabendo do FT pelo servidor
-        self.party = self.mp.OnlineParty(self.online, m, p["game"], os.path.expanduser("~"), nick,
-                                         relay_only=relay_only)
+        self.party = self.mp.OnlineParty(self.online, m, p["game"], os.path.expanduser("~"), nick)
         self.party.start()
 
     def leave_party(self, message=None):
@@ -1714,7 +1712,7 @@ class Matchmaker(fefront.Frontend):
             self.online.send({"t": "party", "op": "leave"})
         self.pending = None
         if message:
-            self.warn(message, 4)
+            self.warn(message, 8 if message == self.mp.NO_PATH else 4)
         # Fora da sala: o sonar para e a trilha volta subindo.
         self.sonar_next = None
         self.knocks = []
@@ -1844,7 +1842,7 @@ class Matchmaker(fefront.Frontend):
             st = p.state()
         except Exception:
             return
-        peers = [q for q in (st.get("tunnel") or {}).get("peers") or [] if q.get("path") in ("direct", "relay")]
+        peers = [q for q in (st.get("tunnel") or {}).get("peers") or [] if q.get("path") == "direct"]
         plan = getattr(p.link, "plan", None) or {}
         self.online.send({"t": "netstats", "game": (self.party_row or {}).get("id"), "net": net,
                           "paths": [[q.get("path"), q.get("via"), q.get("rtt")] for q in peers],
@@ -2067,7 +2065,7 @@ class Matchmaker(fefront.Frontend):
         rows[-1]["last"] = True
         host = next((q for q in everyone if q["addr"].endswith(".1")), None)
         paths = {q.get("path") for q in st["tunnel"]["peers"]}
-        path = "relay" if "relay" in paths else "direct" if "direct" in paths else None
+        path = "direct" if "direct" in paths else None
         stage = st["stage"]
         status, left = stage, None
         if stage == "tunnel":

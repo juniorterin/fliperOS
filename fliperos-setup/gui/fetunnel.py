@@ -14,11 +14,10 @@
 #    casa (o mesmo IP publico) primeiro, o IPv6 se os dois tem, depois o
 #    publico. Os dois mandam handshakes ao mesmo tempo, e os roteadores abrem.
 #    O WireGuard repete o handshake a cada 5 s; TRY_DIRECT s por endereco.
-# 4. Se nenhum deu, o relay (fenat.Relay, o TURN da Cloudflare com as
-#    credenciais que o servidor da): cada lado manda ao outro o endereco da
-#    propria alocacao, e o WireGuard passa a mandar para 127.0.0.1 (o
-#    repassador local). Pelo relay passam so os controles: direct() diz ao
-#    servidor de arquivos da party que nao mande ROM nenhuma por ele.
+# 4. Se nenhum deu, nao tem partida: o par fica "failed" e a party acaba com a
+#    explicacao. Sem relay desde 2026-12-09 (como o Fightcade: pelo relay o
+#    jogo travava, e o usuario nao quer); o WireGuard segue apontado para o
+#    ultimo endereco, e um handshake que chegue depois ainda liga o par.
 #
 # A parte root (a interface, a chave, os peers) e o config/fliperos-online-tunnel,
 # pelo sudo sem senha. Tudo aqui roda numa linha de fundo: o Matchmaker so
@@ -68,11 +67,8 @@ class Helper:
     def up(self, addr, port):
         return self.call("up", addr, port).strip()
 
-    def peer(self, key, addr, endpoint=None, quiet=False):
-        self.call("peer", key, addr, *([endpoint] if endpoint else []), *(["quiet"] if quiet else []))
-
-    def keep(self, key):
-        self.call("keep", key)
+    def peer(self, key, addr, endpoint=None):
+        self.call("peer", key, addr, *([endpoint] if endpoint else []))
 
     def endpoint(self, key, endpoint):
         self.call("endpoint", key, endpoint)
@@ -136,21 +132,16 @@ class Tunnel:
 
     addr: o endereco deste gabinete na party ("10.207.3.2"); send: manda uma
     mensagem ao servidor (feonline.Online.send). start(members) com os que ja
-    estao na party; depois, handle() com cada mensagem "party", "signal" e
-    "turn" que chegar do servidor."""
+    estao na party; depois, handle() com cada mensagem "party" e "signal" que
+    chegar do servidor."""
 
     def __init__(self, addr, send, helper=None, clock=time.monotonic, wall=time.time,
-                 stun=fenat.public_port, lan=fenat.lan_addrs, relay_factory=None, port=None, log=None,
-                 relay_only=False):
-        # relay_only: a opcao "so relay" (esconder o IP): o sinal nao leva endereco
-        # nenhum e este gabinete nunca manda direto ao outro; tudo pelo relay.
-        self.relay_only = relay_only
+                 stun=fenat.public_port, lan=fenat.lan_addrs, port=None, log=None):
         self.log = log or (lambda *a: None)
         self.addr, self.send = addr, send
         self.helper = helper or Helper()
         self.clock, self.wall = clock, wall
         self.stun, self.lan = stun, lan
-        self.relay_factory = relay_factory or (lambda ice, wg_port: fenat.Relay(ice, wg_port))
         self.port = port
         self.lock = threading.Lock()
         self.inbox = queue.Queue()
@@ -159,10 +150,6 @@ class Tunnel:
         self.key = None             # a minha chave publica
         self.status = "starting"    # starting, up, failed, down
         self.error = None
-        self.relay = None
-        self.ice = None
-        self.turn_asked = False
-        self.relay_error = None
         self.echo = None            # o socket do ping de dentro do tunel
         self.thread = None
         self.running = False
@@ -187,21 +174,21 @@ class Tunnel:
 
     def snapshot(self):
         with self.lock:
-            return {"status": self.status, "error": self.error, "addr": self.addr, "relay_error": self.relay_error,
+            return {"status": self.status, "error": self.error, "addr": self.addr,
                     "peers": [dict({k: p.get(k) for k in ("id", "nick", "tag", "addr", "path", "endpoint", "via")},
                                    rtt=median(p.get("rtts")))
                               for p in self.peers.values()]}
 
     def direct(self, ip):
-        """O par desse endereco do tunel chega direto (nao pelo relay): so assim
-        o servidor de arquivos da party manda a ROM a ele."""
+        """O par desse endereco do tunel esta ligado: so assim o servidor de
+        arquivos da party manda a ROM a ele."""
         with self.lock:
             return any(p["addr"] == ip and p.get("path") == "direct" for p in self.peers.values())
 
     def ready(self):
-        """Todos os pares da party ja se acharam (direto ou pelo relay)."""
+        """Todos os pares da party ja se acharam."""
         with self.lock:
-            return self.status == "up" and all(p.get("path") in ("direct", "relay") for p in self.peers.values())
+            return self.status == "up" and all(p.get("path") == "direct" for p in self.peers.values())
 
     # -- a linha de fundo
     def run(self, members):
@@ -235,11 +222,10 @@ class Tunnel:
 
     def open(self):
         port = self.port or fenat.free_udp_port()
-        if not self.relay_only:
-            public = self.stun(port)
-            self.mine = {k: [ip, port] for k, ip in self.lan().items()}
-            if public:
-                self.mine["stun"] = list(public)
+        public = self.stun(port)
+        self.mine = {k: [ip, port] for k, ip in self.lan().items()}
+        if public:
+            self.mine["stun"] = list(public)
         self.key = self.helper.up(self.addr + "/24", port)
         if not KEY.match(self.key or ""):
             raise TunnelError("no tunnel key")
@@ -255,7 +241,7 @@ class Tunnel:
     def worst_rtt(self):
         """O ping (ms) do pior par ligado, ou None sem nenhum medido."""
         with self.lock:
-            rtts = [median(p.get("rtts")) for p in self.peers.values() if p.get("path") in ("direct", "relay")]
+            rtts = [median(p.get("rtts")) for p in self.peers.values() if p.get("path") == "direct"]
         rtts = [r for r in rtts if r is not None]
         return max(rtts) if rtts else None
 
@@ -267,7 +253,7 @@ class Tunnel:
             now = self.clock()
             if now >= next_ping:
                 with self.lock:
-                    up = [p for p in self.peers.values() if p.get("path") in ("direct", "relay")]
+                    up = [p for p in self.peers.values() if p.get("path") == "direct"]
                 # Um par que acabou de ligar e medido logo (o anfitriao espera o
                 # ping para dar o atraso da party); depois, a cada PING_EVERY.
                 fresh = any(len(p.get("rtts") or []) < 3 for p in up)
@@ -306,13 +292,6 @@ class Tunnel:
         if self.echo is not None:
             echo, self.echo = self.echo, None
             echo.close()
-        if self.relay is not None:
-            try:
-                self.relay.stop()
-            except OSError:
-                pass
-            self.send({"t": "turn", "op": "used", "username": self.ice["username"], "bytes": self.relay.carried})
-            self.relay = None
         try:
             self.helper.down()
         except (TunnelError, OSError):
@@ -341,7 +320,7 @@ class Tunnel:
         with self.lock:
             self.peers[pid] = {"id": pid, "nick": info.get("nick"), "tag": info.get("tag"), "addr": info["addr"],
                                "key": None, "cands": {}, "todo": [], "since": None, "path": None, "endpoint": None,
-                               "relay": None, "sent": False}
+                               "sent": False}
         self.say_to(pid)
         self.changed.set()
 
@@ -361,8 +340,6 @@ class Tunnel:
             self.forget(msg.get("id"))
         elif kind == "signal":
             self.on_signal(msg.get("from"), msg.get("data") or {})
-        elif kind == "turn":
-            self.on_turn(msg)
 
     def forget(self, pid):
         with self.lock:
@@ -378,23 +355,18 @@ class Tunnel:
         if data.get("again"):
             peer["sent"] = self.clock()             # o outro perdeu o meu: vai de novo
             self.signal(pid, key=self.key, cands=self.mine)
-        relay = clean_addr(data.get("relay"))
-        if relay:
-            peer["relay"] = relay                  # guardado: vale quando a chave chegar
-        if data.get("relay_ready"):
-            peer["relay_ready"] = True
         if KEY.match(data.get("key") or "") and peer["key"] is None:
             peer["key"] = data["key"]
             peer["cands"] = clean_cands(data.get("cands"))
-            peer["todo"] = [] if self.relay_only else candidates(self.mine, peer["cands"])
+            peer["todo"] = candidates(self.mine, peer["cands"])
             self.say_to(pid)
             self.next_candidate(peer)
-        if peer["relay"] and peer["key"]:
-            self.want_relay(peer)
         self.next_check = 0.0
 
     def next_candidate(self, peer):
-        """O proximo endereco direto do par; sem mais nenhum, o relay."""
+        """O proximo endereco direto do par; sem mais nenhum, "failed" (sem
+        relay: a party acaba, mas o WireGuard segue no ultimo endereco e um
+        handshake que chegue depois ainda liga o par, check)."""
         if peer["todo"]:
             kind, (ip, port) = peer["todo"].pop(0)
             peer["via"] = kind                          # lan, v6 ou stun: vai no resumo da rede
@@ -403,59 +375,11 @@ class Tunnel:
             self.log("try", kind, peer["endpoint"])
             self.helper.peer(peer["key"], peer["addr"], peer["endpoint"])
             return
-        if peer["since"] is None:                       # sem endereco nenhum: so o relay
+        if peer["endpoint"] is None:        # nenhum endereco: o peer sem endpoint aceita o handshake do outro
             self.helper.peer(peer["key"], peer["addr"])
-        peer["since"] = self.clock()
-        peer["path"] = "wait-relay"
-        self.log("relay for", peer["id"])
-        self.want_relay(peer)
-
-    def want_relay(self, peer):
-        if self.relay is None:
-            if not self.turn_asked:
-                self.turn_asked = True
-                self.send({"t": "turn"})
-            return
-        if not peer.get("relay_sent"):
-            peer["relay_sent"] = True
-            self.signal(peer["id"], relay=list(self.relay.relayed))
-        if peer["relay"] and not peer.get("relay_port"):
-            peer["relay_port"] = self.relay.add_peer(tuple(peer["relay"]))
-        if not peer.get("relay_port") or peer.get("relay_set"):
-            return
-        # Um peer novo (o handshake sai na hora), mas so de um lado: dois
-        # handshakes que se cruzam no relay se anulam. O de endereco maior se
-        # prepara quieto (so responde) e avisa (relay_ready); so entao o de
-        # endereco menor comeca. Ligado, o quieto ganha o keepalive (check).
-        peer["endpoint"] = "127.0.0.1:%d" % peer["relay_port"]
-        quiet = ipaddress.ip_address(self.addr) > ipaddress.ip_address(peer["addr"])
-        if not quiet and not peer.get("relay_ready"):
-            return
-        peer["relay_set"], peer["quiet"] = True, quiet
-        self.log("endpoint relay", peer["endpoint"], peer["relay"], "quiet" if quiet else "starts")
-        self.helper.peer(peer["key"], peer["addr"], peer["endpoint"], quiet=quiet)
-        if quiet:
-            self.signal(peer["id"], relay_ready=1)
-
-    def on_turn(self, msg):
-        if msg.get("error") or not isinstance(msg.get("ice"), dict):
-            self._set(relay_error=msg.get("error") or "fail")
-            with self.lock:
-                for p in self.peers.values():
-                    if p["path"] == "wait-relay":
-                        p["path"] = "failed"
-            return
-        try:
-            relay = self.relay_factory(msg["ice"], self.port)
-            relay.open()
-            relay.start()
-        except (OSError, fenat.TurnError) as e:
-            self._set(relay_error=str(e)[:80])
-            return
-        self.ice, self.relay = msg["ice"], relay
-        for p in list(self.peers.values()):
-            if p["path"] == "wait-relay" or p["relay"]:
-                self.want_relay(p)
+        peer["since"] = None
+        peer["path"] = "failed"
+        self.log("no direct path to", peer["id"])
 
     def check(self):
         """Os handshakes: quem se achou, e quem passa ao proximo endereco."""
@@ -473,18 +397,13 @@ class Tunnel:
             row = shown.get(p["key"]) or {}
             alive = row.get("handshake", 0) and wall - row["handshake"] < STALE
             if alive:
-                ep = row.get("endpoint") or ""
-                p["path"] = "relay" if ep.startswith("127.0.0.1:") else "direct"
-                p["endpoint"] = ep
-                if p.get("quiet"):
-                    p["quiet"] = False
-                    self.helper.keep(p["key"])
+                p["path"] = "direct"
+                p["endpoint"] = row.get("endpoint") or p["endpoint"]
                 continue
             pending = True
-            if p["path"] in ("direct", "relay"):
+            if p["path"] == "direct":
                 p["path"] = None                         # caiu: volta a procurar
-                p["relay_set"] = p["relay_ready"] = False
-                p["todo"] = [] if self.relay_only else candidates(self.mine, p["cands"])
+                p["todo"] = candidates(self.mine, p["cands"])
                 p["since"] = None
                 self.next_candidate(p)
             elif p["path"] is None and p["since"] is not None and now - p["since"] >= TRY_DIRECT:

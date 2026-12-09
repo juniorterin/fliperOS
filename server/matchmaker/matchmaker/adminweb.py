@@ -35,7 +35,6 @@ from websockets.http11 import Response
 
 from . import admin, stats
 from .access import HEADER
-from .turn import month_of
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 FILES = {"/": ("index.html", "text/html; charset=utf-8"),
@@ -178,11 +177,8 @@ class Admin:
                           "p2": admin.who(store, d["p2"]), "seconds": round((d["done"] or now) - d["started"]),
                           "reports": len(d["reports"]), "done": bool(d["done"]), "status": d.get("status"),
                           "why": d.get("why")})
-        month = month_of(time.time())
         return {"at": time.time(), "players": players, "parties": parties, "duels": duels,
-                "fists": len(s.duels.fists),
-                "turn": {"month": month, "bytes": store.turn_bytes(month), "cap": s.turn.cap,
-                         "enabled": s.turn.enabled}}
+                "fists": len(s.duels.fists)}
 
     def row(self, msg):
         row = admin.find(self.server.store, msg.get("who", ""))

@@ -1,8 +1,8 @@
 # The FliperOS Matchmaker on Coolify (Docker Compose build pack, base
 # directory /server/matchmaker). The WebSocket reaches it through the
 # server's Cloudflare Tunnel (a public hostname to http://<this container>:8080);
-# no port is published and no UDP is needed: STUN and the relay are
-# Cloudflare's (CF_TURN_* from Coolify's environment variables, phase 2).
+# no port is published and no UDP is needed: STUN is Cloudflare's and there
+# is no relay (a cabinet without a direct path does not play).
 # Port 8081 is the admin area (adminweb.py): its own hostname
 # (fliperos-admin.juniorter.in) behind Cloudflare Access; without CF_ACCESS_*
 # and ADMIN_EMAILS it answers 403 to everything.
@@ -14,9 +14,6 @@ services:
       - DATA_DIR=/data
       - PORT=8080
       - ADMIN_PORT=8081
-      - CF_TURN_KEY_ID=${CF_TURN_KEY_ID:-}
-      - CF_TURN_API_TOKEN=${CF_TURN_API_TOKEN:-}
-      - TURN_MONTHLY_GB_CAP=${TURN_MONTHLY_GB_CAP:-800}
       - CF_ACCESS_TEAM=${CF_ACCESS_TEAM:-}
       - CF_ACCESS_AUD=${CF_ACCESS_AUD:-}
       - ADMIN_EMAILS=${ADMIN_EMAILS:-}

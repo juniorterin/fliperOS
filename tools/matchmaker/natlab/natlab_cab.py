@@ -4,7 +4,7 @@ then a TCP echo over it and the path it took.
     python3 natlab_cab.py REPO SERVER_IP host|guest NAME STATEDIR
 
 The host writes its party id to STATEDIR/party; the guest waits for it.
-Prints "PATH direct" or "PATH relay" and "ECHO ok" (or fails).
+Prints "PATH direct" and "ECHO ok", or "PATH failed" (no direct way: no relay).
 """
 import json
 import os
@@ -85,19 +85,26 @@ def pump():
 
 threading.Thread(target=pump, daemon=True).start()
 
+def failed():
+    return any(p["path"] == "failed" for p in tunnel.snapshot()["peers"])
+
+
 end = time.time() + 60
 next_dump = time.time() + 5
-while not (tunnel.ready() and tunnel.snapshot()["peers"]):
+while not (tunnel.ready() and tunnel.snapshot()["peers"]) and not failed():
     if time.time() > end:
         sys.exit("tunnel never ready: %s" % json.dumps(tunnel.snapshot()))
     if time.time() > next_dump:
         next_dump += 5
-        relay = tunnel.relay
-        log("wg", helper.show(), "relay", relay and relay.counts)
+        log("wg", helper.show())
     time.sleep(0.2)
 snap = tunnel.snapshot()
 peer = snap["peers"][0]
 log("PATH", peer["path"], peer["endpoint"], "after %.1f s" % (time.time() - end + 60))
+if peer["path"] == "failed":             # no direct way (no relay since 2026-12-09): nothing to echo
+    tunnel.stop()
+    online.stop()
+    sys.exit(0)
 
 if ROLE == "host":
     srv = socket.socket()
