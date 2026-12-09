@@ -245,7 +245,18 @@ CREATE TABLE IF NOT EXISTS bans_hw (
     created REAL NOT NULL,
     until REAL
 );
+CREATE TABLE IF NOT EXISTS netstats (
+    id INTEGER PRIMARY KEY,
+    at REAL NOT NULL,
+    cabinet_id INTEGER NOT NULL,
+    game TEXT,
+    party INTEGER,
+    data TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS netstats_at ON netstats (at);
+CREATE INDEX IF NOT EXISTS netstats_cabinet ON netstats (cabinet_id, at);
 """
+NETSTATS_DAYS = 30          # how a party game's network went (waits, ping, path), for the admin
 SAMPLES_DAYS = 400          # the online samples (one a minute) kept for the admin's charts
 SIGNUPS_DAYS = 7            # the address of a new identity is only needed for the hourly limit
 INSTALL_DAYS = 400          # an install whose usage report stopped this long ago leaves `installs`
@@ -604,6 +615,20 @@ class Store:
         won = {r["winner"]: r["n"] for r in rows}
         return [won.get(a, 0), won.get(b, 0)]
 
+    def add_netstats(self, cab_id, game, party, data):
+        """How the network went in one party game of this cabinet (app.clean_netstats)."""
+        with self.lock:
+            self.db.execute("INSERT INTO netstats (at, cabinet_id, game, party, data) VALUES (?, ?, ?, ?, ?)",
+                            (self.clock(), cab_id, game, party, json.dumps(data, sort_keys=True)))
+
+    def netstats(self, cab_id=None, limit=30):
+        """The newest network summaries, of one cabinet or of all: dicts with
+        at, cabinet_id, game, party and data."""
+        where, args = ("WHERE cabinet_id = ?", (cab_id,)) if cab_id is not None else ("", ())
+        rows = self.db.execute("SELECT at, cabinet_id, game, party, data FROM netstats %s ORDER BY at DESC, id DESC "
+                               "LIMIT ?" % where, args + (limit,)).fetchall()
+        return [dict(r, data=json.loads(r["data"])) for r in rows]
+
     def history(self, cab_id):
         """The different games a cabinet played online, the newest first (at most HISTORY_MAX)."""
         rows = self.db.execute("SELECT game FROM history WHERE cabinet_id = ? ORDER BY at DESC LIMIT ?",
@@ -744,6 +769,7 @@ class Store:
             self.db.execute("UPDATE party_log SET closed = opened WHERE closed IS NULL AND opened < ?",
                             (now - 2 * 86400,))
             self.db.execute("DELETE FROM duels WHERE COALESCE(done, started) < ?", (now - DUEL_DAYS * 86400,))
+            self.db.execute("DELETE FROM netstats WHERE at < ?", (now - NETSTATS_DAYS * 86400,))
 
     # -- The relay's credentials (turn.py) --
     def turn_bytes(self, month):

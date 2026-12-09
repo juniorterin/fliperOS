@@ -1800,6 +1800,7 @@ class Matchmaker(fefront.Frontend):
         except pg.error:
             pass
         self.close()
+        started = time.time()
         try:
             self.play_mod.run(argv, self.settings(), self.fi.combo_item_ok,
                               should_stop=lambda: p.stage in ("closed", "failed"))
@@ -1823,9 +1824,32 @@ class Matchmaker(fefront.Frontend):
             self.last_input = time.monotonic()
         fights = self.stop_tally(tally)
         lob = p.link.lobby() if p.link is not None else None
+        self.send_netstats(p, started)
         self.leave_party()
         if tally is not None:
             self.show_outcome(p, g, fights, lob)
+
+    def send_netstats(self, p, started):
+        """Depois do jogo da party: como a rede andou vai ao servidor (o admin
+        ve por que uma partida travou). O log do lockstep conta so se e deste
+        jogo (o RetroArch e o Flycast nao escrevem um); o caminho e o ping sao
+        do tunel, o atraso e o rollback do plano."""
+        if self.online is None:
+            return
+        try:
+            net = self.fl.net_summary(LOCKSTEP_LOG) if os.path.getmtime(LOCKSTEP_LOG) >= started - 5 else None
+        except OSError:
+            net = None
+        try:
+            st = p.state()
+        except Exception:
+            return
+        peers = [q for q in (st.get("tunnel") or {}).get("peers") or [] if q.get("path") in ("direct", "relay")]
+        plan = getattr(p.link, "plan", None) or {}
+        self.online.send({"t": "netstats", "game": (self.party_row or {}).get("id"), "net": net,
+                          "paths": [[q.get("path"), q.get("via"), q.get("rtt")] for q in peers],
+                          "delay": plan.get("input_delay"), "rollback": bool(plan.get("rollback")),
+                          "conn": self.fo.conn_type()})
 
     def start_tally(self, argv):
         """O fliperos-versus tally do duelo, aberto antes do jogo: (processo,

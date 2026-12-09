@@ -1657,5 +1657,61 @@ class NetplayTests(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(home, "nvram", ".link-active")))
 
 
+LOCKSTEP_LOG_TEXT = (
+    "12.0 native lockstep: game sf2ce, cabinet 1 of 2, players 1, delay 2, 3 ports\n"
+    "f 1 16.70 0.00 3 40.00\n"
+    "f 2 16.60 0.50 3 42.00\n"
+    "f 3 48.00 31.20 0 90.00\n"
+    "f 4 16.70 2.00 2 41.00\n"
+    "f 5 bad line\n"
+    "99.0 end: 4 frames, 2 waited over 1 ms, 34 ms waiting in all, worst 31.2 ms, 7 resends\n")
+
+
+class PartyLogTests(unittest.TestCase):
+    """O log do lockstep fica (party-logs, os 10 ultimos) e vira o resumo da
+    rede que vai ao servidor depois de um jogo online."""
+
+    def test_the_summary_reads_every_frame_and_the_end(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "lockstep.log")
+            Path(path).write_text(LOCKSTEP_LOG_TEXT)
+            s = felink.net_summary(path)
+            self.assertEqual((s["frames"], s["waits"], s["waited_ms"], s["worst_ms"], s["hitches"]),
+                             (4, 2, 34, 31.2, 1))
+            self.assertEqual((s["rtt_med"], s["rtt_max"], s["delay"], s["mode"], s["resends"]),
+                             (42.0, 90.0, 2, "lockstep", 7))
+            self.assertIsNone(s["rollbacks"])
+            # Rollback; and a game that fell without the "end" still counts its frames.
+            Path(path).write_text(LOCKSTEP_LOG_TEXT.replace("99.0 end", "x") + "13.0 rollback: window 8, check 60, "
+                                  "state 100 bytes\n99.1 rollback: 5 times back, 12 frames again (deepest 4), "
+                                  "0.30 ms per save (4), 3 ms going back in all, 0 states missing, synctest: 0 frames "
+                                  "differed\n")
+            s = felink.net_summary(path)
+            self.assertEqual((s["mode"], s["rollbacks"], s["resim"], s["deepest"], s["resends"], s["frames"]),
+                             ("rollback", 5, 12, 4, None, 4))
+            self.assertIsNone(felink.net_summary(os.path.join(d, "none.log")))
+            Path(path).write_text("")
+            self.assertIsNone(felink.net_summary(path))
+
+    def test_the_log_is_kept_before_the_next_party_clears_the_folder(self):
+        prof = felink.netplay_profile("mame", "xmen", "4", 2) or {"port": 55440}
+        plan = {"members": [{"number": 1, "ip": "10.0.0.1", "first": 1, "take": 1},
+                            {"number": 2, "ip": "10.0.0.2", "first": 2, "take": 1}]}
+        with tempfile.TemporaryDirectory() as home:
+            folder = os.path.join(home, ".cache", "fliperos", "party-logs")
+            for n in range(felink.PARTY_LOGS_KEEP + 3):
+                felink.mame_lockstep_args(prof, plan, 1, home)
+                log = felink.party_log(home)
+                Path(log).write_text(LOCKSTEP_LOG_TEXT)
+                os.utime(log, (1_700_000_000 + n, 1_700_000_000 + n))
+            felink.mame_lockstep_args(prof, plan, 1, home)
+            self.assertFalse(os.path.exists(felink.party_log(home)))
+            kept = sorted(os.listdir(folder))
+            self.assertEqual(len(kept), felink.PARTY_LOGS_KEEP)
+            self.assertTrue(all(k.endswith("-sf2ce.log") for k in kept))
+            self.assertEqual(felink.net_summary(os.path.join(folder, kept[-1]))["frames"], 4)
+            self.assertIsNone(felink.keep_party_log(home))      # nada para guardar
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -866,6 +866,91 @@ def mame_fairplay_cfg(keys=MAME_FAIRPLAY_KEYS):
             '        <input>\n%s        </input>\n    </system>\n</mameconfig>\n' % ports)
 
 
+PARTY_LOGS_KEEP = 10            # logs de party guardados (~/.cache/fliperos/party-logs)
+HITCH_MS = 25.0                 # um quadro mais longo que isso e uma travada que se ve
+
+
+def party_log(home):
+    return os.path.join(home, ".cache", "fliperos", "party-mame", "lockstep.log")
+
+
+def keep_party_log(home):
+    """O lockstep.log da party de antes vai para ~/.cache/fliperos/party-logs
+    (AAAAMMDD-HHMMSS-jogo.log, os PARTY_LOGS_KEEP mais novos): a pasta da party
+    e apagada a cada jogo, e sem o log nao da para ver por que uma partida
+    travou. O caminho guardado, ou None (sem log)."""
+    src = party_log(home)
+    try:
+        if os.path.getsize(src) == 0:
+            return None
+        with open(src, encoding="ascii", errors="replace") as f:
+            head = f.read(4096)
+        when = time.strftime("%Y%m%d-%H%M%S", time.localtime(os.path.getmtime(src)))
+    except OSError:
+        return None
+    m = re.search(r"native lockstep: game ([A-Za-z0-9_]+)", head)
+    folder = os.path.join(home, ".cache", "fliperos", "party-logs")
+    dest = os.path.join(folder, "%s-%s.log" % (when, m.group(1) if m else "game"))
+    try:
+        os.makedirs(folder, exist_ok=True)
+        os.replace(src, dest)
+        logs = sorted(n for n in os.listdir(folder) if n.endswith(".log"))
+        for old in logs[:-PARTY_LOGS_KEEP]:
+            os.unlink(os.path.join(folder, old))
+    except OSError:
+        return None
+    return dest
+
+
+def net_summary(path):
+    """Como a rede andou numa party do GroovyMAME, pelo lockstep.log: as linhas
+    "f quadro dt esperou adiante rtt" de cada quadro (valem mesmo se o jogo
+    caiu sem o "end") e o fim do patch (resends, rollback). None sem log.
+    frames, waits (quadros que esperaram mais de 1 ms), waited_ms, worst_ms,
+    hitches (quadros com mais de HITCH_MS), rtt_med/rtt_max (ms, do jogo),
+    delay, mode (lockstep/rollback), resends, rollbacks, resim, deepest."""
+    try:
+        with open(path, encoding="ascii", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return None
+    out = {"frames": 0, "waits": 0, "waited_ms": 0.0, "worst_ms": 0.0, "hitches": 0,
+           "rtt_med": None, "rtt_max": None, "delay": None, "mode": "lockstep",
+           "resends": None, "rollbacks": None, "resim": None, "deepest": None}
+    rtts = []
+    for line in text.splitlines():
+        if not line.startswith("f "):
+            continue
+        parts = line.split()
+        try:
+            dt, waited, rtt = float(parts[2]), float(parts[3]), float(parts[5])
+        except (IndexError, ValueError):
+            continue
+        out["frames"] += 1
+        out["waits"] += waited > 1
+        out["waited_ms"] += waited
+        out["worst_ms"] = max(out["worst_ms"], waited)
+        out["hitches"] += dt > HITCH_MS
+        if rtt > 0:
+            rtts.append(rtt)
+    if rtts:
+        rtts.sort()
+        out["rtt_med"], out["rtt_max"] = round(rtts[len(rtts) // 2], 1), round(rtts[-1], 1)
+    out["waited_ms"], out["worst_ms"] = round(out["waited_ms"]), round(out["worst_ms"], 1)
+    m = re.search(r", delay (\d+), \d+ ports", text)
+    if m:
+        out["delay"] = int(m.group(1))
+    if re.search(r"(^|\s)rollback: window \d+", text):
+        out["mode"] = "rollback"
+    m = re.search(r"end: \d+ frames, .*?, (\d+) resends", text)
+    if m:
+        out["resends"] = int(m.group(1))
+    m = re.search(r"rollback: (\d+) times back, (\d+) frames again \(deepest (\d+)\)", text)
+    if m:
+        out["rollbacks"], out["resim"], out["deepest"] = (int(g) for g in m.groups())
+    return out if out["frames"] or out["resends"] is not None else None
+
+
 def mame_lockstep_args(profile, plan, number, home, fairplay=False):
     """A party do GroovyMAME com o lockstep patch: uma pasta so dela
     (~/.cache/fliperos/party-mame) com o fliperos-lockstep.ini no cfg (o que o
@@ -880,6 +965,7 @@ def mame_lockstep_args(profile, plan, number, home, fairplay=False):
     GroovyMAME volta e refaz os quadros quando o controle de verdade chega)."""
     import shutil
     base = os.path.join(home, ".cache", "fliperos", "party-mame")
+    keep_party_log(home)
     shutil.rmtree(base, ignore_errors=True)
     cfg, nvram = os.path.join(base, "cfg"), os.path.join(base, "nvram")
     os.makedirs(cfg)

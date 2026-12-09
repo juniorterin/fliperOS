@@ -188,7 +188,7 @@ class Tunnel:
     def snapshot(self):
         with self.lock:
             return {"status": self.status, "error": self.error, "addr": self.addr, "relay_error": self.relay_error,
-                    "peers": [dict({k: p.get(k) for k in ("id", "nick", "tag", "addr", "path", "endpoint")},
+                    "peers": [dict({k: p.get(k) for k in ("id", "nick", "tag", "addr", "path", "endpoint", "via")},
                                    rtt=median(p.get("rtts")))
                               for p in self.peers.values()]}
 
@@ -397,6 +397,7 @@ class Tunnel:
         """O proximo endereco direto do par; sem mais nenhum, o relay."""
         if peer["todo"]:
             kind, (ip, port) = peer["todo"].pop(0)
+            peer["via"] = kind                          # lan, v6 ou stun: vai no resumo da rede
             peer["endpoint"] = endpoint_of(ip, port)
             peer["since"] = self.clock()
             self.log("try", kind, peer["endpoint"])

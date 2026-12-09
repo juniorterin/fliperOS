@@ -307,6 +307,29 @@ def cmd_check(store, args, out):
     return 0 if data["ok"] else 1
 
 
+def cmd_netstats(store, args, out):
+    """How the network went in the newest party games (of one player, or all):
+    frames that waited, the worst wait, the hitches you see, the ping in the
+    game, input delay, lockstep or rollback, and the path (direct by lan, v6
+    or stun)."""
+    cab = need(store, args.id, out)["id"] if args.id else None
+    for r in store.netstats(cab, args.limit):
+        d, net = r["data"], r["data"].get("net") or {}
+        frames = net.get("frames") or 0
+        out.write("%s %-18s %-20s %s delay %s  %s frames, waited %s (%.1f%%) %s ms, worst %s ms, hitches %s, "
+                  "ping %s/%s ms%s  %s %s\n" % (
+                      when(r["at"]), name(store, r["cabinet_id"]), r["game"] or "?", net.get("mode", "?"),
+                      d.get("delay", net.get("delay", "?")), frames, net.get("waits", "?"),
+                      100.0 * (net.get("waits") or 0) / frames if frames else 0.0, net.get("waited_ms", "?"),
+                      net.get("worst_ms", "?"), net.get("hitches", "?"), net.get("rtt_med", "?"),
+                      net.get("rtt_max", "?"),
+                      ", rollbacks %s (deepest %s)" % (net["rollbacks"], net.get("deepest")) if "rollbacks" in net
+                      else "",
+                      " ".join("%s/%s" % (p[0], p[1] or "?") for p in d.get("paths") or []) or "no path",
+                      d.get("conn", "")))
+    return 0
+
+
 def main(argv=None, out=sys.stdout, store=None):
     ap = argparse.ArgumentParser(prog="python -m matchmaker.admin", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -336,6 +359,9 @@ def main(argv=None, out=sys.stdout, store=None):
     sp = sub.add_parser("ledger")
     sp.add_argument("--anchors")
     sub.add_parser("check")
+    sp = sub.add_parser("netstats")
+    sp.add_argument("id", nargs="?")
+    sp.add_argument("--limit", type=int, default=30)
     args = ap.parse_args(argv)
     if args.cmd == "nick" and not args.free and not args.nick:
         ap.error("nick: give the NICK, or --free")

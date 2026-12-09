@@ -38,6 +38,11 @@ Client to server:
                           (after a duel's game: the side that won each fight; results.py counts what
                            both cabinets say alike)
     {"t": "duel", "op": "rematch", "party": "p2a"}  (the duel again; both asked: the sides swapped)
+    {"t": "netstats", "game": "mame:sf2ce", "net": {"frames", "waits", "waited_ms", "worst_ms", "hitches",
+     "rtt_med", "rtt_max", "delay", "mode", "resends", "rollbacks", "resim", "deepest"},
+     "paths": [["direct", "stun", 41.5]], "delay": 2, "rollback": false, "conn": "cable"}
+                          (after a party game: how the network went, from the lockstep's log
+                           and the tunnel; kept NETSTATS_DAYS for the admin, nothing answers)
     {"t": "report", "who": 9, "reason": "cheat" | "quit" | "name"}
                           (FairPlay v2: one it played a duel with lately; the admin reads them, admin.py)
     {"t": "ping", "n": 1}
@@ -136,6 +141,46 @@ BANNED_CLOSE = 4003           # the close code of a connection whose cabinet was
 PROBE_MAX = 60                # ping probes one cabinet may send (to the ones on its screen)
 PROBE_WINDOW = 60.0           # ... in this many seconds
 SAMPLE_EVERY = 60.0           # the online count goes to the admin's charts once a minute
+NETSTATS_MAX = 20             # network summaries one cabinet may send ...
+NETSTATS_WINDOW = 3600.0      # ... in this many seconds
+NET_NUMBERS = ("frames", "waits", "waited_ms", "worst_ms", "hitches", "rtt_med", "rtt_max", "delay",
+               "resends", "rollbacks", "resim", "deepest")
+NET_PATHS = ("direct", "relay")
+NET_VIAS = ("lan", "v6", "stun")
+
+
+def _number(v, most=1e9):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not 0 <= v <= most:
+        return None
+    return round(v, 1) if isinstance(v, float) else v
+
+
+def clean_netstats(msg):
+    """What is kept of a cabinet's network summary (only known keys, numbers
+    in range, short lists), or None when there is nothing in it."""
+    out = {}
+    net = msg.get("net")
+    if isinstance(net, dict):
+        clean = {k: _number(net.get(k)) for k in NET_NUMBERS}
+        clean = {k: v for k, v in clean.items() if v is not None}
+        if net.get("mode") in ("lockstep", "rollback"):
+            clean["mode"] = net["mode"]
+        if clean:
+            out["net"] = clean
+    paths = []
+    for p in (msg.get("paths") if isinstance(msg.get("paths"), list) else [])[:8]:
+        if isinstance(p, list) and len(p) == 3 and p[0] in NET_PATHS:
+            paths.append([p[0], p[1] if p[1] in NET_VIAS else None, _number(p[2], 10000)])
+    if paths:
+        out["paths"] = paths
+    delay = _number(msg.get("delay"), 60)
+    if delay is not None:
+        out["delay"] = delay
+    if isinstance(msg.get("rollback"), bool):
+        out["rollback"] = msg["rollback"]
+    if msg.get("conn") in ("cable", "wifi"):
+        out["conn"] = msg["conn"]
+    return out if ("net" in out or "paths" in out) else None
 
 log = logging.getLogger("matchmaker")
 
@@ -375,6 +420,8 @@ class Server:
                     player.favourites = clean_favourites(msg.get("games"))
                     player.duels = clean_duels(msg.get("duels"))     # its duel cards (the counts change)
                     self.hub.dirty_counts = True
+                elif kind == "netstats":
+                    self.netstats(player, msg)
                 elif kind == "profile":
                     await player.send({"t": "profile", "profile": self.signed_profile(player.id)})
                 elif kind == "ping" and isinstance(msg.get("n"), int):
@@ -386,6 +433,20 @@ class Server:
             if self.hub.players.get(player.id) is player:
                 await self.notify(self.parties.leave(player) + self.duels.withdraw(player))
             self.hub.leave(player)
+
+    def netstats(self, player, msg):
+        """A party game's network summary goes to the store (the admin's
+        netstats), at most NETSTATS_MAX in NETSTATS_WINDOW s per cabinet; the
+        game must look like a game id."""
+        now = time.monotonic()
+        sent = [t for t in getattr(player, "netstats_sent", []) if now - t < NETSTATS_WINDOW]
+        data = clean_netstats(msg)
+        if data is None or len(sent) >= NETSTATS_MAX:
+            return
+        player.netstats_sent = sent + [now]
+        game = msg.get("game") if isinstance(msg.get("game"), str) and GAME.match(msg["game"]) else None
+        party = self.parties.party_of(player)
+        self.store.add_netstats(player.id, game, getattr(party, "log_id", None), data)
 
     def may_probe(self, player, to_id):
         """The one a ping probe goes to (the cabinets measure the ping between
