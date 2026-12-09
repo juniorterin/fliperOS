@@ -832,12 +832,17 @@
   function draw_list(fe, ui, now) {
     part(fe, ui, "title", 0, s => frame(fe, s));
     let [[lx, lw, y0, rows], [px, py, pw, sh]] = list_geom();
-    const sep = 0;
+    // The games other cabinets play (at the top) and the rest: a gap of sep
+    // pixels with the line in the middle; one row less in the list to fit.
+    const sep = fe.rows.length && fe.rows[0][2] === "elsewhere" ? 8 : 0;
+    if (sep) rows -= 1;
     if (fe.cursor < fe.top) fe.top = fe.cursor;
     if (fe.cursor >= fe.top + rows) fe.top = fe.cursor - rows + 1;
     fe.top = Math.max(0, Math.min(fe.top, Math.max(0, fe.rows.length - rows)));
+    const shown = sep && elsewhere(fe.rows[fe.top][2]);
     for (let i = fe.top; i < Math.min(fe.rows.length, fe.top + rows); i++) {
-      part(fe, ui, "row", i - fe.top, s => list_row(fe, s, i, lx, lw, y0 + (i - fe.top) * 14, sep, now));
+      const y = y0 + (i - fe.top) * 14 + (shown && !elsewhere(fe.rows[i][2]) ? sep : 0);
+      part(fe, ui, "row", i - fe.top, s => list_row(fe, s, i, lx, lw, y, sep, now));
     }
     part(fe, ui, "chrome", 0, s => {
       if (fe.rows.length > rows) W.scrollbar(s, lx + lw + 4, y0, rows * 14 - 2 + sep, fe.top, rows, fe.rows.length);
@@ -888,6 +893,7 @@
     part(fe, ui, "icons", 0, s => {
       const strip = icon_strip(fe, s, game, px, y, SX() + SW());
       y += strip ? strip + 4 : 0;
+      y += link_info(fe, s, game, px, y);
       y += play_chips(s, game, px, y, fe.cheevos(game));
     });
     part(fe, ui, "text", 1, s => {
@@ -932,12 +938,60 @@
   }
   V.variant = variant;
 
+  const elsewhere = extra => extra === "elsewhere" || (Array.isArray(extra) && extra[0] === "party");
+  V.elsewhere = elsewhere;
+
   function list_row(fe, ui, i, lx, lw, y, sep, now) {
     const [game, level, extra] = fe.rows[i];
     const on = i === fe.cursor;
     if (!game) { group_header(fe, ui, [lx, y, lw, 12], extra, on, now); return; }
-    const clones = Array.isArray(extra) && !isGroupItem(extra) && !isGroupHead(extra) ? extra : null;
+    const clones = Array.isArray(extra) && !isGroupItem(extra) && !isGroupHead(extra) && extra[0] !== "party" ? extra : null;
+    // "elsewhere" (a game another cabinet plays now, at the top of the list)
+    // and ["party", id] (one of its parties, with its [+] open).
+    const parties = elsewhere(extra) ? link_parties(fe, game) : [];
+    const party = parties.find(p => extra === "elsewhere" || p.id === extra[1]) || null;
+    const inParty = party != null && extra !== "elsewhere";
+    let tail = null, room = null;
     let x, label, color;
+    if (party && i + 1 < fe.rows.length && !elsewhere(fe.rows[i + 1][2])) {
+      D.line(ui, T.LINE, [lx, y + 13 + (sep >> 1)], [lx + lw - 2, y + 13 + (sep >> 1)]);
+    }
+    if (party && extra === "elsewhere" && parties.length > 1) {
+      globe_icon(ui, lx + 5, y + 6, 5, true);
+      expand_mark(ui, lx + 15, y + 1, fe.parties_open && fe.parties_open.has(game.id), T.GREEN);
+      x = lx + 29;
+      label = short_title(game); color = T.YELLOW;
+      const count = String(parties.length);
+      tail = () => W.text(ui, count, T.GREEN, lx + lw - 14, y + 2, true);
+      room = lx + lw - x - 12 - W.width(count) - 6;
+    } else if (party) {
+      const total = party.max || 1, sw = total * 6 - 1;
+      tail = () => cabinet_row(ui, lx + lw - 14 - sw, y + 2, party.used, total, null, 5, 8, 1);
+      if (inParty) {
+        x = lx + 34;
+        const nx = fe.rows[i + 1];
+        const last = !nx || !(Array.isArray(nx[2]) && nx[2][0] === "party");
+        D.line(ui, T.LINE, [lx + 20, y - 3], [lx + 20, y + (last ? 5 : 14)]);
+        D.line(ui, T.LINE, [lx + 20, y + 5], [lx + 29, y + 5]);
+        label = party.host || "A CABINET"; color = T.GREEN;
+      } else {
+        globe_icon(ui, lx + 5, y + 6, 5, true);
+        x = lx + 14;
+        label = short_title(game); color = T.YELLOW;
+      }
+      room = lx + lw - x - 12 - sw - 6;
+    }
+    if (party) {
+      if (on) {
+        tile_frame(ui, [x - 4, y, lx + lw - x + 4, 12], true, now);
+        D.rect(ui, T.PINK, [x - 4, y, lx + lw - x + 4, 12], 1);
+        if (color !== T.GREEN) color = T.FG;
+      }
+      if (on) ticker(ui, text_img(label.toUpperCase(), color), x, y + 2, room, now);
+      else W.text(ui, fit(label, room), color, x, y + 2);
+      tail();
+      return;
+    }
     if (level === 0) {
       x = clones && clones.length ? lx + 14 : lx;
       if (isGroupItem(extra)) {
@@ -945,6 +999,12 @@
         D.line(ui, T.LINE, [lx + 4, y - 1], [lx + 4, y + 13]);
       }
       if (clones && clones.length) expand_mark(ui, lx, y + 1, fe.opened.has(game.Name));
+      const lmark = link_mark(fe, game);
+      if (lmark != null) {
+        if (link_kind(fe, game) === "net") pads_icon(ui, x + 5, y + 6, lmark, true);
+        else globe_icon(ui, x + 5, y + 6, 5, lmark);
+        x += 14;
+      }
       label = short_title(game);
       color = fe.opened.has(game.Name) || isGroupItem(extra) ? T.FG : T.COMMENT;
     } else {
@@ -961,7 +1021,7 @@
       color = T.FG;
     }
     if (game.Favourite === "1" && level === 0) star(ui, lx + lw - 6, y + 6, T.YELLOW, 4);
-    const room = lx + lw - x - 12;
+    room = lx + lw - x - 12;
     if (on) ticker(ui, text_img(label.toUpperCase(), color), x, y + 2, room, now);
     else W.text(ui, fit(label, room), color, x, y + 2);
   }
@@ -1407,7 +1467,11 @@
       if (facts) ticker(s, text_img(facts.toUpperCase(), T.CYAN), SX(), y + 12, right - SX(), now);
     });
     const iy = facts ? y + 24 : y + 13;
-    part(fe, ui, "icons", 0, s => icon_line(fe, s, game, SX(), iy, right, 12));
+    part(fe, ui, "icons", 0, s => {
+      icon_line(fe, s, game, SX(), iy, right, 12);
+      const lit = link_mark(fe, game);
+      if (lit != null) globe_icon(s, right - 8, iy + 6, 6, lit);
+    });
   }
 
   // ── Grid ──
@@ -1466,6 +1530,7 @@
     if (g.Favourite === "1") star(ui, clone ? x + 6 : x + tw - 6, y + 6, T.YELLOW, 4);
     stack_badge(ui, fe.rows[i][2], x + tw - 1, y + th - 1);
     if (fe.scraping === g.id) looking(ui, x + 2, y + th - 12, tw - 4);
+    link_badge(fe, ui, g, x + 1, y + 1, tw - 2, th - 2);
   }
 
   function bottom_tab(ui, label, side, x0, width, y) {
@@ -1663,6 +1728,18 @@
         D.line(ui, T.FG, [cx + 9 - g, cy - 9], [cx + 9 + g, cy - 9]);
         D.line(ui, T.FG, [cx + 9, cy - 9 - g], [cx + 9, cy - 9 + g]);
       }
+    } else if (LINK_KINDS.includes(kind)) {
+      if (on && now != null) {
+        const dark = !!(act && PRESS_FLASH.includes(act[0]) && play_flash(act[1]));
+        cx += link_shake(act);
+        if (net) link_pads(ui, kind, cx, cy, lit, now, act, dark);
+        else link_globe(ui, kind, cx, cy, lit, now, act, dark);
+        if (kind === "new") plus_mark(ui, cx + (net ? 6 : 4), cy + 4, now, dark);
+      } else {
+        if (net) pads_icon(ui, cx, cy, lit || on);
+        else globe_icon(ui, cx, cy, 10, lit, on ? GREEN_MID : GREEN_DIM);
+        if (kind === "new") { ui.fill(T.GREEN, [cx + 4, cy + 6, 7, 2]); ui.fill(T.GREEN, [cx + 6, cy + 4, 2, 7]); }
+      }
     } else if (kind === "cheevos") {
       trophy_icon(ui, cx, cy, 2, on ? null : T.COMMENT);
     } else {
@@ -1721,7 +1798,14 @@
     const pw = n <= 3 ? Math.max(216, n * size + (n - 1) * gap + 28) : Math.min(WW() - 4, n * size + (n - 1) * gap + 28);
     const ov = fe.ov;
     const sel = ((ov.sel % n) + n) % n;
-    const ph = 28 + size + 28;
+    const kind = tiles[sel].kind;
+    // Net play with more than one controller here: the arrow under the tile
+    // calls down, where the side arrows pick how many players this cabinet brings.
+    const pick = tiles[sel].net && (tiles[sel].most || 1) > 1 && kind !== "closed";
+    const row = pick && ov.row;
+    const drop = pick ? 8 : 0;
+    const host = (tiles[sel].party || {}).host;
+    const ph = 28 + size + 28 + drop + (LINK_KINDS.includes(kind) ? 22 : 0) + (host ? 4 : 0);
     const px = (WW() - pw) >> 1, py = ((HH() - ph) >> 1) - 4;
     card(ui, [px, py, pw, ph]);
     ticker(ui, text_img(short_title(g).toUpperCase(), T.YELLOW), px + 8, py + 8, pw - 16, now);
@@ -1755,7 +1839,32 @@
     });
     ui.blit(spark, [0, 0]);
     const label = tiles[sel].label;
-    ui.blit(W.big(label, 1, W.LABEL), [px + ((pw - W.width(label)) >> 1), ty + size + 10]);
+    ui.blit(W.big(label, 1, W.LABEL), [px + ((pw - W.width(label)) >> 1), ty + size + 10 + drop]);
+    const blink = Math.trunc(now * 2.5) % 2 === 0;
+    if (pick && !row && blink) arrow(ui, tx0 + sel * (size + gap) + (size >> 1), ty + size + 9, [0, 1], T.PINK, 4);
+    if (LINK_KINDS.includes(kind)) {
+      const tile = tiles[sel], party = tile.party;
+      const total = (party || {}).max || tile.max || 2;
+      const used = party ? party.used : 0;
+      const filled = kind === "join" || kind === "closed" ? used : 1;
+      const you = { link: 0, new: 0, join: used }[kind];
+      if (tile.net) {
+        const take = tile.take || 1;
+        const lit = kind === "join" || kind === "closed" ? used : take;
+        const first = kind === "join" ? used + 1 : 1;
+        const width = total * 14 - 4;
+        slots_row(ui, px + ((pw - width) >> 1), ty + size + 24 + drop, lit, total, kind === "closed" ? null : [first, take], 14, still ? null : clock);
+        if (row && blink) {
+          const sx = px + ((pw - width) >> 1);
+          arrow(ui, sx - 12, ty + size + 30 + drop, [-1, 0], T.PINK, 4);
+          arrow(ui, sx + width + 11, ty + size + 30 + drop, [1, 0], T.PINK, 4);
+        }
+      } else {
+        const width = total * 11 - 3;
+        cabinet_row(ui, px + ((pw - width) >> 1), ty + size + 26, filled, total, you, 8, 12, 3, still ? null : clock);
+      }
+      if (host) tiny.centered(ui, tiny.fit("HOST " + host, pw - 16), T.COMMENT, px + (pw >> 1), ty + size + 43 + drop);
+    }
     return [px, py, pw, ph];
   }
 
@@ -1953,9 +2062,10 @@
 
   function draw_ribbon(fe, ui, now) {
     const bandY = 70, bandH = 104;
-    W.block(ui, [0, bandY, WW(), bandH], T.BG_DEEP, null);
+    const boxH = fe.devices && fe.devices.length ? V.STRIP_Y + V.STRIP_H - bandY : bandH;
+    W.block(ui, [0, bandY, WW(), boxH], T.BG_DEEP, null);
     D.line(ui, T.PINK, [0, bandY], [WW(), bandY]);
-    D.line(ui, T.PINK, [0, bandY + bandH - 1], [WW(), bandY + bandH - 1]);
+    D.line(ui, T.PINK, [0, bandY + boxH - 1], [WW(), bandY + boxH - 1]);
     tiny.centered(ui, "GAME LIST", T.COMMENT, WW() >> 1, bandY + 7);
     const n = fe.cats.length;
     const pick = fe.pick || 0;
@@ -3243,6 +3353,7 @@
       const top = fe.top_layer;
       top.ctx.clearRect(0, 0, top.w, top.h);
       draw_ribbon(fe, top, t);
+      draw_media_strip(fe, top, t);
       top.set_alpha(k < 1 ? Math.round(255 * k) : 255);
       back.blit(top, [0, 0]);
       top.set_alpha(255);
@@ -3274,6 +3385,7 @@
       else if (fe.drawOverlay) fe.drawOverlay(o, top, t, now);
       back.blit(top, [0, 0]);
     }
+    if (fe.flow) draw_flow_screen(fe, back, now, t);
     if (fe.toast && now < fe.toast[1]) {
       const top = fe.top_layer;
       top.ctx.clearRect(0, 0, top.w, top.h);
@@ -3342,6 +3454,703 @@
     dest.ctx.drawImage(src.canvas, 0, 0);
     return dest;
   }
+
+
+  // ── The link, the party and the physical media (feview.py: the same drawings) ──
+  // The state comes from FliperOS (fliperos.link, fliperos.media, the "flow"
+  // event: gui/uiflow.py); app.js keeps it in fe.link_state, fe.devices,
+  // fe.marks (each game's link mark) and fe.flow (the FliperOS screen open).
+  const GREEN_DIM = [0x2E, 0x5E, 0x40], GREEN_MID = [0x3C, 0xB0, 0x5C];
+  const GLOBE_SPIN = [0.87, 1.31];
+  const NODES = [[0.0, 0.35], [2.3, -0.45], [4.2, 0.1]];
+  const LINK_CACHE = new Map();
+  V.LINK_KINDS = LINK_KINDS;
+  V.INSERT_TIME = 0.8;
+
+  function globe_small(c, lit) {
+    const img = new Surface(11, 11);
+    if (lit) D.circle(img, c.slice(0, 3).concat([70]), [5, 5], 5);
+    GLOBE_SMALL.forEach((line, y) => [...line].forEach((ch, x) => { if (ch === "#") img.fill(c, [x, y, 1, 1]); }));
+    return img;
+  }
+
+  function globe_icon(surf, cx, cy, r, lit, unlit) {
+    const c = lit ? T.GREEN : (unlit || GREEN_DIM);
+    const key = "globe|" + r + "|" + c.join(",") + "|" + !!lit;
+    let img = LINK_CACHE.get(key);
+    if (!img && r <= 6) LINK_CACHE.set(key, img = globe_small(c, lit));
+    if (!img) {
+      const k = 4, size = 2 * r + 1;
+      const big = new Surface(size * k, size * k);
+      const o = size * k / 2, R = r * k + k / 2 - 1, w = k;
+      if (lit) D.circle(big, c.slice(0, 3).concat([60]), [o, o], R);
+      D.circle(big, c, [o, o], R, w);
+      const mw = R * (r < 8 ? 0.55 : 0.5);
+      D.ellipse(big, c, [o - mw, o - R, 2 * mw, 2 * R], w);
+      D.line(big, c, [o - R, o], [o + R, o], w);
+      if (r >= 8) {
+        D.line(big, c, [o, o - R], [o, o + R], w);
+        for (const dy of [-0.5, 0.5]) D.line(big, c, [o - R * 0.84, o + dy * R], [o + R * 0.84, o + dy * R], w);
+      }
+      LINK_CACHE.set(key, img = transform.smoothscale(big, [size, size]));
+    }
+    surf.blit(img, [cx - (img.w >> 1), cy - (img.h >> 1)]);
+  }
+  V.globe_icon = globe_icon;
+
+  function globe_spin(ui, cx, cy, r, color, lit, ang) {
+    const step = Math.trunc(((ang % (Math.PI / 2) + Math.PI / 2) % (Math.PI / 2)) / (Math.PI / 2) * 10);
+    const key = "spin|" + r + "|" + color.join(",") + "|" + !!lit + "|" + step;
+    let img = LINK_CACHE.get(key);
+    if (!img) {
+      const k = 4, size = 2 * r + 1;
+      const big = new Surface(size * k, size * k);
+      const o = size * k / 2, R = r * k + k / 2 - 1, w = k;
+      if (lit) D.circle(big, color.slice(0, 3).concat([60]), [o, o], R);
+      D.circle(big, color, [o, o], R, w);
+      const a = step * (Math.PI / 2) / 10;
+      for (const lon of [0, Math.PI / 2]) {
+        const hw = Math.abs(Math.sin(a + lon)) * R;
+        if (hw >= 2) D.ellipse(big, color, [o - hw, o - R, 2 * hw, 2 * R], w);
+        else D.line(big, color, [o, o - R], [o, o + R], w);
+      }
+      D.line(big, color, [o - R, o], [o + R, o], w);
+      for (const dy of [-0.5, 0.5]) D.line(big, color, [o - R * 0.84, o + dy * R], [o + R * 0.84, o + dy * R], w);
+      LINK_CACHE.set(key, img = transform.smoothscale(big, [size, size]));
+    }
+    ui.blit(img, [cx - (img.w >> 1), cy - (img.h >> 1)]);
+  }
+
+  function globe_nodes(ui, cx, cy, ang, big, color, R) {
+    R = R || 8;
+    NODES.forEach(([lon, lat], i) => {
+      const a = lon + ang;
+      if (Math.cos(a) < 0) return;
+      const px = Math.round(cx + R * Math.cos(lat) * Math.sin(a)), py = Math.round(cy - R * Math.sin(lat));
+      if (big.has(i)) ui.fill([255, 255, 255], [px - 1, py - 1, 3, 3]);
+      else ui.fill(color, [px, py, 2, 2]);
+    });
+  }
+
+  function plus_mark(ui, x, y, now, dark, size) {
+    size = size || 7;
+    const col = dark ? T.SPACE : lerp_color(T.GREEN, GLINT, 0.5 - 0.5 * Math.cos(TAU * now / 1.2));
+    ui.fill(col, [x, y + (size >> 1) - 1, size, 2]);
+    ui.fill(col, [x + (size >> 1) - 1, y, 2, size]);
+  }
+
+  const link_shake = act => (act && act[0] === "closed" ? [2, -2, 2, -1, 0][Math.min(4, Math.trunc(act[1] / 0.06))] : 0);
+
+  function link_globe(ui, kind, cx, cy, lit, now, act, dark) {
+    const c = dark ? T.SPACE : (lit ? T.GREEN : GREEN_MID);
+    let ang = kind === "closed" ? 0.6 : now * GLOBE_SPIN[lit ? 1 : 0];
+    if (act && kind !== "closed") ang += TAU * out_cubic(act[1] / 0.4);
+    globe_spin(ui, cx, cy, 10, c, lit, ang);
+    if (lit && !dark) {
+      let big;
+      if (kind === "closed") big = new Set(Math.trunc(now / 0.9) % 2 === 0 ? [0, 1, 2] : []);
+      else if (act) big = new Set([0, 1, 2]);
+      else big = new Set([Math.trunc(now / 0.4) % 3]);
+      globe_nodes(ui, cx, cy, ang, big, c);
+    }
+  }
+
+  function pad_icon(ui, x, y, c) {
+    D.rect(ui, c, [x, y, 13, 9], 1);
+    ui.fill(c, [x + 3, y + 4, 3, 1]);
+    ui.fill(c, [x + 4, y + 3, 1, 3]);
+    ui.fill(c, [x + 8, y + 3, 2, 2]);
+    ui.fill(c, [x + 10, y + 5, 2, 2]);
+  }
+
+  function link_pads(ui, kind, cx, cy, lit, now, act, dark) {
+    const c = dark ? T.SPACE : (lit || kind === "new" ? T.CYAN : lerp_color(T.CYAN, T.LINE, 0.4));
+    const wire = dark ? T.SPACE : (lit ? T.GREEN : GREEN_DIM);
+    pad_icon(ui, cx - 17, cy - 3, c);
+    pad_icon(ui, cx + 4, cy - 11, c);
+    D.lines(ui, wire, false, [[cx - 4, cy + 1], [cx, cy + 1], [cx, cy - 7], [cx + 4, cy - 7]]);
+    const n = act || kind === "closed" ? 4 : Math.trunc(now / 0.45) % 5;
+    const dimmed = kind === "closed" && !act && Math.trunc(now / 0.9) % 2 === 1;
+    for (let i = 0; i < 4; i++) {
+      const x = cx - 14 + i * 8;
+      const full = dimmed ? lerp_color(T.GREEN, T.LINE, 0.5) : T.GREEN;
+      const col = dark ? T.SPACE : (i < n ? full : T.LINE);
+      D.circle(ui, col, [x + 2, cy + 10], 2);
+      ui.fill(col, [x, cy + 13, 5, 3]);
+    }
+  }
+
+  function pads_icon(surf, cx, cy, lit, small) {
+    if (lit === undefined) lit = true;
+    const c = lit ? T.CYAN : T.LINE, link = lit ? T.GREEN : GREEN_DIM;
+    if (small) {
+      D.rect(surf, c, [cx - 5, cy + 1, 5, 4], 1);
+      D.rect(surf, c, [cx, cy - 4, 5, 4], 1);
+      D.lines(surf, link, false, [[cx - 3, cy], [cx - 3, cy - 1], [cx + 1, cy - 1]]);
+      return;
+    }
+    D.rect(surf, c, [cx - 9, cy + 1, 8, 6], 1);
+    D.rect(surf, c, [cx + 1, cy - 8, 8, 6], 1);
+    D.lines(surf, link, false, [[cx - 5, cy], [cx - 5, cy - 1], [cx + 2, cy - 1]]);
+  }
+  V.pads_icon = pads_icon;
+
+  function cabinet_icon(surf, x, y, w, h, lit, hit) {
+    let c, screen;
+    if (lit) [c, screen] = hit ? [GLINT, [255, 255, 255]] : [T.GREEN, T.CYAN];
+    else [c, screen] = hit ? [T.COMMENT, T.LINE] : [T.LINE, T.BG_DEEP];
+    D.rect(surf, c, [x, y, w, h], 1);
+    surf.fill(screen, [x + 1, y + 1, w - 2, (h >> 1) - 1]);
+    D.line(surf, c, [x + 1, y + (h >> 1) + 1], [x + w - 2, y + (h >> 1) + 1]);
+    surf.fill(c, [x + (w >> 1), y + (h >> 1) + 3, 1, 1]);
+  }
+
+  function cabinet_row(surf, x, y, filled, total, you, w, h, gap, clock) {
+    w = w || 5; h = h || 8; gap = gap == null ? 1 : gap;
+    const wave = clock != null ? (clock * 7) % (total + 5) : null;
+    for (let i = 0; i < total; i++) cabinet_icon(surf, x + i * (w + gap), y, w, h, i < filled, wave != null && wave - i >= 0 && wave - i < 1.6);
+    if (you != null) D.rect(surf, T.PINK, [x + you * (w + gap) - 2, y - 2, w + 4, h + 4], 1);
+    return x + total * (w + gap) - gap;
+  }
+  V.cabinet_row = cabinet_row;
+
+  function person_icon(surf, x, y, lit, color, dy) {
+    const c = color || (lit ? T.GREEN : T.LINE);
+    dy = dy || 0;
+    D.circle(surf, c, [x + 5, y + 3 + dy], 3);
+    surf.fill(c, [x + 1, y + 7 + dy, 9, 5]);
+  }
+
+  function slots_row(surf, x, y, used, total, ring, step, clock) {
+    step = step || 14;
+    for (let i = 0; i < total; i++) {
+      const up = clock != null && i < used && Math.sin(2 * Math.PI * (clock / 1.2 - i * 0.18)) > 0.55;
+      person_icon(surf, x + i * step, y, i < used, null, up ? -1 : 0);
+    }
+    if (ring) {
+      const [first, take] = ring;
+      D.rect(surf, T.PINK, [x + (first - 1) * step - 2, y - 3, (take - 1) * step + 15, 18], 1);
+    }
+    return x + total * step - (step - 10);
+  }
+
+  // A game's link mark (the classic one's link_mark and link_kind): from
+  // fe.marks[game id] = {kind: "link" or "net"} and the parties of fe.link_state.
+  const link_mark = (fe, g) => {
+    const m = g && fe.marks ? fe.marks[g.id] : null;
+    return m ? link_parties(fe, g).length > 0 : null;
+  };
+  const link_kind = (fe, g) => (g && fe.marks && fe.marks[g.id] ? fe.marks[g.id].kind : null);
+  function link_parties(fe, g) {
+    const ps = fe.link_state && fe.link_state.parties;
+    return g && ps ? ps.filter(p => p.game === g.id) : [];
+  }
+  const link_party = (fe, g) => { const ps = link_parties(fe, g); return ps.length ? ps[0] : null; };
+  V.link_mark = link_mark; V.link_kind = link_kind; V.link_parties = link_parties; V.link_party = link_party;
+
+  // The mark in the corner of a thumbnail (grid and full screen).
+  function link_badge(fe, ui, g, x, y, w, h) {
+    const lit = link_mark(fe, g);
+    if (lit == null) return;
+    ui.fill([0x10, 0x12, 0x18], [x, y, 13, 13]);
+    if (link_kind(fe, g) === "net") pads_icon(ui, x + 6, y + 6, lit, true);
+    else globe_icon(ui, x + 6, y + 6, 5, lit);
+    const party = lit ? link_party(fe, g) : null;
+    if (party && h >= 30) {
+      ui.fill([0x10, 0x12, 0x18], [x, y + h - 11, w, 11]);
+      cabinet_row(ui, x + 3, y + h - 9, party.used, party.max || 1, null, 5, 7, 1);
+    }
+  }
+  V.link_badge = link_badge;
+
+  // The list's info column: the globe (lit when someone plays) and that party's cabinets.
+  function link_info(fe, s, game, x, y) {
+    if (link_mark(fe, game) == null) return 0;
+    const party = link_party(fe, game);
+    if (link_kind(fe, game) === "net") pads_icon(s, x + 7, y + 7, party != null);
+    else globe_icon(s, x + 7, y + 7, 7, party != null);
+    if (party) cabinet_row(s, x + 22, y + 3, party.used, party.max || 1, null, 5, 8, 1);
+    return 18;
+  }
+  V.link_info = link_info;
+
+  function bell_icon(ui, cx, cy, c) {
+    ui.fill(c, [cx - 1, cy - 6, 2, 2]);
+    D.polygon(ui, c, [[cx - 3, cy - 4], [cx + 2, cy - 4], [cx + 4, cy + 1], [cx + 5, cy + 3], [cx - 6, cy + 3], [cx - 5, cy + 1]]);
+    ui.fill(c, [cx - 2, cy + 4, 3, 2]);
+    D.line(ui, T.BG_DEEP, [cx - 2, cy - 3], [cx - 3, cy + 1]);
+  }
+
+  // Another cabinet opened a party or a link: "NAME IS PLAYING" at the bottom.
+  function draw_notice(ui, name, title, now) {
+    const line = name + " IS PLAYING";
+    const w = Math.max(W.width(line), title ? tiny.width(tiny.fit(title, WW() - 44)) : 0) + 32;
+    const h = title ? 26 : 18;
+    const x = (WW() - w) >> 1, y = HH() - h - 22;
+    W.block(ui, [x, y, w, h], T.BG_DEEP, T.PURPLE);
+    D.rect(ui, T.YELLOW, [x, y, w, h], 1);
+    const swing = [0, 1, 0, -1][Math.trunc(now * 6) % 4];
+    bell_icon(ui, x + 12 + swing, y + 9, T.YELLOW);
+    W.text(ui, line, T.FG, x + 24, y + 5);
+    if (title) tiny.text(ui, tiny.fit(title, WW() - 44), T.COMMENT, x + 24, y + 16);
+  }
+  V.draw_notice = draw_notice;
+
+  // The buttons of a window (button_hint): each one with its function's colour.
+  const HINT_H = 22;
+  V.HINT_H = HINT_H;
+  function button_hint(ui, x, y, items) {
+    const r = 7;
+    for (const [f, label] of items) {
+      const [color, draw_icon] = FUNCTION_STYLE[f];
+      const w = 2 * r + 16 + W.width(label) + 8;
+      W.block(ui, [x, y, w, HINT_H], T.BG_DEEP, null);
+      ui.fill(shade(color, 0.25), [x + 1, y + 1, w - 2, HINT_H - 2]);
+      D.rect(ui, color, [x, y, w, HINT_H], 1);
+      const cx = x + r + 7, cy = y + 8;
+      button3d(ui, cx, cy, r, color);
+      let icon = new Surface(24, 24);
+      draw_icon(icon, 12, 12, shade(color, 0.3));
+      icon = transform.smoothscale(icon, [14, Math.round(14 * FLAT)]);
+      ui.blit(icon, [cx - 7, cy - (icon.h >> 1)]);
+      W.text(ui, label, T.FG, cx + r + 7, y + 7);
+      x += w + 6;
+    }
+  }
+  V.button_hint = button_hint;
+  // "b1:START" (the snapshot's buttons) -> ["b1", "START"]
+  const hints = list => (list || []).filter(b => /^b\d:/.test(b)).map(b => [b.slice(0, 2), b.slice(3)]);
+
+  // The game being linked: the waiting room, the copy of the files.
+  function draw_lobby(fe, ui, now, s) {
+    const pw = WW() - 16, ph = HH() - 24, px = 8, py = 12;
+    card(ui, [px, py, pw, ph]);
+    W.text(ui, fit(s.title || "", pw - 40), T.YELLOW, px + 8, py + 8);
+    if (s.net) pads_icon(ui, px + pw - 14, py + 12, true);
+    else globe_icon(ui, px + pw - 14, py + 12, 7, true);
+    const net = !!s.net, members = s.members.length;
+    const total = net ? Math.max(1, members) : s.max;
+    const cols = WW() >= 300 ? 4 : 3;
+    const cw = Math.floor((pw - 16) / cols);
+    const rows = Math.ceil(total / cols);
+    const y0 = py + 28;
+    const ch = Math.min(52, Math.floor((py + ph - y0 - 64) / rows) - 4);
+    const full = ch >= 52;
+    for (let i = 0; i < total; i++) {
+      const cx = px + 8 + (i % cols) * cw, cy = y0 + Math.floor(i / cols) * (ch + 4);
+      const lit = i < members, you = i + 1 === s.number;
+      W.block(ui, [cx, cy, cw - 6, ch], T.BG_DEEP, null);
+      D.rect(ui, lit ? T.GREEN : T.LINE, [cx, cy, cw - 6, ch], 1);
+      if (full) cabinet_icon(ui, cx + ((cw - 6) >> 1) - 7, cy + 5, 14, 22, lit);
+      let label = "#" + (i + 1);
+      if (net && i < members) {
+        const m = s.members[i];
+        label = m.take === 1 ? "P" + m.first : "P" + m.first + "-" + (m.first + m.take - 1);
+      }
+      W.text(ui, label, lit ? T.GREEN : T.LINE, cx + ((cw - 6 - W.width(label)) >> 1), cy + (full ? 33 : 3));
+      if (lit) {
+        const name = tiny.fit(s.members[i].name || "", cw - 10);
+        tiny.text(ui, name, you ? T.FG : T.COMMENT, cx + ((cw - 6 - tiny.width(name)) >> 1), cy + (full ? 44 : ch - 9));
+      }
+      if (you) D.rect(ui, T.PINK, [cx - 2, cy - 2, cw - 2, ch + 4], 1);
+    }
+    let y = y0 + rows * (ch + 4) + 4;
+    if (net) {
+      const width = s.capacity * 14 - 4;
+      slots_row(ui, px + ((pw - width) >> 1), y, s.slots, s.capacity, [s.first, s.take]);
+      y += 20;
+    } else {
+      globe_icon(ui, px + (pw >> 1) - 22, y + 6, 7, true);
+      W.text(ui, members + "/" + total, T.GREEN, px + (pw >> 1) - 10, y + 2);
+      y += 22;
+    }
+    let word, color;
+    if (s.left != null) { word = s.left > 0 ? "STARTING " + Math.ceil(s.left) : "STARTING"; color = T.GREEN; }
+    else if (s.closed) { word = "CLOSED"; color = T.RED; }
+    else { word = "WAITING"; color = T.FG; }
+    W.text(ui, word, color, px + ((pw - W.width(word)) >> 1), y);
+    button_hint(ui, px + 8, py + ph - HINT_H - 6, hints(s.buttons));
+  }
+
+  function draw_transfer(fe, ui, now, s) {
+    const pw = WW() - 16, ph = 136, px = 8, py = (HH() - ph) >> 1;
+    card(ui, [px, py, pw, ph]);
+    if (s.title) W.text(ui, fit(s.title, pw - 16), T.YELLOW, px + 8, py + 8);
+    cabinet_icon(ui, px + 24, py + 26, 18, 26, true);
+    cabinet_icon(ui, px + pw - 42, py + 26, 18, 26, false);
+    D.rect(ui, T.PINK, [px + pw - 45, py + 23, 24, 32], 1);
+    for (let i = 0; i < 5; i++) {
+      const on = Math.trunc(now * 4) % 6 === i;
+      const x = px + 62 + i * 16;
+      D.polygon(ui, on ? T.GREEN : GREEN_DIM, [[x, py + 32], [x, py + 46], [x + 9, py + 39]]);
+    }
+    progress_bar(ui, [px + 12, py + 64, pw - 24, 12], s.progress || 0);
+    const pct = Math.round((s.progress || 0) * 100) + "%";
+    W.text(ui, pct, T.FG, px + ((pw - W.width(pct)) >> 1), py + 82);
+    if (s.file) W.text(ui, fit(s.file, pw - 16), T.COMMENT, px + 8, py + 96);
+    button_hint(ui, px + 8, py + ph - HINT_H - 6, hints(s.buttons));
+  }
+
+  function progress_bar(ui, bar, p) {
+    D.rect(ui, T.LINE, bar, 1);
+    ui.fill(T.GREEN, [bar[0] + 2, bar[1] + 2, Math.round((bar[2] - 4) * Math.min(1, p)), bar[3] - 4]);
+  }
+
+  // What is missing to open a game (a Namco game to extract, a core or an
+  // emulator to install, the Chihiro disc to prepare): the bar in the middle.
+  function draw_unpack(fe, ui, now, s) {
+    const pw = WW() - 16, ph = 104, px = 8, py = (HH() - ph) >> 1;
+    card(ui, [px, py, pw, ph]);
+    ui.blit(W.big(s.title || "EXTRACTING", 1, W.LABEL), [px + 10, py + 8]);
+    if (s.name) tiny.text(ui, tiny.fit(s.name, pw - 20), T.COMMENT, px + 10, py + 20);
+    progress_bar(ui, [px + 12, py + 36, pw - 24, 12], s.progress || 0);
+    const label = Math.round((s.progress || 0) * 100) + "%";
+    W.text(ui, label, T.FG, px + ((pw - W.width(label)) >> 1), py + 52);
+    if (s.file) tiny.text(ui, tiny.fit(String(s.file).toUpperCase(), pw - 20), T.COMMENT, px + 10, py + 66);
+    button_hint(ui, px + 8, py + ph - HINT_H - 6, hints(s.buttons));
+  }
+
+  // ── The physical media ──
+  const SILVER = [0xC8, 0xCC, 0xD8];
+  const DISC_TILT = 0.36, STRIP_Y = 176, STRIP_H = 62;
+  V.STRIP_Y = STRIP_Y; V.STRIP_H = STRIP_H;
+
+  function disc(ui, cx, cy, r, on, spin) {
+    if (on === undefined) on = true;
+    spin = spin || 0;
+    D.circle(ui, on ? SILVER : T.COMMENT, [cx, cy], r);
+    if (r >= 6) {
+      const rect = [cx - r + 2, cy - r + 2, 2 * r - 4, 2 * r - 4];
+      [T.PURPLE, T.CYAN, T.PINK, T.YELLOW].forEach((color, k) => {
+        const a = spin + k * Math.PI / 2;
+        D.arc(ui, on ? color : T.LINE, rect, a, a + 0.55, Math.max(1, Math.trunc(r / 4)));
+      });
+    }
+    D.circle(ui, T.LINE, [cx, cy], Math.max(2, Math.round(r * 0.36)));
+    D.circle(ui, T.BG_DEEP, [cx, cy], Math.max(1, Math.round(r * 0.18)));
+    D.circle(ui, T.LINE, [cx, cy], r, 1);
+  }
+
+  function drive_icon(ui, cx, cy, s, on, hasDisc) {
+    const w = Math.round(s * 0.95), h = Math.round(s * 0.3), r = Math.round(s * 0.36);
+    if (hasDisc) disc(ui, cx, cy - Math.round(s * 0.08), r, on);
+    else D.circle(ui, T.LINE, [cx, cy - Math.round(s * 0.08)], r, 1);
+    const body = [cx - (w >> 1), cy + Math.round(s * 0.18), w, h];
+    W.block(ui, body, T.BG, null);
+    D.rect(ui, on ? T.FG : T.COMMENT, body, 1);
+    D.line(ui, T.COMMENT, [body[0] + 3, body[1] + (h >> 1)], [body[0] + w - 9, body[1] + (h >> 1)]);
+    ui.fill(on ? (hasDisc ? T.GREEN : T.ORANGE) : T.LINE, [body[0] + w - 6, body[1] + (h >> 1) - 1, 3, 2]);
+  }
+
+  function cart(ui, cx, cy, s, color, label) {
+    const w = Math.round(s * 0.7), h = Math.round(s * 0.8);
+    const x = cx - (w >> 1), y = cy - (h >> 1);
+    D.polygon(ui, color, [[x, y + 3], [x + 3, y], [x + w - 3, y], [x + w, y + 3], [x + w, y + h], [x, y + h]]);
+    D.rect(ui, T.BG_DEEP, [x, y, w, h], 1);
+    ui.fill(label || T.FG, [x + 3, y + 4, w - 6, Math.round(h * 0.45)]);
+    for (let i = 0; i < 3; i++) D.line(ui, shade(color, 0.6), [x + 3, y + h - 4 - i * 3], [x + w - 4, y + h - 4 - i * 3]);
+  }
+
+  function oscr_icon(ui, cx, cy, s, on, now) {
+    cart(ui, cx, cy - Math.round(s * 0.2), Math.round(s * 0.55), on ? T.PURPLE : T.COMMENT, on ? T.FG : T.LINE);
+    const w = Math.round(s * 0.95), h = Math.round(s * 0.32);
+    const body = [cx - (w >> 1), cy + Math.round(s * 0.12), w, h];
+    W.block(ui, body, on ? [0x1F, 0x5F, 0x3F] : T.BG, null);
+    D.rect(ui, on ? T.FG : T.COMMENT, body, 1);
+    ui.fill(on ? T.CYAN : T.LINE, [body[0] + 3, body[1] + 3, Math.round(w * 0.4), h - 6]);
+    D.circle(ui, on ? T.FG : T.COMMENT, [body[0] + w - 7, body[1] + (h >> 1)], Math.max(2, Math.trunc(h / 3)));
+    if (on && Math.trunc((now || 0) * 3) % 2) ui.fill(T.RED, [body[0] + w - 14, body[1] + 2, 2, 2]);
+  }
+
+  function rip_icon(ui, cx, cy, on, oscr) {
+    const c = on ? T.ORANGE : T.COMMENT;
+    D.polygon(ui, c, [[cx - 13, cy + 2], [cx - 5, cy + 2], [cx - 2, cy + 5], [cx + 13, cy + 5], [cx + 13, cy + 15], [cx - 13, cy + 15]]);
+    if (oscr) cart(ui, cx, cy - 9, 16, on ? T.PURPLE : T.COMMENT, on ? T.FG : T.LINE);
+    else disc(ui, cx, cy - 9, 7, on);
+    arrow(ui, cx, cy + 3, [0, 1], on ? T.GREEN : T.LINE, 4);
+  }
+
+  function emu_icon(ui, cx, cy, icon, on, scale) {
+    if (on === undefined) on = true;
+    scale = scale || 1;
+    let img = icon && T.icon ? T.icon(icon, scale) : null;
+    if (!img) img = W.big((icon || "?").slice(0, 1).toUpperCase(), scale, on ? W.MARQUEE : [T.COMMENT]);
+    else if (!on) { img = img.copy(); img.set_alpha(110); }
+    ui.blit(img, [cx - (img.w >> 1), cy - (img.h >> 1)]);
+  }
+
+  function swap_icon(ui, cx, cy, on, icon) {
+    emu_icon(ui, cx, cy - 2, icon, on, 2);
+    const c = on ? T.PINK : T.COMMENT;
+    D.line(ui, c, [cx - 10, cy + 16], [cx + 8, cy + 16]);
+    arrow(ui, cx + 10, cy + 16, [1, 0], c, 3);
+    D.line(ui, c, [cx - 8, cy + 20], [cx + 10, cy + 20]);
+    arrow(ui, cx - 10, cy + 20, [-1, 0], c, 3);
+  }
+
+  // The PHYSICAL MEDIA row under the systems ribbon (fe.devices, fe.strip:
+  // the tile picked, null with the focus on the ribbon).
+  function draw_media_strip(fe, ui, now) {
+    const devices = fe.devices || [];
+    if (!devices.length) return;
+    const bandY = 70, bandH = 104;
+    const focus = fe.strip, media = focus != null;
+    if (media) ui.fill(T.SPACE.concat([130]), [0, bandY + 1, WW(), bandH - 2]);
+    const blink = Math.trunc(now * 2.5) % 2 === 0;
+    if (!media && blink) arrow(ui, WW() >> 1, bandY + bandH - 7, [0, 1], T.PINK, 4);
+    const y0 = STRIP_Y;
+    tiny.centered(ui, "PHYSICAL MEDIA", media ? T.CYAN : T.COMMENT, WW() >> 1, y0 + 3);
+    if (media && blink) arrow(ui, WW() >> 1, y0 - 1, [0, -1], T.PINK, 3);
+    const n = devices.length, size = 30;
+    const gap = Math.max(6, Math.min(34, Math.floor((WW() - 16 - n * size) / Math.max(1, n - 1))));
+    const x0 = (WW() - (n * size + (n - 1) * gap)) >> 1;
+    devices.forEach((d, i) => {
+      const x = x0 + i * (size + gap), y = y0 + 11;
+      const on = media && i === focus;
+      if (on) { tile_frame(ui, [x, y, size, size], true, now); D.rect(ui, T.PINK, [x, y, size, size], 2); }
+      else { W.block(ui, [x, y, size, size], T.BG, null); D.rect(ui, T.LINE, [x, y, size, size], 1); }
+      const lit = on || !media;
+      if (d.kind === "oscr") oscr_icon(ui, x + (size >> 1), y + (size >> 1) + 2, size - 6, lit, now);
+      else drive_icon(ui, x + (size >> 1), y + (size >> 1), size - 6, lit, d.state === "disc");
+      tiny.centered(ui, d.name, on ? T.FG : T.COMMENT, x + (size >> 1), y + size + 3);
+      const good = d.state === "disc" || d.state === "carts";
+      tiny.centered(ui, d.label || "", lit ? (good ? T.GREEN : T.ORANGE) : T.LINE, x + (size >> 1), y + size + 9);
+    });
+  }
+  V.draw_media_strip = draw_media_strip;
+
+  function draw_media_load(fe, ui, now, s) {
+    const pw = Math.min(228, WW() - 8), ph = 82, px = (WW() - pw) >> 1, py = (HH() - ph) >> 1;
+    card(ui, [px, py, pw, ph]);
+    if (s.oscr) oscr_icon(ui, px + 32, py + 42, 40, true, now);
+    else disc(ui, px + 32, py + 40, 20, true, now * 7);
+    W.text(ui, "READING" + ".".repeat(Math.trunc(now * 3) % 4), T.FG, px + 62, py + 18);
+    tiny.text(ui, tiny.fit(s.where || "", pw - 70), T.COMMENT, px + 62, py + 32);
+    tiny.text(ui, tiny.fit(s.step || "WHICH CONSOLE IS IT?", pw - 70), T.CYAN, px + 62, py + 44);
+    const bx = px + 62, bw = pw - 74, seg = 28;
+    D.rect(ui, T.LINE, [bx, py + 58, bw, 6], 1);
+    const k = (now * 0.9) % 1;
+    const sx = bx + 1 + Math.round((bw - seg - 2) * (0.5 - 0.5 * Math.cos(k * 2 * Math.PI)));
+    ui.fill(T.GREEN, [sx, py + 60, seg, 2]);
+  }
+
+  function draw_media_card(fe, ui, now, s) {
+    const pw = Math.min(252, WW() - 8), ph = 120, px = (WW() - pw) >> 1, py = ((HH() - ph) >> 1) - 4;
+    card(ui, [px, py, pw, ph]);
+    marquee(ui, s.title || "", T.YELLOW, px + 8, py + 8, pw - 16, now);
+    tiny.text(ui, tiny.fit(s.sub || "", pw - 16), T.COMMENT, px + 8, py + 20);
+    const kinds = ["play", "emu", "rip"], n = 3, size = 48, gap = 16;
+    const tx0 = px + ((pw - (n * size + (n - 1) * gap)) >> 1), ty = py + 30;
+    const sel = (s.sel || 0) % n;
+    kinds.forEach((kind, i) => {
+      const x = tx0 + i * (size + gap), on = i === sel;
+      tile_frame(ui, [x, ty, size, size], on, now);
+      D.rect(ui, on ? T.PINK : T.LINE, [x, ty, size, size], on ? 2 : 1);
+      const cx = x + (size >> 1), cy = ty + (size >> 1);
+      if (kind === "play") { play_icon(ui, cx - 2, cy - 2, on ? T.GREEN : T.COMMENT); emu_icon(ui, x + size - 7, ty + size - 7, s.icon, on, 1); }
+      else if (kind === "emu") swap_icon(ui, cx, cy - 6, on, s.icon);
+      else rip_icon(ui, cx, cy, on, !!s.oscr);
+    });
+    const label = (s.tiles || ["PLAY", "EMULATOR", "RIP TO FOLDER"])[sel];
+    ui.blit(W.big(label, 1, W.LABEL), [px + ((pw - W.width(label)) >> 1), ty + size + 10]);
+    const detail = kinds[sel] === "rip" ? s.dest || "" : s.emulator || "";
+    tiny.centered(ui, tiny.fit(detail, pw - 16), T.CYAN, px + (pw >> 1), ty + size + 23);
+  }
+
+  function draw_media_list(fe, ui, now, s) {
+    const rows = s.rows || [];
+    const pw = Math.min(236, WW() - 8), shown = Math.min(rows.length, 6);
+    const ph = 38 + shown * 22 + (s.note ? 14 : 0);
+    const px = (WW() - pw) >> 1, py = ((HH() - ph) >> 1) - 4;
+    card(ui, [px, py, pw, ph]);
+    ui.blit(W.big(s.head || "", 1, W.LABEL), [px + 8, py + 8]);
+    tiny.text(ui, tiny.fit(s.title || "", pw - 16), T.COMMENT, px + 8, py + 20);
+    const top = Math.max(0, Math.min(s.sel - shown + 1, rows.length - shown));
+    for (let i = top; i < top + shown; i++) {
+      const row = rows[i], y = py + 30 + (i - top) * 22, on = i === s.sel;
+      if (on) { tile_frame(ui, [px + 6, y, pw - 12, 20], true, now); D.rect(ui, T.PINK, [px + 6, y, pw - 12, 20], 1); }
+      emu_icon(ui, px + 18, y + 10, row.icon, true, 1);
+      W.text(ui, fit(row.label, pw - 100), on ? T.FG : T.COMMENT, px + 30, y + 6);
+      if (row.more) arrow(ui, px + pw - 16, y + 10, [1, 0], on ? T.PINK : T.LINE, 4);
+      else if (row.tag) tiny.text(ui, row.tag, on ? T.CYAN : T.LINE, px + pw - 12 - tiny.width(row.tag), y + 8);
+      if (row.current) D.lines(ui, T.GREEN, false, [[px + pw - 62, y + 9], [px + pw - 59, y + 12], [px + pw - 54, y + 6]], 2);
+    }
+    if (rows.length > shown) W.scrollbar(ui, px + pw - 4, py + 30, shown * 22, top, shown, rows.length);
+    if (s.note) tiny.centered(ui, s.note, T.COMMENT, px + (pw >> 1), py + ph - 12);
+  }
+
+  const CART_COLORS = { SNES: T.PURPLE, MD: T.RED, N64: T.GREEN, GB: T.YELLOW, GBA: T.CYAN };
+
+  function draw_media_carts(fe, ui, now, s) {
+    const carts = s.carts || [], n = carts.length;
+    const pw = Math.min(WW() - 8, 40 + n * 118), ph = 132;
+    const px = (WW() - pw) >> 1, py = ((HH() - ph) >> 1) - 4;
+    card(ui, [px, py, pw, ph]);
+    ui.blit(W.big("CARTRIDGE READER", 1, W.LABEL), [px + 8, py + 8]);
+    tiny.text(ui, n + " CARTRIDGES FOUND - PICK ONE", T.COMMENT, px + 8, py + 20);
+    const gap = 10, tw = Math.min(116, Math.floor((pw - 16 - gap * (n - 1)) / n));
+    const tx0 = px + ((pw - (n * tw + (n - 1) * gap)) >> 1);
+    const sel = (s.sel || 0) % Math.max(1, n);
+    carts.forEach((c, i) => {
+      const x = tx0 + i * (tw + gap), y = py + 30, on = i === sel;
+      tile_frame(ui, [x, y, tw, 70], on, now);
+      D.rect(ui, on ? T.PINK : T.LINE, [x, y, tw, 70], on ? 2 : 1);
+      cart(ui, x + (tw >> 1), y + 24, 40, on ? CART_COLORS[c.system] || T.PURPLE : T.COMMENT, on ? T.FG : T.LINE);
+      tiny.centered(ui, c.system + " SLOT", on ? T.CYAN : T.LINE, x + (tw >> 1), y + 50);
+      tiny.centered(ui, tiny.fit(c.console || c.system, tw - 8), on ? T.FG : T.COMMENT, x + (tw >> 1), y + 58);
+    });
+    if (n) marquee(ui, carts[sel].title || "?", T.YELLOW, px + 8, py + ph - 18, pw - 16, now);
+  }
+
+  function draw_media_rip(fe, ui, now, s) {
+    const pw = WW() - 16, ph = 112, px = 8, py = (HH() - ph) >> 1;
+    card(ui, [px, py, pw, ph]);
+    ui.blit(W.big(s.head || "RIPPING", 1, W.LABEL), [px + 10, py + 8]);
+    tiny.text(ui, tiny.fit(s.title || "", pw - 60), T.COMMENT, px + 10, py + 20);
+    if (s.oscr) oscr_icon(ui, px + pw - 24, py + 18, 26, true, now);
+    else disc(ui, px + pw - 22, py + 16, 10, true, now * 9);
+    progress_bar(ui, [px + 12, py + 34, pw - 24, 12], s.progress || 0);
+    const label = Math.round((s.progress || 0) * 100) + "%";
+    W.text(ui, label, T.FG, px + ((pw - W.width(label)) >> 1), py + 50);
+    tiny.text(ui, tiny.fit(s.step || "", pw - 20), T.COMMENT, px + 10, py + 64);
+    tiny.text(ui, tiny.fit(s.dest || "", pw - 20), T.CYAN, px + 10, py + 72);
+    button_hint(ui, px + 8, py + ph - HINT_H - 6, hints(s.buttons));
+  }
+
+  const FLOAT_PERIOD = 1.8, INSERT_TIME = 0.8;
+  const ease_io = p => { p = Math.max(0, Math.min(1, p)); return p * p * (3 - 2 * p); };
+
+  function disc_outline(ui, cx, cy, w, color) {
+    const h = Math.max(4, Math.round(w * DISC_TILT));
+    const rect = [Math.round(cx - w / 2), Math.round(cy - h / 2), Math.round(w), h];
+    D.ellipse(ui, T.BG_DEEP, rect);
+    D.ellipse(ui, color, rect, 2);
+    const hw = Math.round(w * 0.3), hh = Math.max(2, Math.round(h * 0.3));
+    D.ellipse(ui, shade(color, 0.55), [rect[0] + ((rect[2] - hw) >> 1), rect[1] + ((rect[3] - hh) >> 1), hw, hh], 1);
+  }
+
+  function cart_outline(ui, cx, top, w, h, color) {
+    const x = Math.round(cx - w / 2);
+    const pts = [[x, top + 4], [x + 4, top], [x + w - 4, top], [x + w, top + 4], [x + w, top + h], [x, top + h]];
+    D.polygon(ui, T.BG_DEEP, pts);
+    D.polygon(ui, color, pts, 2);
+    D.rect(ui, shade(color, 0.55), [x + 6, top + 6, w - 12, (h >> 1) - 2], 1);
+  }
+
+  function clipped(ui, rect, fn) {
+    ui.ctx.save(); ui.ctx.beginPath(); ui.ctx.rect(rect[0], rect[1], rect[2], rect[3]); ui.ctx.clip();
+    try { fn(); } finally { ui.ctx.restore(); }
+  }
+
+  // The boot from media without a disc: the drive, the disc asking to go in,
+  // NO DISC and button 2 to the game list. s.inserted: the disc went in (at
+  // fe.flow_inserted, the page's clock).
+  function draw_media_none(fe, back, now, s) {
+    fe.bg.draw(back, now - fe.start);
+    const ui = new Surface(WW(), HH());
+    W.frame(ui, {}, "FliperOS", []);
+    const since = fe.flow_since || now;
+    const inserted = s.inserted ? fe.flow_inserted : null;
+    if (s.cart) { draw_cart_none(ui, s, now, since, inserted); back.blit(ui, [0, 0]); return; }
+    const cx = WW() >> 1, dw = 132, dh = 28;
+    const body = [cx - (dw >> 1), 62, dw, dh];
+    const slot = body[1] + 18;
+    const e = inserted != null ? now - inserted : 0;
+    const done = inserted != null && e >= INSERT_TIME;
+    D.rect(ui, T.COMMENT, body, 1);
+    D.line(ui, inserted != null ? T.GREEN : T.FG, [cx - 44, slot], [cx + 44, slot], 2);
+    const led = done && Math.trunc(now * 6) % 2 ? T.GREEN : (done ? T.LINE : T.COMMENT);
+    ui.fill(led, [body[0] + dw - 12, body[1] + 6, 4, 2]);
+    const rest = 140, w = 76;
+    if (inserted == null) {
+      const k = 0.5 - 0.5 * Math.cos((now - since) / FLOAT_PERIOD * 2 * Math.PI);
+      const c = lerp_color(T.LINE, T.PINK, k);
+      D.lines(ui, c, false, [[cx - 6, slot + 24], [cx, slot + 18], [cx + 6, slot + 24]], 2);
+      disc_outline(ui, cx, rest - 10 * k, w, T.CYAN);
+      const msg = s.msg || "NO DISC";
+      ui.blit(W.big(msg, 2, W.MARQUEE), [(WW() - W.width(msg) * 2) >> 1, 172]);
+      tiny.centered(ui, tiny.fit(s.sub || "", WW() - 16), T.FG, WW() >> 1, 194);
+      button_hint(ui, (WW() - 110) >> 1, 206, [["b2", "GAME LIST"]]);
+    } else if (!done) {
+      const y = rest + (slot - 2 - rest - w * DISC_TILT / 2) * ease_io(e / INSERT_TIME);
+      clipped(ui, [0, slot + 1, WW(), HH() - slot - 1], () => disc_outline(ui, cx, y, w, T.CYAN));
+    } else W.centered(ui, "READING THE DISC", T.GREEN, 172);
+    back.blit(ui, [0, 0]);
+  }
+
+  function draw_cart_none(ui, s, now, since, inserted) {
+    const cx = WW() >> 1, cw = 48, ch = 40;
+    const body = [cx - 66, 116, 132, 26];
+    const slot = body[1] + 8;
+    const e = inserted != null ? now - inserted : 0;
+    const done = inserted != null && e >= INSERT_TIME;
+    D.rect(ui, T.COMMENT, body, 1);
+    const led = done && Math.trunc(now * 6) % 2 ? T.GREEN : (done ? T.LINE : T.COMMENT);
+    ui.fill(led, [body[0] + body[2] - 12, body[1] + body[3] - 8, 4, 2]);
+    const rest = slot - ch - 22, seated = slot - (6 + (ch >> 1) - 2) - 4;
+    if (inserted != null) {
+      const y = rest + (seated - rest) * ease_io(e / INSERT_TIME);
+      clipped(ui, [0, 0, WW(), slot], () => cart_outline(ui, cx, Math.round(y), cw, ch, T.CYAN));
+      D.line(ui, T.GREEN, [cx - 30, slot], [cx + 30, slot], 2);
+      if (done) W.centered(ui, "READING THE CARTRIDGE", T.GREEN, 172);
+      return;
+    }
+    D.line(ui, T.FG, [cx - 30, slot], [cx + 30, slot], 2);
+    const k = 0.5 - 0.5 * Math.cos((now - since) / FLOAT_PERIOD * 2 * Math.PI);
+    D.lines(ui, lerp_color(T.LINE, T.PINK, k), false, [[cx - 6, slot - 14], [cx, slot - 8], [cx + 6, slot - 14]], 2);
+    cart_outline(ui, cx, Math.round(rest + 8 * k), cw, ch, T.CYAN);
+    const msg = s.msg || "NO CARTRIDGE";
+    ui.blit(W.big(msg, 2, W.MARQUEE), [(WW() - W.width(msg) * 2) >> 1, 172]);
+    tiny.centered(ui, tiny.fit(s.sub || "", WW() - 16), T.FG, WW() >> 1, 194);
+    button_hint(ui, (WW() - 110) >> 1, 206, [["b2", "GAME LIST"]]);
+  }
+
+  // The new disk (gui/festorage.py): the question, setting up and the result.
+  function draw_storage(fe, ui, now, s) {
+    const pw = Math.min(290, WW() - 6), ph = 124, px = (WW() - pw) >> 1, py = (HH() - ph) >> 1;
+    const cx = WW() >> 1;
+    card(ui, [px, py, pw, ph]);
+    const titleColor = s.stage === "done" ? (s.ok ? T.GREEN : T.RED) : s.stage === "ask" ? T.YELLOW : T.FG;
+    if (s.batocera && (s.stage === "ask" || (s.stage === "done" && s.ok))) emu_icon(ui, cx - (W.width(s.title) >> 1) - 14, py + 14, "batocera");
+    W.centered(ui, s.stage === "work" ? "SETTING UP" + ".".repeat(Math.trunc(now * 3) % 4) : s.title, titleColor, py + (s.stage === "work" ? 38 : 10));
+    let y = py + (s.stage === "work" ? 58 : 26);
+    (s.lines || []).forEach((line, i) => {
+      for (const part of wrap_tiny(line, pw - 16)) {
+        tiny.centered(ui, part, i === 0 ? T.FG : i === 2 ? T.ORANGE : T.COMMENT, cx, y);
+        y += 8;
+      }
+      y += 4;
+    });
+    if (s.buttons && s.buttons.length === 2) {
+      W.button(ui, s.buttons[0], cx - 50, py + 90, s.sel === 0);
+      W.button(ui, s.buttons[1], cx + 50, py + 90, s.sel === 1);
+    } else if (s.buttons && s.buttons.length) W.button(ui, s.buttons[0], cx, py + 90, true);
+  }
+
+  // The FliperOS screen open (fliperos.flow), over the dimmed screen; the
+  // boot from media without a disc takes the whole screen.
+  function draw_flow_screen(fe, back, now, t) {
+    const s = fe.flow;
+    if (!s) return;
+    if (s.kind === "medianone") { draw_media_none(fe, back, now, s); return; }
+    dim(back, 160);
+    const top = fe.top_layer;
+    top.ctx.clearRect(0, 0, top.w, top.h);
+    if (s.kind.startsWith("media") && fe.strip != null) {
+      // The card over the row it came from (the ribbon dimmed behind).
+      draw_ribbon(fe, top, t);
+      draw_media_strip(fe, top, t);
+      back.blit(top, [0, 0]);
+      dim(back, 120);
+      top.ctx.clearRect(0, 0, top.w, top.h);
+    }
+    const draw = { lobby: draw_lobby, transfer: draw_transfer, unpack: draw_unpack, mediaload: draw_media_load,
+      mediacard: draw_media_card, medialist: draw_media_list, mediacarts: draw_media_carts, mediarip: draw_media_rip,
+      storage: draw_storage, confirm: draw_storage }[s.kind];
+    if (draw) draw(fe, top, t, s);
+    back.blit(top, [0, 0]);
+  }
+  V.draw_flow_screen = draw_flow_screen;
 
   root.V = V;
 })(this);

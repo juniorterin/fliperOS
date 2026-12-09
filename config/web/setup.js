@@ -714,6 +714,9 @@ async function themesRows() {
   const rows = [];
   if (!data.engine_ok) rows.push(uiRow({ label: t("th_no_engine"), cls: "dim-row" }));
   rows.push(themeSendRow());
+  // O simulador de temas (themesim.html): a pagina do frontend com jogos inventados e o CSS num editor.
+  rows.push(uiRow({ label: t("th_sim"), sub: t("th_sim_sub"),
+    control: uiButton(t("th_sim_open"), () => window.open("/themesim.html", "_blank")) }));
   for (const th of data.themes || []) rows.push(themeRow(th, data));
   for (const z of data.broken || []) {
     rows.push(uiRow({ label: z.zip, mono: true, cls: "dim-row",

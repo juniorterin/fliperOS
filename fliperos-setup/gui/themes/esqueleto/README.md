@@ -33,6 +33,17 @@ Esqueleto.
 - **The game menu** (button 1): the same items as the FliperOS one (PLAY,
   FAVOURITE, ACHIEVEMENTS, MORE), drawn its own way, with its own icons and
   effects; PLAY opens the game with Esqueleto's own animation.
+- **Other cabinets**: with a network cable to other FliperOS cabinets, the
+  games being played on them come first in the list (ON THE NETWORK), each
+  game that links or parties gets a mark, and the game menu adds JOIN, NEW,
+  LINK PLAY or PARTY PLAY (left/right picks the players this cabinet brings).
+- **Discs and cartridges**: down on the system banner opens the DRIVES box;
+  button 1 reads the disc in a drive, or the Open Source Cartridge Reader.
+- **FliperOS's own screens**: the link's waiting room, the copy of a game
+  from the other cabinet, the disc's card (PLAY, EMULATOR, RIP TO FOLDER),
+  the rip, the boot from media without a disc, a core or emulator being
+  installed and the new disk question, all shown in one box (`#flow`) while
+  FliperOS runs them.
 - **Boxes**: the filter menu (button 5: control type and the filters that have
   games), the game's page (pictures, Arcade Database info, the button panel,
   the history), the achievements, the controls guide (open the first time),
@@ -74,6 +85,7 @@ esqueleto/
     js/boxes.js       game menu, versions, filter menu, game page, achievements, guide, exit
     js/fx.js          system logos and banner, transitions, letter, toast, music bar,
                       attract mode, the launch animation, palettes and backgrounds
+    js/link.js        other cabinets (link and party), the drives, FliperOS's screens
   icons/              its own icons (9x9: menus and tags) and system emblems
                       (13x13: sys-KIND.svg), SVG, drawn by tools/themes/esqueleto-art.py
   fonts/              Press Start 2P, JetBrains Mono, DejaVu Sans, with their licences
@@ -390,6 +402,29 @@ fontcolor=0xffd040:x=(w-tw)/2:y=44:enable='lt(mod(t\,1)\,0.7)'" \
   -c:v libvpx -crf 10 -b:v 400k -auto-alt-ref 0 -an placeholder/no-picture.webm
 ```
 
+### Other cabinets, discs and FliperOS's screens
+
+`js/link.js` has all of it, with the SDK calls in its comments
+(`fliperos.link`, `fliperos.media`, the `parties`, `media` and `flow`
+events). FliperOS does the network, the drives and the waiting; the theme
+only shows them:
+
+- `linkItems()` turns `fliperos.link.options(id)` into game menu items, and
+  `linkPick()` calls `fliperos.link.join` or `fliperos.link.host`. To show
+  them your own way, change `linkLabel()` and the `link`/`party` icons.
+- The list's marks are classes on the `<li>` (`mark-link`, `mark-net`,
+  `mark-playing`), drawn in `style.css`; ON THE NETWORK is a header in
+  `build()` (`js/data.js`).
+- `drawFlow()` fills the `#flow` box from the screen's state: every screen
+  has `title`, `lines`, `buttons` and `progress`, so one simple box shows
+  them all; `OWN` adds what a kind has of its own (the room's seats, the
+  disc's tiles, the emulator list). Give a kind a look of its own by adding
+  it to `OWN` and styling `#flow[data-kind="KIND"]`. The table of kinds and
+  their fields is in the wiki's Themes page.
+
+To try it without another cabinet or a drive, open the theme in a PC browser
+(below): `fliperos.flow.act()` sends your keys to the open screen there.
+
 ### Commercial mode
 
 With commercial mode on, `boot.commercial` is `true` and `boot.credit` the
@@ -417,11 +452,15 @@ depend on the cabinet's files.
 
 ### Try it on a PC
 
-Open the web panel's theme page or the cabinet's frontend; in a browser's
-console, `fliperos.input.press("down")` presses a button on your page.
-`fliperos.log(text)` writes to `/opt/fliperos/logs/fliperos-ui.log`, where the
-page's errors go too. Save a file in `~/themes/<id>/` and the frontend reloads
-it.
+The web panel's **theme simulator** (Setup > Games > Themes > Theme simulator)
+opens Esqueleto with made-up games and every state a switch away: a game
+without a picture, the link's waiting room, a disc's card, commercial mode, a
+vertical monitor. Its editor changes `style.css` as you type (the page follows
+at once) and the JavaScript and HTML (the page opens again); **Save on the
+cabinet** copies Esqueleto to a theme of yours with the changes. On the
+cabinet, `fliperos.log(text)` writes to `/opt/fliperos/logs/fliperos-ui.log`,
+where the page's errors go too, and saving a file in `~/themes/<id>/` reloads
+the frontend.
 
 ### Make it yours and share it
 

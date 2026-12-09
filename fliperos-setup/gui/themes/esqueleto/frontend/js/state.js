@@ -29,7 +29,12 @@ export const S = {
   filterBy: {},        // system -> its chosen filter       (kept in the theme's settings)
   ctrlBy: {},          // system -> its chosen control type
 
-  box: null,           // the open box: "ctx", "versions", "filter", "page", "ask" (js/boxes.js)
+  net: null,           // the network: {available, others, players, parties [...]} (js/link.js)
+  marks: {},           // game id -> {kind: "link" or "net"}: the games that play with other cabinets
+  devices: [],         // the CD/DVD drives and cartridge readers (js/link.js)
+  flow: null,          // the FliperOS screen open (the waiting room, a disc's card...), or null
+
+  box: null,           // the open box: "ctx", "versions", "filter", "page", "ask", "drives" (js/boxes.js)
   lastInput: 0,        // when a button was last pressed (attract mode)
   creditUntil: 0,      // commercial mode: the coins pay until this time (s since 1970)
 };

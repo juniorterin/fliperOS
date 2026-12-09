@@ -352,6 +352,43 @@ span.run { display: inline-block; animation: run var(--run-time, 4s) linear infi
 .box-list li.in-use::after { content: " \2665"; color: var(--accent); }
 .box .keys { padding: 3px 7px 0; color: var(--dim); white-space: nowrap; border-top: 1px solid var(--frame-lo); }
 #ctx { left: 30px; transform: none; width: 220px; }
+
+/* ── Other cabinets and the physical media (js/link.js) ──
+   The list's marks: a game that links cabinets, one that parties (net play)
+   and one a cabinet is playing now. */
+#list li.mark-link > span::after, #list li.mark-net > span::after, #list li.mark-playing > span::after {
+  content: ""; display: inline-block; width: 9px; height: 9px; margin-left: 4px; vertical-align: -1px;
+  background: url(../icons/link.svg) no-repeat; opacity: 0.45;
+}
+#list li.mark-net > span::after { background-image: url(../icons/party.svg); }
+#list li.mark-playing > span::after { opacity: 1; animation: sway 0.6s steps(2, end) infinite; }
+#drives { width: 250px; }
+#drives .box-list li b, #flow .box-list li b { margin-left: auto; color: var(--dim); font-weight: normal; }
+#drives .box-list li.ready b { color: var(--good, #58d068); }
+/* FliperOS's screen: over everything, the list dimmed behind it. */
+#flow { z-index: 20; width: 280px; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.55); }
+#flow[data-kind="medianone"] { width: 300px; }
+.flow-body { margin: 4px 7px; max-height: 150px; overflow: hidden; }
+.flow-body p { margin: 2px 0; white-space: normal; }
+.flow-body .sub { color: var(--dim); }
+.flow-body .detail { color: var(--accent); text-align: center; }
+.flow-body .state { text-align: center; }
+.flow-body .state.go { color: var(--good, #58d068); animation: sway 0.5s steps(2, end) infinite; }
+.flow-body .state.closed { color: var(--bad, #ff5a5a); }
+.seats { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; margin: 2px 0 4px; }
+.seats li { display: flex; flex-direction: column; align-items: center; padding: 2px; border: 1px solid var(--frame-lo); border-radius: 2px; color: var(--dim); overflow: hidden; }
+.seats li.lit { border-color: var(--good, #58d068); color: var(--text); }
+.seats li.you { outline: 1px solid var(--accent); outline-offset: 1px; }
+.seats li span { font-size: 8px; white-space: nowrap; }
+.tiles3 { list-style: none; display: flex; justify-content: center; gap: 6px; margin: 4px 0; }
+.tiles3 li { padding: 3px 5px; border: 1px solid var(--frame-lo); border-radius: 2px; color: var(--dim); }
+.tiles3 li.on { border-color: var(--select); background: linear-gradient(90deg, var(--select), var(--select-2)); color: var(--select-text); }
+.choice { display: flex; justify-content: center; gap: 24px; margin-top: 6px; }
+.choice span { padding: 1px 8px; border: 1px solid var(--frame-lo); }
+.choice span.on { border-color: var(--select); color: var(--accent); }
+.flow-bar { position: relative; height: 9px; margin: 4px 7px; border: 1px solid var(--frame-lo); }
+.flow-bar i { display: block; height: 100%; background: var(--good, #58d068); }
+.flow-bar::after { content: attr(data-pct); position: absolute; inset: 0; text-align: center; font-size: 8px; line-height: 9px; }
 #filters { width: 252px; }
 #filter-ctrl { display: flex; justify-content: space-between; gap: 8px; margin: 3px 6px 0; padding: 1px 4px; border: 1px solid var(--frame-lo); border-radius: 2px; color: var(--dim); white-space: nowrap; }
 #filter-ctrl.on { border-color: var(--select); color: var(--text); }

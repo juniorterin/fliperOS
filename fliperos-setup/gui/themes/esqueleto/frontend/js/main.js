@@ -7,17 +7,20 @@
  *   B1           a header or a [+]: opens it; a game: its menu (a parent
  *                with clones in TILES/SHOWCASE: which version first)
  *   B2           closes a group, a folder or a parent's clones; else exit
+ *   down         on the system banner: the DRIVES box (physical media)
  *   B3/B6 page   B4 favourite   B5 filter menu   Start the next view
  *   Tab          the FliperOS menu (game, frontend and theme options)
  *
  * The other modules: state.js (the state), data.js (the games), views.js
- * (drawing), side.js (the details), boxes.js (the windows), fx.js (effects).
+ * (drawing), side.js (the details), boxes.js (the windows), fx.js (effects),
+ * link.js (other cabinets, the drives and FliperOS's own screens).
  */
 import { S, $, up, now, game, row, category, saveSettings } from "./state.js";
 import { loadSystems, openSystem, build, toggleRow, closeOne } from "./data.js";
 import { VIEWS, draw, notice, page, lineStep, tilesOnScreen } from "./views.js";
 import { scraped, stopVideo } from "./side.js";
-import { boxAct, openGameMenu, openVersions, openFilters, openPage, openAchievements, openControls, openAsk } from "./boxes.js";
+import { boxAct, openGameMenu, openVersions, openFilters, openPage, openAchievements, openControls, openAsk, openDrives } from "./boxes.js";
+import { refreshMarks, drawFlow } from "./link.js";
 import {
   switchSystem, pickSystem, cancelPick, picking, letter, toast, musicBar, attractTick, attractStop, applyLook,
   drawCredit, TRANSITIONS, TRANSITION_NAMES, COLORS, BACKGROUNDS,
@@ -174,6 +177,9 @@ fliperos.input.on(ev => {
   S.lastInput = now();
   // Attract mode was running: back to where the person was; the button still counts.
   attractStop(draw);
+  // A FliperOS screen open: on the cabinet its buttons never come here; in a
+  // PC browser (fliperos.input.press), they go to it.
+  if (S.flow) { fliperos.flow.act(a); return; }
   if (S.box) {
     if (!ev.repeat || S.box === "filters" || S.box === "page") boxAct(a);
     return;
@@ -183,6 +189,7 @@ fliperos.input.on(ev => {
     // goes back; another button opens it and does what it does.
     if (a === "left" || a === "right") { fliperos.sound("move"); switchSystem(a === "right" ? 1 : -1, draw); return; }
     if (a === "b2") { fliperos.sound("back"); cancelPick(); return; }
+    if (a === "down" && S.devices.length) { cancelPick(); fliperos.sound("enter"); openDrives(); return; }
     pickSystem(draw).then(() => { if (a !== "b1") listAct(a, ev); });
     if (a === "b1") fliperos.sound("enter");
     return;
@@ -224,6 +231,19 @@ fliperos.on("credit", ev => {
   else if (ev.coin) toast("+ COIN");
   drawCredit();
 });
+// Playing with other cabinets: the network changed (a cable, a cabinet, a
+// party opened or closed). The list's ON THE NETWORK and marks follow.
+fliperos.on("parties", async ev => {
+  const others = S.net && S.net.others;
+  S.net = ev;
+  if (ev.others !== others) await refreshMarks();
+  if (!S.box) { const g = game(); build(g && g.id); draw(); }
+});
+// A disc went in or out, a cartridge reader was plugged.
+fliperos.on("media", ev => { S.devices = ev.devices || []; });
+// A FliperOS screen opened, changed or closed: while open, the buttons are
+// FliperOS's (no input comes here); this page only shows it.
+fliperos.on("flow", ev => drawFlow(ev.screen));
 // A new track of the music started.
 fliperos.on("music", ev => { if (ev.title) musicBar(ev.title); });
 // Errors of this page go to /opt/fliperos/logs/fliperos-ui.log.
@@ -259,7 +279,11 @@ fliperos.start().then(async boot => {
   await loadSystems();
   const keepCat = (boot.returned && saved.cat) || S.settings.system || (boot.frontend && boot.frontend.category);
   const keepId = (boot.returned && boot.returned.id) || saved.id || S.settings.game;
+  S.net = boot.link || null;
+  S.devices = boot.media || [];
   await openSystem(Math.max(0, S.cats.findIndex(c => c.key === keepCat)), keepId);
+  await refreshMarks();
+  drawFlow(boot.flow);
   if (boot.returned) { (saved.open || []).forEach(n => S.open.add(n)); build(keepId); }
   draw();
   const c = category();

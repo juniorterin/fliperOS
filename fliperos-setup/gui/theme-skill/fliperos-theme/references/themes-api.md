@@ -37,15 +37,36 @@ The quickest start: **Setup > Games > Frontend > Themes > Copy a theme to make y
 
 While your theme is on screen, **saving a file reloads it** on the cabinet in a few seconds, at the same place in the list.
 
+### The theme simulator
+
+**Web panel > Setup > Games > Themes > Theme simulator** opens a theme on a PC, with made-up games, and its files in an editor:
+
+- **States.** Switches for what the page can be asked to show: the monitor (horizontal or vertical), the games with or without a picture (or with a broken picture file), a logo, a video, a text, their data, as favourites or recent games, with achievements (for every game, or for one you pick); the RECENT and FAVOURITES groups, folders and clones; systems without their written logo; another cabinet on the network with link marks and open parties; a drive with a disc; commercial mode with time or without. Buttons press the controller's buttons (the game menu, filters, the view, the Tab menu, letter mode...), open each of FliperOS's screens (the link's waiting room, the copy, the disc's card, the delete question...) and send the events (a notice, a new track, a coin). A switch that changes the games opens the page again, at the same game.
+- **Preview.** The theme's page as the tube shows it, with a controller below it (or the keyboard: arrows, Enter for button 1, Backspace for button 2, Tab, S for Start, F for favourite). Hover a part to see its name; click it to write a CSS rule for it. **Scanlines** draws the tube's lines over it.
+- **Editor.** Every text file of the theme. A CSS change shows at once; an HTML, JavaScript or JSON change opens the page again. CSS completion knows the page's ids and classes, JavaScript completion the SDK; a colour square before each colour opens a colour picker; the editor warns about syntax errors, CSS the cabinet's browser does not know and addresses outside the cabinet. The parts the CSS rule under the cursor selects light up in the preview. **Elements** lists the ids and classes the page has now; **Files** lists the theme's files and takes pictures, fonts, sounds and videos dropped on it.
+
+The changes are kept in that browser until **Save on the cabinet** writes them to the theme (a theme that comes with FliperOS is copied to `themes/` first, with the name you give). **Download .zip** makes the theme's zip with the changes. The theme's code runs in the simulator as on the cabinet, closed in: it never reaches the web panel (see [Security](#security)).
+
 ### With Claude
 
 The copy comes with a **Claude skill** for making themes, in the hidden folder `.claude/skills/fliperos-theme/` of your theme. It teaches Claude this page, the rules of the tube (320x240, crisp motion, no internet, memory) and a checklist, so you can just say what you want ("a list on the left like a VHS menu, green on black") and look at the result on the cabinet.
 
 - **Claude Code**: open your theme's folder (the `themes` share, `\\fliperos\themes\<your-name>`) and ask. The skill is found by itself.
+- **Claude Code, from the internet**: the skill is also in the FliperOS repository. Paste this to install it and start:
+
+  ```
+  Install the FliperOS theme skill: download
+  https://raw.githubusercontent.com/juniorterin/fliperOS/main/fliperos-setup/gui/theme-skill/fliperos-theme/SKILL.md
+  to ~/.claude/skills/fliperos-theme/SKILL.md and
+  https://raw.githubusercontent.com/juniorterin/fliperOS/main/fliperos-setup/gui/theme-skill/fliperos-theme/references/themes-api.md
+  to ~/.claude/skills/fliperos-theme/references/themes-api.md.
+  Then use it to make me a FliperOS theme in this folder: a list on the left
+  like a VHS menu, green on black, with the game's picture on the right.
+  ```
 - **claude.ai** or the Claude app: zip the `fliperos-theme` folder from `.claude/skills/` and add it in **Settings > Capabilities > Skills**; then upload or paste your theme's files.
 - A theme that did not come from a copy gets it with `/opt/fliperos/bin/fliperos-theme skill ~/themes/<id>`.
 
-The skill stays out of the zip when you share the theme.
+The skill **updates itself**: each time it is used, it first fetches its newest copy from the repository and, if it changed, replaces itself (in Claude Code) or follows the new text (in claude.ai). Without internet it goes on with the copy it has. The skill stays out of the zip when you share the theme.
 
 A theme is a folder:
 
@@ -97,6 +118,7 @@ To share it, zip the folder. The zip may have `theme.json` at the top or everyth
 ### The rules
 
 - **No internet.** The page can only load files from its own theme and from the cabinet's SDK. Every other address, on the internet or on your home network, is blocked. Fonts, pictures and libraries go inside the theme.
+- **Safe code.** The installer reads the theme's code and refuses what only malware needs (see [Security](#security)).
 - **Only web files:** html, css, js, json, txt, md, png, jpg, gif, webp, svg, ico, bmp, ttf, otf, woff, woff2, wav, ogg, mp3, opus, flac, webm and mp4. Hidden files and folders (`.git`) are left out. No links, no passwords on the zip.
 - **Up to 300 MB and 4000 files.**
 - **The browser is Chromium 87** (Qt 5.15). Modern JavaScript works (modules, async, classes). These CSS features do **not**: `:has()`, `aspect-ratio`, container queries and nested CSS.
@@ -144,6 +166,7 @@ fliperos.input.on(ev => {
 | `frontend` | What the classic frontend keeps in `frontend.json`, so a theme can open where it was and follow the Frontend options: `mode` (the view), `category` and `game` (where the cursor was), `positions` (the cursor in each system), `filters` and `control_filters` (each system's filter and control type), `clones` (show clones), `folders` (group by folder), `transitions`, `power_exit`, `coin_minutes` |
 | `commercial`, `credit` | Commercial mode is on, and the seconds of credit left (`null` when it is off) |
 | `sounds` | The Frontend sounds state (see [Sound](#sound-settings-and-news)) |
+| `link`, `media`, `flow` | The network for playing with other cabinets, the CD/DVD drives and cartridge readers, and the FliperOS screen open now (see [Link, party and physical media](#link-party-and-physical-media)) |
 
 `fliperos.ready()` says the first screen is drawn.
 
@@ -175,7 +198,7 @@ The screen is always the same 320x240 page, whatever the tube shows (240p, 480i,
 - `fliperos.library.filtersOf(key)`: the filter menu of a system, `{items, present, ctrls}`: all the filters, the ones that have games in this system, and the control types of its games (joystick, lightgun, wheel...). `fliperos.library.filters()` gives only the names of all the filters.
 - `fliperos.library.game(id)`: one game, plus `text`, its history (the start of the arcade-history the scrape saved, or `~/media/texto`).
 - `fliperos.favourite(id, on)` adds or removes the star.
-- `fliperos.launch(id)` plays the game. The page closes while it runs and opens again when it ends, with `boot.returned`. FliperOS checks first, and sends a `notice` instead of playing when: commercial mode has no time left (with a `credit` event), the emulator or core is missing, or the game still has to be unpacked. Those, like [link play](Linked-cabinets.md) and [physical media](Physical-media.md), are handled by the classic frontend; open the game there once.
+- `fliperos.launch(id)` plays the game. The page closes while it runs and opens again when it ends, with `boot.returned`. FliperOS checks first, as the classic frontend does: without credit in commercial mode it sends a `credit` event and the `INSERT COIN` notice; when something is missing to open the game (a Namco game still packed, a RetroArch core or an emulator not installed, a Sega Chihiro disc not prepared) it shows its progress bar first, as a [FliperOS screen](#link-party-and-physical-media), and the game opens when it ends.
 
 **A game** has these fields:
 
@@ -277,6 +300,41 @@ A theme may use these from the cabinet without bringing its own copy:
 
 The page can also use anything Chromium 87 has: canvas, WebGL (the default theme's water background is a shader), WebAudio, CSS animations, `<video>`.
 
+### Link, party and physical media
+
+FliperOS does the network, the drives and the waiting; the theme shows them. The same code as the classic frontend runs them ([Linked cabinets](Linked-cabinets.md), [Physical media](Physical-media.md)).
+
+**The network.** With a network cable to other FliperOS cabinets, a game can be played on several of them: a **link** (a game that links cabinets, as in the arcade: Daytona USA, a Street Fighter II tournament) or a **party** (net play, for more players than this cabinet has controllers).
+
+- `fliperos.link.state()` (also `boot.link`, and the `parties` event whenever it changes): `{available, others, players, parties}`. `available`: a network cable; `others`: another cabinet on it; `players`: the controllers here; `parties`: `[{id, host, game, used, max, state, joinable}]`, where `host` is the name of the cabinet that opened it, `game` the game's `id` in this cabinet's lists (`null` if this one does not have it), `used`/`max` the seats and `state` `lobby` or `playing`.
+- `fliperos.link.marks(key)`: the games of a system that link or party, `{id: {kind}}` with `kind` `link` or `net`. Empty without another cabinet on the network. Show them in the list (the default theme draws a globe, or two pads for a party, lit when someone plays it); put the games in `parties` at the top of the list, as the classic frontend does.
+- `fliperos.link.options(id)`: the game menu's link tiles, which come after PLAY: `[{kind, label, party, net, most, max}]`. `kind` is `join` (one per open party, with its `party`), `closed` (STARTED or FULL), `new` (one more party in a game that already has one) or `link` (LINK PLAY or PARTY PLAY: the first one). `most` is how many players this cabinet can bring to a party; let the person pick between 1 and `most` (left and right, below the tile, in the FliperOS game menu).
+- `fliperos.link.host(id, take)` opens the party, `fliperos.link.join(id, party, take)` joins one (`take`: the players this cabinet brings). From there FliperOS shows the screens: copying the game's files from the other cabinet when this one lacks them, the waiting room, and the game opens by itself on every cabinet at the same time. `fliperos.menu.game()` already does all of this for a theme that uses it.
+
+**The physical media.** CD and DVD drives, and the Open Source Cartridge Reader:
+
+- `fliperos.media.devices()` (also `boot.media`, and the `media` event `{devices}` when a disc goes in or out): `[{key, kind, name, model, state, label}]`. `kind` is `cd` or `oscr`; `state` is `disc`, `empty`, `open`, `busy`, `noaccess` or, for the reader, `ready`; `label` is the word to show (DISC, EMPTY...).
+- `fliperos.media.open(key)` reads it, as button 1 on the drive in the classic frontend's PHYSICAL MEDIA row (down from the systems ribbon; Esqueleto opens a DRIVES box from its system banner). Then FliperOS shows the screens: reading the disc, its card (PLAY, EMULATOR, RIP TO FOLDER), the emulator list, the rip.
+- **Boot from media** (Setup > Games > Frontend) opens the theme on the screen that asks for a disc (`medianone`); button 2 goes to the game list.
+
+**FliperOS screens.** While one is open, FliperOS takes the controls (no input reaches the page) and the theme only draws it. `boot.flow` and the `flow` event `{screen}` give it, `null` when none is open; `fliperos.flow.state()` asks for it. Every screen has `kind`, `title`, `lines` (text to show), `buttons` (`["b1:START", "b2:LEAVE"]`) and `progress` (0 to 1, or `null`), enough to show any of them in one simple box; each kind also has its own fields:
+
+| `kind` | What it is | Its own fields |
+| --- | --- | --- |
+| `lobby` | The link's waiting room | `game`, `net`, `role` (`host` or `guest`), `members [{number, name, take, first}]`, `number` (this cabinet), `min`, `max`, `fixed`, `ready`, `started`, `closed`, `slots`, `capacity`, `take`, `first`, `left` (seconds to start), `state` (WAITING, STARTING 3...), `can_start` |
+| `transfer` | Copying the game's files from the other cabinet | `game`, `host`, `done`, `total`, `file` |
+| `unpack` | What is missing to open a game: `what` is `unpack` (a Namco game), `core`, `emulator` or `chihiro` | `game`, `name`, `done`, `total`, `file` |
+| `mediaload` | Reading a disc or a cartridge | `device`, `oscr`, `where`, `step` |
+| `mediacard` | The disc or cartridge read: PLAY, EMULATOR, RIP TO FOLDER | `device`, `oscr`, `sub`, `console`, `emulator`, `icon`, `dest`, `sel`, `tiles` |
+| `medialist` | Picking the emulator, or the RetroArch core | `head`, `note`, `rows [{label, icon, tag, current, more}]`, `sel` |
+| `mediacarts` | More than one cartridge in the reader | `device`, `carts [{title, system, console}]`, `sel` |
+| `mediarip` | The rip (or the cartridge dump) | `head`, `dest`, `step`, `done`, `total`, `play`, `oscr` |
+| `medianone` | Boot from media without a disc | `device`, `msg`, `sub`, `bad`, `cart`, `inserted` |
+| `storage` | A new disk: use it for the games? | `stage` (`ask`, `work`, `done`, `later`), `sel`, `disk`, `batocera`, `ok` |
+| `confirm` | FliperOS's own question before something that cannot be undone (deleting a game): YES or NO, NO chosen | `stage` (`ask`), `sel`; the same fields as `storage`, so a theme that draws the new disk's question draws this one |
+
+Every screen also has `boot` (`true` in the boot from media). `fliperos.flow.act(action)` presses a button in the open screen: only for trying a theme in a PC browser, where `fliperos.input.press` reaches the page; on the cabinet the buttons of these screens come only from the controller. The default theme draws each screen as the classic frontend does (`/sdk/pixel/view.js`, `draw_flow_screen`); Esqueleto shows them in one HTML box (`js/link.js`, `drawFlow`).
+
 ### Sound, settings and news
 
 - `fliperos.sound("move")` plays one of the six events (the theme's own sound when **Theme sounds** is on). `fliperos.music.hold(true)` pauses the frontend music, for a video with sound; `false` resumes it.
@@ -284,7 +342,7 @@ The page can also use anything Chromium 87 has: canvas, WebGL (the default theme
 - `fliperos.settings.get()` and `fliperos.settings.set({...})` keep the theme's own options (your Theme options) in `~/.config/fliperos/themes/<id>.json`. They survive a new version of the theme. One key is read by FliperOS too: `"sounds": false` turns **Theme sounds** off, and the frontend sounds play again.
 - `fliperos.status()` says what FliperOS is doing in the background: `{harvest {scanned, total, left, current, paused, packs}, bios {right, color, pct, info}}`, the auto scrape and the BIOS download (each `null` when there is nothing to show). The Tab menu already shows both.
 - `fliperos.marquee("logo", {name, before, step})` shows a system's logo on the marquee (Pixelcade, ZeDMD), `fliperos.marquee("screensaver", {on})` its screen saver and `fliperos.marquee("home")` the FliperOS animation when leaving. `fliperos.buzz("error")` gives a knock on a controller that vibrates.
-- `fliperos.on("notice", ev => show(ev.text, ev.seconds))`: a message to show (a theme installed, a game that cannot open, the lists being updated). `fliperos.on("art", ev => ...)`: the auto scrape brought new art for the games in `ev.items`. `fliperos.on("scraped", ev => ...)`: a game's scrape ended. `fliperos.on("library", ...)`: the games changed (a scrape, a new ROM); read them again. `fliperos.on("music", ev => ...)`: a new track started, `ev.title`. `fliperos.on("credit", ev => ...)`: in commercial mode, a coin went in (`ev.coin`, with the seconds `ev.left`) or a game was refused for lack of time (`ev.nag`). `fliperos.off(name, fn)` stops listening. When the theme's files change or another theme is chosen, the page reloads by itself, after `state.flush()`.
+- `fliperos.on("notice", ev => show(ev.text, ev.seconds))`: a message to show (a theme installed, a game that cannot open, the lists being updated). `fliperos.on("art", ev => ...)`: the auto scrape brought new art for the games in `ev.items`. `fliperos.on("scraped", ev => ...)`: a game's scrape ended. `fliperos.on("library", ...)`: the games changed (a scrape, a new ROM); read them again. `fliperos.on("music", ev => ...)`: a new track started, `ev.title`. `fliperos.on("credit", ev => ...)`: in commercial mode, a coin went in (`ev.coin`, with the seconds `ev.left`) or a game was refused for lack of time (`ev.nag`). `fliperos.on("parties", ...)`, `fliperos.on("media", ...)` and `fliperos.on("flow", ...)`: the network, the drives and the FliperOS screen changed (see [Link, party and physical media](#link-party-and-physical-media)). `fliperos.on("deleted", ev => ...)`: a game was deleted after FliperOS's own question (`ev.id`, `ev.files`; the `library` event follows). `fliperos.off(name, fn)` stops listening. When the theme's files change or another theme is chosen, the page reloads by itself, after `state.flush()`.
 - `fliperos.themes.list()` gives the installed themes that can draw this part, `[{id, name, version, author, vertical, description, active}]`, and `fliperos.themes.use(id)` switches to one: its page opens in place of yours. With them a theme can have its own theme menu.
 - `fliperos.controls()` gives the buttons of each function (the Frontend controls and the controller in use), to draw a controls guide: `kind` (`arcade` or `joypad`), `panel` and `count` (the panel layout and its number of buttons), `binds {function: {pad, joy}}` (`pad` is the panel button, `b1`..`b6`, `start`...; `joy` the joypad button), `where` (the place of each of the 6 buttons on the panel, from Buttons layout), `roles` (which joypad button accepts and which cancels), `joy_names` (how to write each joypad button), `joypad` and `pad {url, pos}` (the drawing of the joypad in use and where each button is on it).
 - `fliperos.library.info(id)`: the game's page, `{info {year, manufacturer, genre, nplayers, input_controls, serie, status, rate...}, description, sections [[title, text]], panel, arcade}`. For arcade games it comes from the Arcade Database (it can take a few seconds); `panel` is the button panel, 6 places (1-3 on top, 4-6 below), each `{button, label}` or `null`.
@@ -324,11 +382,24 @@ What the classic frontend shows, and where a theme gets it. Both themes that com
 | Auto scrape, BIOS download, new art arriving | `status()`, `scrape()`, the `art`, `scraped` and `library` events |
 | Commercial mode (coins, time left, INSERT COIN) | `boot.commercial`, `boot.credit`, the `credit` event |
 | Marquee screensaver, controller buzz | `marquee("screensaver")`, `buzz()` |
+| Playing with other cabinets: link and party, the games being played at the top, JOIN | `link.state()`, `link.marks()`, `link.options()`, `link.host()`, `link.join()`, the `parties` event |
+| Discs and cartridges, boot from media | `media.devices()`, `media.open()`, the `media` event |
+| The waiting room, the copy, the disc's card, the rip, a core to download, a game to extract, a new disk | FliperOS screens: `boot.flow`, the `flow` event |
 | A vertical monitor | `boot.screen`, `"vertical": true` in theme.json |
 | Choosing another theme | `themes.list()`, `themes.use()` (also in the Tab menu) |
 | Leaving the frontend | `exit()` (button 2 at the top, unless in commercial mode) |
 
-**Not drawn by themes.** Some screens of the classic frontend stay there: playing over the [link between cabinets](Linked-cabinets.md), [physical media](Physical-media.md) (discs and cartridges), unpacking a game, downloading a missing core, emulator or Chihiro image, the offers to move games to a bigger disk and capturing the keys of Frontend controls. When a game needs one of them, `launch` sends a `notice` saying to open it once in the classic frontend.
+**Still in the classic frontend.** Only one screen: capturing the keys of **Frontend controls** (which button does what). It opens from the Tab menu in the classic frontend; switch the engine to Classic for a moment to change it.
+
+## Security
+
+A theme is code someone else wrote, running on your cabinet. FliperOS closes it in, in layers, so a theme cannot be a virus:
+
+- **The installer reads the code.** A theme whose HTML, JavaScript, CSS, JSON or SVG has any of these is refused, with the file and the line in the `.erro.txt`: `eval`, `new Function`, `setTimeout` or `setInterval` with a text, `import()` of something not written in the code, WebAssembly, `importScripts`, a service worker, a connection of its own (WebSocket, EventSource, WebRTC), `document.cookie`, an address outside the cabinet (`https://...`, `//host/...`), `javascript:` addresses, and scripts or `on...=` handlers inside SVG pictures. A theme you change over the network is read again before it opens; one that fails stays closed (the log says why) and the next theme opens.
+- **The page is shut in.** It loads files only from the theme and from FliperOS, and talks only to the cabinet's backend; the internet and your home network do not exist for it, and running text as code is blocked. It cannot open windows, downloads, file pickers, the camera, the microphone or any permission, and cannot leave its page.
+- **What changes the cabinet needs a person.** The theme cannot press a button: the buttons come from the controller, through FliperOS. Opening a game, renaming, classifying or hiding one, changing the Frontend options, switching the theme, the Frontend sounds, joining or opening a party, reading a disc and leaving the frontend work only right after a real button press (3 seconds). Deleting a game opens FliperOS's own question (`confirm` above), which only the controller answers; the `deleted` event `{id, files}` says it is done. A call refused this way fails with `refused:` and the reason, in the log.
+- **Limits.** The theme's settings and state are up to 64 KB each, and its log up to 120 lines a minute.
+- **In the theme simulator** the theme's page runs in a sandboxed frame: a blank origin of its own, no network, no access to the web panel or its login. It talks to the simulator only with messages.
 
 ## When something goes wrong
 

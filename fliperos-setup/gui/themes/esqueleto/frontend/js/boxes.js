@@ -12,6 +12,7 @@
  *   page      the game's page (MORE, GAME INFO), its achievements, and the
  *             controls guide (which also opens the first time)
  *   ask       leaving the frontend
+ *   drives    the CD/DVD drives and cartridge readers (js/link.js)
  *
  * SDK: menu.items, favourite, library.info / game / achievements /
  * media, controls(), status(), marquee, exit, sound.
@@ -21,6 +22,7 @@ import { openSystem } from "./data.js";
 import { draw, notice } from "./views.js";
 import { stopVideo } from "./side.js";
 import { launch, toast } from "./fx.js";
+import { linkItems, linkLabel, linkPick, openDrives as drivesBox, drivesAct } from "./link.js";
 
 function show(id, title) {
   stopVideo();
@@ -66,6 +68,8 @@ let ctx = { items: [], at: 0, busy: false, game: null };
 export async function openGameMenu(g) {
   if (!g) return;
   const items = await fliperos.menu.items(g);     // PLAY, FAVOURITE, ACHIEVEMENTS, MORE
+  // With another cabinet on the network: JOIN, NEW, LINK PLAY or PARTY PLAY after PLAY (js/link.js).
+  items.splice(1, 0, ...(await linkItems(g)));
   if (game() !== g || S.box) return;
   ctx = { items, at: 0, busy: false, game: g };
   show("ctx", g.title);
@@ -76,9 +80,9 @@ export async function openGameMenu(g) {
 
 function drawCtx(spin) {
   const g = ctx.game;
-  const icon = it => (it.kind === "fav" ? (g.favourite ? "unfav" : "fav") : it.kind === "cheevos" ? "cheevos"
+  const icon = it => (it.icon ? it.icon : it.kind === "fav" ? (g.favourite ? "unfav" : "fav") : it.kind === "cheevos" ? "cheevos"
     : it.kind === "play" ? "play" : "more");
-  const label = it => (it.kind === "fav" ? (g.favourite ? "UNFAVOURITE" : "FAVOURITE") : up(it.label));
+  const label = it => (it.icon ? linkLabel(it) : it.kind === "fav" ? (g.favourite ? "UNFAVOURITE" : "FAVOURITE") : up(it.label));
   fillList($("ctx").querySelector(".box-list"), ctx.items.map(it => [icon(it), label(it)]), ctx.at);
   if (spin) {
     const i = ctx.items.findIndex(it => it.kind === "fav");
@@ -105,7 +109,13 @@ async function ctxFavourite() {
 function ctxAct(a) {
   if (ctx.busy) return;
   const n = ctx.items.length;
-  if (["up", "down", "left", "right"].includes(a)) {
+  const cur = ctx.items[ctx.at];
+  if ((a === "left" || a === "right") && cur.net && cur.most > 1 && cur.kind !== "closed") {
+    // A party item: left and right pick how many players this cabinet brings.
+    cur.take = Math.max(1, Math.min(cur.most, cur.take + (a === "right" ? 1 : -1)));
+    fliperos.sound("move");
+    drawCtx();
+  } else if (["up", "down", "left", "right"].includes(a)) {
     ctx.at = wrap(ctx.at + (a === "up" || a === "left" ? -1 : 1), n);
     fliperos.sound("move");
     drawCtx();
@@ -122,6 +132,8 @@ function ctxAct(a) {
       if (item.kind === "play") hide(() => launch(g, notice));
       else if (item.kind === "fav") { li.classList.remove("press"); ctxFavourite(); }
       else if (item.kind === "cheevos") hide(() => openAchievements(g));
+      else if (item.icon && item.kind === "closed") { li.classList.remove("press"); notice(up(item.label)); }
+      else if (item.icon) hide(() => linkPick(g, item));
       else hide(() => openPage(g));
     }, 180);
   }
@@ -338,8 +350,12 @@ function askAct(a) {
 
 // ── The buttons of the open box ─────────────────────────────────────
 
+// The DRIVES box (js/link.js), down on the system banner.
+export function openDrives() { return drivesBox(show); }
+
 export function boxAct(a) {
-  if (S.box === "ctx") ctxAct(a);
+  if (S.box === "drives") drivesAct(a, hide);
+  else if (S.box === "ctx") ctxAct(a);
   else if (S.box === "versions") versionsAct(a);
   else if (S.box === "filters") filtersAct(a);
   else if (S.box === "page") pageAct(a);

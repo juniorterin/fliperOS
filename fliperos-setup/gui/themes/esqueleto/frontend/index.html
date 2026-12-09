@@ -292,6 +292,40 @@
     </div>
     <footer class="keys"><i class="btn b3" data-n="3"></i><i class="btn b6" data-n="6"></i> SCROLL  <i class="btn b2" data-n="2"></i> CLOSE</footer>
   -->
+  <div id="drives" class="window box" hidden>
+    <p class="box-title"><span>PHYSICAL MEDIA</span></p>
+    <ol class="box-list"></ol>
+    <footer class="keys"></footer>
+  </div>
+  <!-- js/link.js openDrives(): down on the system banner. One row per CD/DVD
+       drive and cartridge reader; "ready" when it has a disc.
+    <ol class="box-list">
+      <li class="on ready"><img src="../icons/disc.svg" alt=""><span>DRIVE 1 HL-DT-ST DVDRAM</span><b>DISC</b></li>
+      <li class="waiting"><img src="../icons/cart.svg" alt=""><span>OSCR CART READER</span><b>READY</b></li>
+    </ol>
+  -->
+  <!-- FliperOS's own screens (js/link.js drawFlow): the link's waiting room
+       and copy, the disc being read, its card (PLAY, EMULATOR, RIP TO
+       FOLDER), the emulator list, the rip, the boot from media without a
+       disc, what is missing to open a game (a core to download...) and the
+       new disk question. FliperOS takes the buttons while it is open;
+       data-kind says which one it is.
+    <div id="flow" class="window box" data-kind="lobby">
+      <p class="box-title"><span>STREET FIGHTER II'</span></p>
+      <div class="flow-body">
+        <ol class="seats"><li class="lit you"><b>#1</b><span>PEAR</span></li><li><b>#2</b><span>...</span></li></ol>
+        <p class="state">WAITING</p>
+      </div>
+      <div class="flow-bar" hidden><i></i></div>
+      <footer class="keys"><i class="btn b2" data-n="2"></i> LEAVE</footer>
+    </div>
+  -->
+  <div id="flow" class="window box" hidden>
+    <p class="box-title"><span></span></p>
+    <div class="flow-body"></div>
+    <div class="flow-bar" hidden><i></i></div>
+    <footer class="keys"></footer>
+  </div>
   <div id="ask" class="window box" hidden>
     <p>EXIT FliperOS?</p>
     <footer class="keys"></footer>

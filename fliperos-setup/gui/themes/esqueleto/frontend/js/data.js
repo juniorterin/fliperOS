@@ -15,6 +15,7 @@
  * header it is in), folder}.
  */
 import { S, wrap, category, frontend, up } from "./state.js";
+import { partiesOf, refreshMarks } from "./link.js";
 
 let loading = 0;   // to drop the answer of a list that is no longer wanted
 
@@ -46,6 +47,8 @@ export async function openSystem(i, keepId) {
   S.at = 0;
   S.top = 0;
   build(keepId);
+  // The link marks of the new system (js/link.js), without holding the list.
+  refreshMarks().catch(() => {});
 }
 
 // The rows of the screen, from S.all, the view and the Frontend options.
@@ -78,6 +81,13 @@ export function build(keepId) {
   }
   const rows = [];
   if (list) {
+    // ON THE NETWORK: the games other cabinets play now (js/link.js). Open
+    // from the start: button 1 on one opens its menu, with JOIN.
+    const playing = games.filter(g => partiesOf(g).length);
+    if (playing.length) {
+      rows.push({ kind: "head", key: "net", label: "ON THE NETWORK", count: playing.length, open: !S.groups.has("net-closed") });
+      if (!S.groups.has("net-closed")) playing.forEach(g => rows.push({ kind: "game", game: g, level: 0, clones: [], group: "net" }));
+    }
     // RECENT and FAVOURITES: a header, and its games when open.
     const groups = [["recent", "RECENT", S.recent.map(id => games.find(g => g.id === id)).filter(Boolean)],
       ["fav", "FAVOURITES", games.filter(g => g.favourite)]];
@@ -119,7 +129,9 @@ export function toggleRow() {
   const r = S.rows[S.at];
   if (!r) return false;
   if (r.kind === "head") {
-    if (S.groups.has(r.key)) S.groups.delete(r.key); else S.groups.add(r.key);
+    // (ON THE NETWORK starts open: its key in S.groups is the closed one.)
+    const key = r.key === "net" ? "net-closed" : r.key;
+    if (S.groups.has(key)) S.groups.delete(key); else S.groups.add(key);
     build();
     return true;
   }
@@ -137,6 +149,7 @@ export function closeOne() {
   const r = S.rows[S.at];
   if (!r || r.kind !== "game") return false;
   const head = key => { build(); S.at = Math.max(0, S.rows.findIndex(x => x.kind === "head" && x.key === key)); };
+  if (r.group === "net") { S.groups.add("net-closed"); head("net"); return true; }
   if (r.group) { S.groups.delete(r.group); head(r.group); return true; }
   if (r.level) { S.open.delete(r.parent.name); build(r.parent.id); return true; }
   if (r.folder && S.groups.has(r.folder)) { S.groups.delete(r.folder); head(r.folder); return true; }

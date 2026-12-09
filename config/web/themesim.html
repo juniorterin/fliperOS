@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<!--
+  The theme simulator of the web panel (Setup > Games > Themes > Theme
+  simulator): a theme's own page with made-up games (themesim-data.js),
+  every state a switch away, and the theme's files in an editor (CodeMirror,
+  codemirror.js). A CSS change shows at once; HTML and JavaScript reload the
+  page. Saving writes the files to the theme on the cabinet.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FliperOS - Theme simulator</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="themesim.css">
+<script src="codemirror.js"></script>
+<script src="/sdk/sim/cabinet.js"></script>
+<script src="themesim.js" defer></script>
+</head>
+<body>
+<header id="bar">
+  <a class="brand" href="/" title="Web panel"><img src="icon.svg" alt=""><span>Fliper<b>OS</b></span></a>
+  <h1 data-t="title">Theme simulator</h1>
+  <label class="pick"><span data-t="base">Theme</span> <select id="base"></select></label>
+  <span class="grow"></span>
+  <button id="b-save" type="button" class="main" data-t="save">Save on the cabinet</button>
+  <button id="b-zip" type="button" data-t="zip">Download .zip</button>
+  <button id="b-lang" type="button">PT</button>
+</header>
+
+<main id="sim">
+  <!-- The states: every switch changes the page in the preview. -->
+  <aside id="states"></aside>
+
+  <!-- The preview: the theme's page, as the tube shows it. -->
+  <section id="preview">
+    <div id="screen-wrap">
+      <div id="screen">
+        <!-- sandbox: the theme's code runs with an empty origin of its own,
+             no network and no access to this page (it talks by postMessage) -->
+        <iframe id="frame" title="FliperOS frontend" sandbox="allow-scripts"></iframe>
+        <div id="hl"></div>
+        <div id="scan"></div>
+      </div>
+    </div>
+    <div id="pick"><code id="pick-sel"></code><span id="pick-hint" data-t="pick_hint">Hover the screen to see what each part is called; click to write a rule for it.</span></div>
+    <div id="pad"></div>
+  </section>
+
+  <!-- The theme's files. -->
+  <section id="code">
+    <nav id="tabs">
+      <select id="file"></select>
+      <button type="button" data-tab="edit" class="on" data-t="edit">Editor</button>
+      <button type="button" data-tab="ref" data-t="ref">Elements</button>
+      <button type="button" data-tab="files" data-t="files">Files</button>
+      <span class="grow"></span>
+      <span id="dirty"></span>
+      <span id="lint-count"></span>
+    </nav>
+    <div id="pane-edit" class="pane on"></div>
+    <div id="pane-ref" class="pane"></div>
+    <div id="pane-files" class="pane"></div>
+  </section>
+</main>
+<div id="toast" hidden></div>
+</body>
+</html>

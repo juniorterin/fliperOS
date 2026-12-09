@@ -6,10 +6,11 @@ import { LOCALES, LOCALE_SEGMENT, OG_LOCALE, localeFromSegment, messages, pagePa
 import { getRepoStats } from '@/lib/github';
 import { mediaMap, pickMedia } from '@/lib/media';
 import { getScreenshots } from '@/lib/screenshots';
-import { PAGE_SHOTS, PAGE_SLUGS, SITE_URL, isPageSlug, latestIsoUrl, type PageSlug } from '@/lib/site';
+import { FRONTEND_VIDEOS, PAGE_SHOTS, PAGE_SLUGS, SITE_URL, isPageSlug, latestIsoUrl, type PageSlug } from '@/lib/site';
 import { Crt } from '@/sections/Crt';
 import { Emulators } from '@/sections/Emulators';
 import { FeatureRows } from '@/sections/FeatureRows';
+import { Frontends, ThemeCallout } from '@/sections/Frontends';
 import { Footer } from '@/sections/Footer';
 import { MultiMonitor } from '@/sections/MultiMonitor';
 import { OpenHardware } from '@/sections/OpenHardware';
@@ -41,6 +42,7 @@ const SECTIONS: Record<PageSlug, ReactNode> = {
       <MultiMonitor />
     </>
   ),
+  frontends: null,
   'web-panel': <WebPanel />,
   emulators: <Emulators />,
   link: null,
@@ -128,8 +130,13 @@ export default async function DetailPage({ params }: PageProps<'/[lang]/[page]'>
       <div className="lg:pl-64">
       <main id="main">
         <PageHero page={page} downloadUrl={stats?.release?.iso ?? latestIsoUrl()} />
+        {page === 'frontends' ? <ThemeCallout /> : null}
         <FeatureRows page={page} media={rowMedia} />
-        {SECTIONS[page]}
+        {page === 'frontends' ? (
+          <Frontends covers={Object.fromEntries(pickMedia(media, FRONTEND_VIDEOS.map((v) => v.cover)).map((m) => [m.id, m]))} />
+        ) : (
+          SECTIONS[page]
+        )}
         <PageEnd page={page} screens={pickMedia(media, PAGE_SHOTS[page])} />
       </main>
       <Footer />

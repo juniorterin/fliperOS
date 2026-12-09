@@ -558,7 +558,140 @@ class BackgroundTests(unittest.TestCase):
 
     def test_a_game_pauses_the_auto_scrape(self):
         source = (GUI / 'fliperos-ui').read_text()
-        self.assertRegex(source, r'self\.harvest\.paused = True\n        try:\n            ended = self\.launcher\.play\(argv\)')
+        self.assertRegex(source, r'self\.harvest\.paused = True\n        self\.flow\.in_game = True\n        try:\n'
+                                 r'            ended = self\.launcher\.play\(argv\)')
+
+
+class FlowTests(unittest.TestCase):
+    """O link, a party, a midia fisica e as barras (gui/uiflow.py): a logica do
+    frontend classico, com o estado em JSON para o tema desenhar."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fe = load('fliperos_frontend_flow', GUI / 'fliperos-frontend')
+        import uiflow
+        uiflow.borrow(cls.fe)
+        cls.uiflow = uiflow
+
+    def setUp(self):
+        import types
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        net = Path(self.tmp.name) / 'net.json'
+        net.write_text(json.dumps({'table': [
+            {'v': 1, 'id': 'a1', 'name': 'PEAR', 'ip': '10.9.9.2', 'game': 'sf2', 'system': 'mame', 'link': 'netplay',
+             'party': 'a1', 'slot': 1, 'take': 1, 'max': 4, 'state': 'lobby'}]}))
+        self.events, self.notices = [], []
+        games = {'mame:sf2': {'Name': 'sf2', 'Title': 'Street Fighter II', '_system': {'key': 'mame', 'emu': 'mame'}},
+                 'mame:pacman': {'Name': 'pacman', 'Title': 'Pac-Man', '_system': {'key': 'mame', 'emu': 'mame'}}}
+        lib = types.SimpleNamespace(systems=[{'key': 'mame', 'emu': 'mame'}], command=lambda g: ['mame', g['Name']],
+                                    rom_files=lambda g: [])
+        self.be = types.SimpleNamespace(
+            lib=lib, fedata=load('fedata_flow', GUI / 'fedata.py'), cfg={}, ready=True,
+            launcher=types.SimpleNamespace(commercial=False, locked=lambda: False),
+            find=games.get, event=lambda name, **d: self.events.append((name, d)),
+            notice=lambda text, seconds=None: self.notices.append(text), alert=self.notices.append,
+            index={}, input=types.SimpleNamespace(), ran=[])
+        self.be.run_game = lambda argv, g=None: self.be.ran.append(argv)
+        env = mock.patch.dict(os.environ, {'FLIPEROS_HOME': self.tmp.name})
+        env.start()
+        self.addCleanup(env.stop)
+        with mock.patch.dict(os.environ, {'FLIPEROS_LINK_FAKE': str(net)}):
+            self.flow = self.uiflow.Flow(self.be, self.fe)
+        self.flow.devices = []
+
+    def test_nothing_open(self):
+        self.assertIsNone(self.flow.snapshot())
+        self.assertFalse(self.flow.active())
+
+    def test_the_confirm_question_answers_only_yes(self):
+        # FliperOS's own question (deleting a game): NO chosen; only button 1 on YES runs it.
+        done = []
+        self.flow.ask("DELETE THIS GAME?", ["PAC-MAN"], lambda: done.append(1))
+        snap = self.flow.snapshot()
+        self.assertEqual((snap['kind'], snap['stage'], snap['sel'], snap['buttons']), ('confirm', 'ask', 1, ['YES', 'NO']))
+        self.flow.act('b1')                 # on NO: closes, nothing done
+        self.assertEqual((done, self.flow.active()), ([], False))
+        self.flow.ask("DELETE THIS GAME?", ["PAC-MAN"], lambda: done.append(1))
+        self.flow.act('left')
+        self.flow.act('b1')
+        self.assertEqual((done, self.flow.active()), ([1], False))
+        self.flow.ask("DELETE THIS GAME?", ["PAC-MAN"], lambda: done.append(2))
+        self.flow.act('esc')
+        self.assertEqual(done, [1])
+
+    def test_the_network_and_the_party(self):
+        st = self.flow.link_state()
+        self.assertTrue(st['available'] and st['others'])
+        self.assertEqual(st['parties'], [{'id': 'a1', 'host': 'PEAR', 'game': 'mame:sf2', 'used': 1, 'max': 4,
+                                          'state': 'lobby', 'joinable': True}])
+        with mock.patch.object(self.uiflow.Flow, 'link_kind', lambda self, g: 'net' if g['Name'] == 'sf2' else None):
+            self.assertEqual(self.flow.link_marks([self.be.find('mame:sf2'), self.be.find('mame:pacman')]),
+                             {'mame:sf2': {'kind': 'net'}})
+        prof = {'netplay': True, 'max': 4, 'players': 4, 'min': 2}
+        with mock.patch.object(self.uiflow.Flow, 'link_profile', lambda self, g: prof):
+            tiles = self.flow.link_options(self.be.find('mame:sf2'))
+        self.assertEqual([t['kind'] for t in tiles], ['join', 'new'])
+        self.assertEqual(tiles[0]['party']['host'], 'PEAR')
+        self.assertEqual(tiles[0]['label'], 'JOIN PARTY')
+        # O aviso de quem comecou a jogar, uma vez so.
+        self.flow.link_tick(time.monotonic())
+        self.flow.link_tick(time.monotonic())
+        self.assertEqual([n for n in self.notices if 'IS PLAYING' in n], ['PEAR IS PLAYING STREET FIGHTER II'])
+        self.assertEqual([e for e, _ in self.events].count('parties'), 1)
+
+    def test_a_missing_core_shows_the_bar_and_the_keys_go_to_it(self):
+        with mock.patch.object(self.fe, 'missing_core', lambda argv: '/cores/fbneo_libretro.so'), \
+                mock.patch.object(self.uiflow.Flow, 'fetch_start', lambda self, *a, **k: setattr(self, 'overlay', 'unpack')
+                                  or setattr(self, 'ov', {'kind': 'core', 'title': 'DOWNLOADING', 'game': a[0],
+                                                          'progress': (30, 100, 'fbneo'), 'cancel': __import__('threading').Event()})):
+            self.flow.launch(None, self.be.find('mame:sf2'))
+        self.assertEqual(self.be.ran, [])
+        s = self.flow.snapshot()
+        self.assertEqual((s['kind'], s['what'], s['title'], s['progress']), ('unpack', 'core', 'DOWNLOADING', 0.3))
+        self.assertEqual(s['buttons'], ['b2:CANCEL'])
+        self.flow.act('esc')
+        self.assertTrue(self.flow.ov['cancel'].is_set())
+
+    def test_a_game_with_nothing_missing_opens(self):
+        with mock.patch.object(self.fe, 'missing_core', lambda argv: None), \
+                mock.patch.object(self.fe, 'missing_emulator', lambda argv: None), \
+                mock.patch.object(self.fe, 'missing_chihiro_image', lambda argv: None):
+            self.flow.launch(None, self.be.find('mame:pacman'))
+        self.assertEqual(self.be.ran, [['mame', 'pacman']])
+
+    def test_the_disc_card(self):
+        d = {'key': 'sr0', 'kind': 'cd', 'name': 'DRIVE 1', 'model': 'DVD', 'dev': '/dev/sr0', 'state': 'disc', 'label': 'DISC'}
+        self.flow.devices = [d]
+        option = {'id': 'duckstation', 'label': 'DUCKSTATION', 'icon': 'duckstation', 'folder': 'ps1', 'core': None}
+        with mock.patch.object(self.flow.fm, 'pick', lambda console, saved=None: option):
+            self.assertTrue(self.flow.media_card(d, {'console': 'psx', 'name': 'Sony PlayStation', 'serial': 'SLUS-00594',
+                                                     'title': 'Metal Gear Solid'}))
+        s = self.flow.snapshot()
+        self.assertEqual((s['kind'], s['title'], s['emulator'], s['sel']), ('mediacard', 'Metal Gear Solid', 'DUCKSTATION', 0))
+        self.assertEqual(s['tiles'], ['PLAY', 'EMULATOR', 'RIP TO FOLDER'])
+        self.flow.act('right')
+        self.assertEqual(self.flow.snapshot()['sel'], 1)
+        self.flow.act('b2')
+        self.assertIsNone(self.flow.snapshot())
+        self.assertEqual(self.flow.devices_state(), [{'key': 'sr0', 'kind': 'cd', 'name': 'DRIVE 1', 'model': 'DVD',
+                                                      'state': 'disc', 'label': 'DISC'}])
+
+    def test_boot_from_media_asks_for_the_disc(self):
+        with mock.patch.dict(os.environ, {'FLIPEROS_LINK_FAKE': ''}):
+            flow = self.uiflow.Flow(self.be, self.fe, boot_media='sr0')
+        s = flow.snapshot()
+        self.assertEqual((s['kind'], s['msg'], s['boot']), ('medianone', 'NO DISC', True))
+        self.assertIn('b2:GAME LIST', s['buttons'])
+        flow.act('b2')
+        self.assertIsNone(flow.snapshot())
+
+    def test_the_backend_sends_the_keys_and_the_screens(self):
+        ui = (GUI / 'fliperos-ui').read_text()
+        self.assertIn('elif self.flow.active() and a != "coin":\n', ui)
+        self.assertIn('"flow": self.flow.snapshot(), "media": self.flow.devices_state(), "link": self.flow.link_state()', ui)
+        session = (ROOT / 'config/fliperos-session').read_text()
+        self.assertIn('[[ $_name == physical ]] && ui+=(--media)', session)
 
 
 class SoundsTests(unittest.TestCase):
@@ -688,10 +821,10 @@ class MenuTests(unittest.TestCase):
 
     def test_the_sdk_brings_the_menu_and_the_drawing_library(self):
         sdk = (GUI / 'sdk/fliperos.js').read_text()
-        for src in ('/sdk/pixel/assets.js', '/sdk/pixel/pg.js', '/sdk/pixel/theme.js', '/sdk/pixel/view.js',
-                    '/sdk/menu/menu.js'):
-            self.assertIn(src, sdk)
-            self.assertTrue((GUI / src.lstrip('/')).is_file(), src)
+        # (beside fliperos.js: the same path on the cabinet and in the simulator)
+        for src in ('pixel/assets.js', 'pixel/pg.js', 'pixel/theme.js', 'pixel/view.js', 'menu/menu.js'):
+            self.assertIn('"%s"' % src, sdk)
+            self.assertTrue((GUI / 'sdk' / src).is_file(), src)
         view = (GUI / 'sdk/pixel/view.js').read_text()
         self.assertIn('Object.assign(V, { draw_options, draw_sounds, draw_sndpick, draw_hidden, draw_classify, '
                       'draw_rename,', view)
@@ -800,7 +933,7 @@ class DocsTests(unittest.TestCase):
         names = EsqueletoTests.sdk_names
         self.assertDocumented(names('const fliperos = {') - {'_menuInput'})
         for block in ('    library: {', '    input: {', '    menu: {', '    state: {', '    settings: {',
-                      '    themes: {', '    music: {'):
+                      '    themes: {', '    music: {', '    link: {', '    media: {', '    flow: {'):
             self.assertDocumented(names(block))
 
     def test_every_event_media_and_boot_field(self):
@@ -896,6 +1029,142 @@ class SystemFactsTests(unittest.TestCase):
             # Os que a tabela nao tem: a Chihiro (pela pasta), e um grupo da pessoa (None).
             self.assertEqual(be.system_facts({'key': 'chihiro', 'name': 'Sega Chihiro'})['maker'], 'Sega')
             self.assertIsNone(be.system_facts({'key': 'custom/Grupo 1', 'name': 'Grupo 1'}))
+
+
+class SecurityTests(ThemeEnv):
+    """Um tema nao vira virus (docs/wiki/Themes.md, "Security"): o instalador
+    le o codigo, o backend so muda o gabinete depois de um botao de verdade e
+    apagar um jogo passa pela pergunta do proprio FliperOS."""
+
+    def test_the_code_check(self):
+        bad = {'a.js': 'const x = eval("1");', 'b.js': 'new Function("return 1")', 'c.js': 'setTimeout("go()", 1)',
+               'd.js': 'import(name)', 'e.js': 'WebAssembly.instantiate(b)', 'f.js': 'new WebSocket("ws://h")',
+               'g.js': 'navigator.serviceWorker.register("sw.js")', 'h.js': 'document.cookie',
+               'i.css': 'a { background: url(//evil.example/x.png) }', 'j.html': '<a href="javascript:x()">',
+               'k.html': '<script>setInterval("x()", 9)</script>', 'l.svg': '<svg onload="x()"></svg>',
+               'm.svg': '<svg><script>x()</script></svg>', 'n.js': 'fetch("https://evil.example/")'}
+        for name, text in bad.items():
+            self.assertTrue(theme.scan_code(name, text), name)
+        good = {'a.js': '// eval(x) in a comment\nconst s = "a // b"; import("./mod.js"); fetch("img.png")',
+                'b.svg': '<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>', 'c.css': '/* https://x.y */ a{}',
+                'd.html': '<!-- https://x.y --><script src="main.js"></script>', 'e.png': 'eval(1)'}
+        for name, text in good.items():
+            self.assertIsNone(theme.scan_code(name, text), name)
+        self.assertEqual(theme.scan_code('x.js', 'let a;\n\neval(1)'), 'x.js:3: eval')
+        # Os temas que vem com o FliperOS passam.
+        for folder in ('esqueleto', 'fliperos'):
+            self.assertIsNone(theme.scan_folder(str(SYSTEM_THEMES / folder)), folder)
+
+    def test_the_installer_refuses_bad_code(self):
+        files = good_files()
+        files['frontend/main.js'] = 'fliperos.ready(); eval(atob("..."));'
+        z = self.zip(files=files)
+        with self.assertRaises(theme.Bad) as cm:
+            theme.install(str(z))
+        self.assertEqual(cm.exception.code, 'code')
+        self.assertIn('frontend/main.js:1: eval', cm.exception.text('en'))
+        self.assertFalse((self.themes / 'neon').exists())
+
+    def backend(self):
+        loader = SourceFileLoader('fliperos_ui_guard', str(GUI / 'fliperos-ui'))
+        ui = importlib.util.module_from_spec(importlib.util.spec_from_loader('fliperos_ui_guard', loader))
+        loader.exec_module(ui)
+        be = ui.Backend.__new__(ui.Backend)
+        be.pressed, be.log_times = {}, []
+        return be, ui
+
+    def test_the_backend_wants_a_real_press(self):
+        be, ui = self.backend()
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('FLIPEROS_UI_DEV', None)
+            for call, args in (('launch', {'id': 'x'}), ('edit', {}), ('hide', {}), ('theme', {'id': 'x'}), ('exit', {}),
+                               ('frontend', {'data': {'commercial': True}}), ('link', {'op': 'host'}),
+                               ('media', {'op': 'open'}), ('sounds', {'op': 'apply'})):
+                with self.assertRaises(PermissionError, msg=call):
+                    be.guard(call, args)
+            # Onde o cursor esta e o estado da rede: sem botao.
+            be.guard('frontend', {'data': {'category': 'mame', 'game': 'pacman', 'positions': {}}})
+            be.guard('link', {'op': 'state'})
+            be.guard('favourite', {'id': 'x', 'on': True})
+            # As teclas das telas do FliperOS so vem do controle.
+            with self.assertRaises(PermissionError):
+                be.guard('flow', {'op': 'act', 'action': 'b1'})
+            be.pressed['b1'] = time.monotonic()
+            be.guard('launch', {'id': 'x'})
+            be.pressed['b1'] = time.monotonic() - 10
+            with self.assertRaises(PermissionError):
+                be.guard('launch', {'id': 'x'})
+            # O tamanho do que o tema guarda e o ritmo do log.
+            with self.assertRaises(PermissionError):
+                be.guard('settings', {'data': {'x': 'y' * (70 << 10)}})
+            for _ in range(be.LOG_PER_MINUTE):
+                be.guard('log', {'text': 'x'})
+            with self.assertRaises(PermissionError):
+                be.guard('log', {'text': 'x'})
+        with mock.patch.dict(os.environ, {'FLIPEROS_UI_DEV': '1'}):
+            be.guard('launch', {'id': 'x'})
+
+    def test_delete_goes_through_fliperos_question(self):
+        ui = (GUI / 'fliperos-ui').read_text()
+        block = ui[ui.index('        if call == "delete":'):ui.index('        if call == "hide":')]
+        self.assertIn('self.flow.ask(', block)
+        self.assertNotIn('n = self.lib.delete(g)\n            self.index.clear()\n            return n', block)
+        self.assertIn('confirm: draw_storage', (GUI / 'sdk/pixel/view.js').read_text())
+        self.assertIn('confirm(body, s)', (SYSTEM_THEMES / 'esqueleto/frontend/js/link.js').read_text())
+
+
+class SimulatorTests(unittest.TestCase):
+    """O simulador de temas do painel (config/web/themesim.*): a pagina do
+    tema num quadro sandbox, sem rede, que so fala por mensagens."""
+
+    def test_every_flow_screen_and_the_files(self):
+        data = (GUI / 'sdk/sim/cabinet.js').read_text()
+        flows = set(re.findall(r'^    ([a-z]+): \{ kind: "\1"', data, re.M))
+        kinds = set(re.findall(r'o == "([a-z]+)"', (GUI / 'uiflow.py').read_text()))
+        self.assertEqual(flows, kinds)
+        html = (ROOT / 'config/web/themesim.html').read_text()
+        for src in ('codemirror.js', 'themesim.js', 'themesim.css'):
+            self.assertIn(src, html)
+            self.assertTrue((ROOT / 'config/web' / src).is_file(), src)
+        self.assertIn('src="/sdk/sim/cabinet.js"', html)
+        self.assertIn('sandbox="allow-scripts"', html)
+        self.assertNotIn('allow-same-origin', html)
+        self.assertTrue((ROOT / 'config/web/codemirror-LICENSE.txt').is_file())
+        sim = (ROOT / 'config/web/themesim.js').read_text()
+        self.assertNotIn('contentDocument', sim)
+        self.assertIn('e.source !== frameWin()', sim)
+        sdk = (GUI / 'sdk/fliperos.js').read_text()
+        self.assertIn('/^\\/simview\\//.test(location.pathname)', sdk)
+
+    def test_the_panel_serves_the_theme_with_the_drafts(self):
+        web = load('fliperos_web_sim', ROOT / 'config/fliperos-web')
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / 'neon'
+            (folder / 'frontend').mkdir(parents=True)
+            (folder / 'frontend/index.html').write_text('<p>neon</p>')
+            (folder / 'style.css').write_text('x')
+            fake = mock.Mock()
+            fake.themes.return_value = {'neon': {'id': 'neon', 'path': str(folder), 'origin': 'user'}}
+            fake.scan_code = theme.scan_code
+            with mock.patch.object(web, 'GUI', str(GUI)), mock.patch.object(web, 'theme_module', return_value=fake):
+                self.assertTrue(web.sim_file('/sdk/fliperos.js')[0])
+                key = web.sim_key()
+                view = '/simview/%s/theme/neon/' % key
+                self.assertEqual(web.sim_file(view + 'frontend/index.html'), (str((folder / 'frontend/index.html').resolve()), None))
+                web.SIM_DRAFTS[('neon', 'style.css')] = b'y'
+                self.assertEqual(web.sim_file(view + 'style.css'), (None, b'y'))
+                web.SIM_DRAFTS.clear()
+                for bad in ('/theme/neon/style.css', '/simview/wrong/theme/neon/style.css', view + '../neon/style.css',
+                            '/sdk/../fliperos-ui', '/simview/%s/theme/other/style.css' % key, view + '.hidden', '/etc/passwd'):
+                    self.assertEqual(web.sim_file(bad), (None, None), bad)
+                # Nenhuma conexao do quadro (nem com o painel).
+                self.assertIn('connect-src blob: data:', web.SIM_HEADERS['Content-Security-Policy'])
+                # Gravar: so um tema da pessoa, so texto do tema, sem sair da pasta, sem codigo recusado.
+                self.assertTrue(web.sim_save('neon', {'style.css': 'z', 'frontend/new.js': 'k'}))
+                self.assertEqual((folder / 'style.css').read_text(), 'z')
+                for files in ({'../x.css': 'a'}, {'a.exe': 'a'}, {'.git/config': 'a'}, {'frontend/x.js': 'eval(1)'}):
+                    with self.assertRaises(ValueError):
+                        web.sim_save('neon', files)
 
 
 class ShellTests(unittest.TestCase):

@@ -64,9 +64,18 @@
       shot: false, abs_now: clock(), media: new Map(), cheevos_: null,
       mediaUrl(game, kind) { return sdk.library.media(game, kind); },
       cheevos(g) { return this.cheevos_ && this.cheevos_.total ? this.cheevos_ : null; },
+      // The link tiles (fliperos.link.options: JOIN, STARTED/FULL, NEW, LINK
+      // PLAY or PARTY PLAY) after PLAY; ov.take is the players picked below.
+      link_tiles: [],
       popup_tiles() {
         const g = this.game();
         const tiles = [{ kind: "play", label: "PLAY" }];
+        const pick = this.overlay === "popup" && this.ov ? this.ov.take : null;
+        for (const t of this.link_tiles) {
+          const most = t.most || 1;
+          tiles.push(Object.assign({}, t, { lit: t.kind === "join" || t.kind === "closed",
+            take: Math.min(pick || most, most) }));
+        }
         tiles.push({ kind: "fav", label: g && g.Favourite === "1" ? "UNFAVOURITE" : "FAVOURITE" });
         if (g && this.cheevos(g)) tiles.push({ kind: "cheevos", label: "ACHIEVEMENTS" });
         tiles.push({ kind: "more", label: "MORE" });
@@ -78,6 +87,8 @@
       m.overlay = "popup";
       m.ov = { sel: 0, t0: clock(), keep_dim: !!opts.keep_dim };
       sdk.library.cheevos(g.id).then(c => { if (m && c && c.have != null) m.cheevos_ = c; }).catch(() => {});
+      // Another cabinet on the network: the game's link tiles come in after PLAY.
+      sdk.link.options(g.id).then(list => { if (m && Array.isArray(list)) m.link_tiles = list; }).catch(() => {});
     } else {
       const rows = optionRows();
       m.ov = { sel: m.game_ ? 0 : rows[5] };
@@ -219,7 +230,14 @@
     const n = tiles.length;
     const tile = tiles[((ov.sel % n) + n) % n];
     const now = clock();
-    if (a === "left" || a === "right") ov.sel = (ov.sel + (a === "right" ? 1 : -1) + n) % n;
+    // On a net play tile with more than one controller here, down goes to the
+    // players (row): left and right pick how many this cabinet brings; up goes back.
+    const more = tile.net && (tile.most || 1) > 1;
+    if (ov.row && !more) ov.row = 0;
+    if (a === "down" && more) ov.row = 1;
+    else if (a === "up") ov.row = 0;
+    else if ((a === "left" || a === "right") && ov.row) ov.take = Math.max(1, Math.min(tile.most, tile.take + (a === "right" ? 1 : -1)));
+    else if (a === "left" || a === "right") ov.sel = (ov.sel + (a === "right" ? 1 : -1) + n) % n;
     else if (a === "b2" || a === "esc") ov.act = ["back", now];
     else if (a === "b4") toggleFav().then(on => { if (m) ov.burst = [clock(), !!on]; });
     else if (a === "b1") {
@@ -227,6 +245,7 @@
       else if (tile.kind === "fav") toggleFav().then(on => { if (m) ov.act = ["fav", clock(), !!on]; });
       else if (tile.kind === "more") ov.act = ["more", now];
       else if (tile.kind === "cheevos") openCheevos();
+      else if (["link", "new", "join", "closed"].includes(tile.kind)) { ov.act = [tile.kind, now]; ov.act_tile = tile; }
       else m.say(tile.label);
     }
   }
@@ -237,7 +256,23 @@
     const [kind, start] = ov.act;
     if (now - start < V.pop_time(kind)) return;
     if (kind === "more") openMore();
+    else if (["link", "new", "join", "closed"].includes(kind)) linkEffect(kind);
     else close();
+  }
+
+  // A link tile's effect: open the party (LINK PLAY, NEW) or join one (JOIN):
+  // the menu closes and FliperOS shows the waiting room (fliperos.flow);
+  // STARTED/FULL only says so (the menu stays).
+  function linkEffect(kind) {
+    const tile = m.ov.act_tile;
+    m.ov.act = null; m.ov.act_tile = null;
+    if (!tile) return;
+    if (kind === "closed") { m.say(tile.label); return; }
+    const g = m.game();
+    const go = kind === "join" ? sdk.link.join(g.id, tile.party.id, tile.take) : sdk.link.host(g.id, tile.take);
+    m.result.action = "link";
+    close();
+    go.catch(() => {});
   }
 
   function toggleFav() {
@@ -508,7 +543,8 @@
       if (ov.sel === 0) {
         m.result.refresh = true;
         m.result.deleted = ov.game.id;
-        sdk.call("delete", { id: ov.game.id }).then(n => { if (m) { m.say(n ? "GAME DELETED" : "COULD NOT DELETE IT"); close(); } })
+        // -1: FliperOS asks again on its own screen (the "deleted" event says the end).
+        sdk.call("delete", { id: ov.game.id }).then(n => { if (m) { if (n !== -1) m.say(n ? "GAME DELETED" : "COULD NOT DELETE IT"); close(); } })
           .catch(() => close());
       } else { m.overlay = "options"; m.ov = { sel: 4 }; }
     } else if (a === "b2" || a === "esc") { m.overlay = "options"; m.ov = { sel: 4 }; }

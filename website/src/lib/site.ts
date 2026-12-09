@@ -70,7 +70,7 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://fliperos.j
 
 // As páginas de detalhe, na ordem do menu e do "Próxima"; o slug é o mesmo
 // nos dois idiomas (/en/frontend, /pt/frontend).
-export const PAGE_SLUGS = ['frontend', 'setup', 'games', 'media', 'video', 'web-panel', 'emulators', 'link', 'matchmaker', 'hardware', 'install', 'controls', 'cards'] as const;
+export const PAGE_SLUGS = ['frontend', 'setup', 'games', 'media', 'video', 'frontends', 'web-panel', 'emulators', 'link', 'matchmaker', 'hardware', 'install', 'controls', 'cards'] as const;
 export type PageSlug = (typeof PAGE_SLUGS)[number];
 
 export function isPageSlug(value: string): value is PageSlug {
@@ -84,6 +84,7 @@ export const PAGE_WIKI: Record<PageSlug, string> = {
   games: 'ROMs',
   media: 'Physical-media',
   video: 'Picture-filters',
+  frontends: 'Themes',
   'web-panel': 'Web-panel',
   emulators: 'Emulators',
   link: 'Linked-cabinets',
@@ -93,6 +94,13 @@ export const PAGE_WIKI: Record<PageSlug, string> = {
   controls: 'Controls',
   cards: 'Video-cards',
 };
+
+// Os episódios da série no YouTube que mostram o frontend (o player só carrega
+// ao clicar, do domínio sem cookies, como o VideoBlock da home).
+export const FRONTEND_VIDEOS: { id: 'frontend' | 'transitions'; video: string; cover: string }[] = [
+  { id: 'frontend', video: 'Ot5riAZXrkQ', cover: 'anim/frontend-grid' },
+  { id: 'transitions', video: 'XWpqdCrbCrk', cover: 'anim/frontend-systems' },
+];
 
 // Os ids abaixo são caminhos em public/screenshots sem a extensão; os textos
 // de cada um ficam em shots no src/i18n. anim/* são WebP animados cortados
@@ -222,6 +230,18 @@ export const PAGE_SHOTS: Record<PageSlug, string[]> = {
   ],
   media: [],
   video: [],
+  frontends: [
+    'anim/themes-esqueleto',
+    'anim/themes-link',
+    'themes/default-list',
+    'themes/esqueleto-list',
+    'themes/esqueleto-tiles',
+    'themes/esqueleto-showcase',
+    'web/themes-{lang}',
+    'frontends/arcadeflow',
+    'frontends/esde',
+    'frontends/fightcade',
+  ],
   'web-panel': [],
   emulators: [],
   link: [],
@@ -303,7 +323,7 @@ export const SCREENSHOT_IDS = [
     ...HOME_STEPS.map((s) => s.shot),
     ...HOME_HIGHLIGHTS.flatMap((h) => [h.shot, ...(h.extra ? [h.extra] : [])]).flatMap(withLang),
     ...HOME_STRIP,
-    ...Object.values(PAGE_SHOTS).flat(),
+    ...Object.values(PAGE_SHOTS).flat().flatMap(withLang),
     ...ROW_ONLY_SHOTS.flatMap(withLang),
   ]),
 ];

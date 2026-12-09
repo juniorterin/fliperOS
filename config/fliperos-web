@@ -141,6 +141,7 @@ import hashlib
 import hmac
 import importlib.util
 import json
+import mimetypes
 import os
 import pwd
 import random
@@ -165,7 +166,7 @@ from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.machinery import SourceFileLoader
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 ENV = os.environ.get
 PROC = ENV("FLIPEROS_PROC", "/proc")
@@ -252,6 +253,143 @@ def static_name(path):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name) or os.path.splitext(name)[1] not in TYPES:
         return None
     return name if os.path.isfile(os.path.join(STATIC, name)) else None
+
+
+# O simulador de temas: os arquivos que a pessoa esta mudando no editor,
+# (id do tema, caminho) -> bytes, servidos no lugar dos do tema ate gravar.
+SIM_DRAFTS = {}
+SIM_DRAFT_MAX = 2 << 20          # um arquivo
+SIM_DRAFTS_MAX = 24 << 20        # todos
+SIM_TEXT = (".html", ".htm", ".css", ".js", ".mjs", ".json", ".txt", ".md", ".svg")
+# As chaves do quadro (/simview/CHAVE/...): chave -> quando vence.
+SIM_KEYS = {}
+SIM_KEY_HOURS = 12
+# O quadro sandbox tem origem vazia: os modulos e as fontes chegam por CORS
+# (sem cookie); a CSP dele nao deixa conexao nenhuma (nem com o painel).
+SIM_HEADERS = {"Access-Control-Allow-Origin": "*",
+               "Content-Security-Policy": "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; "
+               "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; "
+               "font-src 'self' data:; connect-src blob: data:; worker-src blob:; frame-src 'none'; "
+               "object-src 'none'; base-uri 'self'; form-action 'none'"}
+
+
+def sim_key():
+    """Uma chave nova do quadro do simulador (e as vencidas esquecidas)."""
+    now = time.time()
+    for k in [k for k, t in SIM_KEYS.items() if t < now]:
+        SIM_KEYS.pop(k)
+    key = secrets.token_urlsafe(18)
+    SIM_KEYS[key] = now + SIM_KEY_HOURS * 3600
+    return key
+
+
+def sim_rel(rest):
+    """Um caminho de dentro de uma pasta, sem subir, sem ocultos; None se nao."""
+    parts = [x for x in rest.split("/") if x not in ("", ".")]
+    if not parts or ".." in parts or any(x.startswith(".") for x in parts):
+        return None
+    return "/".join(parts)
+
+
+def sim_join(root, rel):
+    root = os.path.realpath(root)
+    full = os.path.realpath(os.path.join(root, *rel.split("/")))
+    return full if full.startswith(root + os.sep) and os.path.isfile(full) else None
+
+
+def sim_theme(tid):
+    try:
+        man = theme_module().themes().get(tid)
+    except Exception:
+        man = None
+    return man if man and not man.get("error") else None
+
+
+def sim_file(path, query=None):
+    """(arquivo, rascunho) do endereco que a pagina do tema pede no simulador:
+    /sdk/... e /fonts/... do gui, /simview/CHAVE/theme/ID/... do tema (o
+    rascunho do editor no lugar, se houver), /sys/logo?name= (o logotipo do
+    frontend classico, se ja foi feito) e /sys/icon?path= (gui/icons).
+    (None, None) se nao."""
+    query = query or {}
+    rel = unquote(path)
+    for top in ("sdk", "fonts"):
+        if rel.startswith("/%s/" % top):
+            r = sim_rel(rel[len(top) + 2:])
+            return (sim_join(os.path.join(GUI, top), r) if r else None), None
+    if rel.startswith("/simview/"):
+        key, _, rest = rel[len("/simview/"):].partition("/")
+        if SIM_KEYS.get(key, 0) < time.time() or not rest.startswith("theme/"):
+            return None, None
+        rel = "/" + rest
+    else:
+        rel = rel if not rel.startswith("/theme/") else ""
+    if rel.startswith("/theme/"):
+        tid, _, rest = rel[len("/theme/"):].partition("/")
+        man = sim_theme(tid)
+        r = sim_rel(rest)
+        if not man or not r:
+            return None, None
+        if (tid, r) in SIM_DRAFTS:
+            return None, SIM_DRAFTS[(tid, r)]
+        return sim_join(man["path"], r), None
+    if rel == "/sys/logo":
+        name = (query.get("name") or [""])[0][:80]
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("_")
+        found = sorted(glob.glob(os.path.join(player_home(), ".cache", "fliperos", "syslogo", glob.escape(safe) + "-*.png")))
+        return (found[-1] if safe and found else None), None
+    if rel == "/sys/icon":
+        r = sim_rel((query.get("path") or [""])[0])
+        return (sim_join(os.path.join(GUI, "icons"), r) if r and r.endswith(".png") else None), None
+    return None, None
+
+
+def sim_files(tid):
+    """Os arquivos de um tema para o editor: [{path, size, text}]."""
+    man = sim_theme(tid)
+    if not man:
+        return None
+    out = []
+    root = man["path"]
+    for top, dirs, names in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d != "__pycache__")
+        for n in sorted(names):
+            if n.startswith("."):
+                continue
+            full = os.path.join(top, n)
+            rel = os.path.relpath(full, root).replace(os.sep, "/")
+            out.append({"path": rel, "size": os.path.getsize(full), "text": rel.lower().endswith(SIM_TEXT)})
+    return {"id": tid, "origin": man.get("origin"), "page": man.get("parts", {}).get("frontend"), "files": out[:4000]}
+
+
+def sim_save(tid, files):
+    """Grava os arquivos de texto do editor no tema da pessoa (~/themes/ID).
+    ValueError num caminho ou tipo que nao vale, ou num tema do sistema."""
+    man = sim_theme(tid)
+    if not man or man.get("origin") == "system":
+        raise ValueError("only your own themes are saved; copy it first")
+    root = os.path.realpath(man["path"])
+    plan = []
+    for rel, text in files.items():
+        r = sim_rel(str(rel))
+        if not r or not r.lower().endswith(SIM_TEXT) or not isinstance(text, str) or len(text) > SIM_DRAFT_MAX:
+            raise ValueError("not a text file of the theme: %s" % rel)
+        full = os.path.realpath(os.path.join(root, *r.split("/")))
+        if not full.startswith(root + os.sep):
+            raise ValueError("outside the theme: %s" % rel)
+        found = theme_module().scan_code(r, text)
+        if found:
+            raise ValueError("the theme has code a theme cannot have: " + found)
+        plan.append((r, full, text))
+    for r, full, text in plan:
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        tmp = full + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, full)
+        give_to_player(full)
+        SIM_DRAFTS.pop((tid, r), None)
+    return True
 
 
 def gui_file(path):
@@ -2026,10 +2164,10 @@ def valid_name(name):
 
 
 def give_to_player(path):
-    user = pwd.getpwnam(PLAYER)
     try:
+        user = pwd.getpwnam(PLAYER)
         os.chown(path, user.pw_uid, user.pw_gid)
-    except OSError:
+    except (OSError, KeyError):
         pass
 
 
@@ -3719,7 +3857,10 @@ def themes_state():
                      "active": active.get(man["id"], []) if not man.get("error") else [],
                      "description": man.get("description", {}), "vertical": bool(man.get("vertical")),
                      "preview": bool(man.get("preview")) and mod.ext_of(man.get("preview") or "") in THEME_PREVIEW_TYPES,
-                     "error": man.get("error", ""), "text": man.get("text", ""), "text_pt": man.get("text_pt", "")})
+                     "error": man.get("error", ""), "text": man.get("text", ""), "text_pt": man.get("text_pt", ""),
+                     # O que o simulador de temas precisa para abrir o tema.
+                     "page": man.get("parts", {}).get("frontend"), "sounds": man.get("sounds", {}),
+                     "music": man.get("music", []), "preview_path": man.get("preview")})
     rows.sort(key=lambda r: (r["origin"] != "system", r["name"].lower()))
     broken = []
     root = mod.themes_dir()
@@ -4494,13 +4635,20 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
-        self.guard_headers(frame)
-        for key, value in (headers or {}).items():
-            self.send_header(key, value)
+        self.guard_headers(frame, headers)
         self.end_headers()
         self.wfile.write(data)
 
-    def guard_headers(self, frame):
+    def guard_headers(self, frame, extra=None):
+        """Os cabecalhos de seguranca; extra: os da resposta (um
+        Content-Security-Policy dele fica no lugar do do painel)."""
+        extra = dict(extra or {})
+        for key, value in extra.items():
+            self.send_header(key, value)
+        if "Content-Security-Policy" in extra:
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", frame)
+            return
         self.send_header("X-Content-Type-Options", "nosniff")
         # O marquee para o OBS pode aparecer dentro do painel (a previa).
         self.send_header("X-Frame-Options", frame)
@@ -4510,7 +4658,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob: %s %s; "
                          "connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'" % (ADB_ORIGIN, THUMBS_URL))
 
-    def send_inline(self, path, ctype, cache, frame="DENY", member=None):
+    def send_inline(self, path, ctype, cache, frame="DENY", member=None, extra=None):
         """Um arquivo para a pagina mostrar, em pedacos: o ETag (304 quando o
         navegador ja o tem), o cache pedido e Range (o Safari do iPhone so
         toca video assim). member: um arquivo de dentro do zip PATH (a midia
@@ -4555,7 +4703,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache)
         if partial:
             self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
-        self.guard_headers(frame)
+        self.guard_headers(frame, extra)
         self.end_headers()
         try:
             archive = zipfile.ZipFile(path) if member is not None else None
@@ -4595,6 +4743,21 @@ class Handler(BaseHTTPRequestHandler):
         gui = gui_file(url.path)
         if gui:
             return self.send_inline(gui, TYPES[os.path.splitext(gui)[1]], NO_STORE)
+        if url.path.startswith(("/sdk/", "/fonts/", "/sys/", "/simview/")):
+            # O simulador de temas (themesim.html). A pagina do tema roda num
+            # quadro sandbox (origem vazia, sem rede): /simview/CHAVE/theme/ID/...
+            # pela chave que o simulador pediu com login (o quadro nao manda o
+            # cookie), e /sdk, /fonts e /sys, o codigo e os desenhos do FliperOS,
+            # abertos. Nada daqui fala com a API do painel (connect-src).
+            full, draft = sim_file(url.path, parse_qs(url.query))
+            name = full or url.path
+            ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            if draft is not None:
+                return self.send(200, draft, ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""),
+                                 headers=SIM_HEADERS, frame="SAMEORIGIN")
+            if not full:
+                return self.send(404, {"error": "not found"})
+            return self.send_inline(full, ctype, NO_STORE, frame="SAMEORIGIN", extra=SIM_HEADERS)
         if url.path == "/lab":
             return self.lab_login(parse_qs(url.query))
         if not url.path.startswith("/api/"):
@@ -4757,6 +4920,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.osd_sounds_get(url)
         if url.path in ("/api/themes", "/api/themes/preview"):
             return self.themes_get(url)
+        if url.path == "/api/themesim/key":
+            return self.send(200, {"key": sim_key()})
+        if url.path == "/api/themesim/files":
+            found = sim_files((parse_qs(url.query).get("id") or [""])[0])
+            return self.send(200, found) if found else self.send(404, {"error": "no such theme"})
         if url.path == "/api/terminal":
             return self.open_terminal(user == LAB_USER)
         if url.path == "/api/lab":
@@ -5085,6 +5253,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.osd_sounds_post(url)
         if url.path in ("/api/themes", "/api/themes/upload"):
             return self.themes_post(url)
+        if url.path.startswith("/api/themesim/"):
+            return self.themesim_post(url)
         if url.path == "/api/stream/offer":
             return self.stream_offer(self.body())
         if url.path == "/api/lab":
@@ -5973,6 +6143,55 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, {"error": "action activate (part, id), remove (id), dismiss (id) or scan"})
         except (OSError, ValueError, ImportError, SyntaxError, subprocess.SubprocessError) as exc:
             return self.send(500, {"error": str(exc)})
+
+    def themesim_post(self, url):
+        """O simulador de temas: draft?id=&path= (o corpo e o arquivo, servido
+        no lugar do do tema), clear?id= (esquece os rascunhos), save {id,
+        files} (grava num tema da pessoa) e copy {from, id, name} (copia um
+        tema para ~/themes, para gravar nele)."""
+        q = parse_qs(url.query)
+        tid = (q.get("id") or [""])[0]
+        if url.path == "/api/themesim/draft":
+            rel = sim_rel((q.get("path") or [""])[0])
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                size = -1
+            if not sim_theme(tid) or not rel or not 0 <= size <= SIM_DRAFT_MAX:
+                self.close_connection = True
+                return self.send(400, {"error": "a file of a theme, up to %d MB" % (SIM_DRAFT_MAX >> 20)})
+            data = self.rfile.read(size)
+            SIM_DRAFTS[(tid, rel)] = data
+            while sum(len(v) for v in SIM_DRAFTS.values()) > SIM_DRAFTS_MAX:
+                SIM_DRAFTS.pop(next(iter(SIM_DRAFTS)))
+            return self.send(200, {"ok": True})
+        if url.path == "/api/themesim/clear":
+            for key in [k for k in SIM_DRAFTS if k[0] == tid]:
+                SIM_DRAFTS.pop(key)
+            return self.send(200, {"ok": True})
+        data = self.body(limit=SIM_DRAFTS_MAX)
+        if url.path == "/api/themesim/copy":
+            new, name = str(data.get("id", "")), str(data.get("name", ""))[:60]
+            rc, out = theme_tool("copy", str(data.get("from", "")), new, name or new)
+            if rc != 0:
+                return self.send(400, {"error": "could not copy the theme (the name may be in use)"})
+            # (o painel roda como root: a copia fica da pessoa, como ~/themes)
+            dest = sim_theme(new)
+            for top, dirs, names in os.walk(dest["path"]) if dest else ():
+                for n in dirs + names:
+                    give_to_player(os.path.join(top, n))
+            if dest:
+                give_to_player(dest["path"])
+            return self.send(200, dict(themes_state(), copied=new))
+        if url.path == "/api/themesim/save":
+            try:
+                sim_save(str(data.get("id", "")), data.get("files") or {})
+            except (ValueError, AttributeError) as exc:
+                return self.send(400, {"error": str(exc)})
+            except OSError as exc:
+                return self.send(500, {"error": str(exc)})
+            return self.send(200, {"ok": True})
+        return self.send(404, {"error": "not found"})
 
     def theme_upload(self, query):
         name = (query.get("name") or [""])[0]

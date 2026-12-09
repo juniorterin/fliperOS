@@ -16,6 +16,7 @@ import { rowGames } from "./data.js";
 import { drawSide, picture, video, rest, fillTags, stopVideo, showPicture, smallPicture } from "./side.js";
 import { makers, makerBadge } from "./catalog.js";
 import { drawTitle } from "./fx.js";
+import { markOf } from "./link.js";
 
 export const VIEWS = ["list", "tiles", "showcase"];
 
@@ -73,7 +74,9 @@ function drawList() {
     } else {
       const g = r.game;
       const cls = [r.level ? "clone" : "", g.favourite ? "fav" : "", S.recent.includes(g.id) ? "recent" : "",
-        r.clones && r.clones.length && !r.group ? "parent" : "", r.group || (r.folder && S.groups.has(r.folder)) ? "inside" : ""];
+        r.clones && r.clones.length && !r.group ? "parent" : "", r.group || (r.folder && S.groups.has(r.folder)) ? "inside" : "",
+        // A game that plays with other cabinets: link, net (party) or playing (one is open now).
+        markOf(g) ? "mark-" + markOf(g) : ""];
       li.className = cls.filter(Boolean).join(" ");
       span.textContent = (r.clones && r.clones.length && !r.group ? (S.open.has(g.name) ? "- " : "+ ") : "") + g.title;
       li.appendChild(span);

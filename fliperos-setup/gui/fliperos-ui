@@ -217,6 +217,18 @@ class Backend:
         self.index = {}            # chave do sistema -> (lista, {nome: jogo})
         self.notices = []          # avisos para a pagina (os de antes dela abrir ficam aqui)
         self.launcher = Launcher(self.fefront, cfg, self.notice)
+        # O link, a party, a midia fisica, a barra do que falta para abrir um jogo
+        # e a pergunta do disco novo (gui/uiflow.py): a logica do frontend
+        # classico, e o tema desenha o estado (o evento "flow").
+        import uiflow
+        uiflow.borrow(self.fefront)
+        boot_media = None
+        if getattr(args, "media", False):
+            try:
+                boot_media = fedata.web.conf_values().get("boot_media") or "sr0"
+            except OSError:
+                boot_media = "sr0"
+        self.flow = uiflow.Flow(self, self.fefront, boot_media=boot_media)
         # Os sons: os do Setup/frontend, com os do tema onde ficou o padrao.
         self.snd = fesound.Frontend(cfg.get("sounds"))
         self.sound_ok = not self.headless and fesound.audio_opens(pygame)
@@ -248,6 +260,9 @@ class Backend:
         self.theme_sig = None      # os arquivos do tema aberto (theme_signature)
         self.theme_chosen = None   # o escolhido para a parte em themes.json
         self.reload_wanted = None  # "same" (os arquivos mudaram) ou "pick" (outro escolhido)
+        self.pressed = {}          # acao -> quando foi apertada de verdade (guard)
+        self.scanned = {}          # (id, arquivos, mtime) -> o problema do codigo do tema, ou None
+        self.log_times = []        # as linhas de log do ultimo minuto (guard)
         self.library_at = time.monotonic()
         self.generation = self.lib.generation
         import uiserver
@@ -307,8 +322,29 @@ class Backend:
             self.music.configure(source, self.snd.music_volume())
 
     # ── O tema ──
+    def safe_theme(self, man):
+        """O codigo de um tema da pessoa passa no exame do instalador? (Ela o
+        muda pela rede sem passar por ele.) Um que nao passa fica de fora."""
+        if not man or man.get("origin") == "system":
+            return True
+        sig = []
+        for top, _, names in os.walk(man["path"]):
+            for n in names:
+                try:
+                    sig.append(os.stat(os.path.join(top, n)).st_mtime_ns)
+                except OSError:
+                    pass
+        key = (man["id"], len(sig), max(sig, default=0))
+        if key not in self.scanned:
+            self.scanned[key] = self.themes.scan_folder(man["path"])
+        bad = self.scanned[key]
+        if bad:
+            log("theme %s refused: %s" % (man["id"], bad))
+            self.failed.add(man["id"])
+        return not bad
+
     def pick_theme(self, wanted=None):
-        found = self.themes.themes()
+        found = {k: m for k, m in self.themes.themes().items() if m.get("error") or self.safe_theme(m)}
         if wanted:
             man = found.get(wanted)
             if man and not man.get("error") and self.part in man["parts"] and wanted not in self.failed:
@@ -638,7 +674,8 @@ class Backend:
                 "returned": self.returned,
                 "commercial": self.launcher.commercial,
                 "credit": max(0, int(self.launcher.left())) if self.launcher.commercial else None,
-                "sounds": self.sounds_state()}
+                "sounds": self.sounds_state(),
+                "flow": self.flow.snapshot(), "media": self.flow.devices_state(), "link": self.flow.link_state()}
 
     # ── Tab > Frontend options > Frontend sounds (o do frontend classico) ──
     SOUND_KEYS = ("move", "enter", "back", "open", "close", "alert", "music", "music_volume", "music_pause",
@@ -1120,12 +1157,63 @@ class Backend:
             result = self.dispatch(call, args)
         except KeyError as e:
             error = "unknown %s" % e
+        except PermissionError as e:
+            # Recusada pela seguranca: fica no log, com o tema.
+            error = "refused: %s" % e
+            log("theme %s: %s" % (self.theme["id"], error))
         except Exception as e:     # um pedido errado do tema nao derruba o backend
             error = "%s: %s" % (type(e).__name__, e)
         if mid is not None:
             ws.send_json({"id": mid, "ok": error is None, "result": result, "error": error})
 
+    # ── A seguranca das chamadas (docs/wiki/Themes.md, "Security") ──
+    # Um tema e codigo de outra pessoa: o que muda o gabinete so acontece por
+    # uma pessoa no controle. O tema nao finge um botao (as teclas vem do
+    # backend), entao:
+    #   - o que nao tem volta (apagar um jogo) abre a pergunta do proprio
+    #     FliperOS, respondida so pelos botoes de verdade;
+    #   - o que muda os jogos, as opcoes ou o tema, abre um jogo ou entra na
+    #     rede precisa de um botao apertado ha pouco (REAL_PRESS segundos);
+    #   - o que o tema guarda e escreve no log tem tamanho e ritmo maximos.
+    REAL_PRESS = 3.0
+    STORE_MAX = 64 << 10           # settings e state, em JSON
+    LOG_PER_MINUTE = 120
+    NEED_PRESS = {"launch", "edit", "hide", "frontend", "theme", "exit"}
+    NEED_PRESS_OPS = {"link": ("host", "join"), "media": ("open",), "sounds": ("apply", "pick", "play_file", "reset", "volume")}
+    # Onde o cursor esta e os filtros de cada sistema: o tema guarda sozinho.
+    FRONTEND_FREE = {"category", "game", "positions", "filters", "control_filters", "mode"}
+
+    def recently_pressed(self, within=None):
+        """Um botao de verdade (do controle ou do teclado) nos ultimos segundos."""
+        if os.environ.get("FLIPEROS_UI_DEV"):
+            return True             # a pagina num navegador de PC (fliperos.input.press)
+        last = max(self.pressed.values(), default=0)
+        return time.monotonic() - last <= (within or self.REAL_PRESS)
+
+    def guard(self, call, a):
+        """A chamada passa? (PermissionError com o motivo, no log do tema.)"""
+        ops = self.NEED_PRESS_OPS.get(call)
+        need = call in self.NEED_PRESS or (ops and a.get("op") in ops)
+        if call == "frontend" and isinstance(a.get("data"), dict) and set(a["data"]) <= self.FRONTEND_FREE:
+            need = False
+        if need and not self.recently_pressed():
+            raise PermissionError("%s: only after a button press" % call)
+        if call in ("settings", "state"):
+            data = a.get("data")
+            if data is not None and len(json.dumps(data, default=str)) > self.STORE_MAX:
+                raise PermissionError("%s: over %d KB" % (call, self.STORE_MAX >> 10))
+        if call == "log":
+            now = time.monotonic()
+            self.log_times = [x for x in self.log_times if now - x < 60][-self.LOG_PER_MINUTE:]
+            if len(self.log_times) >= self.LOG_PER_MINUTE:
+                raise PermissionError("log: too many lines")
+            self.log_times.append(now)
+        if call == "flow" and a.get("op") == "act" and not os.environ.get("FLIPEROS_UI_DEV"):
+            # As teclas das telas do FliperOS vem do backend; da pagina, so num PC.
+            raise PermissionError("flow: the keys of FliperOS's screens come from the controller")
+
     def dispatch(self, call, a):
+        self.guard(call, a)
         if call == "ready":
             if not self.ready:
                 log("theme %s ready in %.2f s" % (self.theme["id"], time.monotonic() - self.shell_started))
@@ -1133,6 +1221,7 @@ class Backend:
             self.shown = True
             self.returned = None
             self.flush_notices()
+            self.flow.push(force=True)
             return True
         if call == "sound":
             if self.sfx and a.get("event") in self.fs.EVENTS:
@@ -1234,13 +1323,24 @@ class Backend:
             self.index.clear()
             return True
         if call == "delete":
-            # Delete this game: os arquivos dele na pasta (a arte em ~/media fica).
+            # Delete this game: os arquivos dele na pasta (a arte em ~/media
+            # fica). Sem volta: o FliperOS pergunta de novo, na tela dele, e
+            # so os botoes de verdade respondem; o fim chega no evento
+            # "deleted" {id, files} (e "library").
             g = self.find(str(a.get("id", "")))
             if not g:
                 return 0
-            n = self.lib.delete(g)
-            self.index.clear()
-            return n
+            if not self.recently_pressed():
+                raise PermissionError("delete: only after a button press")
+            gid = str(a["id"])
+
+            def yes():
+                n = self.lib.delete(g)
+                self.index.clear()
+                self.event("deleted", id=gid, files=n)
+                self.event("library")
+            self.flow.ask("DELETE THIS GAME?", [self.flow.short(g), "ITS FILES GO AWAY. THE ART STAYS."], yes)
+            return -1
         if call == "hide":
             # Esconder (id do jogo) ou trazer de volta (key + name, da lista dos escondidos).
             on = a.get("on", True) is not False
@@ -1260,6 +1360,42 @@ class Backend:
         if call == "text":
             self.input.text = bool(a.get("on"))
             return True
+        if call == "link":
+            # O link e a party (fliperos.link): o estado da rede, os azulejos do
+            # menu de um jogo, abrir uma party (host) e entrar numa (join).
+            op = a.get("op")
+            if op == "state":
+                return self.flow.link_state()
+            if op == "marks":
+                return self.flow.link_marks(self.listing(str(a.get("key", "")))[0])
+            if op == "options":
+                g = self.find(str(a.get("id", "")))
+                return self.flow.link_options(g) if g else []
+            if op == "host":
+                ok = self.flow.link_start(str(a.get("id", "")), a.get("take"))
+                self.flow.push()
+                return ok
+            if op == "join":
+                ok = self.flow.link_enter(str(a.get("id", "")), str(a.get("party", "")), a.get("take"))
+                self.flow.push()
+                return ok
+            raise ValueError("op")
+        if call == "media":
+            # A midia fisica (fliperos.media): os drives e o OSCR, e abrir um.
+            op = a.get("op")
+            if op == "devices":
+                return self.flow.devices_state()
+            if op == "open":
+                ok = self.flow.media_start(str(a.get("key", "")))
+                self.flow.push()
+                return ok
+            raise ValueError("op")
+        if call == "flow":
+            # A tela do FliperOS aberta (fliperos.flow): o estado e uma tecla.
+            if a.get("op") == "act":
+                self.flow.act(str(a.get("action", "")))
+                self.flow.push()
+            return self.flow.snapshot()
         if call == "exit":
             self.running = False
             return True
@@ -1319,26 +1455,20 @@ class Backend:
 
     # ── Abrir um jogo ──
     def launch(self, gid):
+        """O jogo da lista: o Flow confere antes o que o frontend classico confere
+        (o jogo Namco a extrair, o core, o emulador, o disco da Chihiro, o modo
+        comercial), com a barra no centro, e depois run_game o abre."""
         g = self.find(gid)
-        f = self.fefront
-        if not g:
-            return
-        if g.get("Packed"):
-            self.alert("OPEN THIS GAME ONCE IN THE CLASSIC FRONTEND")
-            return
-        argv = self.lib.command(g)
-        if not argv:
-            self.alert("CANNOT OPEN THIS GAME")
-            return
-        if self.launcher.locked():
-            self.alert("INSERT COIN")
-            self.event("credit", left=0, nag=True)
-            return
-        missing = f.missing_core(argv) or f.missing_emulator(argv) or f.missing_chihiro_image(argv)
-        if missing:
-            self.alert("INSTALL IT IN THE CLASSIC FRONTEND FIRST: %s" % str(missing).upper()[:40])
-            return
+        if g:
+            self.flow.launch(None, g)
+            self.flow.push()
+
+    def run_game(self, argv, g=None):
+        """Fecha a pagina, a tela e o som, roda o jogo (Launcher.play, o mesmo do
+        frontend classico) e abre tudo de novo. g: o jogo da lista (conta a
+        partida e vai para boot.returned); None, o disco do drive ou a party."""
         pg = self.pg
+        gid = "%s:%s" % (g["_system"]["key"], g["Name"]) if g else None
         self.sfx.play_outside("open")
         self.music.stop()
         self.close_shell()
@@ -1351,14 +1481,16 @@ class Backend:
         started = time.monotonic()
         if self.harvest:
             self.harvest.paused = True
+        self.flow.in_game = True
         try:
             ended = self.launcher.play(argv)
         finally:
+            self.flow.in_game = False
             if self.harvest:
                 self.harvest.paused = False
                 self.harvest.wake.set()
         played = time.monotonic() - started
-        if played > 10:
+        if played > 10 and g:
             self.lib.played(g, played)
         self.video_init()
         self.input.open()
@@ -1366,7 +1498,7 @@ class Backend:
         pg.event.clear()
         self.sfx.reload()
         self.sfx.play("close")
-        self.returned = {"id": gid, "seconds": int(played), "message": ended}
+        self.returned = {"id": gid, "seconds": int(played), "message": ended} if gid else None
         if ended:
             self.notice(ended)
         self.open_shell()
@@ -1449,8 +1581,15 @@ class Backend:
     def input_tick(self, now):
         actions = self.input.poll()
         for a in actions:
+            # Quando cada botao foi apertado de verdade (o guard das chamadas).
+            self.pressed[a] = time.monotonic()
             if a == "quit":
                 self.running = False
+            elif self.flow.active() and a != "coin":
+                # Uma tela do FliperOS aberta (o link, a midia, a barra): as
+                # teclas sao dela; a pagina so desenha.
+                self.flow.act(a)
+                self.flow.push()
             elif a in ACTIONS or a in ("esc", "delete", "backspace") or a.startswith("char:"):
                 if a == "coin" and self.launcher.commercial:
                     # O modo comercial: a ficha soma o tempo dela (o frontend.json).
@@ -1536,6 +1675,7 @@ class Backend:
                         self.snd.set_music_last(os.path.basename(self.music.current))
                         self.sounds_save()
             self.background_tick(now)
+            self.flow.tick(now)
             self.check_shell(now)
             if self.reload_wanted:
                 how, self.reload_wanted = self.reload_wanted, None
@@ -1578,6 +1718,8 @@ def main():
     ap.add_argument("part", nargs="?", default="frontend", choices=PARTS)
     ap.add_argument("--headless", action="store_true", help="sem casca e sem tela: imprime o endereco")
     ap.add_argument("--theme", default="", help="este tema (sem mudar o escolhido)")
+    ap.add_argument("--media", action="store_true",
+                    help="o boot pela midia (o launcher physical): a tela que pede o disco")
     args = ap.parse_args()
     if not args.headless and not os.path.exists(SHELL):
         return EXIT_FALLBACK

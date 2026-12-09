@@ -105,6 +105,10 @@
       return tiles;
     },
     say(text, seconds) { this.toast = [text, this.clock() + (seconds || 1.6)]; },
+    // The link, the party and the physical media (fliperos.link, fliperos.media,
+    // fliperos.flow): the network, each game's mark, the drives, the row of
+    // drives picked (strip) and the FliperOS screen open (flow).
+    link_state: null, marks: {}, devices: [], strip: null, flow: null, parties_open: new Set(),
   };
   window.fe = fe;
 
@@ -300,6 +304,49 @@
     fe.cursor = Math.max(0, Math.min(fe.cursor, rows.length - 1));
   }
 
+  // At the top of the list, the games other cabinets play now (the classic
+  // one's rebuild): one row per game, which opens the menu with JOIN. With
+  // more than one party in the same game the row has the [+]: open, one row
+  // per party (the name of the cabinet that opened it).
+  fe.linkRows = function (games) {
+    const st = fe.link_state;
+    if (fe.mode !== "list" || !st || !st.available) return [];
+    const here = new Map(games.map(g => [g.id, g]));
+    const byGame = new Map();
+    for (const p of st.parties || []) {
+      const g = p.game ? here.get(p.game) : null;
+      if (!g) continue;
+      if (!byGame.has(g.id)) byGame.set(g.id, [g, []]);
+      byGame.get(g.id)[1].push(p);
+    }
+    for (const id of [...fe.parties_open]) if (!byGame.has(id) || byGame.get(id)[1].length < 2) fe.parties_open.delete(id);
+    const top = [];
+    for (const [id, [g, parties]] of byGame) {
+      top.push([g, 0, "elsewhere"]);
+      if (parties.length > 1 && fe.parties_open.has(id)) {
+        parties.slice().sort((a, b) => (a.state !== "lobby") - (b.state !== "lobby") || String(a.host).localeCompare(String(b.host)))
+          .forEach(p => top.push([g, 0, ["party", p.id]]));
+      }
+    }
+    return top;
+  };
+  // Button 2 on a party's row: the parties close and the cursor goes back to the game's row.
+  fe.closeParty = function (row) {
+    const [g, , extra] = row;
+    if (!g || !(Array.isArray(extra) && extra[0] === "party")) return false;
+    fe.parties_open.delete(g.id);
+    rebuild();
+    fe.cursor = Math.max(0, fe.rows.findIndex(([g0, , e]) => e === "elsewhere" && g0 === g));
+    return true;
+  };
+  // Each game's link mark (the globe, or the two controllers of the party) in this system.
+  function refreshMarks() {
+    const cat = fe.category();
+    const st = fe.link_state;
+    if (!cat || !st || !st.others) { fe.marks = {}; return; }
+    fliperos.link.marks(cat.key).then(m => { if (fe.category() === cat) fe.marks = m || {}; }).catch(() => {});
+  }
+
   // The folder (the header's "dir:FOLDER" key) of a row inside an open folder
   // (Group by folder); otherwise null.
   function inFolder(row) {
@@ -324,6 +371,7 @@
     fe.recent = data.recent || [];
     fe.cursor = 0; fe.top = 0;
     rebuild(keep || fe.positions[cat.key]);
+    refreshMarks();
   }
 
   // ── The systems ribbon (switch_category and pick_category) ──
@@ -674,7 +722,13 @@
       rebuild();
       return true;
     }
-    if (fe.mode === "list" && game && level === 0 && Array.isArray(extra) && extra[0] !== "in" && extra.length && !fe.opened.has(game.Name)) {
+    if (game && extra === "elsewhere" && V.link_parties(fe, game).length > 1) {
+      if (fe.parties_open.has(game.id)) fe.parties_open.delete(game.id); else fe.parties_open.add(game.id);
+      rebuild();
+      if (fe.parties_open.has(game.id)) fe.cursor += 1;
+      return true;
+    }
+    if (fe.mode === "list" && game && level === 0 && Array.isArray(extra) && extra[0] !== "in" && extra[0] !== "party" && extra.length && !fe.opened.has(game.Name)) {
       fe.opened.add(game.Name);
       rebuild(game.Name);
       return true;
@@ -687,7 +741,7 @@
     const g = fe.game();
     if (!g) return;
     const row = fe.rows[fe.cursor];
-    const clones = row && Array.isArray(row[2]) && row[2][0] !== "in" && row[2][0] !== "group" ? row[2] : null;
+    const clones = row && Array.isArray(row[2]) && row[2][0] !== "in" && row[2][0] !== "group" && row[2][0] !== "party" ? row[2] : null;
     if (fe.mode !== "list" && fe.show_clones && clones && clones.length && !(fe.commercial && fe.left() <= 0)) {
       openClones(g, clones);
       return;
@@ -876,7 +930,10 @@
   function listAct(a) {
     if (fe.picking) {
       // The ribbon moving: left and right go on in it, 1 picks, 2 goes back to
-      // the previous system; another button picks and does what it does.
+      // the previous system; another button picks and does what it does. Down,
+      // with a drive, goes to the PHYSICAL MEDIA row (stripAct).
+      if (fe.strip != null) { stripAct(a); return; }
+      if (a === "down" && fe.devices.length) { fe.strip = 0; return; }
       if (a === "left" || a === "right") { switchCategory(a === "right" ? 1 : -1); return; }
       if (a === "b2") { cancelPick(); return; }
       pickCategory(a === "b1");
@@ -959,6 +1016,42 @@
     }
   }
 
+  // The PHYSICAL MEDIA row: left and right go through the drives, up goes back
+  // to the systems ribbon, 1 reads the disc (FliperOS's screens, fliperos.flow)
+  // and 2 closes it all.
+  function stripAct(a) {
+    const n = fe.devices.length;
+    if (!n) { fe.strip = null; return; }
+    fe.strip %= n;
+    if (a === "left" || a === "right") fe.strip = (fe.strip + (a === "right" ? 1 : -1) + n) % n;
+    else if (a === "up") { fe.strip = null; fe.pick_at = fe.clock(); }
+    else if (a === "b2") { fe.strip = null; cancelPick(); }
+    else if (a === "b1") fliperos.media.open(fe.devices[fe.strip].key).catch(() => {});
+  }
+
+  // FliperOS's screens (fliperos.flow): the theme only draws them; while one is
+  // open FliperOS takes the controls. The page's clock for the boot from media
+  // animations (when the screen opened, when the disc went in).
+  function setFlow(screen) {
+    const was = fe.flow;
+    fe.flow = screen || null;
+    if (!fe.flow) return;
+    if (!was || was.kind !== fe.flow.kind) fe.flow_since = fe.clock();
+    if (fe.flow.inserted && !(was && was.inserted)) fe.flow_inserted = fe.clock();
+  }
+  fliperos.on("flow", ev => setFlow(ev.screen));
+  fliperos.on("media", ev => {
+    fe.devices = ev.devices || [];
+    if (fe.strip != null && fe.strip >= fe.devices.length) fe.strip = fe.devices.length ? fe.devices.length - 1 : null;
+  });
+  fliperos.on("parties", ev => {
+    const before = fe.link_state && fe.link_state.others;
+    fe.link_state = ev;
+    if (ev.others !== before) refreshMarks();
+    const g = fe.game();
+    if (!fe.overlay) rebuild(g ? g.Name : null);
+  });
+
   fliperos.on("credit", ev => {
     fe.credit_until = Date.now() / 1000 + (ev.left || 0);
     if (ev.coin) fe.coin_at = fe.clock();
@@ -990,7 +1083,7 @@
     const now = SHOT ? fe.start : performance.now() / 1000;
     if (fe.overlay === "clones") clonesTick(performance.now() / 1000);
     if (fe.version && !fe.overlay) fe.version = null;   // nothing uses the picked version any more
-    if (fe.picking && fe.clock() - fe.pick_at >= PICK_WAIT) pickCategory(false);
+    if (fe.picking && fe.strip == null && fe.clock() - fe.pick_at >= PICK_WAIT) pickCategory(false);
     inputTick();
     windowTick(fe.clock());
     if (fe.overlay !== fe.last_overlay) {
@@ -1044,6 +1137,9 @@
     fe.vertical = !!(boot.screen && boot.screen.vertical);
     fe.commercial = !!boot.commercial;
     fe.credit_until = Date.now() / 1000 + (boot.credit || 0);
+    fe.link_state = boot.link || null;
+    fe.devices = boot.media || [];
+    setFlow(boot.flow);
     fe.filters = await fliperos.library.filters();
     if (!fe.filters.some(n => n.toLowerCase() === "all games")) fe.filters.unshift("All games");
     fe.filter_by = cfg.filters && typeof cfg.filters === "object" ? Object.assign({}, cfg.filters) : {};

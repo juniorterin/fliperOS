@@ -40,6 +40,16 @@
   let boot = null;
   let stateProvider = null;
   let readySent = false;
+  // Where this file is served from (/sdk/ on the cabinet, /ui/sdk/ in the
+  // web panel's theme simulator): the Tab menu's scripts are beside it.
+  const BASE = (document.currentScript && document.currentScript.src || "/sdk/fliperos.js").replace(/[^/]*$/, "");
+  // The web panel's theme simulator holds this page in a sandboxed frame at
+  // /simview/...: a made-up cabinet (sim/cabinet.js, beside this file)
+  // answers every call and sends the events; it talks to the simulator only
+  // by postMessage, never to the panel.
+  const SIM_MODE = window.parent !== window && /^\/simview\//.test(location.pathname);
+  let SIM = null;
+  const simLoad = SIM_MODE ? loadScript(BASE + "sim/cabinet.js").then(() => { SIM = window.FliperOSSim; }) : null;
 
   function emit(name, data) {
     (eventHandlers[name] || []).slice().forEach(fn => {
@@ -48,6 +58,7 @@
   }
 
   function connect() {
+    if (SIM_MODE) { simLoad.then(() => SIM.attach({ emit, input: onInput, reload })); return; }
     ws = new WebSocket("ws://" + location.host + "/ws");
     ws.onopen = () => { while (queued.length) ws.send(queued.shift()); };
     ws.onmessage = e => {
@@ -71,6 +82,7 @@
   }
 
   function call(name, args) {
+    if (SIM_MODE) return simLoad.then(() => SIM.call(name, args || {}));
     return new Promise((resolve, reject) => {
       const id = ++seq;
       pending.set(id, { resolve, reject });
@@ -88,6 +100,7 @@
   }
 
   async function get(path) {
+    if (SIM_MODE) return simLoad.then(() => SIM.get(path));
     const r = await fetch("/api/" + path, { cache: "no-store" });
     if (!r.ok) throw new Error(path + ": " + r.status);
     return r.json();
@@ -119,8 +132,8 @@
   function loadMenu() {
     if (window.FliperOSMenu) return Promise.resolve();
     if (!menuLoading) {
-      const pixel = window.PG && window.V ? [] : ["/sdk/pixel/assets.js", "/sdk/pixel/pg.js", "/sdk/pixel/theme.js", "/sdk/pixel/view.js"];
-      menuLoading = pixel.concat(["/sdk/menu/menu.js"]).reduce((p, src) => p.then(() => loadScript(src)), Promise.resolve());
+      const pixel = window.PG && window.V ? [] : ["pixel/assets.js", "pixel/pg.js", "pixel/theme.js", "pixel/view.js"];
+      menuLoading = pixel.concat(["menu/menu.js"]).map(f => BASE + f).reduce((p, src) => p.then(() => loadScript(src)), Promise.resolve());
     }
     return menuLoading;
   }
@@ -162,6 +175,7 @@
     if (!game) return null;
     const letter = ART[kind];
     if (letter && game.art !== undefined && game.art.indexOf(letter) < 0) return null;
+    if (SIM) return SIM.media(game, kind);
     return "/media/" + kind + "?id=" + encodeURIComponent(game.id);
   }
 
@@ -369,9 +383,9 @@
       media,
       /* A system's written logo (the same as FliperOS's, a transparent PNG): its
        * address, for an <img>. */
-      systemLogo(cat) { return cat ? "/sys/logo?name=" + encodeURIComponent(cat.logo || cat.name || "") : null; },
+      systemLogo(cat) { if (SIM) return SIM.systemLogo(cat); return cat ? "/sys/logo?name=" + encodeURIComponent(cat.logo || cat.name || "") : null; },
       /* A system's icon (its emulator's, a PNG), or null. */
-      systemIcon(cat) { return cat && cat.icon ? "/sys/icon?path=" + encodeURIComponent(cat.icon + ".png") : null; },
+      systemIcon(cat) { if (SIM) return SIM.systemIcon(cat); return cat && cat.icon ? "/sys/icon?path=" + encodeURIComponent(cat.icon + ".png") : null; },
       /* The window (see above): window(games, first, last, {kinds, before, after,
        * videos}) with the first and the last game on screen; the defaults are 10
        * before and after with the pictures of kinds (["snap"]) and 5 before and
@@ -501,6 +515,55 @@
         return out;
       },
       get active() { return !!(window.FliperOSMenu && window.FliperOSMenu.active); },
+    },
+
+    /* Playing with other cabinets on the local network (docs/wiki/Themes.md,
+     * Link, party and physical media): the link between cabinets (a game that
+     * links them, as in the arcade) and the party (net play for more players
+     * than this cabinet has controllers). FliperOS does the network; the theme
+     * shows it. state(): {available (a network cable), others (another cabinet
+     * on it), players (controllers here), parties [{id, host, game (the game's
+     * id here, or null), used, max, state ("lobby" or "playing"), joinable}]},
+     * also boot.link and the "parties" event when it changes. marks(key): the
+     * system's games that link or party, {id: {kind: "link" or "net"}} (empty
+     * without another cabinet). options(id): the game menu's link tiles, after
+     * PLAY: [{kind ("join", "closed", "new" or "link"), label, party, net,
+     * most (players this cabinet can bring), max}]. host(id, take) opens a
+     * party (NEW / LINK PLAY / PARTY PLAY); join(id, party, take) joins one.
+     * Both open a FliperOS screen (fliperos.flow): the waiting room, the copy
+     * of the files; the game opens by itself when everyone is in. */
+    link: {
+      state() { return call("link", { op: "state" }); },
+      marks(key) { return call("link", { op: "marks", key: String(key) }); },
+      options(id) { return call("link", { op: "options", id: String(id) }); },
+      host(id, take) { return call("link", { op: "host", id: String(id), take: take || null }); },
+      join(id, party, take) { return call("link", { op: "join", id: String(id), party: String(party), take: take || null }); },
+    },
+
+    /* The physical media: the CD/DVD drives and the Open Source Cartridge
+     * Reader. devices(): [{key, kind ("cd" or "oscr"), name, model, state
+     * ("disc", "empty", "open", "busy", "noaccess", "ready"), label}], also
+     * boot.media and the "media" event {devices} when a disc goes in or out.
+     * open(key) reads the drive (button 1 on it): FliperOS shows the screens
+     * (reading, the disc's card with PLAY / EMULATOR / RIP TO FOLDER, the
+     * emulator list, the rip) through fliperos.flow. */
+    media: {
+      devices() { return call("media", { op: "devices" }); },
+      open(key) { return call("media", { op: "open", key: String(key) }); },
+    },
+
+    /* The FliperOS screen open now, or null: the link's waiting room and
+     * copy, the physical media screens, the bar of what is missing to open a
+     * game (a game to extract, a core or an emulator to install, the Chihiro
+     * disc to prepare) and the new disk question. Its state arrives in
+     * boot.flow and in the "flow" event {screen}: {kind, title, lines,
+     * buttons ["b1:START", "b2:LEAVE"...], progress (0..1 or null)} plus each
+     * kind's own fields. While one is open, FliperOS takes the controls (the
+     * theme gets no input); the theme only draws it. act(action) presses a
+     * button in it (a theme tried in a PC browser). */
+    flow: {
+      state() { return call("flow"); },
+      act(action) { return call("flow", { op: "act", action: String(action) }); },
     },
 
     themes: {

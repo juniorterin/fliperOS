@@ -160,6 +160,8 @@ MESSAGES = {
     "size": ("O tema e grande demais (mais de {arg}).", "The theme is too big (over {arg})."),
     "files": ("O tema tem arquivos demais (mais de {arg}).", "The theme has too many files (over {arg})."),
     "write": ("Nao deu para gravar em ~/themes: {arg}", "Could not write to ~/themes: {arg}"),
+    "code": ("O tema tem codigo que um tema nao pode ter: {arg}",
+             "The theme has code a theme cannot have: {arg}"),
 }
 
 
@@ -300,6 +302,117 @@ def read_folder(path, reserved=False):
     return validate(data, exists, reserved)
 
 
+# ── O codigo do tema (a seguranca, docs/wiki/Themes.md "Security") ──
+#
+# Um tema e codigo de outra pessoa. O gabinete ja o prende (a pagina so fala
+# com o backend, a rede de fora nao existe para ela, eval nao roda, o que
+# muda o gabinete pede um botao ou a pergunta do proprio FliperOS); antes de
+# instalar, o instalador ainda le o codigo e recusa o que so um virus usa:
+# rodar texto como codigo, abrir conexoes, falar com enderecos de fora,
+# scripts escondidos em imagens SVG. A mensagem diz o arquivo e a linha.
+
+CODE_EXTS = {"js", "mjs", "html", "htm", "css", "svg", "json"}
+CODE_RULES = [
+    # (o que, onde, regex): onde e "js" (scripts e o <script> das paginas), "all" ou "svg"
+    ("eval", "js", re.compile(r"\beval\s*\(")),
+    ("new Function", "js", re.compile(r"\bnew\s+Function\s*\(|\bFunction\s*\(\s*['\"`]")),
+    ("setTimeout/setInterval with a text", "js", re.compile(r"\bset(?:Timeout|Interval)\s*\(\s*['\"`]")),
+    ("import() of a text that is not written", "js", re.compile(r"\bimport\s*\(\s*[^'\"`\s)]")),
+    ("WebAssembly", "js", re.compile(r"\bWebAssembly\b")),
+    ("importScripts", "js", re.compile(r"\bimportScripts\s*\(")),
+    ("a service worker", "js", re.compile(r"\bserviceWorker\b")),
+    ("a connection of its own (WebSocket, EventSource, WebRTC)", "js",
+     re.compile(r"\b(?:WebSocket|EventSource|RTCPeerConnection|WebTransport)\b")),
+    ("document.cookie", "js", re.compile(r"\bdocument\s*\.\s*cookie\b")),
+    ("an address outside the cabinet", "all",
+     re.compile(r"(?i)(?:\b(?:https?|wss?|ftp)://|[\"'(=]\s*//[a-z0-9-]+\.[a-z]{2,})")),
+    ("javascript: addresses", "all", re.compile(r"(?i)javascript\s*:")),
+    ("a script inside a picture", "svg", re.compile(r"(?i)<script|\son[a-z]+\s*=|<foreignObject")),
+]
+
+
+def strip_comments(text, ext):
+    """O texto sem os comentarios (um endereco ou um eval num comentario nao
+    conta), com as quebras de linha no lugar (a linha da mensagem confere)."""
+    keep = lambda m: re.sub(r"[^\n]", " ", m.group(0))
+    if ext in ("html", "htm", "svg"):
+        # (os nomes de XML, xmlns="http://www.w3.org/2000/svg", nao sao enderecos que abrem)
+        text = re.sub(r"<!--.*?-->|<!DOCTYPE[^>]*>|\bxmlns(?::[\w-]+)?\s*=\s*(\"[^\"]*\"|'[^']*')", keep, text, flags=re.S | re.I)
+        return text
+    if ext == "css":
+        return re.sub(r"/\*.*?\*/", keep, text, flags=re.S)
+    if ext == "json":
+        return text
+    out, i, n, quote = [], 0, len(text), None
+    while i < n:
+        c = text[i]
+        if quote:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+            i += 1
+        elif c in "'\"`":
+            quote = c
+            out.append(c)
+            i += 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out.append(" " * (j - i))
+            i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append(re.sub(r"[^\n]", " ", text[i:j]))
+            i = j
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def scan_code(name, text):
+    """O primeiro problema de seguranca do arquivo: "arquivo:linha: o que", ou None."""
+    ext = ext_of(name)
+    if ext not in CODE_EXTS:
+        return None
+    clean = strip_comments(text, ext)
+    if ext in ("html", "htm"):
+        # O JavaScript das paginas: os <script> e os on...= (o resto e HTML).
+        js_parts = [(m.start(1), strip_comments(m.group(1), "js")) for m in re.finditer(r"(?is)<script\b[^>]*>(.*?)</script>", clean)]
+    else:
+        js_parts = [(0, clean)] if ext in ("js", "mjs") else []
+    for what, where, rx in CODE_RULES:
+        bodies = [(0, clean)] if where == "all" else js_parts if where == "js" else [(0, clean)] if ext == "svg" else []
+        for offset, body in bodies:
+            m = rx.search(body)
+            if m:
+                line = clean.count("\n", 0, offset + m.start()) + 1
+                return "%s:%d: %s" % (name, line, what)
+    return None
+
+
+def scan_folder(path):
+    """O primeiro problema de seguranca do codigo de uma pasta de tema (os
+    temas da pessoa, que ela muda pela rede sem passar pelo instalador), ou
+    None."""
+    for top, dirs, names in os.walk(path):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for n in sorted(names):
+            full = os.path.join(top, n)
+            if n.startswith(".") or ext_of(n) not in CODE_EXTS or os.path.getsize(full) > 8 << 20:
+                continue
+            with open(full, encoding="utf-8", errors="replace") as f:
+                found = scan_code(os.path.relpath(full, path).replace(os.sep, "/"), f.read())
+            if found:
+                return found
+    return None
+
+
 # ── O zip ───────────────────────────────────────────────────────────
 
 class Package:
@@ -375,6 +488,16 @@ class Package:
         except (zipfile.BadZipFile, OSError, RuntimeError) as e:
             raise Bad("zip", str(e)[:200]) from None
         self.manifest = validate(data, lambda rel: rel in self.files)
+        # O codigo, antes de abrir qualquer arquivo no disco.
+        for inner, info in sorted(self.files.items()):
+            if ext_of(inner) in CODE_EXTS and info.file_size <= 8 << 20:
+                try:
+                    text = self.zf.read(info).decode("utf-8", "replace")
+                except (zipfile.BadZipFile, OSError, RuntimeError) as e:
+                    raise Bad("zip", str(e)[:200]) from None
+                found = scan_code(inner, text)
+                if found:
+                    raise Bad("code", found)
 
     def extract(self, target):
         """Abre os arquivos em target (que nao existe). O tamanho de verdade e
