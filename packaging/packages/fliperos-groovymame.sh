@@ -23,7 +23,7 @@ PKG_NAME="fliperos-groovymame"
 GROOVYMAME_TAG="gm0289sr222f"
 GROOVYMAME_COMMIT="953db38f4aaab1d75faa4ac79e1b45686214f987"
 PKG_VERSION="0.289.222f"
-PKG_REVISION="1fliperos3"
+PKG_REVISION="1fliperos4"
 # O Setup > Emulators & Games compila o mais novo com esta mesma receita
 # (config/fliperos-emulators edge): a tag mais recente, com os mesmos patches
 # (a party continua), sem o commit fixado aqui. O MAME inteiro leva horas
@@ -90,6 +90,10 @@ pkg_build() {
   mkdir -p "$share/fonts"
   cp -r "$src"/{artwork,bgfx,plugins,language,ctrlr,keymaps,hash} "$share/" &&
     install -m644 "$src/uismall.bdf" "$share/fonts/uismall.bdf" ||
+    return 1
+  # Os jogos com save state no driver (o -listxml deste binario): o Matchmaker
+  # so lista estes, o rollback precisa salvar o estado a cada quadro.
+  "$bin" -listxml | python3 "$here/../assets/groovymame/savestate-list.py" > "$share/savestate-supported.txt" ||
     return 1
   chmod -R a+rX "$share"
   # A versao para o Setup > Emulators & Games (config/fliperos-emulators).

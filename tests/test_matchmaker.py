@@ -218,6 +218,45 @@ class ProgramTests(unittest.TestCase):
         self.assertIn("mame:1944", self.ids(mm)[5:])
         mm.draw(time.monotonic())
 
+    def test_mame_lists_only_the_games_whose_driver_has_save_states(self):
+        from unittest import mock
+        names = {g[0] for g in self.shots.GAMES["mame"]} - {"garou"}
+        self.shots.write_savestate_list(names)                    # no garou, and no rbff2 (only others have it)
+        try:
+            mm = self.make()
+            ids = self.ids(mm)
+            self.assertIn("mame:sf2ce", ids)
+            self.assertNotIn("mame:garou", ids)
+            self.assertNotIn("mame:rbff2", ids)                   # not even in ONLINE NOW
+            # No party for it either (a favourite or a duel that asks for it).
+            garou = {"Name": "garou", "Players": "2", "_system": {"key": "mame"}}
+            rollback = {"id": "netplay", "max": 2, "lockstep": True, "rollback": True}
+            with mock.patch.object(mm.fl, "netplay_profile", lambda *a: dict(rollback)):
+                self.assertIsNone(mm.party_profile(garou))
+                self.assertIsNotNone(mm.party_profile(dict(garou, Name="sf2ce")))
+        finally:
+            self.shots.write_savestate_list()
+
+    def test_no_save_state_list_no_groovymame_page(self):
+        path = self.shots.write_savestate_list()
+        os.unlink(path)                                           # a GroovyMAME package from before the list
+        try:
+            mm = self.make()
+            self.assertEqual([p["name"] for p in mm.cats], ["NAOMI", "ATOMISWAVE", "FBNEO"])
+        finally:
+            self.shots.write_savestate_list()
+
+    def test_online_is_rollback_only(self):
+        from unittest import mock
+        mm = self.make()
+        game = {"Name": "sf2ce", "Players": "2", "_system": {"key": "mame"}}
+        for prof, ok in (({"lockstep": True}, False),                   # an old GroovyMAME: lockstep
+                         ({"lockstep": True, "rollback": True}, True),
+                         ({"dolphin": True}, False),                    # Dolphin: a fixed buffer
+                         ({"ggpo": True}, True)):
+            with mock.patch.object(mm.fl, "netplay_profile", lambda *a, p=prof: dict(p, id="netplay", max=2)):
+                self.assertEqual(mm.party_profile(game) is not None, ok, prof)
+
     def test_a_globe_turns_left_of_the_system_logo(self):
         import pygame
         mm = self.make()

@@ -30,7 +30,7 @@ HBMAME_COMMIT="fa040eced0dea161bb4e5d55bdbcb85aaf8de632"
 GROOVYMAME_TAG="gm0289sr222f"
 GROOVYMAME_COMMIT="953db38f4aaab1d75faa4ac79e1b45686214f987"
 PKG_VERSION="0.289.6"
-PKG_REVISION="1fliperos2"
+PKG_REVISION="1fliperos3"
 PKG_OPTIONAL=1
 PKG_SECTION="games"
 PKG_HOMEPAGE="https://hbmame.1emulation.com/"
@@ -101,6 +101,10 @@ pkg_build() {
   done
   install -m644 "$src/uismall.bdf" "$share/fonts/uismall.bdf" &&
     install -m644 "$here/../../assets/hbgroovymame/paths.ini" "$share/paths.ini" ||
+    return 1
+  # Os jogos com save state no driver (o -listxml deste binario): o Matchmaker
+  # so lista estes, o rollback precisa salvar o estado a cada quadro.
+  "$bin" -listxml | python3 "$here/../../assets/groovymame/savestate-list.py" > "$share/savestate-supported.txt" ||
     return 1
   chmod -R a+rX "$share"
   # A versao para o Setup > Emulators & Games (config/fliperos-emulators).

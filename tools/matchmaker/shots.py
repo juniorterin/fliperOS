@@ -262,11 +262,11 @@ class FakeOnline:
 
 
 LOCKSTEP = {"id": "netplay", "emulator": "groovymame", "min": 2, "fixed": False, "order": "master-first", "step": 3,
-            "port": 55440, "netplay": True, "lockstep": True}
+            "port": 55440, "netplay": True, "lockstep": True, "rollback": True}
 
 
 def fake_profile(system_key, name, players, local, sets=None):
-    """The party profile of a MAME game (the real one needs GroovyMAME's lockstep binary)."""
+    """The party profile of a MAME game (the real one needs the GroovyMAME package with the rollback)."""
     if system_key != "mame":
         return None
     n = int(players or 2)
@@ -323,7 +323,29 @@ def load_program():
     spec = importlib.util.spec_from_loader("matchmaker_program", loader)
     mod = importlib.util.module_from_spec(spec)
     loader.exec_module(mod)
+    write_savestate_list()
     return mod
+
+
+SAVESTATE_SHARE = None
+
+
+def write_savestate_list(names=None):
+    """The list of the games whose driver has save states, as the GroovyMAME
+    and hbgroovymame packages bring it (felink.savestate_sets): by default
+    every fake MAME set and the ones only others have (COUNTS)."""
+    global SAVESTATE_SHARE
+    import felink
+    if SAVESTATE_SHARE is None:
+        SAVESTATE_SHARE = tempfile.mkdtemp()
+    if names is None:
+        names = {g[0] for g in GAMES["mame"]} | {gid.split(":", 1)[1] for gid in COUNTS if gid.startswith("mame:")}
+    path = os.path.join(SAVESTATE_SHARE, felink.SAVESTATE_LIST)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("".join(n + "\n" for n in sorted(names)))
+    felink._savestate.clear()
+    felink.GROOVYMAME_SHARE = felink.HBGROOVYMAME_SHARE = SAVESTATE_SHARE
+    return path
 
 
 def seen_controls(prog):

@@ -1203,6 +1203,39 @@ def hbmame_rollback(path=None):
     return binary_has(path or HBGROOVYMAME, b"times back, %d frames again")
 
 
+# Os jogos cujo driver tem save state (savestate="supported" no -listxml do
+# binario), um set por linha: o pacote os gera no build
+# (packaging/assets/groovymame/savestate-list.py). O Matchmaker so lista e so
+# abre party destes, porque o rollback salva e volta o estado a cada quadro.
+SAVESTATE_LIST = "savestate-supported.txt"
+GROOVYMAME_SHARE = os.environ.get("FLIPEROS_GROOVYMAME_SHARE", "/usr/local/share/groovymame")
+HBGROOVYMAME_SHARE = os.environ.get("FLIPEROS_HBGROOVYMAME_SHARE", "/usr/local/share/hbgroovymame")
+_savestate = {}
+
+
+def savestate_sets(system_key):
+    """Os sets com save state do GroovyMAME (pasta mame) ou do hbgroovymame
+    (hbmame), num frozenset; None sem a lista (um pacote anterior a ela, ou
+    outro sistema)."""
+    base = emulator_key(system_key or "").split("/")[0]
+    share = {"mame": GROOVYMAME_SHARE, "hbmame": HBGROOVYMAME_SHARE}.get(base)
+    if share is None:
+        return None
+    path = os.path.join(share, SAVESTATE_LIST)
+    try:
+        key = (path, os.stat(path).st_mtime)
+    except OSError:
+        return None
+    if _savestate.get(path, (None,))[0] != key:
+        try:
+            with open(path, encoding="utf-8") as f:
+                names = frozenset(line.strip().lower() for line in f if line.strip())
+        except OSError:
+            return None
+        _savestate[path] = (key, names)
+    return _savestate[path][1]
+
+
 def netplay_profile(system_key, name, players, local, sets=None):
     """O perfil de net play de um jogo, ou None. Numa pasta de core do
     RetroArch que faz net play (netplay_core; na do FBNeo, so um set que o

@@ -1713,5 +1713,41 @@ class PartyLogTests(unittest.TestCase):
             self.assertIsNone(felink.keep_party_log(home))      # nada para guardar
 
 
+SAVESTATE_XML = """<?xml version="1.0"?>
+<mame build="0.289">
+ <machine name="sf2ce" sourcefile="capcom/cps1.cpp"><driver status="good" savestate="supported"/></machine>
+ <machine name="SF2CEUA" cloneof="sf2ce"><driver status="good" savestate="supported"/></machine>
+ <machine name="kinst"><driver status="imperfect" savestate="unsupported"/></machine>
+ <machine name="qsound" isdevice="yes" runnable="no"><driver savestate="supported"/></machine>
+ <machine name="neogeo" isbios="yes"><driver savestate="supported"/></machine>
+</mame>
+"""
+
+
+class SavestateTests(unittest.TestCase):
+    """O Matchmaker so lista os jogos de driver com save state: a lista que o
+    pacote do GroovyMAME gera no build (packaging/assets/groovymame/
+    savestate-list.py) e o felink.savestate_sets que a le."""
+
+    def test_the_package_lists_the_games_with_save_states(self):
+        import subprocess
+        script = os.path.join(ROOT, "packaging", "assets", "groovymame", "savestate-list.py")
+        out = subprocess.run([sys.executable, script], input=SAVESTATE_XML.encode(), capture_output=True,
+                             check=True).stdout.decode()
+        self.assertEqual(out, "sf2ce\nsf2ceua\n")             # sem kinst, o device e a BIOS
+        bad = subprocess.run([sys.executable, script], input=b"<mame/>", capture_output=True)
+        self.assertNotEqual(bad.returncode, 0)                 # um XML sem jogos nao vira lista vazia
+
+    def test_the_sets_come_from_the_list_of_each_binary(self):
+        with tempfile.TemporaryDirectory() as gm, tempfile.TemporaryDirectory() as hb:
+            Path(gm, felink.SAVESTATE_LIST).write_text("sf2ce\nssf2t\n")
+            with mock.patch.object(felink, "GROOVYMAME_SHARE", gm), mock.patch.object(felink, "HBGROOVYMAME_SHARE", hb):
+                self.assertEqual(felink.savestate_sets("mame"), {"sf2ce", "ssf2t"})
+                self.assertIsNone(felink.savestate_sets("hbmame"))         # sem a lista: nenhum
+                self.assertIsNone(felink.savestate_sets("naomi"))
+                Path(hb, felink.SAVESTATE_LIST).write_text("kof98ae\n")
+                self.assertEqual(felink.savestate_sets("hbmame"), {"kof98ae"})
+
+
 if __name__ == "__main__":
     unittest.main()

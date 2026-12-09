@@ -70,6 +70,8 @@ OWN_KEYS = ("category", "filters", "control_filters", "game", "positions")
 # a lista) e o modo comercial (as fichas, o tempo e os minutos por ficha).
 NOT_HERE = ("mode", "commercial", "coin_minutes", "credit_until")
 PAGE = "@mm/"                   # o prefixo da chave das paginas (as "romlists" daqui)
+# As paginas que so mostram os jogos com save state no driver (felink.savestate_sets).
+SAVESTATE_PAGES = ("mame", "hbmame")
 ONLINE = "online"                # o grupo ONLINE NOW no alto da lista
 FIRST, RATE = 0.4, 10.0          # segurar cima/baixo no lobby e na sala: a primeira repeticao (s), e por segundo
 # A sala da party: a trilha desce ate o silencio ao entrar e volta subindo ao
@@ -419,7 +421,34 @@ class Matchmaker(fefront.Frontend):
         lib.set_favourite = self.set_fav
         # O RECENT daqui: os ultimos jogados online (o servidor), nao os do gabinete.
         lib.recent = self.recent_online
+        # So os jogos que jogam online: no MAME, os de driver com save state.
+        lib.games = self.online_games(lib.games)
         return lib
+
+    def savestate_ok(self, system, name):
+        """O jogo pode ir online? Nas pastas do GroovyMAME e do hbgroovymame so
+        com save state no driver (a lista do pacote; sem ela, nenhum): o
+        rollback volta o estado a cada quadro, e sem ele seria o lockstep."""
+        key = (system or {}).get("emu") or (system or {}).get("key", "")
+        if key.split("/")[0] not in SAVESTATE_PAGES:
+            return True
+        sets = self.fl.savestate_sets(key)
+        return sets is not None and (name or "").lower() in sets
+
+    def online_games(self, games):
+        """O lib.games com o filtro do savestate_ok, guardado por lista (o
+        page_ids compara a lista pela identidade)."""
+        kept = {}
+
+        def wrapped(category):
+            src = games(category)
+            hit = kept.get(category.get("key"))
+            if hit is None or hit[0] is not src:
+                hit = kept[category.get("key")] = (src, [g for g in src
+                                                         if self.savestate_ok(g.get("_system") or category,
+                                                                              g.get("Name"))])
+            return hit[1]
+        return wrapped
 
     def recent_online(self, games, count=RECENT_MAX):
         """Os jogos desta pagina entre os ultimos RECENT_MAX jogados online
@@ -482,6 +511,10 @@ class Matchmaker(fefront.Frontend):
         primeiro poria o Soul Calibur no Atomiswave)."""
         out = []
         for p in self.md.pages(lib.systems, self.netplay_core):
+            # GroovyMAME e hbgroovymame so com a lista dos jogos com save state
+            # (o pacote do rollback que a traz): online nao ha lockstep.
+            if p["key"] in SAVESTATE_PAGES and self.fl.savestate_sets(p["key"]) is None:
+                continue
             logos = {s.get("name") or s.get("key", "") for s in p["systems"]}
             logo = logos.pop() if len(logos) == 1 else p["name"]
             out.append({"key": PAGE + p["key"], "page": p["key"], "name": p["name"],
@@ -761,7 +794,8 @@ class Matchmaker(fefront.Frontend):
         prefix = cat["page"] + ":"
         live = sorted(((gid, c) for gid, c in (self.snap.get("counts") or {}).items()
                        if gid.startswith(prefix) and (c.get("players") or c.get("looking"))
-                       and (gid in shown if gid in ids else not filtering)),
+                       and (gid in shown if gid in ids else
+                            not filtering and self.savestate_ok({"key": cat["page"]}, gid[len(prefix):]))),
                       key=lambda x: (-x[1].get("players", 0), -x[1].get("looking", 0), x[0]))
         rows = [(None, 0, ("group", ONLINE, len(live)))]
         if ONLINE in self.groups_open:
@@ -1011,15 +1045,22 @@ class Matchmaker(fefront.Frontend):
         return {"id": gid, "game": g, "have": not g.get("_missing")}
 
     def party_profile(self, game, players=None):
-        """O perfil da party online do jogo (felink.netplay_profile: o lockstep
-        do GroovyMAME, o GGPO do Flycast, o net play do RetroArch), ou None."""
+        """O perfil da party online do jogo (felink.netplay_profile: o rollback
+        do GroovyMAME, o GGPO do Flycast, o net play do RetroArch), ou None:
+        sem rollback (o lockstep, o Dolphin) ou sem save state, nao ha party."""
         cat = self.category()
         system = (game or {}).get("_system") or (cat["parts"][0] if cat else {})
         # Online cada gabinete e um jogador (mmparty.ONLINE_PLAYERS), com
         # quantos controles tiver: o perfil sai como o de um controle so.
+        if not self.savestate_ok(system, game.get("Name")):
+            return None
         prof = self.fl.netplay_profile(system.get("key", ""), game.get("Name", ""),
                                        players or game.get("Players"), self.mp.ONLINE_PLAYERS)
-        return dict(prof) if prof else None
+        # Online so rollback (o GGPO, o net play do RetroArch, o patch 0002 do
+        # GroovyMAME): nada de lockstep, nem o Dolphin (buffer fixo).
+        if not prof or prof.get("dolphin") or (prof.get("lockstep") and not prof.get("rollback")):
+            return None
+        return dict(prof)
 
     def open_parties(self, gid):
         """As parties abertas de um jogo, na sala dele (o servidor): [{id, host,
