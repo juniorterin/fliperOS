@@ -1896,7 +1896,7 @@ class WebVideoSettingsTests(Base):
         # Setup > Marquee (e o painel web): o tema do nome do jogo (decode o
         # padrao), a abertura 3D, o que fica no jogo, os recordes e o placar.
         rows = self.rows()
-        self.assertEqual(rows["marquee_theme"][1:5], ["Marquee", "Game name", "choice", "decode"])
+        self.assertEqual(rows["marquee_theme"][1:5], ["Marquee", "Title effect", "choice", "decode"])
         self.assertEqual(rows["marquee_theme"][5],
                          "decode=Decode;wave=Wave;reel=Slot reel;table=Now Playing table;alphabet=Name entry;off=Off")
         self.assertEqual([rows[k][4] for k in ("marquee_intro", "marquee_show", "marquee_hiscores", "marquee_scoreboard")],

@@ -201,7 +201,7 @@ UI_ENGINE_LIB=${FLIPEROS_QTWEBENGINE:-/usr/lib/python3/dist-packages/PyQt5/QtWeb
 settings_list_marquee() {
   local opts value
   # ── Setup > Marquee (o ZeDMD: config/fliperos-dmd; os eventos: config/fliperos-marquee) ──
-  printf 'marquee_theme|Marquee|Game name|choice|%s|%s;off=Off|How the name of the game comes in on the ZeDMD when it opens, letter by letter like a high score entry. Off: Now Playing and the name, then the art.\n' \
+  printf 'marquee_theme|Marquee|Title effect|choice|%s|%s;off=Off|How the name of the game comes in on the ZeDMD when it opens, letter by letter like a high score entry. Off: Now Playing and the name, then the art.\n' \
     "$(marquee_get theme)" "$(marquee_themes | cut -d'|' -f1,2 | settings_opts)"
   printf 'marquee_intro|Marquee|NOW PLAYING 3D intro|choice|%s|on=On;off=Off|Before the name, a 3D NOW PLAYING: a coin rolls in and the letters come out of it, spinning.\n' \
     "$(marquee_get intro)"

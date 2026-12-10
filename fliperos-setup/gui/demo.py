@@ -536,7 +536,7 @@ def marqueetheme(theme="decode", sample=0, at=0.5):
                ("table", "Now Playing table", "NOW PLAYING small on top and the name spinning in under it."),
                ("alphabet", "Name entry", "The A-Z bar of a high score entry: the cursor goes to each letter, then END."),
                ("off", "Off", "Now Playing and the name in pages, then the art (as before).")]
-    screen = MarqueePicker("Game name", entries, theme, "How the name of the game comes in on the ZeDMD when it opens.")
+    screen = MarqueePicker("Title effect", entries, theme, "How the name of the game comes in on the ZeDMD when it opens.")
     return _marquee_shown(screen, sample, at)
 
 

@@ -1689,7 +1689,9 @@ class Menu:
         return rows
 
     # ── Marquee (o Setup > Marquee no OSD) ──
-    MARQUEE_KEYS = ("marquee_theme", "marquee_intro", "marquee_show", "marquee_hiscores")    # (show: arte, nome ou ArcadeDMD)
+    # (sem a abertura NOW PLAYING 3D nem o Replay: no OSD so o que muda o jogo aberto
+    # e o nome; show: arte, nome ou ArcadeDMD)
+    MARQUEE_KEYS = ("marquee_theme", "marquee_show", "marquee_hiscores")
     MARQUEE_IMAGE_KEYS = ("marquee_fit", "marquee_mode", "marquee_logo", "marquee_sat_method", "marquee_mono")
     MARQUEE_SCORE_KEYS = ("marquee_scoreboard", "versus_ft")
 
@@ -1727,7 +1729,6 @@ class Menu:
         rows.append(Row("page", "Images", action=lambda: self.open_page("marqueeimages"), slow=True))
         if self.scoreboard:
             rows.append(Row("page", "Scoreboard", action=lambda: self.open_page("marqueescore"), slow=True))
-        rows.append(Row("action", "Replay the opening", action=self.replay_marquee))
         rows.append(Row("action", "Back", action=self.back))
         return rows
 
@@ -1767,11 +1768,6 @@ class Menu:
                 row.label = row.label[len("Scoreboard: "):].capitalize().replace("(ft)", "(FT)")
         rows.append(Row("action", "Back", action=self.back))
         return rows
-
-    def replay_marquee(self):
-        """A abertura do jogo aberto de novo no marquee, com o tema de agora."""
-        self.put_task("marquee-now", lambda: run([MARQUEE, "now"], timeout=30))
-        self.status = "MARQUEE"
 
     def rows_colour(self):
         rows = self.settings_rows(lambda key: key.startswith("color."), pretty_color)

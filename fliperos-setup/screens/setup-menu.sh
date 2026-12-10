@@ -47,7 +47,7 @@ screen_marquee() {
     "$MARQUEE_CMD" panel > /dev/null 2>&1 ||
       text="No ZeDMD or Pixelcade installed yet (Setup > Games > Extras): these settings are kept for when it is."
     items=(
-      "theme|Game name: $(screen_marquee_theme_label "$(marquee_get theme)")|How the name of the game comes in when it opens. Shows a preview."
+      "theme|Title effect: $(screen_marquee_theme_label "$(marquee_get theme)")|How the name of the game comes in when it opens. Shows a preview."
       "intro|NOW PLAYING 3D intro ($(marquee_get intro))|A coin rolls in and the letters of NOW PLAYING come out of it."
       "show|During the game: $(case $(marquee_get during) in title) echo "game name" ;; arcadedmd) echo "live score" ;; *) echo "game art" ;; esac)|What stays on the marquee while the game is open: the art, the name or the ArcadeDMD live score."
       "hiscores|High scores ($(marquee_get hiscores))|The three best scores of an arcade game when it opens."
@@ -221,7 +221,7 @@ screen_marquee_theme() {
   entries+=("off|Off")
   hints+=("Now Playing and the name in pages, then the art (as before).")
   UI_HINTS=("${hints[@]}")
-  value=$(UI_STYLE=marquee ui_radio "Game name" \
+  value=$(UI_STYLE=marquee ui_radio "Title effect" \
     "How the name of the game comes in on the ZeDMD when it opens." "$(marquee_get theme)" "${entries[@]}")
   local rc=$?
   UI_HINTS=()

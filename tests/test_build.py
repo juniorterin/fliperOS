@@ -31724,7 +31724,7 @@ class OsdTests(unittest.TestCase):
         for path in (self.osd.MARQUEE, self.osd.VERSUS):
             shutil.copy(tool, path)
         state = {'connected': 0}
-        self.settings_extra = ('marquee_theme|Marquee|Game name|choice|decode|decode=Decode;off=Off|h\n'
+        self.settings_extra = ('marquee_theme|Marquee|Title effect|choice|decode|decode=Decode;off=Off|h\n'
                                'marquee_intro|Marquee|NOW PLAYING 3D intro|choice|on|on=On;off=Off|h\n'
                                'marquee_fit|Marquee|Art size|choice|contain|contain=Whole art;cover=Fill the marquee|h\n'
                                'marquee_mode|Marquee|Colours|choice|color|color=Original;mono=Monochrome|h\n'
@@ -31761,12 +31761,12 @@ class OsdTests(unittest.TestCase):
         self.assertIn('marquee', self.osd.Painter.ICONS)
         row.action()
         self.assertEqual(menu.title(), 'MARQUEE')
-        self.assertEqual(self.labels(menu), ['Game name', 'NOW PLAYING 3D intro', 'Images', 'Scoreboard',
-                                             'Replay the opening', 'Back'])
-        menu.page['rows'][3].action()
+        # (sem a abertura NOW PLAYING 3D nem o Replay the opening)
+        self.assertEqual(self.labels(menu), ['Title effect', 'Images', 'Scoreboard', 'Back'])
+        menu.page['rows'][2].action()
         self.assertEqual(self.labels(menu), ['Versus scoreboard', 'First to (FT)', 'Back'])
         menu.back()
-        menu.page['rows'][2].action()
+        menu.page['rows'][1].action()
         # No Original a saturacao e o metodo; trocar para o monocromatico troca
         # as linhas na hora (a cor dele no lugar), com o cursor no Colours.
         self.assertEqual(self.labels(menu), ['Art size', 'Colours', 'Saturation', 'Saturation method', 'Back'])
