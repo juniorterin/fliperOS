@@ -796,12 +796,14 @@ def variant(clone, parent):
     bootleg com nome proprio ("The King of Fighters 2002 Plus", "Crouching
     Tiger Hidden Dragon 2003") mostra o titulo inteiro: so os parenteses
     perdiam o nome dele."""
-    title = clone.get("Title") or clone["Name"]
+    # (o nome No-Intro tem a regiao; o titulo do Scraper, "The 7th Saga", nao)
+    title = clone.get("NoIntro") or clone.get("Title") or clone["Name"]
+    theirs = (parent.get("NoIntro") if clone.get("NoIntro") else None) or parent.get("Title") or ""
     short = title.split(" (")[0]
-    if short != (parent.get("Title") or "").split(" (")[0]:
+    if short != theirs.split(" (")[0]:
         return title
     own = re.findall(r"\(([^()]*)\)", title)
-    theirs = set(re.findall(r"\(([^()]*)\)", parent.get("Title") or ""))
+    theirs = set(re.findall(r"\(([^()]*)\)", theirs))
     parts = [p for p in own if p not in theirs]
     return ", ".join(parts) if parts else clone["Name"]
 

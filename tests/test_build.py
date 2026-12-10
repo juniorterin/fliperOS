@@ -15060,6 +15060,71 @@ class WebPanelTests(unittest.TestCase):
         # O que ja era: o Flycast do sistema segue como esta.
         self.assertEqual(web.game_file('flycast', ['flycast', '-config', 'x:y=1', '/roms/naomi/mvsc2.zip']), 'mvsc2.zip')
 
+    def test_console_versions_are_grouped_like_clones(self):
+        # As ROMs do Snes9x (o romset de software do MAME) e as de nome No-Intro nao se agrupavam: nenhum
+        # console tinha CloneOf. O pai vem da lista de software (2020bbj e clone de 2020bb, com outro nome) e,
+        # nas outras, das versoes do mesmo titulo na mesma pasta (o pai: a USA; o prototipo nunca).
+        web = SourceFileLoader('fliperos_web_versions', str(ROOT / 'config/fliperos-web')).load_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            roms, hashes = home / 'roms/snes', home / 'hash'
+            for d in (roms / 'hacks', hashes):
+                d.mkdir(parents=True)
+            for rel in ('2020bb.zip', '2020bbj.zip', 'aladdinp.zip', 'Super Mario World (Japan).sfc',
+                        'Super Mario World (USA).sfc', 'Super Mario World (Europe) (Rev 1).sfc',
+                        'Super Mario World (USA) (Beta).sfc', 'Legend of Zelda, The (USA).sfc',
+                        'The Legend of Zelda (Japan).sfc', 'Super Mario World 2 (USA).sfc',
+                        'hacks/Super Mario World (Brazil).sfc'):
+                (roms / rel).write_bytes(b'x')
+            (hashes / 'snes.xml').write_text(
+                '<softwarelist name="snes">\n'
+                '<software name="2020bb" supported="yes">\n\t<description>Super Baseball 2020 (USA)</description>\n'
+                '</software>\n<software name="2020bbj" cloneof="2020bb" supported="yes">\n'
+                '\t<description>2020 Super Baseball (Japan)</description>\n</software>\n'
+                '<software name="aladdinp" cloneof="aladdin">\n\t<description>Aladdin (prototype)</description>\n'
+                '</software>\n</softwarelist>\n')
+            old = os.environ.get('FLIPEROS_HOME')
+            os.environ['FLIPEROS_HOME'] = str(home)
+            os.environ['FLIPEROS_LISTS'] = str(home / 'lists')
+            web.NOINTRO_URL = (home / 'nodats').as_uri()
+            web.SOFTLIST_DIRS = [str(hashes)]
+            try:
+                snes = {'key': 'retroarch/snes9x', 'folder': str(roms), 'platform': 'snes', 'name': 'SNES',
+                        'exe': 'retroarch', 'args': '"[romfilename]"', 'extensions': ['.zip', '.sfc'],
+                        'arcade': False}
+                web.name_games(snes)
+                games = {g['Name']: g for g in web.games(snes)}
+                parents = {n: g.get('CloneOf') for n, g in games.items() if g.get('CloneOf')}
+                self.assertEqual(parents, {
+                    '2020bbj': '2020bb',                                   # da lista de software
+                    'Super Mario World (Japan)': 'Super Mario World (USA)',
+                    'Super Mario World (Europe) (Rev 1)': 'Super Mario World (USA)',
+                    'Super Mario World (USA) (Beta)': 'Super Mario World (USA)',
+                    'The Legend of Zelda (Japan)': 'Legend of Zelda, The (USA)'})
+                # aladdinp: o pai nao esta na pasta; o SMW 2 e outro jogo; a subpasta e outra pasta.
+                for name in ('aladdinp', 'Super Mario World 2 (USA)', 'Super Mario World (Brazil)'):
+                    self.assertNotIn('CloneOf', games[name])
+                # O frontend mostra o pai com as versoes debaixo, e cada uma pela regiao.
+                fd = SourceFileLoader('fedata_versions', str(ROOT / 'fliperos-setup/gui/fedata.py')).load_module()
+                tree = {g['Name']: [c['Name'] for c in cs] for g, cs in fd.tree(sorted(games.values(),
+                                                                                  key=lambda g: g['Name']))}
+                self.assertEqual(sorted(tree['Super Mario World (USA)']),
+                                 ['Super Mario World (Europe) (Rev 1)', 'Super Mario World (Japan)',
+                                  'Super Mario World (USA) (Beta)'])
+                usa = games['Super Mario World (USA)']
+                self.assertEqual(fd.variant(games['Super Mario World (Europe) (Rev 1)'], usa), 'Europe, Rev 1')
+                # Um sistema de arcade (a romlist do MAME tem os clones dela) nao muda.
+                arcade = [{'Name': 'sf2 (USA)', 'Title': 'sf2 (USA)', 'file': 'a.zip'},
+                          {'Name': 'sf2 (Japan)', 'Title': 'sf2 (Japan)', 'file': 'b.zip'}]
+                web.group_versions(dict(snes, arcade=True), arcade, {})
+                self.assertFalse(any(g.get('CloneOf') for g in arcade))
+            finally:
+                os.environ.pop('FLIPEROS_LISTS', None)
+                if old is None:
+                    os.environ.pop('FLIPEROS_HOME', None)
+                else:
+                    os.environ['FLIPEROS_HOME'] = old
+
     def test_games_without_a_list_get_their_real_name(self):
         # Os consoles e as subpastas do FBNeo apareciam com o nome do arquivo (16mj.zip, nes/10yardfight.zip):
         # name_games da o nome pelo CRC no .dat No-Intro (o do zip, o sem cabecalho, os pedacos do MAME

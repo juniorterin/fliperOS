@@ -1456,14 +1456,25 @@ def fbneo_dat(subfolder):
     return cached_dat("%s/%s.dat" % (FBNEO_DATS_URL, quote(name)), "fbneo-" + which, parse_xml_dat)[0]
 
 
-def softlist_names(platform):
-    """{set: descricao} das listas de software do MAME da plataforma."""
+def parse_xml_parents(text):
+    """{set: pai} de um DAT XML (o cloneof de cada clone)."""
+    out = {}
+    for m in re.finditer(r'<(?:game|machine|software)\s([^>]*)>', text):
+        attrs = dict(re.findall(r'(\w+)="([^"]*)"', m.group(1)))
+        if attrs.get("name") and attrs.get("cloneof"):
+            out.setdefault(attrs["name"].lower(), attrs["cloneof"].lower())
+    return out
+
+
+def softlist_names(platform, parse=None):
+    """{set: descricao} das listas de software do MAME da plataforma (com
+    parse=parse_xml_parents, {set: pai})."""
     out = {}
     for base in SOFTLISTS.get(platform, ()):
         for folder in SOFTLIST_DIRS:
             path = os.path.join(folder, base + ".xml")
             if os.path.isfile(path):
-                for k, v in parse_xml_dat(read(path)).items():
+                for k, v in (parse or parse_xml_dat)(read(path)).items():
                     out.setdefault(k, v)
                 break
     return out
@@ -1521,12 +1532,13 @@ def names_path(system):
 
 
 def read_names(system):
-    """{arquivo relativo: (nome, fonte)} do lists/<sistema>.names."""
+    """{arquivo relativo: (nome, fonte, pai)} do lists/<sistema>.names (o
+    pai: o set de que o jogo e clone na lista de software do MAME)."""
     out = {}
     for line in read(names_path(system)).splitlines():
-        parts = line.split("\t")
-        if len(parts) >= 2 and parts[0] and parts[1]:
-            out[parts[0]] = (parts[1], parts[2] if len(parts) > 2 else "")
+        parts = line.split("\t") + ["", ""]
+        if parts[0] and (parts[1] or parts[3]):
+            out[parts[0]] = (parts[1], parts[2], parts[3])
     return out
 
 
@@ -1545,6 +1557,9 @@ def name_games(system):
     except (OSError, ValueError):
         cache = {}
     index = soft = None
+    # O romset de software do MAME (2020bbj.zip, clone de 2020bb.zip): o pai
+    # de cada clone, para o frontend e o painel agruparem como no arcade.
+    parents = {} if fbneo else softlist_names(system["platform"], parse_xml_parents)
     fbdats = {}
     fresh, lines = {}, []
     for name, rel in sorted(files.items()):
@@ -1580,8 +1595,11 @@ def name_games(system):
                 if soft is None:
                     soft = softlist_names(system["platform"])
                 title, source = soft.get(stem.lower(), ""), "softlist"
-        if title and title != name:
-            lines.append("%s\t%s\t%s\n" % (rel, title.replace("\t", " "), source))
+        parent = parents.get(stem.lower(), "")
+        if title == name:
+            title = ""
+        if title or parent:
+            lines.append("%s\t%s\t%s\t%s\n" % (rel, title.replace("\t", " "), source if title else "", parent))
     for path, data in ((names_path(system), "".join(lines)),
                        (cache_path, json.dumps(fresh) if fresh else None)):
         if data is None:
@@ -1593,7 +1611,7 @@ def name_games(system):
             os.replace(path + ".tmp", path)
         except OSError:
             pass
-    return len(lines), len(files)
+    return sum(1 for line in lines if line.split("\t")[1]), len(files)
 
 
 # ── O que o Scraper do Setup trouxe (o cache do Skyscraper) ───────
@@ -1954,6 +1972,69 @@ def game_files(system):
     return out
 
 
+# As versoes do mesmo jogo de console (as regioes, as revisoes) ficam debaixo
+# de uma, como os clones do arcade: o pai e a USA, senao a World, a Europe...
+VERSION_REGIONS = ("usa", "world", "europe", "brazil", "japan")
+VERSION_ODD = re.compile(r"\b(beta|proto|prototype|demo|sample|pirate|unl|hack|bootleg|promo|kiosk|alt|"
+                         r"aftermarket|virtual console|program|debug)\b", re.I)
+
+
+def version_key(title):
+    """O jogo sem as etiquetas: "Super Mario World (USA) [!]" e "Super Mario
+    World (Europe) (Rev 1)" dao o mesmo; "Legend of Zelda, The" e "The
+    Legend of Zelda" tambem."""
+    base = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", title).strip().lower()
+    if base.endswith(", the"):
+        base = "the " + base[:-5]
+    return re.sub(r"[^a-z0-9]+", " ", base).strip()
+
+
+def version_rank(entry):
+    """Quem vira o pai das versoes: a que nao e prototipo nem hack, pela
+    regiao (VERSION_REGIONS), a com menos etiquetas."""
+    title = entry.get("NoIntro") or entry.get("Title") or entry["Name"]
+    tags = [t.strip().lower() for group in re.findall(r"[\(\[]([^\)\]]*)[\)\]]", title) for t in group.split(",")]
+    region = min((VERSION_REGIONS.index(t) for t in tags if t in VERSION_REGIONS), default=len(VERSION_REGIONS))
+    return (1 if VERSION_ODD.search(" ".join(tags)) else 0, region, len(tags), title.lower(), entry["Name"])
+
+
+def group_versions(system, out, names):
+    """O CloneOf dos jogos de console: o pai da lista de software do MAME
+    (lists/<sistema>.names) e, nos outros, as versoes do mesmo titulo (o
+    No-Intro, senao o titulo) na mesma pasta. Um clone sem o pai na pasta
+    fica sozinho; o arcade (a romlist do MAME ja tem os dele) nao muda."""
+    mine = [e for e in out if not e.get("CloneOf") and (not system.get("arcade") or e.get("Platform"))]
+    if not mine:
+        return
+    by_stem = {}
+    for e in out:
+        rel = e.get("file") or ""
+        by_stem.setdefault((os.path.dirname(rel), os.path.splitext(os.path.basename(rel))[0].lower()), e)
+    for e in mine:
+        rel = e.get("file") or ""
+        parent = (names.get(rel) or ("", "", ""))[2]
+        hit = by_stem.get((os.path.dirname(rel), parent)) if parent else None
+        if hit is not None and hit is not e and not hit.get("CloneOf"):
+            e["CloneOf"] = hit["Name"]
+    groups = {}
+    for e in mine:
+        key = version_key(e.get("NoIntro") or e.get("Title") or e["Name"])
+        if key:
+            groups.setdefault((e.get("Folder", ""), key), []).append(e)
+    heads = {e.get("CloneOf") for e in out if e.get("CloneOf")}
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        free = [e for e in members if not e.get("CloneOf")]
+        if len(free) < 2:
+            continue
+        # O pai que a lista de software ja deu vence; senao, a melhor versao.
+        head = min(free, key=lambda e: (e["Name"] not in heads, version_rank(e)))
+        for e in free:
+            if e is not head:
+                e["CloneOf"] = head["Name"]
+
+
 def games(system, favs=frozenset()):
     """Os jogos do sistema: as linhas da romlist do Attract-Mode com o
     arquivo na pasta (a romlist de arcade nao tem as BIOS nem os jogos de
@@ -2008,7 +2089,7 @@ def games(system, favs=frozenset()):
     if names:
         for entry in out:
             found = names.get(entry.get("file") or "")
-            if found:
+            if found and found[0]:
                 if found[1] == "nointro" or (found[1] == "fbneo" and entry.get("Platform")):
                     entry["NoIntro"] = found[0]
                 if entry.get("Title", entry["Name"]) == entry["Name"]:
@@ -2018,6 +2099,8 @@ def games(system, favs=frozenset()):
         folder = os.path.dirname(entry.get("file") or "")
         if folder:
             entry["Folder"] = folder
+    if not system["key"].startswith("custom/"):
+        group_versions(system, out, names)
     if system["key"].startswith("custom/"):
         for entry in out:
             entry.update(custom_info(system, entry))
