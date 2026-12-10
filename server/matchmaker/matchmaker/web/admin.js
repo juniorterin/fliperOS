@@ -585,7 +585,7 @@ async function showGabinetes() {
     el('div', { class: 'kpis' },
       kpi('Ativos em 30 dias', n(s.month), 'gabinetes que mandaram o relatório', 'live'),
       kpi('Hoje', n(s.day), `${n(s.week)} em 7 dias`),
-      kpi('Já vistos', n(s.total), 'instalações diferentes desde o começo'),
+      kpi('Já vistos', n(s.total), `máquinas diferentes desde o começo · ${n(s.reinstalls || 0)} reinstalações`),
       kpi('Novos em 30 dias', n(s.new_month), 'primeiro relatório no período'),
       kpi('No último update', pct + '%', s.newest_level ? `${n(s.on_newest)} no nível ${s.newest_level}` : 'sem dados'),
       kpi('Jogos customizados', n(s.custom_games), 'somando os gabinetes ativos')),

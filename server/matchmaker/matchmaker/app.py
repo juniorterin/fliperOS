@@ -238,7 +238,7 @@ class Server:
         self.integrity = None           # the last daily check (check_integrity), for the admin's overview
         self.parties.events = self.party_event
         self.store.close_open_sessions()
-        self.usage = usage_mod.Usage(self.store)
+        self.usage = usage_mod.Usage(self.store, self.signer.derive(usage_mod.MACHINE_LABEL))
         self.netlogs = Netlogs(self.store, None if db_path == ":memory:" else
                                os.path.join(os.path.dirname(os.path.abspath(db_path)), "netlogs"))
         self.telegram = (os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_CHAT") or "@fliperos15khz")

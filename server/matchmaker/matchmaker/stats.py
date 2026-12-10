@@ -141,6 +141,7 @@ def installs(db, now, tz=0):
         "week": one(db, "SELECT COUNT(*) FROM installs WHERE last >= ?", now - 7 * DAY),
         "month": len(rows),
         "new_month": one(db, "SELECT COUNT(*) FROM installs WHERE first >= ?", now - 30 * DAY),
+        "reinstalls": one(db, "SELECT COALESCE(SUM(reinstalls), 0) FROM installs"),
         "newest_level": newest,
         "on_newest": sum(1 for r in rows if r["level"] == newest) if newest else 0,
         "days": [{"day": d, "active": active.get(d, 0), "new": new.get(d, 0)} for d in days],

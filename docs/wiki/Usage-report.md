@@ -12,6 +12,7 @@ Turned off, nothing is sent, the games are no longer recorded, and whatever was 
 | Part | Content |
 | --- | --- |
 | **Install** | A random id made by the cabinet (a new one when the disk is cloned or reinstalled: it follows the machine-id), the FliperOS version, update level, the ISO's level and a held version |
+| **Machine** | The sha256 of the factory address of the machine's own network card (built in, wired before Wi-Fi, never a USB one; the board's UUID when there is no card), **never the address itself**. It makes the system installed again on the same machine count as the same cabinet. The server keeps only an HMAC of it |
 | **Hardware** | Video card(s) and driver, CPU, memory |
 | **Video** | Monitor type, frequency, boot resolution, orientation, connector; the monitor's maker and model from its EDID, **never its serial number** |
 | **Controllers** | Name, USB code, USB or Bluetooth |

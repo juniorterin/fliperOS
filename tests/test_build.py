@@ -35666,6 +35666,7 @@ class UsageReportTests(unittest.TestCase):
         self.machine.write_text('0123456789abcdef0123456789abcdef\n')
         self.env = {'FLIPEROS_CONF': str(self.conf), 'FLIPEROS_HOME': str(self.home), 'FLIPEROS_ETC': str(self.etc),
                     'FLIPEROS_REPORT_DIR': str(self.tmp / 'state'), 'FLIPEROS_MACHINE_ID': str(self.machine),
+                    'FLIPEROS_SYS_NET': str(self.tmp / 'net'), 'FLIPEROS_DMI_UUID': str(self.tmp / 'product_uuid'),
                     'FLIPEROS_WEB_MODULE': str(ROOT / 'config/fliperos-web'),
                     'FLIPEROS_EMULATORS': str(self.tmp / 'no-emulators'), 'FLIPEROS_SETUP': '/bin/true',
                     'FLIPEROS_SETUP_SCRIPT': str(ROOT / 'fliperos-setup/fliperos-setup')}
@@ -35785,6 +35786,54 @@ class UsageReportTests(unittest.TestCase):
         self.machine.write_text('another machine\n')         # a cloned disk: another install
         r.send(now=True)
         self.assertNotEqual(self.decode(got[2][0])['id'], sent['id'])
+
+    def card(self, name, mac, usb=False, wifi=False, assign='0'):
+        base = self.tmp / 'net' / name
+        dev = self.tmp / 'devices' / ('usb1/1-1' if usb else 'pci0000:00/0000:00:1c.0') / name
+        dev.mkdir(parents=True)
+        base.mkdir(parents=True)
+        (base / 'device').symlink_to(dev)
+        (base / 'address').write_text(mac + '\n')
+        (base / 'addr_assign_type').write_text(assign + '\n')
+        if wifi:
+            (base / 'wireless').mkdir()
+
+    def test_the_machine_is_its_own_network_card(self):
+        """O sistema instalado de novo na mesma maquina e o mesmo gabinete:
+        vai o sha256 do endereco de fabrica da placa de rede da maquina (nunca
+        o endereco), a com fio antes do Wi-Fi, nunca uma USB."""
+        r = self.report()
+        no_perm = lambda name: None                           # noqa: E731
+        self.assertIsNone(r.machine_card(no_perm))            # no card, no board UUID: the install id is all
+        (self.tmp / 'product_uuid').write_text('03000200-0400-0500-0006-000700080009\n')
+        self.assertIsNone(r.machine_card(no_perm))            # the UUID every unfilled board has
+        (self.tmp / 'product_uuid').write_text('4C4C4544-0042-3510-8036-B4C04F4A4E31\n')
+        board = r.machine_card(no_perm)
+        self.assertEqual(board, hashlib.sha256(b'dmi:4c4c4544-0042-3510-8036-b4c04f4a4e31').hexdigest())
+        (self.tmp / 'net/lo').mkdir(parents=True)
+        (self.tmp / 'net/lo/address').write_text('00:00:00:00:00:00\n')
+        self.card('wlx001122', '00:11:22:33:44:55', usb=True)                 # a dongle: goes elsewhere
+        self.card('wlp3s0', '3a:aa:bb:cc:dd:ee', wifi=True, assign='3')       # NetworkManager made it up
+        self.card('enp4s0', '02:11:22:33:44:55', assign='1')                  # the driver made it up at boot
+        self.assertEqual(r.machine_card(no_perm), board)
+        self.assertEqual(r.machine_card(lambda name: '02:11:22:33:44:55' if name == 'enp4s0' else None), board)
+        self.assertEqual(r.machine_card(lambda name: {'wlp3s0': '70:1a:04:00:00:01'}.get(name)),
+                         hashlib.sha256(b'70:1a:04:00:00:01').hexdigest())    # its factory address
+        self.card('enp2s0', '0A:CB:8A:00:00:02')              # generic boards ship "local" ones: it counts
+        wired = hashlib.sha256(b'0a:cb:8a:00:00:02').hexdigest()
+        self.assertEqual(r.machine_card(lambda name: {'wlp3s0': '70:1a:04:00:00:01'}.get(name)), wired)
+        self.assertEqual(r.machine_card(no_perm), wired)
+        url, got = self.serve(204)
+        r = self.report(url)
+        r.send(now=True)
+        sent = self.decode(got[0][0])
+        self.assertEqual(sent['machine'], wired)
+        self.assertNotIn('0a:cb:8a', json.dumps(sent).lower())
+        shutil.rmtree(self.tmp / 'state')                     # the system installed again
+        r.send(now=True)
+        again = self.decode(got[1][0])
+        self.assertNotEqual(again['id'], sent['id'])
+        self.assertEqual(again['machine'], wired)
 
     def test_what_did_not_go_waits_and_off_deletes_it(self):
         url, got = self.serve(503)

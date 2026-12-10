@@ -115,6 +115,27 @@ class UsageServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((game["plays"], game["cabinets"]), (6, 2))
         self.assertEqual(self.db().execute("SELECT reports FROM installs").fetchone()[0], 2)
 
+    async def test_a_machine_installed_again_is_the_same_cabinet(self):
+        old = report()                                           # from before the machine came
+        self.assertEqual(await self.send(dict(old, seq=5)), 204)
+        machine = secrets.token_hex(32)
+        self.assertEqual(await self.send(dict(old, seq=6, machine=machine)), 204)   # takes over its row
+        rows = self.db().execute("SELECT * FROM installs").fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertNotIn(rows[0]["id"], (old["id"], machine[:32]))       # an HMAC, never the hash
+        self.assertNotIn(machine, "\n".join(self.db().iterdump()))
+        self.assertEqual(self.db().execute("SELECT COUNT(DISTINCT id) FROM install_days").fetchone()[0], 1)
+        fresh = report(machine=machine)                          # the system put in again: seq 1 again
+        self.assertEqual(await self.send(fresh), 204)
+        self.assertEqual(await self.send(fresh), 204)            # sent again: not twice
+        rows = self.db().execute("SELECT * FROM installs").fetchall()
+        self.assertEqual([(r["inst"], r["seq"], r["reinstalls"], r["reports"]) for r in rows],
+                         [(fresh["id"], 1, 1, 3)])
+        self.assertEqual(await self.send(report(machine=secrets.token_hex(32))), 204)   # another machine
+        self.assertEqual(self.db().execute("SELECT COUNT(*) FROM installs").fetchone()[0], 2)
+        s = stats.installs(self.db(), time.time())
+        self.assertEqual((s["total"], s["reinstalls"]), (2, 1))
+
     async def test_the_address_is_never_written(self):
         await self.send(report(), ip="198.51.100.77")
         dump = "\n".join(self.db().iterdump())

@@ -15,6 +15,10 @@ names but the games'):
 - **Install:** a random id made here (a new one when the machine-id changes:
   a cloned disk is another cabinet), the FliperOS version, update level, the
   ISO's level and a held version.
+- **Machine:** the sha256 of the address the machine's own network card came
+  with from the factory (never the address; machine_card), so that the system
+  installed again on the same machine counts as the same cabinet. The server
+  keeps only an HMAC of it.
 - **Hardware:** video card(s) and driver, CPU, memory.
 - **Video:** monitor type, frequency, boot resolution, orientation, connector,
   and the monitor's maker/model from its EDID (never its serial number).
@@ -36,6 +40,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -53,6 +58,8 @@ URL = ENV("FLIPEROS_REPORT_URL", "https://fliperos-matchmaker.juniorter.in/v1/us
 WEB = ENV("FLIPEROS_WEB_MODULE", "/opt/fliperos/bin/fliperos-web")
 EMULATORS = ENV("FLIPEROS_EMULATORS", "/opt/fliperos/bin/fliperos-emulators")
 MACHINE_ID = ENV("FLIPEROS_MACHINE_ID", "/etc/machine-id")
+SYS_NET = ENV("FLIPEROS_SYS_NET", "/sys/class/net")
+DMI_UUID = ENV("FLIPEROS_DMI_UUID", "/sys/class/dmi/id/product_uuid")
 USER_AGENT = "FliperOS-Report/1"
 MIN_GAP = 20 * 3600         # seconds between two reports
 MAX_URL = 5800              # the base64 of the report (the server takes 6000)
@@ -119,6 +126,67 @@ def save_state(s):
 def machine():
     """A hash of the machine-id (never the id itself): it changing makes a new install id."""
     return hashlib.sha256(read(MACHINE_ID).strip().encode()).hexdigest()[:16]
+
+
+MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+# The UUIDs boards ship when the maker filled in none: every such board has the same one.
+JUNK_UUIDS = {"03000200-0400-0500-0006-000700080009", "00020003-0004-0005-0006-000700080009",
+              "12345678-1234-5678-90ab-cddeefaabbcc", "ffffffff-ffff-ffff-ffff-ffffffffffff",
+              "00000000-0000-0000-0000-000000000000"}
+
+
+def perm_addr(name):
+    """The address a card came with (ETHTOOL_GPERMADDR), whatever the address it
+    uses now (NetworkManager makes up one on Wi-Fi); None if the driver says none."""
+    import array
+    import fcntl
+    import socket
+    import struct
+    buf = array.array("B", struct.pack("II", 0x20, 32) + bytes(32))
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            fcntl.ioctl(sock, 0x8946, struct.pack("16sP", name.encode()[:15], buf.buffer_info()[0]))
+    except OSError:
+        return None
+    size = struct.unpack_from("I", buf, 4)[0]
+    return ":".join("%02x" % b for b in buf[8:8 + size]) if size == 6 else None
+
+
+def machine_card(perm=perm_addr):
+    """The machine, not the install: the sha256 of the factory address of its
+    own network card (built in, PCI: a USB one goes from machine to machine),
+    wired before Wi-Fi, the lowest address when there are more; else the
+    board's UUID (DMI); None when neither is there (the install id is all)."""
+    cards = []
+    try:
+        names = sorted(os.listdir(SYS_NET))
+    except OSError:
+        names = []
+    for name in names:
+        base = os.path.join(SYS_NET, name)
+        if not os.path.exists(os.path.join(base, "device")):
+            continue                            # lo, bridges, docker, VPNs
+        if "/usb" in os.path.realpath(os.path.join(base, "device")):
+            continue
+        assign = read(os.path.join(base, "addr_assign_type")).strip()
+        if assign == "1":
+            continue                            # the driver made one up at boot (a chip without one)
+        mac = perm(name)
+        if not mac and assign == "0":
+            mac = read(os.path.join(base, "address")).strip().lower()
+        # The "locally administered" bit is no sign of a made-up one: generic
+        # boards ship with it set (the H55 of the .241, an RTL8106e: 0a:...).
+        if not mac or not MAC.match(mac) or mac == "00:00:00:00:00:00" or int(mac[:2], 16) & 1:
+            continue
+        wifi = os.path.exists(os.path.join(base, "wireless")) or os.path.exists(os.path.join(base, "phy80211"))
+        cards.append((wifi, mac))
+    if cards:
+        return hashlib.sha256(min(cards)[1].encode()).hexdigest()
+    uuid = read(DMI_UUID).strip().lower()
+    if UUID.match(uuid) and uuid not in JUNK_UUIDS:
+        return hashlib.sha256(("dmi:" + uuid).encode()).hexdigest()
+    return None
 
 
 def identity(s):
@@ -323,7 +391,7 @@ def build(web, s, plays):
     c = conf()
     pad_rows = pads(web)
     return {
-        "v": 1, "id": identity(s), "seq": s.get("seq", 0) + 1, "days": sorted(set(s.get("days", [])))[-35:],
+        "v": 1, "id": identity(s), "machine": machine_card(), "seq": s.get("seq", 0) + 1, "days": sorted(set(s.get("days", [])))[-35:],
         "version": setup_version(web), "level": number(os.path.join(ETC, "patch-level")),
         "base": number(os.path.join(ETC, "patch-base")), "hold": number(os.path.join(ETC, "update-hold")),
         "hw": {"gpus": gpus(web), "cpu": (web.hw_cpu().get("model") or None), "ram_gb": ram_gb(web)},

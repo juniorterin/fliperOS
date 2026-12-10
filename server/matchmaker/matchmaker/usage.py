@@ -3,6 +3,11 @@ installed cabinet, Matchmaker or not, sends it once a day unless its owner
 turned it off (Setup > System > USAGE REPORT). It is anonymous:
 
 - **id:** a random id made by the cabinet, not tied to a person, the cabinet's name or its address.
+- **machine:** the sha256 of the address the machine's network card came with
+  from the factory (fliperos-report machine_card): a reinstall on the same
+  machine is the same cabinet. Never kept as it came: the row's key is an HMAC
+  of it under the server's own key (MACHINE_LABEL), so the database holds not
+  even the hash.
 - **IP:** never written; only the country Cloudflare reads from it (CF-IPCountry).
 - **Games:** go into the per-day sums WITHOUT the id (game_days, perf_days).
 
@@ -10,7 +15,7 @@ turned it off (Setup > System > USAGE REPORT). It is anonymous:
 
 The JSON (every field optional except v, id and seq; the server cuts what is too long):
 
-    {"v": 1, "id": "<32 hex>", "seq": 12, "days": ["2026-12-03", ...],
+    {"v": 1, "id": "<32 hex>", "machine": "<64 hex>", "seq": 12, "days": ["2026-12-03", ...],
      "version": "0.31", "level": 128, "base": 125, "hold": null,
      "hw": {"gpus": [{"name", "driver", "ids": "1002:6611"}], "cpu": "...", "ram_gb": 8},
      "video": {"monitor", "frequency", "boot", "orientation", "connector"},
@@ -25,9 +30,16 @@ The JSON (every field optional except v, id and seq; the server cuts what is too
 seq grows with every report a cabinet sends: one it sent again (it got no
 answer) is not counted twice. days: the days the cabinet was on since its
 last report (the active days count those).
+
+With a machine the row is the machine's (store.usage_report): a report with
+another id (the system was installed again) is kept whatever its seq, and the
+first report with a machine takes over the row its id had (a cabinet that
+reported before the machine came).
 """
 import base64
 import calendar
+import hashlib
+import hmac
 import json
 import re
 import time
@@ -40,6 +52,8 @@ DAYS_BACK = 35              # the oldest active day a report may bring
 INSTALL_DAYS = 400          # an install that sent nothing for this long leaves `installs`
 
 ID = re.compile(r"^[0-9a-f]{32}$")
+MACHINE = re.compile(r"^[0-9a-f]{64}$")
+MACHINE_LABEL = "usage-machine"     # profile.Signer.derive: the key of the machines' HMAC
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 KEY = re.compile(r"^[a-z0-9_.+-]{1,40}$")
 IDS = re.compile(r"^[0-9a-f]{4}:[0-9a-f]{4}$")
@@ -108,8 +122,10 @@ def clean(report, today):
     storage = report.get("storage") if isinstance(report.get("storage"), dict) else {}
     features = report.get("features") if isinstance(report.get("features"), dict) else {}
     games = storage.get("games") if isinstance(storage.get("games"), dict) else {}
+    machine = report.get("machine")
     out = {
-        "id": rid, "seq": seq, "days": days or [today],
+        "id": rid, "inst": rid, "machine": machine if isinstance(machine, str) and MACHINE.match(machine) else None,
+        "seq": seq, "days": days or [today],
         "version": text(report.get("version"), 16), "level": number(report.get("level"), 0, 100000),
         "base": number(report.get("base"), 0, 100000), "hold": number(report.get("hold"), 0, 100000),
         "hw": {"gpus": [{"name": text(g.get("name")), "driver": key(g.get("driver")),
@@ -147,9 +163,14 @@ def clean(report, today):
     return out
 
 
+def machine_id(key, machine):
+    """The row's key for a machine: 32 hex of an HMAC of its hash."""
+    return hmac.new(key, bytes.fromhex(machine), hashlib.sha256).hexdigest()[:32]
+
+
 class Usage:
-    def __init__(self, store, clock=time.time):
-        self.store, self.clock = store, clock
+    def __init__(self, store, key, clock=time.time):
+        self.store, self.key, self.clock = store, key, clock
         self.recent = {}            # address -> [times] (the hourly limit; never written)
 
     def limited(self, ip):
@@ -169,6 +190,9 @@ class Usage:
             raise Bad("limit")
         today = time.strftime("%Y-%m-%d", time.gmtime(self.clock()))
         report = clean(decode(raw), today)
+        machine = report.pop("machine")
+        if machine:
+            report["id"] = machine_id(self.key, machine)
         country = country if isinstance(country, str) and COUNTRY.match(country) and country not in ("XX", "T1") \
             else None
         return self.store.usage_report(report, country, today)

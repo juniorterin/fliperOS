@@ -270,7 +270,8 @@ SAMPLES_DAYS = 400          # the online samples (one a minute) kept for the adm
 SIGNUPS_DAYS = 7            # the address of a new identity is only needed for the hourly limit
 INSTALL_DAYS = 400          # an install whose usage report stopped this long ago leaves `installs`
 # Columns that came after a table was made: (table, column, declaration).
-COLUMNS = (("bans", "until", "REAL"), ("cabinets", "nick_lock", "TEXT"), ("matches", "forfeit", "INTEGER"))
+COLUMNS = (("bans", "until", "REAL"), ("cabinets", "nick_lock", "TEXT"), ("matches", "forfeit", "INTEGER"),
+           ("installs", "inst", "TEXT"), ("installs", "reinstalls", "INTEGER NOT NULL DEFAULT 0"))
 REPORT_REASONS = ("cheat", "quit", "name")
 REPORTS_DAY = 10            # reports one player may make in a day
 REPORT_DAYS = 30            # how far back a player's reports count (its standing)
@@ -763,19 +764,36 @@ class Store:
 
     # -- The cabinets' daily usage report (usage.py) --
     def usage_report(self, r, country, today):
-        """Keeps a cleaned report: "kept", or "again" (that seq came already)."""
+        """Keeps a cleaned report: "kept", or "again" (that seq came already).
+        r["id"] is the row (the machine's, usage.Usage.take) and r["inst"] the
+        install that sent it: another install on the row is the system put in
+        again (reinstalls + 1, its seq starts over), and a machine's first
+        report takes over the row its install had before machines came."""
         now = self.clock()
+        inst = r.get("inst") or r["id"]
         gpu = next((g for g in r["hw"]["gpus"] if g.get("name")), {})
         data = {k: r[k] for k in ("hw", "video", "monitors", "pads", "storage", "extras", "custom_games", "features")}
         with self.lock:
-            row = self.db.execute("SELECT seq FROM installs WHERE id = ?", (r["id"],)).fetchone()
-            if row is not None and r["seq"] <= row["seq"]:
+            row = self.db.execute("SELECT seq, COALESCE(inst, id) inst FROM installs WHERE id = ?", (r["id"],)).fetchone()
+            if row is None and inst != r["id"]:
+                row = self.db.execute("SELECT seq, COALESCE(inst, id) inst FROM installs WHERE id = ?",
+                                      (inst,)).fetchone()
+                adopt = row is not None
+            else:
+                adopt = False
+            again = row is not None and row["inst"] != inst
+            if row is not None and not again and r["seq"] <= row["seq"]:
                 return "again"
             self.db.execute("BEGIN IMMEDIATE")
             try:
+                if adopt:
+                    self.db.execute("UPDATE installs SET id = ? WHERE id = ?", (r["id"], inst))
+                    self.db.execute("UPDATE OR REPLACE install_days SET id = ? WHERE id = ?", (r["id"], inst))
                 if row is None:
                     self.db.execute("INSERT INTO installs (id, first, last, seq, data) VALUES (?, ?, ?, ?, '{}')",
                                     (r["id"], now, now, r["seq"]))
+                self.db.execute("UPDATE installs SET inst = ?, reinstalls = reinstalls + ? WHERE id = ?",
+                                (inst, 1 if again else 0, r["id"]))
                 self.db.execute("UPDATE installs SET last = ?, seq = ?, reports = reports + ?, version = ?, level = ?, "
                                 "base = ?, hold = ?, country = ?, gpu = ?, driver = ?, monitor = ?, frontend = ?, data = ? "
                                 "WHERE id = ?",
