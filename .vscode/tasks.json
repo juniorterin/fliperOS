@@ -1,0 +1,28 @@
+{
+  // "Testes ao vivo": acompanha logs/tests-live.log, onde o Claude grava a
+  // saida de cada rodada de testes (docker run ... | tee -a logs/tests-live.log).
+  // Abre sozinha ao abrir a pasta (na 1a vez o VS Code pede para permitir
+  // tarefas automaticas); ou Ctrl+Shift+P > Tasks: Run Task > Testes ao vivo.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Testes ao vivo",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-Command",
+        "New-Item -ItemType Directory -Force logs | Out-Null; if (-not (Test-Path logs/tests-live.log)) { New-Item -ItemType File logs/tests-live.log | Out-Null }; Get-Content logs/tests-live.log -Wait -Tail 200 -Encoding UTF8"
+      ],
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": false,
+        "clear": false
+      },
+      "runOptions": { "runOn": "folderOpen" }
+    }
+  ]
+}
