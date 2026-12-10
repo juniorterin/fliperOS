@@ -9551,6 +9551,22 @@ class FrontendDataTests(unittest.TestCase):
         self.assertNotIn('START: ', guide)
         ui = pygame.Surface((feview.WW, feview.HH), pygame.SRCALPHA)
         feview.draw_guide(fe, ui)
+        # O pe do guia: o atalho do menu na tela (a seta antes do botao
+        # branco) e a tecla do Tab; sem atalho ou sem tecla, a dica sai.
+        fe.osd_combo = ['start', 'down']
+        hints = feview.guide_hints(fe)
+        self.assertEqual([[k for k, _, _ in h[0]] for h in hints], [['arrow', 'plus', 'button'], ['key']])
+        self.assertEqual([(h[1], h[3]) for h in hints], [('OSD MENU', 'IN GAME'), ('MENU', 'FRONTEND / MATCHMAKER')])
+        feview.draw_guide(fe, ui)
+        fe.osd_combo = []
+        self.assertEqual([h[1] for h in feview.guide_hints(fe)], ['MENU'])
+        feview.draw_guide(fe, ui)
+        # No modo comercial o pe some (o jogador nao mexe nos menus).
+        fe.osd_combo, fe.commercial = ['start', 'down'], True
+        self.assertEqual(feview.guide_hints(fe), [])
+        feview.draw_guide(fe, ui)
+        fe.commercial = False
+        fe.osd_combo = ['start', 'down']
         feview.draw_controls(fe, ui, 1.0)
         fe.ov['wait'] = 'pad'
         feview.draw_controls(fe, ui, 1.0)

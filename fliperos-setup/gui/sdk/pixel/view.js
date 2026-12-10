@@ -2200,7 +2200,96 @@
   V.shade = shade;
   const ellipse = (ui, color, cx, cy, rx, ry, width) => D.ellipse(ui, color, [cx - rx, cy - ry, 2 * rx, 2 * ry], width || 0);
 
-  function button3d(ui, cx, cy, r, color, lift) {
+  // Python's round (half to even), for the sums that must match feview.py.
+  const pyround = x => { const f = Math.floor(x); return x - f === 0.5 ? (f % 2 === 0 ? f : f + 1) : Math.round(x); };
+
+  // The concave top of an arcade button, in a 3D simulation (feview.py's
+  // bowl_top): a bowl seen by the guide's camera, the drawing flat on it.
+  // ART = [key, color => Surface seen from above]. Kept as [w, h, rgba] per (r, color, drawing).
+  const BOWL_CACHE = new Map(), BOWL_DEPTH = 0.15, BOWL_LIGHT = [-0.45, 0.55, 0.70], BOWL_SAMPLES = 3;
+  function bowl_top(r, color, art) {
+    const key = r + "|" + color.join(",") + "|" + (art ? art[0] : "");
+    let top = BOWL_CACHE.get(key);
+    if (top) return top;
+    const sin_e = FLAT, cos_e = Math.sqrt(1 - sin_e * sin_e);
+    const ry = pyround(r * FLAT), depth = BOWL_DEPTH * r;
+    let [lx, ly, lz] = BOWL_LIGHT;
+    const ln = Math.sqrt(lx * lx + ly * ly + lz * lz);
+    lx /= ln; ly /= ln; lz /= ln;
+    const amb = 0.45, dif = 0.75, flat = amb + dif * lz;
+    const ink = shade(color, 0.3);
+    let mask = null, tw = 0, th = 0;
+    if (art) {
+      const tex = art[1](ink);
+      tw = tex.w; th = tex.h;
+      const d = tex.ctx.getImageData(0, 0, tw, th).data;
+      mask = new Uint8Array(tw * th);
+      for (let i = 0; i < tw * th; i++) mask[i] = d[i * 4 + 3] > 127 ? 1 : 0;
+    }
+    const hit = (sx, sy) => {
+      const y0 = -sy * sin_e, z0 = -sy * cos_e;
+      let t = -2.0 * r, y = 0, z = 0;
+      while (t < 2.0 * r) {
+        y = y0 + t * cos_e; z = z0 - t * sin_e;
+        const rho = (sx * sx + y * y) / (r * r);
+        if (rho <= 1 && z <= -depth * (1 - rho)) break;
+        t += 0.25;
+      }
+      return [y, z];
+    };
+    const yc = hit(0.0, 0.0)[0];
+    const w = 2 * r + 1, h = 2 * ry + 3, n = BOWL_SAMPLES;
+    const px_ = new Uint8ClampedArray(w * h * 4);
+    for (let py = 0; py < h; py++) {
+      for (let px = 0; px < w; px++) {
+        let a0 = 0.0, a1 = 0.0, a2 = 0.0, hits = 0;
+        for (let i = 0; i < n; i++) {
+          for (let j = 0; j < n; j++) {
+            const sx = px - r + (i + 0.5) / n - 0.5, sy = py - ry + (j + 0.5) / n - 0.5;
+            if ((sx / r) ** 2 + (sy / (r * sin_e)) ** 2 > 1) continue;
+            const [y] = hit(sx, sy);
+            const nx = -2 * depth * sx / (r * r), ny = -2 * depth * y / (r * r);
+            const nn = Math.sqrt(nx * nx + ny * ny + 1);
+            const k = (amb + dif * Math.max(0.0, (nx * lx + ny * ly + lz) / nn)) / flat;
+            let c = color;
+            if (mask) {
+              const tx = Math.trunc(tw / 2 + sx), ty = Math.trunc(th / 2 - (y - yc));
+              if (tx >= 0 && tx < tw && ty >= 0 && ty < th && mask[ty * tw + tx]) c = ink;
+            }
+            if (k !== 1) c = shade(c, k);
+            a0 += c[0]; a1 += c[1]; a2 += c[2]; hits++;
+          }
+        }
+        if (hits) {
+          const o = (py * w + px) * 4;
+          px_[o] = pyround(a0 / hits); px_[o + 1] = pyround(a1 / hits); px_[o + 2] = pyround(a2 / hits);
+          px_[o + 3] = pyround(255 * hits / (n * n));
+        }
+      }
+    }
+    top = [w, h, px_];
+    BOWL_CACHE.set(key, top);
+    return top;
+  }
+
+  // The bowl over the button's top at (cx, cy), blended the way pygame blits
+  // a per-pixel alpha picture (the canvas would round the edges differently).
+  function dish(ui, cx, cy, r, color, art) {
+    const [w, h, src] = bowl_top(r, color, art);
+    const x0 = cx - r, y0 = cy - pyround(r * FLAT);
+    const img = ui.ctx.getImageData(x0, y0, w, h), d = img.data;
+    for (let i = 0; i < w * h * 4; i += 4) {
+      const sA = src[i + 3];
+      if (!sA) continue;
+      const dA = d[i + 3];
+      for (let k = 0; k < 3; k++) d[i + k] = dA ? ((((src[i + k] - d[i + k]) * sA + src[i + k]) >> 8) + d[i + k]) : src[i + k];
+      d[i + 3] = sA + dA - Math.floor(sA * dA / 255);
+    }
+    ui.ctx.putImageData(img, x0, y0);
+    if (ui.track) ui.mark(x0, y0, w, h);
+  }
+
+  function button3d(ui, cx, cy, r, color, lift, concave, art) {
     lift = lift == null ? LIFT : lift;
     const ry = Math.round(r * FLAT);
     ellipse(ui, [0x10, 0x10, 0x16], cx, cy + lift + 1, r + 4, ry + 3);
@@ -2209,7 +2298,8 @@
     ui.fill(shade(color, 0.5), [cx - r, cy, 2 * r, lift]);
     D.line(ui, shade(color, 0.7), [cx - r + 2, cy + 1], [cx - r + 2, cy + lift]);
     ellipse(ui, color, cx, cy, r, ry);
-    ellipse(ui, shade(color, 1.35), cx - Math.floor(r / 3), cy - Math.floor(ry / 3), r >> 1, Math.max(1, Math.floor(ry / 3)));
+    if (concave) dish(ui, cx, cy, r, color, art);
+    else ellipse(ui, shade(color, 1.35), cx - Math.floor(r / 3), cy - Math.floor(ry / 3), r >> 1, Math.max(1, Math.floor(ry / 3)));
     ellipse(ui, shade(color, 0.6), cx, cy, r, ry, 1);
   }
   V.button3d = button3d;
@@ -2423,14 +2513,15 @@
   const STICK_NAMES = { up: "GAMES", down: "GAMES", left: "GAME LIST", right: "GAME LIST" };
   const PANEL_COUNT = { 6: 6, 4: 4, 3: 3, 2: 2, "2v": 2, 1: 1 };
 
-  function panel_slots(layout, where, buttons, step) {
+  function panel_slots(layout, where, buttons, step, row) {
+    row = row || 32;
     const slots = {};
     for (const b of buttons) {
       const n = parseInt(b.slice(1), 10);
       if (layout === "6") {
-        const i = where[n - 1] - 1, col = i % 3, row = Math.floor(i / 3);
-        slots[b] = [(col - 1) * step, row * 32, col === 1 ? 3 : 0, row ? "down" : "up", col - 1];
-      } else if (layout === "2v") slots[b] = [0, (n - 1) * 32, 0, n > 1 ? "down" : "up", 0];
+        const i = where[n - 1] - 1, col = i % 3, line = Math.floor(i / 3);
+        slots[b] = [(col - 1) * step, line * row, col === 1 ? 3 : 0, line ? "down" : "up", col - 1];
+      } else if (layout === "2v") slots[b] = [0, (n - 1) * row, 0, n > 1 ? "down" : "up", 0];
       else {
         const count = PANEL_COUNT[layout], i = n - 1;
         slots[b] = [Math.round((i - (count - 1) / 2) * step), 16, i > 0 && i < count - 1 ? 3 : 0, i % 2 ? "down" : "up", 0];
@@ -2448,16 +2539,16 @@
     const widths = {};
     parts.forEach(([d, , label]) => { widths[d] = tiny.width(label); });
     const hold = ["up", "down"].includes(pad.down) || ["up", "down"].includes(pad.up);
-    const side = Math.max(35, (widths.up || 0) >> 1, (widths.down || 0) >> 1, ...(hold ? [tiny.width("3 S: LETTER BY LETTER") >> 1] : []));
+    const side = Math.max(35, (widths.up || 0) >> 1, (widths.down || 0) >> 1, ...(hold ? [tiny.width("3S: LETTER BY LETTER") >> 1] : []));
     const left = -Math.max(side, 19 + (widths.left || 0)), right = Math.max(side, 19 + (widths.right || 0));
     const top = "up" in widths ? -44 : -35, bottom = hold ? 61 : ("down" in widths ? 45 : 35);
     return [parts, hold, [left, top, right, bottom]];
   }
 
-  function button_parts(layout, where, pad, buttons, step, r) {
+  function button_parts(layout, where, pad, buttons, step, r, row) {
     step = step || 30; r = r || 12;
     const ry = Math.round(r * FLAT);
-    const slots = panel_slots(layout, where, buttons, step);
+    const slots = panel_slots(layout, where, buttons, step, row);
     const middle = {};
     for (const b in slots) { const [, dy, , , align] = slots[b]; if (layout === "6" && align === 0) middle[dy] = tiny.width(b.slice(1) + " " + FUNCTION_NAMES[pad[b]]); }
     const parts = [], xs = [], ys = [];
@@ -2474,12 +2565,6 @@
       ys.push(cy - ry - 4, cy + LIFT + ry + 4, ty, ty + 5);
     }
     return [parts, parts.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : [0, 0, 0, 0]];
-  }
-
-  function func_icon(f, color, w, h) {
-    const icon = new Surface(24, 24);
-    FUNCTION_STYLE[f][1](icon, 12, 12, shade(color, 0.3));
-    return transform.smoothscale(icon, [w, h]);
   }
 
   function dpad(ui, cx, cy) {
@@ -2585,17 +2670,186 @@
     return [img, c, labels, lines, [Math.min(...xs), Math.min(...ys), Math.max(...xs), lines.length ? y - 1 : Math.max(...ys)], wordsW];
   }
 
+  // pygame.draw.rect with border_radius: the octagon and a quarter circle in each corner.
+  function prect(ui, color, rect, radius) {
+    const [x, y, w, h] = rect;
+    const r = Math.min(radius, Math.floor(Math.min(w, h) / 2));
+    const x1 = x, y1 = y, x2 = x + w - 1, y2 = y + h - 1;
+    const out = ui.painter(color);
+    if (ui.track) ui.mark(x, y, w, h);
+    PG.raster.polygon(out, [[x1, y1 + r], [x1 + r, y1], [x2 - r, y1], [x2, y1 + r], [x2, y2 - r], [x2 - r, y2],
+      [x1 + r, y2], [x1, y2 - r]], 0);
+    const dot = (px, py) => out(px, px, py);
+    const quad = (x0, y0, tr, tl, bl, br) => {
+      if (r === 1) {
+        if (tr) dot(x0, y0 - 1); if (tl) dot(x0 - 1, y0 - 1); if (bl) dot(x0 - 1, y0); if (br) dot(x0, y0);
+        return;
+      }
+      let f = 1 - r, ddx = 0, ddy = -2 * r, qx = 0, qy = r;
+      while (qx < qy) {
+        if (f >= 0) { qy--; ddy += 2; f += ddy; }
+        qx++; ddx += 2; f += ddx + 1;
+        if (tr) { for (let v = y0 - qx; v <= y0; v++) dot(x0 + qy - 1, v); for (let v = y0 - qy; v <= y0; v++) dot(x0 + qx - 1, v); }
+        if (tl) { for (let v = y0 - qx; v <= y0; v++) dot(x0 - qy, v); for (let v = y0 - qy; v <= y0; v++) dot(x0 - qx, v); }
+        if (bl) { for (let v = y0; v < y0 + qx; v++) dot(x0 - qy, v); for (let v = y0; v < y0 + qy; v++) dot(x0 - qx, v); }
+        if (br) { for (let v = y0; v < y0 + qx; v++) dot(x0 + qy - 1, v); for (let v = y0; v < y0 + qy; v++) dot(x0 + qx - 1, v); }
+      }
+    };
+    if (r <= 0) return;
+    quad(x2 - r + 1, y1 + r, 1, 0, 0, 0);
+    quad(x1 + r, y1 + r, 0, 1, 0, 0);
+    quad(x1 + r, y2 - r + 1, 0, 0, 1, 0);
+    quad(x2 - r + 1, y2 - r + 1, 0, 0, 0, 1);
+  }
+
+  // ── The guide's foot: the in-game OSD menu shortcut and the Tab key (fliperos-ui's guide().hints) ──
+  const KEYCAP_H = 16;
+  const GUIDE_LABEL_GAP = 6, GUIDE_PART_GAP = 4, GUIDE_HINT_ROW = 26, GUIDE_HINT_STACK = 22;
+  const GUIDE_COMPACT_GAP = 12, GUIDE_HINT_COMPACT = 30, GUIDE_PILL_W = 26;
+
+  // An old keyboard's grey key; (x, y) the top left corner. Returns the width.
+  function keycap(ui, x, y, label) {
+    const w = Math.max(28, tiny.width(label) + 14), h = KEYCAP_H;
+    prect(ui, [0x10, 0x10, 0x16], [x - 1, y - 1, w + 2, h + 3], 2);
+    prect(ui, [0x6E, 0x70, 0x78], [x, y, w, h + 1], 2);
+    prect(ui, [0x8C, 0x8E, 0x96], [x + 1, y, w - 2, h - 2], 2);
+    prect(ui, [0xA8, 0xAA, 0xB2], [x + 3, y + 1, w - 6, h - 6], 1);
+    tiny.text(ui, label, [0x30, 0x30, 0x36], x + 6, y + 3);
+    return w;
+  }
+
+  // A joypad's Start/Select: a grey pill with the name inside.
+  function pill(ui, cx, top, label) {
+    const w = Math.max(GUIDE_PILL_W, tiny.width(label) + 10), h = 11;
+    const x = cx - (w >> 1), y = top;
+    prect(ui, [0x10, 0x10, 0x16], [x - 2, y - 2, w + 4, h + 6], (h + 6) >> 1);
+    prect(ui, [0x2A, 0x2B, 0x32], [x, y + 2, w, h], h >> 1);
+    prect(ui, [0x5C, 0x5E, 0x68], [x, y, w, h], h >> 1);
+    prect(ui, [0x7C, 0x7E, 0x8A], [x + 3, y + 1, w - 6, 2], 1);
+    tiny.centered(ui, label, T.FG, cx, y + 4);
+  }
+
+  // The 16-bit arrow, pointing down: outline (o), highlight (h), body (b), shadow (s).
+  const PIXEL_ARROW = ["....ooooooo...."].concat(Array(10).fill("....ohbbbso...."), ["ooooohbbbsooooo",
+    "ohhhhbbbbbsssso", ".ohhhbbbbbssso.", "..ohhbbbbbsso..", "...ohbbbbbso...", "....ohbbbso....", ".....ohbso.....",
+    "......obo......", ".......o......."]);
+  function pixel_arrow(ui, cx, cy, direction, color) {
+    color = color || T.CYAN;
+    const tones = { o: [0x10, 0x10, 0x16], h: shade(color, 1.55), b: color, s: shade(color, 0.62) };
+    let rows = PIXEL_ARROW;
+    const turns = { down: 0, left: 1, up: 2, right: 3 }[direction];
+    for (let k = 0; k < turns; k++) {
+      const cur = rows;
+      rows = [...cur[0]].map((_, i) => cur.map(r => r[i]).join("").split("").reverse().join(""));
+    }
+    const x0 = cx - (rows[0].length >> 1), y0 = cy - (rows.length >> 1);
+    for (const dx of [1, 0]) {
+      rows.forEach((row, y) => [...row].forEach((p, x) => {
+        if (p !== ".") ui.fill(dx ? [0, 0, 0] : tones[p], [x0 + x + dx, y0 + y + dx, 1, 1]);
+      }));
+    }
+  }
+
+  // The lines under a hint's name: compact, the one with a slash breaks after it.
+  function guide_hint_subs(hint, compact) {
+    const sub = hint[3], at = sub.indexOf(" / ");
+    return compact && at >= 0 ? [sub.slice(0, at) + " /", sub.slice(at + 3)] : [sub];
+  }
+
+  function guide_hint_width(hint, compact) {
+    const parts = hint[0];
+    if (compact) {
+      const iw = parts.reduce((s, p) => s + p[2], 0) + GUIDE_PART_GAP * (parts.length - 1);
+      return iw + GUIDE_LABEL_GAP + Math.max(...[hint[1]].concat(guide_hint_subs(hint, true)).map(t => tiny.width(t)));
+    }
+    return hint[4] + GUIDE_LABEL_GAP + hint[5];
+  }
+
+  // The white button's name, flat on its top, stretched 1 / FLAT long (pygame's scale rows).
+  function hint_label(value, c) {
+    const src = new Surface(tiny.width(value) + 2, 9);
+    tiny.text(src, value, c, 1, 2);
+    const dh = pyround(9 / FLAT), out = new Surface(src.w, dh);
+    let s = 0, err = 2 * 9 - 2 * dh;
+    for (let y = 0; y < dh; y++) {
+      out.ctx.drawImage(src.canvas, 0, s, src.w, 1, 0, y, src.w, 1);
+      while (err >= 0) { s++; err -= 2 * dh; }
+      err += 2 * 9;
+    }
+    return out;
+  }
+
+  function draw_guide_hint(ui, hint, cx, cy, compact) {
+    const [parts, name, color] = hint;
+    let x = cx - (guide_hint_width(hint, compact) >> 1);
+    const top = cy - (KEYCAP_H >> 1) - 1;
+    for (const [kind, value, w] of parts) {
+      if (kind === "plus") {
+        ui.fill(T.COMMENT, [x + 1, cy - 1, w - 2, 3]);
+        ui.fill(T.COMMENT, [x + (w >> 1) - 1, cy - (w >> 1) + 1, 3, w - 2]);
+      } else if (kind === "arrow") pixel_arrow(ui, x + (w >> 1), top + (PIXEL_ARROW.length >> 1), value);
+      else if (kind === "button") {
+        const r = (w >> 1) - 4;
+        button3d(ui, x + 4 + r, top + pyround(r * FLAT), r, [0xF2, 0xF2, 0xF2], null, true,
+          ["text:" + value, c => hint_label(value, c)]);
+      } else if (kind === "pill") pill(ui, x + (w >> 1), top, value);
+      else keycap(ui, x, top, value);
+      x += w + GUIDE_PART_GAP;
+    }
+    x += GUIDE_LABEL_GAP - GUIDE_PART_GAP;
+    tiny.text(ui, name, color, x, top);
+    guide_hint_subs(hint, compact).forEach((sub, i) => tiny.text(ui, sub, T.COMMENT, x, top + 7 * (i + 1)));
+  }
+
   function draw_guide(fe, ui) {
     const g = fe.guide;
     if (!g) return;
     const vertical = T.VERTICAL != null;
-    const pw = SW(), ph = vertical ? 276 : 162, px = SX(), py = ((HH() - ph) >> 1) + 6;
+    const pw = SW();
+    let ph = vertical ? 276 : 162;
+    // The foot (none in commercial mode: the player does not use the menus).
+    const hints = fe.commercial ? [] : (g.hints || []);
+    const sum = a => a.reduce((s, v) => s + v, 0);
+    let compact = Math.floor((pw - 20 - sum(hints.map(h => guide_hint_width(h)))) / (hints.length + 1)) < 10;
+    const stack = compact && sum(hints.map(h => guide_hint_width(h, true))) + GUIDE_COMPACT_GAP * (hints.length - 1) > pw - 20;
+    compact = compact && !stack;
+    const step = stack ? GUIDE_HINT_STACK : compact ? GUIDE_HINT_STACK : GUIDE_HINT_ROW;
+    const foot = hints.length ? 14 + step * (stack ? hints.length : 1) : 0;
+    ph = Math.min(ph + foot, HH() - 2 * T.SAFE_Y);
+    const px = SX(), py = Math.min(((HH() - ph) >> 1) + 6, HH() - T.SAFE_Y - ph);
     card(ui, [px, py, pw, ph]);
+    let line = 0, hint_top = 0;
+    if (hints.length) {
+      line = py + ph - 22 - foot + 6;
+      hint_top = line + (compact || stack ? 6 : 8);
+    }
+    const draw_hints = dy => hints.forEach((hint, i) => {
+      let cx, cy;
+      if (stack) {
+        const widest = Math.max(...hints.map(h => guide_hint_width(h)));
+        cx = px + (pw >> 1) - (widest >> 1) + (guide_hint_width(hint) >> 1);
+        cy = (line + dy) + 4 + i * step + (step >> 1);
+      } else if (compact) {
+        const ws = hints.map(h => guide_hint_width(h, true)), gap_ = GUIDE_COMPACT_GAP;
+        const left = px + (pw >> 1) - ((sum(ws) + gap_ * (ws.length - 1)) >> 1) + sum(ws.slice(0, i)) + gap_ * i;
+        cx = left + (ws[i] >> 1); cy = (line + dy) + 15;
+        if (i) D.line(ui, T.LINE, [left - (gap_ >> 1), cy - 10], [left - (gap_ >> 1), (line + dy) + 2 + step]);
+      } else {
+        const ws = hints.map(h => guide_hint_width(h));
+        const gap_ = Math.floor((pw - 20 - sum(ws)) / (ws.length + 1));
+        const left = px + 10 + gap_ * (i + 1) + sum(ws.slice(0, i));
+        cx = left + (ws[i] >> 1); cy = (line + dy) + 17;
+        if (i) { const sx = left - Math.floor((gap_ + 1) / 2); D.line(ui, T.LINE, [sx, cy - 10], [sx, cy + 12]); }
+      }
+      draw_guide_hint(ui, hint, cx, cy, compact);
+    });
+    if (hints.length && !vertical) draw_hints(0);
+
     const title = "CONTROLS";
     ui.blit(W.big(title, 1, W.LABEL), [px + 10, py + 9]);
     W.RAINBOW.forEach((c, i) => D.rect(ui, c, [px + 18 + W.width(title), py + 10 + i, pw - 28 - W.width(title), 1]));
     const joypad = g.kind === "joypad";
-    let pad, bparts, bl, bt, br, bb, jimg, jc, jlabels, jlines, wordsW;
+    let pad, bparts, bl, bt, br, bb, jimg, jc, jlabels, jlines, wordsW, jleft = [];
     if (joypad) {
       const joy = {};
       for (const f of ["up", "down", "left", "right", "b1", "b2", "b3", "b6", "b4", "b5", "start", "tab"]) {
@@ -2608,6 +2862,9 @@
       const limit = pw - 16 - (sp && !vertical ? sp[2] - sp[0] + 24 : 0);
       [jimg, jc, jlabels, jlines, [bl, bt, br, bb], wordsW] = joypad_labels(fe, g, joy, limit);
       bparts = jlabels.length || jlines.length ? [null] : [];
+      // Upright, the footer words (SELECT GAME OPTIONS...) go to the bottom right corner, one per line.
+      jleft = vertical ? [].concat(...jlines.map(([words]) => words)) : [];
+      if (jleft.length && jleft.length <= 3) { bb = jlines[0][1] - 6; jlines = []; } else jleft = [];
     } else {
       pad = {};
       for (const f in g.binds) {
@@ -2616,15 +2873,28 @@
       }
       const buttons = [];
       for (let n = 1; n <= PANEL_COUNT[g.panel]; n++) if (pad["b" + n]) buttons.push("b" + n);
-      [bparts, [bl, bt, br, bb]] = button_parts(g.panel, g.where, pad, buttons);
+      [bparts, [bl, bt, br, bb]] = button_parts(g.panel, g.where, pad, buttons, null, null, vertical ? 26 : 32);
     }
-    const [sparts, hold, [sl, st, sr, sb]] = stick_parts(pad);
+    let [sparts, hold, [sl, st, sr, sb]] = stick_parts(pad);
+    // Upright, "HOLD: FASTER" goes to the right of the bottom GAMES.
+    const hold_side = vertical && hold;
+    if (hold_side) sb = sparts.some(p => p[0] === "down") ? 45 : 35;
     const split = !!(sparts.length && bparts.length);
-    const top = py + 28, bottom = py + ph - 22, gap = 24;
+    let top = py + 28, bottom = py + ph - 22 - foot, gap = 24;
     let jx, jy, mx, by0;
     if (vertical) {
       const hs = sparts.length ? sb - st : 0, hb = bparts.length ? bb - bt : 0;
-      const y = (top + bottom - hs - hb - (split ? gap : 0)) >> 1;
+      // The height left over in equal parts: the same margin above, around each row and before PRESS.
+      const hh = hints.length ? (stack ? hints.length * GUIDE_HINT_STACK : 22) : 0;
+      if (hints.length) { top -= 4; bottom = py + ph - 16; }
+      const unit = Math.max(2, Math.floor((bottom - top - hs - hb - hh) / ((split ? 2 : 0) + (hints.length ? 4 : 2))));
+      gap = 2 * unit;
+      const y = top + unit;
+      if (hints.length) {
+        const fy = y + hs + hb + (split ? gap : 0) + unit;
+        D.line(ui, T.LINE, [px + 10, fy], [px + pw - 11, fy]);
+        draw_hints(fy + unit - hint_top);
+      }
       jx = (WW() >> 1) - ((sl + sr) >> 1); jy = y - st;
       mx = (WW() >> 1) - ((bl + br) >> 1); by0 = y + hs + (split ? gap : 0) - bt;
       if (split) D.line(ui, T.LINE, [px + 10, y + hs + (gap >> 1)], [px + pw - 11, y + hs + (gap >> 1)]);
@@ -2640,6 +2910,13 @@
         const btm = jlines[0][1] - 6;
         by0 = Math.max(top - bt, ((top + first - 4) >> 1) - ((bt + btm) >> 1));
         jlines = jlines.map(([words], i) => [words, first + 7 * i - by0]);
+      }
+      if (hints.length) {
+        // The foot's line halfway between the drawings' end and the hints' top.
+        const ends = sparts.length ? [jy + sb] : [];
+        if (bparts.length) ends.push(by0 + (joypad && jlines.length ? jlines[jlines.length - 1][1] + 5 : bb));
+        const fy = ((ends.length ? Math.max(...ends) : top) + hint_top) >> 1;
+        D.line(ui, T.LINE, [px + 10, fy], [px + pw - 11, fy]);
       }
     }
     if (sparts.length && joypad) dpad(ui, jx, jy);
@@ -2657,9 +2934,12 @@
       else if (d === "left") tiny.text(ui, label, color, jx - 19 - tiny.width(label), jy + 9);
       else tiny.text(ui, label, color, jx + 19, jy + 9);
     }
-    if (sparts.length && hold) {
+    if (sparts.length && hold_side) {
+      tiny.text(ui, "HOLD: FASTER", T.COMMENT, px + pw - 10, jy + 26, true);
+      tiny.text(ui, "3S: LETTER BY LETTER", T.COMMENT, px + pw - 10, jy + 33, true);
+    } else if (sparts.length && hold) {
       tiny.centered(ui, "HOLD: FASTER", T.COMMENT, jx, jy + 49);
-      tiny.centered(ui, "3 S: LETTER BY LETTER", T.COMMENT, jx, jy + 56);
+      tiny.centered(ui, "3S: LETTER BY LETTER", T.COMMENT, jx, jy + 56);
     }
     if (joypad && bparts.length) {
       if (jimg) ui.blit(jimg, [mx - jc, by0 - jc]);
@@ -2674,17 +2954,19 @@
           tiny.text(ui, f, T.FG, x, by0 + ly); x += tiny.width(f) + 12;
         }
       }
+      jleft.forEach(([role, f], i) => {
+        const ly = by0 + bb - 5 - 7 * (jleft.length - 1 - i);
+        const x = px + pw - 10 - tiny.width(role) - 4 - tiny.width(f);
+        tiny.text(ui, f, T.FG, x + 4 + tiny.text(ui, role, T.COMMENT, x, ly), ly);
+      });
       bparts = [];
     }
     const r = 12, ry = Math.round(r * FLAT);
     for (const [, f, dx, dy, text, tx, ty, side] of bparts) {
-      const color = FUNCTION_STYLE[f][0];
+      const [color, draw_icon] = FUNCTION_STYLE[f];
       const cx = mx + dx, cy = by0 + dy;
-      button3d(ui, cx, cy, r, color);
-      const key = "ficon|" + f + "|24";
-      let icon = fe.media.get(key);
-      if (!icon) icon = remember(fe, key, func_icon(f, color, 24, Math.round(24 * FLAT)));
-      ui.blit(icon, [cx - 12, cy - (icon.h >> 1)]);
+      // The drawing flat on the concave top (seen from above; the camera lays it down).
+      button3d(ui, cx, cy, r, color, null, true, ["icon:" + f, c => { const icon = new Surface(24, 24); draw_icon(icon, 12, 12, c); return icon; }]);
       tiny.text(ui, text, T.FG, mx + tx, by0 + ty);
       let y0, y1, d;
       if (side === "up") { y0 = by0 + ty + 7; y1 = cy - ry - 4; d = [0, 1]; }
@@ -2695,6 +2977,7 @@
     const msg = "PRESS ANY BUTTON TO START";
     ui.blit(W.big(msg, 1, W.LABEL), [px + ((pw - W.width(msg)) >> 1), py + ph - 16]);
   }
+  V.draw_guide = draw_guide;
 
   // ── The filters menu (button 5), letter mode's letter and the exit question ──
   function draw_filter(fe, ui, now) {

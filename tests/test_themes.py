@@ -981,6 +981,28 @@ class MenuTests(unittest.TestCase):
         self.assertIn('PG.image.prune(keep);', app)
 
 
+class GuideFootTests(unittest.TestCase):
+    """O pe do guia dos controles (o atalho do menu na tela e a tecla do Tab)
+    no HTML: o fliperos-ui manda as dicas do feview, e o view.js as desenha
+    (os botoes concavos em 3D, as mesmas contas), menos no modo comercial."""
+
+    def test_the_html_guide_has_the_same_foot(self):
+        ui = (GUI / 'fliperos-ui').read_text()
+        self.assertIn('out["hints"] = [', ui)
+        self.assertIn('self.feview.guide_hints(fe)', ui)
+        view = (GUI / 'sdk/pixel/view.js').read_text()
+        self.assertIn('const hints = fe.commercial ? [] : (g.hints || []);', view)
+        for name in ('function bowl_top(', 'function dish(', 'function keycap(', 'function pill(',
+                     'function pixel_arrow(', 'function draw_guide_hint(', 'function prect('):
+            self.assertIn(name, view)
+        # As mesmas constantes do feview.py.
+        src = (GUI / 'feview.py').read_text()
+        for const in ('KEYCAP_H', 'GUIDE_LABEL_GAP', 'GUIDE_PART_GAP', 'GUIDE_HINT_ROW', 'GUIDE_HINT_STACK',
+                      'GUIDE_COMPACT_GAP', 'GUIDE_PILL_W', 'BOWL_DEPTH', 'BOWL_SAMPLES'):
+            value = re.search(r'^%s = (\S+)' % const, src, re.M).group(1)
+            self.assertRegex(view, r'\b%s = %s[,;]' % (const, re.escape(value)), const)
+
+
 class DocsTests(unittest.TestCase):
     """A wiki dos temas (docs/wiki/Themes.md) fala de tudo o que um tema tem:
     cada nome publico do SDK, cada evento do backend, cada midia e cada campo

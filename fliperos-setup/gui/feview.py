@@ -2868,7 +2868,94 @@ def ellipse(ui, color, cx, cy, rx, ry, width=0):
     pygame.draw.ellipse(ui, color, (cx - rx, cy - ry, 2 * rx, 2 * ry), width)
 
 
-def button3d(ui, cx, cy, r, color, lift=None):
+BOWL_CACHE = {}             # (r, cor, desenho): o topo concavo pronto (bowl_top)
+BOWL_DEPTH = 0.15          # a fundura da concha, em raios do botao
+BOWL_LIGHT = (-0.45, 0.55, 0.70)   # a luz: da esquerda, do fundo e de cima
+BOWL_SAMPLES = 3           # amostras por pixel (3 x 3), para as bordas suaves
+
+
+def bowl_top(r, color, art=None):
+    """O topo concavo de um botao de arcade, numa simulacao 3D: uma concha
+    (z = -D (1 - rho^2)) vista pela camera do guia (de cima, inclinada como
+    FLAT), cada pixel pelo raio que sai dela ate a superficie. O desenho vai
+    chapado no topo (ART = (chave, funcao(cor) -> desenho visto de cima, no
+    meio da folha)) e a luz de cada ponto vem da inclinacao da superficie.
+    Calculado uma vez por (r, cor, desenho)."""
+    key = (r, tuple(color), art[0] if art else None)
+    top = BOWL_CACHE.get(key)
+    if top is not None:
+        return top
+    sin_e = FLAT
+    cos_e = math.sqrt(1 - sin_e * sin_e)
+    ry = round(r * FLAT)
+    depth = BOWL_DEPTH * r
+    lx, ly, lz = BOWL_LIGHT
+    ln = math.sqrt(lx * lx + ly * ly + lz * lz)
+    lx, ly, lz = lx / ln, ly / ln, lz / ln
+    amb, dif = 0.45, 0.75
+    flat = amb + dif * lz
+    if art:
+        tex = art[1](shade(color, 0.3))
+        tw, th = tex.get_size()
+    def hit(sx, sy):
+        """O ponto (y, z) da concha que o raio do pixel (sx, sy) acerta."""
+        y0, z0 = -sy * sin_e, -sy * cos_e
+        t = -2.0 * r
+        while t < 2.0 * r:
+            y, z = y0 + t * cos_e, z0 - t * sin_e
+            rho = (sx * sx + y * y) / (r * r)
+            if rho <= 1 and z <= -depth * (1 - rho):
+                break
+            t += 0.25
+        return y, z
+
+    # O meio do desenho vai onde o raio do meio do topo acerta (no fundo da
+    # concha ele cairia mais para tras e o desenho pareceria baixo).
+    yc = hit(0.0, 0.0)[0]
+    w, h = 2 * r + 1, 2 * ry + 3
+    top = pygame.Surface((w, h), pygame.SRCALPHA)
+    n = BOWL_SAMPLES
+    for py in range(h):
+        for px in range(w):
+            acc = [0.0, 0.0, 0.0]
+            hits = 0
+            for i in range(n):
+                for j in range(n):
+                    sx = px - r + (i + 0.5) / n - 0.5
+                    sy = py - ry + (j + 0.5) / n - 0.5
+                    # So o que esta dentro da borda (a elipse do topo) e da concha.
+                    if (sx / r) ** 2 + (sy / (r * sin_e)) ** 2 > 1:
+                        continue
+                    # O raio da camera ate a concha.
+                    y, z = hit(sx, sy)
+                    rho = min(1.0, (sx * sx + y * y) / (r * r))
+                    # A normal da concha e a luz que ela recebe.
+                    nx, ny = -2 * depth * sx / (r * r), -2 * depth * y / (r * r)
+                    nn = math.sqrt(nx * nx + ny * ny + 1)
+                    k = (amb + dif * max(0.0, (nx * lx + ny * ly + lz) / nn)) / flat
+                    c = color
+                    if art:
+                        tx, ty = int(tw / 2 + sx), int(th / 2 - (y - yc))
+                        if 0 <= tx < tw and 0 <= ty < th and tex.get_at((tx, ty))[3] > 127:
+                            c = shade(color, 0.3)
+                    c = shade(c, k) if k != 1 else c
+                    acc[0] += c[0]
+                    acc[1] += c[1]
+                    acc[2] += c[2]
+                    hits += 1
+            if hits:
+                top.set_at((px, py), (round(acc[0] / hits), round(acc[1] / hits), round(acc[2] / hits),
+                                      round(255 * hits / (n * n))))
+    BOWL_CACHE[key] = top
+    return top
+
+
+def dish(ui, cx, cy, r, color, art=None):
+    """O topo concavo (bowl_top) no lugar do topo do botao em (cx, cy)."""
+    ui.blit(bowl_top(r, color, art), (cx - r, cy - round(r * FLAT)))
+
+
+def button3d(ui, cx, cy, r, color, lift=None, concave=False, art=None):
     """O botao do painel em perspectiva, visto um pouco de cima: o aro preto
     no painel, o lado do botao (um cilindro mais escuro) e o topo, com o
     brilho. (cx, cy) e o centro do topo. lift: a altura do lado (LIFT; menor,
@@ -2886,7 +2973,10 @@ def button3d(ui, cx, cy, r, color, lift=None):
     pygame.draw.line(ui, shade(color, 0.7), (cx - r + 2, cy + 1), (cx - r + 2, cy + lift))
     # O topo e o brilho do lado da luz (em cima, a esquerda).
     ellipse(ui, color, cx, cy, r, ry)
-    ellipse(ui, shade(color, 1.35), cx - r // 3, cy - ry // 3, r // 2, max(1, ry // 3))
+    if concave:
+        dish(ui, cx, cy, r, color, art)
+    else:
+        ellipse(ui, shade(color, 1.35), cx - r // 3, cy - ry // 3, r // 2, max(1, ry // 3))
     ellipse(ui, shade(color, 0.6), cx, cy, r, ry, 1)
 
 
@@ -2903,9 +2993,9 @@ def panel_layout(fe):
     return layout if layout in PANEL_COUNT else "6"
 
 
-def panel_slots(layout, where, buttons, step):
+def panel_slots(layout, where, buttons, step, row=32):
     """Onde cada botao fica no guia: {botao: (dx, dy, subido, lado do nome,
-    alinhamento)}. dx a partir do meio; dy a fileira (0 e 32, ou 16 numa
+    alinhamento)}. dx a partir do meio; dy a fileira (0 e ROW, ou 16 numa
     fileira so); os do meio de uma fileira sobem 3 pixels, como num painel.
     O nome vai em cima ("up") ou embaixo; no de 6 botoes os das pontas
     encostam do lado de fora (-1, 1), nas fileiras so alternam em cima e
@@ -2915,10 +3005,10 @@ def panel_slots(layout, where, buttons, step):
         n = int(b[1:])
         if layout == "6":
             i = where[n - 1] - 1
-            col, row = i % 3, i // 3
-            slots[b] = ((col - 1) * step, row * 32, 3 if col == 1 else 0, "down" if row else "up", col - 1)
+            col, line = i % 3, i // 3
+            slots[b] = ((col - 1) * step, line * row, 3 if col == 1 else 0, "down" if line else "up", col - 1)
         elif layout == "2v":
-            slots[b] = (0, (n - 1) * 32, 0, "down" if n > 1 else "up", 0)
+            slots[b] = (0, (n - 1) * row, 0, "down" if n > 1 else "up", 0)
         else:
             count, i = PANEL_COUNT[layout], n - 1
             raised = 3 if 0 < i < count - 1 else 0
@@ -2946,7 +3036,7 @@ def stick_parts(pad):
     widths = {d: tiny.width(label) for d, _, label, _ in parts}
     hold = pad.get("down") in ("up", "down") or pad.get("up") in ("up", "down")
     side = max([35, widths.get("up", 0) // 2, widths.get("down", 0) // 2]
-               + ([tiny.width("3 S: LETTER BY LETTER") // 2] if hold else []))
+               + ([tiny.width("3S: LETTER BY LETTER") // 2] if hold else []))
     left = -max(side, 19 + widths.get("left", 0))
     right = max(side, 19 + widths.get("right", 0))
     top = -44 if "up" in widths else -35
@@ -2954,12 +3044,12 @@ def stick_parts(pad):
     return parts, hold, (left, top, right, bottom)
 
 
-def button_parts(layout, where, pad, buttons, step=30, r=12):
+def button_parts(layout, where, pad, buttons, step=30, r=12, row=32):
     """Os botoes do guia em volta do centro (0, 0) do painel: [(botao,
     funcao, x, y do topo, nome, x do nome, y do nome, lado)] e os limites
     (esquerda, cima, direita, baixo) com os nomes."""
     ry = round(r * FLAT)
-    slots = panel_slots(layout, where, buttons, step)
+    slots = panel_slots(layout, where, buttons, step, row)
     # A largura do nome do botao do meio de cada fileira (o de 6 botoes).
     middle = {dy: tiny.width(b[1:] + " " + FUNCTION_NAMES[pad[b]])
               for b, (_, dy, _, _, align) in slots.items() if layout == "6" and align == 0}
@@ -3132,6 +3222,190 @@ def dpad(ui, cx, cy):
     pygame.draw.circle(ui, (0x30, 0x32, 0x3A), (cx, cy), 5)
 
 
+KEYCAP_H = 16              # a altura da tecla de teclado antigo (keycap)
+
+
+def keycap(ui, x, y, label):
+    """Uma tecla de teclado antigo, cinza: a base escura, a borda chanfrada e
+    o topo mais claro, o nome em cima. (x, y) e o canto de cima a esquerda;
+    volta a largura."""
+    w = max(28, tiny.width(label) + 14)
+    h = KEYCAP_H
+    pygame.draw.rect(ui, (0x10, 0x10, 0x16), (x - 1, y - 1, w + 2, h + 3), border_radius=2)
+    pygame.draw.rect(ui, (0x6E, 0x70, 0x78), (x, y, w, h + 1), border_radius=2)
+    pygame.draw.rect(ui, (0x8C, 0x8E, 0x96), (x + 1, y, w - 2, h - 2), border_radius=2)
+    pygame.draw.rect(ui, (0xA8, 0xAA, 0xB2), (x + 3, y + 1, w - 6, h - 6), border_radius=1)
+    tiny.text(ui, label, (0x30, 0x30, 0x36), x + 6, y + 3)
+    return w
+
+
+def guide_hints(fe):
+    """As dicas do pe do guia: o atalho do menu na tela no jogo (o osd_combo:
+    as direcoes em seta, os botoes em branco com o nome do lado) e a tecla do
+    Tab (o menu do frontend e do Matchmaker), cada uma (pecas, nome, cor,
+    linha de baixo, largura dos desenhos, largura dos nomes). Sem atalho ou
+    sem tecla, a dica nao aparece; no modo comercial, nenhuma (o jogador nao
+    mexe nos menus)."""
+    import feinput
+    out = []
+    if getattr(fe, "commercial", False):
+        return out
+    joypad = getattr(fe, "guide_kind", "arcade") == "joypad"
+    combo = sorted(getattr(fe, "osd_combo", None) or [],
+                   key=lambda c: c.rpartition(":")[2] not in ("up", "down", "left", "right"))
+    if combo:
+        parts = []
+        for i, (item, name) in enumerate(zip(combo, feinput.combo_names(combo))):
+            if i:
+                parts.append(("plus", None, 13))
+            control = item.rpartition(":")[2]
+            if control in ("up", "down", "left", "right"):
+                parts.append(("arrow", control, 17))
+            elif joypad:
+                # No joypad o botao e a pilula do Start/Select, o nome em cima.
+                parts.append(("pill", name, max(GUIDE_PILL_W, tiny.width(name)) + 2))
+            else:
+                # O nome escrito no topo do botao branco (o aro passa 4 de cada lado).
+                parts.append(("button", name, 2 * max(GUIDE_BUTTON_R, (tiny.width(name) + 7) // 2) + 8))
+        out.append((parts, "OSD MENU", T.CYAN, "IN GAME"))
+    key = feinput.key_name(fe.pg, fe.input.binds.get("tab", {}).get("key"))
+    if key:
+        out.append(([("key", key, max(28, tiny.width(key) + 14))], "MENU", T.PINK, "FRONTEND / MATCHMAKER"))
+    return [(parts, name, color, sub, sum(p[2] for p in parts) + GUIDE_PART_GAP * (len(parts) - 1),
+             max(tiny.width(name), tiny.width(sub))) for parts, name, color, sub in out]
+
+
+GUIDE_LABEL_GAP = 6        # entre os desenhos de uma dica e o nome dela
+GUIDE_PART_GAP = 4         # entre a seta, o + e o botao de uma dica
+GUIDE_BUTTON_R = 10        # o raio do botao branco do atalho no pe do guia
+GUIDE_HINT_ROW = 26        # a altura da linha das dicas lado a lado
+GUIDE_HINT_STACK = 22      # a altura de cada dica uma em cima da outra (em pe)
+GUIDE_COMPACT_GAP = 12     # entre as dicas compactas, com a linha no meio
+GUIDE_HINT_COMPACT = 30    # a altura da linha das dicas compactas (em pe)
+
+
+def guide_hint_subs(hint, compact):
+    """As linhas de baixo do nome de uma dica: compacta, a que tem uma barra
+    quebra depois dela (FRONTEND / e MATCHMAKER)."""
+    sub = hint[3]
+    if compact and " / " in sub:
+        a, b = sub.split(" / ", 1)
+        return [a + " /", b]
+    return [sub]
+
+
+def guide_hint_width(hint, compact=False):
+    """A largura de uma dica do pe do guia: os desenhos e os nomes do lado.
+    Compacta (em pe), o nome do botao vai embaixo dele e a linha de baixo
+    quebra na barra."""
+    parts, name = hint[0], hint[1]
+    if compact:
+        iw = sum(w for k, _, w in parts) + GUIDE_PART_GAP * (len(parts) - 1)
+        return iw + GUIDE_LABEL_GAP + max(tiny.width(t) for t in [name] + guide_hint_subs(hint, True))
+    return hint[4] + GUIDE_LABEL_GAP + hint[5]
+
+
+# A seta do pe do guia em pixel art de 16 bits, para baixo: o contorno (o),
+# o brilho (h), o corpo (b) e a sombra (s); as outras direcoes giram ela.
+PIXEL_ARROW = ("....ooooooo....",
+               "....ohbbbso....",
+               "....ohbbbso....",
+               "....ohbbbso....",
+               "....ohbbbso....",
+               "....ohbbbso....",
+               "....ohbbbso....",
+               "....ohbbbso....",
+               "....ohbbbso....",
+               "....ohbbbso....",
+               "....ohbbbso....",
+               "ooooohbbbsooooo",
+               "ohhhhbbbbbsssso",
+               ".ohhhbbbbbssso.",
+               "..ohhbbbbbsso..",
+               "...ohbbbbbso...",
+               "....ohbbbso....",
+               ".....ohbso.....",
+               "......obo......",
+               ".......o.......")
+
+
+def pixel_arrow(ui, cx, cy, direction, color=None):
+    """A seta de PIXEL_ARROW no meio de (cx, cy), com a sombra de um pixel
+    embaixo a direita."""
+    color = color or T.CYAN
+    tones = {"o": (0x10, 0x10, 0x16), "h": shade(color, 1.55), "b": color, "s": shade(color, 0.62)}
+    rows = PIXEL_ARROW
+    for _ in range({"down": 0, "left": 1, "up": 2, "right": 3}[direction]):
+        rows = ["".join(r[i] for r in rows)[::-1] for i in range(len(rows[0]))]
+    x0, y0 = cx - len(rows[0]) // 2, cy - len(rows) // 2
+    for pass_, dx in (("shadow", 1), ("art", 0)):
+        for y, row in enumerate(rows):
+            for x, p in enumerate(row):
+                if p != ".":
+                    ui.fill((0, 0, 0) if pass_ == "shadow" else tones[p], (x0 + x + dx, y0 + y + dx, 1, 1))
+
+
+GUIDE_PILL_W = 26          # a pilula do Start/Select de um joypad no pe do guia
+GUIDE_PILL_TEXT = "inside"
+
+
+def pill(ui, cx, top, label):
+    """O Start/Select de um joypad: uma pilula cinza deitada, vista um pouco
+    de cima (o lado mais escuro embaixo), no meio de cx, com o nome em cima
+    dela. TOP e o topo do conjunto (o do nome)."""
+    w, h = GUIDE_PILL_W, 9
+    x, y = cx - w // 2, top + 9
+    if GUIDE_PILL_TEXT == "inside":
+        w = max(w, tiny.width(label) + 10)
+        h = 11
+        x, y = cx - w // 2, top
+    pygame.draw.rect(ui, (0x10, 0x10, 0x16), (x - 2, y - 2, w + 4, h + 6), border_radius=(h + 6) // 2)
+    pygame.draw.rect(ui, (0x2A, 0x2B, 0x32), (x, y + 2, w, h), border_radius=h // 2)
+    pygame.draw.rect(ui, (0x5C, 0x5E, 0x68), (x, y, w, h), border_radius=h // 2)
+    pygame.draw.rect(ui, (0x7C, 0x7E, 0x8A), (x + 3, y + 1, w - 6, 2), border_radius=1)
+    if GUIDE_PILL_TEXT == "inside":
+        tiny.centered(ui, label, T.FG, cx, y + 4)
+    else:
+        tiny.centered(ui, label, T.FG, cx, y - 9)
+
+
+def draw_guide_hint(ui, hint, cx, cy, compact=False):
+    """Uma dica do pe do guia (de guide_hints) no meio de cx: os desenhos no
+    meio de cy e os nomes do lado deles (compacta: guide_hint_width)."""
+    parts, name, color = hint[:3]
+    x = cx - guide_hint_width(hint, compact) // 2
+    # Tudo comeca na mesma altura: o topo da tecla, da seta, do botao e do nome.
+    top = cy - KEYCAP_H // 2 - 1
+    for kind, value, w in parts:
+        if kind == "plus":
+            ui.fill(T.COMMENT, (x + 1, cy - 1, w - 2, 3))
+            ui.fill(T.COMMENT, (x + w // 2 - 1, cy - w // 2 + 1, 3, w - 2))
+        elif kind == "arrow":
+            pixel_arrow(ui, x + w // 2, top + len(PIXEL_ARROW) // 2, value)
+        elif kind == "button":
+            r = w // 2 - 4
+            # O aro passa 4 pixels do botao de cada lado; o nome no topo, escuro.
+            by = top + round(r * FLAT)
+            white = (0xF2, 0xF2, 0xF2)
+
+            def label_for(c, value=value):
+                # O nome chapado no meio do topo, esticado no comprido (1 / FLAT)
+                # para a camera deitada o mostrar na altura da fonte.
+                surf = pygame.Surface((tiny.width(value) + 2, 9), pygame.SRCALPHA)
+                tiny.text(surf, value, c, 1, 2)
+                return pygame.transform.scale(surf, (surf.get_width(), round(9 / FLAT)))
+            button3d(ui, x + 4 + r, by, r, white, concave=True, art=("text:" + value, label_for))
+        elif kind == "pill":
+            pill(ui, x + w // 2, top, value)
+        else:
+            keycap(ui, x, top, value)
+        x += w + GUIDE_PART_GAP
+    x += GUIDE_LABEL_GAP - GUIDE_PART_GAP
+    tiny.text(ui, name, color, x, top)
+    for i, sub in enumerate(guide_hint_subs(hint, compact)):
+        tiny.text(ui, sub, T.COMMENT, x, top + 7 * (i + 1))
+
+
 def draw_guide(fe, ui):
     """O guia dos controles, do jeito que o Frontend controls os deixou: o
     direcional com a funcao de cada direcao e os botoes no formato do painel,
@@ -3147,8 +3421,58 @@ def draw_guide(fe, ui):
     # direcional em cima e os botoes embaixo.
     vertical = T.VERTICAL is not None
     pw, ph = SW, (276 if vertical else 162)
-    px, py = SX, (HH - ph) // 2 + 6
+    # O pe: o atalho do menu na tela e a tecla do Tab, os nomes do lado dos
+    # desenhos, com uma linha entre eles.
+    hints = guide_hints(fe)
+    # Sem 10 pixels de folga em volta de cada uma: compactas, numa linha so;
+    # nem assim, uma em cima da outra.
+    compact = (pw - 20 - sum(guide_hint_width(h) for h in hints)) // (len(hints) + 1) < 10
+    stack = compact and sum(guide_hint_width(h, True) for h in hints) + GUIDE_COMPACT_GAP * (len(hints) - 1) > pw - 20
+    compact = compact and not stack
+    # Compacta, o nome do botao embaixo dele pede uma linha mais alta.
+    tall = False
+    step = GUIDE_HINT_STACK if stack else (
+        (GUIDE_HINT_COMPACT if tall else GUIDE_HINT_STACK) if compact else GUIDE_HINT_ROW)
+    foot = 14 + step * (len(hints) if stack else 1) if hints else 0   # 4 de folga antes do PRESS
+    ph = min(ph + foot, HH - 2 * T.SAFE_Y)
+    px, py = SX, min((HH - ph) // 2 + 6, HH - T.SAFE_Y - ph)
     card(ui, (px, py, pw, ph))
+    if hints:
+        line = py + ph - 22 - foot + 6
+        # A linha de cima das dicas vai depois, no meio do espaco entre elas
+        # e o que vem acima (draw_guide, mais embaixo).
+        hint_top = line + (6 if compact or stack else 8)   # o topo das dicas (cy - 9)
+
+    def draw_hints(dy):
+        """As dicas do pe, DY pixels abaixo de onde o pe as poe."""
+        for i, hint in enumerate(hints):
+            if stack:
+                # Um embaixo do outro, os dois comecando na mesma coluna.
+                widest = max(guide_hint_width(h) for h in hints)
+                cx = px + pw // 2 - widest // 2 + guide_hint_width(hint) // 2
+                cy = (line + dy) + 4 + i * step + step // 2
+            elif compact:
+                # As duas juntas no meio do cartao, uma linha entre elas.
+                ws, gap_ = [guide_hint_width(h, True) for h in hints], GUIDE_COMPACT_GAP
+                left = px + pw // 2 - (sum(ws) + gap_ * (len(ws) - 1)) // 2 + sum(ws[:i]) + gap_ * i
+                cx, cy = left + ws[i] // 2, (line + dy) + 15
+                if i:
+                    pygame.draw.line(ui, T.LINE, (left - gap_ // 2, cy - 10), (left - gap_ // 2, (line + dy) + 2 + step))
+            else:
+                # O espaco que sobra em partes iguais (antes, entre e depois),
+                # com a linha no meio do espaco entre elas.
+                ws = [guide_hint_width(h) for h in hints]
+                gap_ = (pw - 20 - sum(ws)) // (len(ws) + 1)
+                left = px + 10 + gap_ * (i + 1) + sum(ws[:i])
+                cx, cy = left + ws[i] // 2, (line + dy) + 17
+                if i:
+                    sx = left - (gap_ + 1) // 2
+                    pygame.draw.line(ui, T.LINE, (sx, cy - 10), (sx, cy + 12))
+            draw_guide_hint(ui, hint, cx, cy, compact)
+
+    if hints and not vertical:
+        draw_hints(0)
+
     title = "CONTROLS"
     ui.blit(W.big(title, 1, W.LABEL), (px + 10, py + 9))
     for i, c in enumerate(W.RAINBOW):
@@ -3162,6 +3486,13 @@ def draw_guide(fe, ui):
         limit = pw - 16 - ((sr - sl + 24) if pad and not vertical else 0)
         jsurf, jc, jlabels, jlines, (bl, bt, br, bb) = joypad_parts(fe, joy, limit)
         bparts = [] if not (jlabels or jlines) else [None]
+        # Em pe, o rodape (SELECT GAME OPTIONS, START VIEW MODE) vai para o
+        # canto de baixo a direita, um por linha, e o desenho ganha a altura.
+        jleft = [w for words, _ in jlines for w in words] if vertical else []
+        if jleft and len(jleft) <= 3:
+            bb, jlines = jlines[0][1] - 6, []
+        else:
+            jleft = []
     else:
         pad = guide_map(fe)
         # Os botoes que o painel tem (o formato dele) e que fazem alguma coisa.
@@ -3171,15 +3502,33 @@ def draw_guide(fe, ui):
             where = fe.fd.web.button_layout(6)
         except Exception:  # sem o painel web (os testes): a ordem do painel
             where = list(range(1, 7))
-        bparts, (bl, bt, br, bb) = button_parts(layout, where, pad, buttons)
+        # Em pe as duas fileiras ficam mais juntas (a altura e pouca).
+        bparts, (bl, bt, br, bb) = button_parts(layout, where, pad, buttons, row=26 if vertical else 32)
     sparts, hold, (sl, st, sr, sb) = stick_parts(pad)
+    # Em pe, o "HOLD: FASTER" vai para a direita do GAMES de baixo (no canto
+    # do cartao), e o direcional ganha a altura dele.
+    hold_side = vertical and hold
+    if hold_side:
+        sb = 45 if any(p[0] == "down" for p in sparts) else 35
     split = bool(sparts and bparts)
     # A area entre o titulo e o "PRESS ANY BUTTON", e o espaco entre os dois.
-    top, bottom, gap = py + 28, py + ph - 22, 24
+    top, bottom, gap = py + 28, py + ph - 22 - foot, 24
     if vertical:
         # Um em cima do outro, os dois no meio da largura e o par no meio da altura.
         hs, hb = (sb - st if sparts else 0), (bb - bt if bparts else 0)
-        y = (top + bottom - hs - hb - (gap if split else 0)) // 2
+        # A altura que sobra em partes iguais: a mesma margem em cima, em
+        # volta de cada linha e entre as dicas do pe e o PRESS ANY BUTTON;
+        # sem o pe, uma embaixo. Com o pe, o titulo chega 4 pixels mais perto.
+        hh = (len(hints) * GUIDE_HINT_STACK if stack else (26 if tall and compact else 22)) if hints else 0
+        if hints:
+            top, bottom = top - 4, py + ph - 16
+        unit = max(2, (bottom - top - hs - hb - hh) // ((2 if split else 0) + (4 if hints else 2)))
+        gap = 2 * unit
+        y = top + unit
+        if hints:
+            fy = y + hs + hb + (gap if split else 0) + unit
+            pygame.draw.line(ui, T.LINE, (px + 10, fy), (px + pw - 11, fy))
+            draw_hints(fy + unit - hint_top)
         jx, jy = WW // 2 - (sl + sr) // 2, y - st
         mx, by0 = WW // 2 - (bl + br) // 2, y + hs + (gap if split else 0) - bt
         if split:
@@ -3200,6 +3549,14 @@ def draw_guide(fe, ui):
             btm = jlines[0][1] - 6
             by0 = max(top - bt, (top + first - 4) // 2 - (bt + btm) // 2)
             jlines = [(words, first + 7 * i - by0) for i, (words, _) in enumerate(jlines)]
+        if hints:
+            # A linha das dicas no meio entre o fim do direcional e dos botoes
+            # e o topo das dicas: a mesma margem em cima e embaixo dela.
+            ends = [jy + sb] if sparts else []
+            if bparts:
+                ends.append(by0 + (jlines[-1][1] + 5 if joypad and jlines else bb))
+            fy = (max(ends, default=top) + hint_top) // 2
+            pygame.draw.line(ui, T.LINE, (px + 10, fy), (px + pw - 11, fy))
     if sparts and joypad:
         dpad(ui, jx, jy)
     elif sparts:
@@ -3220,9 +3577,12 @@ def draw_guide(fe, ui):
             else:
                 tiny.text(ui, label, color, jx + 19, jy + 9)
         # Segurar acelera o que anda pelos jogos (onde quer que esteja).
-        if hold:
+        if hold_side:
+            tiny.text(ui, "HOLD: FASTER", T.COMMENT, px + pw - 10, jy + 26, right=True)
+            tiny.text(ui, "3S: LETTER BY LETTER", T.COMMENT, px + pw - 10, jy + 33, right=True)
+        elif hold:
             tiny.centered(ui, "HOLD: FASTER", T.COMMENT, jx, jy + 49)
-            tiny.centered(ui, "3 S: LETTER BY LETTER", T.COMMENT, jx, jy + 56)
+            tiny.centered(ui, "3S: LETTER BY LETTER", T.COMMENT, jx, jy + 56)
     # Os botoes, o nome de cada um fora, em cima ou embaixo, com uma linha e a
     # seta ate ele.
     if joypad and bparts:
@@ -3232,18 +3592,23 @@ def draw_guide(fe, ui):
             tiny.text(ui, text, T.FG, mx + tx, by0 + ty)
         for words, ly in jlines:
             joy_words(ui, words, mx, by0 + ly)
+        for i, (role, f, _) in enumerate(jleft):
+            ly = by0 + bb - 5 - 7 * (len(jleft) - 1 - i)
+            x = px + pw - 10 - tiny.width(role) - 4 - tiny.width(f)
+            tiny.text(ui, f, T.FG, x + 4 + tiny.text(ui, role, T.COMMENT, x, ly), ly)
         bparts = []
     r = 12
     ry = round(r * FLAT)
     for b, f, dx, dy, text, tx, ty, side in bparts:
         color, draw_icon = FUNCTION_STYLE[f]
         cx, cy = mx + dx, by0 + dy
-        button3d(ui, cx, cy, r, color)
-        # O desenho no topo, achatado como ele.
-        icon = pygame.Surface((24, 24), pygame.SRCALPHA)
-        draw_icon(icon, 12, 12, shade(color, 0.3))
-        icon = pygame.transform.smoothscale(icon, (24, round(24 * FLAT)))
-        ui.blit(icon, (cx - 12, cy - icon.get_height() // 2))
+
+        # O desenho chapado no topo concavo (visto de cima; a camera o deita).
+        def icon_for(c, draw_icon=draw_icon):
+            icon = pygame.Surface((24, 24), pygame.SRCALPHA)
+            draw_icon(icon, 12, 12, c)
+            return icon
+        button3d(ui, cx, cy, r, color, concave=True, art=("icon:" + f, icon_for))
         tiny.text(ui, text, T.FG, mx + tx, by0 + ty)
         if side == "up":
             y0, y1, d = by0 + ty + 7, cy - ry - 4, (0, 1)

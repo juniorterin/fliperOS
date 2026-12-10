@@ -33,6 +33,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -1022,6 +1023,17 @@ class Backend:
                "joy_names": {r: feinput.joy_name(r) for r in
                              {"l1", "r1", "l2", "r2", "select", "start", "south", "east", "west", "north"}
                              | {b["joy"] for b in binds.values() if b.get("joy")}}}
+        # O pe do guia: o atalho do menu na tela (osd_combo) e a tecla do Tab,
+        # do feview (o tema nao mostra no modo comercial).
+        try:
+            conf = self.fedata.web.conf_values()
+        except Exception:
+            conf = {}
+        fe = types.SimpleNamespace(pg=self.pg, input=self.input, guide_kind=kind, commercial=False,
+                                   osd_combo=[c for c in conf.get("osd_combo", "start+down").split("+")
+                                              if feinput.combo_item_ok(c)])
+        out["hints"] = [[[list(p) for p in parts], name, list(color), sub, iw, lw]
+                        for parts, name, color, sub, iw, lw in self.feview.guide_hints(fe)]
         if kind == "joypad":
             path = os.path.join(RUNTIME, "fliperos-ui-pad-%s.png" % joypad)
             surf = self.pg.Surface((180, 180), self.pg.SRCALPHA)
