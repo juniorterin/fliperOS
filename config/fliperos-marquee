@@ -1124,7 +1124,7 @@ mm_text() {
     fist) echo "WAITING FOR $(mm_nick "${a[0]:-}")" ;;
     duel) echo "$(mm_nick "${a[0]:-}") VS $(mm_nick "${a[1]:-}") - DUEL!" ;;
     room) echo "PARTY ${#a[@]} PLAYERS" ;;
-    countdown) echo "FIGHT!" ;;
+    countdown) echo "3 2 1" ;;
     transfer) echo "COPYING THE GAME ${a[0]:-0}%" ;;
     result) case ${a[0]:-} in win) echo "YOU WIN! ${a[1]:-0} x ${a[2]:-0}" ;; draw) echo "DRAW ${a[1]:-0} x ${a[2]:-0}" ;;
               *) echo "GG ${a[1]:-0} x ${a[2]:-0}" ;; esac ;;

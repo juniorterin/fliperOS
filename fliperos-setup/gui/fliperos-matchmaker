@@ -190,7 +190,7 @@ REPORT_ANSWERS = {"sent": "REPORT SENT", "again": "YOU REPORTED THEM TODAY", "li
 # (as boas-vindas, o punho dado, a porta) ficam MARQUEE_HOLD s; o parado
 # troca de cena a cada MARQUEE_TURN s; as porcentagens andam de MARQUEE_PCT;
 # a mesma cena com outros numeros vai no maximo a cada MARQUEE_EVERY s; o 3 2
-# 1 FIGHT! entra nos ultimos COUNTDOWN s antes do jogo.
+# 1 (o arame 3D do NOW PLAYING) entra nos ultimos COUNTDOWN s antes do jogo.
 MARQUEE_HOLD, MARQUEE_TURN, MARQUEE_PCT, MARQUEE_EVERY, COUNTDOWN = 3.0, 10.0, 5, 1.0, 3
 ESC_TWIN = 0.05         # o "esc" que vem colado ao botao 2 e o mesmo aperto do Esc do teclado
 
@@ -3305,7 +3305,7 @@ class Matchmaker(fefront.Frontend):
 
     def room_scene(self, now):
         """A sala: o caminho (a porta aberta ou o relay) por MARQUEE_HOLD s
-        quando ele se acha, o 3 2 1 FIGHT! nos ultimos COUNTDOWN s e, no resto, os lugares."""
+        quando ele se acha, o 3 2 1 nos ultimos COUNTDOWN s e, no resto, os lugares."""
         view = self.room_view()
         path = view.get("path")
         if path is not None and (self.mm_path or (None,))[0] != path:

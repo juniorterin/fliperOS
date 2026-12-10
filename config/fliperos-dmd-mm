@@ -18,7 +18,7 @@
 #   fist APELIDO                   o punho dado: esperando o dele
 #   duel P1 P2 [FT]                as luvas se tocando e os dois nomes
 #   room APELIDO:PING:ok|wait|free ...   os lugares da sala
-#   countdown [N]                  3 2 1 FIGHT!
+#   countdown [N]                  3 2 1 no arame 3D do NOW PLAYING
 #   transfer PCT [APELIDO]         a copia do jogo de quem abriu a party
 #   result win|lose|draw MEU DELE [RIVAL]   o resultado do duelo
 #   rematch me|them|both           a revanche: os lados trocando
@@ -643,28 +643,39 @@ def room(args):
     return (), seq(images, 140), False
 
 
+COUNT_STEP, COUNT_IN, COUNT_TIP, COUNT_MS = 1.0, 0.4, 0.28, 40
+
+
 def countdown(args):
-    """3 2 1 FIGHT!: cada numero entra grande e encolhe, e FIGHT! acende num
-    lampejo dourado. Uma vez; fica o FIGHT!."""
-    from PIL import Image
+    """3 2 1 no traco da abertura NOW PLAYING (o arame 3D do config/fliperos-dmd,
+    que vem logo depois, com o jogo): o piso abre, cada numero entra girando
+    como as letras dela e tomba para tras no piso no fim do seu segundo; com o
+    1, o piso fecha. Sem FIGHT!: o NOW PLAYING e o que vem. Uma vez."""
+    from PIL import ImageDraw
     start = max(1, min(9, as_int(args[0] if args else 3, 3)))
-    images = []
-    for n in range(start, 0, -1):
-        for size in (30, 26, 23, 21, 21, 21, 21, 20):
-            img, draw = canvas()
-            f = dmd.font(size)
-            text = str(n)
-            box = draw.textbbox((0, 0), text, font=f)
-            dmd.draw_line(draw, text, f, (H - (box[3] - box[1])) // 2, P1 if n % 2 else P2)
-            images.append(img)
-    images.append(Image.new('RGB', (W, H), GOLD))
-    images.append(Image.new('RGB', (W, H), mix(GOLD, BLACK, 0.6)))
-    img, draw = canvas()
-    f = dmd.font(22)
-    box = draw.textbbox((0, 0), 'FIGHT!', font=f)
-    dmd.draw_line(draw, 'FIGHT!', f, (H - (box[3] - box[1])) // 2, GOLD)
-    images.append(img)
-    return (), seq(images, 110), True
+    end = start * COUNT_STEP
+    frames, t = [], 0.0
+    while t < end:
+        img, _ = canvas()
+        d = ImageDraw.Draw(img)
+        n = start - int(t / COUNT_STEP)
+        local = t - (start - n) * COUNT_STEP
+        last = n == 1
+        close = 1 - dmd.ease_in((local - (COUNT_STEP - COUNT_TIP)) / COUNT_TIP) if last else 1.0
+        dmd.floor3d(d, dmd.ease_out(t / 0.25) * close, dmd.ease_out((t - 0.12) / 0.25) * close)
+        u = dmd.ease_out(local / COUNT_IN)
+        st = dict(yaw=math.radians(540) * (1 - u), tip=0.0, s=0.15 + 0.85 * u,
+                  tx=0.0, ty=(H - 16 - dmd.Y3D) * (1 - u), tz=-60 * (1 - u))
+        p = (local - (COUNT_STEP - COUNT_TIP)) / COUNT_TIP
+        if p > 0:
+            st['tip'] = math.radians(90) * dmd.ease_in(p)
+        if p < 1:
+            for _, segs in dmd.stroke_letters(str(n)):
+                dmd.draw_stroke_letter(d, segs, st)
+        frames.append(img)
+        t += COUNT_MS / 1000
+    frames.append(canvas()[0])
+    return (), seq(frames, COUNT_MS), True
 
 
 # -- D. Depois do jogo -----------------------------------------------------
