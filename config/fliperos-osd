@@ -141,6 +141,9 @@ NOTICES_DIR = "fliperos-osd-notices"
 # uma party num jogo favorito: segurar START entra). Quem joga deixa o estado em
 # /run/user/<uid>/fliperos-osd-online.json. A barra anima a ONLINE_FPS.
 ONLINE_STATE = "fliperos-osd-online.json"
+# A partida online (gui/onlinebar.py MATCH): com quem se joga e a conexao, em
+# cima do menu.
+MATCH_STATE = "fliperos-osd-match.json"
 # O radar online do frontend (gui/feradar.py): ligado ou nao ({"on": bool}) e
 # o pedido do menu ("radar on" / "radar off").
 RADAR_STATUS, RADAR_COMMAND = "fliperos-radar.json", "fliperos-radar.cmd"
@@ -563,6 +566,12 @@ def read_online(runtime=None):
             data["runtime"] = folder
             return data
     return None
+
+
+def read_match(runtime):
+    """A partida online de quem esta na tela (gui/onlinebar.py match_state), ou None."""
+    data = read_user_json(runtime, MATCH_STATE) if runtime else None
+    return data if data is not None and data.get("kind") == "match" else None
 
 
 def read_radar(runtime):
@@ -1163,8 +1172,13 @@ def choice_options(text):
 class Menu:
     """As paginas do menu e o que cada linha faz."""
 
-    def __init__(self, screen, mode, worker, emulator_key=None, gamekeys=None, online=None, radar=None):
+    def __init__(self, screen, mode, worker, emulator_key=None, gamekeys=None, online=None, radar=None,
+                 match=None):
         self.screen, self.mode, self.worker = screen or {}, mode, worker
+        # A partida online (read_match): o quadro em cima do menu, lido de
+        # novo a cada segundo com ele aberto (tick).
+        self.match = match
+        self.match_read = time.monotonic()
         # A espera da party do Matchmaker (read_online, kind wait): o menu
         # mostra o radar, o jogo, as vagas e o tempo em cima.
         self.online = online if (online or {}).get("kind") == "wait" else None
@@ -1308,6 +1322,15 @@ class Menu:
         if step != self.spin:
             self.spin = step
             self.dirty = True
+        # A partida online: lida de novo a cada segundo; o que nao cabe corre.
+        if self.match is not None and self.page["name"] == "main":
+            if now - self.match_read >= 1.0:
+                self.match_read = now
+                self.match = read_match(self.screen.get("runtime")) or self.match
+            frame = int(now * ONLINE_FPS)
+            if frame != self.online_frame:
+                self.online_frame = frame
+                self.dirty = True
         # O radar da espera gira: um quadro a cada 1/ONLINE_FPS s.
         if self.online is not None and self.page["name"] == "main":
             frame = int(now * ONLINE_FPS)
@@ -2168,6 +2191,10 @@ class Painter:
             bar_h = 16 if (W < 200 or H < 200) else 24
             if y - bar_h - 3 >= 0:
                 self.online_bar(menu.online, time.monotonic(), y=y - bar_h - 3, surface=surface)
+        elif page["name"] == "main" and getattr(menu, "match", None) is not None:
+            # A partida online, em cima do menu: com quem se joga e a conexao.
+            import onlinebar
+            onlinebar.draw_match(pg, t, surface, menu.match, y - 3, time.monotonic())
         pg.draw.rect(surface, t.BG_DEEP + (232,), (x, y, width, height))
         pg.draw.rect(surface, t.PURPLE + (255,), (x, y, width, height), 1)
         import tiny
@@ -3005,7 +3032,8 @@ class Service:
             self.painter = Painter()
         gamekeys = self.gamekeys(screen)
         menu = Menu(screen, current_mode(), self.worker, self.emulator_key(screen), gamekeys,
-                    online=read_online(screen.get("runtime")), radar=read_radar(screen.get("runtime")))
+                    online=read_online(screen.get("runtime")), radar=read_radar(screen.get("runtime")),
+                    match=read_match(screen.get("runtime")))
         self.online_on = False
         menu.crop_running = crop_running(screen)
         # O que demora para abrir roda a parte, e o menu segue desenhando o

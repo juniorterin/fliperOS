@@ -30491,6 +30491,53 @@ class OsdTests(unittest.TestCase):
         self.assertFalse(onlinebar.shown(wait, now=onlinebar.WAIT_SHOW + 1))
         self.assertTrue(onlinebar.shown(join, now=1000))
 
+    def test_menu_shows_the_online_match_in_any_frame(self):
+        # Na partida online, o menu principal mostra com quem se joga e a
+        # conexao (gui/onlinebar.py match_state) em cima do menu; num quadro
+        # baixo saem primeiro as voltas, depois a conexao, o jogo; os
+        # jogadores ficam. O arquivo e lido do /run/user de quem esta na tela.
+        painter = self.painter()
+        t = painter.theme
+        sys.path.insert(0, str(ROOT / 'fliperos-setup/gui'))
+        import onlinebar
+        live = {'frames': 3600, 'waits': 4, 'worst_ms': 33, 'rtt_med': 41, 'rtt_max': 88, 'delay': 2,
+                'rollbacks': 239}
+        spec = onlinebar.match_state('Street Fighter II: Champion Edition', 3,
+                                     [{'n': [1], 'nick': 'MANGO', 'tag': 'a7k2', 'path': 'direct', 'rtt': 41},
+                                      {'n': [2], 'you': True}], 'ROLLBACK', delay=2, live=live,
+                                     warn=['ON WI-FI: A CABLE IS STEADIER'])
+        texts = [''.join(x for x, _ in parts) for _, parts, _ in onlinebar.match_lines(t, spec)]
+        self.assertIn('P2  YOU', texts)
+        self.assertIn('P1  MANGO#a7k2  DIRECT', texts)
+        self.assertTrue(any('ROLLBACKS 239' in x for x in texts), texts)
+        run = Path(self.tmp.name) / 'run' / '1000'
+        run.mkdir(parents=True)
+        self.assertIsNone(self.osd.read_match(str(run)))
+        self.assertTrue(onlinebar.write_match(spec, str(run)))
+        self.assertEqual(self.osd.read_match(str(run))['mode'], 'ROLLBACK')
+        onlinebar.clear_match(str(run))
+        self.assertIsNone(self.osd.read_match(str(run)))
+        worker = self.osd.Worker()
+        try:
+            for orient, frame in (('', (320, 240)), ('', (256, 224)), ('', (384, 224)), ('', (160, 144)),
+                                  ('vertical-cw', (256, 224))):
+                t.set_orientation(orient)
+                w, h = min(320, frame[0]), min(240, frame[1])
+                painter.size = ((h, w) if orient else (w, h)) if (w, h) != (320, 240) else None
+                try:
+                    W, H = painter.area()
+                    menu = self.osd.Menu({'program': 'groovymame', 'core': ''}, self.MODE, worker, match=spec)
+                    plain = self.osd.Menu({'program': 'groovymame', 'core': ''}, self.MODE, worker)
+                    box = painter.panel(menu).get_bounding_rect()
+                    self.assertLessEqual(box.right, W, frame)
+                    self.assertGreaterEqual(box.top, 0, frame)
+                    if H >= 200:
+                        self.assertLess(box.top, painter.panel(plain).get_bounding_rect().top, frame)
+                finally:
+                    painter.size = None
+        finally:
+            t.set_orientation('')
+
     def test_menu_of_a_waiting_game_shows_the_wait(self):
         # No Matchmaker nao ha Close the party (la se esta no Matchmaker): o
         # menu so mostra a barra da espera em cima.

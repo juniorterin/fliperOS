@@ -236,8 +236,10 @@ class FakeOnline:
 
     def watch(self, game):
         self.sent.append(("watch", game))
+        self.watching = game
         if game:
             self.state["rooms"][game] = ROOM
+            self.state.setdefault("room_at", {})[game] = 1e18   # (o servidor responde na hora: sempre em dia)
 
     def favourites(self, games, duels=None):
         self.sent.append(("favourites", list(games)))

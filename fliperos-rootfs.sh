@@ -58,6 +58,22 @@ install -Dm644 "$src/config/fliperos-sessions.conf" "$root/etc/fliperos/sessions
 chmod 755 "$root/usr/local/lib/fliperos-setup/gui/fliperos-frontend" "$root/usr/local/lib/fliperos-setup/gui/fliperos-scrape" \
   "$root/usr/local/lib/fliperos-setup/gui/fliperos-matchmaker" "$root/usr/local/lib/fliperos-setup/gui/fliperos-ui" \
   "$root/usr/local/lib/fliperos-setup/gui/fliperos-ui-shell"
+# O Python da interface (o frontend, o Matchmaker, o Setup) ja compilado: o
+# __pycache__ e do root, e o frontend, que roda como a pessoa, nao grava la e
+# recompilava os modulos a cada abertura. Os dois scripts sem .py tambem (o
+# Matchmaker e lido como modulo pelo frontend). Com o python3 do sistema
+# instalado: o do gabinete no update (/), o da imagem no build da ISO (chroot).
+pyc='import compileall, py_compile, sys
+g = sys.argv[1]
+compileall.compile_dir(g, quiet=1)
+for n in ("fliperos-frontend", "fliperos-matchmaker"):
+    py_compile.compile(g + "/" + n)'
+if [[ $root == / ]]; then
+  python3 -c "$pyc" /usr/local/lib/fliperos-setup/gui > /dev/null || echo "warning: the interface was not compiled"
+elif [[ ${FLIPEROS_ROOTFS_CHROOT:-} == 1 ]]; then
+  chroot "$root" python3 -c "$pyc" /usr/local/lib/fliperos-setup/gui > /dev/null ||
+    echo "warning: the interface was not compiled"
+fi
 for name in fliperos-session fliperos-bootgame fliperos-kms-run fliperos-x11-run fliperos-x11-client fliperos-lxde fliperos-launch \
   fliperos-tty1 fliperos-ini-set fliperos-resolution fliperos-logout fliperos-escquit fliperos-powerkey fliperos-desktop-deflicker fliperos-osd-x11 \
   fliperos-panning fliperos-automount fliperos-multiscreen fliperos-dlopen-links fliperos-browser fliperos-magnet fliperos-cheevos fliperos-cloud fliperos-openbor-meta fliperos-gpufit fliperos-wine-renderer; do

@@ -547,6 +547,8 @@ def oscr_ports():
         names = sorted(n for n in os.listdir(SYS_TTY) if re.fullmatch(r"tty(USB|ACM)\d+", n))
     except OSError:
         return []
+    if not names:
+        return []                       # (nenhuma porta: nada de ler os processos atras do ZeDMD)
     zedmd = zedmd_ports()
     out = []
     for name in names:

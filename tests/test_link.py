@@ -1523,6 +1523,55 @@ class NetplayTests(unittest.TestCase):
             self.assertIn("me=2", Path(home, ".cache", "fliperos", "party-mame", "cfg",
                                        "fliperos-lockstep.ini").read_text())
 
+    def test_the_player_two_of_a_party_plays_with_the_p1_controls(self):
+        # Online (and on the cable) a cabinet that is player 2, 3... of the party
+        # plays with its own P1 controls: a copy of the panel mapping with the
+        # players swapped (its P1 commands on the party's player); player 1
+        # keeps the mapping as it is.
+        ctrlr = ('<mameconfig version="10">\n<system name="default">\n<input>\n'
+                 '<port type="P1_BUTTON1"><newseq type="standard">JOYCODE_1_BUTTON1 OR KEYCODE_LCONTROL</newseq></port>\n'
+                 '<port type="P2_BUTTON1"><newseq type="standard">JOYCODE_2_BUTTON1</newseq></port>\n'
+                 '<port type="START1"><newseq type="standard">JOYCODE_1_BUTTON9</newseq></port>\n'
+                 '<port type="COIN2"><newseq type="standard">JOYCODE_2_BUTTON10</newseq></port>\n'
+                 '<port type="P1_LIGHTGUN_X"><newseq type="standard">GUNCODE_1_XAXIS</newseq></port>\n'
+                 '</input>\n</system>\n</mameconfig>\n')
+        prof = {"port": 55440}
+        for number, first, take in ((1, 1, 1), (2, 2, 1), (3, 3, 1), (2, 2, 2)):
+            plan = {"members": [{"number": 1, "name": "A", "ip": "10.0.0.1", "take": 1, "first": 1},
+                                     {"number": number, "name": "B", "ip": "10.0.0.2", "take": take,
+                                      "first": first}] if number != 1 else
+                                    [{"number": 1, "name": "A", "ip": "10.0.0.1", "take": 1, "first": 1}]}
+            with tempfile.TemporaryDirectory() as home:
+                Path(home, ".mame", "ctrlr").mkdir(parents=True)
+                Path(home, ".mame", "ctrlr", "fliperos.cfg").write_text(ctrlr)
+                args = felink.mame_lockstep_args(prof, plan, number, home)
+                party = Path(home, ".cache", "fliperos", "party-mame", "ctrlr", "fliperos-party.cfg")
+                if first == 1:
+                    self.assertNotIn("-ctrlr", args)
+                    self.assertFalse(party.exists())
+                    continue
+                self.assertEqual(args[args.index("-ctrlr") + 1], "fliperos-party")
+                self.assertEqual(args[args.index("-ctrlrpath") + 1], str(party.parent))
+                text = party.read_text()
+                self.assertIn('<port type="P%d_BUTTON1"><newseq type="standard">JOYCODE_1_BUTTON1 OR '
+                              'KEYCODE_LCONTROL</newseq>' % first, text)
+                self.assertIn('<port type="START%d"><newseq type="standard">JOYCODE_1_BUTTON9' % first, text)
+                self.assertIn('<port type="P%d_LIGHTGUN_X"><newseq type="standard">GUNCODE_1_XAXIS' % first, text)
+                if take == 2:
+                    # The second player here is the party's next one.
+                    self.assertIn('<port type="P3_BUTTON1"><newseq type="standard">JOYCODE_2_BUTTON1', text)
+                    self.assertIn('<port type="COIN3"><newseq type="standard">JOYCODE_2_BUTTON10', text)
+                else:
+                    self.assertIn('<port type="P1_BUTTON1"><newseq type="standard">JOYCODE_2_BUTTON1'
+                                  if first == 2 else '<port type="P1_BUTTON1">', text)
+        # Without the Setup's mapping: MAME's own P1 (keyboard and joystick 1), moved.
+        text = felink.mame_party_ctrlr(felink.mame_default_ctrlr(1), 2, 1)
+        self.assertIn('<port type="P2_BUTTON1">\n                <newseq type="standard">KEYCODE_LCONTROL OR '
+                      'JOYCODE_1_BUTTON1</newseq>', text)
+        self.assertIn('<port type="START2">\n                <newseq type="standard">KEYCODE_1 OR JOYCODE_1_START',
+                      text)
+        self.assertEqual(felink.mame_party_players(3, 1, 4), {1: 3, 2: 1, 3: 2, 4: 4})
+
     def test_the_mame_party_runs_from_its_own_folder_on_the_same_clock(self):
         self.patched_groovymame()
         with tempfile.TemporaryDirectory() as home:

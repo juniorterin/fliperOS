@@ -852,6 +852,84 @@ MAME_ROLLBACK_WINDOW = 8        # quadros que o rollback refaz no maximo (mais a
 # party, as teclas da interface que mudam o jogo de um lado so sem atalho
 # (salvar e carregar o estado, pausa, avanco rapido, voltar, o truque, o
 # reset): o lockstep seguiria, mas os dois jogos ja nao seriam o mesmo.
+# O mapeamento do painel no GroovyMAME (config/fliperos-buttons): o ctrlr com
+# os comandos de cada jogador. Numa party em que este gabinete e o jogador 2
+# (ou 3...), a party usa uma copia com os jogadores trocados (mame_party_ctrlr):
+# o controle do P1 daqui joga com o jogador que a party deu.
+MAME_CTRLR = os.path.join(".mame", "ctrlr", "fliperos.cfg")
+MAME_PARTY_CTRLR = "fliperos-party"
+MAME_MAX_PLAYERS = 10
+_MAME_PLAYER_PORT = re.compile(r'type="(P|START|COIN)(\d+)(_[A-Z0-9_]+)?"')
+# Sem o mapeamento do Setup: o padrao do MAME (src/emu/inpttype.ipp) do P1 e do P2.
+MAME_DEFAULT_KEYS = {1: {"JOYSTICK_UP": "UP", "JOYSTICK_DOWN": "DOWN", "JOYSTICK_LEFT": "LEFT",
+                         "JOYSTICK_RIGHT": "RIGHT", "BUTTON1": "LCONTROL", "BUTTON2": "LALT", "BUTTON3": "SPACE",
+                         "BUTTON4": "LSHIFT", "BUTTON5": "Z", "BUTTON6": "X", "START": "1", "COIN": "5"},
+                     2: {"JOYSTICK_UP": "R", "JOYSTICK_DOWN": "F", "JOYSTICK_LEFT": "D", "JOYSTICK_RIGHT": "G",
+                         "BUTTON1": "A", "BUTTON2": "S", "BUTTON3": "Q", "BUTTON4": "W", "BUTTON5": "E",
+                         "START": "2", "COIN": "6"}}
+MAME_DEFAULT_JOY = {"JOYSTICK_UP": "YAXIS_UP_SWITCH", "JOYSTICK_DOWN": "YAXIS_DOWN_SWITCH",
+                    "JOYSTICK_LEFT": "XAXIS_LEFT_SWITCH", "JOYSTICK_RIGHT": "XAXIS_RIGHT_SWITCH",
+                    "START": "START", "COIN": "SELECT"}
+
+
+def mame_party_players(first, take, most=MAME_MAX_PLAYERS):
+    """Os jogadores trocados de uma party: o jogador k daqui (1..take) vira o
+    first+k-1 do jogo, e os que sairam do lugar ficam com os que sobraram, na
+    ordem. {jogador do mapeamento: jogador do jogo}."""
+    targets = list(range(first, first + take))
+    swap = {k: t for k, t in enumerate(targets, 1)}
+    rest_old = [p for p in range(1, most + 1) if p not in swap]
+    rest_new = [p for p in range(1, most + 1) if p not in targets]
+    swap.update(zip(rest_old, rest_new))
+    return swap
+
+
+def mame_default_ctrlr(take):
+    """O mapeamento padrao do MAME dos jogadores daqui (o teclado e o
+    joystick de cada um), para trocar de lugar quando nao ha o do Setup."""
+    ports = []
+    for k in range(1, take + 1):
+        keys = MAME_DEFAULT_KEYS.get(k, {})
+        for name in ("JOYSTICK_UP", "JOYSTICK_DOWN", "JOYSTICK_LEFT", "JOYSTICK_RIGHT", "START", "COIN") + \
+                tuple("BUTTON%d" % n for n in range(1, 9)):
+            seq = ["KEYCODE_%s" % keys[name]] if name in keys else []
+            seq.append("JOYCODE_%d_%s" % (k, MAME_DEFAULT_JOY.get(name, name)))
+            port = ("%s%d" % (name, k)) if name in ("START", "COIN") else "P%d_%s" % (k, name)
+            ports.append('            <port type="%s">\n                <newseq type="standard">%s</newseq>\n'
+                         '            </port>\n' % (port, " OR ".join(seq)))
+    return ('<?xml version="1.0"?>\n<mameconfig version="10">\n    <system name="default">\n        <input>\n'
+            + "".join(ports) + "        </input>\n    </system>\n</mameconfig>\n")
+
+
+def mame_party_ctrlr(text, first, take):
+    """O ctrlr com os jogadores trocados (mame_party_players): as portas de
+    cada jogador (P1_..., START1, COIN1) vao para o jogador do jogo; os
+    comandos (o joystick, a tecla, a pistola daqui) ficam onde estao."""
+    swap = mame_party_players(first, take)
+
+    def port(m):
+        n = swap.get(int(m.group(2)), int(m.group(2)))
+        return 'type="%s%d%s"' % (m.group(1), n, m.group(3) or "")
+    return _MAME_PLAYER_PORT.sub(port, text)
+
+
+def write_party_ctrlr(home, base, first, take):
+    """A copia do mapeamento para a party (base/ctrlr), so quando este
+    gabinete nao e o jogador 1; os argumentos que a usam, ou []."""
+    if first == 1:
+        return []
+    try:
+        with open(os.path.join(home, MAME_CTRLR), encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        text = mame_default_ctrlr(take)
+    folder = os.path.join(base, "ctrlr")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, MAME_PARTY_CTRLR + ".cfg"), "w", encoding="utf-8") as f:
+        f.write(mame_party_ctrlr(text, first, take))
+    return ["-ctrlrpath", folder, "-ctrlr", MAME_PARTY_CTRLR]
+
+
 MAME_FAIRPLAY_ARGS = ["-nocheat", "-noplugin", "cheat", "-noplugin", "autofire", "-norewind"]
 MAME_FAIRPLAY_KEYS = ("UI_SAVE_STATE", "UI_LOAD_STATE", "UI_SAVE_STATE_QUICK", "UI_LOAD_STATE_QUICK", "UI_PAUSE",
                       "UI_PAUSE_SINGLE", "UI_REWIND_SINGLE", "UI_FAST_FORWARD", "UI_THROTTLE", "UI_FRAMESKIP_DEC",
@@ -981,6 +1059,8 @@ def mame_lockstep_args(profile, plan, number, home, fairplay=False):
             f.write("mode=rollback\nwindow=%d\n" % MAME_ROLLBACK_WINDOW)
     args = ["-cfg_directory", cfg, "-nvram_directory", nvram, "-noplugin", "hiscore", "-noautosave",
             "-rtc", plan.get("rtc") or time.strftime("%Y%m%d%H%M%S")]
+    # O jogador 2 (ou 3...) da party joga com o controle do P1 daqui.
+    args += write_party_ctrlr(home, base, first, take)
     if fairplay:
         with open(os.path.join(cfg, "default.cfg"), "w") as f:
             f.write(mame_fairplay_cfg())

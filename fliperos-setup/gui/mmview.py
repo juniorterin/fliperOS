@@ -7,7 +7,9 @@
 # frontend poe (o Tab, o guia, o aviso, a musica: feview.draw_top).
 # draw(mm, agora) desenha em mm.back, a tela de 320x240.
 
+import math
 import os
+import random
 
 import pygame
 
@@ -1043,39 +1045,6 @@ def draw_countdown(mm, back, room):
     feview.tv_off(back, feview.POP_ACT["play"] - left)
 
 
-def draw_mmguide(mm, ui, now):
-    """O guia daqui, depois do dos controles: os favoritos sao os mesmos do
-    frontend (as duas listas com as mesmas estrelas: os tres primeiros
-    favoritos que jogam online, ou tracos sem nenhum) e um party num deles e
-    um aviso, ate no meio de um jogo (o radar do frontend)."""
-    import tiny
-    pw, ph = T.SAFE_W, 162
-    px, py = T.SAFE_X, (HH - ph) // 2 + 6
-    feview.card(ui, (px, py, pw, ph))
-    title = "FAVOURITES"
-    ui.blit(W.big(title, 1, W.LABEL), (px + 10, py + 9))
-    for i, c in enumerate(W.RAINBOW):
-        pygame.draw.rect(ui, c, (px + 18 + W.width(title), py + 10 + i, pw - 28 - W.width(title), 1))
-    names = [n for n in (mm.ov or {}).get("favs") or () if n][:3]
-    cw = (pw - 36) // 2
-    for k, (name, color) in enumerate((("FRONTEND", T.CYAN), ("MATCHMAKER", T.PINK))):
-        x, y = px + 12 + k * (cw + 12), py + 30
-        tiny.text(ui, name, color, x, y)
-        pygame.draw.line(ui, color, (x, y + 8), (x + cw, y + 8))
-        for i in range(3):
-            yy = y + 13 + i * 13
-            if i < len(names):
-                W.text(ui, feview.fit(names[i].upper(), cw - 14), T.FG, x + 2, yy)
-                feview.star(ui, x + cw - 5, yy + 4, T.YELLOW, 4)
-            else:
-                W.text(ui, "- - -", T.COMMENT, x + 2, yy)
-    W.centered(ui, "THE SAME STARS IN BOTH", T.YELLOW, py + 92)
-    line = "A PARTY IN ONE OF THEM: A NOTICE, EVEN IN THE MIDDLE OF A GAME"
-    tiny.centered(ui, line, T.COMMENT, WW // 2, py + 108)
-    msg = "PRESS ANY BUTTON TO START"
-    ui.blit(W.big(msg, 1, W.LABEL), (px + (pw - W.width(msg)) // 2, py + ph - 16))
-
-
 def draw_leave(mm, ui, now):
     """Sair da sala (ou da copia do jogo): a pergunta SIM/NAO, como a de sair
     do frontend. Quem abriu a party fecha ela para todos."""
@@ -1544,14 +1513,35 @@ def draw_duel(mm, back, now):
     versus(mm, back, now - d["since"], "DUEL!", you[0], you[1], d.get("game"), foot)
 
 
+# O fundo da tela grande: linhas de impacto (as do manga) saindo das luvas,
+# sorteadas de novo IMPACT_FPS vezes por segundo, cor chapada (nitidas no tubo).
+IMPACT_FPS = 15
+IMPACT_LINES = 46
+IMPACT_COLOR = fade(T.PURPLE, T.SPACE, 0.25)
+
+
+def impact_lines(back, since, cx, cy):
+    back.fill(T.SPACE)
+    r = random.Random(int(since * IMPACT_FPS))
+    far = WW + HH
+    for _ in range(IMPACT_LINES):
+        a = r.uniform(0, math.tau)
+        r0 = r.uniform(110, 160)            # (longe das luvas e do titulo)
+        w = r.uniform(0.012, 0.03)
+        pygame.draw.polygon(back, IMPACT_COLOR, [
+            (cx + math.cos(a) * r0, cy + math.sin(a) * r0),
+            (cx + math.cos(a - w) * far, cy + math.sin(a - w) * far),
+            (cx + math.cos(a + w) * far, cy + math.sin(a + w) * far)])
+
+
 def versus(mm, back, since, title, p1, p2, gid, foot, now=0.0):
     """A tela grande: as luvas entram e se tocam, title em cima, os dois
     nomes (p1 a esquerda; {"you": True} e este gabinete, YOU; None, ainda
     ninguem: ... piscando), o logotipo do jogo e foot embaixo."""
     touch = len(BUMP_IN) * BUMP_STEP
-    back.fill(T.SPACE)
-    top = pygame.Surface((WW, HH), pygame.SRCALPHA)
     dy = DUEL_DY                    # (tudo centrado na altura da tela)
+    impact_lines(back, since, WW // 2, BUMP_Y + dy)
+    top = pygame.Surface((WW, HH), pygame.SRCALPHA)
     if draw_bump(top, since, 1.0, BUMP_Y + dy):
         back.fill(BUMP_TINT)
     if since >= touch + 0.1:
@@ -1628,6 +1618,11 @@ def draw_go(mm, ui, room):
     else:
         title, foot = "PARTY!", "%d/%d PLAYERS" % (room["count"], room["capacity"])
     versus(mm, ui, now - st["since"], title, left, right, gid, foot, now)
+    mine = next((r.get("number") for r in room["rows"] if r.get("kind") == "slot" and r.get("you")), None)
+    if isinstance(mine, int) and mine > 1 and now - st["since"] >= len(BUMP_IN) * BUMP_STEP + 0.3:
+        # Online cada gabinete e um jogador, sempre no controle do P1 daqui
+        # (felink.write_party_ctrlr; o RetroArch e o Flycast ja fazem assim).
+        shadowed(ui, "YOU ARE P%d: PLAY WITH YOUR P1 CONTROLS" % mine, T.COMMENT, WW // 2, 186 + DUEL_DY + 22)
     if room["status"] == "start":
         # Quem abriu uma party que nao encheu: o botao de comecar ja.
         hint_center(ui, HH - feview.HINT_H - 8, [("b1", "START")])
@@ -1825,10 +1820,9 @@ def draw(mm, now):
         back.blit(ui, (0, 0))
     mm.last_screen = back.copy()
     feview.draw_top(mm, back, now, t)
-    if getattr(mm, "overlay", None) in ("leave", "knock", "ft", "report", "mmguide"):
+    if getattr(mm, "overlay", None) in ("leave", "knock", "ft", "report"):
         top = pygame.Surface((WW, HH), pygame.SRCALPHA)       # (o escuro e o do draw_top)
-        {"leave": draw_leave, "knock": draw_knock, "ft": draw_ft, "report": draw_report,
-         "mmguide": draw_mmguide}[mm.overlay](mm, top, t)
+        {"leave": draw_leave, "knock": draw_knock, "ft": draw_ft, "report": draw_report}[mm.overlay](mm, top, t)
         back.blit(top, (0, 0))
     if mm.screen == "room":
         room = mm.room_view()

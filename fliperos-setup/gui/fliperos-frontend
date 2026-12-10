@@ -98,6 +98,10 @@ COLS = 3                     # as colunas da grade (o GRID_COLS do feview.py)
 # O radar online (gui/feradar.py): o Matchmaker aberto por ele (--join) e o
 # START segurado no jogo, lido pelo fliperos-buttons watch.
 MATCHMAKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fliperos-matchmaker")
+# O LOADING THE GAMES so depois disso lendo as listas (splash).
+SPLASH_AFTER = 0.6
+# A primeira leitura dos drives (media_watch), depois da abertura.
+MEDIA_FIRST = 2.0
 MM_CONFIG = os.path.join(os.path.expanduser("~"), ".config", "fliperos", "matchmaker.json")
 RADAR_FAVS_EVERY = 2.0
 # O som de cada botao (Tab > Frontend options > Frontend sounds): o cursor
@@ -551,7 +555,10 @@ class Frontend:
         # O boot pela midia (--media): a tela que pede o disco do drive do
         # boot_media, no lugar do guia; o botao 2 sai dela para a lista.
         self.boot = None
-        if not self.shot and self.MEDIA:
+        # Os drives so na hora no boot pela midia (a tela do disco precisa
+        # deles); no resto, a thread do media_watch le logo ao abrir: a leitura
+        # (os drives, os OSCR, o ZeDMD nos processos) levava ~1 s da abertura.
+        if not self.shot and self.MEDIA and getattr(args, "media", False):
             try:
                 self.devices = femedia.scan()
             except Exception:  # sem /sys/block (um container): nenhum drive
@@ -2894,6 +2901,8 @@ class Frontend:
     def media_watch(self):
         """Os drives e o estado de cada um, a cada MEDIA_POLL segundos; parado
         com o jogo aberto (o emulador le o drive)."""
+        if not self.devices:
+            time.sleep(MEDIA_FIRST)        # (a abertura primeiro: a lista e a arte do jogo)
         while True:
             if self.window is not None:
                 try:
@@ -4067,9 +4076,13 @@ class Frontend:
             clock.tick(FPS)
 
     def splash(self):
-        """A tela de abrir: o fundo animado do menu e o aviso."""
+        """A tela de abrir: o fundo animado do menu e o aviso. So se as listas
+        demoram (SPLASH_AFTER): com elas guardadas (fedata, lists) a lista
+        abre antes, e o aviso nem pisca."""
         T, W = self.T, self.W
         self.pg.event.pump()
+        if time.monotonic() - self.start < SPLASH_AFTER:
+            return
         self.bg.draw(self.back, time.monotonic() - self.start)
         ui = self.pg.Surface((T.WIDTH, T.HEIGHT), self.pg.SRCALPHA)
         W.frame(ui, {}, "FliperOS", [])

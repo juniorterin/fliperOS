@@ -208,7 +208,6 @@ class ProgramTests(unittest.TestCase):
                                   netplay_core=lambda k: k == "retroarch/fbneo", nick="FLIPEROS")
         if not guide and mm.overlay == "guide":
             mm.act("b2")                         # the guide closes with any button
-            mm.act("b2")                         # and so does the Matchmaker's guide after it
         return mm
 
     def ids(self, mm):
@@ -517,9 +516,7 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual((mm.screen, mm.overlay), ("home", "guide"))
         mm.draw(time.monotonic())
         mm.act("b1")
-        self.assertEqual(mm.overlay, "mmguide")                           # then the favourites guide
-        mm.act("b1")
-        self.assertIsNone(mm.overlay)
+        self.assertIsNone(mm.overlay)                                     # (no favourites guide after it)
 
     def test_the_first_time_the_frontend_controls_come_first(self):
         self.write_frontend({})
@@ -793,6 +790,58 @@ class ProgramTests(unittest.TestCase):
         self.assertIsNone(mm.card)
         self.assertEqual(self.online.sent[-1], ("watch", None))
 
+    def test_the_card_opens_with_every_tile_once_the_room_is_in(self):
+        # A sala do jogo (o QUICK JOIN) vem do servidor depois do pedido: o
+        # cartao so abre com ela (a ampulheta no canto ate la), ou depois de
+        # CARD_WAIT_MAX s; parado no jogo, a sala ja e pedida antes.
+        mm = self.with_parties(self.make())
+        online = self.online
+        slow = []
+
+        def watch(game):                         # o servidor ainda nao respondeu
+            online.sent.append(("watch", game))
+            online.watching = game
+            slow.append(game)
+        online.watch = watch
+        mm.cursor = self.row_of(mm, "mame:sf2ce")
+        mm.act("b1")
+        self.assertIsNone(mm.card)
+        self.assertIsNotNone(mm.card_wait)
+        self.assertEqual(online.sent[-1], ("watch", "mame:sf2ce"))
+        mm.draw(time.monotonic())                # (a ampulheta)
+        mm.act("right")                          # os botoes esperam o cartao
+        self.assertIsNone(mm.card)
+        now = time.monotonic()
+        mm.tick(now)
+        self.assertIsNone(mm.card)
+        online.state["rooms"]["mame:sf2ce"] = self.shots.ROOM        # a sala chegou
+        online.state.setdefault("room_at", {})["mame:sf2ce"] = time.monotonic() + 1
+        mm.refresh()
+        mm.tick(now)
+        self.assertIsNone(mm.card_wait)
+        self.assertEqual([t["kind"] for t in mm.card["tiles"]], ["join", "party", "lobby"])
+        mm.act("b2")
+        self.assertIsNone(mm.card)
+        # Sem resposta: depois de CARD_WAIT_MAX s abre do mesmo jeito.
+        mm.cursor = self.row_of(mm, "mame:xmen")
+        mm.act("b1")
+        self.assertIsNone(mm.card)
+        mm.tick(time.monotonic() + self.prog.CARD_WAIT_MAX + 0.1)
+        self.assertIsNotNone(mm.card)
+        mm.act("b2")
+        # B2 desiste antes de o cartao abrir.
+        mm.act("b1")
+        mm.act("b2")
+        self.assertIsNone(mm.card_wait)
+        mm.tick(time.monotonic() + 9)
+        self.assertIsNone(mm.card)
+        # Parado PRELOAD_AFTER s num jogo, a sala dele ja e pedida.
+        mm.cursor = self.row_of(mm, "mame:sf2ce")
+        start = time.monotonic()
+        mm.tick(start)
+        mm.tick(start + self.prog.PRELOAD_AFTER + 0.05)
+        self.assertEqual(online.sent[-1], ("watch", "mame:sf2ce"))
+
     def test_join_takes_the_lowest_ping_then_the_fullest_party(self):
         # The host's ping by the bars' bands (green up to 40 ms, yellow 80,
         # orange 130, red): the lowest band first; in a band, the fullest; then the exact ping.
@@ -953,30 +1002,6 @@ class ProgramTests(unittest.TestCase):
         mm2.act("right")
         mm2.act("b1")
         self.assertEqual(mm2.screen, "home")
-
-    def test_after_the_controls_guide_the_favourites_guide(self):
-        # The guide of the controls, then the Matchmaker's: the favourites are
-        # the frontend's (its first three online ones in both lists); any
-        # button closes it, the arrows do not.
-        self.shots.fake_library(None)
-        mm = self.make(guide=True)
-        mm.lib.favs.update({("mame", "sf2ce"), ("mame", "kof98")})
-        self.assertEqual(mm.overlay, "guide")
-        mm.act("b1")
-        self.assertEqual(mm.overlay, "mmguide")
-        self.assertEqual(sorted(mm.ov["favs"]), sorted([mm.game_title("mame:kof98"), mm.game_title("mame:sf2ce")]))
-        drawn = []
-        real = mm.mmv.draw_mmguide
-        mm.mmv.draw_mmguide = lambda *a: drawn.append(1) or real(*a)
-        try:
-            mm.draw(time.monotonic())                           # on the home screen too (not only a dark veil)
-        finally:
-            mm.mmv.draw_mmguide = real
-        self.assertEqual(drawn, [1])
-        mm.act("down")
-        self.assertEqual(mm.overlay, "mmguide")
-        mm.act("b3")
-        self.assertIsNone(mm.overlay)
 
     def test_the_favourites_are_the_frontends(self):
         # A star here is a star in the frontend (the library's favourites); the
@@ -2237,6 +2262,23 @@ class ProgramTests(unittest.TestCase):
         mm2.act("b2")
         self.assertIsNotNone(mm2.quit_at)
         self.assertIsNone(mm2.overlay)
+
+    def test_the_big_screen_draws_while_the_lists_are_still_read(self):
+        # The first entry from the frontend: the Matchmaker's lists are being
+        # read (no cats, no lib yet) and the big screen is already up, with
+        # the game's name from the frontend's list.
+        mm = self.prog.Matchmaker(types.SimpleNamespace(shot="x", host="mame:sf2ce", ft=5),
+                                  library=self.shots.fake_library(None), online=self.shots.FakeOnline(),
+                                  check=lambda: "ok", netplay_core=lambda k: False, nick="FLIPEROS",
+                                  host=types.SimpleNamespace(game_title=lambda gid: "STREET FIGHTER II'"))
+        del mm.cats
+        lib, mm.lib = mm.lib, None
+        try:
+            self.assertEqual(mm.game_title("mame:sf2ce"), "STREET FIGHTER II'")
+            mm.screen = "loading"
+            mm.mmv.draw_early(mm, mm.back, mm.go_seen["since"] + 2.0)
+        finally:
+            mm.lib = lib
 
     def test_leave_all_lets_go_of_its_own_connection(self):
         # Its own Online (not a test's): stopped and dropped, the next entry opens another.

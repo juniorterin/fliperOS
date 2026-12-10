@@ -222,7 +222,7 @@ class Online:
         self.ws = None
         self.thread = None
         self.state = {"status": "connecting", "error": None, "me": None, "profile": None, "verified": None,
-                      "counts": {}, "rooms": {}, "rtt": None, "history": [], "looking": [], "looking_page": None}
+                      "counts": {}, "rooms": {}, "room_at": {}, "rtt": None, "history": [], "looking": [], "looking_page": None}
         self.presence_fields = {"state": "idle"}
         self.watching = None
         self.fav_games = None           # os favoritos do Matchmaker (favourites), de novo a cada conexao
@@ -336,6 +336,7 @@ class Online:
             elif kind == "room":
                 with self.lock:
                     self.state["rooms"][msg.get("game")] = msg.get("players") or []
+                    self.state.setdefault("room_at", {})[msg.get("game")] = self.clock()   # (chegou agora)
                 self.changed.set()
             elif kind == "profile":
                 self._set(profile=msg.get("profile"), verified=verify_profile(msg.get("profile") or {}))

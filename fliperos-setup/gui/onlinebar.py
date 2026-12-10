@@ -83,6 +83,145 @@ def write_state(spec, folder=None):
         return False
 
 
+# A partida online (o jogo da party aberto): com quem se joga e a conexao, o
+# quadro em cima do menu da OSD (draw_match). Um arquivo a parte do da barra:
+# no jogo, sem o menu aberto, nada aparece.
+MATCH = "fliperos-osd-match.json"
+
+
+def write_match(spec, folder=None):
+    """O estado da partida (match_state), trocado de uma vez."""
+    path = os.path.join(folder or runtime(), MATCH)
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(spec, f)
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        return False
+
+
+def clear_match(folder=None):
+    try:
+        os.unlink(os.path.join(folder or runtime(), MATCH))
+    except OSError:
+        pass
+
+
+def match_state(game, ft, players, mode, delay=None, rtt=None, live=None, warn=()):
+    """A partida: o jogo, o FT (None sem duelo, 0 o jogo livre), os
+    jogadores ([{"n": [2], "you": True} ou {"n", "nick", "tag", "path",
+    "rtt"}]), o modo (ROLLBACK, LOCKSTEP, NET PLAY), o atraso de entrada, o
+    ping do tunel, o do jogo e as voltas (live: felink.net_summary) e os avisos."""
+    return {"kind": "match", "game": game, "ft": ft, "players": list(players), "mode": mode, "delay": delay,
+            "rtt": rtt, "live": live, "warn": list(warn), "at": time.time()}
+
+
+def ping_color(t, ms):
+    if ms is None:
+        return t.COMMENT
+    return t.GREEN if ms < 60 else t.YELLOW if ms < 120 else t.RED
+
+
+def match_lines(t, spec):
+    """As linhas do quadro: [(prioridade, [(texto, cor)], direita)]. Faltando
+    lugar, saem as de prioridade maior primeiro (as voltas, depois a conexao,
+    depois o jogo); os jogadores e os avisos ficam."""
+    mode = str(spec.get("mode") or "")
+    lines = [(0, [("ONLINE MATCH", t.GREEN)], (mode, t.CYAN))]
+    ft = spec.get("ft")
+    game = [(str(spec.get("game") or "").upper(), t.CYAN)]
+    if ft is not None:
+        game.append(("  " + ("FREE PLAY" if ft == 0 else "FT%d" % ft), t.YELLOW))
+    lines.append((3, game, None))
+    for pl in spec.get("players") or []:
+        nums = pl.get("n") or []
+        label = "/".join("P%d" % n for n in nums) or "P?"
+        if pl.get("you"):
+            lines.append((0, [(label + "  ", t.COMMENT), ("YOU", t.PINK)], None))
+            continue
+        path = str(pl.get("path") or "").upper() or "..."
+        rtt = pl.get("rtt")
+        lines.append((0, [(label + "  ", t.COMMENT), (str(pl.get("nick") or "?").upper(), t.YELLOW),
+                          ("#" + str(pl.get("tag") or ""), _fade(t.YELLOW, t.BG_DEEP, 0.55)),
+                          ("  " + path, t.ORANGE if path == "RELAY" else t.GREEN)],
+                      ("%d MS" % round(rtt) if isinstance(rtt, (int, float)) else "", ping_color(t, rtt))))
+    live = spec.get("live") or {}
+    conn = []
+    med, worst = live.get("rtt_med"), live.get("rtt_max")
+    if med is None:
+        med = spec.get("rtt")
+    if isinstance(med, (int, float)):
+        conn += [("PING ", t.COMMENT), ("%d MS" % round(med), ping_color(t, med))]
+    if isinstance(worst, (int, float)):
+        conn += [("  WORST ", t.COMMENT), ("%d MS" % round(worst), ping_color(t, worst))]
+    delay = spec.get("delay")
+    if delay is None:
+        delay = live.get("delay")
+    if isinstance(delay, int):
+        conn += [("  DELAY ", t.COMMENT), ("%d" % delay, t.FG)]
+    if conn:
+        lines.append((2, conn, None))
+    if live.get("frames"):
+        row = []
+        if live.get("rollbacks") is not None:
+            row += [("ROLLBACKS ", t.COMMENT), ("%d" % live["rollbacks"], t.FG), ("  ", t.FG)]
+        row += [("WAITS ", t.COMMENT), ("%d" % (live.get("waits") or 0), t.FG)]
+        worst_wait = live.get("worst_ms") or 0
+        row += [("  LONGEST ", t.COMMENT),
+                ("%d MS" % round(worst_wait), t.RED if worst_wait > 100 else t.YELLOW if worst_wait > 20 else t.GREEN)]
+        lines.append((1, row, None))
+    for w in spec.get("warn") or []:
+        lines.append((0, [(str(w).upper(), t.ORANGE)], None))
+    return lines
+
+
+def draw_match(pg, t, surface, spec, bottom, now=0.0):
+    """O quadro da partida em surface, terminando em bottom (o alto do menu
+    da OSD): so as linhas que cabem (match_lines), o que nao cabe na largura
+    corre. Devolve o alto do quadro, ou None sem lugar nem para o basico."""
+    import tiny
+    W, H = surface.get_size()
+    safe_x, safe_y = min(t.SAFE_X, W // 20), min(t.SAFE_Y, H // 24)
+    lines = match_lines(t, spec)
+    row = 8
+    room = bottom - safe_y
+    keep = sorted({pri for pri, _, _ in lines})
+    while lines and len(lines) * row + 6 > room:
+        worst = max(pri for pri, _, _ in lines)
+        if worst == 0:
+            break
+        lines = [ln for ln in lines if ln[0] != worst]
+    del keep
+    height = len(lines) * row + 6
+    if height > room or not lines:
+        return None
+    x0, width = safe_x, W - 2 * safe_x
+    y0 = bottom - height
+    box = pg.Rect(x0, y0, width, height)
+    pg.draw.rect(surface, t.BG_DEEP + (232,), box)
+    pg.draw.rect(surface, t.PURPLE + (255,), box, 1)
+    tx, aw = x0 + 6, width - 12
+    for i, (_, parts, right) in enumerate(lines):
+        y = y0 + 4 + i * row
+        side = ""
+        if right and right[0]:
+            side = right[0]
+            tiny.text(surface, side, right[1], x0 + width - 6, y, right=True)
+        avail = aw - (tiny.width(side) + 8 if side else 0)
+        total = sum(tiny.width(text) for text, _ in parts)
+        img = pg.Surface((max(1, total + 1), 7), pg.SRCALPHA)
+        x = 0
+        for text, color in parts:
+            tiny.text(img, text, color, x, 0)
+            x += tiny.width(text)
+        surface.set_clip(pg.Rect(tx, y, max(0, avail), 7))
+        surface.blit(img, (tx - scroll_offset(total - avail, now), y))
+        surface.set_clip(None)
+    return y0
+
+
 def clear_state(folder=None):
     try:
         os.unlink(os.path.join(folder or runtime(), STATE))
