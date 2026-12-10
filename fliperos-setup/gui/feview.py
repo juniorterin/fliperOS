@@ -7030,9 +7030,14 @@ def draw_top(fe, back, now, t):
         back.blit(top, (0, 0))
     playing = getattr(fe, "nowplaying", None)
     if playing and playing[1] is None:
-        # A barra conta daqui, do primeiro quadro que a mostra, e depois do que
-        # este quadro leu: o primeiro depois de um jogo e lento e nao gasta a barra.
-        playing = fe.nowplaying = (playing[0], time.monotonic())
+        if o or (notice and now < notice[2]) or radar_spec:
+            # Com o guia ou um dialogo na tela a barra espera: ela aparece
+            # (e comeca a contar) so depois que tudo fecha.
+            playing = None
+        else:
+            # A barra conta daqui, do primeiro quadro que a mostra, e depois do que
+            # este quadro leu: o primeiro depois de um jogo e lento e nao gasta a barra.
+            playing = fe.nowplaying = (playing[0], time.monotonic())
     if playing and now - playing[1] < music_seconds(playing[0]) + MUSIC_LEAVE:
         # Acima do aviso de party, quando os dois aparecem juntos.
         top = pygame.Surface((WW, HH), pygame.SRCALPHA)

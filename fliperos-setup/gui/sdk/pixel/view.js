@@ -3769,7 +3769,9 @@
       draw_toast(top, fe.toast[0]);
       back.blit(top, [0, 0]);
     }
-    const playing = fe.nowplaying;
+    // With the guide or any dialog on screen the bar waits: it shows (and
+    // starts counting) only once they are all closed.
+    const playing = fe.nowplaying && (fe.nowplaying[1] != null || !(o || fe.flow)) ? fe.nowplaying : null;
     if (playing && playing[1] == null) playing[1] = now;   // counts from the first frame that shows it
     if (playing && now - playing[1] < V.music_seconds(playing[0]) + MUSIC_LEAVE) {
       const top = fe.top_layer;
