@@ -1690,7 +1690,8 @@ class ProgramTests(unittest.TestCase):
         mm.duel = None
         mm.mm_hello = now
         self.assertEqual(mm.marquee_scene(now), ("hello", mm.my_nick()))
-        self.assertIsNone(mm.marquee_scene(now + self.prog.MARQUEE_HOLD))
+        self.assertEqual(mm.marquee_scene(now + 7), ("hello", mm.my_nick()))     # (the whole 3D animation + the line)
+        self.assertIsNone(mm.marquee_scene(now + self.prog.HELLO_HOLD))
 
     def test_the_idle_list_turns_through_who_plays_the_sonar_and_the_last_duels(self):
         mm = self.make()

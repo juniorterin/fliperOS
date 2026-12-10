@@ -187,11 +187,12 @@ REPORT_REASONS = (("cheat", "CHEATING"), ("quit", "LEFT ON PURPOSE"), ("name", "
 REPORT_ANSWERS = {"sent": "REPORT SENT", "again": "YOU REPORTED THEM TODAY", "limit": "TOO MANY REPORTS TODAY",
                   "stranger": "YOU DID NOT PLAY THEM", "bad": "COULD NOT REPORT"}
 # O marquee no Matchmaker (marquee_tick): uma cena por tela. Cenas curtas
-# (as boas-vindas, o punho dado, a porta) ficam MARQUEE_HOLD s; o parado
+# (o punho dado, a porta) ficam MARQUEE_HOLD s, as boas-vindas HELLO_HOLD s; o parado
 # troca de cena a cada MARQUEE_TURN s; as porcentagens andam de MARQUEE_PCT;
 # a mesma cena com outros numeros vai no maximo a cada MARQUEE_EVERY s; o 3 2
 # 1 (o arame 3D do NOW PLAYING) entra nos ultimos COUNTDOWN s antes do jogo.
 MARQUEE_HOLD, MARQUEE_TURN, MARQUEE_PCT, MARQUEE_EVERY, COUNTDOWN = 3.0, 10.0, 5, 1.0, 3
+HELLO_HOLD = 8.0       # as boas-vindas: a animacao (ate ~5 s, o HI e o apelido em 3D) e uns 3 s da linha pronta
 ESC_TWIN = 0.05         # o "esc" que vem colado ao botao 2 e o mesmo aperto do Esc do teclado
 
 
@@ -3286,7 +3287,7 @@ class Matchmaker(fefront.Frontend):
             ft = m.get("ft")
             return ("notice", kind, self.mm_nick(m.get("host")), self.game_title(m.get("game")) or "",
                     str(ft) if isinstance(ft, int) else "")
-        if self.mm_hello is not None and now - self.mm_hello < MARQUEE_HOLD:
+        if self.mm_hello is not None and now - self.mm_hello < HELLO_HOLD:
             return ("hello", self.my_nick())
         if s == "home" and self.card is not None:
             g = self.card["game"]
