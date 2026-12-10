@@ -1381,7 +1381,7 @@ def draw_list(fe, ui, now):
             if party:
                 cabinet_row(s, px + 22, y + 3, party["used"], party["max"] or 1, w=5, h=8, gap=1)
             y += 18
-        y += play_chips(s, game, px, y, cheevos_of(fe, game))
+        y += play_chips(s, game, px, y, cheevos_of(fe, game), chip_clock(fe))
     # O modo comercial: o indicador debaixo dos icones dos comandos; fora
     # dele, a sinopse do jogo rolando.
     with part(fe, ui, "text", 1) as s:
@@ -1568,14 +1568,28 @@ def cheevos_of(fe, game):
 
 # Os pontos de um painel de LED de 7x7 do selo DMD (o DMD dinamico do ArcadeDMD).
 DMD_DOTS = ("Y.Y.Y.Y", ".......", "Y.Y.Y.Y", ".......", "Y.Y.Y.Y", ".......", "Y.Y.Y.Y")
+CHIP_GAP = 3        # pixels entre o icone de um selo e o texto
 
 
-def play_chips(ui, game, x, y, trophy=None):
+def chip_clock(fe):
+    """O relogio dos selos: fe.abs_now; parado no 0 numa captura (fe.shot)."""
+    return 0.0 if getattr(fe, "shot", False) else (getattr(fe, "abs_now", None) or 0.0)
+
+
+def dmd_dot_lit(i, j, now):
+    """O ponto (i, j) do painel 4x4 do selo DMD esta aceso? Uma faixa de tres
+    diagonais varre o painel a 10 passos por segundo, como um letreiro
+    rolando; o resto fica apagado (T.LINE). Duas cores, sem mistura (CRT)."""
+    return (i + j - int(now * 10)) % 7 < 3
+
+
+def play_chips(ui, game, x, y, trophy=None, now=0.0):
     """Os selinhos do jogo: * FAV, o contador de partidas (PLAYED nX, do
     NOME.stat), num jogo com conquistas do RetroAchievements o trofeu com
     quantas o jogador tem e quantas o jogo tem (trophy = (tem, total), ja
-    todas em amarelo) e, num jogo com cena do ArcadeDMD, o DMD (gui/fedmd.py).
-    Devolve a altura que usou (0 sem nenhum)."""
+    todas em amarelo) e, num jogo com cena do ArcadeDMD, o DMD (gui/fedmd.py),
+    com os pontos animados pelo relogio now (chip_clock). Devolve a altura que
+    usou (0 sem nenhum)."""
     import fedmd
     played = game.get("PlayedCount")
     chips = []
@@ -1589,7 +1603,7 @@ def play_chips(ui, game, x, y, trophy=None):
     if fedmd.has_dmd(game):
         chips.append(("DMD", T.ORANGE, DMD_DOTS, T.ORANGE))
     for text, color, icon, icon_color in chips:
-        lead = 11 if icon else 4
+        lead = 3 + 7 + CHIP_GAP if icon else 4
         w = tiny.width(text) + lead + 4
         W.block(ui, (x, y, w, 10), T.BG_DEEP, None)
         pygame.draw.rect(ui, T.LINE, (x, y, w, 10), 1)
@@ -1597,7 +1611,8 @@ def play_chips(ui, game, x, y, trophy=None):
             for j, row in enumerate(icon):
                 for i, c in enumerate(row):
                     if c == "Y":
-                        ui.fill(icon_color, (x + 3 + i, y + 2 + j, 1, 1))
+                        lit = icon is not DMD_DOTS or dmd_dot_lit(i // 2, j // 2, now)
+                        ui.fill(icon_color if lit else T.LINE, (x + 3 + i, y + 2 + j, 1, 1))
         tiny.text(ui, text, color, x + lead, y + 3)
         x += w + 4
     return 14 if chips else 0
@@ -1636,7 +1651,7 @@ def list_info_vertical(fe, ui, game, box, now):
         if party:
             cabinet_row(ui, x + 22, y + 2, party["used"], party["max"] or 1, w=5, h=8, gap=1)
         y += 14
-    y += play_chips(ui, game, x, y + 2, cheevos_of(fe, game))
+    y += play_chips(ui, game, x, y + 2, cheevos_of(fe, game), chip_clock(fe))
     if fe.commercial:
         # No meio do espaco que sobra embaixo dos icones.
         coin_box(fe, ui, x + (w - COIN_W) // 2, y + max(0, (bottom - y - COIN_H) // 2), now)

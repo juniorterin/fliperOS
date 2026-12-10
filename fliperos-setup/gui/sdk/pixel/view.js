@@ -442,8 +442,14 @@
 
   // The dots of a 7x7 LED panel on the DMD chip (ArcadeDMD's live marquee, gui/fedmd.py).
   const DMD_DOTS = ["Y.Y.Y.Y", ".......", "Y.Y.Y.Y", ".......", "Y.Y.Y.Y", ".......", "Y.Y.Y.Y"];
+  const CHIP_GAP = 3;   // pixels between a chip's icon and its text
 
-  function play_chips(ui, game, x, y, trophy) {
+  // A band of three diagonals sweeps the 4x4 DMD panel at 10 steps a second, like a
+  // scrolling marquee; the other dots stay dark (T.LINE). Two colours, no blending (CRT).
+  const dmd_dot_lit = (i, j, now) => (((i + j - Math.floor(now * 10)) % 7) + 7) % 7 < 3;
+  const chip_clock = fe => (fe.shot ? 0 : fe.abs_now || 0);
+
+  function play_chips(ui, game, x, y, trophy, now = 0) {
     const chips = [];
     if (game.Favourite === "1") chips.push(["* FAV", T.YELLOW, null, null]);
     if (game.PlayedCount) chips.push(["PLAYED " + game.PlayedCount + "X", T.COMMENT, null, null]);
@@ -453,11 +459,15 @@
     }
     if (game.Dmd === "1") chips.push(["DMD", T.ORANGE, DMD_DOTS, T.ORANGE]);
     for (const [text, color, icon, iconColor] of chips) {
-      const lead = icon ? 11 : 4;
+      const lead = icon ? 3 + 7 + CHIP_GAP : 4;
       const w = tiny.width(text) + lead + 4;
       W.block(ui, [x, y, w, 10], T.BG_DEEP, null);
       D.rect(ui, T.LINE, [x, y, w, 10], 1);
-      if (icon) icon.forEach((row, j) => [...row].forEach((c, i) => { if (c === "Y") ui.fill(iconColor, [x + 3 + i, y + 2 + j, 1, 1]); }));
+      if (icon) icon.forEach((row, j) => [...row].forEach((c, i) => {
+        if (c !== "Y") return;
+        const lit = icon !== DMD_DOTS || dmd_dot_lit(i >> 1, j >> 1, now);
+        ui.fill(lit ? iconColor : T.LINE, [x + 3 + i, y + 2 + j, 1, 1]);
+      }));
       tiny.text(ui, text, color, x + lead, y + 3);
       x += w + 4;
     }
@@ -898,7 +908,7 @@
       const strip = icon_strip(fe, s, game, px, y, SX() + SW());
       y += strip ? strip + 4 : 0;
       y += link_info(fe, s, game, px, y);
-      y += play_chips(s, game, px, y, fe.cheevos(game));
+      y += play_chips(s, game, px, y, fe.cheevos(game), chip_clock(fe));
     });
     part(fe, ui, "text", 1, s => {
       if (fe.commercial) coin_box(fe, s, px, Math.min(y + 2, HH() - COIN_H - 6), now);
@@ -920,7 +930,7 @@
       tiny.text(ui, tiny.fit(text.toUpperCase(), cell - off), T.FG, cx + off, y + 14 * ((i / 2) | 0) + 3);
     });
     y += 14 * ((rows.length + 1) >> 1);
-    y += play_chips(ui, game, x, y + 2, fe.cheevos(game));
+    y += play_chips(ui, game, x, y + 2, fe.cheevos(game), chip_clock(fe));
     if (fe.commercial) coin_box(fe, ui, x + ((w - COIN_W) >> 1), y + Math.max(0, (bottom - y - COIN_H) >> 1), now);
     else { y += 6; draw_synopsis(fe, ui, game, [x, y, w, bottom - y], now); }
   }
