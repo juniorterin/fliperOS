@@ -126,6 +126,12 @@ FT_FILE = "fliperos-versus.ft"
 # O ONLINE do frontend (--host): antes de abrir uma party, HOST_LOOK s olhando
 # a sala do jogo; uma aberta no mesmo modo (party ou o mesmo FT), entra nela.
 HOST_LOOK = 2.5
+# Vindo do frontend: o jogo da espera so abre depois de a tela DUEL!/PARTY!
+# passar (as luvas se tocam, o titulo e os nomes; mmview.versus).
+GO_INTRO = 1.6
+# As telas de antes da sala (abrindo, conectando, a lista por baixo): vindo
+# do frontend, nelas so a tela grande (mmview.draw_early).
+EARLY_SCREENS = ("loading", "checking", "home")
 SOLO_NOTICE = 15.0      # o aviso de um favorito no jogo da espera, sem ninguem segurar START
 # As cartas do duelo (o swipe): embaixo da tira dos sistemas fica a fileira
 # DUEL (como a PHYSICAL MEDIA do frontend). Parado nela SWIPE_WAIT s, a tela
@@ -424,6 +430,15 @@ class Matchmaker(fefront.Frontend):
         # Entrou por um aviso ou pelo ONLINE do frontend: nada da sala, a tela
         # DUEL! (ou PARTY!) ate o jogo abrir (mmview.draw_go): {"since", "ft"}.
         self.straight = None
+        # Vindo do frontend, a tela grande desde o primeiro quadro (abrindo,
+        # conectando, procurando a party): go_seen, a mesma de straight, fica
+        # ate o Matchmaker fechar (se a party acabar, nada da lista por baixo).
+        self.go_seen = None
+        if self.from_frontend:
+            first = self.join_first or {}
+            self.go_seen = {"since": time.monotonic(),
+                            "ft": self.host_ft if self.host_first else first.get("ft"),
+                            "gid": self.host_first or first.get("game")}
         self.strip_at = 0.0             # quando a fileira DUEL ganhou o foco (as cartas sobem SWIPE_WAIT s depois)
         self.fav_notices = []               # os avisos de party num favorito, na fila: [(mensagem, quando chegou)]
         self.fav_notice = None              # o da tela: {"msg", "since", "until"}
@@ -1839,7 +1854,11 @@ class Matchmaker(fefront.Frontend):
     def go_straight(self, ft):
         """Na party (ou pedindo para entrar): a tela grande no lugar da sala."""
         if self.pending is not None or self.party is not None:
-            self.straight = {"since": time.monotonic(), "ft": ft}
+            # (vindo do frontend, a tela ja estava la: a animacao segue, nao recomeca)
+            seen = self.go_seen or {}
+            self.straight = {"since": seen.get("since", time.monotonic()), "ft": ft, "gid": seen.get("gid")}
+            if self.go_seen is not None:
+                self.go_seen = dict(self.straight)
 
     def start_host(self, gid, ft):
         """O ONLINE do frontend: o jogo daqui, o perfil da party e, num duelo,
@@ -1860,7 +1879,6 @@ class Matchmaker(fefront.Frontend):
         self.online.watch(gid)
         self.host_look = {"row": {"id": gid, "game": g, "have": True}, "prof": prof, "ft": ft,
                           "until": time.monotonic() + HOST_LOOK}
-        self.warn("LOOKING FOR A PARTY..." if ft is None else "LOOKING FOR A DUEL...", HOST_LOOK)
 
     def host_tick(self, now):
         """Uma party aberta no jogo, no mesmo modo (party, ou duelo no mesmo
@@ -2081,6 +2099,8 @@ class Matchmaker(fefront.Frontend):
         p = self.party
         if not self.solo_on or p is None or self.solo is not None or self.solo_done == id(p):
             return False
+        if self.straight is not None and time.monotonic() - self.straight["since"] < GO_INTRO:
+            return False                    # (a tela DUEL!/PARTY! passa primeiro)
         # (alguem chegou e saiu de novo, ou o sim/nao de quem pediu para entrar:
         # o jogo da espera abre outra vez)
         if self.screen != "room" or self.overlay or self.knocks or not self.hosting() or p.stage != "lobby":
@@ -2594,6 +2614,10 @@ class Matchmaker(fefront.Frontend):
             # a pergunta de sair (a do frontend: YES fecha o Matchmaker) e o
             # teclado do apelido valem tambem na conexao e no aviso
             return self.overlay_act(a)
+        if self.early():
+            if a in ("b2", "esc") and self.quit_at is None:
+                self.go_back()              # vindo do frontend: o 2 volta para ele
+            return None
         if self.screen in ("loading", "checking"):
             if a in ("b2", "esc"):
                 self.ask_exit()
@@ -2761,7 +2785,14 @@ class Matchmaker(fefront.Frontend):
     def draw(self, now):
         """O inicio e a lista do frontend (feview.draw), com o cartao e o aviso
         por cima; as outras telas sao as do mmview (com os menus do frontend
-        por cima)."""
+        por cima). Vindo do frontend, antes da sala, so a tela grande."""
+        if self.early():
+            self.mmv.draw_early(self, self.back, now)
+            if self.message:
+                top = self.pg.Surface((self.T.WIDTH, self.T.HEIGHT), self.pg.SRCALPHA)
+                self.mmv.draw_message(self, top, now - self.start)
+                self.back.blit(top, (0, 0))
+            return
         if self.screen != "home":
             self.mmv.draw(self, now)
         else:
@@ -2795,6 +2826,26 @@ class Matchmaker(fefront.Frontend):
         if self.duel is not None:
             # DUEL!: as luvas entram e se tocam, os dois nomes, o jogo e o FT (a sala por baixo).
             self.mmv.draw_duel(self, self.back, now)
+
+    def early(self):
+        """Vindo do frontend e ainda sem a sala: a tela grande (draw_early)."""
+        return self.go_seen is not None and self.screen in EARLY_SCREENS
+
+    def early_status(self):
+        """A linha embaixo da tela grande de antes da sala."""
+        if self.screen != "home" or self.status() != "online":
+            return "CONNECTING..."
+        if self.host_look is not None:
+            return "LOOKING FOR AN OPPONENT..." if self.host_look.get("ft") is not None else "LOOKING FOR A PARTY..."
+        return "JOINING..."
+
+    def splash(self):
+        """Vindo do frontend, no lugar do LOADING THE GAMES: a tela grande."""
+        if self.go_seen is None:
+            return super().splash()
+        self.pg.event.pump()
+        self.mmv.draw_early(self, self.back, time.monotonic())
+        self.present()
 
     def run(self, keys=()):
         self.ob.mark_matchmaker(True)

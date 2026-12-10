@@ -1508,7 +1508,7 @@ def versus(mm, back, since, title, p1, p2, gid, foot, now=0.0):
             for text, color in ((nick, T.YELLOW), (tag, fade(T.YELLOW, T.SPACE, 0.55))):
                 W.text(top, text, TEXT_SHADOW, x + 1, 109 + dy)
                 x += W.text(top, text, color, x, 108 + dy)
-        g = mm.page_ids().get(gid or "")
+        g = mm.page_ids().get(gid) if gid and getattr(mm, "lib", None) is not None else None
         logo = None
         if g is not None:
             try:
@@ -1567,6 +1567,19 @@ def draw_go(mm, ui, room):
     if room["status"] == "start":
         # Quem abriu uma party que nao encheu: o botao de comecar ja.
         hint_center(ui, HH - feview.HINT_H - 8, [("b1", "START")])
+
+
+def draw_early(mm, ui, now):
+    """Vindo do frontend, antes da sala (abrindo, conectando, procurando a
+    party): a mesma tela grande, com YOU de um lado e ... do outro, e embaixo
+    o que se espera (mm.early_status). Nada da lista."""
+    st = mm.go_seen
+    ft = st.get("ft")
+    title = "DUEL!" if ft is not None else "PARTY!"
+    foot = ("FREE PLAY" if ft == 0 else ft_label(ft)) if ft is not None else ""
+    versus(mm, ui, now - st["since"], title, {"you": True}, None, st.get("gid"), foot, now)
+    if now - st["since"] >= len(BUMP_IN) * BUMP_STEP + 0.3:
+        shadowed(ui, mm.early_status(), T.COMMENT, WW // 2, 186 + DUEL_DY + 22)   # (embaixo do FT)
 
 
 def hint_center(ui, y, items):

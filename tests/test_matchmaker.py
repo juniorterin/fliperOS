@@ -2090,13 +2090,60 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(mm.host_ft, 3)
         self.assertEqual((mm.host_look or {}).get("ft"), 3)  # (connected: looking at the room of the game)
         self.assertTrue(mm.from_frontend)
-        self.assertEqual((mm.straight, mm.played, mm.quit_at, mm.message[0], mm.duel, mm.fists_out),
-                         (None, False, None, "LOOKING FOR A DUEL...", None, {}))
+        self.assertEqual((mm.straight, mm.played, mm.quit_at, mm.message, mm.duel, mm.fists_out),
+                         (None, False, None, None, None, {}))
         self.assertEqual(mm.rows[mm.cursor][0]["Name"], "sf2ce")       # on the game, not where it was
         self.assertIsNone(mm.overlay)
         self.assertTrue(mm.harvest.paused)                  # (step_in opens the rest, not the scrape)
         self.assertEqual(mm.screen, "home")                  # (shot: the check runs at once)
         self.assertIsNotNone(mm.window)
+
+    def test_from_the_frontend_the_big_screen_comes_first_and_the_list_never(self):
+        # The ONLINE tile (or a notice): from the first frame (loading, connecting,
+        # looking for a party) the DUEL!/PARTY! screen with YOU and a status line,
+        # never the list; the gloves go on when the party opens (not again from
+        # the start), and the game of the wait opens only after they touched.
+        self.with_parties(self.make())
+        drawn = []
+        mm = self.prog.Matchmaker(types.SimpleNamespace(shot="x", host="mame:sf2ce", ft=5),
+                                  library=self.shots.fake_library(None), online=self.online,
+                                  check=lambda: "ok", netplay_core=lambda k: k == "retroarch/fbneo",
+                                  nick="FLIPEROS", host=object())
+        self.assertEqual(mm.go_seen["gid"], "mame:sf2ce")
+        self.assertTrue(mm.early())                          # (home, looking: still the big screen)
+        mm.ft_ok = lambda g: True
+        self.assertIn(mm.early_status(), ("LOOKING FOR AN OPPONENT...", "LOOKING FOR A PARTY..."))
+        real = mm.view.draw
+        mm.view.draw = lambda *a: drawn.append("list")
+        try:
+            mm.draw(mm.go_seen["since"] + 1.0)
+        finally:
+            mm.view.draw = real
+        self.assertEqual(drawn, [])                          # nothing of the list
+        since = mm.go_seen["since"]
+        mm.host_look["until"] = 0
+        mm.refresh()
+        mm.host_tick(time.monotonic())
+        self.assertIsNotNone(mm.straight)
+        self.assertEqual(mm.straight["since"], since)        # the gloves go on
+        # The party is open and nobody came: the game of the wait waits for the intro.
+        mm.solo_on, mm.screen, mm.pending = True, "room", None
+        mm.party = self.shots.FakeParty("10.207.3.1", [], self.shots.lobby_of(["10.207.3.1"], role="host"),
+                                        role="host")
+        mm.hosting = lambda: True
+        mm.party_row = {"id": "mame:sf2ce", "game": mm.page_ids()["mame:sf2ce"], "have": True}
+        mm.straight["since"] = time.monotonic()
+        self.assertFalse(mm.solo_ready())
+        mm.straight["since"] = time.monotonic() - self.prog.GO_INTRO
+        self.assertTrue(mm.solo_ready())
+        # B2 on the big screen before the room: back to the frontend.
+        mm2 = self.prog.Matchmaker(types.SimpleNamespace(shot="x", host="mame:sf2ce", ft=None),
+                                   library=self.shots.fake_library(None), online=self.shots.FakeOnline(),
+                                   check=lambda: "ok", netplay_core=lambda k: False, nick="FLIPEROS")
+        self.assertTrue(mm2.early())
+        mm2.act("b2")
+        self.assertIsNotNone(mm2.quit_at)
+        self.assertIsNone(mm2.overlay)
 
     def test_leave_all_lets_go_of_its_own_connection(self):
         # Its own Online (not a test's): stopped and dropped, the next entry opens another.
