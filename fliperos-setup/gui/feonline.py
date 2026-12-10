@@ -57,6 +57,23 @@ NETLOG_MAX = 4 << 20    # bytes do log comprimido (netlogs.SIZE_MAX)
 NETLOG_SCAN = 5.0       # s entre as olhadas na fila vazia
 
 
+LEVEL_FILE = os.environ.get("FLIPEROS_UPDATE_LEVEL", "/etc/fliperos/patch-level")
+
+
+def update_level(path=LEVEL_FILE):
+    """O update do FliperOS em que o gabinete esta (o do fliperos-update), ou
+    None. FLIPEROS_ONLINE_LEVEL o troca (as imagens de teste, sem updates)."""
+    text = os.environ.get("FLIPEROS_ONLINE_LEVEL")
+    if text is None:
+        try:
+            with open(path) as f:
+                text = f.read()
+        except OSError:
+            return None
+    text = text.strip()
+    return int(text) if text.isdigit() else None
+
+
 def queue_log(path, game, folder=NETLOG_DIR):
     """O log de um jogo da party entra na fila de envio (uma copia: o original
     sai da pasta da party no proximo jogo). A chave dele (vai no netstats do
@@ -278,10 +295,12 @@ class Online:
         ws = self.connect(self.url)
         self.ws = ws
         ws.send(json.dumps({"t": "hello", "v": PROTOCOL, "secret": self.secret, "nick": self.nick,
-                            "conn": conn_type()}))
+                            "conn": conn_type(), "level": update_level()}))
         first = json.loads(ws.recv(timeout=10) or "{}")
         if first.get("t") == "error":
-            self._set(status="refused", error=first.get("code"), until=first.get("until"))
+            # update: o servidor so deixa entrar quem esta no update mais novo
+            # ("need"); o Matchmaker atualiza o gabinete e volta.
+            self._set(status="refused", error=first.get("code"), until=first.get("until"), need=first.get("need"))
             return False                       # nao adianta tentar de novo (banido, apelido...)
         if first.get("t") != "welcome":
             raise fews.Closed("no welcome")

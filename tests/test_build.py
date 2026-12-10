@@ -626,9 +626,10 @@ class ImageTests(unittest.TestCase):
         calls = self.tty1(False, [0], ['-'], '--menu', splash=True)
         self.assertEqual(calls, [quit, 'sudo /usr/local/bin/fliperos-setup --menu'])
         self.assertNotIn(quit, self.tty1(True, [0], ['-']))
-        # (e o tunel da party online do Matchmaker, gui/fetunnel.py)
+        # (e o tunel da party online do Matchmaker, gui/fetunnel.py, e o
+        # fliperos-update que ele roda ao entrar: todos online no update mais novo)
         self.assertIn('NOPASSWD: /usr/local/bin/fliperos-setup, /usr/bin/setterm, /usr/bin/plymouth quit, '
-                      '/usr/local/sbin/fliperos-online-tunnel\n', ROOTFS)
+                      '/usr/local/sbin/fliperos-online-tunnel, /opt/fliperos/bin/fliperos-update\n', ROOTFS)
         quit_unit = ROOTFS.split('plymouth-quit.service.d/fliperos.conf" << \'EOF\'')[1].split('\nEOF')[0]
         self.assertIn('Type=exec', quit_unit)
         self.assertIn("ExecStart=\nExecStart=-/bin/sh -c 'sleep 90; exec /usr/bin/plymouth quit'", quit_unit)

@@ -677,6 +677,99 @@ class ProgramTests(unittest.TestCase):
         mm.tick(time.monotonic())
         self.assertEqual((mm.screen, mm.offline), ("offline", "refused"))
 
+    # ── Everyone online on the newest update ──
+    def make_updating(self, need, run=None):
+        """The Matchmaker on a cabinet that lacks an update (need: what the
+        check says), with a fake fliperos-update goto (run sets upd)."""
+        self.online = self.shots.FakeOnline()
+        self.runs = []
+
+        def fake_run(upd):
+            self.runs.append(dict(upd))
+            (run or (lambda u: u.update(pct=100, rc=0, applied=True, level=need and need["latest"])))(upd)
+        mm = self.prog.Matchmaker(types.SimpleNamespace(shot="x"), library=self.shots.fake_library(None),
+                                  online=self.online, check=lambda: "ok", netplay_core=lambda k: False,
+                                  nick="FLIPEROS", update_check=lambda: need, update_run=fake_run)
+        self.restarts, self.reboots = [], []
+        mm.restart_program = lambda: self.restarts.append(1)
+        mm.reboot_now = lambda: self.reboots.append(1)
+        return mm
+
+    def test_a_cabinet_below_the_newest_update_updates_before_playing_online(self):
+        mm = self.make_updating({"level": 136, "latest": 137, "reboot": False})
+        self.assertEqual((mm.screen, mm.offline, mm.offline_choice), ("offline", "update", 0))
+        title, lines, hint = mm.mmv.offline_text(mm)
+        self.assertEqual(title, "UPDATE NEEDED")
+        self.assertIn("FLIPEROS UPDATE 137.", lines)
+        self.assertIn("THIS CABINET IS AT 136.", hint)
+        mm.act("b1")                                     # UPDATE
+        self.assertEqual(len(self.runs), 1)
+        mm.act("b2")                                     # no button leaves an update halfway
+        mm.act("b1")
+        now = time.monotonic()
+        mm.tick(now)
+        self.assertEqual(mm.screen, "updated")
+        mm.tick(now + 1)
+        self.assertEqual(self.restarts, [])
+        mm.tick(now + self.prog.UPDATED_WAIT + 0.1)      # UP TO DATE, then the Matchmaker opens again
+        self.assertEqual((self.restarts, self.reboots), ([1], []))
+
+    def test_an_update_that_asks_for_it_restarts_the_computer(self):
+        mm = self.make_updating({"level": 130, "latest": 137, "reboot": True},
+                                run=lambda u: u.update(rc=0, applied=True, reboot=True, level=137))
+        self.assertIn("IT RESTARTS AT THE END.", mm.mmv.offline_text(mm)[2])
+        mm.act("b1")
+        now = time.monotonic()
+        mm.tick(now)
+        mm.tick(now + self.prog.UPDATED_WAIT + 0.1)
+        self.assertEqual((self.restarts, self.reboots), ([], [1]))
+
+    def test_a_failed_update_offers_it_again_or_back(self):
+        mm = self.make_updating({"level": 136, "latest": 137, "reboot": False}, run=lambda u: u.update(rc=1))
+        mm.act("b1")
+        mm.tick(time.monotonic())
+        self.assertEqual((mm.screen, mm.offline), ("offline", "updatefail"))
+        mm.act("b1")                                     # TRY AGAIN: the update again
+        self.assertEqual(len(self.runs), 2)
+        mm.tick(time.monotonic())
+        mm.act("right")
+        mm.act("b1")                                     # BACK: the exit question, never online
+        self.assertEqual(mm.overlay, "exit")
+        self.assertEqual(self.online.sent, [])
+
+    def test_up_to_date_goes_straight_online(self):
+        mm = self.make_updating(None)
+        self.assertEqual(mm.screen, "home")
+        self.assertEqual(self.runs, [])
+
+    def test_the_server_asking_for_an_update_opens_the_same_warning(self):
+        mm = self.make_updating(None)
+        self.online.state.update(status="refused", error="update", need=138)
+        self.online.changed.set()
+        mm.tick(time.monotonic())
+        self.assertEqual((mm.screen, mm.offline), ("offline", "update"))
+        self.assertEqual(mm.update_info["latest"], 138)
+        # The list here does not have 138 yet (GitHub's cache): nothing comes in, ALMOST THERE.
+        mm.update_run_fn = lambda u: u.update(rc=0, applied=False, level=137)
+        mm.act("b1")
+        mm.tick(time.monotonic())
+        self.assertEqual((mm.screen, mm.offline), ("offline", "updatewait"))
+        self.assertEqual(mm.mmv.offline_text(mm)[1][0], "UPDATE 138 IS STILL")
+        mm.act("b1")                                     # TRY AGAIN: the check again
+        self.assertEqual(mm.screen, "home")
+
+    def test_the_update_check_reads_fliperos_update_versions(self):
+        mm = self.make_updating(None)
+        out = "level=135\nbase=100\nlatest=137\nhold=\nreboot=no\n137\tnewer\tno\tB\n136\tnewer\tyes\tA\n135\tcurrent\tno\tC\n"
+        run = types.SimpleNamespace(stdout=out)
+        self.addCleanup(setattr, self.prog.subprocess, "run", self.prog.subprocess.run)
+        self.prog.subprocess.run = lambda *a, **k: run
+        self.assertEqual(mm.update_needed(), {"level": 135, "latest": 137, "reboot": True})
+        run.stdout = "level=137\nlatest=137\n137\tcurrent\tno\tB\n"
+        self.assertIsNone(mm.update_needed())
+        run.stdout = "garbage"
+        self.assertIsNone(mm.update_needed())
+
     # ── The online party (phase 2) ──
     def with_parties(self, mm):
         for name, value in (("netplay_profile", self.shots.fake_profile), ("local_players", lambda *a: 1)):

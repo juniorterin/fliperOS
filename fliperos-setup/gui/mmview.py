@@ -492,7 +492,28 @@ OFFLINE_TEXT = {
     "refused": ("NOT ALLOWED", ["THE SERVER DID NOT", "LET THIS CABINET IN."], []),
     "nick": ("NICKNAME REFUSED", ["THE SERVER DID NOT", "ACCEPT THIS NICKNAME."], ["CHOOSE ANOTHER ONE."]),
     "banned": ("BANNED", ["THIS CABINET CANNOT", "PLAY ONLINE FOR NOW."], []),
+    # Todos online jogam o mesmo FliperOS (fliperos-matchmaker UPDATE_KINDS):
+    # {latest} e {level} vem de mm.update_info (offline_text).
+    "update": ("UPDATE NEEDED", ["EVERYONE ONLINE PLAYS", "FLIPEROS UPDATE {latest}."],
+               ["THIS CABINET IS AT {level}."]),
+    "updatefail": ("UPDATE FAILED", ["THE UPDATE DID NOT FINISH.", "ONLINE PLAY NEEDS IT."],
+                   ["IF IT KEEPS FAILING, UPDATE", "IN SETUP > SYSTEM."]),
+    "updatewait": ("ALMOST THERE", ["UPDATE {latest} IS STILL", "REACHING THE SERVERS."],
+                   ["TRY AGAIN IN A FEW MINUTES."]),
 }
+
+
+def offline_text(mm):
+    """(titulo, linhas, dica) do aviso de agora, com os numeros do update."""
+    title, lines, hint = OFFLINE_TEXT.get(mm.offline, OFFLINE_TEXT["server"])
+    info = getattr(mm, "update_info", None) or {}
+    nums = {"latest": info.get("latest") if info.get("latest") is not None else "",
+            "level": info.get("level") if info.get("level") is not None else "?"}
+    lines = [ln.format(**nums).replace(" .", ".") for ln in lines]
+    hint = [ln.format(**nums) for ln in hint]
+    if mm.offline == "update" and info.get("reboot"):
+        hint = hint + ["IT RESTARTS AT THE END."]
+    return title, lines, hint
 
 
 def banned_until(until):
@@ -502,7 +523,7 @@ def banned_until(until):
         return "FOR GOOD."
     return "UNTIL " + _time.strftime("%Y-%m-%d %H:%M", _time.localtime(until))
 # A primeira saida do aviso: tentar de novo, ou (o apelido recusado) escolher outro.
-OFFLINE_FIRST = {"nick": "NICKNAME"}
+OFFLINE_FIRST = {"nick": "NICKNAME", "update": "UPDATE"}
 OFFLINE_CHOICES = ("retry", "back")
 OFFLINE_COLORS = (T.CYAN, T.PINK)
 GREEN_DIM_GLOBE = (0x3C, 0x6E, 0x50)       # (o globo apagado do aviso: um pouco mais claro que o GREEN_DIM)
@@ -516,7 +537,7 @@ def draw_offline(mm, ui, now):
     dark = pygame.Surface((WW, HH), pygame.SRCALPHA)
     dark.fill(tuple(T.SPACE[:3]) + (150,))
     ui.blit(dark, (0, 0))
-    title, lines, hint = OFFLINE_TEXT.get(mm.offline, OFFLINE_TEXT["server"])
+    title, lines, hint = offline_text(mm)
     if mm.offline == "banned":
         hint = [banned_until((getattr(mm, "snap", None) or {}).get("until"))]
     w = min(240, WW - 16)
@@ -552,6 +573,49 @@ def draw_offline(mm, ui, now):
     if mm.offline_choice == 0:
         label = OFFLINE_FIRST.get(mm.offline, label)
     centered(ui, label, T.YELLOW, ty + size + 6)
+
+
+def draw_updating(mm, ui, now):
+    """O update antes de jogar online: a barra do fliperos-update, o passo de
+    agora (corre se nao cabe) e o aviso de nao desligar. Nenhum botao sai."""
+    draw_title(mm, ui)
+    upd = getattr(mm, "upd", None) or {}
+    info = getattr(mm, "update_info", None) or {}
+    feview.card(ui, (14, 30, WW - 28, 170))
+    shadowed(ui, "UPDATING FLIPEROS", T.CYAN, WW // 2, 38)
+    if info.get("latest") is not None:
+        centered(ui, "TO UPDATE %s" % info["latest"], T.FG, 58)
+    lit = int(now * 6) % 7
+    for i in range(6):
+        feview.play_icon(ui, 118 + i * 16, 78, T.GREEN if i < lit else feview.GREEN_DIM, 0.6)
+    pct = max(0, min(100, int(upd.get("pct") or 0)))
+    W.block(ui, (34, 104, 252, 16), T.SPACE, None)
+    pygame.draw.rect(ui, T.LINE, (34, 104, 252, 16), 1)
+    if pct:
+        ui.fill(T.GREEN, (36, 106, round(248 * pct / 100), 12))
+    centered(ui, "%d%%" % pct, T.FG, 126)
+    msg = upd.get("msg") or ""
+    if msg:
+        img = feview.text_img(msg, T.COMMENT)
+        if img.get_width() <= WW - 48:
+            ui.blit(img, ((WW - img.get_width()) // 2, 146))
+        else:
+            feview.ticker(ui, img, 24, 146, WW - 48, now)
+    centered(ui, "DO NOT TURN OFF THE CABINET", T.ORANGE, 176)
+
+
+def draw_updated(mm, ui, now):
+    """O update entrou: em dia, e o Matchmaker reabre (ou o computador reinicia)."""
+    draw_title(mm, ui)
+    upd = getattr(mm, "upd", None) or {}
+    feview.card(ui, (14, 30, WW - 28, 170))
+    feview.globe_icon(ui, WW // 2, 70, 14, True)
+    shadowed(ui, "UP TO DATE", T.GREEN, WW // 2, 98)
+    if upd.get("level") is not None:
+        centered(ui, "FLIPEROS UPDATE %s" % upd["level"], T.FG, 120)
+    dots = int(now * 3) % 4
+    text = "RESTARTING" if upd.get("reboot") else "OPENING THE MATCHMAKER AGAIN"
+    centered(ui, text + "." * dots + " " * (3 - dots), T.CYAN, 150)
 
 
 def status_line(mm, ui):
@@ -1720,7 +1784,8 @@ def draw_restore(mm, ui, now):
         W.button(ui, label, WW // 2 + (124 * i - 62), py + ph - 26, mm.restore_sel == i, w=116, icon=icon_name)
 
 
-SCREENS = {"checking": draw_checking, "loading": draw_checking, "offline": draw_offline, "lobby": draw_lobby,
+SCREENS = {"checking": draw_checking, "loading": draw_checking, "offline": draw_offline,
+           "updating": draw_updating, "updated": draw_updated, "lobby": draw_lobby,
            "room": draw_room, "transfer": draw_transfer, "swipe": draw_swipe, "result": draw_result,
            "restore": draw_restore}
 

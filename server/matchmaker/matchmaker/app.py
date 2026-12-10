@@ -71,9 +71,11 @@ Server to client:
     {"t": "profile", "profile": {"kid", "payload", "sig"}}   (right after welcome, and on {"t": "profile"})
     {"t": "history", "games": ["mame:sf2ce", ...]}   (its last 50 different games online, the newest first:
                                                       after the profile, and again when it starts one)
-    {"t": "error", "code": "banned" | "nick" | "secret" | "signups" | "hello" | "version"}
+    {"t": "error", "code": "banned" | "nick" | "secret" | "signups" | "hello" | "version" | "update"}
                           (banned also brings "until": when it ends, epoch seconds, or null: for good;
-                           a ban made while it is online closes its connection, then this)
+                           a ban made while it is online closes its connection, then this.
+                           update brings "need": the FliperOS update everyone online is at; the
+                           hello's "level" is below it, or missing: levels.py)
     {"t": "counts", "games": {"mame:sf2ce": {"players": 5, "looking": 2}}}
     {"t": "room", "game": "mame:sf2ce", "players": [...]}
     {"t": "pong", "n": 1}
@@ -134,6 +136,7 @@ from .ledger import GENESIS, Ledger
 from .results import Results
 from .parties import Parties, clean_signal
 from .netlogs import Netlogs, clean_key as clean_log_key
+from .levels import Levels, fetch as fetch_levels
 from .turn import Turn, TurnError
 from .store import HW_SIGNUPS, REPORT_REASONS, Store
 
@@ -197,8 +200,11 @@ log = logging.getLogger("matchmaker")
 
 
 class Server:
-    def __init__(self, db_path=":memory:", clock=time.monotonic, signer=None, turn=None):
+    def __init__(self, db_path=":memory:", clock=time.monotonic, signer=None, turn=None, levels=None):
         self.store = Store(db_path)
+        # (the update everyone online must be at: off unless given, main() turns it on)
+        self.levels = levels or Levels(enabled=False)
+        self.levels_reading = False
         self.hub = Hub()
         # (the party ids from the clock: never one of a duel kept from before a restart)
         self.parties = Parties(self.hub, card=self.card, start=int(time.time()) << 8)
@@ -310,6 +316,10 @@ class Server:
             return None
         if msg.get("v") != PROTOCOL:
             await self.send(ws, {"t": "error", "code": "version"})
+            return None
+        need = self.levels.refuse(msg.get("level"))
+        if need is not None:
+            await self.send(ws, {"t": "error", "code": "update", "need": need})
             return None
         try:
             khash = identity.key_hash(msg.get("secret"))
@@ -573,6 +583,9 @@ class Server:
         while True:
             await asyncio.sleep(TICK)
             await self.flush()
+            if self.levels.enabled and self.levels.due() and not self.levels_reading:
+                self.levels_reading = True
+                asyncio.create_task(self.read_levels())
             if self.clock() - checked >= BAN_CHECK:
                 checked = self.clock()
                 await self.kick_banned()
@@ -586,6 +599,16 @@ class Server:
                     self.netlogs.prune()
                     self.check_integrity()
                     asyncio.create_task(self.telegram_snapshot())
+
+    async def read_levels(self):
+        """The update list again (levels.py), off the event loop."""
+        try:
+            self.levels.update(await asyncio.to_thread(fetch_levels))
+        except Exception as e:
+            log.warning("update list not read: %s", e)
+            self.levels.failed()
+        finally:
+            self.levels_reading = False
 
     def take_sample(self):
         """The online count of the minute (the admin's charts)."""
@@ -626,10 +649,11 @@ def http_for(server):
     return http
 
 
-async def run(host="0.0.0.0", port=8080, db_path=":memory:", ready=None, admin_port=None, access=None):
+async def run(host="0.0.0.0", port=8080, db_path=":memory:", ready=None, admin_port=None, access=None, levels=None):
     """The server; with admin_port, the admin area too (adminweb.py), behind
-    Cloudflare Access (access.Access; from the environment by default)."""
-    server = Server(db_path)
+    Cloudflare Access (access.Access; from the environment by default). With
+    levels, only cabinets at the newest FliperOS update get in (levels.py)."""
+    server = Server(db_path, levels=levels)
     async with contextlib.AsyncExitStack() as stack:
         ws_server = await stack.enter_async_context(
             serve(server.handler, host, port, process_request=http_for(server), max_size=MAX_MESSAGE,
@@ -655,7 +679,7 @@ def main():
     data = os.environ.get("DATA_DIR", "/data")
     os.makedirs(data, exist_ok=True)
     asyncio.run(run(port=int(os.environ.get("PORT", "8080")), db_path=os.path.join(data, "matchmaker.db"),
-                    admin_port=int(os.environ.get("ADMIN_PORT", "8081"))))
+                    admin_port=int(os.environ.get("ADMIN_PORT", "8081")), levels=Levels()))
 
 
 if __name__ == "__main__":

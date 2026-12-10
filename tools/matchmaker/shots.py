@@ -576,6 +576,7 @@ def shots(out, art, logos=None):
     online.changed.set()
     mm.tick(real_time.monotonic())
     save(mm, "12b-offline-banned")
+    update_shots(make, save)
     mm, online = make()
     mm.overlay = None
     online.state["status"] = "offline"
@@ -589,6 +590,28 @@ def shots(out, art, logos=None):
     pin_shots(make, save)
     switch_frames(prog, make, out)
     globe_frames(make, out)
+
+
+def update_shots(make, save):
+    """Everyone online on the newest update: UPDATE NEEDED, the bar, UP TO
+    DATE, UPDATE FAILED and ALMOST THERE (12c..12g)."""
+    mm, _ = make()
+    mm.overlay = None
+    mm.update_info = {"level": 136, "latest": 137, "reboot": False}
+    mm.offline, mm.offline_choice, mm.screen = "update", 0, "offline"
+    save(mm, "12c-update-needed")
+    mm.screen = "updating"
+    mm.upd = {"pct": 46, "msg": "UPDATE 137: MATCHMAKER: THE WHOLE LOG OF EACH ONLINE GAME GOES TO THE SERVER",
+              "rc": None, "reboot": False, "level": None, "applied": False}
+    save(mm, "12d-updating", now=0.5)
+    mm.screen = "updated"
+    mm.upd.update(pct=100, rc=0, applied=True, level=137)
+    save(mm, "12e-up-to-date")
+    mm.offline, mm.offline_choice, mm.screen = "updatefail", 0, "offline"
+    save(mm, "12f-update-failed")
+    mm.update_info = {"level": 137, "latest": 138, "reboot": False}
+    mm.offline = "updatewait"
+    save(mm, "12g-update-almost-there")
 
 
 def globe_frames(make, out):

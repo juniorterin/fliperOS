@@ -1146,11 +1146,13 @@ if [[ -x "$root/usr/bin/zsh" ]]; then
 fi
 # fliperos-setup sem senha tambem cobre o --session-start/--session-end que
 # o fliperos-session chama em volta do launcher (governador da CPU), e o
-# fliperos-online-tunnel, o WireGuard da party online do Matchmaker. O 440 da
-# vez anterior nao deixa um usuario comum reescrever (os testes): sai antes.
+# fliperos-online-tunnel, o WireGuard da party online do Matchmaker, e o
+# fliperos-update, que o Matchmaker roda ao entrar (todos online jogam o update
+# mais novo: goto latest). O 440 da vez anterior nao deixa um usuario comum
+# reescrever (os testes): sai antes.
 rm -f "$root/etc/sudoers.d/fliperos-setup"
 cat > "$root/etc/sudoers.d/fliperos-setup" << 'EOF'
-fliperos ALL=(root) NOPASSWD: /usr/local/bin/fliperos-setup, /usr/bin/setterm, /usr/bin/plymouth quit, /usr/local/sbin/fliperos-online-tunnel
+fliperos ALL=(root) NOPASSWD: /usr/local/bin/fliperos-setup, /usr/bin/setterm, /usr/bin/plymouth quit, /usr/local/sbin/fliperos-online-tunnel, /opt/fliperos/bin/fliperos-update
 EOF
 chmod 440 "$root/etc/sudoers.d/fliperos-setup"
 

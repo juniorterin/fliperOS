@@ -132,6 +132,14 @@ GO_INTRO = 1.6
 # As telas de antes da sala (abrindo, conectando, a lista por baixo): vindo
 # do frontend, nelas so a tela grande (mmview.draw_early).
 EARLY_SCREENS = ("loading", "checking", "home")
+# Todos online jogam o mesmo FliperOS: ao entrar, um gabinete abaixo do update
+# mais novo se atualiza antes (fliperos-update goto latest, como root pelo
+# sudoers do fliperos-rootfs.sh) e o Matchmaker reabre com o codigo novo (ou o
+# computador reinicia, se o update pede). O servidor recusa os outros
+# ({"code": "update"}, levels.py dele).
+UPDATE_BIN = os.environ.get("FLIPEROS_UPDATE_BIN", "/opt/fliperos/bin/fliperos-update")
+UPDATE_KINDS = ("update", "updatefail", "updatewait")   # os avisos do update (mmview.OFFLINE_TEXT)
+UPDATED_WAIT = 2.5      # s na tela UP TO DATE antes de reabrir (ou reiniciar)
 SOLO_NOTICE = 15.0      # o aviso de um favorito no jogo da espera, sem ninguem segurar START
 # As cartas do duelo (o swipe): embaixo da tira dos sistemas fica a fileira
 # DUEL (como a PHYSICAL MEDIA do frontend). Parado nela SWIPE_WAIT s, a tela
@@ -333,7 +341,8 @@ class Matchmaker(fefront.Frontend):
     STRIP_ROW = True                 # a fileira DUEL embaixo da tira dos sistemas (feview.draw_ribbon)
     EXIT_QUESTION = "LEAVE THE MATCHMAKER?"   # a pergunta de sair (feview.draw_exit)
 
-    def __init__(self, args, library=None, online=None, check=None, netplay_core=None, nick=None, prober=None, host=None):
+    def __init__(self, args, library=None, online=None, check=None, netplay_core=None, nick=None, prober=None, host=None,
+                 update_check=None, update_run=None):
         import felink
         import feonline
         import feping
@@ -355,6 +364,13 @@ class Matchmaker(fefront.Frontend):
         self.library = library
         self.netplay_core = netplay_core or felink.netplay_core
         self.check_fn = check or feonline.check
+        # O update antes de jogar online (update_needed, run_update; os testes trocam).
+        self.update_check_fn = update_check or (self.update_needed if check is None else (lambda: None))
+        self.update_run_fn = update_run or self.run_update
+        self.update_given = update_run is not None
+        self.update_info = None         # {"level", "latest", "reboot"}: o que falta
+        self.upd = None                 # o update rodando: {"pct", "msg", "rc", "reboot", "level", "applied"}
+        self.upd_at = None              # quando ficou UP TO DATE
         self.nick = nick
         self.online = online
         self.online_given = online is not None
@@ -1025,9 +1041,19 @@ class Matchmaker(fefront.Frontend):
             self.result = self.check_fn()
         except Exception:
             self.result = "server"
+        if self.result == "ok":
+            try:
+                need = self.update_check_fn()
+            except Exception:
+                need = None
+            if need:
+                self.update_info, self.result = need, "update"
 
     def finish_check(self):
         result = self.result
+        if result == "update":
+            self.offline, self.offline_choice, self.screen = "update", 0, "offline"
+            return
         if result != "ok":
             self.offline, self.offline_choice = result if result in self.mmv.OFFLINE_TEXT else "server", 0
             self.screen = "offline"
@@ -2626,6 +2652,8 @@ class Matchmaker(fefront.Frontend):
             if a in ("b2", "esc"):
                 self.ask_exit()
             return None
+        if self.screen in ("updating", "updated"):
+            return None                     # (um update nao para no meio: nenhum botao sai daqui)
         if self.screen == "offline":
             if a in ("left", "right"):
                 self.offline_choice = 1 - self.offline_choice
@@ -2635,6 +2663,9 @@ class Matchmaker(fefront.Frontend):
                     return None
                 if self.offline == "nick":
                     self.open_nick_keyboard()   # o servidor nao aceitou o apelido: outro
+                    return None
+                if self.offline in ("update", "updatefail"):
+                    self.begin_update()
                     return None
                 self.begin_check()
             elif a in ("b2", "esc"):
@@ -2701,6 +2732,8 @@ class Matchmaker(fefront.Frontend):
         if self.screen == "checking" and self.worker is not None and not self.worker.is_alive():
             self.worker = None
             self.finish_check()
+        if self.screen in ("updating", "updated"):
+            self.update_tick(now)
         self.show_guide()                   # (o que esperava a pergunta de sair fechar)
         self.prober_tick()
         self.take_messages(now)
@@ -2760,6 +2793,8 @@ class Matchmaker(fefront.Frontend):
             self.refresh()
             if self.status() == "refused" and self.renaming is not None:
                 self.nick_refused()             # o apelido novo nao passou: o de antes
+            elif self.status() == "refused" and self.screen in ("home", "lobby") and self.snap.get("error") == "update":
+                self.refused_update(self.snap.get("need"))
             elif self.status() == "refused" and self.screen in ("home", "lobby"):
                 code = self.snap.get("error") if self.snap.get("error") in ("nick", "banned") else "refused"
                 self.offline, self.offline_choice, self.screen = code, 0, "offline"
@@ -2830,6 +2865,132 @@ class Matchmaker(fefront.Frontend):
         if self.duel is not None:
             # DUEL!: as luvas entram e se tocam, os dois nomes, o jogo e o FT (a sala por baixo).
             self.mmv.draw_duel(self, self.back, now)
+
+    # ── O update antes de jogar online ──
+    def update_needed(self):
+        """{"level", "latest", "reboot"} quando este gabinete nao esta no
+        update mais novo, ou None (em dia, ou sem como saber: o servidor
+        confere de novo). reboot: algum dos que faltam pede reiniciar."""
+        try:
+            out = subprocess.run([UPDATE_BIN, "versions"], capture_output=True, text=True, timeout=40).stdout
+        except (OSError, subprocess.SubprocessError):
+            return None
+        info, reboot = {}, False
+        for line in out.splitlines():
+            parts = line.split("\t")
+            if len(parts) >= 3:
+                reboot = reboot or (parts[1] == "newer" and parts[2] == "yes")
+            elif "=" in line:
+                k, _, v = line.partition("=")
+                info[k] = v.strip()
+        try:
+            level, latest = int(info.get("level", "")), int(info.get("latest", ""))
+        except ValueError:
+            return None
+        return {"level": level, "latest": latest, "reboot": reboot} if level < latest else None
+
+    def refused_update(self, need):
+        """O servidor nao deixou entrar: ele quer o update NEED (os updates
+        sairam enquanto o Matchmaker estava aberto, ou a conferencia ao abrir
+        nao conseguiu ler a lista)."""
+        if self.online is not None and not self.online_given:
+            self.online.stop()
+            self.online = None
+        level = self.fo.update_level()
+        self.update_info = {"level": level, "latest": need if isinstance(need, int) else None, "reboot": False}
+        self.offline, self.offline_choice, self.screen = "update", 0, "offline"
+
+    def begin_update(self):
+        """UPDATE: o gabinete vai ao update mais novo numa thread (a tela
+        UPDATING mostra a barra do fliperos-update)."""
+        self.screen = "updating"
+        self.upd = {"pct": 0, "msg": "READING THE UPDATE LIST", "rc": None, "reboot": False, "level": None,
+                    "applied": False}
+        if self.online is not None and not self.online_given:
+            self.online.stop()          # (recusado, ou ja conectado vindo do frontend: reconecta depois)
+            self.online = None
+        if self.shot:
+            if self.update_given:
+                self.update_run_fn(self.upd)        # (os testes: o update falso, na hora)
+            return
+        threading.Thread(target=self.update_run_fn, args=(self.upd,), daemon=True).start()
+
+    def run_update(self, upd):
+        """fliperos-update goto latest --progress, como root: as linhas "@step
+        N texto" e "@msg texto" vao para a barra; o resultado diz se algo
+        entrou, o nivel e se pede reiniciar. Por fim upd["rc"]."""
+        import tempfile
+        run_dir = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"     # (o root nao escreve num arquivo do usuario no /tmp)
+        fd, result = tempfile.mkstemp(prefix="fliperos-update-", suffix=".txt", dir=run_dir)
+        os.close(fd)
+        rc, lines = 1, []
+        try:
+            proc = subprocess.Popen(["sudo", "-n", UPDATE_BIN, "goto", "latest", "--progress", "--result", result],
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            for line in proc.stdout:
+                line = line.strip()
+                if line.startswith("@step "):
+                    head, _, text = line[6:].partition(" ")
+                    if head.isdigit():
+                        upd["pct"] = min(100, int(head))
+                    if text:
+                        upd["msg"] = text.upper()
+                elif line.startswith("@msg "):
+                    upd["msg"] = line[5:].upper()
+            rc = proc.wait()
+            with open(result, encoding="utf-8", errors="replace") as f:
+                lines = f.read().splitlines()
+        except OSError:
+            rc = 1
+        finally:
+            try:
+                os.unlink(result)
+            except OSError:
+                pass
+        for line in lines:
+            parts = line.split("\t")
+            if parts[0] in ("applied", "back") and len(parts) >= 3:
+                upd["applied"] = True
+                upd["reboot"] = upd["reboot"] or parts[2] == "yes"
+            elif line.startswith("level="):
+                upd["level"] = int(line[6:]) if line[6:].isdigit() else None
+        upd["rc"] = rc
+
+    def update_tick(self, now):
+        """O update acabou: UP TO DATE e reabre (ou reinicia); falhou, o
+        aviso; nada entrou e o servidor quer um mais novo, ALMOST THERE."""
+        upd = self.upd
+        if self.screen == "updating" and upd is not None and upd["rc"] is not None:
+            if upd["rc"] != 0:
+                self.offline, self.offline_choice, self.screen = "updatefail", 0, "offline"
+            elif not upd["applied"]:
+                need = (self.update_info or {}).get("latest")
+                if isinstance(need, int) and (upd["level"] or 0) < need:
+                    self.offline, self.offline_choice, self.screen = "updatewait", 0, "offline"
+                else:
+                    self.begin_check()  # (ja estava em dia: conecta)
+            else:
+                self.screen, self.upd_at = "updated", now
+        elif self.screen == "updated" and self.upd_at is not None and now - self.upd_at >= UPDATED_WAIT:
+            self.upd_at = None
+            if upd is not None and upd["reboot"]:
+                self.reboot_now()
+            else:
+                self.restart_program()
+
+    def reboot_now(self):
+        subprocess.Popen(["systemctl", "reboot"])
+
+    def restart_program(self):
+        """O Matchmaker (e o frontend em volta dele) de novo, com o codigo que o
+        update trouxe: o mesmo processo, os mesmos argumentos."""
+        if self.online is not None:
+            self.online.stop()
+        try:
+            self.pg.quit()
+        except Exception:
+            pass
+        os.execv(sys.executable, [sys.executable] + sys.argv)
 
     def early(self):
         """Vindo do frontend e ainda sem a sala: a tela grande (draw_early)."""
