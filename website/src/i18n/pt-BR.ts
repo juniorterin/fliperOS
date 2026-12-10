@@ -1185,7 +1185,7 @@ const ptBR: Messages = {
         title: 'Matchmaker (jogo online)',
         paragraphs: [
           'O Matchmaker só se conecta quando você o abre. O servidor guarda o apelido e a tag (NICK#tag) da sua identidade, um resumo da chave secreta (nunca a chave), os resultados das partidas e os recordes, os últimos jogos online, as denúncias feitas e recebidas, o horário de cada conexão e quanto do relay da Cloudflare foi usado. O endereço IP de uma identidade nova fica guardado por 7 dias, só para limitar o cadastro em massa. Os jogos passam direto de um gabinete para o outro, não pelo servidor.',
-          'Depois de cada jogo online, o gabinete manda ao servidor como a rede andou nele: um resumo (ping, travadas, se a ligação foi direta ou pelo relay, cabo ou Wi-Fi), guardado por 30 dias, e, nos jogos do GroovyMAME, o log inteiro da partida, quadro a quadro (o tempo de cada quadro, as esperas, o ping e as somas de conferência do jogo), guardado por 7 dias. Eles servem só para descobrir por que uma partida travou ou saiu de sincronia e melhorar o jogo online. O log não tem nome, endereço nem arquivos seus.',
+          'Depois de cada jogo online, o gabinete manda ao servidor como a rede andou nele: um resumo (ping, travadas, se a ligação foi direta ou pelo relay, cabo ou Wi-Fi), guardado por 30 dias, e o log inteiro da partida, quadro a quadro (o tempo de cada quadro, as esperas, os rollbacks, o ping e, no GroovyMAME, as somas de conferência do jogo), guardado por 7 dias. Eles servem só para descobrir por que uma partida travou ou saiu de sincronia e melhorar o jogo online. O log não tem nome, endereço nem arquivos seus.',
         ],
       },
       {

@@ -1184,7 +1184,7 @@ const enUS = {
         title: 'Matchmaker (online play)',
         paragraphs: [
           'The Matchmaker connects only while you have it open. The server keeps your identity’s nickname and tag (NICK#tag), a hash of its secret key (never the key), match results and records, the last games played online, reports made and received, the time of each connection and how much of the Cloudflare relay was used. The IP address of a new identity is kept for 7 days, only to limit mass sign-ups. Games go straight from one cabinet to the other, not through the server.',
-          'After each online game, the cabinet sends the server how the network went in it: a summary (ping, hitches, whether the link was direct or through the relay, cable or Wi-Fi), kept for 30 days, and, in GroovyMAME games, the whole log of the match, frame by frame (each frame’s time, the waits, the ping and the game’s check sums), kept for 7 days. They are used only to find out why a match stuttered or went out of sync and to make online play better. The log holds no name, address or files of yours.',
+          'After each online game, the cabinet sends the server how the network went in it: a summary (ping, hitches, whether the link was direct or through the relay, cable or Wi-Fi), kept for 30 days, and the whole log of the match, frame by frame (each frame’s time, the waits, the rollbacks, the ping and, in GroovyMAME, the game’s check sums), kept for 7 days. They are used only to find out why a match stuttered or went out of sync and to make online play better. The log holds no name, address or files of yours.',
         ],
       },
       {
