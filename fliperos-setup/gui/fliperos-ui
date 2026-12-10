@@ -38,6 +38,7 @@ import types
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+import fedmd  # noqa: E402  (o selo DMD dos jogos com cena do ArcadeDMD)
 
 PARTS = ("frontend",)          # so o frontend tem tema (o Matchmaker e o menu do Setup nao)
 FPS = 60
@@ -906,6 +907,9 @@ class Backend:
         out = {"id": "%s:%s" % (key, g["Name"]), "name": g["Name"], "system": key,
                "favourite": g.get("Favourite") == "1", "played": int(g.get("PlayedCount") or 0),
                "playtime": int(g.get("PlayedTime") or 0), "art": art}
+        # O selo DMD: um jogo com cena do ArcadeDMD (gui/fedmd.py).
+        if fedmd.has_dmd(g):
+            out["dmd"] = True
         for field, src in GAME_FIELDS:
             v = g.get(src)
             if v not in (None, ""):

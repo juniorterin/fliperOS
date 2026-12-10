@@ -90,7 +90,8 @@ marquee_overlay_enabled() {
 # (config/fliperos-dmd), a abertura NOW PLAYING em 3D, o que fica durante o
 # jogo, os recordes e o placar versus (config/fliperos-marquee). Chaves
 # marquee_theme, marquee_intro, marquee_show, marquee_hiscores e
-# marquee_scoreboard do fliperos.conf.
+# marquee_scoreboard do fliperos.conf. marquee_arcadedmd: o ArcadeDMD
+# (config/fliperos-arcadedmd), ligado por padrao.
 MARQUEE_CMD=${MARQUEE_CMD:-${FLIPEROS_BIN:-/opt/fliperos/bin}/fliperos-marquee}
 
 # marquee_themes: "tema|nome|o que faz", o padrao primeiro.
@@ -203,6 +204,8 @@ settings_list_marquee() {
     "$(marquee_get hiscores)"
   printf 'marquee_scoreboard|Marquee|Versus scoreboard|choice|%s|on=On;off=Off|In a versus game the marquee shows the wins and the points of each side; the first to (FT) needs it.\n' \
     "$(marquee_get scoreboard)"
+  printf 'marquee_arcadedmd|Marquee|Live score (ArcadeDMD)|choice|%s|on=On;off=Off|In the MAME and RetroArch games ArcadeDMD knows, their live score, lives and credits on the LED marquee, with a scene for each game (downloaded and kept up to date from github.com/Byoyoyo/ArcadeDMD). Never in Matchmaker matches.\n' \
+    "$(marquee_get arcadedmd)"
   printf 'marquee_fit|Marquee|Art size|choice|%s|contain=Whole art;cover=Fill the marquee|The game art on the ZeDMD: whole, with black bars when its shape is not 4:1, or filling the whole marquee without stretching (the cut follows the logo).\n' \
     "$(marquee_get fit)"
   # Colours decide o resto: no Original a saturacao e o metodo dela (a arte
@@ -538,7 +541,7 @@ settings_set() {
       [[ $value == art || $value == title ]] || return 2
       conf_set marquee_show "$value"
       ;;
-    marquee_intro | marquee_hiscores | marquee_scoreboard)
+    marquee_intro | marquee_hiscores | marquee_scoreboard | marquee_arcadedmd)
       [[ $value == on || $value == off ]] || return 2
       conf_set "$key" "$value"
       ;;

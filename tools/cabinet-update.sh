@@ -139,6 +139,8 @@ packages=(usbutils systemd-timesyncd p7zip-full gnome-software gnome-software-pl
 packages+=(python3-pygame xclip)
 # O logotipo escrito dos sistemas no frontend (config/fliperos-syslogo).
 packages+=(python3-pil)
+# A porta serial do Pixelcade no ArcadeDMD (config/fliperos-arcadedmd).
+packages+=(python3-serial)
 # O controle como mouse (config/fliperos-deskpad) e o teclado na tela do
 # desktop, o Onboard (config/fliperos-onboard.gschema.override).
 packages+=(python3-xlib python3-gi gir1.2-atspi-2.0 at-spi2-core libatk-adaptor xdotool onboard)

@@ -306,6 +306,13 @@ ln -sfn /etc/systemd/system/fliperos-doflinx.service \
 install -Dm755 "$src/config/fliperos-dmd" "$root/opt/fliperos/bin/fliperos-dmd"
 # As cenas do Matchmaker no ZeDMD (fliperos-dmd mm), carregadas pelo fliperos-dmd.
 install -Dm755 "$src/config/fliperos-dmd-mm" "$root/opt/fliperos/bin/fliperos-dmd-mm"
+# O ArcadeDMD (placar, vidas e creditos ao vivo no ZeDMD e no Pixelcade): a
+# licenca dele nao deixa redistribuir, entao so a ponte vem daqui; o servico
+# baixa o release oficial para ~/arcadedmd e o atualiza sozinho.
+install -Dm755 "$src/config/fliperos-arcadedmd" "$root/opt/fliperos/bin/fliperos-arcadedmd"
+install -Dm644 "$src/config/fliperos-arcadedmd.service" "$root/etc/systemd/system/fliperos-arcadedmd.service"
+ln -sfn /etc/systemd/system/fliperos-arcadedmd.service \
+  "$root/etc/systemd/system/multi-user.target.wants/fliperos-arcadedmd.service"
 # O logotipo escrito de cada sistema no marquee, da fonte do tema Arcadeflow
 # (que o Setup baixa: nada dele vem na imagem).
 install -Dm755 "$src/config/fliperos-syslogo" "$root/opt/fliperos/bin/fliperos-syslogo"

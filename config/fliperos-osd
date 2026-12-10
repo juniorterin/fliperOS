@@ -1689,7 +1689,7 @@ class Menu:
         return rows
 
     # ── Marquee (o Setup > Marquee no OSD) ──
-    MARQUEE_KEYS = ("marquee_theme", "marquee_intro", "marquee_show", "marquee_hiscores")
+    MARQUEE_KEYS = ("marquee_theme", "marquee_intro", "marquee_show", "marquee_hiscores", "marquee_arcadedmd")
     MARQUEE_IMAGE_KEYS = ("marquee_fit", "marquee_mode", "marquee_logo", "marquee_sat_method", "marquee_mono")
     MARQUEE_SCORE_KEYS = ("marquee_scoreboard", "versus_ft")
 

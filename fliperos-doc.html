@@ -2415,8 +2415,16 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <td>Only controller things, and only when there is something to set: <strong>GunCon 2</strong> (while the light gun is connected) and <strong>Joystick to keyboard</strong> (in a custom game). See <a href="#On-screen-menu-controller-configuration">Controller configuration</a></td>
 </tr>
 <tr>
+<td><strong>Marquee</strong></td>
+<td>Only while a marquee is connected (a ZeDMD or a Pixelcade): the whole <a href="#LED-displays-setup--marquee">Setup &gt; Marquee</a>. See <a href="#On-screen-menu-marquee">Marquee</a></td>
+</tr>
+<tr>
 <td><strong>Media capture</strong></td>
 <td>In a game: records the game's art for the frontend, as the scraper would. <strong>Thumbnail</strong> takes a picture of the screen (<code>~/media/snap/&lt;folder&gt;/&lt;game&gt;.png</code>, always 4:3). <strong>Preview video (30 s)</strong> records 30 seconds at 60 fps with the game's sound (<code>~/media/preview/&lt;folder&gt;/&lt;game&gt;.mp4</code>; the sound needs the live screen's sound on, otherwise the file has a silent track). The menu closes first so it is not in the picture, a blue bar says "Recording 30 s", then "saved" (or why it failed), and the menu shortcut stays off while it records. The game is found in the frontend's lists the same way the web panel finds it; a program that is in no games folder has no capture</td>
+</tr>
+<tr>
+<td><strong>Sonar</strong></td>
+<td>On or off, in a game opened from the frontend with the <a href="#Matchmaker-the-sonar">sonar</a> (the bridge to the Matchmaker); the menu stays open</td>
 </tr>
 <tr>
 <td><strong>Close OSD menu</strong></td>
@@ -2428,7 +2436,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 </tr>
 </tbody>
 </table>
-<p>Over a frontend there is no Emulator menu nor Quit.</p>
+<p>Over a frontend there is no Emulator menu nor Quit. In a game the <a href="#Matchmaker">Matchmaker</a> opened while its party waits, the waiting bar shows over the menu.</p>
 <h2 id="On-screen-menu-video-configuration">Video configuration</h2>
 <p>Only video settings: picture, geometry, colour, scanlines and the profile they are saved to. Everything about controllers is in <a href="#On-screen-menu-controller-configuration">Controller configuration</a>.</p>
 <table>
@@ -2478,6 +2486,39 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 </tbody>
 </table>
 <p><strong>Save</strong> and <strong>Back</strong> are at the bottom. Leaving without saving puts everything back (the 16:9 crop is written at once, not by Save).</p>
+<h2 id="On-screen-menu-marquee">Marquee</h2>
+<p>The same settings as <a href="#LED-displays-setup--marquee">Setup &gt; Marquee</a>, with the game open. They are not part of the video profiles: each change is saved at once and stays when the menu closes.</p>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>When it shows</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Game name</strong>, <strong>NOW PLAYING 3D intro</strong>, <strong>During the game</strong>, <strong>High scores</strong></td>
+<td>Always</td>
+<td>How the next game opens on the marquee</td>
+</tr>
+<tr>
+<td><strong>Images</strong></td>
+<td>Always</td>
+<td>Art size and colours; in Original, saturation (the logo standing out) and its method; in Monochrome, its colour. Changing Colours swaps those rows at once. Only the game art changes, and the ZeDMD shows it with each new value as you go</td>
+</tr>
+<tr>
+<td><strong>Scoreboard</strong></td>
+<td>In a game the scoreboard can read (a Fightcade detector, Keisho or a line of the table)</td>
+<td>The versus scoreboard and first to (FT). The player names are set in the Setup or the web panel</td>
+</tr>
+<tr>
+<td><strong>Replay the opening</strong></td>
+<td>Always</td>
+<td>The open game's opening again on the marquee, as it is set now</td>
+</tr>
+</tbody>
+</table>
 <h2 id="On-screen-menu-controller-configuration">Controller configuration</h2>
 <table>
 <thead>
@@ -2556,12 +2597,13 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <h3 id="On-screen-menu-guncon-2">GunCon 2</h3>
 <p>The light gun's screen flash and its timing: <strong>Screen flash</strong>, flash brightness, flash wait, dark hold, edge band, off-screen reload and the defaults. Adjust them while you shoot at the game itself. See <a href="#Light-guns">Light guns</a>.</p>
 <h2 id="On-screen-menu-bars-that-dont-take-the-controls">Bars that don't take the controls</h2>
-<p>Two bars show over the game for a few seconds, without opening the menu:</p>
+<p>Bars show over the game, without opening the menu:</p>
 <ul>
 <li><strong>Volume</strong>, for 2 seconds, when a volume key is pressed.</li>
+<li><strong>Online</strong>: WAITING FOR AN OPPONENT for 10 seconds when the <a href="#Matchmaker">Matchmaker</a> host plays while it waits, and the <a href="#Matchmaker-the-sonar">sonar</a> notice of a party in a favourite (hold START to go in). The achievements wait while it shows.</li>
 <li><strong>Achievements</strong>, for 5 seconds, when you unlock a <a href="#RetroAchievements">RetroAchievements</a> achievement: the trophy with a ring that draws itself, the title (it scrolls when it doesn't fit) and a green line that empties.</li>
 </ul>
-<p>Both follow the game's frame, so they fit any resolution and a vertical monitor. Below 200 pixels wide or tall, the achievements bar gets lower, with a smaller trophy.</p>
+<p>They follow the game's frame, so they fit any resolution and a vertical monitor. Below 200 pixels wide or tall, the achievements bar gets lower, with a smaller trophy.</p>
 <h2 id="On-screen-menu-where-it-opens">Where it opens</h2>
 <p>Only over programs drawn through FliperOS's OpenGL or Vulkan layer: the emulators, the frontends and Wine games (once Wine is installed from the Extras, which also builds the 32-bit layer). Nothing opens on the LXDE desktop, in the Setup or in Fightcade, and the controls stay with the program.</p>
 <p>If the layer can't draw (a card below OpenGL 3), the controls come back at once.</p>
@@ -3692,7 +3734,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <h1 id="FliperOS-frontend">FliperOS frontend</h1>
 <p>The game list that opens at power on: FliperOS's own frontend, in the look of the Setup menu (Press Start 2P, Dracula colours, the animated background), drawn for the tube at 320x240. It comes in the image, and it is the default launcher.</p>
 <p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/anim/frontend-list.webp" width="480" alt="The FliperOS frontend: game list"></p>
-<p>The buttons and their shortcuts have their own page: <a href="#Frontend-controls">Frontend controls</a>.</p>
+<p>The buttons and their shortcuts have their own page: <a href="#Frontend-controls">Frontend controls</a>. The frontend can also be drawn by an HTML theme, yours or someone else's (beta): <a href="#Themes">Themes</a>.</p>
 <h2 id="FliperOS-frontend-the-system-strip">The system strip</h2>
 <p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/anim/frontend-systems.webp" width="480" alt="The system strip of the frontend"></p>
 <p>Each games folder is a system, and <strong>Arcade</strong> has all the arcade folders together. The systems are a strip of tiles, each with the system's written logo (NAOMI, ATOMISWAVE, SEGA MODEL 3…) and the emulator's icon on its corner.</p>
@@ -3886,6 +3928,10 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <td>On (default), the power button closes the open game; off, it does nothing during a game (<a href="#Power-and-volume-buttons">Power and volume buttons</a>)</td>
 </tr>
 <tr>
+<td><strong>SONAR</strong></td>
+<td>The bridge to the <a href="#Matchmaker">Matchmaker</a> for a casual match online. On, while you play the cabinet is on the Matchmaker's server and a party in a favourite shows a notice (hold START to go in); see <a href="#Matchmaker-the-sonar">The sonar</a>. The frontend also asks every time it opens with the internet</td>
+</tr>
+<tr>
 <td><strong>COMMERCIAL MODE</strong></td>
 <td>Play by the time bought with coins (below)</td>
 </tr>
@@ -3965,6 +4011,8 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <ul>
 <li><code>fliperos-setup/gui/fliperos-frontend</code> (Python and pygame), with its modules in the same folder: <code>feview.py</code> (drawing, animations, rolling text), <code>fedata.py</code> (lists, favourites, stats), <code>feinput.py</code> (controls), <code>femedia.py</code> (physical media), <code>fecheevos.py</code> (achievements), <code>felink.py</code> (link and party), <code>fepads.py</code> (joypad drawings), <code>fenamco.py</code> (Namco 246/256 packs), <code>febios.py</code> (the BIOS box), <code>feharvest.py</code> (the automatic scrape), <code>fevideo.py</code> (videos), <code>fesound.py</code> (sounds and music). It is the <code>fliperos</code> row of <code>config/fliperos-sessions.conf</code>.</li>
 <li><strong>Lists:</strong> FliperOS's own, in <code>~/.local/share/fliperos/lists</code> (Attract-Mode's romlist format; Attract-Mode Plus is optional). Arcade lists carry the name, year, manufacturer, clones and category from MAME's XML (<code>fliperos-romclean romlist</code>). When the frontend opens, and whenever a games folder changes, it asks the Setup to redo them in the background (<code>fliperos-setup --romlists</code>); the first time, GroovyMAME's <code>-listxml</code> is read once (about a minute). The other systems' lists are read in the background, neighbours first, and the game counts are kept in <code>~/.cache/fliperos/frontend-counts.json</code>.</li>
+<li><strong>Real names of console and FBNeo games:</strong> those folders have no list with titles, so a game used to show its file name (<code>16mj.zip</code>, <code>nes/10yardfight.zip</code>). The same <code>fliperos-setup --romlists</code> runs <code>fliperos-web --names</code>, which gives each file its real name: FBNeo sets by set name from FBNeo's own DATs (one per system; the subfolder picks it, the top folder and <code>arcade/</code> use the arcade one); console games by CRC in libretro-database's No-Intro DATs, the way RetroArch names its playlists (the CRC inside a <code>.zip</code> comes from the zip itself; a copier or iNES header is skipped; a MAME software-list dump in pieces, <code>p0.u1</code> + <code>p1.u2</code>, is joined); what the CRC doesn't find, by set name in MAME's software lists (GroovyMAME's <code>hash/snes.xml</code> and others). The result is <code>~/.local/share/fliperos/lists/&lt;system&gt;.names</code>; a title from a list, the Scraper or <strong>Rename</strong> still wins. The DATs are kept 30 days in <code>~/.cache/fliperos/dats</code>, with each file's CRC (by size and date, so the next run only reads new files). A No-Intro name also picks the libretro-thumbnails pictures. MAME arcade folders are left out: their list already has the names. On a SNES folder of 3,444 MAME software-list zips, 97% got their name (23 s the first time, half a second after).</li>
+<li><strong>Data from the Scraper:</strong> the year, maker, genre, players and description that Skyscraper fetched (the Setup's <strong>Scrape with a site</strong>, or the frontend's own auto-scrape for console games, see <a href="#Scraper">Scraper</a>) go into <code>~/.local/share/fliperos/lists/&lt;system&gt;.meta</code>, which the frontend reads with the lists.</li>
 <li><strong>Favourites</strong> are <code>~/.config/fliperos/favourites</code>, the same file as the web panel's; hidden games <code>~/.config/fliperos/hidden</code>; play statistics (RECENT, Most Played) <code>~/.local/share/fliperos/stats</code>, independent of Attract-Mode. <strong>CLASSIFY</strong> writes <code>~/media/info/&lt;folder&gt;/&lt;set&gt;.user.json</code>. Every option is saved at once in <code>~/.config/fliperos/frontend.json</code> (the transitions as <code>transitions</code>).</li>
 <li><strong>System logos</strong> are drawn with Arcadeflow's logo font and system table, which ship in the image (<code>config/syslogo</code>) with its author's permission, made once and kept in <code>~/.cache/fliperos/syslogo</code>. A system the font does not have can bring its own logo as a PNG (white on a transparent background) in <code>config/syslogo/extra/NAME.png</code>, named after the system in lowercase with the rest as <code>-</code>: the Sega Chihiro has <code>sega-chihiro.png</code>, its board's own mark taken from the boot screen (<code>tools/make-chihiro-logo.py</code>). That PNG wins over the font logo of the same name, and over a generic nickname such as "arcade" (without it the Sega Chihiro was drawn as ARCADE); its date goes into the cache name, so a logo made before is replaced by itself. A system with neither gets a square tile with the emulator's icon and its name.</li>
 <li><strong>Icons</strong> are Arcadeflow's, shipped in <code>fliperos-setup/gui/icons/metapics</code>.</li>
@@ -3977,6 +4025,742 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <li><strong>A missing emulator</strong> is installed by <code>fliperos-setup --emulator-ensure</code>.</li>
 </ul>
 <p>See also: <a href="#Frontend-controls">Frontend controls</a>, <a href="#Frontends">Frontends</a>, <a href="#Web-panel">Web panel</a>.</p>
+<h1 id="Themes">Themes</h1>
+<p>The <a href="#FliperOS-frontend">FliperOS frontend</a> can be drawn by a <strong>theme</strong>: a folder with HTML, CSS and JavaScript that the cabinet opens in a small built-in browser (Qt WebEngine, the graphics card draws it, no desktop). Anyone can make one and share it as a <code>NAME.fliperos-theme.zip</code>. This is <strong>beta</strong>. The classic frontend stays, and it opens by itself when a theme does not.</p>
+<p>FliperOS comes with <strong>Esqueleto</strong>, the example theme: it does everything the default theme does (three views, groups, clones, filters, the game menu, transitions, letter mode, attract mode, music) in a 16-bit look of its own, with its own icons, system logos, fonts, sounds and music. It is the starting point for your own theme: it uses every part of the SDK, each explained where it is used, and its <code>README.md</code> is a tour with recipes (a palette, a background, a transition, a view, a Tab option, your own sounds and icons).</p>
+<h2 id="Themes-turning-it-on">Turning it on</h2>
+<p><strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Engine</strong> picks <strong>HTML themes (beta)</strong> or <strong>Classic</strong>. In the <a href="#Web-panel">web panel</a> it is <strong>Setup &gt; Games &gt; Themes</strong>. It counts the next time the frontend opens.</p>
+<p>The engine needs the Qt WebEngine packages. They come with the ISO and with the System Update. Without them the item says so.</p>
+<h2 id="Themes-installing-a-theme">Installing a theme</h2>
+<p>Any of these installs it:</p>
+<ul>
+<li><strong>Drop the zip in the <code>themes</code> folder.</strong> Over the network it is the <code>themes</code> share (<code>\\fliperos\themes</code>), or <code>~/themes</code> on the cabinet. It installs by itself in a few seconds, into <code>themes/&lt;id&gt;/</code>, and the zip goes away. A zip still being copied is left alone until it is complete.</li>
+<li><strong>Send it from the web panel</strong>, in Setup &gt; Games &gt; Themes: send or drag the zip, and it installs at once.</li>
+<li><strong>Double-click it on the <a href="#Desktop">desktop</a>.</strong></li>
+<li><strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Install the themes in the themes folder now</strong> does the drop at once.</li>
+</ul>
+<p>Installing does not switch to the theme. Choose it in the frontend, in <strong>Tab &gt; Frontend options &gt; Theme</strong> (left and right go through the installed themes, button 1 switches), in <strong>Setup &gt; Games &gt; Frontend &gt; Themes</strong> or in the web panel. A new version of a theme replaces the old folder whole; the theme's settings stay.</p>
+<h2 id="Themes-the-tab-menu">The Tab menu</h2>
+<p><strong>Tab</strong> opens the FliperOS menu, and it is the same in every theme: <strong>Game options</strong> (classify, rename, scrape, hide and delete the game), <strong>Theme options</strong> and <strong>Frontend options</strong> (the theme, clones, folders, hidden games, controls, sounds, the power button, commercial mode and the minutes per coin), with the same screens behind them. Only the lines of <strong>Theme options</strong> change from one theme to another: each theme lists its own.</p>
+<h2 id="Themes-theme-options">Theme options</h2>
+<p>Each theme has its own options, in <strong>Tab &gt; Theme options</strong>, kept for that theme: in the default theme, <strong>View</strong> (list, full screen or grid), <strong>Transition</strong> (the animation of each view) and <strong>Theme sounds</strong>. With <strong>Theme sounds</strong> on (the default), the sounds the theme brings play instead of the ones in <strong>Tab &gt; Frontend options &gt; Frontend sounds</strong>, and its music instead of the frontend music; the volume of each sound is still the one set there. Frontend sounds shows the sounds the theme is replacing (THEME: and the file name). A theme without sounds of its own says NONE.</p>
+<p>A zip that is refused stays in the folder with a <code>NAME.fliperos-theme.zip.erro.txt</code> beside it, saying why (in Portuguese and English). The web panel shows the reason too, with a button to remove the zip. A refused zip is not tried again until it changes.</p>
+<p>To uninstall, delete the theme's folder in <code>themes</code>, or use <strong>Delete a theme</strong> in the Setup or the web panel. The themes that come with FliperOS cannot be deleted.</p>
+<h2 id="Themes-making-a-theme">Making a theme</h2>
+<p>The quickest start: <strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Copy a theme to make your own</strong>, pick Esqueleto and give it a name. The copy goes to <code>themes/&lt;your-name&gt;/</code>, and you can edit it over the network with any text editor. Choose it in the same menu.</p>
+<p>While your theme is on screen, <strong>saving a file reloads it</strong> on the cabinet in a few seconds, at the same place in the list.</p>
+<h3 id="Themes-the-theme-simulator">The theme simulator</h3>
+<p><strong>Web panel &gt; Setup &gt; Games &gt; Themes &gt; Theme simulator</strong> opens a theme on a PC, with made-up games, and its files in an editor:</p>
+<ul>
+<li><strong>States.</strong> Switches for what the page can be asked to show: the monitor (horizontal or vertical), the games with or without a picture (or with a broken picture file), a logo, a video, a text, their data, as favourites or recent games, with achievements (for every game, or for one you pick); the RECENT and FAVOURITES groups, folders and clones; systems without their written logo; another cabinet on the network with link marks and open parties; a drive with a disc; commercial mode with time or without. Buttons press the controller's buttons (the game menu, filters, the view, the Tab menu, letter mode...), open each of FliperOS's screens (the link's waiting room, the copy, the disc's card, the delete question...) and send the events (a notice, a new track, a coin). A switch that changes the games opens the page again, at the same game.</li>
+<li><strong>Preview.</strong> The theme's page as the tube shows it, with a controller below it (or the keyboard: arrows, Enter for button 1, Backspace for button 2, Tab, S for Start, F for favourite). Hover a part to see its name; click it to write a CSS rule for it. <strong>Scanlines</strong> draws the tube's lines over it.</li>
+<li><strong>Editor.</strong> Every text file of the theme. A CSS change shows at once; an HTML, JavaScript or JSON change opens the page again. CSS completion knows the page's ids and classes, JavaScript completion the SDK; a colour square before each colour opens a colour picker; the editor warns about syntax errors, CSS the cabinet's browser does not know and addresses outside the cabinet. The parts the CSS rule under the cursor selects light up in the preview. <strong>Elements</strong> lists the ids and classes the page has now; <strong>Files</strong> lists the theme's files and takes pictures, fonts, sounds and videos dropped on it.</li>
+</ul>
+<p>The changes are kept in that browser until <strong>Save on the cabinet</strong> writes them to the theme (a theme that comes with FliperOS is copied to <code>themes/</code> first, with the name you give). <strong>Download .zip</strong> makes the theme's zip with the changes. The theme's code runs in the simulator as on the cabinet, closed in: it never reaches the web panel (see <a href="#Themes-security">Security</a>).</p>
+<h3 id="Themes-with-claude">With Claude</h3>
+<p>The copy comes with a <strong>Claude skill</strong> for making themes, in the hidden folder <code>.claude/skills/fliperos-theme/</code> of your theme. It teaches Claude this page, the rules of the tube (320x240, crisp motion, no internet, memory) and a checklist, so you can just say what you want ("a list on the left like a VHS menu, green on black") and look at the result on the cabinet.</p>
+<ul>
+<li><strong>Claude Code</strong>: open your theme's folder (the <code>themes</code> share, <code>\\fliperos\themes\&lt;your-name&gt;</code>) and ask. The skill is found by itself.</li>
+<li><strong>Claude Code, from the internet</strong>: the skill is also in the FliperOS repository. Paste this to install it and start:</li>
+</ul>
+<p><code>Install the FliperOS theme skill: download
+  https://raw.githubusercontent.com/juniorterin/fliperOS/main/fliperos-setup/gui/theme-skill/fliperos-theme/SKILL.md
+  to ~/.claude/skills/fliperos-theme/SKILL.md and
+  https://raw.githubusercontent.com/juniorterin/fliperOS/main/fliperos-setup/gui/theme-skill/fliperos-theme/references/themes-api.md
+  to ~/.claude/skills/fliperos-theme/references/themes-api.md.
+  Then use it to make me a FliperOS theme in this folder: a list on the left
+  like a VHS menu, green on black, with the game's picture on the right.</code>
+- <strong>claude.ai</strong> or the Claude app: zip the <code>fliperos-theme</code> folder from <code>.claude/skills/</code> and add it in <strong>Settings &gt; Capabilities &gt; Skills</strong>; then upload or paste your theme's files.
+- A theme that did not come from a copy gets it with <code>/opt/fliperos/bin/fliperos-theme skill ~/themes/&lt;id&gt;</code>.</p>
+<p>The skill <strong>updates itself</strong>: each time it is used, it first fetches its newest copy from the repository and, if it changed, replaces itself (in Claude Code) or follows the new text (in claude.ai). Without internet it goes on with the copy it has. The skill stays out of the zip when you share the theme.</p>
+<p>A theme is a folder:</p>
+<pre><code>neon/
+├─ theme.json
+├─ frontend/
+│  ├─ index.html
+│  ├─ style.css
+│  └─ main.js
+├─ preview.png
+└─ snd/move.wav
+</code></pre>
+<p>To share it, zip the folder. The zip may have <code>theme.json</code> at the top or everything inside one folder, as a zip made by right-clicking the folder does. On the cabinet, <code>/opt/fliperos/bin/fliperos-theme pack ~/themes/neon</code> makes the zip and checks it the same way the installer does.</p>
+<h3 id="Themes-themejson">theme.json</h3>
+<pre><code class="language-json">{
+  &quot;id&quot;: &quot;neon&quot;,
+  &quot;name&quot;: &quot;Neon&quot;,
+  &quot;version&quot;: &quot;1.0&quot;,
+  &quot;author&quot;: &quot;Your name&quot;,
+  &quot;api&quot;: 1,
+  &quot;parts&quot;: { &quot;frontend&quot;: &quot;frontend/index.html&quot; },
+  &quot;screen&quot;: &quot;320x240&quot;,
+  &quot;vertical&quot;: false,
+  &quot;sounds&quot;: { &quot;move&quot;: &quot;snd/move.wav&quot; },
+  &quot;music&quot;: [&quot;music/a.ogg&quot;],
+  &quot;preview&quot;: &quot;preview.png&quot;,
+  &quot;description&quot;: { &quot;en&quot;: &quot;Bright and loud.&quot;, &quot;pt&quot;: &quot;Claro e barulhento.&quot; }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>The folder name on the cabinet: lowercase letters, digits and <code>-</code>, up to 40. Not <code>fliperos</code> (the default theme). A theme with the <code>id</code> of one that comes with FliperOS takes its place.</td>
+</tr>
+<tr>
+<td><code>name</code>, <code>version</code>, <code>author</code></td>
+<td>Shown in the Setup and the web panel.</td>
+</tr>
+<tr>
+<td><code>api</code></td>
+<td>The SDK version the theme was written for. Today it is <code>1</code>. A newer number is refused until the cabinet is updated.</td>
+</tr>
+<tr>
+<td><code>parts</code></td>
+<td>The page of the theme: <code>frontend</code>. Only the frontend has themes; the Matchmaker and the Setup menu always look the same.</td>
+</tr>
+<tr>
+<td><code>screen</code></td>
+<td><code>320x240</code> (default): the page is 320x240 and the cabinet scales it to the tube with sharp pixels. <code>native</code>: the page is the size of the screen mode.</td>
+</tr>
+<tr>
+<td><code>vertical</code></td>
+<td><code>true</code> if the theme also works on a <a href="#Monitors">vertical monitor</a>, where the page is 240x320. Without it, a vertical cabinet opens a theme that does (Esqueleto).</td>
+</tr>
+<tr>
+<td><code>sounds</code></td>
+<td>Your sounds for the events <code>move</code>, <code>enter</code>, <code>back</code>, <code>open</code>, <code>close</code> and <code>alert</code>. With the theme's <strong>Theme sounds</strong> option on (the default) they play instead of the frontend sounds, at the volume set in Frontend sounds.</td>
+</tr>
+<tr>
+<td><code>music</code></td>
+<td>Background music: with <strong>Theme sounds</strong> on, the folder of these files plays instead of the frontend music.</td>
+</tr>
+<tr>
+<td><code>preview</code></td>
+<td>A picture of the theme (PNG, JPEG, GIF or WebP, ideally 320x240), shown in the web panel.</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>A line or two, per language.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="Themes-the-rules">The rules</h3>
+<ul>
+<li><strong>No internet.</strong> The page can only load files from its own theme and from the cabinet's SDK. Every other address, on the internet or on your home network, is blocked. Fonts, pictures and libraries go inside the theme.</li>
+<li><strong>Safe code.</strong> The installer reads the theme's code and refuses what only malware needs (see <a href="#Themes-security">Security</a>).</li>
+<li><strong>Only web files:</strong> html, css, js, json, txt, md, png, jpg, gif, webp, svg, ico, bmp, ttf, otf, woff, woff2, wav, ogg, mp3, opus, flac, webm and mp4. Hidden files and folders (<code>.git</code>) are left out. No links, no passwords on the zip.</li>
+<li><strong>Up to 300 MB and 4000 files.</strong></li>
+<li><strong>The browser is Chromium 87</strong> (Qt 5.15). Modern JavaScript works (modules, async, classes). These CSS features do <strong>not</strong>: <code>:has()</code>, <code>aspect-ratio</code>, container queries and nested CSS.</li>
+<li><strong>Call <code>fliperos.ready()</code> within 8 seconds</strong> of opening. Without it FliperOS thinks the theme is broken and opens the next one: your choice, then the default, then the classic frontend.</li>
+</ul>
+<h2 id="Themes-the-sdk">The SDK</h2>
+<p>Every theme loads the cabinet's SDK and talks to FliperOS only through it:</p>
+<pre><code class="language-html">&lt;script src=&quot;/sdk/fliperos.js&quot;&gt;&lt;/script&gt;
+&lt;script src=&quot;main.js&quot;&gt;&lt;/script&gt;
+</code></pre>
+<pre><code class="language-js">fliperos.start().then(async boot =&gt; {
+  const systems = await fliperos.library.categories();
+  const list = await fliperos.library.games(systems[0].key);
+  draw(list.items);
+  fliperos.ready();
+});
+
+fliperos.input.on(ev =&gt; {
+  if (ev.type !== &quot;press&quot;) return;
+  if (ev.action === &quot;down&quot;) move(1);
+  if (ev.action === &quot;b1&quot;) fliperos.launch(current().id);
+});
+</code></pre>
+<h3 id="Themes-starting">Starting</h3>
+<p><code>fliperos.start()</code> connects to the cabinet and gives <code>boot</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>api</code></td>
+<td>The SDK version of the cabinet (<code>1</code>)</td>
+</tr>
+<tr>
+<td><code>part</code></td>
+<td><code>frontend</code></td>
+</tr>
+<tr>
+<td><code>theme</code></td>
+<td><code>{id, name, version, settings}</code>: <code>settings</code> is what the theme saved with <code>fliperos.settings.set</code></td>
+</tr>
+<tr>
+<td><code>screen</code></td>
+<td><code>{width, height, vertical, orientation, native}</code>: 320x240, or 240x320 on a vertical monitor (<code>orientation</code> says which way it turns); <code>native</code> when theme.json asks for <code>"screen": "native"</code></td>
+</tr>
+<tr>
+<td><code>lang</code></td>
+<td>The language of the cabinet (<code>en</code>, <code>pt</code>...)</td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td>The FliperOS version</td>
+</tr>
+<tr>
+<td><code>state</code></td>
+<td>What the theme saved before the last game (see below)</td>
+</tr>
+<tr>
+<td><code>returned</code></td>
+<td>The id of the game that just closed, or <code>null</code></td>
+</tr>
+<tr>
+<td><code>first</code></td>
+<td><code>true</code> on the first page of this frontend session, <code>false</code> when coming back from a game: the default theme shows the controls guide only then</td>
+</tr>
+<tr>
+<td><code>frontend</code></td>
+<td>What the classic frontend keeps in <code>frontend.json</code>, so a theme can open where it was and follow the Frontend options: <code>mode</code> (the view), <code>category</code> and <code>game</code> (where the cursor was), <code>positions</code> (the cursor in each system), <code>filters</code> and <code>control_filters</code> (each system's filter and control type), <code>clones</code> (show clones), <code>folders</code> (group by folder), <code>transitions</code>, <code>power_exit</code>, <code>coin_minutes</code></td>
+</tr>
+<tr>
+<td><code>commercial</code>, <code>credit</code></td>
+<td>Commercial mode is on, and the seconds of credit left (<code>null</code> when it is off)</td>
+</tr>
+<tr>
+<td><code>sounds</code></td>
+<td>The Frontend sounds state (see <a href="#Themes-sound-settings-and-news">Sound</a>)</td>
+</tr>
+<tr>
+<td><code>link</code>, <code>media</code>, <code>flow</code></td>
+<td>The network for playing with other cabinets, the CD/DVD drives and cartridge readers, and the FliperOS screen open now (see <a href="#Themes-link-party-and-physical-media">Link, party and physical media</a>)</td>
+</tr>
+</tbody>
+</table>
+<p><code>fliperos.ready()</code> says the first screen is drawn.</p>
+<p>The screen is always the same 320x240 page, whatever the tube shows (240p, 480i, 31 kHz, a 1280x480 Intel mode): FliperOS scales it with sharp pixels, turns it for a vertical monitor and applies the anti-flicker, colour and scanline settings. A theme never needs to know the video mode.</p>
+<h3 id="Themes-controls">Controls</h3>
+<p><code>fliperos.input.on(fn)</code> gets every button, already translated by <a href="#Button-mapping">Button mapping</a> and <a href="#Frontend-controls">Frontend controls</a>, from joysticks and the keyboard alike. <code>ev.type</code> is <code>press</code> or <code>release</code>; <code>ev.action</code> is one of:</p>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Meaning in the default theme</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>up</code> <code>down</code> <code>left</code> <code>right</code></td>
+<td>Move. Held, they repeat faster and faster: <code>ev.repeat</code> is true, <code>ev.held</code> the seconds held and <code>ev.count</code> the repeats</td>
+</tr>
+<tr>
+<td><code>b1</code></td>
+<td>Choose, play</td>
+</tr>
+<tr>
+<td><code>b2</code></td>
+<td>Back</td>
+</tr>
+<tr>
+<td><code>b3</code> <code>b6</code></td>
+<td>Page up and down</td>
+</tr>
+<tr>
+<td><code>b4</code></td>
+<td>Favourite</td>
+</tr>
+<tr>
+<td><code>b5</code></td>
+<td>Filters</td>
+</tr>
+<tr>
+<td><code>start</code></td>
+<td>Change the view</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>Options</td>
+</tr>
+<tr>
+<td><code>coin</code></td>
+<td>Insert coin</td>
+</tr>
+<tr>
+<td><code>esc</code>, <code>delete</code>, <code>backspace</code>, <code>char:X</code></td>
+<td>Only from a real keyboard. <code>char:X</code> comes while <code>fliperos.input.text(true)</code> is on</td>
+</tr>
+</tbody>
+</table>
+<p><code>fliperos.input.held("b1")</code> says for how many seconds a button has been held (or <code>null</code>). <code>fliperos.input.off(fn)</code> stops a function from getting them. <code>fliperos.input.repeat</code> holds the numbers of the repeat (<code>{first: 0.4, rate0: 6, rate1: 30, fast: 3}</code>: it starts after <code>first</code> seconds, at <code>rate0</code> a second, faster up to <code>rate1</code> at <code>fast</code> seconds; the same as the classic frontend), for a theme that repeats by itself. <code>fliperos.input.text(true)</code> turns typing on: the keyboard's letters come as <code>char:X</code>. <code>fliperos.input.press("down")</code> fakes a press on your page only, to try the theme in a PC browser without the cabinet's controls. Holding Esc on a keyboard for 3 seconds always closes the frontend, whatever the theme does.</p>
+<h3 id="Themes-the-games">The games</h3>
+<ul>
+<li><code>fliperos.library.categories()</code>: the systems, <code>[{key, name, arcade, platform, count, icon, logo, system}]</code>. <code>key</code> is the system's folder (<code>mame</code>, <code>batocera/snes</code>...), <code>count</code> its number of games (<code>null</code> until it was counted once), <code>icon</code> the name of its emulator's icon and <code>logo</code> the name of its written logo (both drawn by FliperOS: see <a href="#Themes-fliperos-pictures-fonts-and-libraries">FliperOS pictures</a>). <code>system</code> is what FliperOS knows about it (<code>null</code> for a group of your own games): <code>type</code> (<code>arcade</code>, <code>console</code>, <code>computer</code>, <code>handheld</code>, <code>pinball</code>, <code>collection</code>, <code>other</code>), <code>maker</code> (who made the hardware), <code>year</code>, <code>label</code> (its full name), <code>short</code>, <code>display</code> (<code>crt</code> or <code>lcd</code>), <code>resolution</code>, <code>vertical</code>, <code>media</code> (<code>rom</code>, <code>disc</code>, <code>folder</code>, <code>file</code>), <code>control</code> and <code>controllers</code>. Esqueleto's <code>js/catalog.js</code> and README show what a theme can make of it: kinds of system, its own logos, every tag of a game, logos for the companies.</li>
+<li><code>fliperos.library.games(key, filter, ctrl)</code>: <code>{key, generation, items, recent}</code>, without the hidden games. <code>filter</code> is a filter's name and <code>ctrl</code> a control type, both from <code>fliperos.library.filtersOf(key)</code> (leave them out for all the games). <code>recent</code> lists the ids of the last games played; <code>generation</code> changes whenever the lists change.</li>
+<li><code>fliperos.library.filtersOf(key)</code>: the filter menu of a system, <code>{items, present, ctrls}</code>: all the filters, the ones that have games in this system, and the control types of its games (joystick, lightgun, wheel...). <code>fliperos.library.filters()</code> gives only the names of all the filters.</li>
+<li><code>fliperos.library.game(id)</code>: one game, plus <code>text</code>, its history (the start of the arcade-history the scrape saved, or <code>~/media/texto</code>).</li>
+<li><code>fliperos.favourite(id, on)</code> adds or removes the star.</li>
+<li><code>fliperos.launch(id)</code> plays the game. The page closes while it runs and opens again when it ends, with <code>boot.returned</code>. FliperOS checks first, as the classic frontend does: without credit in commercial mode it sends a <code>credit</code> event and the <code>INSERT COIN</code> notice; when something is missing to open the game (a Namco game still packed, a RetroArch core or an emulator not installed, a Sega Chihiro disc not prepared) it shows its progress bar first, as a <a href="#Themes-link-party-and-physical-media">FliperOS screen</a>, and the game opens when it ends.</li>
+</ul>
+<p><strong>A game</strong> has these fields:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td><code>SYSTEM:FILE</code>, the same everywhere in the SDK</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>The file (the MAME set, the ROM without its extension)</td>
+</tr>
+<tr>
+<td><code>system</code></td>
+<td>The system's <code>key</code></td>
+</tr>
+<tr>
+<td><code>title</code></td>
+<td>The name to show (the file name when nothing better is known)</td>
+</tr>
+<tr>
+<td><code>favourite</code>, <code>played</code>, <code>playtime</code></td>
+<td>The star, how many times it was played and the seconds played</td>
+</tr>
+<tr>
+<td><code>art</code></td>
+<td>Letters for the media it has (below): <code>"sbv"</code> has a snap, a box and a video</td>
+</tr>
+<tr>
+<td><code>year</code>, <code>manufacturer</code></td>
+<td>When known. <code>manufacturer</code> may name several companies: <code>Capcom / Sega</code></td>
+</tr>
+<tr>
+<td><code>players</code>, <code>buttons</code>, <code>control</code></td>
+<td>From MAME's lists and the ROM packs: <code>2P SIM</code>, <code>6</code>, <code>joystick (8-way)</code>, <code>lightgun</code>...</td>
+</tr>
+<tr>
+<td><code>category</code></td>
+<td>The genre, <code>Fighter / Versus</code> (genre / subgenre)</td>
+</tr>
+<tr>
+<td><code>cloneof</code></td>
+<td>The parent's <code>name</code>, for a clone</td>
+</tr>
+<tr>
+<td><code>rotation</code></td>
+<td><code>90</code> or <code>270</code> for a vertical game</td>
+</tr>
+<tr>
+<td><code>folder</code></td>
+<td>The subfolder it is in (with Group by folder)</td>
+</tr>
+<tr>
+<td><code>series</code></td>
+<td>The series it belongs to</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>MAME's emulation status: <code>good</code>, <code>imperfect</code>, <code>preliminary</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Media.</strong> <code>fliperos.library.media(game, kind)</code> gives the address of a game's picture, video or text, for an <code>&lt;img&gt;</code> or <code>&lt;video&gt;</code>, or <code>null</code> when <code>art</code> says the game does not have it. A clone without its own uses its parent's. Each kind has a folder per system, named after the game's file (<code>~/media/snap/mame/sf2.png</code>; pictures may be PNG, JPEG, WebP or GIF).</p>
+<table>
+<thead>
+<tr>
+<th><code>kind</code></th>
+<th>Letter in <code>art</code></th>
+<th>What it is</th>
+<th>Folder</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>snap</code></td>
+<td><code>s</code></td>
+<td>A screenshot</td>
+<td><code>~/media/snap/SYSTEM/FILE.png</code></td>
+</tr>
+<tr>
+<td><code>box</code></td>
+<td><code>b</code></td>
+<td>The box, or the arcade flyer</td>
+<td><code>~/media/box</code></td>
+</tr>
+<tr>
+<td><code>logo</code></td>
+<td><code>l</code></td>
+<td>The game's logo (wheel), transparent</td>
+<td><code>~/media/logo</code></td>
+</tr>
+<tr>
+<td><code>marquee</code></td>
+<td><code>m</code></td>
+<td>The arcade marquee</td>
+<td><code>~/media/marquee</code></td>
+</tr>
+<tr>
+<td><code>dmd</code></td>
+<td><code>d</code></td>
+<td>The picture for a DMD (128x32)</td>
+<td><code>~/media/dmd</code></td>
+</tr>
+<tr>
+<td><code>title</code></td>
+<td><code>i</code></td>
+<td>The title screen</td>
+<td><code>~/media/title</code></td>
+</tr>
+<tr>
+<td><code>fanart</code></td>
+<td><code>f</code></td>
+<td>A background picture</td>
+<td><code>~/media/fanart</code></td>
+</tr>
+<tr>
+<td><code>preview</code></td>
+<td><code>v</code></td>
+<td>The preview video (MP4 H.264 or WebM: what Chromium 87 plays)</td>
+<td><code>~/media/preview</code></td>
+</tr>
+<tr>
+<td><code>texto</code></td>
+<td><code>t</code></td>
+<td>The game's text, plain</td>
+<td><code>~/media/texto</code></td>
+</tr>
+</tbody>
+</table>
+<p>The <a href="#Scraper">scraper</a> fills snap, box, logo, marquee and preview; title and fanart come only from what you put in those folders (or from Batocera's own folders on a disk with the Batocera filesystem, see <a href="#External-storage">External storage</a>). For long lists, take pictures and videos through the window below.</p>
+<p>A letter in <code>art</code> says a file is there, not that it opens: a broken download, or a web page saved as <code>.png</code>, is still a file. Give every picture box a <strong>placeholder</strong> for a game without a picture and for an <code>&lt;img&gt;</code> that fires <code>error</code>, so the tube never shows the browser's broken-image icon. It can be a video loop or a picture; Esqueleto's is a WebM (<code>placeholder/no-picture.webm</code>, see <code>PLACEHOLDER</code> and <code>showPicture()</code> in its <code>js/side.js</code>).</p>
+<h3 id="Themes-remembering-where-it-was">Remembering where it was</h3>
+<p>The page closes during a game. Give FliperOS a function that says where the theme is, and it is called before each game and on exit:</p>
+<pre><code class="language-js">fliperos.state.provider = () =&gt; ({ system: ui.system, game: current().id, view: ui.view });
+// on start:
+const was = boot.state;   // what the provider returned last time
+</code></pre>
+<p><code>fliperos.state.save(data)</code> keeps a state at once, <code>fliperos.state.flush()</code> calls the provider and keeps what it says (<code>launch</code> does it by itself), and <code>fliperos.state.load()</code> gives <code>boot.state</code> again. The state is kept per theme.</p>
+<p>To open on the same system and game as the classic frontend, and leave it where your theme was, use <code>boot.frontend</code> and write it back with <code>fliperos.call("frontend", {data: {category, game, positions, mode}})</code> (the default theme does this; the keys are the ones in <code>boot.frontend</code>, plus <code>commercial</code>).</p>
+<h3 id="Themes-the-tab-menu_1">The Tab menu</h3>
+<p><code>fliperos.menu.open({game, options, onOption, onLeave, background})</code> opens the FliperOS menu over your page (it is the same in every theme; your page keeps running behind it, darkened). While it is open the controls are its own. <code>options</code> are your lines of <strong>Theme options</strong>:</p>
+<pre><code class="language-js">const r = await fliperos.menu.open({
+  game: current(),                       // the game under your cursor, or null
+  options: [
+    { key: &quot;view&quot;, label: &quot;VIEW&quot;, values: [[&quot;list&quot;, &quot;LIST&quot;], [&quot;tiles&quot;, &quot;TILES&quot;]], value: ui.view },
+    { key: &quot;info&quot;, label: &quot;GAME INFO&quot;, action: true },   // a line that closes the menu and says so
+  ],
+  onOption(key, value) { /* apply it now, and keep it with fliperos.settings.set */ },
+});
+// r: {action, changed, frontend, refresh, keep, say}
+</code></pre>
+<p><code>fliperos.menu.game({game})</code> is the game menu, for button 1 on a game: the same in every theme (PLAY, FAVOURITE, ACHIEVEMENTS and MORE, with the game's page and its achievements list). When it closes, <code>r.action</code> is <code>"play"</code> if the game was chosen, and <code>r.frame</code> a picture of the menu at that moment: the animation of opening the game is yours (the default theme turns the TV off over its screen and the menu; Esqueleto grows into the picture and goes dark), and then you call <code>fliperos.launch(id)</code>. <code>r.favourite</code> says the star changed.</p>
+<p>Values that fit side by side are shown as chips, the others as one chip with arrows. When the menu closes, <code>r.refresh</code> says the games changed (hidden, renamed, deleted, classified: read them again, on <code>r.keep</code>), <code>r.changed</code> your options that changed (<code>{key: value}</code>), <code>r.frontend</code> the Frontend options that changed (<code>clones</code>, <code>folders</code>...), <code>r.action</code> the action line chosen and <code>r.say</code> a message still running (<code>[text, seconds]</code>), to show it yourself. <strong>Theme sounds</strong> and the theme switch come with the menu.</p>
+<p>The other two arguments of <code>menu.open</code>: <code>onLeave()</code> runs just before the person switches to another theme from the menu (keep your settings there), and <code>background(surface, t)</code> draws behind the full pages (Classify, Rename) on the menu's canvas; without it they get a dark background.</p>
+<p>To draw the game menu in your own style, as Esqueleto does, ask for its lines: <code>await fliperos.menu.items(game)</code> gives <code>[{kind, label}]</code> with <code>play</code>, <code>fav</code> (FAVOURITE or UNFAVOURITE), <code>cheevos</code> (only for a game with achievements) and <code>more</code>, in FliperOS's order and with its rules. Then do each one yourself: <code>fliperos.launch</code>, <code>fliperos.favourite</code>, <code>fliperos.library.achievements</code>, <code>fliperos.library.info</code>. <code>fliperos.menu.active</code> is <code>true</code> while the FliperOS menu is open.</p>
+<h3 id="Themes-only-what-is-on-screen">Only what is on screen</h3>
+<p>A system can have 20,000 games: keep in memory only what is on screen and near it. Call <code>fliperos.library.window(games, first, last, {kinds, before, after, videos})</code> whenever what is on screen changes, with the first and last game shown: the pictures of <code>kinds</code> (<code>["snap"]</code> by default) of 10 games before and 10 after stay downloaded and decoded, and the preview videos of 5 games before and 5 after are downloaded into memory, one at a time and the nearest first (so the page's other requests never wait behind them). What leaves the window is let go. Then take them from there:</p>
+<ul>
+<li><code>fliperos.library.image(game, kind)</code>: the picture, an <code>&lt;img&gt;</code> (use its <code>src</code>, or draw it).</li>
+<li><code>fliperos.library.video(game)</code>: the preview <code>&lt;video&gt;</code>, already loading and muted; put it in the page, unmute it and play it.</li>
+<li><code>fliperos.library.wanted(url)</code>: whether the window still keeps an address, to let go of your own caches too.</li>
+</ul>
+<p>The window fetches only the <code>kinds</code> you name (<code>["snap"]</code> when you name none). Without the window, <code>fliperos.library.media()</code> addresses work too, but nothing is let go for you.</p>
+<h3 id="Themes-fliperos-pictures-fonts-and-libraries">FliperOS pictures, fonts and libraries</h3>
+<p>A theme may use these from the cabinet without bringing its own copy:</p>
+<table>
+<thead>
+<tr>
+<th>Address</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fliperos.library.systemLogo(cat)</code> → <code>/sys/logo?name=NAME</code></td>
+<td>The system's written logo, as the classic frontend draws it (a transparent PNG)</td>
+</tr>
+<tr>
+<td><code>fliperos.library.systemIcon(cat)</code> → <code>/sys/icon?path=NAME.png</code></td>
+<td>The icon of the system's emulator (a PNG); also any picture of FliperOS's <code>gui/icons</code>, such as Arcadeflow's genre icons in <code>metapics/</code></td>
+</tr>
+<tr>
+<td><code>/sys/pad?name=PAD</code></td>
+<td>The joypad drawing of the controls guide (<code>fliperos.controls().pad.url</code>)</td>
+</tr>
+<tr>
+<td><code>/fonts/PressStart2P-Regular.ttf</code>, <code>/fonts/DejaVuSans-Bold.ttf</code></td>
+<td>The fonts of the classic frontend, for <code>@font-face</code></td>
+</tr>
+<tr>
+<td><code>/sdk/pixel/</code></td>
+<td>The default theme's drawing library: pygame's drawing on a canvas (<code>pg.js</code>), the pixel fonts and icons (<code>assets.js</code>, <code>theme.js</code>), the animated backgrounds, and the whole default frontend drawing (<code>view.js</code>)</td>
+</tr>
+<tr>
+<td><code>/sdk/menu/menu.js</code></td>
+<td>The Tab menu and the game menu (loaded by <code>fliperos.menu</code>, never by hand)</td>
+</tr>
+</tbody>
+</table>
+<p>The page can also use anything Chromium 87 has: canvas, WebGL (the default theme's water background is a shader), WebAudio, CSS animations, <code>&lt;video&gt;</code>.</p>
+<h3 id="Themes-link-party-and-physical-media">Link, party and physical media</h3>
+<p>FliperOS does the network, the drives and the waiting; the theme shows them. The same code as the classic frontend runs them (<a href="#Linked-cabinets">Linked cabinets</a>, <a href="#Physical-media">Physical media</a>).</p>
+<p><strong>The network.</strong> With a network cable to other FliperOS cabinets, a game can be played on several of them: a <strong>link</strong> (a game that links cabinets, as in the arcade: Daytona USA, a Street Fighter II tournament) or a <strong>party</strong> (net play, for more players than this cabinet has controllers).</p>
+<ul>
+<li><code>fliperos.link.state()</code> (also <code>boot.link</code>, and the <code>parties</code> event whenever it changes): <code>{available, others, players, parties}</code>. <code>available</code>: a network cable; <code>others</code>: another cabinet on it; <code>players</code>: the controllers here; <code>parties</code>: <code>[{id, host, game, used, max, state, joinable}]</code>, where <code>host</code> is the name of the cabinet that opened it, <code>game</code> the game's <code>id</code> in this cabinet's lists (<code>null</code> if this one does not have it), <code>used</code>/<code>max</code> the seats and <code>state</code> <code>lobby</code> or <code>playing</code>.</li>
+<li><code>fliperos.link.marks(key)</code>: the games of a system that link or party, <code>{id: {kind}}</code> with <code>kind</code> <code>link</code> or <code>net</code>. Empty without another cabinet on the network. Show them in the list (the default theme draws a globe, or two pads for a party, lit when someone plays it); put the games in <code>parties</code> at the top of the list, as the classic frontend does.</li>
+<li><code>fliperos.link.options(id)</code>: the game menu's link tiles, which come after PLAY: <code>[{kind, label, party, net, most, max}]</code>. <code>kind</code> is <code>join</code> (one per open party, with its <code>party</code>), <code>closed</code> (STARTED or FULL), <code>new</code> (one more party in a game that already has one) or <code>link</code> (LINK PLAY or PARTY PLAY: the first one). <code>most</code> is how many players this cabinet can bring to a party; let the person pick between 1 and <code>most</code> (left and right, below the tile, in the FliperOS game menu).</li>
+<li><code>fliperos.link.host(id, take)</code> opens the party, <code>fliperos.link.join(id, party, take)</code> joins one (<code>take</code>: the players this cabinet brings). From there FliperOS shows the screens: copying the game's files from the other cabinet when this one lacks them, the waiting room, and the game opens by itself on every cabinet at the same time. <code>fliperos.menu.game()</code> already does all of this for a theme that uses it.</li>
+</ul>
+<p><strong>The physical media.</strong> CD and DVD drives, and the Open Source Cartridge Reader:</p>
+<ul>
+<li><code>fliperos.media.devices()</code> (also <code>boot.media</code>, and the <code>media</code> event <code>{devices}</code> when a disc goes in or out): <code>[{key, kind, name, model, state, label}]</code>. <code>kind</code> is <code>cd</code> or <code>oscr</code>; <code>state</code> is <code>disc</code>, <code>empty</code>, <code>open</code>, <code>busy</code>, <code>noaccess</code> or, for the reader, <code>ready</code>; <code>label</code> is the word to show (DISC, EMPTY...).</li>
+<li><code>fliperos.media.open(key)</code> reads it, as button 1 on the drive in the classic frontend's PHYSICAL MEDIA row (down from the systems ribbon; Esqueleto opens a DRIVES box from its system banner). Then FliperOS shows the screens: reading the disc, its card (PLAY, EMULATOR, RIP TO FOLDER), the emulator list, the rip.</li>
+<li><strong>Boot from media</strong> (Setup &gt; Games &gt; Frontend) opens the theme on the screen that asks for a disc (<code>medianone</code>); button 2 goes to the game list.</li>
+</ul>
+<p><strong>FliperOS screens.</strong> While one is open, FliperOS takes the controls (no input reaches the page) and the theme only draws it. <code>boot.flow</code> and the <code>flow</code> event <code>{screen}</code> give it, <code>null</code> when none is open; <code>fliperos.flow.state()</code> asks for it. Every screen has <code>kind</code>, <code>title</code>, <code>lines</code> (text to show), <code>buttons</code> (<code>["b1:START", "b2:LEAVE"]</code>) and <code>progress</code> (0 to 1, or <code>null</code>), enough to show any of them in one simple box; each kind also has its own fields:</p>
+<table>
+<thead>
+<tr>
+<th><code>kind</code></th>
+<th>What it is</th>
+<th>Its own fields</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>lobby</code></td>
+<td>The link's waiting room</td>
+<td><code>game</code>, <code>net</code>, <code>role</code> (<code>host</code> or <code>guest</code>), <code>members [{number, name, take, first}]</code>, <code>number</code> (this cabinet), <code>min</code>, <code>max</code>, <code>fixed</code>, <code>ready</code>, <code>started</code>, <code>closed</code>, <code>slots</code>, <code>capacity</code>, <code>take</code>, <code>first</code>, <code>left</code> (seconds to start), <code>state</code> (WAITING, STARTING 3...), <code>can_start</code></td>
+</tr>
+<tr>
+<td><code>transfer</code></td>
+<td>Copying the game's files from the other cabinet</td>
+<td><code>game</code>, <code>host</code>, <code>done</code>, <code>total</code>, <code>file</code></td>
+</tr>
+<tr>
+<td><code>unpack</code></td>
+<td>What is missing to open a game: <code>what</code> is <code>unpack</code> (a Namco game), <code>core</code>, <code>emulator</code> or <code>chihiro</code></td>
+<td><code>game</code>, <code>name</code>, <code>done</code>, <code>total</code>, <code>file</code></td>
+</tr>
+<tr>
+<td><code>mediaload</code></td>
+<td>Reading a disc or a cartridge</td>
+<td><code>device</code>, <code>oscr</code>, <code>where</code>, <code>step</code></td>
+</tr>
+<tr>
+<td><code>mediacard</code></td>
+<td>The disc or cartridge read: PLAY, EMULATOR, RIP TO FOLDER</td>
+<td><code>device</code>, <code>oscr</code>, <code>sub</code>, <code>console</code>, <code>emulator</code>, <code>icon</code>, <code>dest</code>, <code>sel</code>, <code>tiles</code></td>
+</tr>
+<tr>
+<td><code>medialist</code></td>
+<td>Picking the emulator, or the RetroArch core</td>
+<td><code>head</code>, <code>note</code>, <code>rows [{label, icon, tag, current, more}]</code>, <code>sel</code></td>
+</tr>
+<tr>
+<td><code>mediacarts</code></td>
+<td>More than one cartridge in the reader</td>
+<td><code>device</code>, <code>carts [{title, system, console}]</code>, <code>sel</code></td>
+</tr>
+<tr>
+<td><code>mediarip</code></td>
+<td>The rip (or the cartridge dump)</td>
+<td><code>head</code>, <code>dest</code>, <code>step</code>, <code>done</code>, <code>total</code>, <code>play</code>, <code>oscr</code></td>
+</tr>
+<tr>
+<td><code>medianone</code></td>
+<td>Boot from media without a disc</td>
+<td><code>device</code>, <code>msg</code>, <code>sub</code>, <code>bad</code>, <code>cart</code>, <code>inserted</code></td>
+</tr>
+<tr>
+<td><code>storage</code></td>
+<td>A new disk: use it for the games?</td>
+<td><code>stage</code> (<code>ask</code>, <code>work</code>, <code>done</code>, <code>later</code>), <code>sel</code>, <code>disk</code>, <code>batocera</code>, <code>ok</code></td>
+</tr>
+<tr>
+<td><code>confirm</code></td>
+<td>FliperOS's own question before something that cannot be undone (deleting a game): YES or NO, NO chosen</td>
+<td><code>stage</code> (<code>ask</code>), <code>sel</code>; the same fields as <code>storage</code>, so a theme that draws the new disk's question draws this one</td>
+</tr>
+</tbody>
+</table>
+<p>Every screen also has <code>boot</code> (<code>true</code> in the boot from media). <code>fliperos.flow.act(action)</code> presses a button in the open screen: only for trying a theme in a PC browser, where <code>fliperos.input.press</code> reaches the page; on the cabinet the buttons of these screens come only from the controller. The default theme draws each screen as the classic frontend does (<code>/sdk/pixel/view.js</code>, <code>draw_flow_screen</code>); Esqueleto shows them in one HTML box (<code>js/link.js</code>, <code>drawFlow</code>).</p>
+<h3 id="Themes-sound-settings-and-news">Sound, settings and news</h3>
+<ul>
+<li><code>fliperos.sound("move")</code> plays one of the six events (the theme's own sound when <strong>Theme sounds</strong> is on). <code>fliperos.music.hold(true)</code> pauses the frontend music, for a video with sound; <code>false</code> resumes it.</li>
+<li><code>boot.sounds</code> and <code>fliperos.sounds(op, args)</code> are the Frontend sounds page: <code>{rows {key: [text, volume, replaced by the theme]}, music_pause, preview_volume, theme_sounds, theme_sounds_on}</code>, changed with <code>volume</code>, <code>reset</code>, <code>test</code>, <code>pause</code>, <code>pick</code>, <code>apply</code> and <code>play_file</code>. Use <code>preview_volume</code> for the volume of your preview <code>&lt;video&gt;</code>.</li>
+<li><code>fliperos.settings.get()</code> and <code>fliperos.settings.set({...})</code> keep the theme's own options (your Theme options) in <code>~/.config/fliperos/themes/&lt;id&gt;.json</code>. They survive a new version of the theme. One key is read by FliperOS too: <code>"sounds": false</code> turns <strong>Theme sounds</strong> off, and the frontend sounds play again.</li>
+<li><code>fliperos.status()</code> says what FliperOS is doing in the background: <code>{harvest {scanned, total, left, current, paused, packs}, bios {right, color, pct, info}}</code>, the auto scrape and the BIOS download (each <code>null</code> when there is nothing to show). The Tab menu already shows both.</li>
+<li><code>fliperos.marquee("logo", {name, before, step})</code> shows a system's logo on the marquee (Pixelcade, ZeDMD), <code>fliperos.marquee("screensaver", {on})</code> its screen saver and <code>fliperos.marquee("home")</code> the FliperOS animation when leaving. <code>fliperos.buzz("error")</code> gives a knock on a controller that vibrates.</li>
+<li><code>fliperos.on("notice", ev =&gt; show(ev.text, ev.seconds))</code>: a message to show (a theme installed, a game that cannot open, the lists being updated). <code>fliperos.on("art", ev =&gt; ...)</code>: the auto scrape brought new art for the games in <code>ev.items</code>. <code>fliperos.on("scraped", ev =&gt; ...)</code>: a game's scrape ended. <code>fliperos.on("library", ...)</code>: the games changed (a scrape, a new ROM); read them again. <code>fliperos.on("music", ev =&gt; ...)</code>: a new track started, <code>ev.title</code>. <code>fliperos.on("credit", ev =&gt; ...)</code>: in commercial mode, a coin went in (<code>ev.coin</code>, with the seconds <code>ev.left</code>) or a game was refused for lack of time (<code>ev.nag</code>). <code>fliperos.on("parties", ...)</code>, <code>fliperos.on("media", ...)</code> and <code>fliperos.on("flow", ...)</code>: the network, the drives and the FliperOS screen changed (see <a href="#Themes-link-party-and-physical-media">Link, party and physical media</a>). <code>fliperos.on("deleted", ev =&gt; ...)</code>: a game was deleted after FliperOS's own question (<code>ev.id</code>, <code>ev.files</code>; the <code>library</code> event follows). <code>fliperos.off(name, fn)</code> stops listening. When the theme's files change or another theme is chosen, the page reloads by itself, after <code>state.flush()</code>.</li>
+<li><code>fliperos.themes.list()</code> gives the installed themes that can draw this part, <code>[{id, name, version, author, vertical, description, active}]</code>, and <code>fliperos.themes.use(id)</code> switches to one: its page opens in place of yours. With them a theme can have its own theme menu.</li>
+<li><code>fliperos.controls()</code> gives the buttons of each function (the Frontend controls and the controller in use), to draw a controls guide: <code>kind</code> (<code>arcade</code> or <code>joypad</code>), <code>panel</code> and <code>count</code> (the panel layout and its number of buttons), <code>binds {function: {pad, joy}}</code> (<code>pad</code> is the panel button, <code>b1</code>..<code>b6</code>, <code>start</code>...; <code>joy</code> the joypad button), <code>where</code> (the place of each of the 6 buttons on the panel, from Buttons layout), <code>roles</code> (which joypad button accepts and which cancels), <code>joy_names</code> (how to write each joypad button), <code>joypad</code> and <code>pad {url, pos}</code> (the drawing of the joypad in use and where each button is on it).</li>
+<li><code>fliperos.library.info(id)</code>: the game's page, <code>{info {year, manufacturer, genre, nplayers, input_controls, serie, status, rate...}, description, sections [[title, text]], panel, arcade}</code>. For arcade games it comes from the Arcade Database (it can take a few seconds); <code>panel</code> is the button panel, 6 places (1-3 on top, 4-6 below), each <code>{button, label}</code> or <code>null</code>.</li>
+<li><code>fliperos.library.cheevos(id)</code>: <code>{have, total}</code> of RetroAchievements (<code>have</code> is <code>null</code> without an account, without achievements, or while still looking: ask again later). <code>fliperos.library.achievements(id)</code>: the list, <code>{list [{title, description, points, earned}], error}</code>.</li>
+<li><code>fliperos.library.scrape(id, auto)</code> looks the game's art up on the internet, through FliperOS. With <code>auto</code>, only what is missing, and not again for 30 days: the default theme does it for a game left under the cursor. The <code>scraped</code> event says when it ends.</li>
+<li><code>fliperos.exit()</code> closes the frontend. <code>fliperos.log(text)</code> writes to <code>/opt/fliperos/logs/fliperos-ui.log</code>, where the page's errors go too.</li>
+<li><code>fliperos.call(name, args)</code> is the plain call to the backend that all of the above use; the only one meant for themes directly is <code>"frontend"</code> (see <a href="#Themes-remembering-where-it-was">Remembering where it was</a>). <code>fliperos.api</code> is the SDK version and <code>fliperos.boot</code> the <code>boot</code> object.</li>
+</ul>
+<h2 id="Themes-everything-a-theme-can-show">Everything a theme can show</h2>
+<p>What the classic frontend shows, and where a theme gets it. Both themes that come with FliperOS do all of it; open their files to see how.</p>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>How</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Systems, with their logos and icons</td>
+<td><code>library.categories()</code>, <code>systemLogo()</code>, <code>systemIcon()</code>, <code>system</code> facts</td>
+</tr>
+<tr>
+<td>Switching systems, with the marquee following</td>
+<td><code>left</code>/<code>right</code>, <code>marquee("logo")</code></td>
+</tr>
+<tr>
+<td>The game list, by system, filter and control type</td>
+<td><code>library.games(key, filter, ctrl)</code>, <code>filtersOf()</code></td>
+</tr>
+<tr>
+<td>RECENT and FAVOURITES groups</td>
+<td><code>recent</code> of <code>games()</code>, <code>favourite</code> of each game</td>
+</tr>
+<tr>
+<td>Clones under their parent, a versions dialog</td>
+<td><code>cloneof</code>; <code>boot.frontend.clones</code> (show them or not)</td>
+</tr>
+<tr>
+<td>Folders (Group by folder)</td>
+<td><code>folder</code>; <code>boot.frontend.folders</code></td>
+</tr>
+<tr>
+<td>Hidden games</td>
+<td>left out of <code>games()</code> already; hiding is in the Tab menu</td>
+</tr>
+<tr>
+<td>Views (list, full screen, grid...) and their transitions</td>
+<td>your own, in Theme options (<code>menu.open</code> <code>options</code>)</td>
+</tr>
+<tr>
+<td>Pictures, logos, boxes, marquees, title screens, fanart</td>
+<td><code>library.media()</code>, <code>art</code>, the window</td>
+</tr>
+<tr>
+<td>Preview videos, with the frontend's volume</td>
+<td><code>library.video()</code>, <code>sounds.preview_volume</code>, <code>music.hold()</code></td>
+</tr>
+<tr>
+<td>The game's text and its info page</td>
+<td><code>library.game(id).text</code>, <code>library.info(id)</code></td>
+</tr>
+<tr>
+<td>Genre, players, controls, buttons, year, maker, region tags</td>
+<td>the game's fields; Esqueleto's <code>js/catalog.js</code></td>
+</tr>
+<tr>
+<td>Achievements</td>
+<td><code>library.cheevos()</code>, <code>library.achievements()</code></td>
+</tr>
+<tr>
+<td>The game menu (PLAY, FAVOURITE, ACHIEVEMENTS, MORE)</td>
+<td><code>menu.game()</code>, or your own with <code>menu.items()</code></td>
+</tr>
+<tr>
+<td>The animation of opening a game</td>
+<td>yours, then <code>launch(id)</code></td>
+</tr>
+<tr>
+<td>The Tab menu: game options, frontend options, sounds, themes</td>
+<td><code>menu.open()</code></td>
+</tr>
+<tr>
+<td>Letter mode (hold up or down)</td>
+<td><code>input.held()</code>, <code>ev.repeat</code></td>
+</tr>
+<tr>
+<td>Attract mode (a random game after a minute)</td>
+<td>your own timer</td>
+</tr>
+<tr>
+<td>Controls guide</td>
+<td><code>controls()</code>, <code>boot.first</code></td>
+</tr>
+<tr>
+<td>Music, with the NOW PLAYING bar</td>
+<td>the <code>music</code> event</td>
+</tr>
+<tr>
+<td>Sounds of the six events</td>
+<td><code>sound()</code></td>
+</tr>
+<tr>
+<td>Notices (a theme installed, lists updating, a game that cannot open)</td>
+<td>the <code>notice</code> event</td>
+</tr>
+<tr>
+<td>Auto scrape, BIOS download, new art arriving</td>
+<td><code>status()</code>, <code>scrape()</code>, the <code>art</code>, <code>scraped</code> and <code>library</code> events</td>
+</tr>
+<tr>
+<td>Commercial mode (coins, time left, INSERT COIN)</td>
+<td><code>boot.commercial</code>, <code>boot.credit</code>, the <code>credit</code> event</td>
+</tr>
+<tr>
+<td>Marquee screensaver, controller buzz</td>
+<td><code>marquee("screensaver")</code>, <code>buzz()</code></td>
+</tr>
+<tr>
+<td>Playing with other cabinets: link and party, the games being played at the top, JOIN</td>
+<td><code>link.state()</code>, <code>link.marks()</code>, <code>link.options()</code>, <code>link.host()</code>, <code>link.join()</code>, the <code>parties</code> event</td>
+</tr>
+<tr>
+<td>Discs and cartridges, boot from media</td>
+<td><code>media.devices()</code>, <code>media.open()</code>, the <code>media</code> event</td>
+</tr>
+<tr>
+<td>The waiting room, the copy, the disc's card, the rip, a core to download, a game to extract, a new disk</td>
+<td>FliperOS screens: <code>boot.flow</code>, the <code>flow</code> event</td>
+</tr>
+<tr>
+<td>A vertical monitor</td>
+<td><code>boot.screen</code>, <code>"vertical": true</code> in theme.json</td>
+</tr>
+<tr>
+<td>Choosing another theme</td>
+<td><code>themes.list()</code>, <code>themes.use()</code> (also in the Tab menu)</td>
+</tr>
+<tr>
+<td>Leaving the frontend</td>
+<td><code>exit()</code> (button 2 at the top, unless in commercial mode)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Still in the classic frontend.</strong> Only one screen: capturing the keys of <strong>Frontend controls</strong> (which button does what). It opens from the Tab menu in the classic frontend; switch the engine to Classic for a moment to change it.</p>
+<h2 id="Themes-security">Security</h2>
+<p>A theme is code someone else wrote, running on your cabinet. FliperOS closes it in, in layers, so a theme cannot be a virus:</p>
+<ul>
+<li><strong>The installer reads the code.</strong> A theme whose HTML, JavaScript, CSS, JSON or SVG has any of these is refused, with the file and the line in the <code>.erro.txt</code>: <code>eval</code>, <code>new Function</code>, <code>setTimeout</code> or <code>setInterval</code> with a text, <code>import()</code> of something not written in the code, WebAssembly, <code>importScripts</code>, a service worker, a connection of its own (WebSocket, EventSource, WebRTC), <code>document.cookie</code>, an address outside the cabinet (<code>https://...</code>, <code>//host/...</code>), <code>javascript:</code> addresses, and scripts or <code>on...=</code> handlers inside SVG pictures. A theme you change over the network is read again before it opens; one that fails stays closed (the log says why) and the next theme opens.</li>
+<li><strong>The page is shut in.</strong> It loads files only from the theme and from FliperOS, and talks only to the cabinet's backend; the internet and your home network do not exist for it, and running text as code is blocked. It cannot open windows, downloads, file pickers, the camera, the microphone or any permission, and cannot leave its page.</li>
+<li><strong>What changes the cabinet needs a person.</strong> The theme cannot press a button: the buttons come from the controller, through FliperOS. Opening a game, renaming, classifying or hiding one, changing the Frontend options, switching the theme, the Frontend sounds, joining or opening a party, reading a disc and leaving the frontend work only right after a real button press (3 seconds). Deleting a game opens FliperOS's own question (<code>confirm</code> above), which only the controller answers; the <code>deleted</code> event <code>{id, files}</code> says it is done. A call refused this way fails with <code>refused:</code> and the reason, in the log.</li>
+<li><strong>Limits.</strong> The theme's settings and state are up to 64 KB each, and its log up to 120 lines a minute.</li>
+<li><strong>In the theme simulator</strong> the theme's page runs in a sandboxed frame: a blank origin of its own, no network, no access to the web panel or its login. It talks to the simulator only with messages.</li>
+</ul>
+<h2 id="Themes-when-something-goes-wrong">When something goes wrong</h2>
+<ul>
+<li>The page's errors and <code>fliperos.log</code> lines are in <code>/opt/fliperos/logs/fliperos-ui.log</code> (the <a href="#Web-panel">web panel</a> shows the logs). The browser's own messages are in <code>fliperos-ui-shell.log</code>.</li>
+<li>A theme that does not call <code>fliperos.ready()</code> in 8 seconds, or crashes three times, is skipped until the frontend opens again: the next theme in line opens and a message says why.</li>
+<li>If the HTML engine itself does not start, the classic frontend opens. <strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Engine &gt; Classic</strong> turns the HTML themes off.</li>
+</ul>
 <h1 id="Frontend-controls">Frontend controls</h1>
 <p>What each button does in the <a href="#FliperOS-frontend">FliperOS frontend</a>, the shortcuts that close a game or open its menu, and how to change them all in <strong>Tab &gt; FRONTEND CONTROLS</strong>.</p>
 <p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/docs/telegram/img/0065-fe-controls.png" width="480" alt="Frontend controls"></p>
@@ -5297,11 +6081,12 @@ launch: /opt/fliperos/bin/fliperos-x11-run myemu-run &quot;{file.path}&quot;
 <p>FliperOS's own scraper, the same one the frontend runs by itself. For every game in the folders (or one folder) it fetches only what the game still lacks, with no account:</p>
 <ul>
 <li><strong>arcade:</strong> the information, screenshot, flyer, marquee and logo from the <a href="https://adb.arcadeitalia.net">Arcade Database</a>;</li>
-<li><strong>consoles:</strong> the cover and screenshot from <a href="https://github.com/libretro-thumbnails">libretro-thumbnails</a>;</li>
+<li><strong>consoles:</strong> the cover and screenshot from <a href="https://github.com/libretro-thumbnails">libretro-thumbnails</a> (its GitHub copy: thumbnails.libretro.com went empty in December 2026), by the No-Intro name the game got from its CRC (see <a href="#FliperOS-frontend">FliperOS frontend</a>) or else by the file name;</li>
 <li><strong>logos and videos:</strong> from the art packs below, only the files of your games.</li>
+<li><strong>the year, maker, genre, players and description of console games:</strong> from ScreenScraper with no account, through Skyscraper, one folder at a time in batches of 10. The real name the game got from its CRC goes in as an alias during the batch (ScreenScraper doesn't know MAME software-list names like <code>3ninja.zip</code>). ScreenScraper's anonymous daily quota stops the round when it runs out, and it resumes six hours later. A game ScreenScraper doesn't know is tried again in 7 days.</li>
 </ul>
-<p>It runs in the background: any key returns to the menu while it goes on, and opening it again shows the progress. At the end it says how many games still lack something no source has. A game tried once isn't tried again for 30 days.</p>
-<p>Logos, videos and descriptions of console games only come from a site: ScreenScraper covers every system.</p>
+<p>It runs in the background: any key returns to the menu while it goes on, and opening it again shows the progress. At the end it says how many games still lack something no source has. A game tried once isn't tried again for 30 days; one whose fetch failed (no network, site down) is tried again in 6 hours.</p>
+<p>What a <strong>Scrape with a site</strong> run fetched also reaches the FliperOS frontend: after each folder, the Setup reads Skyscraper's cache (<code>~/.skyscraper/cache/&lt;platform&gt;</code>) and puts the title, year, maker, genre, players and description in <code>~/.local/share/fliperos/lists/&lt;system&gt;.meta</code>, the description in <code>~/media/texto</code>, and any missing cover, screenshot, logo, marquee or video in <code>~/media</code>. A title from a list or from <strong>Rename</strong> still wins.</p>
 <h2 id="Scraper-scrape-with-a-site">Scrape with a site</h2>
 <p><strong>Skyscraper</strong> (the same GroovyArcade packages) with the site chosen in <strong>Scraper provider</strong>.</p>
 <h3 id="Scraper-scraper-provider">Scraper provider</h3>
@@ -8060,6 +8845,10 @@ This page used to hold every control. Button mapping is now on <a href="#Button-
 <td>The open-source LED display you build with an ESP32: installing it, what it shows, the startup animation, the firmware version and how to update it</td>
 </tr>
 <tr>
+<td><a href="#ArcadeDMD">ArcadeDMD</a></td>
+<td>The live score, lives and credits of MAME and RetroArch games, with a scene for each game: on by default, never in Matchmaker matches, updated by itself</td>
+</tr>
+<tr>
 <td><a href="#Versus-score">Versus score</a></td>
 <td>The match score of fighting games on the display, in GroovyMAME, RetroArch with FBNeo and Model 2</td>
 </tr>
@@ -8090,7 +8879,7 @@ This page used to hold every control. Button mapping is now on <a href="#Button-
 </tr>
 <tr>
 <td>A game opens, from any frontend or emulator</td>
-<td>Its high scores (or "Now Playing") scroll once, then its marquee stays</td>
+<td>On the ZeDMD, a 3D NOW PLAYING and the game's name coming in letter by letter (see <a href="#LED-displays-setup--marquee">Setup &gt; Marquee</a>), its high scores, then its marquee stays. On the Pixelcade, its high scores (or "Now Playing") scroll once, then its marquee</td>
 </tr>
 <tr>
 <td>A fight is on</td>
@@ -8121,7 +8910,74 @@ This page used to hold every control. Button mapping is now on <a href="#Button-
 <li><code>dmd/&lt;games folder&gt;/&lt;rom&gt;.png</code> or <code>.gif</code>: art made for a 128x32 display (<code>dmd/mame/sf2.gif</code>); a GIF plays animated;</li>
 <li>the scraped <code>marquee</code>, then <code>logo</code> images (<a href="#Scraper">Scraper</a>).</li>
 </ol>
-<p>Without any picture, the game's name scrolls in big letters, like an LED sign. A system's picture goes in <code>~/media/dmd/&lt;system&gt;.png</code>.</p>
+<p>Without any picture, the game's name stays in the biggest letters that fit: one line, two lines, then up to four lines in a 5x7 pixel font (21 letters each); only a name longer than that goes in pages. A system's picture goes in <code>~/media/dmd/&lt;system&gt;.png</code>.</p>
+<p>The name is the one the FliperOS frontend shows in its list (it passes it to the game), so a RetroArch game shows "1943: The Battle of Midway" and not its file name <code>1943</code>. From the other frontends it comes from the Attract-Mode Plus romlists or the ES-DE gamelists.</p>
+<h2 id="LED-displays-setup--marquee">Setup &gt; Marquee</h2>
+<p>Everything about the marquee in one place (also in the web panel, Setup &gt; Games &gt; Marquee):</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Game name</td>
+<td>How the name comes in on the ZeDMD when a game opens. Left and right show each one on a drawn LED panel and on the ZeDMD itself. <strong>Decode</strong> (the default): every letter spins in grey and they settle from left to right. <strong>Wave</strong>: the letters spin one after the other, with a cursor under them. <strong>Slot reel</strong>: each letter rolls up and stops on the right one. <strong>Now Playing table</strong>: NOW PLAYING small on top and the name under it. <strong>Name entry</strong>: the A-Z bar of a high score entry, the cursor going to each letter, then END. <strong>Off</strong>: "Now Playing" and the name in pages, as before.</td>
+</tr>
+<tr>
+<td>NOW PLAYING 3D intro</td>
+<td>Before the name, a wireframe 3D scene (about 4 s): a coin rolls in on a floor, hops and bursts, the letters of NOW PLAYING come out of it spinning, do a wave and fall back into the floor.</td>
+</tr>
+<tr>
+<td>During the game</td>
+<td>The game's art (its name when it has none), or always its name.</td>
+</tr>
+<tr>
+<td>High scores</td>
+<td>The three best scores of an arcade game when it opens.</td>
+</tr>
+<tr>
+<td>Live score: ArcadeDMD</td>
+<td>In the games <a href="#ArcadeDMD">ArcadeDMD</a> knows, the live score, lives and credits after the opening. On by default; never in Matchmaker matches.</td>
+</tr>
+<tr>
+<td>Versus scoreboard</td>
+<td>The versus score of a fight (<a href="#Versus-score">Versus score</a>); off, the art stays.</td>
+</tr>
+<tr>
+<td>First to (FT), player names</td>
+<td>The first to mode of the scoreboard and the names on it.</td>
+</tr>
+<tr>
+<td>Images &gt; Art size</td>
+<td>The game art (<code>~/media/dmd</code>, <code>marquee</code>, <code>logo</code>) whole, with black bars when its shape isn't 4:1, or <strong>Fill the marquee</strong>: the whole panel without stretching, cut around the logo.</td>
+</tr>
+<tr>
+<td>Images &gt; Colours</td>
+<td>The game art in its own colours (<strong>Original</strong>), or <strong>Monochrome</strong>: like a pinball DMD, each dot lit at its brightness in one colour. The names and the animations keep their own colours. Original shows Saturation and its method; Monochrome shows its colour instead.</td>
+</tr>
+<tr>
+<td>Images &gt; Saturation (Original)</td>
+<td>Makes the logo of the game art stand out: the logo more saturated and lit, the background darker, less coloured and out of focus. <strong>Off</strong> (the art as drawn), <strong>Soft</strong>, <strong>Medium</strong>, <strong>Strong</strong> and <strong>Max</strong>; at Strong and Max the dark parts also go down to black.</td>
+</tr>
+<tr>
+<td>Images &gt; Saturation method (Original)</td>
+<td>How the logo gets stronger colours: <strong>Natural</strong> pulls them away from grey, every dot keeping its brightness; <strong>HSV</strong> scales every colour's saturation the same; <strong>Vibrance</strong> boosts the dull colours more than the strong ones; <strong>Vivid</strong> also lights every dot of the logo at full LED brightness. It does nothing with the saturation off.</td>
+</tr>
+<tr>
+<td>Images &gt; Monochrome colour (Monochrome)</td>
+<td>20 colours: first the FliperOS ones (orange, cyan, pink, purple, green, yellow, red, white), then LED and DMD classics (neon cyan, magenta, gold, pinball amber, DMD red, phosphor green, ice blue, blue, lime, teal, violet, warm white). Each dot of the picker is the colour itself.</td>
+</tr>
+<tr>
+<td>Preview on the marquee</td>
+<td>Plays the opening of a game on the ZeDMD as it is set now.</td>
+</tr>
+</tbody>
+</table>
+<p>The Images pickers show a preview too: the drawn LED panel and the ZeDMD show the art of a game with the value under the cursor. The web panel's marquee preview, in ZeDMD mode, shows the art size and the monochrome colour. The Pixelcade keeps its own colours.</p>
+<p>The ZeDMD's USB link takes about 10 ms per frame plus 1 ms for every 8 changed dots, so every animation moves only a few letters at a time and gives each frame the time the link needs: nothing scrolls, nothing skips.</p>
 <p>The Pixelcade uses its own artwork, which is licensed only for Pixelcade hardware, so FliperOS doesn't use it anywhere else.</p>
 <h2 id="LED-displays-the-fliperos-menu-animations">The FliperOS menu animations</h2>
 <p>In the FliperOS menu, the marquee follows the cursor. Each item has its own animation in the style of the logo: a synthwave sun with an animated icon and the item's name in neon chrome, with glitches.</p>
@@ -8156,12 +9012,81 @@ This page used to hold every control. Button mapping is now on <a href="#Button-
 </tbody>
 </table>
 <p>Entering an item keeps its animation through the submenus.</p>
+<h2 id="LED-displays-the-matchmaker-on-the-marquee">The Matchmaker on the marquee</h2>
+<p>In the <a href="#Matchmaker">Matchmaker</a> each screen has its own scene on the ZeDMD. The web panel preview and the OBS marquee show the same animation; the Pixelcade gets a short text, and the game's art for the game you are looking at.</p>
+<table>
+<thead>
+<tr>
+<th>When</th>
+<th>The marquee shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Connecting</td>
+<td>The SONAR radar sweeping, CONNECTING</td>
+</tr>
+<tr>
+<td>The update before playing online</td>
+<td>UPDATE and its number, a progress bar</td>
+</tr>
+<tr>
+<td>No server, banned, refused</td>
+<td>OFFLINE and the reason, a cut cable with sparks</td>
+</tr>
+<tr>
+<td>Just connected</td>
+<td>HI and your nickname</td>
+</tr>
+<tr>
+<td>A game's card</td>
+<td>The game's art, with how many are in its room</td>
+</tr>
+<tr>
+<td>A party in a favourite (or someone wants a duel)</td>
+<td>PARTY! (or DUEL?), who opened it, the game, PRESS 1</td>
+</tr>
+<tr>
+<td>The list left alone for 30 s</td>
+<td>In turns, 10 s each: how many are playing and how many want a duel; the SONAR map, each cabinet a dot as far from the middle as its ping; the last duels of everyone, score and game</td>
+</tr>
+<tr>
+<td>The duel cards</td>
+<td>The card flipping over: the owner, the game, the FT and the ping; after your fist bump, the fist pulsing and WAITING FOR</td>
+</tr>
+<tr>
+<td>Two fist bumps meet</td>
+<td>DUEL!: the gloves touch, the two names, the FT</td>
+</tr>
+<tr>
+<td>The party room</td>
+<td>The path for 3 s (the padlock open on port 51888, or RELAY), then each place: the nickname, the ping bars, YOU for this cabinet</td>
+</tr>
+<tr>
+<td>The last 3 s before the game</td>
+<td>3 2 1 FIGHT!</td>
+</tr>
+<tr>
+<td>Copying the game</td>
+<td>Both cabinets, arrows moving, the bar and the percentage</td>
+</tr>
+<tr>
+<td>During an online duel</td>
+<td>The usual score, with the network bars under it (green, yellow or red)</td>
+</tr>
+<tr>
+<td>The result</td>
+<td>YOU WIN! with fireworks or GG, the final score and the rival; W.O. when the other side left; REMATCH? while a rematch is asked; your wins in a row with flames, every other 10 s</td>
+</tr>
+</tbody>
+</table>
 <h2 id="LED-displays-how-it-works">How it works</h2>
 <ul>
-<li>Every game goes through <code>fliperos-kms-run</code> or <code>fliperos-x11-run</code>, which call <code>fliperos-pixelcade launch</code> in the background, so a game never waits for the marquee; the same helper sends the events to the ZeDMD through <code>fliperos-dmd</code>. The frontends' own events come from the Attract-Mode Plus plugin and the ES-DE scripts that FliperOS installs.</li>
+<li>Every game goes through <code>fliperos-kms-run</code> or <code>fliperos-x11-run</code>, which call <code>fliperos-marquee launch</code> (it used to be called <code>fliperos-pixelcade</code>, and that name still works) in the background, so a game never waits for the marquee; the same helper sends the events to the ZeDMD through <code>fliperos-dmd</code>. The frontends' own events come from the Attract-Mode Plus plugin and the ES-DE scripts that FliperOS installs.</li>
 <li>The system logos are characters of Arcadeflow's logo font, drawn by <code>fliperos-syslogo</code> from the font and <code>data_systems.txt</code>, which ship in the image (<code>config/syslogo</code>, installed in <code>/usr/local/share/fliperos/syslogo</code>) with the permission of Arcadeflow's author. <code>fliperos-syslogo export DIR</code> writes every logo as a PNG. Systems the font does not have (the Sega Chihiro) use a PNG from <code>config/syslogo/extra</code> instead, which the marquee and the frontend find the same way (<code>fliperos-syslogo find</code> answers <code>extra</code>).</li>
-<li>The menu animations are made by <code>tools/marquee-logo-anim.py</code>; the graphical Setup sends each cursor move (<code>fliperos-pixelcade menu ITEM</code>), the text Setup the item you enter.</li>
-<li>Achievements: <code>fliperos-cheevos watch</code> reads each unlock from the emulator's log and calls <code>fliperos-pixelcade achievement</code> (<a href="#RetroAchievements">RetroAchievements</a>).</li>
+<li>The menu animations are made by <code>tools/marquee-logo-anim.py</code>; the graphical Setup sends each cursor move (<code>fliperos-marquee menu ITEM</code>), the text Setup the item you enter.</li>
+<li>The Matchmaker scenes are in <code>fliperos-dmd-mm</code>, next to <code>fliperos-dmd</code>; the Matchmaker sends <code>fliperos-marquee mm SCENE ...</code> when the screen changes, and the web panel draws the same GIF with <code>DMD_GIF=FILE fliperos-dmd mm SCENE ...</code>. The last duels come from the Matchmaker server.</li>
+<li>Achievements: <code>fliperos-cheevos watch</code> reads each unlock from the emulator's log and calls <code>fliperos-marquee achievement</code> (<a href="#RetroAchievements">RetroAchievements</a>).</li>
 </ul>
 <p>See also: <a href="#DIY-hardware-led-display-marquee-dmd">DIY hardware</a>, <a href="#Scoreboard-games">Scoreboard games</a>.</p>
 <h1 id="Pixelcade">Pixelcade</h1>
@@ -8288,6 +9213,66 @@ This page used to hold every control. Button mapping is now on <a href="#Button-
 <li><strong>esptool:</strong> Ubuntu's comes without esptool's helper program (the "stub"), hence <code>--no-stub</code>: the ESP32's own ROM writes the flash.</li>
 </ul>
 <p>See also: <a href="#LED-displays">LED displays</a>, <a href="#DIY-hardware-led-display-marquee-dmd">DIY hardware</a>.</p>
+<h1 id="ArcadeDMD">ArcadeDMD</h1>
+<p><a href="https://github.com/Byoyoyo/ArcadeDMD">ArcadeDMD</a>, by Byoyoyo, shows the live score, lives and credits of MAME and RetroArch games on the LED display, with an animated scene for each game it knows (Metal Slug, Neo Geo fighters, Capcom CPS1/2/3, Cave, After Burner II, Sonic and more). FliperOS downloads it, keeps it up to date and runs it on the ZeDMD or the Pixelcade. It is on by default: <strong>Setup &gt; Marquee &gt; Live score: ArcadeDMD</strong>.</p>
+<h2 id="ArcadeDMD-when-it-shows">When it shows</h2>
+<table>
+<thead>
+<tr>
+<th>When</th>
+<th>The display shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A game ArcadeDMD knows opens</td>
+<td>First the usual FliperOS opening (NOW PLAYING, the name, the high scores), then ArcadeDMD's scene with the live values</td>
+</tr>
+<tr>
+<td>A game it doesn't know</td>
+<td>The usual marquee: nothing changes</td>
+</tr>
+<tr>
+<td>An achievement is unlocked</td>
+<td>The achievement, then ArcadeDMD again</td>
+</tr>
+<tr>
+<td>A Matchmaker match</td>
+<td>Never: the Matchmaker scenes and the online score stay</td>
+</tr>
+<tr>
+<td>A first to (FT) set</td>
+<td>Never: the FliperOS scoreboard and WIN! stay</td>
+</tr>
+<tr>
+<td>The game closes</td>
+<td>The frontend's marquee, as always</td>
+</tr>
+</tbody>
+</table>
+<p>ArcadeDMD reads the game in GroovyMAME through its MAME plugin, and in RetroArch (FinalBurn Neo, Genesis Plus GX) through RetroArch's network commands. Nothing in the games or the emulators changes. Which games it knows, and how well each one is done, is in its <a href="https://github.com/Byoyoyo/ArcadeDMD/blob/main/PROGRESS.md">PROGRESS.md</a>.</p>
+<h2 id="ArcadeDMD-turning-it-on-and-off">Turning it on and off</h2>
+<p><strong>Setup &gt; Marquee &gt; Live score: ArcadeDMD</strong>, also in the web panel (Setup &gt; Games &gt; Marquee) and in the on-screen menu's Marquee page. Off, the engine closes, the MAME plugin isn't loaded and the display goes back to what it showed before.</p>
+<p>It only runs with a ZeDMD or a Pixelcade installed (<strong>Setup &gt; Games &gt; Extras</strong>). The first time, it needs the internet to download (about 18 MB).</p>
+<h2 id="ArcadeDMD-updates">Updates</h2>
+<p>ArcadeDMD updates itself: at each boot, and every 6 hours, FliperOS asks GitHub for its newest release and installs it, never during a game. Your own ArcadeDMD files stay (<code>config.json</code>, <code>runtime/</code>, <code>learned/</code>).</p>
+<h2 id="ArcadeDMD-licence">Licence</h2>
+<p>ArcadeDMD is free for personal, non-commercial use, and can't be redistributed without its author's agreement. So it is not in the FliperOS image or repository: each cabinet downloads it from the <a href="https://github.com/Byoyoyo/ArcadeDMD">official repository</a>. A cabinet run in a business (rented, or in an arcade) needs the author's written agreement; ask on <a href="https://github.com/Byoyoyo/ArcadeDMD/issues">its issues page</a>.</p>
+<h2 id="ArcadeDMD-problems">Problems</h2>
+<ul>
+<li><strong>Nothing on the display in a known game.</strong> Check that a ZeDMD or Pixelcade is installed and the setting is on, then <code>journalctl -u fliperos-arcadedmd</code> (the download) and <code>~/arcadedmd/runtime/arcadedmd.log</code> (the engine: <code>game: mslug "Metal Slug" -&gt; scene mslug</code>).</li>
+<li><strong>A RetroArch game isn't seen.</strong> ArcadeDMD reads RetroArch's arcade cores (FinalBurn Neo) and Genesis Plus GX. Other cores show the usual marquee.</li>
+<li><strong>The Pixelcade</strong> goes to ArcadeDMD over its serial port while the scene is on, as with Visual Pinball, and back to the Pixelcade software after. This was only tried without the hardware.</li>
+</ul>
+<h2 id="ArcadeDMD-how-it-works">How it works</h2>
+<ul>
+<li><strong>Files:</strong> <code>config/fliperos-arcadedmd</code> (the service, the download and the output), <code>fliperos-arcadedmd.service</code> (runs as <code>fliperos</code>, starts with a ZeDMD or Pixelcade installed). ArcadeDMD itself goes in <code>~/arcadedmd</code>; <code>~/arcadedmd/.fliperos-version</code> is the release installed.</li>
+<li><strong>Updates:</strong> <code>https://github.com/Byoyoyo/ArcadeDMD/releases/latest</code> redirects to the newest tag; the release's <code>ArcadeDMD-X.Y.Z.zip</code> is unpacked next to the old folder and swapped in at once. <code>fliperos-arcadedmd fetch</code> does it by hand, <code>latest</code> and <code>version</code> show the versions.</li>
+<li><strong>Drawing:</strong> ArcadeDMD's own engine draws, unchanged, with its ZeDMD and Pixelcade outputs off. FliperOS gives it one output of its own: the ZeDMD frames go to <code>dmdserver</code> (<code>127.0.0.1:6789</code>) in <code>fliperos-dmd</code>'s turn (<code>fliperos-dmd.pid</code>), only after the opening has ended (<code>fliperos-dmd.pid.hold</code>), up to 30 frames per second. The Pixelcade takes the <code>/tmp/fliperos-pixelcade.hold</code> that stops the Pixelcade software.</li>
+<li><strong>The game:</strong> <code>fliperos-groovymame</code> adds <code>-plugin hiscore,arcadedmd</code> and ArcadeDMD's plugin folder; <code>fliperos-kms-run</code> turns on RetroArch's network commands (port 55355). Both ask <code>fliperos-arcadedmd wanted</code>: on, downloaded, a display installed, and no Matchmaker (<code>fliperos-matchmaker.pid</code>) or first to (<code>fliperos-versus.ft</code>).</li>
+<li><strong>While it draws</strong> (<code>$XDG_RUNTIME_DIR/fliperos-arcadedmd.owner</code>), <code>fliperos-marquee</code> doesn't draw the versus score or the game art over it.</li>
+</ul>
+<p>See also: <a href="#LED-displays">LED displays</a>, <a href="#ZeDMD">ZeDMD</a>, <a href="#Pixelcade">Pixelcade</a>, <a href="#Matchmaker">Matchmaker</a>.</p>
 <h1 id="Versus-score">Versus score</h1>
 <p>During a two-player fight, the LED display shows the score: the matches each side has won since the game opened. It works with a <a href="#Pixelcade">Pixelcade</a> or a <a href="#ZeDMD">ZeDMD</a>, and in the web panel's marquee preview and OBS page.</p>
 <p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/anim/ssf2tb-en.webp" width="480" alt="A fight with the score on the marquee"></p>
@@ -35500,7 +36485,7 @@ This page used to hold every control. Button mapping is now on <a href="#Button-
 <li><strong>Play</strong> writes the request to <code>$XDG_RUNTIME_DIR/fliperos-web-launch</code> (the first line is what comes back afterwards, the rest is the command), then closes the game, the frontend, the desktop or the Setup menu; <code>fliperos-tty1</code> opens the request before the menu and after each session. A newer request comes first, so switching from one game to another works. Only commands that start with <code>fliperos-kms-run</code> or <code>fliperos-x11-run</code> are opened, and only files of that folder.</li>
 <li>The screen capture: the OpenGL layer of the flicker filter reads the next finished frame, before the filter, when the panel asks (<code>$XDG_RUNTIME_DIR/fliperos-shot-request</code>), and the panel turns it into a PNG (<code>/api/screenshot</code>). The desktop is read from X (<code>XGetImage</code>). The text console has no capture.</li>
 <li>The FPS comes from the same OpenGL layer, and for Vulkan games from <code>config/fliperos-vkfps.c</code>.</li>
-<li>The marquee preview reads the marquee state that <code>fliperos-pixelcade</code> writes to <code>$XDG_RUNTIME_DIR/fliperos-marquee</code> (turning the preview on also turns on <em>Marquee overlay for OBS</em>, which makes it write the state, and downloads the score detectors). High scores are read with hi2txt from the <code>.hi</code> files of GroovyMAME's <code>hiscore</code> plugin (<code>~/.mame/hiscore/</code>).</li>
+<li>The marquee preview reads the marquee state that <code>fliperos-marquee</code> writes to <code>$XDG_RUNTIME_DIR/fliperos-marquee</code> (turning the preview on also turns on <em>Marquee overlay for OBS</em>, which makes it write the state, and downloads the score detectors). High scores are read with hi2txt from the <code>.hi</code> files of GroovyMAME's <code>hiscore</code> plugin (<code>~/.mame/hiscore/</code>).</li>
 </ul>
 <p>See also: <a href="#Web-panel">Web panel</a>, <a href="#Frontends">Frontends</a>.</p>
 <h1 id="Web-panel-Live">Web panel: Live</h1>
@@ -35571,7 +36556,7 @@ This page used to hold every control. Button mapping is now on <a href="#Button-
 <li><strong>Network:</strong> WebRTC goes over TCP only (<code>listen: ":8555/tcp"</code>): over UDP the cabinet's USB Wi-Fi lost packets, and go2rtc can't ask ffmpeg for a new keyframe, so each loss froze the picture until the next one. The browser sends its offer to the panel (<code>/api/stream/offer</code>), so the panel login applies; go2rtc's own API only listens on <code>127.0.0.1</code>. The video then goes straight to the browser on the local network, on port 8555, with no outside server.</li>
 <li><strong>Sound:</strong> <code>snd-aloop</code> loads as the card <code>FliperOSLoop</code>; <code>asound.conf</code> gets a route that feeds the real card and the loopback with the same format, and ffmpeg records the loopback in Opus. Turning it on tests the <code>default</code> device first, and the copy only goes into <code>asound.conf</code> with the loopback really there, so the game sound never breaks.</li>
 <li><strong>Delay for OBS</strong> is measured from the browser's last second of WebRTC stats (buffer and decode time, half the round trip) plus the cabinet side (about two frames of capture and encoding; for the sound, the loopback period and the Opus frame).</li>
-<li><strong>Marquee:</strong> <code>fliperos-pixelcade</code>, which gets every event (kms-run, x11-run, GroovyMAME, the Attract-Mode Plus plugin, the ES-DE scripts), writes the current marquee to <code>$XDG_RUNTIME_DIR/fliperos-marquee</code>; the page asks for it every second, and the art comes from <code>fliperos-dmd art</code>.</li>
+<li><strong>Marquee:</strong> <code>fliperos-marquee</code>, which gets every event (kms-run, x11-run, GroovyMAME, the Attract-Mode Plus plugin, the ES-DE scripts), writes the current marquee to <code>$XDG_RUNTIME_DIR/fliperos-marquee</code>; the page asks for it every second, and the art comes from <code>fliperos-dmd art</code>.</li>
 <li><strong>The key</strong> is created on first use in <code>/etc/fliperos/overlay.key</code> (root only). The pages are <code>/overlay/live?key=…&amp;fps=…</code> (<code>&amp;fit=fill</code> stretches it, <code>&amp;muted=1</code> drops the sound), <code>/overlay/marquee?key=…</code> and <code>/overlay/input?key=…</code>.</li>
 </ul>
 <p>See also: <a href="#Web-panel">Web panel</a>, <a href="#Controller-overlay">Controller on the stream</a>, <a href="#Frontends">Frontends</a>.</p>
@@ -35669,7 +36654,7 @@ This page used to hold every control. Button mapping is now on <a href="#Button-
 <p>A file that already exists is only replaced after you confirm, and what you send belongs to the <code>fliperos</code> user.</p>
 <h2 id="Web-panel-Library-how-it-works">How it works</h2>
 <ul>
-<li>Every tab goes through the Setup's own functions, so the panel and the cabinet always agree: <code>fliperos-setup --downloader status|add|start|remove</code>, <code>--bios status|list|check [--refresh]|auto on|off</code> (<code>lib/downloader.sh</code>), <code>--romfilter</code> (<code>lib/romclean.sh</code>), <code>--scraper status|sources|systems|source|account|media|scrape|site|resume</code> (<code>lib/scraper.sh</code>) and <code>--mediapacks auto|status</code>, and <code>fliperos-emulators</code>, <code>fliperos-extras</code> and <code>fliperos-pixelcade</code> for Install.</li>
+<li>Every tab goes through the Setup's own functions, so the panel and the cabinet always agree: <code>fliperos-setup --downloader status|add|start|remove</code>, <code>--bios status|list|check [--refresh]|auto on|off</code> (<code>lib/downloader.sh</code>), <code>--romfilter</code> (<code>lib/romclean.sh</code>), <code>--scraper status|sources|systems|source|account|media|scrape|site|resume</code> (<code>lib/scraper.sh</code>) and <code>--mediapacks auto|status</code>, and <code>fliperos-emulators</code>, <code>fliperos-extras</code> and <code>fliperos-marquee</code> for Install.</li>
 <li>A site account goes to the Setup through standard input, never on a command line or in a log, and the saved password never comes back to the page.</li>
 <li>The ROM filter keeps only the latest count: a new one stops the one before it.</li>
 <li>An upload is written to a hidden <code>.part</code> file in the same folder and renamed at the end, so a cut upload doesn't leave a broken game under the right name. Nothing outside those folders is reachable (no <code>..</code>, no absolute paths), but links inside them work (a games folder on an external disk). The top folder is never deleted.</li>
@@ -36725,13 +37710,14 @@ More players than one cabinet has controls, on 2 to 4 cabinets: RetroArch's net 
 <p>[!WARNING]
 <strong>Beta.</strong> The Matchmaker came in update 124 and is being tested between real cabinets now. A duel that loses sync counts nothing, and a game or emulator may still misbehave online. Tell us in the <a href="https://t.me/fliperos15khz">Telegram group</a> what worked and what didn't, with the game and the time.</p>
 </blockquote>
-<p>The <strong>FliperOS Matchmaker</strong> plays online with cabinets anywhere: duels by swiping cards, open parties, and the game copied from the other cabinet when you don't have it. It is a frontend of its own, with the look of the <a href="#FliperOS-frontend">FliperOS frontend</a>'s list, so the same controls work in it (<a href="#Frontend-controls">Frontend controls</a>). The cabinet is online only while the Matchmaker is open: nothing runs in the background when it is closed.</p>
+<p>The <strong>FliperOS Matchmaker</strong> plays online with cabinets anywhere: duels by swiping cards, open parties, and the game copied from the other cabinet when you don't have it. It is a frontend of its own, with the look of the <a href="#FliperOS-frontend">FliperOS frontend</a>'s list, so the same controls work in it (<a href="#Frontend-controls">Frontend controls</a>). The cabinet is online only while the Matchmaker is open, or while you play from the frontend with the <a href="#Matchmaker-the-sonar">sonar</a> on.</p>
 <p>On the network cable at home, the <a href="#Net-play">party and net play</a> of the frontend and the <a href="#Linked-cabinets">linked cabinets</a> still work with no internet at all.</p>
 <h2 id="Matchmaker-opening-it">Opening it</h2>
 <ul>
 <li><strong>Start Matchmaker</strong> in the FliperOS menu (the menu the Setup opens on), right after Start frontend. It goes back to that menu when it closes.</li>
 <li>Or make it the frontend in <strong>Setup &gt; Games &gt; Frontend</strong>, like Fightcade and the others: then it is what opens at boot.</li>
 </ul>
+<p>It is the same program as the FliperOS frontend, opened in its Matchmaker mode: the choice in the Setup only sets which of the two you land on. From the frontend, the <strong>ONLINE</strong> tile and a held radar notice switch to the Matchmaker inside the same program, without starting another one: the game lists are already read, and after the first time the Matchmaker stays ready in the background (only the connection to the server is made again).</p>
 <p>It needs update 124 or the 0.31 ISO, and the internet. When it opens it checks the internet and the server; without one of them it says so, with TRY AGAIN and BACK.</p>
 <h2 id="Matchmaker-the-list">The list</h2>
 <p>One <strong>page per emulator</strong>, switched with left and right on the same ribbon as the frontend: GroovyMAME, HBGroovyMAME, Naomi, Naomi 2, Atomiswave, Dreamcast and each RetroArch core that plays online (the cores whose <code>.info</code> says <code>savestate_features = "deterministic"</code>, the ones RetroArch's own net play asks for). Each page lists only the games of that emulator that can be played online.</p>
@@ -36739,26 +37725,44 @@ More players than one cabinet has controls, on 2 to 4 cabinets: RetroArch's net 
 <h2 id="Matchmaker-duels">Duels</h2>
 <p>A game with a scoreboard (the detectors Fightcade uses, see <a href="#Scoreboard-games">Scoreboard games</a>) can be a duel:</p>
 <ol>
-<li><strong>Favourite it</strong> (button 4) and choose the <strong>first to</strong>: FT3 to FT15, or 0 for free play. The game menu then has DUEL with the FT, ONLINE PARTY and LOBBY.</li>
+<li><strong>Favourite it</strong> (button 4) and choose the <strong>first to</strong>. The favourites are the ones of the <a href="#FliperOS-frontend">FliperOS frontend</a>: a star here is a star there, and the other way round. The FT: FT3 to FT15, or 0 for free play. The game menu then has DUEL with the FT, ONLINE PARTY and LOBBY.</li>
 <li><strong>DUEL</strong> opens the pile of cards of that game: one card per player looking for a duel, with the art of the game, the NICK#tag, cable or Wi-Fi, the ping, and the record (matches, wins, losses) in this game and in all. <strong>Left passes, right sends a fist.</strong> Down opens the profile: the games that player plays online, your score against each other and their number of matches.</li>
 <li><strong>Two fists that meet start the duel</strong>: the fists hit, DUEL! shows the game's logo and the FT, and the game opens on both cabinets. The one who sent the first fist is player 1; a REMATCH swaps the sides.</li>
 </ol>
 <p>A fist sent to you shows on any screen of the Matchmaker, with DUEL and LATER, and that player comes first in the pile with WANTS A DUEL on the card. <strong>AUTO-ACCEPT</strong> in the options takes duels without asking.</p>
 <p>When the FT is reached, the result screen shows who won and the score, <strong>counted in your record</strong>, with REMATCH, BACK and REPORT. A duel left halfway or out of sync shows NO RESULT and counts nothing.</p>
 <h2 id="Matchmaker-parties">Parties</h2>
-<p>A game without a scoreboard, or with more players, opens an <strong>ONLINE PARTY</strong>, with the same rules as the party on the cable: each cabinet takes as many players as it has controls, up to the game's players (ten in MAME, four in Flycast). <strong>QUICK JOIN</strong> goes into the open party with the lowest ping, then the fullest. Someone who wants to join <strong>knocks</strong>: the host sees who it is (last game, record in it, connection) and lets them in or not, unless AUTO-ACCEPT is on. The host starts it, and the room counts down to the game.</p>
+<p>A game without a scoreboard, or with more players, has <strong>CREATE ONLINE PARTY</strong>: an online party, up to the game's players (ten in MAME, four in Flycast). Online each cabinet is one player, and you always play with the P1 controls of your cabinet, whichever player the party gave you. <strong>QUICK JOIN</strong> goes into the open party with the lowest ping, then the fullest. Someone who wants to join <strong>knocks</strong>: the host sees who it is (last game, record in it, connection) and lets them in or not, unless AUTO-ACCEPT is on. The host starts it, and the room counts down to the game.</p>
+<p>During an online game, the main page of the OSD menu shows who you are playing with: each player's number, the path (direct or relay) and ping, the input delay, and the rollbacks and waits of the match so far (GroovyMAME, Flycast and RetroArch), with short warnings (Wi-Fi, relay).</p>
+<p><strong>The host plays while it waits.</strong> Opening a party or a duel goes straight into its game (no network yet), and a bar over it shows WAITING FOR AN OPPONENT with a radar turning, the game, the places (1/2) and the time. The bar goes away after 10 seconds; the <a href="#On-screen-menu">on-screen menu</a> shows it again over the menu. When someone knocks or comes in, the game closes and the room counts down: both cabinets open the game together, from the start (the rollback needs the same start on both; the game played while waiting is not kept). If they leave again, the waiting game opens again. Closing the waiting game (the exit shortcut) with nobody in closes the party: there is no waiting room. A party joined from a notice or from the frontend's ONLINE skips the room too: the big DUEL! screen (PARTY! without a scoreboard) shows both names, the game and the FT, and the countdown comes over it. If the host approves each one (AUTO-ACCEPT off), only WAITING FOR (the host) TO ACCEPT shows, with a bar of the 60 seconds. A duel won shows a synthwave grid moving behind the result.</p>
+<p>While you wait in the game, a party in one of your favourites shows on the same bar (<strong>PARTY IN A FAVOURITE</strong>): hold START for 3 seconds to leave yours and go into that one.</p>
 <p>The <strong>lobby</strong> of a game lists who is LOOKING, who is PLAYING (with the score as it goes) and who is IN PARTY, each with a cable or Wi-Fi icon and ping bars; a player copying the game shows the percentage.</p>
+<h2 id="Matchmaker-the-sonar">The sonar</h2>
+<p>The sonar is the frontend's bridge to the Matchmaker, for casual players who want a simple match online without leaving the <a href="#FliperOS-frontend">FliperOS frontend</a>. The frontend asks, every time it opens with the internet (after the controls guide): <strong>TURN ON THE SONAR?</strong> With YES, while you play from the frontend the cabinet is on the Matchmaker's server: whoever is online sees the game you are playing and can come in. Duels by swiping cards, the lobby and the rest are in the Matchmaker itself.</p>
+<ul>
+<li>A party (or a duel) opening in one of your favourites shows a bar at the bottom: <strong>DUEL IN A FAVOURITE</strong> (a game with a scoreboard) or <strong>PARTY IN A FAVOURITE</strong>, with who opened it and the game. In the frontend and over the game (the on-screen menu draws it). <strong>Hold START for 3 seconds</strong>: a line fills up, the game you were playing closes and the Matchmaker opens straight in that party. Back from it, you are in the frontend again.</li>
+<li>While the sonar is on, a game that plays online has <strong>gloves</strong> on the right in the list (only on the parent's row): grey, or red and blue when someone online is in that game.</li>
+<li>The game menu has <strong>ONLINE</strong> after PLAY (on the parent and on its clones), with how many are on the sonar in that game. In a game with a scoreboard it asks <strong>PARTY</strong> or <strong>DUEL</strong>; on DUEL, up and down choose the first to (FREE, FT3 to FT15). The Matchmaker opens, joins an open party of that game in the same mode (party, or a duel in the same FT) or opens yours, and you are already playing while you wait. When the match ends, or you close the waiting game, you are back in the frontend.</li>
+<li>Turn it off or on in <strong>Tab &gt; SONAR</strong>, or in the game with the <a href="#On-screen-menu">on-screen menu</a> (<strong>Sonar</strong>).</li>
+</ul>
+<p>In a party or a duel (online, or the <a href="#Net-play">party on the cable</a>) no notice comes, and the ones from before it are dropped.</p>
+<p>It is the same online identity as the Matchmaker: while the Matchmaker is open the sonar steps out, and comes back after.</p>
+<h2 id="Matchmaker-on-the-marquee">On the marquee</h2>
+<p>With a ZeDMD, a Pixelcade or the web panel's marquee, every Matchmaker screen has its own scene: the SONAR radar while it connects, the card flipping, DUEL! with the gloves, each place of the room with its ping, 3 2 1 FIGHT!, the network bars on the score, YOU WIN! or GG, and, with the list left alone, who is playing, the SONAR map and the last duels of everyone. The whole list is in <a href="#LED-displays-the-matchmaker-on-the-marquee">LED displays</a>.</p>
 <h2 id="Matchmaker-the-game-comes-from-the-other-cabinet">The game comes from the other cabinet</h2>
 <p>A cabinet without the game gets it from one that has it: the ROM, its parent, the BIOS and the devices it needs, and the tracks of a Dreamcast .gdi or .cue. Only the files it lacks are copied, straight from cabinet to cabinet, with the speed on screen. <strong>The server never keeps a ROM.</strong> The copy happens only over a direct connection: over the relay the game shows as NEEDS THE ROM.</p>
 <h2 id="Matchmaker-emulators-online">Emulators online</h2>
 <ul>
-<li><strong>GroovyMAME and HBGroovyMAME: rollback</strong>, with a FliperOS patch (<code>packaging/patches/groovymame/0002-rollback.patch</code>). No cabinet waits for the other one's frame: the game goes on with a guess of the other player's input and, when the real input arrives, goes back up to 8 frames and redoes them without showing them or playing their sound. On the cable at home GroovyMAME still uses the lockstep. Both cabinets need the GroovyMAME and HBGroovyMAME packages of update 124; an older build plays in lockstep, with input delay.</li>
-<li><strong>Flycast: GGPO</strong> (also rollback) for Naomi, Naomi 2, Atomiswave and <strong>Dreamcast</strong>. In a Dreamcast match both cabinets start from a factory console memory and blank VMUs, so the two consoles are the same (GGPO compares them), and your own memory cards come back when the game closes.</li>
-<li><strong>RetroArch: its own net play</strong> (rollback too), with the cores that have deterministic save states, and an input delay of 1 to 3 frames set from the ping.</li>
+<li><strong>GroovyMAME and HBGroovyMAME: rollback</strong>, with a FliperOS patch (<code>packaging/patches/groovymame/0002-rollback.patch</code>). No cabinet waits for the other one's frame: the game goes on with a guess of the other player's input and, when the real input arrives, goes back up to 8 frames and redoes them without showing them or playing their sound. Each cabinet runs the game at its own screen rate (one CRT at 59.6 Hz, another at 60.0), so the faster one drifts ahead: a <strong>time sync</strong> (as in GGPO) has the cabinet ahead give back a frame now and then (a frame shown twice), so the other one does not have to keep going back, and in the lockstep the faster one does not keep stopping. On the cable at home GroovyMAME still uses the lockstep. <strong>Online there is no lockstep:</strong> the pages list only the games whose MAME driver has save states (the rollback saves and loads the state every frame), from a list the GroovyMAME package makes from its own <code>-listxml</code> when it is built. A cabinet with an older GroovyMAME or HBGroovyMAME package (before 0.289.222f-1fliperos4 and 0.289.6-1fliperos3) has no GROOVYMAME or HBGROOVYMAME page until it updates.</li>
+<li><strong>No Dolphin online</strong>: its net play has a fixed input buffer (no rollback); it plays only on the cable at home.</li>
+<li><strong>Flycast: GGPO</strong> (also rollback) for Naomi, Naomi 2, Atomiswave and <strong>Dreamcast</strong>. In a Dreamcast match both cabinets start from a factory console memory and blank VMUs, so the two consoles are the same (GGPO compares them), and your own memory cards come back when the game closes. GGPO keeps the two cabinets within a frame of each other (FliperOS patch <code>0004</code>).</li>
+<li><strong>RetroArch: its own net play</strong> (rollback too), with the cores that have deterministic save states. The input delay starts from the ping and RetroArch may raise it by up to 2 frames when the connection gets worse during the game.</li>
+<li><strong>Input delay in the rollback</strong> (GroovyMAME and RetroArch), the rule of Flycast Dojo: up to about 96 ms of ping there is no delay, the rollback covers it all; above that, one frame for every 32 ms (at most 4). A little delay makes the rollbacks shorter on a long ping.</li>
+<li>Each emulator writes how the network went in <code>~/.cache/fliperos</code> (<code>party-logs/</code>, <code>flycast-net.log</code>, <code>retroarch-net.log</code>): every frame, the waits, the rollbacks and the ping. The Matchmaker reads it for the OSD and sends the summary and the log to the server.</li>
 </ul>
 <p>See also <a href="#GroovyMAME">GroovyMAME</a>, <a href="#Flycast">Flycast</a> and <a href="#RetroArch">RetroArch</a>.</p>
 <h2 id="Matchmaker-the-connection">The connection</h2>
-<p>Each match gets its own <strong>WireGuard tunnel</strong> between the cabinets, with a key of its own. The Matchmaker first opens a direct path through the routers (the server only introduces the cabinets). Only when both are behind a NAT that blocks it (CGNAT, symmetric NAT) the match goes through a <strong>relay</strong>, which carries only the inputs, never files. <strong>RELAY ONLY</strong> in the options always uses the relay and keeps your IP hidden from the other player.</p>
+<p>Each match gets its own <strong>WireGuard tunnel</strong> between the cabinets, with a key of its own. The Matchmaker first opens a direct path through the routers (the server only introduces the cabinets): the same house by the LAN, then IPv6 when both have it, then the party port opened in the router, then the public address. The party uses the fixed <strong>UDP port 51888</strong>: the cabinet asks the router to open it (UPnP or NAT-PMP). When the router does not answer, the match still plays (by the public address or the relay); forwarding UDP port 51888 to the cabinet in the router, or turning on UPnP, makes the direct path work more often. Only when no direct path works (CGNAT, symmetric NAT) the match goes through a <strong>relay</strong> (Cloudflare's, near each player), which carries only the inputs, never files: a game that is missing has to come by a direct path. <strong>RELAY ONLY</strong> in the options always uses the relay and keeps your IP hidden from the other player. When the relay is not available either, the party ends with NO WAY TO THE OTHER CABINET; opening the port usually solves it. After each online game the cabinet sends the server a short summary of how the network went (frames that waited, the ping in the game, the path), so a match that stuttered can be explained.</p>
 <p>A network cable plays better than Wi-Fi: every player shows a cable or a Wi-Fi icon, and the ping bars go green, yellow, orange and red.</p>
 <h2 id="Matchmaker-fairplay">FairPlay</h2>
 <ul>
@@ -36803,10 +37807,6 @@ More players than one cabinet has controls, on 2 to 4 cabinets: RetroArch's net 
 <tr>
 <td>RELAY ONLY</td>
 <td>Always through the relay, your IP hidden</td>
-</tr>
-<tr>
-<td>ROOM SONAR</td>
-<td>The pulse sound of the waiting room</td>
 </tr>
 </tbody>
 </table>
@@ -38121,7 +39121,7 @@ docker run --rm -v &quot;${PWD}:/w&quot; -w /w fliperos-tests python3 tests/test
 <p>Every emulator is opened through one of them, and both refuse to run inside an X session (<code>DISPLAY</code> set): they need the console. Which one to use for each emulator is in <a href="#Adding-games-emulator-command-lines-kms-or-x11">Adding games</a>.</p>
 <p><strong><code>fliperos-kms-run</code></strong> is for what draws on KMS by itself: RetroArch and the KMS frontends. The video mode is the one from the boot, and RetroArch switches it per game on its own. Before the program starts, the wrapper:</p>
 <ul>
-<li>tells the Pixelcade marquee and the game outputs (<code>fliperos-pixelcade launch</code>, <code>fliperos-outputs launch</code>) which game is opening;</li>
+<li>tells the Pixelcade marquee and the game outputs (<code>fliperos-marquee launch</code>, <code>fliperos-outputs launch</code>) which game is opening;</li>
 <li>for RetroArch, stacks the system configuration on top of the user's with <code>--appendconfig</code> (the FliperOS <code>retroarch.cfg</code>, the <code>gl</code> fallback for cards without OpenGL 3.2, the Button mapping, DOFLinx and the versus score);</li>
 <li>turns off the extra monitors, leaving only the main one;</li>
 <li>exports the console drivers: <code>SDL_VIDEODRIVER=kmsdrm</code>, <code>SDL_AUDIODRIVER=alsa</code> and Qt's <code>eglfs</code>;</li>

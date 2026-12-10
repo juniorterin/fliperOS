@@ -30,6 +30,7 @@
       Players: g.players || "", Category: g.category || "", CloneOf: g.cloneof || "", Buttons: g.buttons || "",
       Control: g.control || "", Rotation: g.rotation || "", Folder: g.folder || "", Series: g.series || "",
       Favourite: g.favourite ? "1" : "", PlayedCount: g.played ? String(g.played) : "", art: g.art || "",
+      Dmd: g.dmd ? "1" : "",
       system: cat, _sdk: g,
     };
   }

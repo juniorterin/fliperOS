@@ -1566,30 +1566,38 @@ def cheevos_of(fe, game):
         return None
 
 
+# Os pontos de um painel de LED de 7x7 do selo DMD (o DMD dinamico do ArcadeDMD).
+DMD_DOTS = ("Y.Y.Y.Y", ".......", "Y.Y.Y.Y", ".......", "Y.Y.Y.Y", ".......", "Y.Y.Y.Y")
+
+
 def play_chips(ui, game, x, y, trophy=None):
     """Os selinhos do jogo: * FAV, o contador de partidas (PLAYED nX, do
-    NOME.stat) e, num jogo com conquistas do RetroAchievements, o trofeu com
+    NOME.stat), num jogo com conquistas do RetroAchievements o trofeu com
     quantas o jogador tem e quantas o jogo tem (trophy = (tem, total), ja
-    todas em amarelo). Devolve a altura que usou (0 sem nenhum)."""
+    todas em amarelo) e, num jogo com cena do ArcadeDMD, o DMD (gui/fedmd.py).
+    Devolve a altura que usou (0 sem nenhum)."""
+    import fedmd
     played = game.get("PlayedCount")
     chips = []
     if game.get("Favourite") == "1":
-        chips.append(("* FAV", T.YELLOW, False))
+        chips.append(("* FAV", T.YELLOW, None, None))
     if played:
-        chips.append(("PLAYED %sX" % played, T.COMMENT, False))
+        chips.append(("PLAYED %sX" % played, T.COMMENT, None, None))
     if trophy:
         have, total = trophy
-        chips.append(("%d/%d" % (have, total), T.YELLOW if total and have >= total else T.FG, True))
-    for text, color, icon in chips:
+        chips.append(("%d/%d" % (have, total), T.YELLOW if total and have >= total else T.FG, TROPHY, T.YELLOW))
+    if fedmd.has_dmd(game):
+        chips.append(("DMD", T.ORANGE, DMD_DOTS, T.ORANGE))
+    for text, color, icon, icon_color in chips:
         lead = 11 if icon else 4
         w = tiny.width(text) + lead + 4
         W.block(ui, (x, y, w, 10), T.BG_DEEP, None)
         pygame.draw.rect(ui, T.LINE, (x, y, w, 10), 1)
         if icon:
-            for j, row in enumerate(TROPHY):
+            for j, row in enumerate(icon):
                 for i, c in enumerate(row):
                     if c == "Y":
-                        ui.fill(T.YELLOW, (x + 3 + i, y + 2 + j, 1, 1))
+                        ui.fill(icon_color, (x + 3 + i, y + 2 + j, 1, 1))
         tiny.text(ui, text, color, x + lead, y + 3)
         x += w + 4
     return 14 if chips else 0

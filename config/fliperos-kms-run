@@ -201,6 +201,12 @@ if [[ "$(basename -- "$1")" == retroarch ]]; then
       { [[ -x $pixelcade ]] && "$pixelcade" panel; }; } &&
     "$versus" has retroarch "${game%.*}" "$core"; then
     appendconfig+="|$versus_cfg"
+  # O ArcadeDMD (config/fliperos-arcadedmd) le o placar, as vidas e os
+  # creditos pelo mesmo Network Command Interface (o arquivo do versus so o
+  # liga), fora do Matchmaker e de um first to.
+  elif [[ -f $versus_cfg && -x ${FLIPEROS_ARCADEDMD:-/opt/fliperos/bin/fliperos-arcadedmd} ]] &&
+    "${FLIPEROS_ARCADEDMD:-/opt/fliperos/bin/fliperos-arcadedmd}" wanted; then
+    appendconfig+="|$versus_cfg"
   fi
   # Um --appendconfig de quem chama (o net play do frontend) vai para o fim
   # da lista: o RetroArch so fica com o ultimo, e os daqui se perdiam.

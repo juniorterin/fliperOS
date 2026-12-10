@@ -226,11 +226,22 @@ panel=${FLIPEROS_PIXELCADE:-/opt/fliperos/bin/fliperos-marquee}
 plugins=${FLIPEROS_MAME_PLUGINS:-/usr/local/share/fliperos/mame-plugins}
 duel_file=${FLIPEROS_VERSUS_FT:-${XDG_RUNTIME_DIR:-/tmp}/fliperos-versus.ft}
 game=${*: -1}
+# O ArcadeDMD (config/fliperos-arcadedmd): o plugin dele le o placar, as
+# vidas e os creditos do jogo para o marquee de LED. Ligado e baixado, com um
+# painel, fora do Matchmaker e de um first to (fliperos-arcadedmd wanted).
+arcadedmd=${FLIPEROS_ARCADEDMD:-/opt/fliperos/bin/fliperos-arcadedmd}
+extra_plugins="" extra_paths=""
 if opens_video "$@" && [[ $game != -* && " $* " != *" -plugin "* && -x $versus ]] &&
   { [[ -f $duel_file ]] || { [[ -x $panel ]] && "$panel" panel; }; } &&
   "$versus" has mame "${game##*/}"; then
-  set -- -plugin hiscore,fliperos-versus \
-    -pluginspath "$share/plugins;$plugins;$userdir/plugins" "$@"
+  extra_plugins+=",fliperos-versus" extra_paths+=";$plugins"
+fi
+if opens_video "$@" && [[ $game != -* && " $* " != *" -plugin "* && -x $arcadedmd ]] && "$arcadedmd" wanted; then
+  extra_plugins+=",arcadedmd" extra_paths+=";$("$arcadedmd" plugins)"
+fi
+if [[ -n $extra_plugins ]]; then
+  set -- -plugin "hiscore$extra_plugins" \
+    -pluginspath "$share/plugins$extra_paths;$userdir/plugins" "$@"
 fi
 # O som pelo "default" do ALSA (config/fliperos-sdl-audio.c): o dmix, a
 # placa do Setup e a tela ao vivo. Sem a biblioteca, o MAME abria o hw: da

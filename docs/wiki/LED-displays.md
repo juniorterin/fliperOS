@@ -4,6 +4,7 @@ A marquee display on top of the cabinet that follows what you do: the game you p
 | --- | --- |
 | [Pixelcade](Pixelcade.md) | The Pixelcade LED or LCD marquee: installing it, the paid art pack, the events it shows, DOFLinx effects during a game |
 | [ZeDMD](ZeDMD.md) | The open-source LED display you build with an ESP32: installing it, what it shows, the startup animation, the firmware version and how to update it |
+| [ArcadeDMD](ArcadeDMD.md) | The live score, lives and credits of MAME and RetroArch games, with a scene for each game: on by default, never in Matchmaker matches, updated by itself |
 | [Versus score](Versus-score.md) | The match score of fighting games on the display, in GroovyMAME, RetroArch with FBNeo and Model 2 |
 | [Scoreboard games](Scoreboard-games.md) | The list of games with the versus score and the high scores, and which emulator has each |
 
@@ -47,6 +48,7 @@ Everything about the marquee in one place (also in the web panel, Setup > Games 
 | NOW PLAYING 3D intro | Before the name, a wireframe 3D scene (about 4 s): a coin rolls in on a floor, hops and bursts, the letters of NOW PLAYING come out of it spinning, do a wave and fall back into the floor. |
 | During the game | The game's art (its name when it has none), or always its name. |
 | High scores | The three best scores of an arcade game when it opens. |
+| Live score: ArcadeDMD | In the games [ArcadeDMD](ArcadeDMD.md) knows, the live score, lives and credits after the opening. On by default; never in Matchmaker matches. |
 | Versus scoreboard | The versus score of a fight ([Versus score](Versus-score.md)); off, the art stays. |
 | First to (FT), player names | The first to mode of the scoreboard and the names on it. |
 | Images > Art size | The game art (`~/media/dmd`, `marquee`, `logo`) whole, with black bars when its shape isn't 4:1, or **Fill the marquee**: the whole panel without stretching, cut around the logo. |

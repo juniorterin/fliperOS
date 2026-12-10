@@ -1,0 +1,810 @@
+#!/usr/bin/env python3
+# ArcadeDMD (github.com/Byoyoyo/ArcadeDMD, de Byoyoyo): o placar, as vidas e
+# os creditos dos jogos do MAME e do RetroArch ao vivo no marquee de LED
+# (ZeDMD ou Pixelcade), com uma cena animada para cada jogo que ele conhece.
+#
+# A licenca dele (da 1.39.1 em diante) deixa baixar e rodar no proprio
+# gabinete, mas nao redistribuir: nada dele vem na imagem nem no repositorio.
+# Daqui o release oficial e baixado do GitHub para ~/arcadedmd, e a versao
+# nova e conferida a cada boot e a cada CHECK_HOURS horas: o ArcadeDMD se
+# atualiza sozinho, fora de um jogo, e guarda os arquivos do usuario
+# (config.json, runtime/, learned/...).
+#
+# Quem desenha e o motor do ArcadeDMD, sem nenhuma mudanca nos arquivos dele;
+# a saida e a do FliperOS (Bridge): os quadros vao ao dmdserver do ZeDMD (o
+# mesmo localhost:6789 do fliperos-dmd, na vez dele pelo fliperos-dmd.pid) e
+# ao Pixelcade pela porta serial, com o pixelweb solto pelo hold do
+# fliperos-marquee (como o Visual Pinball faz). So num jogo que o ArcadeDMD
+# conhece e depois de a abertura do fliperos-dmd acabar; nos outros fica o
+# marquee de sempre. Os dados do jogo chegam pelo plugin dele no GroovyMAME
+# (config/fliperos-groovymame) e pelo Network Command Interface do RetroArch
+# (config/fliperos-kms-run).
+#
+# Ligado por padrao (Setup > Marquee > ArcadeDMD, marquee_arcadedmd= do
+# fliperos.conf), com um ZeDMD ou um Pixelcade instalado. Fica de fora nas
+# partidas do Matchmaker (o fliperos-matchmaker.pid vivo) e num first to (o
+# arquivo da partida, fliperos-versus.ft): ali o placar do FliperOS vale.
+#
+#   fliperos-arcadedmd daemon             o servico: baixa, atualiza e mantem o motor aberto
+#   fliperos-arcadedmd engine             o motor com a saida do FliperOS (o daemon o abre)
+#   fliperos-arcadedmd fetch              baixa a versao mais nova agora (de novo: atualiza)
+#   fliperos-arcadedmd latest             a versao mais nova no GitHub
+#   fliperos-arcadedmd version            a versao baixada (status 1 sem nenhuma)
+#   fliperos-arcadedmd wanted             status 0 se o jogo que abre agora deve ir ao ArcadeDMD
+#   fliperos-arcadedmd games              os romsets com uma cena do ArcadeDMD (o selo DMD do frontend)
+#   fliperos-arcadedmd plugins            a pasta de plugins do MAME com o do ArcadeDMD
+#   fliperos-arcadedmd owns               status 0 com o ArcadeDMD desenhando no painel agora
+import glob
+import os
+import shutil
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+import zipfile
+
+REPO = os.environ.get('ARCADEDMD_REPO', 'https://github.com/Byoyoyo/ArcadeDMD')
+ROOT = os.environ.get('ARCADEDMD_DIR', '/home/fliperos/arcadedmd')
+STAMP = os.path.join(ROOT, '.fliperos-version')
+CONF = os.environ.get('FLIPEROS_CONF', '/etc/fliperos/fliperos.conf')
+ZEDMD = os.environ.get('ZEDMD_DIR', '/home/fliperos/zedmd')
+PIXELCADE = os.environ.get('PIXELCADE_DIR', '/home/fliperos/pixelcade')
+PIXELCADE_API = os.environ.get('PIXELCADE_API', 'http://127.0.0.1:8080')
+PIXELCADE_DEV = os.environ.get('PIXELCADE_DEV', '/dev')
+HOLD_FILE = os.environ.get('PIXELCADE_HOLD', '/tmp/fliperos-pixelcade.hold')
+MARQUEE = os.environ.get('FLIPEROS_MARQUEE', '/opt/fliperos/bin/fliperos-marquee')
+SERVER = os.environ.get('DMD_SERVER', '127.0.0.1:6789')
+CHECK_HOURS = float(os.environ.get('ARCADEDMD_CHECK_HOURS', '6'))
+W, H = 128, 32
+FRAME = W * H * 3
+# A abertura do fliperos-dmd que roda sem parar (um GIF, um nome rolando)
+# nunca chega a segurar o ultimo quadro: depois de TAKE_AFTER s, o painel vem
+# assim mesmo.
+TAKE_AFTER = 15.0
+# O que fica do ArcadeDMD de antes numa atualizacao (os arquivos do usuario,
+# os mesmos que o zip do release nao traz).
+KEEP = ('config.json', 'runtime', 'learned', 'appris', 'obs', 'artwork')
+# Por cima do config.json: so a saida do FliperOS (o ZeDMD e o Pixelcade dele
+# e a janela de previa ficam desligados), sem o logo do LaunchBox na abertura
+# (o fliperos-dmd ja abre o jogo), sem os arquivos do OBS e sem a janela.
+OVERRIDES = {
+    'outputs': {'zedmd': {'enabled': False}, 'pixelcade': {'enabled': False}, 'preview': {'enabled': False}},
+    'intro': {'logo': False},
+    'textfiles': {'enabled': False},
+    'window': {'enabled': False},
+    'doflinx_bridge': {'enabled': False},
+}
+
+
+def run_dir():
+    """O XDG_RUNTIME_DIR da sessao do gabinete: o servico roda sem ele, e os
+    arquivos da partida, do Matchmaker e do fliperos-dmd ficam la."""
+    env = os.environ.get('XDG_RUNTIME_DIR')
+    if env:
+        return env
+    path = '/run/user/%d' % os.getuid()
+    return path if os.path.isdir(path) else '/tmp'
+
+
+RUN = run_dir()
+os.environ['XDG_RUNTIME_DIR'] = RUN
+DMD_PIDFILE = os.path.join(RUN, 'fliperos-dmd.pid')
+OWNER = os.path.join(RUN, 'fliperos-arcadedmd.owner')
+LAST = os.path.join(RUN, 'fliperos-pixelcade.last')
+MATCHMAKER = os.path.join(RUN, 'fliperos-matchmaker.pid')
+FT_FILE = os.environ.get('FLIPEROS_VERSUS_FT', os.path.join(RUN, 'fliperos-versus.ft'))
+
+
+# -- O que vale agora ---------------------------------------------------
+
+def conf_value(key, default=''):
+    value = default
+    try:
+        with open(CONF, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                if line.startswith(key + '='):
+                    value = line[len(key) + 1:].strip()
+    except OSError:
+        pass
+    return value
+
+
+def enabled():
+    return conf_value('marquee_arcadedmd', 'on') != 'off'
+
+
+def zedmd_installed():
+    return os.access(os.path.join(ZEDMD, 'dmdserver'), os.X_OK)
+
+
+def pixelcade_installed():
+    return os.access(os.path.join(PIXELCADE, 'pixelweb'), os.X_OK)
+
+
+def panel_installed():
+    return zedmd_installed() or pixelcade_installed()
+
+
+def installed():
+    return os.path.isfile(os.path.join(ROOT, 'arcadedmd.py')) and os.path.isfile(STAMP)
+
+
+def read_pid(path):
+    try:
+        with open(path) as f:
+            return int(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def alive(pid):
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def matchmaker_running():
+    return alive(read_pid(MATCHMAKER))
+
+
+def first_to():
+    """Um first to (Jogar FT no painel web, um duelo do Matchmaker): o
+    placar do FliperOS e o WIN! sao o que conta."""
+    return os.path.exists(FT_FILE)
+
+
+def game_open():
+    """Um jogo aberto pelos lancadores do FliperOS (o .last do fliperos-marquee)."""
+    try:
+        with open(LAST) as f:
+            return f.read().startswith('game:')
+    except OSError:
+        return False
+
+
+def wanted():
+    """O ArcadeDMD le o jogo que abre agora (o plugin do MAME, a rede do RetroArch)."""
+    return enabled() and installed() and panel_installed() and not matchmaker_running() and not first_to()
+
+
+def owns():
+    return alive(read_pid(OWNER))
+
+
+# -- O release no GitHub ------------------------------------------------
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def latest():
+    """A tag do release mais novo: o /releases/latest do GitHub redireciona
+    para ela (sem a API, que limita os pedidos)."""
+    opener = urllib.request.build_opener(NoRedirect)
+    req = urllib.request.Request(REPO + '/releases/latest', method='HEAD',
+                                 headers={'User-Agent': 'FliperOS'})
+    try:
+        opener.open(req, timeout=20)
+    except urllib.error.HTTPError as e:
+        where = e.headers.get('Location') or ''
+        if e.code in (301, 302, 303, 307, 308) and '/releases/tag/' in where:
+            tag = where.rstrip('/').rsplit('/', 1)[1]
+            if tag and all(c.isalnum() or c in '.-_' for c in tag):
+                return tag
+        raise RuntimeError('no release found (%s)' % e.code)
+    raise RuntimeError('no release found')
+
+
+def version():
+    try:
+        with open(STAMP) as f:
+            return f.read().strip()
+    except OSError:
+        return ''
+
+
+def say(text):
+    print(text, flush=True)
+
+
+def fetch(tag=None):
+    """Baixa o release (o zip ArcadeDMD-X.Y.Z.zip) e troca a pasta de uma vez,
+    com os arquivos do usuario da versao de antes."""
+    tag = tag or latest()
+    name = 'ArcadeDMD-%s.zip' % tag.lstrip('v')
+    url = '%s/releases/download/%s/%s' % (REPO, tag, name)
+    parent = os.path.dirname(ROOT.rstrip('/')) or '.'
+    os.makedirs(parent, exist_ok=True)
+    work = tempfile.mkdtemp(prefix='.arcadedmd-', dir=parent)
+    try:
+        say('Downloading ArcadeDMD %s' % tag)
+        zpath = os.path.join(work, name)
+        req = urllib.request.Request(url, headers={'User-Agent': 'FliperOS'})
+        with urllib.request.urlopen(req, timeout=60) as r, open(zpath, 'wb') as f:
+            shutil.copyfileobj(r, f, 1 << 16)
+        new = os.path.join(work, 'ArcadeDMD')
+        with zipfile.ZipFile(zpath) as z:
+            for info in z.infolist():
+                parts = info.filename.replace('\\', '/').split('/')
+                if parts and parts[0] == 'ArcadeDMD':
+                    parts = parts[1:]
+                if not parts or any(p in ('', '.', '..') for p in parts[:-1]) or parts[-1] in ('.', '..'):
+                    continue
+                dest = os.path.join(new, *[p for p in parts if p])
+                if info.is_dir():
+                    os.makedirs(dest, exist_ok=True)
+                    continue
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                with z.open(info) as src, open(dest, 'wb') as out:
+                    shutil.copyfileobj(src, out)
+        for must in ('arcadedmd.py', 'dmd/app.py', 'mame-plugin/arcadedmd/init.lua'):
+            if not os.path.isfile(os.path.join(new, must)):
+                raise RuntimeError('the release has no %s' % must)
+        for keep in KEEP:
+            old = os.path.join(ROOT, keep)
+            if os.path.exists(old) and not os.path.exists(os.path.join(new, keep)):
+                shutil.move(old, os.path.join(new, keep))
+        plugin_settings(new)
+        write_games(new)
+        with open(os.path.join(new, '.fliperos-version'), 'w') as f:
+            f.write(tag + '\n')
+        gone = os.path.join(work, 'old')
+        if os.path.exists(ROOT):
+            os.replace(ROOT, gone)
+        os.replace(new, ROOT)
+        say('ArcadeDMD %s installed in %s' % (tag, ROOT))
+        return tag
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def known_games(root):
+    """Os romsets que tem uma cena do ArcadeDMD (os games/*.json dele: o nome
+    do arquivo, os system do match, inclusive os dos modelos por genero, e o
+    content do RetroArch)."""
+    import json
+    names = set()
+    folder = os.path.join(root, 'games')
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+        if not name.endswith('.json') or name.startswith('_'):
+            continue
+        try:
+            with open(os.path.join(folder, name), encoding='utf-8') as f:
+                game = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(game, dict):
+            continue
+        if not game.get('fallback'):
+            names.add(name[:-5])
+        rules = game.get('match')
+        for rule in rules if isinstance(rules, list) else [rules]:
+            if isinstance(rule, dict) and isinstance(rule.get('system'), list):
+                names.update(str(s) for s in rule['system'] if s)
+        ra = game.get('retroarch')
+        if isinstance(ra, dict) and isinstance(ra.get('content'), list):
+            names.update(str(s) for s in ra['content'] if s)
+    return sorted(names)
+
+
+def write_games(root):
+    """A lista do selo DMD do frontend (gui/fedmd.py): um romset por linha."""
+    path = os.path.join(root, '.fliperos-games')
+    with open(path + '.tmp', 'w', encoding='utf-8') as f:
+        f.write(''.join(n + '\n' for n in known_games(root)))
+    os.replace(path + '.tmp', path)
+
+
+def plugin_settings(root):
+    """O settings.json do plugin do MAME (o que o install-plugin dele grava):
+    a pasta onde o plugin escreve os eventos do jogo para o motor."""
+    import json
+    path = os.path.join(root, 'mame-plugin', 'arcadedmd', 'settings.json')
+    try:
+        with open(path, encoding='utf-8') as f:
+            settings = json.load(f)
+    except (OSError, ValueError):
+        settings = {}
+    settings.update({'root': ROOT, 'language': 'en'})
+    settings.setdefault('poll_frames', 2)
+    settings.setdefault('heartbeat_seconds', 2)
+    with open(path, 'w', encoding='ascii') as f:
+        json.dump(settings, f, indent=2)
+        f.write('\n')
+
+
+# -- A saida do FliperOS (o motor do ArcadeDMD chama on_mode e send) -----
+
+def header(length, disconnect_others):
+    """O cabecalho DMDStream do dmdserver, o mesmo do config/fliperos-dmd:
+    versao 1, modo 2 (RGB24), 128x32, buffered."""
+    return struct.pack('!10sBiHHBBI', b'DMDStream', 1, 2, W, H, 1, int(disconnect_others), length)
+
+
+def write_pid(path):
+    tmp = '%s.%d' % (path, os.getpid())
+    with open(tmp, 'w') as f:
+        f.write('%d\n' % os.getpid())
+    os.replace(tmp, path)
+
+
+def unlink_if_mine(path):
+    if read_pid(path) == os.getpid():
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+class ZeDMDLink:
+    """O ZeDMD pelo dmdserver, na vez do fliperos-dmd: o ultimo que grava o
+    pid no fliperos-dmd.pid desenha. O painel so vem quando o fliperos-dmd
+    acabou a animacao dele (o .hold: so segura o ultimo quadro), quando ele
+    nao esta mais la ou depois de TAKE_AFTER s de uma que nao acaba."""
+
+    def __init__(self, log):
+        self.log = log
+        self.sock = None
+        self.owner = False
+        self.previous = 0
+        self.first = False
+        self.seen = {}
+        self.retry_at = 0.0
+        self.released_at = None
+        self.lost_at = None
+
+    def available(self):
+        return zedmd_installed()
+
+    def free(self):
+        pid = read_pid(DMD_PIDFILE)
+        if pid in (0, os.getpid()) or not alive(pid):
+            return True
+        if read_pid(DMD_PIDFILE + '.hold') == pid:
+            return True
+        since = self.seen.setdefault(pid, time.monotonic())
+        return time.monotonic() - since >= TAKE_AFTER
+
+    def mine(self):
+        return read_pid(DMD_PIDFILE) == os.getpid()
+
+    def connect(self):
+        host, _, port = SERVER.rpartition(':')
+        try:
+            return socket.create_connection((host or '127.0.0.1', int(port)), timeout=3)
+        except (OSError, ValueError):
+            return None
+
+    def take(self):
+        if time.monotonic() < self.retry_at:
+            return False
+        sock = self.connect()
+        if sock is None:
+            self.retry_at = time.monotonic() + 3
+            return False
+        old = read_pid(DMD_PIDFILE)
+        write_pid(DMD_PIDFILE)
+        self.previous = old if old != os.getpid() else 0
+        self.sock, self.owner, self.first, self.released_at, self.lost_at = sock, True, True, None, None
+        self.seen.clear()
+        return True
+
+    def retire(self):
+        """O fliperos-dmd de antes so sai quando o primeiro quadro daqui chega:
+        uma conexao fechada antes de outra abrir faz o dmdserver repor quadros
+        antigos no painel."""
+        old, self.previous = self.previous, 0
+        if old:
+            try:
+                with open('/proc/%d/cmdline' % old, 'rb') as f:
+                    if b'fliperos-dmd' in f.read():
+                        os.kill(old, signal.SIGTERM)
+            except OSError:
+                pass
+
+    def send(self, frame):
+        if not self.owner:
+            return
+        if not self.mine():
+            # Outro evento pegou a vez (uma conquista, o fim do jogo).
+            self.drop()
+            self.lost_at = time.monotonic()
+            return
+        try:
+            self.sock.sendall(header(len(frame), self.first) + frame)
+        except OSError:
+            self.drop()
+            self.retry_at = time.monotonic() + 3
+            return
+        if self.first:
+            self.first = False
+            self.retire()
+
+    def release(self):
+        """Fim do jogo: o painel fica no ultimo quadro, com a conexao aberta,
+        ate outro evento pegar a vez (ou 5 s)."""
+        if self.owner and self.released_at is None:
+            self.released_at = time.monotonic()
+
+    def tick(self):
+        if self.released_at is not None and (not self.mine() or time.monotonic() - self.released_at >= 5):
+            self.drop()
+
+    def drop(self):
+        if self.sock is not None:
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+        self.sock = None
+        if self.owner:
+            unlink_if_mine(DMD_PIDFILE)
+        self.owner, self.released_at = False, None
+
+
+class PixelcadeLink:
+    """O Pixelcade pela porta serial (o protocolo do proprio ArcadeDMD,
+    dmd.pixelcade.PixelcadeDevice). O pixelweb solta a porta pelo hold do
+    fliperos-marquee: o arquivo com o pid de um processo que vive enquanto o
+    painel e daqui; o servico abre o pixelweb de novo quando ele morre. O hold
+    apagado por outro (o fim do jogo) devolve a porta na hora."""
+
+    def __init__(self, log, cfg):
+        self.log = log
+        self.cfg = cfg
+        self.dev = None
+        self.holder = None
+        self.opening = None
+        self.owner = False
+        self.released_at = None
+        self.lost_at = None
+        self.last_sent = 0.0
+        self.gamma = None
+        self.min_interval = 1.0 / max(5.0, float(cfg.get('max_fps', 30)))
+        try:
+            from dmd.pixelcade import gamma_table
+            self.gamma = gamma_table(cfg.get('gamma', 2.2))
+        except Exception:
+            self.gamma = None
+
+    def ports(self):
+        return sorted(glob.glob(os.path.join(PIXELCADE_DEV, 'pixelcade*')))
+
+    def available(self):
+        if not (pixelcade_installed() and self.ports()):
+            return False
+        try:
+            import serial  # noqa: F401
+        except ImportError:
+            return False
+        return True
+
+    def free(self):
+        return not os.path.exists(HOLD_FILE) or not alive(read_pid(HOLD_FILE))
+
+    def take(self):
+        self.holder = subprocess.Popen(['sleep', 'infinity'], stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with open(HOLD_FILE + '.tmp', 'w') as f:
+            f.write('%d\n' % self.holder.pid)
+        os.replace(HOLD_FILE + '.tmp', HOLD_FILE)
+        self.owner, self.lost_at = True, None
+        self.opening = threading.Thread(target=self.open, daemon=True)
+        self.opening.start()
+        return True
+
+    def open(self):
+        try:
+            urllib.request.urlopen(PIXELCADE_API + '/quit', timeout=2).close()
+        except Exception:
+            pass
+        from dmd.pixelcade import PixelcadeDevice
+        end = time.monotonic() + 15
+        while self.owner and time.monotonic() < end:
+            for port in self.ports():
+                dev = PixelcadeDevice(port, self.cfg.get('color_order', 'auto'), self.log)
+                try:
+                    if dev.open():
+                        if self.owner:
+                            self.dev = dev
+                        else:
+                            dev.close()
+                        return
+                except Exception:
+                    pass
+            time.sleep(1)
+        self.log('Pixelcade: the serial port did not come free')
+
+    def holding(self):
+        return self.holder is not None and read_pid(HOLD_FILE) == self.holder.pid
+
+    def send(self, frame):
+        if not self.owner:
+            return
+        if not self.holding():
+            # O hold apagado (o fim do jogo): a porta volta ao pixelweb agora.
+            self.drop()
+            self.lost_at = time.monotonic()
+            return
+        now = time.monotonic()
+        if self.dev is None or now - self.last_sent < self.min_interval:
+            return
+        try:
+            self.dev.send(frame.translate(self.gamma) if self.gamma else frame)
+            self.last_sent = now
+        except Exception as e:
+            self.log('Pixelcade: %s' % e)
+            self.drop()
+
+    def release(self):
+        self.drop()
+
+    def tick(self):
+        pass
+
+    def drop(self):
+        self.owner = False
+        dev, self.dev = self.dev, None
+        if dev is not None:
+            try:
+                dev.close()
+            except Exception:
+                pass
+        if self.holder is not None:
+            if self.holding():
+                try:
+                    os.unlink(HOLD_FILE)
+                except OSError:
+                    pass
+            self.holder.kill()
+            self.holder.wait()
+            self.holder = None
+
+
+class Bridge:
+    """A saida do FliperOS no motor do ArcadeDMD. Num jogo que ele conhece
+    (game_key), com o jogo aberto pelos lancadores e fora do Matchmaker e do
+    first to, toma o ZeDMD e o Pixelcade; perdeu a vez para um evento do
+    fim do jogo, so volta no proximo."""
+
+    def __init__(self, cfg, log):
+        self.log = log
+        pc = dict((cfg.get('outputs') or {}).get('pixelcade') or {})
+        self.links = [ZeDMDLink(log), PixelcadeLink(log, pc)]
+        self.want = False
+        self.game = ''
+        self.allowed = False
+        self.checked = 0.0
+        self.owning = False
+        self.restyle_at = None
+        self.max_fps = float(os.environ.get('ARCADEDMD_FPS', '30'))
+        self.last_sent = 0.0
+
+    def on_mode(self, mode, game_key, scene_key, rom='', parent=''):
+        want = mode == 'game' and bool(game_key)
+        if want != self.want or game_key != self.game:
+            self.log('FliperOS: %s' % ('game %s' % game_key if want else 'no game'))
+        self.want, self.game = want, game_key if want else ''
+
+    def panel_ready(self):
+        return True
+
+    def check(self):
+        now = time.monotonic()
+        if now - self.checked >= 1.0:
+            self.checked = now
+            self.allowed = enabled() and not matchmaker_running() and not first_to() and game_open()
+        return self.allowed
+
+    def may_take(self, link, now):
+        """Depois de perder a vez (uma conquista que acabou), volta so com o
+        jogo ainda aberto: o fim do jogo apaga o .last antes de desenhar."""
+        if not (link.available() and link.free()):
+            return False
+        return link.lost_at is None or (now - link.lost_at >= 2.0 and game_open())
+
+    def send(self, frame):
+        now = time.monotonic()
+        active = self.want and self.check()
+        for link in self.links:
+            if active and not link.owner and self.may_take(link, now):
+                link.take()
+            elif not active and link.owner:
+                link.release()
+            link.tick()
+        if active and now - self.last_sent >= 1.0 / self.max_fps:
+            self.last_sent = now
+            for link in self.links:
+                link.send(frame)
+        owning = any(link.owner and link.released_at is None for link in self.links)
+        if owning != self.owning:
+            self.owning = owning
+            if owning:
+                write_pid(OWNER)
+                self.restyle_at = None
+            else:
+                unlink_if_mine(OWNER)
+                self.restyle_at = now + 3.0
+        # O ArcadeDMD saiu com o jogo ainda aberto (o jogo foi para o menu
+        # dele, a cena acabou): depois de 3 s, a arte do jogo volta.
+        if self.restyle_at is not None and now >= self.restyle_at:
+            self.restyle_at = None
+            if not self.owning and game_open() and os.access(MARQUEE, os.X_OK):
+                subprocess.Popen([MARQUEE, 'bg', 'restyle'], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def close(self):
+        for link in self.links:
+            link.drop()
+        unlink_if_mine(OWNER)
+
+
+# -- O motor e o servico ------------------------------------------------
+
+def engine():
+    if not installed():
+        say('ArcadeDMD is not installed (fliperos-arcadedmd fetch)')
+        return 1
+    sys.path.insert(0, ROOT)
+    os.chdir(ROOT)
+    from dmd import app
+    from dmd.i18n import set_language
+    os.makedirs(os.path.join(ROOT, 'runtime'), exist_ok=True)
+    log = app.Logger(os.path.join(ROOT, 'runtime', 'arcadedmd.log'))
+    log.echo = False
+    lock = app.single_instance()
+    if lock is None:
+        say('ArcadeDMD is already running')
+        return 0
+
+    def stop(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stop)
+    log('ArcadeDMD %s (%s) - FliperOS output' % (app.VERSION, version()))
+    try:
+        from dmd import learned
+        learned.restore(ROOT, log)
+        learned.complete(ROOT, log)
+    except Exception as e:
+        log('learned: %s' % e)
+    while True:
+        cfg = app.deep_merge(app.load_config(ROOT, log), OVERRIDES)
+        set_language(cfg.get('language'))
+        bridge = Bridge(cfg, log)
+        eng = app.Engine(ROOT, cfg, [bridge], log)
+        try:
+            again = eng.run()
+        finally:
+            bridge.close()
+        if again != 'restart' or eng.quit:
+            return 0
+
+
+def daemon():
+    """O servico: com o ArcadeDMD ligado e um painel instalado, baixa a versao
+    mais nova (no boot e a cada CHECK_HOURS h, so fora de um jogo) e mantem o
+    motor aberto; desligado, o fecha."""
+    child = None
+    child_version = ''
+    next_check = 0.0
+    started = 0.0
+    pending = ''
+
+    def stop_child():
+        nonlocal child
+        if child is not None and child.poll() is None:
+            child.terminate()
+            try:
+                child.wait(10)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+        child = None
+
+    def bye(*_):
+        stop_child()
+        sys.exit(0)
+    signal.signal(signal.SIGTERM, bye)
+    # Um ArcadeDMD baixado antes do selo DMD do frontend: a lista dele.
+    if installed() and not os.path.exists(os.path.join(ROOT, '.fliperos-games')):
+        try:
+            write_games(ROOT)
+        except OSError as e:
+            say('ArcadeDMD: game list: %s' % e)
+    while True:
+        on = enabled() and panel_installed()
+        now = time.monotonic()
+        if on and now >= next_check:
+            try:
+                tag = latest()
+                next_check = now + CHECK_HOURS * 3600
+                if tag != version():
+                    pending = tag
+            except Exception as e:
+                say('ArcadeDMD: update check failed: %s' % e)
+                next_check = now + 1800
+        if on and pending and not owns():
+            try:
+                stop_child()
+                fetch(pending)
+            except Exception as e:
+                say('ArcadeDMD: download failed: %s' % e)
+                next_check = now + 1800
+            pending = ''
+        # Baixado por fora (fliperos-arcadedmd fetch) com o motor aberto: o
+        # motor novo entra fora de um jogo.
+        if child is not None and child.poll() is None and version() != child_version and not owns():
+            stop_child()
+        if on and installed() and (child is None or child.poll() is not None):
+            if child is not None and time.monotonic() - started < 30:
+                time.sleep(30)
+            started = time.monotonic()
+            child_version = version()
+            child = subprocess.Popen([sys.executable, os.path.abspath(__file__), 'engine'])
+        elif not on and child is not None:
+            stop_child()
+        time.sleep(5)
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else ''
+    if cmd == 'daemon':
+        return daemon()
+    if cmd == 'engine':
+        return engine()
+    if cmd == 'fetch':
+        # Como root (o Setup roda pelo sudo), baixa como o usuario do
+        # gabinete: o motor grava no runtime/ dele.
+        user = os.environ.get('FLIPEROS_USER', 'fliperos')
+        if os.geteuid() == 0 and user != 'root' and not os.environ.get('ARCADEDMD_AS_ROOT'):
+            os.execvp('runuser', ['runuser', '-u', user, '--', sys.executable, os.path.abspath(__file__), 'fetch'])
+        try:
+            fetch()
+        except Exception as e:
+            say('fliperos-arcadedmd: %s' % e)
+            return 1
+        return 0
+    if cmd == 'latest':
+        try:
+            say(latest())
+        except Exception as e:
+            say('fliperos-arcadedmd: %s' % e)
+            return 1
+        return 0
+    if cmd == 'version':
+        v = version()
+        if v:
+            say(v)
+        return 0 if v and installed() else 1
+    if cmd == 'wanted':
+        return 0 if wanted() else 1
+    if cmd == 'games':
+        for name in known_games(ROOT):
+            say(name)
+        return 0
+    if cmd == 'plugins':
+        say(os.path.join(ROOT, 'mame-plugin'))
+        return 0
+    if cmd == 'owns':
+        return 0 if owns() else 1
+    for line in open(__file__, encoding='utf-8'):
+        if line.startswith('#   fliperos-arcadedmd '):
+            sys.stderr.write(line[4:])
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

@@ -51,6 +51,7 @@ screen_marquee() {
       "intro|NOW PLAYING 3D intro ($(marquee_get intro))|A coin rolls in and the letters of NOW PLAYING come out of it."
       "show|During the game: $([[ $(marquee_get show) == title ]] && echo "game name" || echo "game art")|What stays on the marquee while the game is open."
       "hiscores|High scores ($(marquee_get hiscores))|The three best scores of an arcade game when it opens."
+      "arcadedmd|Live score: ArcadeDMD ($(marquee_get arcadedmd))|Score, lives and credits live in the games ArcadeDMD knows. Never in Matchmaker matches."
       "images|Images|The game art: size, colours and logo saturation."
       "scoreboard|Scoreboard|The versus scoreboard, first to (FT) and the names of the players."
       "preview|Preview on the marquee|Plays the opening of a game on the ZeDMD as it is set now."
@@ -59,7 +60,7 @@ screen_marquee() {
     last=$choice
     case $choice in
       theme) screen_marquee_theme ;;
-      intro | hiscores)
+      intro | hiscores | arcadedmd)
         [[ $(marquee_get "$choice") == on ]] && value=off || value=on
         settings_set "marquee_$choice" "$value"
         ;;

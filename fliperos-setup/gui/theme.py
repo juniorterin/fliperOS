@@ -1752,7 +1752,7 @@ for _alias, _name in {
     # Setup > Marquee: os itens e os temas do nome do jogo.
     "theme": "marquee", "intro": "marquee", "show": "marquee", "decode": "marquee", "wave": "marquee",
     "reel": "marquee", "table": "marquee", "alphabet": "marquee", "hiscores": "achievements",
-    "scoreboard": "achievements", "ft": "achievements", "p1": "joysticks", "p2": "joysticks",
+    "scoreboard": "achievements", "arcadedmd": "achievements", "ft": "achievements", "p1": "joysticks", "p2": "joysticks",
     "art": "scraper", "title": "romlist", "colors": "colour", "monocolor": "colour", "saturation": "colour",
     "satmethod": "colour", "artsize": "marquee", "images": "colour",
     "contain": "marquee", "cover": "marquee", "color": "colour",

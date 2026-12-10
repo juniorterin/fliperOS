@@ -1175,6 +1175,16 @@ def hold():
     if os.environ.get('DMD_HOLD') == '0':
         time.sleep(0.5)
         return
+    # O PIDFILE.hold: a animacao acabou, so o ultimo quadro fica. O ArcadeDMD
+    # (config/fliperos-arcadedmd) so pega a vez num jogo depois disto.
+    if mine():
+        try:
+            tmp = '%s.hold.%d' % (PIDFILE, os.getpid())
+            with open(tmp, 'w') as f:
+                f.write('%d\n' % os.getpid())
+            os.replace(tmp, PIDFILE + '.hold')
+        except OSError:
+            pass
     while mine():
         time.sleep(0.25)
     end = time.monotonic() + HOLD_GRACE

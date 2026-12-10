@@ -1917,6 +1917,14 @@ class WebVideoSettingsTests(Base):
         # Um valor estranho a mao no fliperos.conf: o padrao.
         self.hand_edit(marquee_theme="nonsense")
         self.assertEqual(self.rows()["marquee_theme"][4], "decode")
+        # O ArcadeDMD (config/fliperos-arcadedmd): ligado por padrao, desligado aqui.
+        row = self.rows()["marquee_arcadedmd"]
+        self.assertEqual(row[1:6], ["Marquee", "Live score (ArcadeDMD)", "choice", "on", "on=On;off=Off"])
+        self.assertIn("Never in Matchmaker matches.", row[6])
+        self.env.out("settings_set marquee_arcadedmd off", self.envs)
+        self.assertIn("marquee_arcadedmd=off\n", self.conf())
+        self.assertEqual(self.rows()["marquee_arcadedmd"][4], "off")
+        self.assertEqual(self.env.run("settings_set marquee_arcadedmd maybe", self.envs).returncode, 2)
 
     def test_marquee_colour_settings(self):
         # As cores do ZeDMD: colorido ou monocromatico, 20 cores (as do FliperOS

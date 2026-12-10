@@ -109,6 +109,7 @@ The Setup is **`fliperos-setup`**, written in Bash: a graphical carousel on the 
 | [LED displays](LED-displays.md) | The marquee that follows the frontend and the game: what it shows, art for the display, the menu animations |
 | [Pixelcade](Pixelcade.md) | The Pixelcade LED or LCD marquee: installing it, the paid art pack, each frontend, DOFLinx effects |
 | [ZeDMD](ZeDMD.md) | The open-source LED display: installing it, the startup animation, the firmware version and how to update it |
+| [ArcadeDMD](ArcadeDMD.md) | The live score, lives and credits of MAME and RetroArch games on the display, with a scene for each game; updated by itself |
 | [Versus score](Versus-score.md) | The match score of fighting games on the display, in GroovyMAME, RetroArch with FBNeo and Model 2 |
 | [Scoreboard games](Scoreboard-games.md) | The list of games with the versus score and the high scores, and which emulator has each |
 | [Multiple monitors](Multiple-Monitors.md) | Two or three arcade monitors on one card: the Setup, the multi-screen games in GroovyMAME (Darius, Punch-Out!!) and Flycast (F355 Challenge), how it works |

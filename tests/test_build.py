@@ -21549,8 +21549,9 @@ class VersusTests(unittest.TestCase):
         self.assertIn('duel_file=${FLIPEROS_VERSUS_FT:-${XDG_RUNTIME_DIR:-/tmp}/fliperos-versus.ft}', gm)
         # O share e a pasta do usuario sao os do groovymame (/usr/local/share/groovymame, ~/.mame) ou, no
         # hbgroovymame, os dele (config/fliperos-groovymame, o nome decide).
-        self.assertIn('set -- -plugin hiscore,fliperos-versus \\\n'
-                      '    -pluginspath "$share/plugins;$plugins;$userdir/plugins" "$@"', gm)
+        self.assertIn('extra_plugins+=",fliperos-versus" extra_paths+=";$plugins"', gm)
+        self.assertIn('set -- -plugin "hiscore$extra_plugins" \\\n'
+                      '    -pluginspath "$share/plugins$extra_paths;$userdir/plugins" "$@"', gm)
         self.assertIn('share=/usr/local/share/groovymame\n', gm)
         self.assertIn('userdir=$HOME/.mame\n', gm)
         kms = (ROOT / 'config/fliperos-kms-run').read_text()
@@ -21563,6 +21564,381 @@ class VersusTests(unittest.TestCase):
         # O Network Command Interface so num jogo da tabela.
         self.assertIn('network_cmd_enable = "true"', (ROOT / 'config/retroarch-versus.cfg').read_text())
         self.assertNotIn('network_cmd', (ROOT / 'config/retroarch.cfg').read_text())
+
+
+class ArcadeDMDTests(unittest.TestCase):
+    # O ArcadeDMD (config/fliperos-arcadedmd): o placar ao vivo no ZeDMD e no
+    # Pixelcade. A licenca dele nao deixa redistribuir: e baixado do GitHub
+    # dele e atualizado sozinho; daqui so a ponte, que desenha na vez do
+    # fliperos-dmd e fica de fora no Matchmaker e num first to.
+    TOOL = ROOT / 'config/fliperos-arcadedmd'
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = self.tmp / 'arcadedmd'
+        self.run_dir = self.tmp / 'run'
+        self.run_dir.mkdir()
+        zedmd = self.tmp / 'zedmd'
+        zedmd.mkdir()
+        self.dmdserver = zedmd / 'dmdserver'
+        self.dmdserver.write_text('#!/bin/sh\n')
+        self.dmdserver.chmod(0o755)
+        self.conf = self.tmp / 'fliperos.conf'
+        self.conf.write_text('')
+        self.env = dict(os.environ, ARCADEDMD_DIR=str(self.root), ZEDMD_DIR=str(zedmd),
+                        PIXELCADE_DIR=str(self.tmp / 'pixelcade'), FLIPEROS_CONF=str(self.conf),
+                        XDG_RUNTIME_DIR=str(self.run_dir), PIXELCADE_HOLD=str(self.tmp / 'hold'),
+                        FLIPEROS_MARQUEE='/bin/true', ARCADEDMD_AS_ROOT='1')
+
+    def cli(self, *args, env=None):
+        return subprocess.run([sys.executable, str(self.TOOL), *args], env=env or self.env, capture_output=True,
+                              text=True, timeout=60)
+
+    def install_fake(self):
+        (self.root / 'dmd').mkdir(parents=True, exist_ok=True)
+        (self.root / 'arcadedmd.py').write_text('')
+        (self.root / '.fliperos-version').write_text('v1.41.0\n')
+
+    def dead_pid(self):
+        p = subprocess.Popen(['true'])
+        p.wait()
+        return p.pid
+
+    def test_wanted_only_with_a_panel_and_outside_the_matchmaker_and_first_to(self):
+        self.assertEqual(self.cli('wanted').returncode, 1)          # nada baixado ainda
+        self.assertEqual(self.cli('version').returncode, 1)
+        self.install_fake()
+        self.assertEqual(self.cli('wanted').returncode, 0)          # ligado por padrao
+        self.assertEqual(self.cli('version').stdout, 'v1.41.0\n')
+        self.assertEqual(self.cli('plugins').stdout.strip(), str(self.root / 'mame-plugin'))
+        self.conf.write_text('marquee_arcadedmd=off\n')
+        self.assertEqual(self.cli('wanted').returncode, 1)
+        self.conf.write_text('marquee_arcadedmd=off\nmarquee_arcadedmd=on\n')
+        self.assertEqual(self.cli('wanted').returncode, 0)
+        # O Matchmaker aberto (o pid dele vivo); um pid que ja morreu nao conta.
+        mm = self.run_dir / 'fliperos-matchmaker.pid'
+        mm.write_text('%d\n' % os.getpid())
+        self.assertEqual(self.cli('wanted').returncode, 1)
+        mm.write_text('%d\n' % self.dead_pid())
+        self.assertEqual(self.cli('wanted').returncode, 0)
+        # Um first to (Jogar FT, um duelo do Matchmaker): o placar do FliperOS.
+        ft = self.run_dir / 'fliperos-versus.ft'
+        ft.write_text('versus_ft=3\n')
+        self.assertEqual(self.cli('wanted').returncode, 1)
+        ft.unlink()
+        # Sem ZeDMD nem Pixelcade instalado.
+        self.dmdserver.unlink()
+        self.assertEqual(self.cli('wanted').returncode, 1)
+        # O dono do painel agora (o fliperos-marquee nao desenha por cima dele).
+        owner = self.run_dir / 'fliperos-arcadedmd.owner'
+        self.assertEqual(self.cli('owns').returncode, 1)
+        owner.write_text('%d\n' % os.getpid())
+        self.assertEqual(self.cli('owns').returncode, 0)
+        owner.write_text('%d\n' % self.dead_pid())
+        self.assertEqual(self.cli('owns').returncode, 1)
+
+    def serve_releases(self, zips):
+        # O GitHub falso: /releases/latest redireciona para a tag (o mesmo que o
+        # github.com faz) e o zip do release em /releases/download/TAG/.
+        import http.server
+        state = {'tag': None}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_HEAD(self):
+                if self.path.endswith('/releases/latest'):
+                    self.send_response(302)
+                    self.send_header('Location', 'https://github.com/Byoyoyo/ArcadeDMD/releases/tag/' + state['tag'])
+                    self.end_headers()
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+            def do_GET(self):
+                name = self.path.rsplit('/', 1)[1]
+                if name in zips:
+                    data = zips[name]
+                    self.send_response(200)
+                    self.send_header('Content-Length', str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                else:
+                    self.do_HEAD()
+
+        server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        return 'http://127.0.0.1:%d/Byoyoyo/ArcadeDMD' % server.server_port, state
+
+    def release_zip(self, version, files):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w') as z:
+            for name, data in files.items():
+                z.writestr(name, data)
+        return buf.getvalue()
+
+    def test_fetch_downloads_the_release_and_keeps_the_user_files(self):
+        good = {'ArcadeDMD/arcadedmd.py': 'print(1)\n', 'ArcadeDMD/dmd/app.py': 'VERSION = "9.9.9"\n',
+                'ArcadeDMD/mame-plugin/arcadedmd/init.lua': '-- plugin\n',
+                'ArcadeDMD/mame-plugin/arcadedmd/settings.json': '{"root": "C:/ArcadeDMD", "poll_frames": 3}',
+                'ArcadeDMD/../escaped.txt': 'no\n'}
+        zips = {'ArcadeDMD-9.9.9.zip': self.release_zip('9.9.9', good),
+                'ArcadeDMD-9.9.10.zip': self.release_zip('9.9.10', dict(good, **{
+                    'ArcadeDMD/dmd/app.py': 'VERSION = "9.9.10"\n'})),
+                'ArcadeDMD-9.9.11.zip': self.release_zip('9.9.11', {'ArcadeDMD/README.md': 'x'})}
+        repo, state = self.serve_releases(zips)
+        env = dict(self.env, ARCADEDMD_REPO=repo)
+        state['tag'] = 'v9.9.9'
+        self.assertEqual(self.cli('latest', env=env).stdout, 'v9.9.9\n')
+        out = self.cli('fetch', env=env)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual(self.cli('version', env=env).stdout, 'v9.9.9\n')
+        self.assertFalse((self.tmp / 'escaped.txt').exists())
+        # O plugin do MAME escreve os eventos na pasta daqui (o install-plugin dele, sem o Windows).
+        settings = json.loads((self.root / 'mame-plugin/arcadedmd/settings.json').read_text())
+        self.assertEqual(settings['root'], str(self.root))
+        self.assertEqual(settings['poll_frames'], 3)
+        # Uma versao nova: os arquivos do usuario ficam.
+        (self.root / 'config.json').write_text('{"fps": 40}')
+        (self.root / 'learned').mkdir()
+        (self.root / 'learned/mslug.json').write_text('{}')
+        state['tag'] = 'v9.9.10'
+        self.assertEqual(self.cli('fetch', env=env).returncode, 0)
+        self.assertIn('9.9.10', (self.root / 'dmd/app.py').read_text())
+        self.assertEqual((self.root / 'config.json').read_text(), '{"fps": 40}')
+        self.assertTrue((self.root / 'learned/mslug.json').exists())
+        # Um release sem o programa nao troca nada; nenhuma sobra do download.
+        state['tag'] = 'v9.9.11'
+        self.assertEqual(self.cli('fetch', env=env).returncode, 1)
+        self.assertEqual(self.cli('version', env=env).stdout, 'v9.9.10\n')
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir() if p.name.startswith('.arcadedmd-')), [])
+
+    def load(self):
+        env = {k: v for k, v in self.env.items() if k in ('ARCADEDMD_DIR', 'ZEDMD_DIR', 'PIXELCADE_DIR',
+                                                              'FLIPEROS_CONF', 'XDG_RUNTIME_DIR', 'PIXELCADE_HOLD',
+                                                              'FLIPEROS_MARQUEE', 'DMD_SERVER')}
+        old = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        try:
+            loader = SourceFileLoader('fliperos_arcadedmd_test', str(self.TOOL))
+            spec = importlib.util.spec_from_loader(loader.name, loader)
+            mod = importlib.util.module_from_spec(spec)
+            loader.exec_module(mod)
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        return mod
+
+    def test_bridge_takes_the_panel_after_the_fliperos_dmd_animation_and_lets_it_go(self):
+        # O dmdserver falso conta os quadros (o cabecalho DMDStream do fliperos-dmd).
+        server = socket.socket()
+        server.bind(('127.0.0.1', 0))
+        server.listen(5)
+        self.addCleanup(server.close)
+        got = []
+
+        def accept():
+            while True:
+                try:
+                    conn, _ = server.accept()
+                except OSError:
+                    return
+                with conn:
+                    head = struct.calcsize('!10sBiHHBBI')
+                    while True:
+                        data = b''
+                        while len(data) < head + 128 * 32 * 3:
+                            chunk = conn.recv(head + 128 * 32 * 3 - len(data))
+                            if not chunk:
+                                break
+                            data += chunk
+                        if len(data) < head + 128 * 32 * 3:
+                            break
+                        got.append(struct.unpack('!10sBiHHBBI', data[:head]))
+        threading.Thread(target=accept, daemon=True).start()
+        self.env['DMD_SERVER'] = '127.0.0.1:%d' % server.getsockname()[1]
+        mod = self.load()
+        self.install_fake()
+        (self.run_dir / 'fliperos-pixelcade.last').write_text('game:mame/mslug\n')
+        pidfile = self.run_dir / 'fliperos-dmd.pid'
+        owner = self.run_dir / 'fliperos-arcadedmd.owner'
+        intro = subprocess.Popen(['bash', '-c', 'exec -a fliperos-dmd sleep 60'])
+        self.addCleanup(intro.kill)
+        pidfile.write_text('%d\n' % intro.pid)
+        bridge = mod.Bridge({}, lambda text: None)
+        frame = bytes(128 * 32 * 3)
+
+        def feed(seconds):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                bridge.send(frame)
+                time.sleep(0.02)
+        bridge.on_mode('game', 'mslug', 'mslug')
+        # A abertura do fliperos-dmd ainda anima: o painel e dela.
+        feed(0.5)
+        self.assertEqual(got, [])
+        self.assertFalse(owner.exists())
+        # Ela so segura o ultimo quadro (.hold): o ArcadeDMD entra e a encerra.
+        (self.run_dir / 'fliperos-dmd.pid.hold').write_text('%d\n' % intro.pid)
+        feed(0.6)
+        self.assertGreater(len(got), 5)
+        self.assertEqual(got[0][0].rstrip(b'\0'), b'DMDStream')
+        self.assertEqual(got[0][2:7], (2, 128, 32, 1, 1))           # RGB24, 128x32, buffered, a vez dele
+        self.assertEqual(got[1][6], 0)
+        self.assertEqual(pidfile.read_text().strip(), str(os.getpid()))
+        self.assertEqual(owner.read_text().strip(), str(os.getpid()))
+        self.assertEqual(intro.wait(5), -signal.SIGTERM)
+        # Uma conquista pega a vez e anima; quando so segura, o ArcadeDMD volta.
+        badge = subprocess.Popen(['bash', '-c', 'exec -a fliperos-dmd sleep 60'])
+        self.addCleanup(badge.kill)
+        pidfile.write_text('%d\n' % badge.pid)
+        feed(0.3)
+        n = len(got)
+        feed(2.5)
+        self.assertEqual(len(got), n)
+        (self.run_dir / 'fliperos-dmd.pid.hold').write_text('%d\n' % badge.pid)
+        feed(0.6)
+        self.assertGreater(len(got), n)
+        self.assertEqual(pidfile.read_text().strip(), str(os.getpid()))
+        # O Matchmaker abre: o ArcadeDMD solta o painel (o ultimo quadro fica ate outro evento).
+        (self.run_dir / 'fliperos-matchmaker.pid').write_text('%d\n' % os.getpid())
+        feed(1.2)
+        self.assertFalse(owner.exists())
+        n = len(got)
+        feed(0.3)
+        self.assertEqual(len(got), n)
+        bridge.links[0].released_at -= 10
+        feed(0.1)
+        self.assertFalse(pidfile.exists())
+        (self.run_dir / 'fliperos-matchmaker.pid').unlink()
+        feed(1.2)
+        self.assertTrue(owner.exists())
+        # O fim do jogo: o .last sai e a selecao pega a vez; o ArcadeDMD nao volta.
+        (self.run_dir / 'fliperos-pixelcade.last').unlink()
+        select = subprocess.Popen(['bash', '-c', 'exec -a fliperos-dmd sleep 60'])
+        self.addCleanup(select.kill)
+        pidfile.write_text('%d\n' % select.pid)
+        (self.run_dir / 'fliperos-dmd.pid.hold').write_text('%d\n' % select.pid)
+        feed(3.5)
+        self.assertFalse(owner.exists())
+        self.assertEqual(pidfile.read_text().strip(), str(select.pid))
+        bridge.close()
+
+    def test_wired_into_the_image_the_emulators_and_the_marquee(self):
+        # Nada do ArcadeDMD no repositorio (a licenca): so a ponte e o servico.
+        self.assertEqual(list((ROOT / 'third-party').glob('*rcade*DMD*')), [])
+        self.assertFalse((ROOT / 'config/arcadedmd').exists())
+        self.assertIn('install -Dm755 "$src/config/fliperos-arcadedmd" "$root/opt/fliperos/bin/fliperos-arcadedmd"',
+                      ROOTFS)
+        self.assertIn('"$root/etc/systemd/system/multi-user.target.wants/fliperos-arcadedmd.service"', ROOTFS)
+        unit = (ROOT / 'config/fliperos-arcadedmd.service').read_text()
+        for line in ('ConditionPathExists=|/home/fliperos/zedmd/dmdserver',
+                     'ConditionPathExists=|/home/fliperos/pixelcade/pixelweb', 'User=fliperos',
+                     'ExecStart=/opt/fliperos/bin/fliperos-arcadedmd daemon'):
+            self.assertIn(line, unit)
+        tool = self.TOOL.read_text()
+        self.assertIn("REPO = os.environ.get('ARCADEDMD_REPO', 'https://github.com/Byoyoyo/ArcadeDMD')", tool)
+        self.assertIn("CHECK_HOURS = float(os.environ.get('ARCADEDMD_CHECK_HOURS', '6'))", tool)
+        # O Pixelcade: a porta serial (pyserial) e o hold do fliperos-marquee.
+        self.assertIn('python3-pil python3-serial ', (ROOT / 'fliperos-mkiso.sh').read_text())
+        self.assertIn('packages+=(python3-serial)', (ROOT / 'tools/cabinet-update.sh').read_text())
+        # O plugin do MAME e o Network Command Interface do RetroArch, so quando ele quer o jogo.
+        gm = (ROOT / 'config/fliperos-groovymame').read_text()
+        self.assertIn('[[ $game != -* && " $* " != *" -plugin "* && -x $arcadedmd ]] && "$arcadedmd" wanted; then\n'
+                      '  extra_plugins+=",arcadedmd" extra_paths+=";$("$arcadedmd" plugins)"', gm)
+        kms = (ROOT / 'config/fliperos-kms-run').read_text()
+        self.assertIn('"${FLIPEROS_ARCADEDMD:-/opt/fliperos/bin/fliperos-arcadedmd}" wanted; then\n'
+                      '    appendconfig+="|$versus_cfg"', kms)
+        # O fliperos-dmd marca quando so segura o ultimo quadro; o fliperos-marquee nao
+        # desenha o placar versus nem a arte de novo por cima do ArcadeDMD.
+        self.assertIn("os.replace(tmp, PIDFILE + '.hold')", (ROOT / 'config/fliperos-dmd').read_text())
+        marquee = (ROOT / 'config/fliperos-marquee').read_text()
+        self.assertIn('${XDG_RUNTIME_DIR:-/tmp}/fliperos-arcadedmd.owner', marquee)
+        self.assertIn('  arcadedmd_owns && return 0\n  last=${last#game:}\n  zedmd show game', marquee)
+        self.assertIn('  if arcadedmd_owns; then\n    :\n  elif [[ -n $net ]]; then', marquee)
+        self.assertIn('arcadedmd_owns || zedmd win "$name" "$player"', marquee)
+        self.assertEqual(marquee.count('systemctl restart --no-block fliperos-arcadedmd.service'), 2)
+
+    def test_game_list_for_the_dmd_chip(self):
+        # O selo DMD do frontend e do Matchmaker: os romsets dos games/*.json do
+        # ArcadeDMD (o nome, os system do match, os dos modelos por genero e o
+        # content do RetroArch), sem os _*.json e sem o nome de um modelo.
+        games = self.root / 'games'
+        games.mkdir(parents=True)
+        (games / 'mslug.json').write_text(json.dumps({'match': [{'system': ['mslug']}],
+                                                      'retroarch': {'content': ['mslugfb']}}))
+        (games / 'neogeo_combat.json').write_text(json.dumps({'fallback': True,
+                                                              'match': [{'system': ['aof', 'aof2']}]}))
+        (games / '_generic.json').write_text(json.dumps({'match': [{'system': ['nope']}]}))
+        (games / 'broken.json').write_text('{')
+        self.assertEqual(self.cli('games').stdout.split(), ['aof', 'aof2', 'mslug', 'mslugfb'])
+        mod = self.load()
+        mod.write_games(str(self.root))
+        self.assertEqual((self.root / '.fliperos-games').read_text(), 'aof\naof2\nmslug\nmslugfb\n')
+        self.assertIn('        write_games(new)\n', self.TOOL.read_text())
+
+    def test_dmd_chip_follows_the_list_and_the_setting(self):
+        listing = self.tmp / 'games.txt'
+        listing.write_text('mslug\naof\n')
+        old = {k: os.environ.get(k) for k in ('ARCADEDMD_GAMES', 'FLIPEROS_CONF')}
+        os.environ.update(ARCADEDMD_GAMES=str(listing), FLIPEROS_CONF=str(self.conf))
+        try:
+            loader = SourceFileLoader('fedmd_test', str(ROOT / 'fliperos-setup/gui/fedmd.py'))
+            spec = importlib.util.spec_from_loader(loader.name, loader)
+            fedmd = importlib.util.module_from_spec(spec)
+            loader.exec_module(fedmd)
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        self.assertTrue(fedmd.has_dmd({'Name': 'mslug'}))
+        self.assertTrue(fedmd.has_dmd({'Name': 'aof2h', 'CloneOf': 'aof'}))      # o clone, pelo pai
+        self.assertFalse(fedmd.has_dmd({'Name': 'pacman'}))
+        # Desligado no Setup > Marquee: nenhum (relido quando o fliperos.conf muda).
+        self.conf.write_text('marquee_arcadedmd=off\n')
+        os.utime(self.conf, (time.time() + 5, time.time() + 5))
+        fedmd._state['at'] = -fedmd.CHECK
+        self.assertFalse(fedmd.has_dmd({'Name': 'mslug'}))
+        # Sem a lista (o ArcadeDMD nao baixado): nenhum.
+        self.conf.write_text('')
+        listing.unlink()
+        fedmd._state['at'] = -fedmd.CHECK
+        self.assertFalse(fedmd.has_dmd({'Name': 'mslug'}))
+        # O selo e o mesmo no pygame (frontend e Matchmaker) e no tema HTML pixel.
+        view = (ROOT / 'fliperos-setup/gui/feview.py').read_text()
+        self.assertIn('    if fedmd.has_dmd(game):\n        chips.append(("DMD", T.ORANGE, DMD_DOTS, T.ORANGE))', view)
+        self.assertIn('DMD_DOTS = ("Y.Y.Y.Y", ".......", "Y.Y.Y.Y", ".......", "Y.Y.Y.Y", ".......", "Y.Y.Y.Y")', view)
+        js = (ROOT / 'fliperos-setup/gui/sdk/pixel/view.js').read_text()
+        self.assertIn('const DMD_DOTS = ["Y.Y.Y.Y", ".......", "Y.Y.Y.Y", ".......", "Y.Y.Y.Y", ".......", "Y.Y.Y.Y"];', js)
+        self.assertIn('if (game.Dmd === "1") chips.push(["DMD", T.ORANGE, DMD_DOTS, T.ORANGE]);', js)
+        self.assertIn('Dmd: g.dmd ? "1" : "",', (ROOT / 'fliperos-setup/gui/themes/fliperos/frontend/app.js').read_text())
+        self.assertIn('        if fedmd.has_dmd(g):\n            out["dmd"] = True',
+                      (ROOT / 'fliperos-setup/gui/fliperos-ui').read_text())
+
+    def test_groovymame_loads_the_plugin_when_wanted(self):
+        stub = self.tmp / 'fliperos-arcadedmd'
+        stub.write_text('#!/bin/sh\ncase $1 in wanted) exit "${WANTED:-0}" ;; plugins) echo /x/arcadedmd/mame-plugin ;; esac\n')
+        stub.chmod(0o755)
+        no_versus = self.tmp / 'fliperos-versus'
+        no_versus.write_text('#!/bin/sh\nexit 1\n')
+        no_versus.chmod(0o755)
+        extra = {'FLIPEROS_ARCADEDMD': str(stub), 'FLIPEROS_VERSUS': str(no_versus), 'HOME': str(self.tmp)}
+        lines, _ = GroovyMameTests.run_wrapper(self, 'mslug', env_extra=extra)
+        i = lines.index('-plugin')
+        self.assertEqual(lines[i + 1], 'hiscore,arcadedmd')
+        self.assertEqual(lines[i + 2], '-pluginspath')
+        self.assertIn(';/x/arcadedmd/mame-plugin;', lines[i + 3])
+        self.assertTrue(lines[i + 3].endswith(';%s/.mame/plugins' % self.tmp))
+        lines, _ = GroovyMameTests.run_wrapper(self, 'mslug', env_extra=dict(extra, WANTED='1'))
+        self.assertNotIn('-plugin', lines)
+        # Sem tela (-listxml), nada.
+        lines, _ = GroovyMameTests.run_wrapper(self, '-listxml', 'mslug', env_extra=extra)
+        self.assertNotIn('-plugin', lines)
 
 
 class ZeDMDTests(unittest.TestCase):

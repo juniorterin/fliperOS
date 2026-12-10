@@ -1,0 +1,22 @@
+[Unit]
+Description=FliperOS ArcadeDMD (live score on the LED marquee)
+# So com um painel instalado (Setup > Games > Extras > ZeDMD ou Pixelcade): o
+# fetch deles abre este servico. O ArcadeDMD e baixado e atualizado do GitHub
+# dele pelo proprio servico (config/fliperos-arcadedmd); Setup > Marquee >
+# ArcadeDMD o desliga.
+ConditionPathExists=|/home/fliperos/zedmd/dmdserver
+ConditionPathExists=|/home/fliperos/pixelcade/pixelweb
+After=network-online.target fliperos-zedmd.service fliperos-pixelcade.service
+Wants=network-online.target
+
+[Service]
+User=fliperos
+WorkingDirectory=/home/fliperos
+ExecStart=/opt/fliperos/bin/fliperos-arcadedmd daemon
+Restart=on-failure
+RestartSec=30
+# O motor do ArcadeDMD desenha 50 quadros por segundo: abaixo dos jogos.
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

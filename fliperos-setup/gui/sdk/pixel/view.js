@@ -440,20 +440,24 @@
 
   const TROPHY = [".YYYYY.", "YYYYYYY", "Y.YYY.Y", ".YYYYY.", "..YYY..", "...Y...", ".YYYYY."];
 
+  // The dots of a 7x7 LED panel on the DMD chip (ArcadeDMD's live marquee, gui/fedmd.py).
+  const DMD_DOTS = ["Y.Y.Y.Y", ".......", "Y.Y.Y.Y", ".......", "Y.Y.Y.Y", ".......", "Y.Y.Y.Y"];
+
   function play_chips(ui, game, x, y, trophy) {
     const chips = [];
-    if (game.Favourite === "1") chips.push(["* FAV", T.YELLOW, false]);
-    if (game.PlayedCount) chips.push(["PLAYED " + game.PlayedCount + "X", T.COMMENT, false]);
+    if (game.Favourite === "1") chips.push(["* FAV", T.YELLOW, null, null]);
+    if (game.PlayedCount) chips.push(["PLAYED " + game.PlayedCount + "X", T.COMMENT, null, null]);
     if (trophy) {
       const [have, total] = trophy;
-      chips.push([have + "/" + total, total && have >= total ? T.YELLOW : T.FG, true]);
+      chips.push([have + "/" + total, total && have >= total ? T.YELLOW : T.FG, TROPHY, T.YELLOW]);
     }
-    for (const [text, color, icon] of chips) {
+    if (game.Dmd === "1") chips.push(["DMD", T.ORANGE, DMD_DOTS, T.ORANGE]);
+    for (const [text, color, icon, iconColor] of chips) {
       const lead = icon ? 11 : 4;
       const w = tiny.width(text) + lead + 4;
       W.block(ui, [x, y, w, 10], T.BG_DEEP, null);
       D.rect(ui, T.LINE, [x, y, w, 10], 1);
-      if (icon) TROPHY.forEach((row, j) => [...row].forEach((c, i) => { if (c === "Y") ui.fill(T.YELLOW, [x + 3 + i, y + 2 + j, 1, 1]); }));
+      if (icon) icon.forEach((row, j) => [...row].forEach((c, i) => { if (c === "Y") ui.fill(iconColor, [x + 3 + i, y + 2 + j, 1, 1]); }));
       tiny.text(ui, text, color, x + lead, y + 3);
       x += w + 4;
     }
