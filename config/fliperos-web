@@ -1989,19 +1989,27 @@ def version_key(title):
     return re.sub(r"[^a-z0-9]+", " ", base).strip()
 
 
+def version_name(entry):
+    """O nome que decide as versoes: o No-Intro (pelo CRC) ou o do arquivo,
+    nunca o titulo do Scraper (que as vezes da o mesmo a jogos diferentes)."""
+    if entry.get("NoIntro"):
+        return entry["NoIntro"]
+    return os.path.splitext(os.path.basename(entry.get("file") or ""))[0] or entry["Name"]
+
+
 def version_rank(entry):
     """Quem vira o pai das versoes: a que nao e prototipo nem hack, pela
     regiao (VERSION_REGIONS), a com menos etiquetas."""
-    title = entry.get("NoIntro") or entry.get("Title") or entry["Name"]
-    tags = [t.strip().lower() for group in re.findall(r"[\(\[]([^\)\]]*)[\)\]]", title) for t in group.split(",")]
+    title = version_name(entry)
+    tags =[t.strip().lower() for group in re.findall(r"[\(\[]([^\)\]]*)[\)\]]", title) for t in group.split(",")]
     region = min((VERSION_REGIONS.index(t) for t in tags if t in VERSION_REGIONS), default=len(VERSION_REGIONS))
     return (1 if VERSION_ODD.search(" ".join(tags)) else 0, region, len(tags), title.lower(), entry["Name"])
 
 
 def group_versions(system, out, names):
     """O CloneOf dos jogos de console: o pai da lista de software do MAME
-    (lists/<sistema>.names) e, nos outros, as versoes do mesmo titulo (o
-    No-Intro, senao o titulo) na mesma pasta. Um clone sem o pai na pasta
+    (lists/<sistema>.names) e, nos outros, as versoes do mesmo jogo
+    (version_name: o No-Intro, senao o arquivo) na mesma pasta. Um clone sem o pai na pasta
     fica sozinho; o arcade (a romlist do MAME ja tem os dele) nao muda."""
     mine = [e for e in out if not e.get("CloneOf") and (not system.get("arcade") or e.get("Platform"))]
     if not mine:
@@ -2018,7 +2026,7 @@ def group_versions(system, out, names):
             e["CloneOf"] = hit["Name"]
     groups = {}
     for e in mine:
-        key = version_key(e.get("NoIntro") or e.get("Title") or e["Name"])
+        key = version_key(version_name(e))
         if key:
             groups.setdefault((e.get("Folder", ""), key), []).append(e)
     heads = {e.get("CloneOf") for e in out if e.get("CloneOf")}

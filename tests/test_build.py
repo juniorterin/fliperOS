@@ -15113,6 +15113,11 @@ class WebPanelTests(unittest.TestCase):
                                   'Super Mario World (USA) (Beta)'])
                 usa = games['Super Mario World (USA)']
                 self.assertEqual(fd.variant(games['Super Mario World (Europe) (Rev 1)'], usa), 'Europe, Rev 1')
+                # O titulo do Scraper nao decide: ele as vezes da o mesmo a jogos diferentes.
+                scraped = [{'Name': 'tetris', 'Title': 'Tetris', 'file': 'tetris.sfc'},
+                           {'Name': 'tetrisbm', 'Title': 'Tetris', 'file': 'tetrisbm.sfc'}]
+                web.group_versions(snes, scraped, {})
+                self.assertFalse(any(g.get('CloneOf') for g in scraped))
                 # Um sistema de arcade (a romlist do MAME tem os clones dela) nao muda.
                 arcade = [{'Name': 'sf2 (USA)', 'Title': 'sf2 (USA)', 'file': 'a.zip'},
                           {'Name': 'sf2 (Japan)', 'Title': 'sf2 (Japan)', 'file': 'b.zip'}]
