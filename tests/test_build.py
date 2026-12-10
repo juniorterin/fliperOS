@@ -14891,6 +14891,94 @@ class WebPanelTests(unittest.TestCase):
         # O que ja era: o Flycast do sistema segue como esta.
         self.assertEqual(web.game_file('flycast', ['flycast', '-config', 'x:y=1', '/roms/naomi/mvsc2.zip']), 'mvsc2.zip')
 
+    def test_games_without_a_list_get_their_real_name(self):
+        # Os consoles e as subpastas do FBNeo apareciam com o nome do arquivo (16mj.zip, nes/10yardfight.zip):
+        # name_games da o nome pelo CRC no .dat No-Intro (o do zip, o sem cabecalho, os pedacos do MAME
+        # juntos), pela lista de software do MAME e, no FBNeo, pelo DAT dele pelo nome do set.
+        import zlib
+        web = SourceFileLoader('fliperos_web_names', str(ROOT / 'config/fliperos-web')).load_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            roms, dats, hashes = home / 'roms/snes', home / 'dats', home / 'hash'
+            for d in (roms, dats / 'fb', hashes):
+                d.mkdir(parents=True)
+            rom_a, rom_b = b'A' * 2048, b'B' * 4096
+            p0, p1 = b'C' * (128 << 10), b'D' * (128 << 10)
+            with zipfile.ZipFile(roms / '16mj.zip', 'w') as z:
+                z.writestr('16mj.sfc', rom_a)
+            (roms / 'smw.smc').write_bytes(b'H' * 512 + rom_b)       # cabecalho do copiador
+            with zipfile.ZipFile(roms / '7thsaga.zip', 'w') as z:      # romset de software do MAME
+                z.writestr('sns-el-0 p1.u2', p1)
+                z.writestr('dsp1b.u3', b'firmware')
+                z.writestr('sns-el-0 p0.u1', p0)
+            with zipfile.ZipFile(roms / 'aladdinp.zip', 'w') as z:     # prototipo: so na lista de software
+                z.writestr('x.sfc', b'nada')
+            with zipfile.ZipFile(roms / 'zzz.zip', 'w') as z:
+                z.writestr('x.sfc', b'outra')
+
+            def crc(data):
+                return '%08X' % (zlib.crc32(data) & 0xffffffff)
+            (dats / 'Nintendo - Super Nintendo Entertainment System.dat').write_text(
+                'clrmamepro (\n\tname "x"\n)\n\n'
+                'game (\n\tname "16 Zhang Mahjong (Japan)"\n\trom ( name "a.sfc" size 2048 crc %s )\n)\n'
+                'game (\n\tname "Super Mario World (USA)"\n\trom ( name "b.sfc" size 4096 crc %s )\n)\n'
+                'game (\n\tname "The 7th Saga (USA)"\n\trom ( name "c.sfc" size 1 crc %s )\n)\n'
+                % (crc(rom_a), crc(rom_b), crc(p0 + p1)))
+            (hashes / 'snes.xml').write_text('<softwarelist name="snes">\n<software name="aladdinp" cloneof="aladdin">'
+                                             '\n\t<description>Aladdin (USA, prototype) &amp; more</description>\n'
+                                             '</software>\n</softwarelist>\n')
+            (dats / 'fb' / 'FinalBurn Neo (ClrMame Pro XML, NES Games only).dat').write_text(
+                '<datafile>\n\t<game name="10yardfight" sourcefile="nes/d_nes.cpp">\n\t\t<description>10-Yard Fight '
+                '(USA)</description>\n\t</game>\n\t<game name="1942c" cloneof="1942">\n\t\t<comment>Hack</comment>\n'
+                '\t\t<description>1942 (Hack)</description>\n\t</game>\n</datafile>\n')
+            (dats / 'fb' / 'FinalBurn Neo (ClrMame Pro XML, Arcade only).dat').write_text(
+                '<datafile><game name="sf2"><description>Street Fighter II (World 910522)</description></game>'
+                '</datafile>\n')
+            fb = home / 'roms/fbneo'
+            for rel in ('nes/10yardfight.zip', 'nes/1942c.zip', 'arcade/sf2.zip', 'sf2.zip', 'nes/unknown.zip'):
+                (fb / rel).parent.mkdir(parents=True, exist_ok=True)
+                (fb / rel).write_text('x')
+            old = os.environ.get('FLIPEROS_HOME')
+            os.environ['FLIPEROS_HOME'] = str(home)
+            os.environ['FLIPEROS_LISTS'] = str(home / 'lists')
+            web.NOINTRO_URL, web.FBNEO_DATS_URL = dats.as_uri(), (dats / 'fb').as_uri()
+            web.SOFTLIST_DIRS = [str(hashes)]
+            try:
+                snes = {'key': 'retroarch/snes9x', 'folder': str(roms), 'platform': 'snes', 'name': 'SNES',
+                        'exe': 'retroarch', 'args': '"[romfilename]"', 'extensions': ['.zip', '.sfc', '.smc'],
+                        'arcade': False}
+                self.assertEqual(web.name_games(snes), (4, 5))
+                games = {g['Name']: g for g in web.games(snes)}
+                self.assertEqual({n: g['Title'] for n, g in games.items()},
+                                 {'16mj': '16 Zhang Mahjong (Japan)', 'smw': 'Super Mario World (USA)',
+                                  '7thsaga': 'The 7th Saga (USA)', 'aladdinp': 'Aladdin (USA, prototype) & more',
+                                  'zzz': 'zzz'})
+                # A imagem do libretro-thumbnails pelo nome No-Intro (o da lista de software nao e No-Intro).
+                self.assertEqual(games['smw']['NoIntro'], 'Super Mario World (USA)')
+                self.assertNotIn('NoIntro', games['aladdinp'])
+                self.assertIn('/Named_Boxarts/Super%20Mario%20World%20%28USA%29.png',
+                              web.thumbnails(snes, games['smw'])[0]['url'])
+                # A segunda volta le o CRC do cache: o .dat fora do ar nao apaga o que ja achou.
+                (dats / 'Nintendo - Super Nintendo Entertainment System.dat').unlink()
+                self.assertEqual(web.name_games(snes), (4, 5))
+                fbneo = {'key': 'retroarch/fbneo', 'folder': str(fb), 'platform': 'fba', 'name': 'FBNeo',
+                         'exe': 'retroarch', 'args': '"[romfilename]"', 'extensions': ['.zip'], 'arcade': True}
+                self.assertEqual(web.name_games(fbneo), (4, 5))
+                titles = {g['Name']: g['Title'] for g in web.games(fbneo)}
+                self.assertEqual(titles, {'10yardfight': '10-Yard Fight (USA)', '1942c': '1942 (Hack)',
+                                          'sf2 [arcade]': 'Street Fighter II (World 910522)',
+                                          'sf2': 'Street Fighter II (World 910522)', 'unknown': 'unknown'})
+                # Os arcades do MAME tem a lista deles: nada.
+                mame = dict(fbneo, key='mame', name='MAME')
+                self.assertEqual(web.name_games(mame)[0], 0)
+                self.assertFalse((home / 'lists/MAME.names').exists())
+            finally:
+                os.environ.pop('FLIPEROS_LISTS', None)
+                if old is None:
+                    os.environ.pop('FLIPEROS_HOME', None)
+                else:
+                    os.environ['FLIPEROS_HOME'] = old
+
     def test_custom_games_open_and_carry_their_cfg(self):
         # Um jogo custom abre pelo sh com o NOME.sh (o frontend e o painel
         # mostravam "cannot open"); so um .sh de ~/roms/custom/GRUPO. A

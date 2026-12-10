@@ -731,6 +731,34 @@ frontends_gamemeta() {
   return 0
 }
 
+# frontends_names: o nome de verdade dos jogos das pastas sem lista com o
+# titulo (os consoles e as subpastas do FBNeo), pelo CRC nos .dat No-Intro,
+# pelos DATs do FBNeo e pelas listas de software do MAME (config/fliperos-web
+# --names, que grava lists/<sistema>.names). As de arcade do MAME ficam de
+# fora: a lista delas ja tem o nome. Como o usuario: as listas sao dele.
+WEB_NAMES_CMD=${WEB_NAMES_CMD:-$FLIPEROS_BIN/fliperos-web}
+frontends_names() {
+  local line key lines=() out
+  [[ -f $WEB_NAMES_CMD ]] || return 0
+  while IFS= read -r line; do
+    key=${line%%|*}
+    if scraper_arcade "$key"; then
+      [[ $key == retroarch/fbneo* || $key == retroarch/fbalpha* ]] || continue
+      lines+=("$line|1")
+    else
+      lines+=("$line|0")
+    fi
+  done < <(frontends_systems)
+  ((${#lines[@]})) || return 0
+  if ((EUID == 0)) && id "${FLIPEROS_USER:-fliperos}" > /dev/null 2>&1; then
+    out=$(printf '%s\n' "${lines[@]}" | runuser -u "${FLIPEROS_USER:-fliperos}" -- python3 "$WEB_NAMES_CMD" --names 2>> "$FLIPEROS_LOG")
+  else
+    out=$(printf '%s\n' "${lines[@]}" | python3 "$WEB_NAMES_CMD" --names 2>> "${FLIPEROS_LOG:-/dev/null}")
+  fi
+  [[ -n $out ]] && log_info "Nomes dos jogos: $(awk -F'\t' '{ printf "%s %d/%d  ", $1, $2, $3 }' <<< "$out")"
+  return 0
+}
+
 # frontends_romlist_systems imprime "chave|pasta|plataforma|quantidade|emulador"
 # das pastas de arcade com jogos.
 frontends_romlist_systems() {

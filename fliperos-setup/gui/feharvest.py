@@ -169,7 +169,10 @@ class Harvester:
 
     @staticmethod
     def key(game):
-        return "%s/%s" % (game["_system"]["key"], game["Name"])
+        # O jogo de console que ganhou o nome No-Intro (fliperos-web
+        # name_games) e outro: as imagens agora casam, busca de novo.
+        key = "%s/%s" % (game["_system"]["key"], game["Name"])
+        return key + "|" + game["NoIntro"] if game.get("NoIntro") else key
 
     # ── O que falta ──
     def kinds(self, game):

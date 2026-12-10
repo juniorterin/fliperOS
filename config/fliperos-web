@@ -1317,6 +1317,271 @@ def read_romlist(system):
     return rows, real, mtime
 
 
+# ── O nome de verdade dos jogos sem lista ──────────────────────────
+# So os arcades do MAME tem lista com o titulo (fliperos-romclean romlist): os
+# consoles e as subpastas do FBNeo (~/roms/retroarch/fbneo/nes) apareciam com
+# o nome do arquivo (16mj.zip, 10yardfight.zip). fliperos-web --names (o
+# fliperos-setup --romlists, ao abrir o frontend e quando uma pasta muda) da
+# a cada arquivo o nome de verdade:
+# - FBNeo: pelo nome do set, nos DATs do proprio FBNeo (um por sistema; a
+#   subpasta diz qual, a raiz e a de arcade);
+# - consoles: pelo CRC, nos .dat No-Intro do libretro-database, como o
+#   RetroArch faz nas playlists (o CRC de dentro do .zip vem do proprio zip;
+#   a ROM sem o cabecalho do copiador/iNES; os pedacos do romset de software
+#   do MAME, p0.u1 + p1.u2, juntos); o que nao achar, pelo nome do set na
+#   lista de software do MAME (hash/snes.xml do GroovyMAME).
+# Fica em lists/<sistema>.names ("arquivo<TAB>nome<TAB>fonte"); o titulo da
+# romlist, do Scraper e o que a pessoa mudou valem por cima. Os DATs ficam
+# DATS_DAYS dias em ~/.cache/fliperos/dats (sem rede, os de antes).
+NOINTRO_URL = ENV("FLIPEROS_NOINTRO_URL",
+                  "https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/no-intro")
+FBNEO_DATS_URL = ENV("FLIPEROS_FBNEO_DATS_URL", "https://raw.githubusercontent.com/libretro/FBNeo/master/dats")
+DATS_DAYS = 30
+NAMES_MAX = 64 << 20     # arquivo maior (imagem de disco): so pelo nome
+SOFTLIST_DIRS = ENV("FLIPEROS_SOFTLISTS",
+                    "/usr/local/share/groovymame/hash:/usr/local/share/hbgroovymame/hash").split(":")
+# Plataforma (a do Skyscraper) -> as listas de software do MAME.
+SOFTLISTS = {
+    "snes": ("snes", "snes_bspack", "snes_strom"), "nes": ("nes", "famicom_flop"), "megadrive": ("megadriv",),
+    "mastersystem": ("sms",), "gb": ("gameboy",), "gbc": ("gbcolor",), "gba": ("gba",), "n64": ("n64",),
+    "pcengine": ("pce", "tg16"), "atari2600": ("a2600",), "atari5200": ("a5200",), "atari7800": ("a7800",),
+    "atarilynx": ("lynx",), "coleco": ("coleco",), "intellivision": ("intv",), "vectrex": ("vectrex",),
+    "ngpc": ("ngpc", "ngp"), "wonderswancolor": ("wscolor", "wswan"), "virtualboy": ("vboy",),
+    "pokemini": ("pokemini",), "videopac": ("videopac",), "channelf": ("channelf",), "msx": ("msx1_cart",),
+    "atarijaguar": ("jaguar",), "pcfx": (), "zxspectrum": ("spectrum_cass",),
+}
+# A subpasta do FBNeo -> o DAT dele ("FinalBurn Neo (ClrMame Pro XML, X).dat").
+FBNEO_DATS = {
+    "": "Arcade only", "arcade": "Arcade only", "neogeo": "Neogeo only", "coleco": "ColecoVision only",
+    "fds": "FDS Games only", "gamegear": "Game Gear only", "megadrive": "Megadrive only",
+    "megadriv": "Megadrive only", "msx": "MSX 1 Games only", "nes": "NES Games only", "pce": "PC-Engine only",
+    "sg1000": "Sega SG-1000 only", "sgx": "SuprGrafx only", "sms": "Master System only",
+    "spectrum": "ZX Spectrum Games only", "tg16": "TurboGrafx16 only", "ngp": "NeoGeo Pocket Games only",
+    "snes": "SNES Games only", "channelf": "Fairchild Channel F Games only", "chf": "Fairchild Channel F Games only",
+    "a2600": "Atari 2600 Games only", "gba": "GBA Games only", "32x": "Sega 32X only",
+    "astrocade": "Bally Astrocade Games only",
+}
+
+
+def fbneo_system(system):
+    return re.match(r"^retroarch/(fbneo|fbalpha)", system["key"]) is not None
+
+
+def dats_dir():
+    return os.path.join(player_home(), ".cache", "fliperos", "dats")
+
+
+def parse_nointro(text):
+    """{crc: nome do jogo} de um .dat do clrmamepro (o No-Intro)."""
+    index = {}
+    for m in re.finditer(r'^game \(\s*name "((?:[^"\\]|\\.)*)"(.*?)^\)', text, re.S | re.M):
+        name = m.group(1).replace('\\"', '"')
+        for crc in re.findall(r"\bcrc ([0-9A-Fa-f]{8})\b", m.group(2)):
+            index.setdefault(crc.lower(), name)
+    return index
+
+
+def parse_xml_dat(text):
+    """{set: descricao} de um DAT XML (o do FBNeo, uma lista de software do MAME)."""
+    import html
+    out = {}
+    for m in re.finditer(r'<(?:game|machine|software) name="([^"]+)"[^>]*>\s*(?:<comment>[^<]*</comment>\s*)?'
+                         r'<description>([^<]*)</description>', text):
+        out.setdefault(m.group(1).lower(), html.unescape(m.group(2)).strip())
+    return out
+
+
+def cached_dat(url, cache_name, parse):
+    """O indice de um DAT da internet, guardado DATS_DAYS dias (o 404 tambem:
+    o sistema que nao tem DAT nao pergunta de novo a cada volta). Sem rede,
+    o de antes. ({...}, quando foi baixado)."""
+    path = os.path.join(dats_dir(), cache_name + ".json")
+    try:
+        stamp = os.path.getmtime(path)
+    except OSError:
+        stamp = 0
+    if time.time() - stamp > DATS_DAYS * 86400:
+        index = None
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "FliperOS"})
+            with urllib.request.urlopen(req, timeout=60) as res:
+                index = parse(http_body(res, 128 << 20).decode("utf-8", "replace"))
+        except OSError as e:
+            if getattr(e, "code", None) == 404:
+                index = {}
+        except ValueError:
+            pass
+        if index is not None:
+            try:
+                os.makedirs(dats_dir(), exist_ok=True)
+                with open(path + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump(index, f)
+                os.replace(path + ".tmp", path)
+                return index, os.path.getmtime(path)
+            except OSError:
+                return index, time.time()
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f), stamp
+    except (OSError, ValueError):
+        return {}, 0
+
+
+def nointro_dat(platform):
+    playlist = THUMB_SYSTEMS.get(platform)
+    if not playlist:
+        return {}, 0
+    return cached_dat("%s/%s.dat" % (NOINTRO_URL, quote(playlist)), "nointro-" + playlist, parse_nointro)
+
+
+def fbneo_dat(subfolder):
+    which = FBNEO_DATS.get(subfolder.lower())
+    if not which:
+        return {}
+    name = "FinalBurn Neo (ClrMame Pro XML, %s)" % which
+    return cached_dat("%s/%s.dat" % (FBNEO_DATS_URL, quote(name)), "fbneo-" + which, parse_xml_dat)[0]
+
+
+def softlist_names(platform):
+    """{set: descricao} das listas de software do MAME da plataforma."""
+    out = {}
+    for base in SOFTLISTS.get(platform, ()):
+        for folder in SOFTLIST_DIRS:
+            path = os.path.join(folder, base + ".xml")
+            if os.path.isfile(path):
+                for k, v in parse_xml_dat(read(path)).items():
+                    out.setdefault(k, v)
+                break
+    return out
+
+
+def rom_header(head, size):
+    """Os bytes de cabecalho antes da ROM (os .dat No-Intro sao sem ele)."""
+    if head[:4] == b"NES\x1a":
+        return 16
+    if head[1:10] == b"ATARI7800":
+        return 128
+    if head[:4] == b"LYNX":
+        return 64
+    if size % 1024 == 512:       # o do copiador (SNES .smc, PC Engine)
+        return 512
+    return 0
+
+
+def rom_crcs(path):
+    """Os CRCs (hex) que podem ser do jogo, do mais barato ao mais caro: o
+    de cada arquivo de dentro do .zip (do proprio zip), o sem o cabecalho,
+    e os pedacos grandes juntos na ordem do nome (o romset de software do
+    MAME: p0.u1 + p1.u2); no arquivo solto, o dele e o sem o cabecalho."""
+    if path.lower().endswith(".zip"):
+        with zipfile.ZipFile(path) as z:
+            infos = [i for i in z.infolist() if not i.is_dir() and i.file_size]
+            for i in infos:
+                yield "%08x" % i.CRC
+            for i in infos:
+                if i.file_size <= NAMES_MAX:
+                    with z.open(i) as f:
+                        skip = rom_header(f.read(16), i.file_size)
+                    if skip:
+                        yield "%08x" % (zlib.crc32(z.read(i)[skip:]) & 0xffffffff)
+            parts = sorted((i for i in infos if i.file_size >= 128 << 10), key=lambda i: i.filename)
+            if len(parts) > 1 and sum(i.file_size for i in parts) <= NAMES_MAX:
+                crc = 0
+                for i in parts:
+                    crc = zlib.crc32(z.read(i), crc)
+                yield "%08x" % (crc & 0xffffffff)
+        return
+    size = os.path.getsize(path)
+    if size > NAMES_MAX or os.path.splitext(path)[1].lower() in (".7z", ".rar", ".chd", ".cue", ".m3u"):
+        return
+    with open(path, "rb") as f:
+        data = f.read()
+    yield "%08x" % (zlib.crc32(data) & 0xffffffff)
+    skip = rom_header(data[:16], size)
+    if skip:
+        yield "%08x" % (zlib.crc32(data[skip:]) & 0xffffffff)
+
+
+def names_path(system):
+    return romlist_path(system, ".names")
+
+
+def read_names(system):
+    """{arquivo relativo: (nome, fonte)} do lists/<sistema>.names."""
+    out = {}
+    for line in read(names_path(system)).splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 2 and parts[0] and parts[1]:
+            out[parts[0]] = (parts[1], parts[2] if len(parts) > 2 else "")
+    return out
+
+
+def name_games(system):
+    """Grava lists/<sistema>.names com o nome de verdade de cada arquivo da
+    pasta. O CRC de cada arquivo fica em ~/.cache/fliperos/dats/files-*.json
+    (pelo tamanho e a data: a proxima volta so le os novos). (achados, total)."""
+    files = game_files(system)
+    fbneo = fbneo_system(system)
+    if system.get("arcade") and not fbneo:
+        return 0, len(files)
+    cache_path = os.path.join(dats_dir(), "files-%s.json" % system["name"].replace("/", "-"))
+    try:
+        with open(cache_path, encoding="utf-8") as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        cache = {}
+    index = soft = None
+    fbdats = {}
+    fresh, lines = {}, []
+    for name, rel in sorted(files.items()):
+        stem = os.path.splitext(os.path.basename(rel))[0]
+        title, source = "", ""
+        if fbneo:
+            sub = rel.split("/", 1)[0] if "/" in rel else ""
+            if sub not in fbdats:
+                fbdats[sub] = fbneo_dat(sub)
+            title, source = fbdats[sub].get(stem.lower(), ""), "fbneo"
+        else:
+            path = os.path.join(system["folder"], rel)
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            if index is None:
+                index, dat_stamp = nointro_dat(system["platform"])
+            stamp = "%d:%d" % (st.st_size, int(st.st_mtime))
+            old = cache.get(rel)
+            # O que nao achou num DAT mais velho procura de novo no novo.
+            if old and old[0] == stamp and (old[1] or old[2] == int(dat_stamp)):
+                title = old[1]
+            elif index:
+                try:
+                    title = next((index[c] for c in rom_crcs(path) if c in index), "")
+                except (OSError, zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError):
+                    title = ""
+            if index:
+                fresh[rel] = [stamp, title, int(dat_stamp)]
+            source = "nointro"
+            if not title:
+                if soft is None:
+                    soft = softlist_names(system["platform"])
+                title, source = soft.get(stem.lower(), ""), "softlist"
+        if title and title != name:
+            lines.append("%s\t%s\t%s\n" % (rel, title.replace("\t", " "), source))
+    for path, data in ((names_path(system), "".join(lines)),
+                       (cache_path, json.dumps(fresh) if fresh else None)):
+        if data is None:
+            continue
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                f.write(data)
+            os.replace(path + ".tmp", path)
+        except OSError:
+            pass
+    return len(lines), len(files)
+
+
 def attract_favourites(system):
     """Os favoritos do Attract-Mode: as linhas "nome;emulador" (ou so o nome,
     o formato antigo) do .tag ao lado da romlist."""
@@ -1518,6 +1783,16 @@ def games(system, favs=frozenset()):
             except OSError:
                 continue
         out.append({"Name": name, "Title": name, "file": file})
+    # O nome de verdade (name_games) onde o titulo ainda e o do arquivo.
+    names = read_names(system)
+    if names:
+        for entry in out:
+            found = names.get(entry.get("file") or "")
+            if found:
+                if found[1] == "nointro":
+                    entry["NoIntro"] = found[0]
+                if entry.get("Title", entry["Name"]) == entry["Name"]:
+                    entry["Title"] = found[0]
     for entry in out:
         # A subpasta do jogo (o frontend e o painel agrupam por ela).
         folder = os.path.dirname(entry.get("file") or "")
@@ -2074,7 +2349,9 @@ def thumbnails(system, entry):
     playlist = THUMB_SYSTEMS.get(system["platform"])
     if not playlist:
         return []
-    name = re.sub(r'[&*/:`<>?\\|"]', "_", os.path.splitext(entry.get("file") or entry["Name"])[0])
+    # O nome No-Intro achado pelo CRC (name_games), senao o do arquivo.
+    name = entry.get("NoIntro") or os.path.splitext(os.path.basename(entry.get("file") or entry["Name"]))[0]
+    name = re.sub(r'[&*/:`<>?\\|"]', "_", name)
     repo = "libretro-thumbnails/%s/master" % quote(playlist.replace(" ", "_"))
     return [{"kind": kind, "url": "%s/%s/%s/%s.png" % (THUMBS_URL, repo, folder, quote(name))}
             for kind, folder in (("boxart", "Named_Boxarts"), ("snap", "Named_Snaps"), ("title", "Named_Titles"))]
@@ -6996,7 +7273,26 @@ def main():
     parser.add_argument("--bind", default=ENV("FLIPEROS_WEB_BIND", "0.0.0.0"))
     # http://fliperos.local, sem a porta: a 80 so redireciona (0 desliga).
     parser.add_argument("--redirect-port", type=int, default=int(ENV("FLIPEROS_WEB_REDIRECT_PORT", "80")))
+    # O nome de verdade dos jogos (name_games) das pastas da entrada, nas
+    # linhas do fliperos-setup --systems; imprime "chave<TAB>achados<TAB>total".
+    parser.add_argument("--names", action="store_true")
     args = parser.parse_args()
+    if args.names:
+        for line in sys.stdin.read().splitlines():
+            parts = line.split("|")
+            if len(parts) < 7:
+                continue
+            key, folder, platform, name, exe, cmd, exts = parts[:7]
+            system = {"key": key, "folder": folder, "platform": platform, "name": name, "exe": exe, "args": cmd,
+                      "extensions": [e.lower() for e in exts.split(";") if e],
+                      "arcade": len(parts) > 7 and parts[7] == "1"}
+            try:
+                found, total = name_games(system)
+            except OSError as e:
+                print("fliperos-web --names: %s: %s" % (key, e), file=sys.stderr)
+                continue
+            print("%s\t%d\t%d" % (key, found, total), flush=True)
+        return
     Handler.panel = Panel()
     Handler.cabinets = Redirect.cabinets = Cabinets(args.port)
     # Anuncia ja no boot (os outros acham este sem ninguem abrir o painel).

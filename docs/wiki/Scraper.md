@@ -19,7 +19,7 @@ The art goes to `~/media` ([ROMs, BIOS and artwork](ROMs.md#media)), where every
 FliperOS's own scraper, the same one the frontend runs by itself. For every game in the folders (or one folder) it fetches only what the game still lacks, with no account:
 
 - **arcade:** the information, screenshot, flyer, marquee and logo from the [Arcade Database](https://adb.arcadeitalia.net);
-- **consoles:** the cover and screenshot from [libretro-thumbnails](https://github.com/libretro-thumbnails);
+- **consoles:** the cover and screenshot from [libretro-thumbnails](https://github.com/libretro-thumbnails) (its GitHub copy: thumbnails.libretro.com went empty in December 2026), by the No-Intro name the game got from its CRC (see [FliperOS frontend](FliperOS-frontend.md)) or else by the file name;
 - **logos and videos:** from the art packs below, only the files of your games.
 
 It runs in the background: any key returns to the menu while it goes on, and opening it again shows the progress. At the end it says how many games still lack something no source has. A game tried once isn't tried again for 30 days.
