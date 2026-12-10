@@ -9,6 +9,7 @@ import os
 import socket
 import sys
 import tempfile
+import types
 import threading
 import time
 import unittest
@@ -1522,6 +1523,40 @@ class NetplayTests(unittest.TestCase):
             self.assertIn("-cfg_directory", args)
             self.assertIn("me=2", Path(home, ".cache", "fliperos", "party-mame", "cfg",
                                        "fliperos-lockstep.ini").read_text())
+
+    def test_a_mame_party_starts_in_free_play_when_the_game_has_the_dip(self):
+        # Na party ninguem poe ficha: o <jogo>.cfg da pasta dela liga a DIP
+        # "Free Play" (ou o Free Play do Coinage), lida do -listxml do binario
+        # da pasta (hbmame: o hbgroovymame). Sem a DIP (CPS2), nada.
+        xml = b"""<mame><machine name="sf2ce">
+          <dipswitch name="Coin A" tag="DSWA" mask="7"><dipvalue name="1C_1C" value="7" default="yes"/>
+            <dipvalue name="Free Play" value="0"/></dipswitch>
+          <dipswitch name="Free Play" tag="DSWC" mask="4"><dipvalue name="Off" value="4" default="yes"/>
+            <dipvalue name="On" value="0"/></dipswitch></machine>
+          <machine name="qsound"><dipswitch name="Free Play" tag="X" mask="1">
+            <dipvalue name="Off" value="1" default="yes"/><dipvalue name="On" value="0"/></dipswitch></machine></mame>"""
+        self.assertEqual(felink.mame_freeplay_ports(xml, "sf2ce"), [(":DSWC", "4", "4", "0")])
+        coinage = xml.replace(b'name="Free Play" tag="DSWC"', b'name="Demo Sounds" tag="DSWC"')
+        self.assertEqual(felink.mame_freeplay_ports(coinage, "sf2ce"), [(":DSWA", "7", "7", "0")])
+        self.assertEqual(felink.mame_freeplay_ports(b"<mame><machine name='sfa2'/></mame>", "sfa2"), [])
+        self.assertEqual(felink.mame_freeplay_ports(b"not xml", "sf2ce"), [])
+        calls = []
+
+        def run(argv, **kw):
+            calls.append(argv)
+            return types.SimpleNamespace(stdout=xml if argv[-1] == "sf2ce" else b"<mame/>")
+
+        prof = {"systems": ["mame"], "port": 55440}
+        plan = {"members": [{"number": i, "ip": "10.0.0.%d" % i, "take": 1, "first": i} for i in (1, 2)]}
+        with tempfile.TemporaryDirectory() as home:
+            felink.mame_lockstep_args(prof, plan, 1, home, game="sf2ce", run=run)
+            cfg = Path(home, ".cache", "fliperos", "party-mame", "cfg", "sf2ce.cfg").read_text()
+            self.assertIn('<system name="sf2ce">', cfg)
+            self.assertIn('<port tag=":DSWC" type="DIPSWITCH" mask="4" defvalue="4" value="0" />', cfg)
+            self.assertEqual(calls[-1], [felink.GROOVYMAME, "-listxml", "sf2ce"])
+            felink.mame_lockstep_args(dict(prof, systems=["hbmame"]), plan, 1, home, game="sfa2", run=run)
+            self.assertEqual(calls[-1], [felink.HBGROOVYMAME, "-listxml", "sfa2"])
+            self.assertFalse(Path(home, ".cache", "fliperos", "party-mame", "cfg", "sfa2.cfg").exists())
 
     def test_the_player_two_of_a_party_plays_with_the_p1_controls(self):
         # Online (and on the cable) a cabinet that is player 2, 3... of the party

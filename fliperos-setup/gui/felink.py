@@ -955,6 +955,60 @@ def mame_fairplay_cfg(keys=MAME_FAIRPLAY_KEYS):
             '        <input>\n%s        </input>\n    </system>\n</mameconfig>\n' % ports)
 
 
+FREE_PLAY = re.compile(r"^free ?play$", re.I)
+FREE_PLAY_ON = ("on", "yes")
+
+
+def mame_freeplay_ports(xml, game):
+    """As DIP switches que poem o jogo em free play, do -listxml do jogo:
+    [(tag, mask, defvalue, value)]. A chave "Free Play" (On/Yes) e, sem ela,
+    o "Free Play" do Coinage (Coin A, Coin B...). Ja de fabrica: fica fora.
+    Sem nenhuma (o CPS2, os Konami: o free play e do menu de servico, na
+    EEPROM), vazia."""
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        return []
+    machine = next((m for m in root.iter("machine") if m.get("name") == game), None)
+    if machine is None:
+        return []
+    switch, coinage = [], []
+    for dip in machine.iter("dipswitch"):
+        values = dip.findall("dipvalue")
+        default = next((v.get("value") for v in values if v.get("default") == "yes"), None)
+        if FREE_PLAY.match(dip.get("name") or ""):
+            pick = next((v for v in values if (v.get("name") or "").lower() in FREE_PLAY_ON), None)
+            into = switch
+        else:
+            pick = next((v for v in values if FREE_PLAY.match(v.get("name") or "")), None)
+            into = coinage
+        if pick is None or default is None or not dip.get("tag") or not dip.get("mask"):
+            continue
+        if pick.get("value") != default:
+            into.append((":" + dip.get("tag").lstrip(":"), dip.get("mask"), default, pick.get("value")))
+    return switch or coinage
+
+
+def mame_freeplay_cfg(binary, game, run=None):
+    """O <jogo>.cfg da party com o jogo em free play (mame_freeplay_ports),
+    ou None quando ele nao tem a DIP (ou o -listxml falha). Os dois lados
+    tem o mesmo GroovyMAME (o mesmo update): o mesmo cfg, o mesmo comeco."""
+    import subprocess
+    run = run or subprocess.run
+    try:
+        out = run([binary, "-listxml", game], capture_output=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    ports = mame_freeplay_ports(out, game)
+    if not ports:
+        return None
+    lines = "".join('            <port tag="%s" type="DIPSWITCH" mask="%s" defvalue="%s" value="%s" />\n' % p
+                    for p in ports)
+    return ('<?xml version="1.0"?>\n<mameconfig version="10">\n    <system name="%s">\n'
+            '        <input>\n%s        </input>\n    </system>\n</mameconfig>\n' % (game, lines))
+
+
 PARTY_LOGS_KEEP = 10            # logs de party guardados (~/.cache/fliperos/party-logs)
 HITCH_MS = 25.0                 # um quadro mais longo que isso e uma travada que se ve
 
@@ -1063,7 +1117,7 @@ def net_summary(path):
     return out if out["frames"] or out["resends"] is not None else None
 
 
-def mame_lockstep_args(profile, plan, number, home, fairplay=False):
+def mame_lockstep_args(profile, plan, number, home, fairplay=False, game=None, run=None):
     """A party do GroovyMAME com o lockstep patch: uma pasta so dela
     (~/.cache/fliperos/party-mame) com o fliperos-lockstep.ini no cfg (o que o
     patch le: este gabinete, todos na ordem, os jogadores daqui) e a NVRAM
@@ -1074,7 +1128,9 @@ def mame_lockstep_args(profile, plan, number, home, fairplay=False):
     chega no mesmo quadro. fairplay (um duelo online): sem truques, sem
     estados salvos, sem pausa nem avanco rapido (MAME_FAIRPLAY_ARGS). Online,
     com o rollback no plano: mode=rollback (ninguem espera o quadro do outro; o
-    GroovyMAME volta e refaz os quadros quando o controle de verdade chega)."""
+    GroovyMAME volta e refaz os quadros quando o controle de verdade chega).
+    game (o set): o jogo em free play, quando ele tem a DIP (mame_freeplay_cfg):
+    na party ninguem poe ficha."""
     import shutil
     base = os.path.join(home, ".cache", "fliperos", "party-mame")
     keep_party_log(home)
@@ -1099,6 +1155,13 @@ def mame_lockstep_args(profile, plan, number, home, fairplay=False):
         with open(os.path.join(cfg, "default.cfg"), "w") as f:
             f.write(mame_fairplay_cfg())
         args += MAME_FAIRPLAY_ARGS
+    if game:
+        system = (profile.get("systems") or [""])[0].split("/")[0]
+        binary = HBGROOVYMAME if system in HBMAME_SYSTEMS else GROOVYMAME
+        text = mame_freeplay_cfg(binary, game, run)
+        if text:
+            with open(os.path.join(cfg, game + ".cfg"), "w") as f:
+                f.write(text)
     return args
 
 
@@ -2074,7 +2137,8 @@ class Link:
         if prof.get("lockstep"):
             # O GroovyMAME do lockstep patch: as opcoes antes do nome do jogo.
             argv = list(base)
-            return argv[:-1] + mame_lockstep_args(prof, plan, number, self.home, self.fairplay) + argv[-1:]
+            game = os.path.splitext(os.path.basename(argv[-1]))[0] if argv else None
+            return argv[:-1] + mame_lockstep_args(prof, plan, number, self.home, self.fairplay, game) + argv[-1:]
         if prof.get("netplay"):
             # O net play nao tem NVRAM por numero: o RetroArch com o que a festa pede.
             cfg = os.path.join(self.home, ".config", "fliperos", "netplay.cfg")
