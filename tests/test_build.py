@@ -8823,13 +8823,16 @@ class FrontendDataTests(unittest.TestCase):
             fe = types.SimpleNamespace(exit_key=None, exit_combo=['coin', 'start'], menu_key=['F11', 87],
                                        menu_combo=['1:start', '2:start'], commercial=False)
             seen_args = []
-            real = subprocess.Popen
+            real, real_access = subprocess.Popen, os.access
+            # fm.os e o os de todos: o os.access trocado volta no fim (senao o
+            # OSD dos testes seguintes acha um marquee em qualquer caminho).
             fm.os.access = lambda *a: True
             try:
                 fm.subprocess.Popen = lambda a, **k: seen_args.append(a)
                 fm.Frontend.hotkeys(fe, argv)
             finally:
                 fm.subprocess.Popen = real
+                fm.os.access = real_access
             self.assertEqual(seen_args[0][1:], ['hotkey', '--combo', 'coin+start', '--hold', '1.0', '--menu-key', '87',
                                                '--menu-combo', '1:start+2:start', '--menu-hold', '1.0',
                                                '--program', 'retroarch'])

@@ -311,6 +311,9 @@ systemctl try-restart fliperos-web.service 2> /dev/null || true
 # A tela ao vivo tambem (o go2rtc.yaml e refeito ao subir).
 systemctl daemon-reload 2> /dev/null
 systemctl try-restart fliperos-stream.service 2> /dev/null || true
+# O ArcadeDMD ja, sem esperar o boot, e com o codigo novo (sem ZeDMD nem
+# Pixelcade a condicao da unidade nao o deixa subir).
+systemctl restart --no-block fliperos-arcadedmd.service 2> /dev/null || true
 # O override da App Store (fliperos-rootfs.sh) pode ter chegado depois do
 # pacote.
 glib-compile-schemas /usr/share/glib-2.0/schemas 2> /dev/null || true
