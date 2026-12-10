@@ -2289,10 +2289,14 @@ class Matchmaker(fefront.Frontend):
             return
         peers = [q for q in (st.get("tunnel") or {}).get("peers") or [] if q.get("path") in ("direct", "relay")]
         plan = getattr(p.link, "plan", None) or {}
-        self.online.send({"t": "netstats", "game": (self.party_row or {}).get("id"), "net": net,
+        game = (self.party_row or {}).get("id")
+        # O log inteiro do jogo vai depois, em partes (feonline.queue_log): o
+        # servidor o guarda 7 dias, ligado a este resumo pela chave.
+        key = self.fo.queue_log(LOCKSTEP_LOG, game) if net else None
+        self.online.send({"t": "netstats", "game": game, "net": net,
                           "paths": [[q.get("path"), q.get("via"), q.get("rtt")] for q in peers],
                           "delay": plan.get("input_delay"), "rollback": bool(plan.get("rollback")),
-                          "conn": self.fo.conn_type()})
+                          "conn": self.fo.conn_type(), "log": key})
 
     def start_tally(self, argv):
         """O fliperos-versus tally do duelo, aberto antes do jogo: (processo,

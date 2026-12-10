@@ -258,6 +258,67 @@ class CabinetTests(unittest.TestCase):
             b.stop()
 
 
+class NetlogTests(unittest.TestCase):
+    """The whole log of a party game: queued by the Matchmaker, sent in parts
+    by the Online thread (never while a game runs), kept by the server."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.srv = ServerThread.__new__(ServerThread)
+        self.srv.ready = threading.Event()
+        db = os.path.join(self.dir, "data", "matchmaker.db")
+        os.makedirs(os.path.dirname(db))
+
+        def run():
+            async def main():
+                self.srv.loop = asyncio.get_running_loop()
+                fut = self.srv.loop.create_future()
+                self.srv.task = asyncio.ensure_future(app.run("127.0.0.1", 0, db, fut))
+                self.srv.server, ws_server = await fut
+                self.srv.port = ws_server.sockets[0].getsockname()[1]
+                self.srv.ready.set()
+                try:
+                    await self.srv.task
+                except asyncio.CancelledError:
+                    pass
+            asyncio.run(main())
+        threading.Thread(target=run, daemon=True).start()
+        self.assertTrue(self.srv.ready.wait(10))
+        self.old = feonline.NETLOG_GAP, feonline.NETLOG_PART
+        feonline.NETLOG_GAP, feonline.NETLOG_PART = 0.05, 3000      # (several parts, quickly)
+
+    def tearDown(self):
+        feonline.NETLOG_GAP, feonline.NETLOG_PART = self.old
+        self.srv.stop()
+        import shutil
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_a_queued_log_reaches_the_server_and_leaves_the_queue(self):
+        outbox = os.path.join(self.dir, "outbox")
+        log = os.path.join(self.dir, "lockstep.log")
+        text = "".join("f %d 16.70 0.00 %d 74.00\n" % (f, f % 7) for f in range(1, 20000))
+        with open(log, "w") as f:
+            f.write(text)
+        key = feonline.queue_log(log, "mame:sf2ce", folder=outbox)
+        self.assertRegex(key, "^[0-9a-f]{32}$")
+        self.assertEqual(feonline.queue_log(os.path.join(self.dir, "none.log"), "mame:sf2ce", folder=outbox), None)
+        o = feonline.Online("MANGO", self.srv.url, secret=os.urandom(32).hex(), netlog_dir=outbox)
+        o.presence(state="playing")
+        o.start()
+        try:
+            self.assertTrue(wait_for(lambda: o.snapshot()["status"] == "online"))
+            time.sleep(0.5)
+            self.assertEqual(self.srv.server.store.netlogs(), [])                 # not while a game runs
+            o.presence(state="idle")
+            self.assertTrue(wait_for(lambda: self.srv.server.store.netlogs() != [], timeout=15))
+            row, = self.srv.server.store.netlogs()
+            self.assertEqual((row["key"], row["game"]), (key, "mame:sf2ce"))
+            self.assertEqual(self.srv.server.netlogs.read(key), text)
+            self.assertTrue(wait_for(lambda: os.listdir(outbox) == []))
+        finally:
+            o.stop()
+
+
 class ProbeTests(unittest.TestCase):
     def test_addresses_from_a_probe_are_checked(self):
         self.assertEqual(feping.clean_cands({"lan": ["192.168.1.5", 4000], "stun": ["203.0.113.9", 5000]}),

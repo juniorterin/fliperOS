@@ -45,7 +45,11 @@ Client to server:
      "rtt_med", "rtt_max", "delay", "mode", "resends", "rollbacks", "resim", "deepest"},
      "paths": [["direct", "stun", 41.5]], "delay": 2, "rollback": false, "conn": "cable"}
                           (after a party game: how the network went, from the lockstep's log
-                           and the tunnel; kept NETSTATS_DAYS for the admin, nothing answers)
+                           and the tunnel; kept NETSTATS_DAYS for the admin, nothing answers.
+                           "log": the key of the game's whole log, sent as netlog parts)
+    {"t": "netlog", "key": "9f3a...", "n": 0, "of": 3, "game": "mame:sf2ce", "data": "<base64 of xz>"}
+                          (the game's whole lockstep log, in parts; after the last, "kept" comes
+                           back; kept netlogs.KEEP_DAYS for the admin, netlogs.py)
     {"t": "report", "who": 9, "reason": "cheat" | "quit" | "name"}
                           (FairPlay v2: one it played a duel with lately; the admin reads them, admin.py)
     {"t": "ping", "n": 1}
@@ -129,6 +133,7 @@ from .duels import Duels, clean_duels
 from .ledger import GENESIS, Ledger
 from .results import Results
 from .parties import Parties, clean_signal
+from .netlogs import Netlogs, clean_key as clean_log_key
 from .turn import Turn, TurnError
 from .store import HW_SIGNUPS, REPORT_REASONS, Store
 
@@ -137,6 +142,7 @@ LEDGER_GENESIS = GENESIS        # the ledger's head before any match (ledger.py 
 PROTOCOL = 1
 HELLO_TIMEOUT = 10.0
 SIGNUPS_PER_HOUR = 5          # new identities from one address
+MAX_MESSAGE = 65536           # bytes of one message (a netlog part is the biggest)
 RATE, BURST = 20.0, 40.0      # messages per second a connection may send
 TICK = 0.5                    # how often counts and rooms go out
 BAN_CHECK = 15.0              # how often the players online are checked against the bans (admin.py)
@@ -183,6 +189,8 @@ def clean_netstats(msg):
         out["rollback"] = msg["rollback"]
     if msg.get("conn") in ("cable", "wifi"):
         out["conn"] = msg["conn"]
+    if clean_log_key(msg.get("log")):
+        out["log"] = msg["log"]
     return out if ("net" in out or "paths" in out) else None
 
 log = logging.getLogger("matchmaker")
@@ -209,6 +217,8 @@ class Server:
         self.parties.events = self.party_event
         self.store.close_open_sessions()
         self.usage = usage_mod.Usage(self.store)
+        self.netlogs = Netlogs(self.store, None if db_path == ":memory:" else
+                               os.path.join(os.path.dirname(os.path.abspath(db_path)), "netlogs"))
         self.telegram = (os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_CHAT") or "@fliperos15khz")
 
     async def telegram_snapshot(self):
@@ -425,6 +435,10 @@ class Server:
                     self.hub.dirty_counts = True
                 elif kind == "netstats":
                     self.netstats(player, msg)
+                elif kind == "netlog":
+                    answer = self.netlogs.part(player, msg)
+                    if answer is not None:
+                        await player.send(answer)
                 elif kind == "profile":
                     await player.send({"t": "profile", "profile": self.signed_profile(player.id)})
                 elif kind == "ping" and isinstance(msg.get("n"), int):
@@ -569,6 +583,7 @@ class Server:
                 if pruned != day:
                     pruned = day
                     self.store.prune()
+                    self.netlogs.prune()
                     self.check_integrity()
                     asyncio.create_task(self.telegram_snapshot())
 
@@ -617,7 +632,7 @@ async def run(host="0.0.0.0", port=8080, db_path=":memory:", ready=None, admin_p
     server = Server(db_path)
     async with contextlib.AsyncExitStack() as stack:
         ws_server = await stack.enter_async_context(
-            serve(server.handler, host, port, process_request=http_for(server), max_size=4096,
+            serve(server.handler, host, port, process_request=http_for(server), max_size=MAX_MESSAGE,
                   ping_interval=20, ping_timeout=20))
         if admin_port is not None:
             server.admin = Admin(server, access or Access.from_env(os.environ), db_path)

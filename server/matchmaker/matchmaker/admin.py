@@ -17,6 +17,9 @@ container (Terminal of the matchmaker service, or docker exec):
     python -m matchmaker.admin check                   the ledger, the matches without an entry in it and
                                                        the records against the matches (the server does
                                                        it once a day)
+    python -m matchmaker.admin netstats [ID]           how the network went in the newest party games
+    python -m matchmaker.admin netlog [ID]             the whole logs of those games (kept 7 days)
+    python -m matchmaker.admin netlog --get KEY        one log, as text (> file.log to study it)
 
 A ban takes effect at once: the server closes the connection of a cabinet
 banned while online within 15 seconds (app.py BAN_CHECK), and refuses it
@@ -33,7 +36,7 @@ import datetime
 import os
 import sys
 
-from . import identity, ledger as ledger_mod, profile
+from . import identity, ledger as ledger_mod, netlogs as netlogs_mod, profile
 from .store import Store
 
 
@@ -326,11 +329,31 @@ def cmd_netstats(store, args, out):
                       ", rollbacks %s (deepest %s)" % (net["rollbacks"], net.get("deepest")) if "rollbacks" in net
                       else "",
                       " ".join("%s/%s" % (p[0], p[1] or "?") for p in d.get("paths") or []) or "no path",
-                      d.get("conn", "")))
+                      d.get("conn", "") + ("  log %s" % d["log"] if d.get("log") else "")))
     return 0
 
 
-def main(argv=None, out=sys.stdout, store=None):
+def cmd_netlog(store, args, out):
+    """The whole lockstep logs of the party games, kept netlogs.KEEP_DAYS:
+    the newest (of one player, or all), or one of them with --get KEY (the
+    text, to study a game frame by frame)."""
+    folder = os.path.join(args.data_dir, "netlogs")
+    if args.get:
+        text = netlogs_mod.Netlogs(store, folder).read(args.get)
+        if text is None:
+            out.write("no log %s\n" % args.get)
+            return 1
+        out.write(text)
+        return 0
+    cab = need(store, args.id, out)["id"] if args.id else None
+    for r in store.netlogs(cab, args.limit):
+        out.write("%s %-18s %-20s party %-5s %7.1f KB  %s\n" % (
+            when(r["at"]), name(store, r["cabinet_id"]), r["game"] or "?", r["party"] or "?",
+            r["size"] / 1024.0, r["key"]))
+    return 0
+
+
+def main(argv=None, out=sys.stdout, store=None, data_dir=None):
     ap = argparse.ArgumentParser(prog="python -m matchmaker.admin", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     sp = sub.add_parser("players")
@@ -362,11 +385,16 @@ def main(argv=None, out=sys.stdout, store=None):
     sp = sub.add_parser("netstats")
     sp.add_argument("id", nargs="?")
     sp.add_argument("--limit", type=int, default=30)
+    sp = sub.add_parser("netlog")
+    sp.add_argument("id", nargs="?")
+    sp.add_argument("--limit", type=int, default=30)
+    sp.add_argument("--get", metavar="KEY")
     args = ap.parse_args(argv)
+    args.data_dir = data_dir or os.environ.get("DATA_DIR", "/data")
     if args.cmd == "nick" and not args.free and not args.nick:
         ap.error("nick: give the NICK, or --free")
     if store is None:
-        store = Store(os.path.join(os.environ.get("DATA_DIR", "/data"), "matchmaker.db"))
+        store = Store(os.path.join(args.data_dir, "matchmaker.db"))
     return globals()["cmd_" + args.cmd](store, args, out)
 
 

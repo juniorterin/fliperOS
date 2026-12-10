@@ -255,6 +255,14 @@ CREATE TABLE IF NOT EXISTS netstats (
 );
 CREATE INDEX IF NOT EXISTS netstats_at ON netstats (at);
 CREATE INDEX IF NOT EXISTS netstats_cabinet ON netstats (cabinet_id, at);
+CREATE TABLE IF NOT EXISTS netlogs (
+    key TEXT PRIMARY KEY,
+    at REAL NOT NULL,
+    cabinet_id INTEGER NOT NULL,
+    game TEXT,
+    size INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS netlogs_at ON netlogs (at);
 """
 NETSTATS_DAYS = 30          # how a party game's network went (waits, ping, path), for the admin
 SAMPLES_DAYS = 400          # the online samples (one a minute) kept for the admin's charts
@@ -628,6 +636,40 @@ class Store:
         rows = self.db.execute("SELECT at, cabinet_id, game, party, data FROM netstats %s ORDER BY at DESC, id DESC "
                                "LIMIT ?" % where, args + (limit,)).fetchall()
         return [dict(r, data=json.loads(r["data"])) for r in rows]
+
+    # -- A party game's whole lockstep log (netlogs.py: the file; here, whose and when) --
+    def add_netlog(self, key, cab_id, game, size):
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO netlogs (key, at, cabinet_id, game, size) VALUES (?, ?, ?, ?, ?)",
+                            (key, self.clock(), cab_id, game, size))
+
+    def netlog_owner(self, key):
+        row = self.db.execute("SELECT cabinet_id FROM netlogs WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def netlogs(self, cab_id=None, limit=30):
+        """The newest logs, of one cabinet or of all: dicts with key, at,
+        cabinet_id, game, size and party (that of the game's netstats, if any)."""
+        where, args = ("WHERE l.cabinet_id = ?", (cab_id,)) if cab_id is not None else ("", ())
+        rows = self.db.execute(
+            "SELECT l.key, l.at, l.cabinet_id, l.game, l.size, (SELECT n.party FROM netstats n WHERE n.cabinet_id = "
+            "l.cabinet_id AND json_extract(n.data, '$.log') = l.key) AS party FROM netlogs l %s "
+            "ORDER BY l.at DESC LIMIT ?" % where, args + (limit,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def netlog_keys(self):
+        return [r[0] for r in self.db.execute("SELECT key FROM netlogs")]
+
+    def netlogs_bytes(self):
+        return self.db.execute("SELECT COALESCE(SUM(size), 0) FROM netlogs").fetchone()[0]
+
+    def netlogs_prune(self, days):
+        """Forgets the logs `days` old: their keys (the files go too, netlogs.py)."""
+        with self.lock:
+            old = self.clock() - days * 86400
+            keys = [r[0] for r in self.db.execute("SELECT key FROM netlogs WHERE at < ?", (old,))]
+            self.db.execute("DELETE FROM netlogs WHERE at < ?", (old,))
+        return keys
 
     def history(self, cab_id):
         """The different games a cabinet played online, the newest first (at most HISTORY_MAX)."""

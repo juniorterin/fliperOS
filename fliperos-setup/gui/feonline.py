@@ -14,11 +14,18 @@
 #   que chegam ("party", "signal", "turn") ficam em take() para o Matchmaker
 #   passar ao tunel (fetunnel.py). Se a conexao cai, o servidor tira o
 #   gabinete da party: take() da {"t": "session", "op": "lost"}.
+# - O log inteiro de cada jogo da party (queue_log): vai para uma fila em
+#   ~/.cache/fliperos/netlog-outbox e a linha de fundo o manda ao servidor em
+#   partes (comprimido com xz, uma a cada NETLOG_GAP s, nunca durante um jogo),
+#   que o guarda 7 dias para estudar por que uma partida travou (netlogs.py do
+#   servidor). Sem conexao, ou com o Matchmaker fechado no meio, ele vai depois.
 #
 # Nada aqui depende do pygame: o Matchmaker so chama e desenha.
 
+import base64
 import collections
 import json
+import lzma
 import os
 import secrets
 import socket
@@ -39,6 +46,49 @@ PING_EVERY = 10.0
 FAV_MAX = 200           # os favoritos (os do frontend) que o servidor olha (hub.FAVOURITES_MAX)
 HISTORY_MAX = 50        # os ultimos jogos online que o servidor guarda (store.HISTORY_MAX)
 BACKOFF = (1, 2, 4, 8, 15, 30)
+NETLOG_DIR = os.path.join(os.path.expanduser("~"), ".cache", "fliperos", "netlog-outbox")
+NETLOG_PART = 36000     # bytes do xz numa parte (48000 em base64: netlogs.PART_MAX do servidor)
+NETLOG_GAP = 0.5        # s entre as partes (o servidor descarta mensagens rapidas demais)
+NETLOG_ACK = 30.0       # s esperando o "kept" depois da ultima parte, antes de mandar de novo
+NETLOG_TRIES = 3        # vezes que um log vai inteiro sem "kept": depois ele sai da fila
+NETLOG_DAYS = 7         # um log mais velho que isso sai da fila sem ir (o servidor nem o guardaria)
+NETLOG_FILES = 20       # logs na fila, os mais novos
+NETLOG_MAX = 4 << 20    # bytes do log comprimido (netlogs.SIZE_MAX)
+NETLOG_SCAN = 5.0       # s entre as olhadas na fila vazia
+
+
+def queue_log(path, game, folder=NETLOG_DIR):
+    """O log de um jogo da party entra na fila de envio (uma copia: o original
+    sai da pasta da party no proximo jogo). A chave dele (vai no netstats do
+    jogo como "log"), ou None (sem log)."""
+    key = secrets.token_hex(16)
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+        if not data:
+            return None
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, key + ".json"), "w") as f:
+            json.dump({"game": game}, f)
+        tmp = os.path.join(folder, key + ".tmp")
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, os.path.join(folder, key + ".log"))
+        logs = sorted((os.path.getmtime(os.path.join(folder, n)), n) for n in os.listdir(folder)
+                      if n.endswith((".log", ".xz")))
+        for _, old in logs[:-NETLOG_FILES]:
+            drop_log(folder, old.split(".")[0])
+    except OSError:
+        return None
+    return key
+
+
+def drop_log(folder, key):
+    for ext in (".log", ".xz", ".json", ".tmp"):
+        try:
+            os.unlink(os.path.join(folder, key + ext))
+        except OSError:
+            pass
 
 
 def health_url(url=SERVER):
@@ -142,8 +192,11 @@ def verify_profile(profile, pub=PUBKEY):
 class Online:
     """O gabinete conectado ao servidor enquanto o Matchmaker esta aberto."""
 
-    def __init__(self, nick, url=SERVER, secret=None, connect=None, clock=time.monotonic):
+    def __init__(self, nick, url=SERVER, secret=None, connect=None, clock=time.monotonic, netlog_dir=NETLOG_DIR):
         self.nick, self.url = nick, url
+        self.netlog_dir = netlog_dir
+        self.upload = None              # o log que esta indo ao servidor (_upload_step)
+        self.upload_scan = 0.0
         self.secret = secret or load_secret()
         self.connect = connect or (lambda u: fews.WebSocket(u, timeout=10))
         self.clock = clock
@@ -233,6 +286,8 @@ class Online:
         if first.get("t") != "welcome":
             raise fews.Closed("no welcome")
         self._set(status="online", error=None, me={k: first[k] for k in ("id", "nick", "tag")})
+        if self.upload is not None:
+            self.upload.update(n=0, next=0.0)   # (o servidor esqueceu as partes da conexao de antes)
         self.presence()                         # o que ja estava valendo, de novo apos reconectar
         if self.watching:
             self.watch(self.watching)
@@ -246,7 +301,8 @@ class Online:
                 sent_at[n] = now
                 self._send({"t": "ping", "n": n})
                 next_ping = now + PING_EVERY
-            raw = ws.recv(timeout=0.5)
+            self._upload_step()
+            raw = ws.recv(timeout=0.5 if self.upload is None else NETLOG_GAP / 2)
             if raw is None:
                 continue
             try:
@@ -274,10 +330,94 @@ class Online:
                 games = msg.get("games")
                 self._set(history=[g for g in games if isinstance(g, str)][:HISTORY_MAX]
                           if isinstance(games, list) else [])
+            elif kind == "netlog" and msg.get("op") == "kept" and isinstance(msg.get("key"), str):
+                if self.upload is not None and self.upload["key"] == msg["key"]:
+                    self.upload = None
+                if msg["key"].isalnum():
+                    drop_log(self.netlog_dir, msg["key"])
             elif kind in ("party", "signal", "turn", "duel", "report", "probe"):
                 self.inbox.append(msg)
                 self.changed.set()
         return True
+
+    # -- os logs dos jogos ao servidor
+    def _upload_step(self):
+        """Uma parte do log da vez, se e hora (nunca com um jogo aberto: a CPU
+        e dele); sem log da vez, o mais velho da fila."""
+        if self.presence_fields.get("state") == "playing" or not self.netlog_dir:
+            return
+        now = self.clock()
+        up = self.upload
+        if up is None:
+            if now < self.upload_scan:
+                return
+            self.upload_scan = now + NETLOG_SCAN
+            up = self.upload = self._next_log()
+            if up is None:
+                return
+        if now < up["next"]:
+            return
+        if up["n"] >= len(up["parts"]):              # foi inteiro e o "kept" nao veio
+            up["tries"] += 1
+            if up["tries"] >= NETLOG_TRIES:
+                drop_log(self.netlog_dir, up["key"])
+                self.upload = None
+                return
+            up["n"] = 0
+        self._send({"t": "netlog", "key": up["key"], "n": up["n"], "of": len(up["parts"]), "game": up["game"],
+                    "data": up["parts"][up["n"]]})
+        up["n"] += 1
+        up["next"] = now + (NETLOG_ACK if up["n"] >= len(up["parts"]) else NETLOG_GAP)
+
+    def _next_log(self):
+        """O log mais velho da fila, comprimido (aqui, fora da tela do
+        Matchmaker) e em partes; os velhos demais e os grandes demais saem."""
+        folder = self.netlog_dir
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            return None
+        logs = []
+        for n in names:
+            full = os.path.join(folder, n)
+            try:
+                age = time.time() - os.path.getmtime(full)
+            except OSError:
+                continue
+            if age > NETLOG_DAYS * 86400:
+                drop_log(folder, n.split(".")[0])
+            elif n.endswith((".log", ".xz")):
+                logs.append((age, n))
+        for _, n in sorted(logs, reverse=True):
+            key = n.split(".")[0]
+            try:
+                if n.endswith(".log"):
+                    with open(os.path.join(folder, n), "rb") as f:
+                        blob = lzma.compress(f.read(), preset=6)
+                    with open(os.path.join(folder, key + ".tmp"), "wb") as f:
+                        f.write(blob)
+                    os.replace(os.path.join(folder, key + ".tmp"), os.path.join(folder, key + ".xz"))
+                    os.unlink(os.path.join(folder, n))
+                else:
+                    with open(os.path.join(folder, n), "rb") as f:
+                        blob = f.read()
+                try:
+                    with open(os.path.join(folder, key + ".json")) as f:
+                        game = json.load(f).get("game")
+                except (OSError, ValueError, AttributeError):
+                    game = None
+            except (OSError, lzma.LZMAError):
+                drop_log(folder, key)
+                continue
+            if len(blob) > NETLOG_MAX or not blob:
+                drop_log(folder, key)
+                continue
+            text = base64.b64encode(blob).decode("ascii")
+            size = NETLOG_PART * 4 // 3
+            parts = [text[i:i + size] for i in range(0, len(text), size)]
+            return {"key": key, "game": game if isinstance(game, str) else None, "parts": parts, "n": 0,
+                    "next": 0.0, "tries": 0}
+        return None
 
     def run(self):
         tries = 0

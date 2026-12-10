@@ -1141,7 +1141,7 @@ const ptBR: Messages = {
     },
     kicker: 'Privacidade',
     title: 'Política de privacidade',
-    updated: 'Última atualização: 4 de dezembro de 2026',
+    updated: 'Última atualização: 9 de dezembro de 2026',
     intro:
       'O FliperOS é um sistema operacional livre e de código aberto para gabinetes de fliperama. Ele não tem contas nem anúncios. O projeto tem um servidor só: o do Matchmaker, que também recebe o relatório de uso anônimo. Esta página explica os poucos lugares por onde algum dado passa e o que acontece com ele.',
     sections: [
@@ -1185,6 +1185,7 @@ const ptBR: Messages = {
         title: 'Matchmaker (jogo online)',
         paragraphs: [
           'O Matchmaker só se conecta quando você o abre. O servidor guarda o apelido e a tag (NICK#tag) da sua identidade, um resumo da chave secreta (nunca a chave), os resultados das partidas e os recordes, os últimos jogos online, as denúncias feitas e recebidas, o horário de cada conexão e quanto do relay da Cloudflare foi usado. O endereço IP de uma identidade nova fica guardado por 7 dias, só para limitar o cadastro em massa. Os jogos passam direto de um gabinete para o outro, não pelo servidor.',
+          'Depois de cada jogo online, o gabinete manda ao servidor como a rede andou nele: um resumo (ping, travadas, se a ligação foi direta ou pelo relay, cabo ou Wi-Fi), guardado por 30 dias, e, nos jogos do GroovyMAME, o log inteiro da partida, quadro a quadro (o tempo de cada quadro, as esperas, o ping e as somas de conferência do jogo), guardado por 7 dias. Eles servem só para descobrir por que uma partida travou ou saiu de sincronia e melhorar o jogo online. O log não tem nome, endereço nem arquivos seus.',
         ],
       },
       {
