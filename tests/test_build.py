@@ -2613,8 +2613,11 @@ class GroovyMameTests(unittest.TestCase):
                       menu)
         patches = sorted((ROOT / 'packaging/patches/groovymame').glob('*.patch'))
         self.assertEqual([p.name for p in patches], ['0001-lockstep-patch.patch', '0002-rollback.patch',
-                                                     '0003-z80-zero-temporaries.patch'])
+                                                     '0003-z80-zero-temporaries.patch',
+                                                     '0004-no-empty-startup-box.patch'])
         self.assertIn('m_shared_data2.w = 0;', patches[2].read_text())
+        # The startup texts are blanked in the binary: no box around the empty text.
+        self.assertIn('if (!messagebox_text.empty())', patches[3].read_text())
         text = patches[0].read_text()
         self.assertIn('+++ b/src/emu/lockstep.cpp', text)
         self.assertIn('m_lockstep->frame_update();', text)
@@ -2912,6 +2915,7 @@ class HbGroovymameTests(unittest.TestCase):
         self.assertEqual([p.name[:4] for p in patches], ['0001', '0002', '0003', '0004'])
         # The party's lockstep and rollback from groovymame; the Z80's temporaries, this tree's version.
         self.assertIn('"$here/../groovymame/0002-rollback.patch"', recipe)
+        self.assertIn('"$here/../groovymame/0004-no-empty-startup-box.patch"', recipe)
         self.assertIn('m_irtmp.w = 0;', patches[3].read_text())
         for patch in patches:
             self.assertNotIn(b'\r', patch.read_bytes(), patch.name)

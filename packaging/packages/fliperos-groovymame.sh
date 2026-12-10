@@ -15,7 +15,8 @@
 # (updates/packages.list) e a ISO instala o mesmo .deb.
 #
 # O "Initializing..." sai no gabinete (config/fliperos-groovymame-quiet, a
-# cada update pelo fliperos-rootfs.sh, e aqui).
+# cada update pelo fliperos-rootfs.sh, e aqui); a caixa em volta do texto
+# vazio sai no codigo (patches/groovymame/0004-no-empty-startup-box.patch).
 
 PKG_NAME="fliperos-groovymame"
 # O release: MAME 0.289, Switchres 2.22f. O commit e o da tag (o patch e
@@ -23,7 +24,7 @@ PKG_NAME="fliperos-groovymame"
 GROOVYMAME_TAG="gm0289sr222f"
 GROOVYMAME_COMMIT="953db38f4aaab1d75faa4ac79e1b45686214f987"
 PKG_VERSION="0.289.222f"
-PKG_REVISION="1fliperos5"
+PKG_REVISION="1fliperos6"
 # O Setup > Emulators & Games compila o mais novo com esta mesma receita
 # (config/fliperos-emulators edge): a tag mais recente, com os mesmos patches
 # (a party continua), sem o commit fixado aqui. O MAME inteiro leva horas

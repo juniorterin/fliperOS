@@ -1,0 +1,21 @@
+FliperOS: no empty box when the game opens.
+
+The startup texts ("Initializing...", "Loading Machine (45%)", "Loading
+Complete", "Decrypting 45%") are blanked by config/fliperos-groovymame-quiet,
+but the NOINPUT handler kept drawing the message box around the empty text:
+a small bordered square in the middle of the screen while the ROMs load.
+With no text there is no box.
+
+diff --git a/src/frontend/mame/ui/ui.cpp b/src/frontend/mame/ui/ui.cpp
+--- a/src/frontend/mame/ui/ui.cpp
++++ b/src/frontend/mame/ui/ui.cpp
+@@ -331,7 +331,8 @@ void mame_ui_manager::init()
+ 			handler_callback_func(
+ 				[this, &target = machine().render().ui_target()] () -> uint32_t
+ 				{
+-					draw_text_box(target, messagebox_text, ui::text_layout::text_justify::LEFT, 0.5F, 0.5F, colors().background_color());
++					if (!messagebox_text.empty())
++						draw_text_box(target, messagebox_text, ui::text_layout::text_justify::LEFT, 0.5F, 0.5F, colors().background_color());
+ 					return 0;
+ 				}));
+ 	m_non_char_keys_down = std::make_unique<uint8_t[]>((std::size(non_char_keys) + 7) / 8);

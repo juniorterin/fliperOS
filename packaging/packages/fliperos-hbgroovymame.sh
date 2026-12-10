@@ -30,7 +30,7 @@ HBMAME_COMMIT="fa040eced0dea161bb4e5d55bdbcb85aaf8de632"
 GROOVYMAME_TAG="gm0289sr222f"
 GROOVYMAME_COMMIT="953db38f4aaab1d75faa4ac79e1b45686214f987"
 PKG_VERSION="0.289.6"
-PKG_REVISION="1fliperos4"
+PKG_REVISION="1fliperos5"
 PKG_OPTIONAL=1
 PKG_SECTION="games"
 PKG_HOMEPAGE="https://hbmame.1emulation.com/"
@@ -76,10 +76,11 @@ pkg_build() {
   fi
   # Os arquivos novos do GroovyMAME (o Switchres, o emusync, o lz4) e depois
   # os patches, na ordem: todos tem de entrar. Do groovymame, o lockstep e o
-  # rollback da party (o do Z80 tem a versao daqui: o z80.cpp do HBMAME e outro).
+  # rollback da party (o do Z80 tem a versao daqui: o z80.cpp do HBMAME e outro)
+  # e o sem a caixa vazia ao abrir o jogo.
   tar -c -C "$gm" -T "$here/groovymame-files.txt" | tar -x -C "$src" || return 1
   for patch in "$here"/*.patch "$here/../groovymame/0001-lockstep-patch.patch" \
-      "$here/../groovymame/0002-rollback.patch"; do
+      "$here/../groovymame/0002-rollback.patch" "$here/../groovymame/0004-no-empty-startup-box.patch"; do
     git -C "$src" apply "$patch" || return 1
   done
   rm -rf "$gm"
