@@ -949,7 +949,7 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(sorted(tables['FE_HINTS']), sorted(keys))
         mm = (GUI / 'fliperos-matchmaker').read_text()
         mm_tab = re.findall(r'"\w+": "([^"]+)"', mm[mm.index('TAB_HINTS = {'):mm.index('def tab_hint(')])
-        self.assertEqual(len(mm_tab), 7)
+        self.assertEqual(len(mm_tab), 6)
         for text in tables['GAME_HINTS']:
             self.assertLessEqual(len(rows(text, 178)), 2, text)
         for text in list(tables['FE_HINTS'].values()) + mm_tab + re.findall(r'"(?:tsounds|theme): "([^"]+)"', view):

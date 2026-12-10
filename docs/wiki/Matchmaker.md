@@ -104,4 +104,3 @@ Tab opens the frontend's options with a MATCHMAKER OPTIONS section:
 | SHOW MY GAME | Shows the others which game you are playing |
 | AUTO-ACCEPT | Takes duels and lets people into your party without asking |
 | RELAY ONLY | Always through the relay, your IP hidden |
-| ROOM SONAR | The pulse sound of the waiting room |

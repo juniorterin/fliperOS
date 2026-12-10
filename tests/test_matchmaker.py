@@ -321,11 +321,11 @@ class ProgramTests(unittest.TestCase):
                                            fe.OPT_SOUNDS, fe.OPT_POWER])
         mm.cursor = self.row_of(mm, "mame:garou", online=False)
         mm.act("tab")
-        for _ in range(12):
+        for _ in range(11):
             mm.act("down")                            # past the game's and the Matchmaker's: TRANSITION, not VIEW
         self.assertEqual(mm.ov["sel"], fe.OPT_TRANSITION)
         mm.act("up")
-        self.assertEqual(mm.ov["sel"], ("row", "sonar"))
+        self.assertEqual(mm.ov["sel"], ("row", "relay"))
         mm.ov["sel"] = fe.OPT_POWER
         mm.act("down")                                # no COMMERCIAL MODE after POWER: back to the top
         self.assertEqual(mm.ov["sel"], 0)
@@ -346,11 +346,12 @@ class ProgramTests(unittest.TestCase):
     def test_the_tab_has_a_matchmaker_options_area(self):
         fe = self.prog.fefront
         mm = self.make()
-        keys = ["player", "pin", "connection", "show", "auto", "relay", "sonar"]
+        # (No ROOM SONAR: there is no waiting room any more, whoever waits plays.)
+        keys = ["player", "pin", "connection", "show", "auto", "relay"]
         self.assertEqual(mm.tab_sections(), [("MATCHMAKER OPTIONS", keys)])
         rows = mm.tab_rows()
-        self.assertEqual(rows[5:12], [("row", k) for k in keys])
-        self.assertEqual(rows[12], fe.OPT_TRANSITION)
+        self.assertEqual(rows[5:11], [("row", k) for k in keys])
+        self.assertEqual(rows[11], fe.OPT_TRANSITION)
         mm.cursor = self.row_of(mm, "mame:garou", online=False)
         mm.act("tab")
         for _ in range(5):
@@ -367,19 +368,12 @@ class ProgramTests(unittest.TestCase):
         mm.act("b1")
         self.assertTrue(mm.option_on("relay"))
         self.assertTrue(self.read(self.prog.CONFIG)["relay_only"])
-        mm.act("down")
-        mm.act("left")
-        self.assertFalse(mm.option_on("sonar"))
         mm.draw(time.monotonic())
         mm.act("down")                                    # then the frontend's
         self.assertEqual(mm.ov["sel"], fe.OPT_TRANSITION)
         mm.act("tab")
-        # With the sonar off the room stays quiet.
-        pings = []
-        mm.play_sonar = lambda: pings.append(1)
-        mm.screen, mm.sonar_next = "room", 0.0
-        mm.sonar_tick(1.0, "more")
-        self.assertEqual(pings, [])
+        self.assertNotIn("sonar", mm.SWITCHES)
+        self.assertFalse(hasattr(mm, "play_sonar"))
         # The lobby's Tab opens on the Matchmaker's area.
         mm.screen = "lobby"
         mm.lobby_act("tab")
@@ -1736,34 +1730,28 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual((mm.screen, mm.overlay), ("home", None))
         self.assertEqual(mm.cursor, self.row_of(mm, "mame:xmen"))
 
-    def test_the_room_fades_the_music_out_pings_the_sonar_and_fades_it_back(self):
+    def test_the_room_fades_the_music_out_pulses_and_fades_it_back(self):
+        # (The ping that played with the pulse, the ROOM SONAR, is gone: no sound.)
         mm = self.with_parties(self.make())
-        fades, pings = [], []
+        fades = []
         mm.music.fade = lambda up, seconds=1.2, now=None: fades.append((up, seconds))
-        mm.play_sonar = lambda: pings.append(1)
         self.addCleanup(setattr, mm.mp, "OnlineParty", mm.mp.OnlineParty)
         mm.mp.OnlineParty = self.fake_party_class([])
         self.card_on(mm, "mame:xmen")
         mm.card["sel"] = [t["kind"] for t in mm.card["tiles"]].index("party")
         mm.act("b1")
         self.assertEqual(fades, [(False, self.prog.MUSIC_OUT)])
-        # The waiting text pulses with the sonar: lit on each ping, dark half way, in 5 steps of colour.
+        # The waiting text pulses: lit on each beat, dark half way, in 5 steps of colour.
         ping, every = mm.sonar_next, self.prog.SONAR_EVERY
         self.assertEqual((mm.pulse(ping), mm.pulse(ping + every / 2), mm.pulse(ping + every)), (1.0, 0.0, 1.0))
         self.assertEqual(sorted({mm.pulse(ping + every * i / 100) for i in range(100)}), [0.0, 0.25, 0.5, 0.75, 1.0])
         t0 = mm.sonar_next - self.prog.SONAR_FIRST
-        mm.tick(t0 + 0.5)
-        self.assertEqual(pings, [])                   # the first ping a moment after coming in
         mm.tick(t0 + self.prog.SONAR_FIRST)
-        mm.tick(t0 + self.prog.SONAR_FIRST + 1.0)
-        mm.tick(t0 + self.prog.SONAR_FIRST + self.prog.SONAR_EVERY)
-        self.assertEqual(len(pings), 2)
+        self.assertEqual(mm.sonar_next, t0 + self.prog.SONAR_FIRST + self.prog.SONAR_EVERY)   # the next beat
         self.online.inbox = [{"t": "party", "op": "opened", "party": "p3", "addr": "10.207.3.1"}]
         mm.tick(t0 + 6.0)
         mm.party.link._lobby = self.shots.lobby_of(["10.207.3.1"], role="host", plan={"n": 2}, left=2.0)
-        before = len(pings)
-        mm.tick(t0 + 20.0)                            # the countdown to the game: no ping
-        self.assertEqual(len(pings), before)
+        mm.tick(t0 + 20.0)                            # the countdown to the game
         mm.act("b2")
         self.assertEqual(mm.overlay, "leave")
         top = self.pygame_surface()
@@ -1773,7 +1761,6 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(fades[-1], (True, self.prog.MUSIC_IN))
         self.assertIsNone(mm.sonar_next)
         mm.tick(t0 + 40.0)
-        self.assertEqual(len(pings), before)
 
     # ── O radar online do frontend (gui/feradar.py) ──
     def radar_env(self):
