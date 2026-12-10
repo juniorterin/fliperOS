@@ -416,12 +416,14 @@ def badge(img, count):
 
 
 def game(args):
-    """O jogo sob o cursor: a arte (ou o nome), com o selo da sala no canto."""
+    """O jogo sob o cursor: a arte (ou o nome), com o selo da sala no canto.
+    Com o marquee no nome (marquee_show=title), o nome: sem ele, a arte
+    aparecia entre o nome do jogo que fechou e o logo do sistema."""
     from PIL import Image
     system, rom = (args + ['', ''])[:2]
     title = args[2] if len(args) > 2 else ''
     count = as_int(args[3] if len(args) > 3 else 0, 0)
-    base = dmd.show('select', system, rom, title)
+    base = dmd.show('game' if dmd.conf('marquee_show', 'art') == 'title' else 'select', system, rom, title)
     out = []
     for data, ms in base:
         img = Image.frombytes('RGB', (W, H), data)
