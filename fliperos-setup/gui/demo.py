@@ -498,7 +498,7 @@ def marquee():
     return Menu("Marquee", [
         ("theme", "Game name: Decode", "How the name of the game comes in when it opens. Shows a preview."),
         ("intro", "NOW PLAYING 3D intro (on)", "A coin rolls in and the letters of NOW PLAYING come out of it."),
-        ("show", "During the game: game art", "What stays on the marquee while the game is open."),
+        ("show", "DMD content: game art", "What stays on the marquee while the game is open."),
         ("hiscores", "High scores (on)", "The three best scores of an arcade game when it opens."),
         ("images", "Images", "The game art: size, colours and logo saturation."),
         ("scoreboard", "Scoreboard", "The versus scoreboard, first to (FT) and the names of the players."),

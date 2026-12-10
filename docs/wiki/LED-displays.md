@@ -44,11 +44,10 @@ Everything about the marquee in one place (also in the web panel, Setup > Games 
 
 | Setting | What it does |
 | --- | --- |
-| Game name | How the name comes in on the ZeDMD when a game opens. Left and right show each one on a drawn LED panel and on the ZeDMD itself. **Decode** (the default): every letter spins in grey and they settle from left to right. **Wave**: the letters spin one after the other, with a cursor under them. **Slot reel**: each letter rolls up and stops on the right one. **Now Playing table**: NOW PLAYING small on top and the name under it. **Name entry**: the A-Z bar of a high score entry, the cursor going to each letter, then END. **Off**: "Now Playing" and the name in pages, as before. |
+| Title effect | How the name comes in on the ZeDMD when a game opens. Left and right show each one on a drawn LED panel and on the ZeDMD itself. **Decode** (the default): every letter spins in grey and they settle from left to right. **Wave**: the letters spin one after the other, with a cursor under them. **Slot reel**: each letter rolls up and stops on the right one. **Now Playing table**: NOW PLAYING small on top and the name under it. **Name entry**: the A-Z bar of a high score entry, the cursor going to each letter, then END. **Off**: "Now Playing" and the name in pages, as before. |
 | NOW PLAYING 3D intro | Before the name, a wireframe 3D scene (about 4 s): a coin rolls in on a floor, hops and bursts, the letters of NOW PLAYING come out of it spinning, do a wave and fall back into the floor. |
-| During the game | The game's art (its name when it has none), or always its name. |
+| DMD content | The game's art (its name when it has none), its name, or **ArcadeDMD**: in the games [ArcadeDMD](ArcadeDMD.md) knows, the live score, lives and credits after the opening (the others keep the art or the name; never in Matchmaker matches). The default. |
 | High scores | The three best scores of an arcade game when it opens. |
-| Live score: ArcadeDMD | In the games [ArcadeDMD](ArcadeDMD.md) knows, the live score, lives and credits after the opening. On by default; never in Matchmaker matches. |
 | Versus scoreboard | The versus score of a fight ([Versus score](Versus-score.md)); off, the art stays. |
 | First to (FT), player names | The first to mode of the scoreboard and the names on it. |
 | Images > Art size | The game art (`~/media/dmd`, `marquee`, `logo`) whole, with black bars when its shape isn't 4:1, or **Fill the marquee**: the whole panel without stretching, cut around the logo. |

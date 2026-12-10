@@ -932,7 +932,7 @@ const SETTING_NAMES_PT = {
   "haptic.open": "Háptico: entrar no frontend", "haptic.close": "Háptico: sair do frontend", stream_audio: "Som na tela ao vivo",
   stream_quality: "Qualidade da tela ao vivo", marquee_overlay: "Letreiro para o OBS", cabinet_name: "Nome do gabinete",
   versus_ft: "Placar: first to (FT)", versus_p1: "Placar: nome do jogador 1", versus_p2: "Placar: nome do jogador 2",
-  marquee_theme: "Efeito do título", marquee_intro: "Abertura NOW PLAYING em 3D", marquee_show: "Durante o jogo",
+  marquee_theme: "Efeito do título", marquee_intro: "Abertura NOW PLAYING em 3D", marquee_show: "Conteúdo do DMD",
   marquee_hiscores: "Recordes", marquee_arcadedmd: "Placar ao vivo (ArcadeDMD)", marquee_scoreboard: "Placar versus", "marquee.preview": "Prévia no marquee",
   marquee_fit: "Tamanho da arte", marquee_logo: "Saturação", marquee_sat_method: "Método de saturação",
   marquee_mode: "Cores", marquee_mono: "Cor do monocromático",

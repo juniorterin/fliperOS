@@ -50,10 +50,9 @@ The same settings as [Setup > Marquee](LED-displays.md#setup--marquee), with the
 
 | Item | When it shows | What it does |
 | --- | --- | --- |
-| **Game name**, **NOW PLAYING 3D intro**, **During the game**, **High scores** | Always | How the next game opens on the marquee |
+| **Title effect**, **DMD content**, **High scores** | Always | How the next game opens on the marquee |
 | **Images** | Always | Art size and colours; in Original, saturation (the logo standing out) and its method; in Monochrome, its colour. Changing Colours swaps those rows at once. Only the game art changes, and the ZeDMD shows it with each new value as you go |
 | **Scoreboard** | In a game the scoreboard can read (a Fightcade detector, Keisho or a line of the table) | The versus scoreboard and first to (FT). The player names are set in the Setup or the web panel |
-| **Replay the opening** | Always | The open game's opening again on the marquee, as it is set now |
 
 ## Controller configuration
 

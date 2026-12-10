@@ -1,4 +1,4 @@
-[ArcadeDMD](https://github.com/Byoyoyo/ArcadeDMD), by Byoyoyo, shows the live score, lives and credits of MAME and RetroArch games on the LED display, with an animated scene for each game it knows (Metal Slug, Neo Geo fighters, Capcom CPS1/2/3, Cave, After Burner II, Sonic and more). FliperOS downloads it, keeps it up to date and runs it on the ZeDMD or the Pixelcade. It is on by default: **Setup > Marquee > During the game > ArcadeDMD**.
+[ArcadeDMD](https://github.com/Byoyoyo/ArcadeDMD), by Byoyoyo, shows the live score, lives and credits of MAME and RetroArch games on the LED display, with an animated scene for each game it knows (Metal Slug, Neo Geo fighters, Capcom CPS1/2/3, Cave, After Burner II, Sonic and more). FliperOS downloads it, keeps it up to date and runs it on the ZeDMD or the Pixelcade. It is on by default: **Setup > Marquee > DMD content > ArcadeDMD**.
 
 ## When it shows
 
@@ -15,7 +15,7 @@ ArcadeDMD reads the game in GroovyMAME through its MAME plugin, and in RetroArch
 
 ## Turning it on and off
 
-**Setup > Marquee > During the game**: *ArcadeDMD* turns it on; *Game art* or *Game name* turn it off. The same choice is in the web panel (Setup > Games > Marquee) and in the on-screen menu's Marquee page. The games ArcadeDMD doesn't know keep the art or the name chosen before. Off, the engine closes, the MAME plugin isn't loaded and the display goes back to what it showed before.
+**Setup > Marquee > DMD content**: *ArcadeDMD* turns it on; *Game art* or *Game name* turn it off. The same choice is in the web panel (Setup > Games > Marquee) and in the on-screen menu's Marquee page. The games ArcadeDMD doesn't know keep the art or the name chosen before. Off, the engine closes, the MAME plugin isn't loaded and the display goes back to what it showed before.
 
 It only runs with a ZeDMD or a Pixelcade installed (**Setup > Games > Extras**). The first time, it needs the internet to download (about 18 MB).
 

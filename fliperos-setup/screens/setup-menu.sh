@@ -49,7 +49,7 @@ screen_marquee() {
     items=(
       "theme|Title effect: $(screen_marquee_theme_label "$(marquee_get theme)")|How the name of the game comes in when it opens. Shows a preview."
       "intro|NOW PLAYING 3D intro ($(marquee_get intro))|A coin rolls in and the letters of NOW PLAYING come out of it."
-      "show|During the game: $(case $(marquee_get during) in title) echo "game name" ;; arcadedmd) echo "live score" ;; *) echo "game art" ;; esac)|What stays on the marquee while the game is open: the art, the name or the ArcadeDMD live score."
+      "show|DMD content: $(case $(marquee_get during) in title) echo "game name" ;; arcadedmd) echo "live score" ;; *) echo "game art" ;; esac)|What stays on the marquee while the game is open: the art, the name or the ArcadeDMD live score."
       "hiscores|High scores ($(marquee_get hiscores))|The three best scores of an arcade game when it opens."
       "images|Images|The game art: size, colours and logo saturation."
       "scoreboard|Scoreboard|The versus scoreboard, first to (FT) and the names of the players."

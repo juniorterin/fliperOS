@@ -205,7 +205,7 @@ settings_list_marquee() {
     "$(marquee_get theme)" "$(marquee_themes | cut -d'|' -f1,2 | settings_opts)"
   printf 'marquee_intro|Marquee|NOW PLAYING 3D intro|choice|%s|on=On;off=Off|Before the name, a 3D NOW PLAYING: a coin rolls in and the letters come out of it, spinning.\n' \
     "$(marquee_get intro)"
-  printf 'marquee_show|Marquee|During the game|choice|%s|art=Game art;title=Game name;arcadedmd=ArcadeDMD|What stays on the marquee while the game is open: its art (the name when it has none), its name, or the live score, lives and credits from ArcadeDMD in the MAME and RetroArch games it knows, a scene for each game (from github.com/Byoyoyo/ArcadeDMD; the other games keep the art or the name; never in Matchmaker matches).\n' \
+  printf 'marquee_show|Marquee|DMD content|choice|%s|art=Game art;title=Game name;arcadedmd=ArcadeDMD|What stays on the marquee while the game is open: its art (the name when it has none), its name, or the live score, lives and credits from ArcadeDMD in the MAME and RetroArch games it knows, a scene for each game (from github.com/Byoyoyo/ArcadeDMD; the other games keep the art or the name; never in Matchmaker matches).\n' \
     "$(marquee_get during)"
   printf 'marquee_hiscores|Marquee|High scores|choice|%s|on=On;off=Off|The three best scores of an arcade game when it opens (hi2txt).\n' \
     "$(marquee_get hiscores)"
