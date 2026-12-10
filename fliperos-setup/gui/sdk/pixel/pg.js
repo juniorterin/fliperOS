@@ -198,27 +198,64 @@
   };
 
   // The ellipse: filled (pygame 2's draw_ellipse_filled, the midpoint one) or
-  // a ring width pixels wide (the filled one minus the inner one: nearly pygame's).
+  // a ring width pixels wide (draw_ellipse_thickness, the same steps).
   R.ellipse = function (out, x, y, w, h, width) {
     if (w <= 0 || h <= 0) return;
-    if (!width || width * 2 >= Math.min(w, h)) { ellipseFilled(out, x, y, w, h); return; }
-    const outer = rowsOf(o => ellipseFilled(o, x, y, w, h));
-    const inner = rowsOf(o => ellipseFilled(o, x + width, y + width, w - 2 * width, h - 2 * width));
-    outer.forEach((span, yy) => {
-      const hole = inner.get(yy);
-      if (!hole) { out(span[0], span[1], yy); return; }
-      if (hole[0] > span[0]) out(span[0], hole[0] - 1, yy);
-      if (hole[1] < span[1]) out(hole[1] + 1, span[1], yy);
-    });
+    if (!width || width >= Math.min(((w / 2) | 0) + w % 2, ((h / 2) | 0) + h % 2)) { ellipseFilled(out, x, y, w, h); return; }
+    ellipseThickness(out, x, y, w, h, width - 1);
   };
 
-  function rowsOf(draw) {
-    const rows = new Map();
-    draw((x0, x1, y) => {
-      const r = rows.get(y);
-      rows.set(y, r ? [Math.min(r[0], x0), Math.max(r[1], x1)] : [x0, x1]);
-    });
-    return rows;
+  // pygame 2.6's draw_ellipse_thickness (src_c/draw.c), line by line.
+  function ellipseThickness(out, x0, y0, width, height, thickness) {
+    const span = (a, b, yy) => (b < a ? out(b, a, yy) : out(a, b, yy));
+    x0 += (width / 2) | 0; y0 += (height / 2) | 0;
+    const xo = (width + 1) % 2, yo = (height + 1) % 2;
+    width = (width / 2) | 0; height = (height / 2) | 0;
+    const ht = height - thickness, wt = width - thickness;
+    let line = 1, x = 0, y = height, xi = 0, yi = ht;
+    let d1 = height * height - width * width * height + 0.25 * width * width;
+    let d1i = ht * ht - wt * wt * ht + 0.25 * wt * wt, d2, d2i = 0;
+    let dx = 2 * height * height * x, dy = 2 * width * width * y;
+    let dxi = 2 * ht * ht * xi, dyi = 2 * wt * wt * yi;
+    const rows = () => {
+      if (line) {
+        span(x0 - x, x0 + x - xo, y0 - y);
+        span(x0 - x, x0 + x - xo, y0 + y - yo);
+      } else {
+        span(x0 - x, x0 - xi, y0 - y);
+        span(x0 - x, x0 - xi, y0 + y - yo);
+        span(x0 + x - xo, x0 + xi - xo, y0 - y);
+        span(x0 + x - xo, x0 + xi - xo, y0 + y - yo);
+      }
+    };
+    const innerStep = () => {
+      while (d1i < 0) { xi++; dxi += 2 * ht * ht; d1i += dxi + ht * ht; }
+      xi++; yi--; dxi += 2 * ht * ht; dyi -= 2 * wt * wt; d1i += dxi - dyi + ht * ht;
+    };
+    while (dx < dy) {
+      rows();
+      if (d1 < 0) { x++; dx += 2 * height * height; d1 += dx + height * height; }
+      else {
+        x++; y--; dx += 2 * height * height; dy -= 2 * width * width; d1 += dx - dy + height * height;
+        if (line && y < ht) line = 0;
+        if (!line && dxi < dyi) innerStep();
+      }
+    }
+    d2 = height * height * ((x + 0.5) * (x + 0.5)) + width * width * ((y - 1) * (y - 1)) - width * width * height * height;
+    while (y >= 0) {
+      rows();
+      if (d2 > 0) { y--; dy -= 2 * width * width; d2 += width * width - dy; }
+      else { y--; x++; dx += 2 * height * height; dy -= 2 * width * width; d2 += dx - dy + width * width; }
+      if (line && y < ht) line = 0;
+      if (!line) {
+        if (dxi < dyi) innerStep();
+        else if (yi >= 0) {
+          if (d2i === 0) d2i = ht * ht * ((xi + 0.5) * (xi + 0.5)) + wt * wt * ((yi - 1) * (yi - 1)) - wt * wt * ht * ht;
+          if (d2i > 0) { yi--; dyi -= 2 * wt * wt; d2i += wt * wt - dyi; }
+          else { yi--; xi++; dxi += 2 * ht * ht; dyi -= 2 * wt * wt; d2i += dxi - dyi + wt * wt; }
+        }
+      }
+    }
   }
 
   function ellipseFilled(out, x0, y0, width, height) {
