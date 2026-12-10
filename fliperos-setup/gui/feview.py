@@ -3826,7 +3826,7 @@ def draw_popup(fe, ui, now):
     row = pick and fe.ov.get("row")
     drop = 8 if pick else 0
     host = (tiles[sel].get("party") or {}).get("host")
-    ph = 28 + size + 28 + drop + (22 if kind in LINK_KINDS else 0) + (4 if host else 0) + POPUP_HINT
+    ph = 28 + size + 28 + drop + (22 if kind in LINK_KINDS else 0) + (4 if host else 0)
     px, py = (WW - pw) // 2, (HH - ph) // 2 - 4
     card(ui, (px, py, pw, ph))
     ticker(ui, text_img(fe.fd.short_title(g).upper(), T.YELLOW), px + 8, py + 8, pw - 16, now)
@@ -3901,7 +3901,6 @@ def draw_popup(fe, ui, now):
         if host:
             # De quem e a party ou o link (o nome do gabinete que abriu).
             tiny.centered(ui, tiny.fit("HOST " + host, pw - 16), T.COMMENT, px + pw // 2, ty + size + 43 + drop)
-    draw_hint(ui, tile_hint(tiles[sel]), px + 8, py + ph - 14, pw - 16, now, rows=1, center=True)
     return px, py, pw, ph
 
 
@@ -4840,9 +4839,9 @@ def option_row(ui, rect, label, on, now):
 GAME_ITEMS = [("CLASSIFY", T.YELLOW), ("RENAME", T.CYAN), ("SCRAPE THIS GAME", T.GREEN),
               ("HIDE THIS GAME", T.PURPLE), ("DELETE THIS GAME", T.RED)]
 
-# A descricao de cada item dos menus: o texto pequeno embaixo do escolhido
-# (o do Tab em ate duas linhas, o do menu do jogo numa). As mesmas em
-# sdk/pixel/view.js (o tema HTML); tests/test_themes.py confere.
+# A descricao de cada item do Tab: cinza, na fonte pequena, embaixo do rotulo
+# do escolhido (ate duas linhas; a linha cresce). O menu do jogo (B1) nao tem
+# (o usuario). As mesmas em sdk/pixel/view.js (o tema HTML); tests/test_themes.py confere.
 GAME_HINTS = ["GENRE, PLAYERS, BUTTONS, CONTROL, YEAR, MAKER: THE FILTERS USE THEM",
               "THE NAME THE LIST SHOWS. THE GAME'S FILE STAYS THE SAME",
               "FETCH THE ART, VIDEO AND INFO OF THIS GAME FROM THE INTERNET",
@@ -4859,13 +4858,8 @@ FE_HINTS = {"mode": "HOW THE GAMES SHOW: A LIST, FULL SCREEN ART OR A GRID",
             "radar": "HOW MANY PLAYERS ARE ONLINE IN EACH GAME, ON THE LIST",
             "commercial": "GAMES NEED A COIN: EACH COIN BUYS MINUTES OF PLAY",
             "coin": "HOW MANY MINUTES OF PLAY EACH COIN BUYS"}
-POPUP_HINTS = {"play": "OPEN THE GAME", "online": "PLAY IT ONLINE IN THE MATCHMAKER",
-               "join": "JOIN THIS PARTY OF THE OTHER CABINETS", "closed": "THIS ONE HAS STARTED OR IS FULL",
-               "new": "OPEN ONE MORE FOR THE OTHER CABINETS", "link": "PLAY WITH THE OTHER CABINETS ON THE NETWORK",
-               "fav": "ADD IT TO YOUR FAVOURITES", "unfav": "TAKE IT OUT OF YOUR FAVOURITES",
-               "cheevos": "THE RETROACHIEVEMENTS OF THIS GAME", "more": "INFO, BOX ART, BUTTONS AND THE STORY"}
-HINT_GAP = 18           # o que a descricao do Tab toma do fim da lista: o fio e duas linhas
-POPUP_HINT = 10         # o que ela soma a altura do menu do jogo
+HINT_ROW = 7            # cada linha da descricao embaixo do rotulo (a fonte pequena e o espaco)
+CARD_HINT = 10          # o que ela soma ao cartao do jogo do Matchmaker (as vagas descem)
 
 
 def hint_lines(text, w):
@@ -4879,17 +4873,20 @@ def hint_lines(text, w):
     return lines
 
 
-def draw_hint(ui, text, x, y, w, now, rows=2, color=None, center=False):
-    """A descricao de um item em ate rows linhas da fonte pequena; o que
+def draw_hint(ui, text, x, y, w, now, rows=2, color=None, center=False, shadow=True):
+    """A descricao de um item em ate rows linhas da fonte pequena, cinza com
+    a sombra escura de 1 pixel (le-se no mosaico da linha escolhida); o que
     sobra vai na ultima, que corre (nada cortado)."""
     if not text:
         return
-    color = T.YELLOW if color is None else color
+    if shadow:
+        draw_hint(ui, text, x + 1, y + 1, w, now, rows, T.BG_DEEP, center, False)
+    color = T.COMMENT if color is None else color
     lines = hint_lines(text, w)
     if len(lines) > rows:
         lines = lines[:rows - 1] + [" ".join(lines[rows - 1:])]
     for i, line in enumerate(lines):
-        ly = y + i * 7
+        ly = y + i * HINT_ROW
         if tiny.width(line) > w:
             ticker(ui, tiny_img(line, color), x, ly, w, now)
         elif center:
@@ -4898,14 +4895,9 @@ def draw_hint(ui, text, x, y, w, now, rows=2, color=None, center=False):
             tiny.text(ui, line, color, x, ly)
 
 
-def tile_hint(tile):
-    """A descricao de um azulejo do menu do jogo: a dele (hint) ou a do tipo."""
-    if tile.get("hint"):
-        return tile["hint"]
-    kind = tile.get("kind")
-    if kind == "fav" and tile.get("label") == "UNFAVOURITE":
-        kind = "unfav"
-    return POPUP_HINTS.get(kind, "")
+def hint_rows(text, w, rows=2):
+    """Quantas linhas a descricao ocupa (ate rows: o resto corre na ultima)."""
+    return min(rows, len(hint_lines(text, w))) if text else 0
 
 
 def option_hint(fe, sel):
@@ -4964,11 +4956,25 @@ def draw_options(fe, ui, now):
     # A lista: (y no conteudo, altura, o que e). Titulo e linha tem cada um a
     # sua altura, e a rolagem e em pixels.
     lines, y = [], 0
+    vw = pw - 16
+
+    def label_x(what):
+        return 28 if isinstance(what, int) and what < 5 else 8        # (os do jogo tem o icone antes)
+
+    def hint_w(what):
+        return vw - 8 - label_x(what) - 6
+
+    def row_h(what):
+        """A altura da linha: a escolhida cresce com a descricao embaixo do rotulo."""
+        if what != sel:
+            return 17
+        return 17 + HINT_ROW * hint_rows(option_hint(fe, what), hint_w(what))
+
     lines.append((y, 22 if g else 14, "game-title"))
     y += 22 if g else 14
     for i in range(5):
-        lines.append((y, 17, i))
-        y += 17
+        lines.append((y, row_h(i), i))
+        y += row_h(i)
     # As secoes de um programa feito sobre o frontend, entre as do jogo e as do
     # frontend: fe.tab_sections() da [(titulo, [chave...])], e cada linha e a
     # tupla ("row", chave), desenhada por fe.draw_tab_row.
@@ -4980,8 +4986,8 @@ def draw_options(fe, ui, now):
         for n, key in enumerate(keys):
             if n == 0:
                 firsts.append(("row", key))
-            lines.append((y, 17, ("row", key)))
-            y += 17
+            lines.append((y, row_h(("row", key)), ("row", key)))
+            y += row_h(("row", key))
     y += 4
     lines.append((y, 14, "fe-title"))
     y += 14
@@ -4989,8 +4995,8 @@ def draw_options(fe, ui, now):
     if shown_opts:
         firsts.append(shown_opts[0])
     for opt in shown_opts:
-        lines.append((y, 17, opt))
-        y += 17
+        lines.append((y, row_h(opt), opt))
+        y += row_h(opt)
     total = y
     # Os quadros de baixo: o do scrape automatico (onde sempre ficou) e, acima
     # dele, o do baixador de BIOS. Um que acabou sai do menu, e a lista ganha
@@ -5001,11 +5007,9 @@ def draw_options(fe, ui, now):
     hy = py + ph - 44
     by = hy - 34 if harvest else hy
     top = by if bios else hy if harvest else py + ph - 4
-    # A descricao da escolhida, logo acima dos quadros (HINT_GAP).
-    hint_y = top - HINT_GAP
-    # A janela: do alto do cartao ate a descricao.
-    vx, vy, vw = px + 8, py + 8, pw - 16
-    vh = hint_y - 4 - vy
+    # A janela: do alto do cartao ate o primeiro quadro.
+    vx, vy = px + 8, py + 8
+    vh = top - 4 - vy
     # A escolhida sempre inteira a vista; a primeira de cada parte leva o
     # titulo junto.
     scroll = fe.ov.get("scroll", 0)
@@ -5039,16 +5043,18 @@ def draw_options(fe, ui, now):
         elif isinstance(what, tuple) and what[0] == "title":
             ui.blit(W.big(what[1], 1, W.LABEL), (px + 10, sy + 2))
         elif isinstance(what, tuple):
-            fe.draw_tab_row(ui, what[1], (vx, sy, vw - 8, 16), what == sel, right, now)
+            fe.draw_tab_row(ui, what[1], (vx, sy, vw - 8, lh - 1), what == sel, right, now)
         elif what < 5:
-            game_option(ui, what, (vx, sy, vw - 8, 16), what == sel, now)
+            game_option(ui, what, (vx, sy, vw - 8, lh - 1), what == sel, now)
         else:
-            draw_option(fe, ui, what, (vx, sy, vw - 8, 16), what == sel, right, now)
+            draw_option(fe, ui, what, (vx, sy, vw - 8, lh - 1), what == sel, right, now)
+        if what == sel and lh > 17:
+            # O que ela faz: cinza, na fonte pequena, embaixo do rotulo.
+            draw_hint(ui, option_hint(fe, what), vx + label_x(what), sy + 15, hint_w(what), now,
+                      color=T.COMMENT)
     ui.set_clip(None)
     if total > vh:
         W.scrollbar(ui, px + pw - 7, vy, vh, scroll, vh, total)
-    ui.fill(T.LINE, (vx, hint_y, vw, 1))
-    draw_hint(ui, option_hint(fe, sel), px + 10, hint_y + 4, pw - 20, now)
     if harvest:
         draw_harvest(fe, ui, px + 8, hy, pw - 16)
     if bios:

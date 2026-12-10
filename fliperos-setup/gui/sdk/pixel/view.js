@@ -1633,8 +1633,6 @@
   V.clamp01 = clamp01; V.out_cubic = out_cubic; V.out_back = out_back; V.smooth01 = smooth01;
   const GLINT = [210, 255, 225];
   const LINK_KINDS = ["link", "join", "new", "closed"];
-  const HINT_GAP = 18;      // what the Tab's item text takes from the list's end: the line and two rows
-  const POPUP_HINT = 10;    // what it adds to the game menu's height
   const POP_IN = 0.24, POP_OUT = 0.12, STAGGER = 0.035, TILE_PAD = 12;
   const POP_ACT = { play: 0.30, more: 0.26, fav: 0.55, link: 0.30, new: 0.30, join: 0.30, closed: 0.30 };
   const PRESS_FLASH = ["play", "link", "new", "join"];
@@ -1807,7 +1805,7 @@
     const row = pick && ov.row;
     const drop = pick ? 8 : 0;
     const host = (tiles[sel].party || {}).host;
-    const ph = 28 + size + 28 + drop + (LINK_KINDS.includes(kind) ? 22 : 0) + (host ? 4 : 0) + POPUP_HINT;
+    const ph = 28 + size + 28 + drop + (LINK_KINDS.includes(kind) ? 22 : 0) + (host ? 4 : 0);
     const px = (WW() - pw) >> 1, py = ((HH() - ph) >> 1) - 4;
     card(ui, [px, py, pw, ph]);
     ticker(ui, text_img(short_title(g).toUpperCase(), T.YELLOW), px + 8, py + 8, pw - 16, now);
@@ -1867,7 +1865,6 @@
       }
       if (host) tiny.centered(ui, tiny.fit("HOST " + host, pw - 16), T.COMMENT, px + (pw >> 1), ty + size + 43 + drop);
     }
-    draw_hint(ui, tile_hint(tiles[sel]), px + 8, py + ph - 14, pw - 16, now, 1, null, true);
     return [px, py, pw, ph];
   }
 
@@ -3032,12 +3029,11 @@
     coin: "HOW MANY MINUTES OF PLAY EACH COIN BUYS",
     tsounds: "ON: THE THEME'S OWN SOUNDS AND MUSIC TAKE THE FRONTEND'S PLACE",
     theme: "THE LOOK OF THE FRONTEND: LEFT AND RIGHT PICK ONE, B1 SWITCHES" };
-  const POPUP_HINTS = { play: "OPEN THE GAME", online: "PLAY IT ONLINE IN THE MATCHMAKER",
-    join: "JOIN THIS PARTY OF THE OTHER CABINETS", closed: "THIS ONE HAS STARTED OR IS FULL",
-    new: "OPEN ONE MORE FOR THE OTHER CABINETS", link: "PLAY WITH THE OTHER CABINETS ON THE NETWORK",
-    fav: "ADD IT TO YOUR FAVOURITES", unfav: "TAKE IT OUT OF YOUR FAVOURITES",
-    cheevos: "THE RETROACHIEVEMENTS OF THIS GAME", more: "INFO, BOX ART, BUTTONS AND THE STORY" };
-  Object.assign(V, { GAME_HINTS, FE_HINTS, POPUP_HINTS });
+  Object.assign(V, { GAME_HINTS, FE_HINTS });
+  const HINT_ROW = 7;       // each row of the text under the label (the small font and the gap)
+
+  // How many rows the text takes (up to rows: the rest runs on the last one).
+  const hint_rows = (text, w, rows) => (text ? Math.min(rows || 2, hint_lines(text, w).length) : 0);
 
   function hint_lines(text, w) {
     const lines = [];
@@ -3048,16 +3044,18 @@
     return lines;
   }
 
-  // A menu item's text in up to rows lines of the small font; what is left
+  // A menu item's text in up to rows lines of the small font, grey with a
+  // dark 1 pixel shadow (it reads on the chosen row's mosaic); what is left
   // goes on the last one, which runs (nothing cut).
-  function draw_hint(ui, text, x, y, w, now, rows, color, center) {
+  function draw_hint(ui, text, x, y, w, now, rows, color, center, noShadow) {
     if (!text) return;
     rows = rows || 2;
-    color = color || T.YELLOW;
+    if (!noShadow) draw_hint(ui, text, x + 1, y + 1, w, now, rows, T.BG_DEEP, center, true);
+    color = color || T.COMMENT;
     let lines = hint_lines(text, w);
     if (lines.length > rows) lines = lines.slice(0, rows - 1).concat([lines.slice(rows - 1).join(" ")]);
     lines.forEach((line, i) => {
-      const ly = y + i * 7;
+      const ly = y + i * HINT_ROW;
       if (tiny.width(line) > w) ticker(ui, tiny_img(line, color), x, ly, w, now);
       else if (center) tiny.centered(ui, line, color, x + (w >> 1), ly);
       else tiny.text(ui, line, color, x, ly);
@@ -3066,12 +3064,6 @@
 
   const hint_text = h => (h && typeof h === "object" ? h.en || "" : h || "");
 
-  function tile_hint(tile) {
-    if (tile.hint) return hint_text(tile.hint);
-    const kind = tile.kind === "fav" && tile.label === "UNFAVOURITE" ? "unfav" : tile.kind;
-    return POPUP_HINTS[kind] || "";
-  }
-
   function option_hint(fe, sel) {
     if (typeof sel === "string") return hint_text(((fe.theme_items || [])[Number(sel.slice(1))] || {}).hint);
     if (typeof sel !== "number") return "";
@@ -3079,7 +3071,7 @@
     const row = V.FE_OPTIONS[sel - 5];
     return row ? FE_HINTS[row[0]] || "" : "";
   }
-  Object.assign(V, { draw_hint, tile_hint, option_hint });
+  Object.assign(V, { draw_hint, option_hint });
 
   function game_option(ui, i, rect, on, now) {
     const [label, color] = GAME_ITEMS[i];
@@ -3191,16 +3183,22 @@
     card(ui, [px, py, pw, ph]);
     const lines = [];
     let y = 0;
+    const vw = pw - 16;
+    // The chosen row grows: what it does goes under its label (grey, small).
+    const label_x = what => (typeof what === "number" && what < 5 ? 28 : 8);   // (the game's have the icon first)
+    const hint_w = what => vw - 8 - label_x(what) - 6;
+    const row_h = what => (what !== sel ? 17 : 17 + HINT_ROW * hint_rows(option_hint(fe, what), hint_w(what)));
+    const row = what => { const h = row_h(what); lines.push([y, h, what]); y += h; };
     lines.push([y, g ? 22 : 14, "game-title"]); y += g ? 22 : 14;
-    for (let i = 0; i < 5; i++) { lines.push([y, 17, i]); y += 17; }
+    for (let i = 0; i < 5; i++) row(i);
     y += 4;
     lines.push([y, 14, "fe-title"]); y += 14;
     const shownOpts = V.fe_options(fe);
-    for (const opt of shownOpts) { lines.push([y, 17, opt]); y += 17; }
+    for (const opt of shownOpts) row(opt);
     y += 4;
     lines.push([y, 14, "theme-title"]); y += 14;
     const themeOpts = V.theme_options(fe);
-    for (const opt of themeOpts) { lines.push([y, 17, opt]); y += 17; }
+    for (const opt of themeOpts) row(opt);
     const firsts = [shownOpts[0], themeOpts[0]].filter(v => v != null);
     const total = y;
     // The boxes at the bottom: the automatic scrape's (where it always was) and,
@@ -3211,9 +3209,7 @@
     const hy = py + ph - 44;
     const by = harvest ? hy - 34 : hy;
     const top0 = bios ? by : harvest ? hy : py + ph - 4;
-    // The chosen row's text, just above the boxes (HINT_GAP).
-    const hint_y = top0 - HINT_GAP;
-    const vx = px + 8, vy = py + 8, vw = pw - 16, vh = hint_y - 4 - vy;
+    const vx = px + 8, vy = py + 8, vh = top0 - 4 - vy;
     let scroll = fe.ov.scroll || 0;
     for (const [ly, lh, what] of lines) {
       if (what === sel) {
@@ -3245,13 +3241,12 @@
         const name = tiny.upper(fe.theme_name || "");
         tiny.text(ui, tiny.fit(name, vw - W.width("THEME OPTIONS") - 24), T.COMMENT, right, sy + 4, true);
       } else if (what === "fe-title") ui.blit(W.big("FRONTEND OPTIONS", 1, W.LABEL), [px + 10, sy + 2]);
-      else if (typeof what === "number" && what < 5) game_option(ui, what, [vx, sy, vw - 8, 16], what === sel, now);
-      else draw_option(fe, ui, what, [vx, sy, vw - 8, 16], what === sel, right, now);
+      else if (typeof what === "number" && what < 5) game_option(ui, what, [vx, sy, vw - 8, lh - 1], what === sel, now);
+      else draw_option(fe, ui, what, [vx, sy, vw - 8, lh - 1], what === sel, right, now);
+      if (what === sel && lh > 17) draw_hint(ui, option_hint(fe, what), vx + label_x(what), sy + 15, hint_w(what), now);
     }
     ctx.restore();
     if (total > vh) W.scrollbar(ui, px + pw - 7, vy, vh, scroll, vh, total);
-    ui.fill(T.LINE, [vx, hint_y, vw, 1]);
-    draw_hint(ui, option_hint(fe, sel), px + 10, hint_y + 4, pw - 20, now);
     if (harvest) draw_harvest(ui, px + 8, hy, pw - 16, harvest);
     if (bios) draw_bios(ui, px + 8, by, pw - 16, bios);
   }

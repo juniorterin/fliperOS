@@ -712,7 +712,7 @@ def draw_card(mm, ui, now):
     sel = c["sel"] % n
     tile = tiles[sel]
     slots = tile.get("slots")
-    ph = 24 + size + 26 + 20 + feview.POPUP_HINT     # a mesma altura em todos os azulejos (o cartao nao pula)
+    ph = 24 + size + 26 + 20 + feview.CARD_HINT     # a mesma altura em todos os azulejos (o cartao nao pula)
     px, py = (WW - pw) // 2, (HH - ph) // 2 - 4
     feview.dim(ui, 150)
     feview.card(ui, (px, py, pw, ph))
@@ -727,7 +727,10 @@ def draw_card(mm, ui, now):
         card_tile_icon(ui, t["kind"], x + size // 2, ty + size // 2, on, now)
     label = tile["label"]
     W.text(ui, label, T.YELLOW, px + (pw - W.width(label)) // 2, ty + size + 8)
-    y = ty + size + 22
+    # O que ele faz: cinza, na fonte pequena, embaixo do nome; as vagas descem.
+    feview.draw_hint(ui, tile.get("hint", ""), px + 8, ty + size + 19, pw - 16, now, rows=1, color=T.COMMENT,
+                     center=True)
+    y = ty + size + 22 + feview.CARD_HINT
     if slots:
         used, total, ring = slots
         width = total * 14 - 4
@@ -745,7 +748,6 @@ def draw_card(mm, ui, now):
             ui.blit(globe, (x, y - 3))
             x += globe.get_width() + 4
         W.text(ui, text, T.CYAN if online else T.COMMENT, x, y)
-    feview.draw_hint(ui, tile.get("hint", ""), px + 8, py + ph - 14, pw - 16, now, rows=1, center=True)
 
 
 def slot_row(ui, y, row, on, now):
