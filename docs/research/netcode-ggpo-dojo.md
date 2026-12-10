@@ -6,7 +6,7 @@ Sources read (source code, not articles):
 - GGPO, `pond3r/ggpo` master, `src/lib/ggpo/`: `timesync.*`, `sync.*`, `input_queue.*`, `network/udp_proto.*`, `network/udp_msg.h`, `backends/p2p.*`.
 - Flycast upstream `core/network/ggpo.cpp`.
 - Flycast Dojo: `README.md` and `core/dojo/DojoSession.cpp`. The second half of that file was only seen as a summary, and Dojo's own `ggpo.cpp`, lobby and relay code were not read.
-- **Fightcade / FBNeo: not verified.** GitHub could not be reached from the fetch route used, and fightcade.com has no technical page. Nothing below about Fightcade comes from its code.
+- Fightcade / FBNeo, second try (git, the Chrome extension was not connected): upstream FBNeo (`finalburnneo/FBNeo`) has **no GGPO** in its tree, only Kaillera (`src/burner/win32/fba_kaillera.cpp`) and replays: the GGPO glue lives in Fightcade's own fork, which could not be reached (every probe of `fightcade/fcadefbneo` and similar names timed out). What was readable is `poliva/ggpo` (Pau Oliva, Fightcade's developer, 2014): the command-line client of the GGPO.net era, Fightcade 1's ancestor. It shows that the client pinged each player straight over UDP (port 6009, `GGPO PING`), and when that port was closed it fell back to a traceroute. It also passed the emulator a **smoothing** value in the match URL (`quark:served,...,SMOOTHING`, 0 jerky, 1 default, 10 laggy): the input delay chosen by the player, not computed. Nothing about Fightcade 2's own code is verified.
 
 ## What GGPO does
 
@@ -72,4 +72,4 @@ GGPO exists to absorb exactly this: the one ahead gives back half the difference
 5. Silence instead of a held buffer on a long wait (Dojo), if the logs show buzzing.
 6. Ack-based redundancy (all unacked frames instead of a fixed 8) only if the logs show resends after losses longer than the history.
 
-Fightcade remains to be checked from its own code (FBNeo's GGPO glue, the delay it picks) when GitHub is reachable.
+Fightcade 2 remains to be checked from its own fork (the GGPO glue, the delay it picks) when GitHub answers: upstream FBNeo does not have it.
