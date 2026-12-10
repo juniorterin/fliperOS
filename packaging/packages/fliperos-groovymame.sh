@@ -23,7 +23,7 @@ PKG_NAME="fliperos-groovymame"
 GROOVYMAME_TAG="gm0289sr222f"
 GROOVYMAME_COMMIT="953db38f4aaab1d75faa4ac79e1b45686214f987"
 PKG_VERSION="0.289.222f"
-PKG_REVISION="1fliperos4"
+PKG_REVISION="1fliperos5"
 # O Setup > Emulators & Games compila o mais novo com esta mesma receita
 # (config/fliperos-emulators edge): a tag mais recente, com os mesmos patches
 # (a party continua), sem o commit fixado aqui. O MAME inteiro leva horas
