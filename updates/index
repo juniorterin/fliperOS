@@ -138,3 +138,4 @@
 135	15117d430a81cc071a1a55699cc7019df0722185	8a6c89671327fbb334f5704ad3c28fbbda7a8ccb27225bd7db9d77d03128c0eb	no	Games in .zip and .7z show up in the RetroArch folders
 136	bb219ac194e0591b0f00c079186de4923218612d	c79c24c71f3014da09d1239e6acc4fedb79ea0c088db70884b7696d04b546497	no	Frontend themes in HTML (beta) and the Matchmaker online radar
 137	85b7edd29c3a4399b03f2cd307a28bcfd49a6c77	17e69eb550e563258f68ae5f433dbe24313168fd95a052efdd438048d1216ed7	no	Online straight from the frontend, and everyone online on the same update
+138	4c5be4dc13f2a715860e7992d8112888426b8906	8d198cca1940da7592dc1680bef3e02c2b2992a6f867578e27ab71e89baf7223	no	Real names and data for console games, and the auto scrape unstuck
