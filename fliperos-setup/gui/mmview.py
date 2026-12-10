@@ -712,7 +712,7 @@ def draw_card(mm, ui, now):
     sel = c["sel"] % n
     tile = tiles[sel]
     slots = tile.get("slots")
-    ph = 24 + size + 26 + 20             # a mesma altura em todos os azulejos (o cartao nao pula)
+    ph = 24 + size + 26 + 20 + feview.POPUP_HINT     # a mesma altura em todos os azulejos (o cartao nao pula)
     px, py = (WW - pw) // 2, (HH - ph) // 2 - 4
     feview.dim(ui, 150)
     feview.card(ui, (px, py, pw, ph))
@@ -745,6 +745,7 @@ def draw_card(mm, ui, now):
             ui.blit(globe, (x, y - 3))
             x += globe.get_width() + 4
         W.text(ui, text, T.CYAN if online else T.COMMENT, x, y)
+    feview.draw_hint(ui, tile.get("hint", ""), px + 8, py + ph - 14, pw - 16, now, rows=1, center=True)
 
 
 def slot_row(ui, y, row, on, now):

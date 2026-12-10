@@ -898,6 +898,50 @@ class MenuTests(unittest.TestCase):
                         'function openVersions(', 'function openControls(', 'function musicBar(', 'fliperos.library.window('):
             self.assertIn(feature, js)
 
+    def test_every_menu_item_says_what_it_does(self):
+        # O texto pequeno embaixo do item escolhido (Tab, menu do jogo, cartao
+        # do Matchmaker): as mesmas frases no pygame e no HTML, e todas cabem
+        # sem corte (o Tab em duas linhas de 216 px, o menu do jogo numa de 200;
+        # a fonte pequena tem 4 px por letra).
+        import ast
+        src = (GUI / 'feview.py').read_text()
+        tables = {}
+        for node in ast.parse(src).body:
+            name = node.targets[0].id if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) else None
+            if name in ('GAME_HINTS', 'FE_HINTS', 'POPUP_HINTS'):
+                tables[node.targets[0].id] = ast.literal_eval(node.value)
+        self.assertEqual(sorted(tables), ['FE_HINTS', 'GAME_HINTS', 'POPUP_HINTS'])
+        width = lambda s: len(s) * 4 - 1
+
+        def rows(text, w):
+            lines = []
+            for word in text.split():
+                if lines and width(lines[-1] + ' ' + word) <= w:
+                    lines[-1] += ' ' + word
+                else:
+                    lines.append(word)
+            return lines
+
+        view = (GUI / 'sdk/pixel/view.js').read_text()
+        self.assertEqual(len(tables['GAME_HINTS']), 5)
+        keys = re.findall(r'\("(\w+)", "[A-Z ]+"\)', src[src.index('FE_OPTIONS = ['):src.index('def draw_option(')])
+        self.assertEqual(sorted(tables['FE_HINTS']), sorted(keys))
+        tab = list(tables['GAME_HINTS']) + list(tables['FE_HINTS'].values())
+        mm = (GUI / 'fliperos-matchmaker').read_text()
+        mm_tab = re.findall(r'"\w+": "([^"]+)"', mm[mm.index('TAB_HINTS = {'):mm.index('def tab_hint(')])
+        self.assertEqual(len(mm_tab), 7)
+        for text in tab + mm_tab + re.findall(r'"(?:tsounds|theme): "([^"]+)"', view):
+            self.assertLessEqual(len(rows(text, 216)), 2, text)
+        for text in list(tables['GAME_HINTS']) + list(tables['FE_HINTS'].values()) + list(tables['POPUP_HINTS'].values()):
+            self.assertIn('"%s"' % text, view)
+        card = re.findall(r'"hint": "([^"]+)"', mm)
+        self.assertEqual(len(card), 4)
+        for text in list(tables['POPUP_HINTS'].values()) + card:
+            self.assertLessEqual(width(text), 200, text)
+        self.assertIn('draw_hint(ui, option_hint(fe, sel)', view)
+        self.assertIn('draw_hint(ui, tile_hint(tiles[sel])', view)
+        self.assertIn('feview.draw_hint(ui, tile.get("hint", "")', (GUI / 'mmview.py').read_text())
+
     def test_the_window_downloads_videos_one_at_a_time(self):
         # 11 <video preload> prendiam as 6 conexoes do navegador: a janela
         # baixa um de cada vez, para um blob, do mais perto da tela.

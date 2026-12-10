@@ -3824,7 +3824,7 @@ def draw_popup(fe, ui, now):
     row = pick and fe.ov.get("row")
     drop = 8 if pick else 0
     host = (tiles[sel].get("party") or {}).get("host")
-    ph = 28 + size + 28 + drop + (22 if kind in LINK_KINDS else 0) + (4 if host else 0)
+    ph = 28 + size + 28 + drop + (22 if kind in LINK_KINDS else 0) + (4 if host else 0) + POPUP_HINT
     px, py = (WW - pw) // 2, (HH - ph) // 2 - 4
     card(ui, (px, py, pw, ph))
     ticker(ui, text_img(fe.fd.short_title(g).upper(), T.YELLOW), px + 8, py + 8, pw - 16, now)
@@ -3899,6 +3899,7 @@ def draw_popup(fe, ui, now):
         if host:
             # De quem e a party ou o link (o nome do gabinete que abriu).
             tiny.centered(ui, tiny.fit("HOST " + host, pw - 16), T.COMMENT, px + pw // 2, ty + size + 43 + drop)
+    draw_hint(ui, tile_hint(tiles[sel]), px + 8, py + ph - 14, pw - 16, now, rows=1, center=True)
     return px, py, pw, ph
 
 
@@ -4837,6 +4838,85 @@ def option_row(ui, rect, label, on, now):
 GAME_ITEMS = [("CLASSIFY", T.YELLOW), ("RENAME", T.CYAN), ("SCRAPE THIS GAME", T.GREEN),
               ("HIDE THIS GAME", T.PURPLE), ("DELETE THIS GAME", T.RED)]
 
+# A descricao de cada item dos menus: o texto pequeno embaixo do escolhido
+# (o do Tab em ate duas linhas, o do menu do jogo numa). As mesmas em
+# sdk/pixel/view.js (o tema HTML); tests/test_themes.py confere.
+GAME_HINTS = ["GENRE, PLAYERS, BUTTONS, CONTROL, YEAR, MAKER: THE FILTERS USE THEM",
+              "THE NAME THE LIST SHOWS. THE GAME'S FILE STAYS THE SAME",
+              "FETCH THE ART, VIDEO AND INFO OF THIS GAME FROM THE INTERNET",
+              "TAKE IT OFF THE LIST. HIDDEN GAMES, BELOW, BRINGS IT BACK",
+              "ERASE THE GAME'S FILES FROM THE DISK (IT ASKS FIRST)"]
+FE_HINTS = {"mode": "HOW THE GAMES SHOW: A LIST, FULL SCREEN ART OR A GRID",
+            "transition": "THE ANIMATION WHEN LEFT AND RIGHT CHANGE THE SYSTEM",
+            "clones": "THE OTHER VERSIONS OF A GAME (REGIONS, SETS, BOOTLEGS) UNDER IT",
+            "folders": "GAMES IN SUBFOLDERS SHOW AS FOLDERS THAT B1 OPENS",
+            "hidden": "THE GAMES YOU HID: PICK ONE TO BRING IT BACK",
+            "controls": "WHICH BUTTON DOES WHAT IN THE FRONTEND",
+            "sounds": "THE SOUNDS, THE MUSIC AND THE PREVIEW VOLUME",
+            "power": "ON: THE POWER BUTTON CLOSES THE GAME. OFF: IT DOES NOTHING IN GAMES",
+            "radar": "HOW MANY PLAYERS ARE ONLINE IN EACH GAME, ON THE LIST",
+            "commercial": "GAMES NEED A COIN: EACH COIN BUYS MINUTES OF PLAY",
+            "coin": "HOW MANY MINUTES OF PLAY EACH COIN BUYS"}
+POPUP_HINTS = {"play": "OPEN THE GAME", "online": "PLAY IT ONLINE IN THE MATCHMAKER",
+               "join": "JOIN THIS PARTY OF THE OTHER CABINETS", "closed": "THIS ONE HAS STARTED OR IS FULL",
+               "new": "OPEN ONE MORE FOR THE OTHER CABINETS", "link": "PLAY WITH THE OTHER CABINETS ON THE NETWORK",
+               "fav": "ADD IT TO YOUR FAVOURITES", "unfav": "TAKE IT OUT OF YOUR FAVOURITES",
+               "cheevos": "THE RETROACHIEVEMENTS OF THIS GAME", "more": "INFO, BOX ART, BUTTONS AND THE STORY"}
+HINT_GAP = 18           # o que a descricao do Tab toma do fim da lista: o fio e duas linhas
+POPUP_HINT = 10         # o que ela soma a altura do menu do jogo
+
+
+def hint_lines(text, w):
+    """A descricao quebrada em linhas de ate w pixels (nas palavras)."""
+    lines = []
+    for word in tiny.upper(text).split():
+        if lines and tiny.width(lines[-1] + " " + word) <= w:
+            lines[-1] += " " + word
+        else:
+            lines.append(word)
+    return lines
+
+
+def draw_hint(ui, text, x, y, w, now, rows=2, color=None, center=False):
+    """A descricao de um item em ate rows linhas da fonte pequena; o que
+    sobra vai na ultima, que corre (nada cortado)."""
+    if not text:
+        return
+    color = T.YELLOW if color is None else color
+    lines = hint_lines(text, w)
+    if len(lines) > rows:
+        lines = lines[:rows - 1] + [" ".join(lines[rows - 1:])]
+    for i, line in enumerate(lines):
+        ly = y + i * 7
+        if tiny.width(line) > w:
+            ticker(ui, tiny_img(line, color), x, ly, w, now)
+        elif center:
+            tiny.centered(ui, line, color, x + w // 2, ly)
+        else:
+            tiny.text(ui, line, color, x, ly)
+
+
+def tile_hint(tile):
+    """A descricao de um azulejo do menu do jogo: a dele (hint) ou a do tipo."""
+    if tile.get("hint"):
+        return tile["hint"]
+    kind = tile.get("kind")
+    if kind == "fav" and tile.get("label") == "UNFAVOURITE":
+        kind = "unfav"
+    return POPUP_HINTS.get(kind, "")
+
+
+def option_hint(fe, sel):
+    """A descricao da linha escolhida no Tab."""
+    if isinstance(sel, tuple):
+        f = getattr(fe, "tab_hint", None)
+        return f(sel[1]) if f else ""
+    if isinstance(sel, int) and 0 <= sel < 5:
+        return GAME_HINTS[sel]
+    if isinstance(sel, int) and 0 <= sel - 5 < len(FE_OPTIONS):
+        return FE_HINTS.get(FE_OPTIONS[sel - 5][0], "")
+    return ""
+
 
 def game_option(ui, i, rect, on, now):
     """Uma linha das opcoes do jogo: o icone e o rotulo."""
@@ -4919,9 +4999,11 @@ def draw_options(fe, ui, now):
     hy = py + ph - 44
     by = hy - 34 if harvest else hy
     top = by if bios else hy if harvest else py + ph - 4
-    # A janela: do alto do cartao ate o primeiro quadro.
+    # A descricao da escolhida, logo acima dos quadros (HINT_GAP).
+    hint_y = top - HINT_GAP
+    # A janela: do alto do cartao ate a descricao.
     vx, vy, vw = px + 8, py + 8, pw - 16
-    vh = top - 4 - vy
+    vh = hint_y - 4 - vy
     # A escolhida sempre inteira a vista; a primeira de cada parte leva o
     # titulo junto.
     scroll = fe.ov.get("scroll", 0)
@@ -4963,6 +5045,8 @@ def draw_options(fe, ui, now):
     ui.set_clip(None)
     if total > vh:
         W.scrollbar(ui, px + pw - 7, vy, vh, scroll, vh, total)
+    ui.fill(T.LINE, (vx, hint_y, vw, 1))
+    draw_hint(ui, option_hint(fe, sel), px + 10, hint_y + 4, pw - 20, now)
     if harvest:
         draw_harvest(fe, ui, px + 8, hy, pw - 16)
     if bios:

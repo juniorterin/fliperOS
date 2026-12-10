@@ -690,6 +690,19 @@ class Matchmaker(fefront.Frontend):
     def draw_tab_row(self, ui, key, rect, on, right, now):
         self.mmv.tab_row(self, ui, key, rect, on, right, now)
 
+    # A descricao de cada linha do MATCHMAKER OPTIONS (feview.draw_options: o
+    # texto pequeno embaixo da escolhida).
+    TAB_HINTS = {"player": "YOUR ONLINE NAME. B1 OPENS THE KEYBOARD",
+                 "pin": "6 NUMBERS THAT BRING THIS PLAYER BACK ON A NEW CABINET",
+                 "connection": "CABLE OR WI-FI, AND THE PING TO THE MATCHMAKER SERVER",
+                 "show": "ON: THE LOBBY SEES WHICH GAME YOU ARE PLAYING",
+                 "auto": "ON: PLAYERS GET INTO YOUR PARTY AT ONCE. OFF: YOU LET EACH ONE IN",
+                 "relay": "ON: THE GAME ALWAYS GOES THROUGH THE SERVER. YOUR IP STAYS HIDDEN, THE PING GROWS",
+                 "sonar": "A PING SOUND WHILE YOU WAIT IN THE ROOM FOR PLAYERS"}
+
+    def tab_hint(self, key):
+        return self.TAB_HINTS.get(key, "")
+
     # Os liga/desliga daqui: (chave no matchmaker.json, o padrao, o aviso ligado, desligado).
     SWITCHES = {"show": ("show_game", True, "THE LOBBY SEES WHAT YOU PLAY", "YOUR GAMES STAY HIDDEN"),
                 "auto": ("auto_accept", True, "EVERYONE GETS IN AT ONCE", "YOU LET EACH ONE IN"),
@@ -1286,15 +1299,18 @@ class Matchmaker(fefront.Frontend):
             tag = "%s#%s" % (p["host"].get("nick", "?"), p["host"].get("tag", ""))
             ft = " " + self.mmv.ft_label(p["ft"]) if p.get("ft") is not None else ""
             tiles.append({"kind": "join", "label": "QUICK JOIN" + ft, "party": p, "host": tag,
+                          "hint": "JOIN THE OPEN PARTY WITH THE BEST PING",
                           "slots": (p["used"], p["max"], (p["used"] + 1, 1))})
         prof = self.party_profile(c["game"]) if c["have"] else None
         if prof and self.ft_ok(c["game"]):
             # DUEL: a party de dois no FT (o numero escolhido em seguida, ft_act; 0 e jogo livre).
-            tiles.append({"kind": "ft", "label": "DUEL", "profile": prof, "slots": (1, 2, (1, 1))})
+            tiles.append({"kind": "ft", "label": "DUEL", "profile": prof, "slots": (1, 2, (1, 1)),
+                          "hint": "ONE AGAINST ONE: THE FIRST TO N WINS TAKES IT"})
         elif prof:
             tiles.append({"kind": "party", "label": "CREATE ONLINE PARTY", "profile": prof,
+                          "hint": "OPEN A PARTY FOR THIS GAME: PLAYERS ONLINE JOIN IT",
                           "slots": (1, prof["max"], (1, 1))})
-        tiles.append({"kind": "lobby", "label": "LOBBY"})
+        tiles.append({"kind": "lobby", "label": "LOBBY", "hint": "WHO IS ONLINE AND THE PARTIES OF THIS GAME"})
         c["tiles"] = tiles
         c["sel"] = max(0, min(c.get("sel", 0), len(tiles) - 1))
         counts = (self.snap.get("counts") or {}).get(c["id"]) or {}
