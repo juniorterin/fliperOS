@@ -2333,6 +2333,22 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual((mm.pending or {}).get("op"), "join")
         self.assertIn(("send", {"t": "party", "op": "join", "party": "p9"}), self.online.sent)
         self.assertIsNone(mm.join_first)
+        # Com a conexao ainda subindo, o pedido espera: mandado antes, o
+        # feonline o perdia e a party acabava em NO ANSWER FROM THE SERVER.
+        slow = self.shots.FakeOnline()
+        slow.state["status"] = "connecting"
+        mm = self.prog.Matchmaker(types.SimpleNamespace(shot="x", join=json.dumps(notice)),
+                                  library=self.shots.fake_library(None), online=slow,
+                                  check=lambda: "ok", netplay_core=lambda k: k == "retroarch/fbneo", nick="FLIPEROS")
+        self.assertIsNone(mm.pending)
+        self.assertNotIn(("send", {"t": "party", "op": "join", "party": "p9"}), slow.sent)
+        mm.tick_rest(time.monotonic())
+        self.assertIsNone(mm.pending)
+        slow.state["status"] = "online"
+        mm.refresh()
+        mm.tick_rest(time.monotonic())
+        self.assertEqual((mm.pending or {}).get("op"), "join")
+        self.assertIn(("send", {"t": "party", "op": "join", "party": "p9"}), slow.sent)
         # A marca de Matchmaker aberto (o radar para): escrita e apagada.
         run = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, run)

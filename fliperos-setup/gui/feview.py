@@ -7029,6 +7029,11 @@ def draw_top(fe, back, now, t):
         draw_radar_notice(fe, top, radar_spec, now)
         back.blit(top, (0, 0))
     playing = getattr(fe, "nowplaying", None)
+    quiet = getattr(fe, "music_bar_quiet", None)
+    if playing and quiet is not None and quiet():
+        # O Matchmaker nas telas grandes dele (DUEL!, o 3 2 1...): a barra
+        # nao aparece, nem a que ja estava na tela.
+        playing = None
     if playing and playing[1] is None:
         if o or (notice and now < notice[2]) or radar_spec:
             # Com o guia ou um dialogo na tela a barra espera: ela aparece

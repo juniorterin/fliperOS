@@ -459,6 +459,7 @@ class Matchmaker(fefront.Frontend):
         self.renaming = None            # o apelido de antes, enquanto o servidor confere o novo
         self.knocks = []                # os cards de quem pede para entrar na sua party (AUTO-ACCEPT desligado)
         self.invite = None              # o JOIN em quem joga sozinho: {"to", "who", "at", "accepted"}
+        self.join_wait = None           # o aviso do radar (--join) esperando a conexao subir (join_when_online)
         self.swipe = None               # a tela das cartas: {"page", "since", "out", "info", "gone"}
         self.swipe_down = None          # (o ultimo quadro das cartas, quando) descendo ao voltar a lista
         self.fists_in = {}              # id -> a carta de quem deu o punho neste gabinete (WANTS A DUEL)
@@ -1128,7 +1129,8 @@ class Matchmaker(fefront.Frontend):
             self.after_connect = None
             if self.overlay == "guide":
                 self.overlay, self.ov = None, {}
-            self.notice_join(join)
+            self.join_wait = join
+            self.join_when_online()
         game, self.game_first = self.game_first, None
         if join is None and game is not None:
             # O azulejo ONLINE do frontend: o cartao do jogo, sem os guias.
@@ -3083,9 +3085,21 @@ class Matchmaker(fefront.Frontend):
             elif self.party is not None:
                 self.party.handle(m)
 
+    def join_when_online(self):
+        """O aviso do radar (--join): o pedido para entrar so com a conexao de
+        pe. Mandado antes, o feonline o perde (sem link, nada vai) e a party
+        acabava em NO ANSWER FROM THE SERVER; ate la, a tela grande diz
+        CONNECTING..."""
+        join = self.join_wait
+        if join is None or self.status() != "online" or self.screen != "home":
+            return
+        self.join_wait = None
+        self.notice_join(join)
+
     def tick_rest(self, now):
         self.update_now()
         self.invite_tick(now)
+        self.join_when_online()
         if self.screen == "room":
             view = self.room_view()
             self.mm_rows = view["rows"]
@@ -3497,6 +3511,14 @@ class Matchmaker(fefront.Frontend):
         except Exception:
             pass
         os.execv(sys.executable, [sys.executable] + sys.argv)
+
+    def music_bar_quiet(self):
+        """As telas grandes (a de antes da sala, DUEL!/PARTY!, a tela DUEL!
+        das cartas, o 3 2 1): a barra da musica espera, como com um dialogo
+        (feview.draw_top), e aparece so de volta as telas comuns."""
+        if self.straight is not None or self.duel is not None or self.early():
+            return True
+        return self.screen == "room" and self.party is not None and self.room_view()["status"] == "starting"
 
     def early(self):
         """Vindo do frontend e ainda sem a sala: a tela grande (draw_early)."""

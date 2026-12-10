@@ -3351,7 +3351,8 @@ class Service:
             self.collect_achievements()
             timeout = 1.0 / CHEEVO_FPS if self.cheevo else 0.1 if self.bar_until or self.cheevo_queue else 0.5
             if self.online_on:
-                timeout = min(timeout, 1.0 / ONLINE_FPS)
+                # (com o START segurado, a linha enche a HELD_FPS: o laco acorda nesse passo)
+                timeout = min(timeout, 1.0 / (HELD_FPS if (self.online or {}).get("held") else ONLINE_FPS))
             elif self.online is not None:
                 timeout = min(timeout, 0.25)
             ready = select.select(fds, [], [], timeout)[0]
