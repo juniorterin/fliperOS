@@ -22379,6 +22379,18 @@ class ZeDMDTests(unittest.TestCase):
                 lit = any(frame.convert('RGB').getbbox() for frame in ImageSequence.Iterator(img))
             self.assertTrue(lit, scene)
         self.assertEqual(self.received, [])          # (nada foi ao painel)
+        # As boas-vindas: HI e o apelido no traco 3D, na mesma escala; o mais
+        # largo que o servidor aceita (12 M) cabe inteiro, longe das bordas.
+        for name in ('MMMMMMMMMMMM', 'AB'):
+            out = self.tmp / ('hello-%s.gif' % name)
+            subprocess.run([sys.executable, str(self.SCRIPT), 'mm', 'hello', name], env=dict(self.env, DMD_GIF=str(out)),
+                           check=True, timeout=60)
+            with Image.open(out) as img:
+                last = [f.convert('RGB') for f in ImageSequence.Iterator(img)][-1]
+            left, top, right, bottom = last.getbbox()
+            self.assertGreaterEqual(left, 2, name)
+            self.assertLessEqual(right, 126, name)
+            self.assertGreaterEqual(bottom - top, 9, name)
         bad = subprocess.run([sys.executable, str(self.SCRIPT), 'mm', 'nothing'],
                              env=dict(self.env, DMD_GIF=str(self.tmp / 'x.gif')), timeout=60)
         self.assertEqual(bad.returncode, 1)

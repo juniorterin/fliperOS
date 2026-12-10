@@ -350,27 +350,84 @@ def port(args):
     return (), seq(images, 90), True
 
 
+HELLO_MS = 40
+HELLO_GAP, HELLO_SPACE = 3, 5       # o apelido: 3 pontos entre as letras, 5 no espaco
+HELLO_WORD = 8                      # o vao entre o HI e o apelido
+HELLO_MAX = 1.4                     # a maior escala (o traco tem 15 de altura: 21 pontos)
+HELLO_EDGE = 4                      # a margem nas bordas (a perspectiva alarga o fundo das letras ~1 ponto)
+
+
+def hello_layout(name):
+    """Onde a linha HI APELIDO para, numa escala so para os dois: (escala,
+    centro x do HI, centro x do apelido). O apelido tem ate 12 letras, A-Z,
+    0-9, espaco e hifen (o NICK_MAX e o _NICK do servidor, server/
+    matchmaker/matchmaker/identity.py): o mais largo (12 M) da 154 pontos no
+    traco, a linha 178, e cabe em 120 a 0,67 (10 pontos de altura)."""
+    total = sum(dmd.STROKES[c][0] if c != ' ' else HELLO_SPACE for c in name) + HELLO_GAP * (len(name) - 1) + 1
+    hi = 15 + 1                     # (o HI: o H, 4 de vao e o I)
+    s = min(HELLO_MAX, (W - 2 * HELLO_EDGE) / (hi + HELLO_WORD + total))
+    left = (W - s * (hi + HELLO_WORD + total)) / 2
+    return s, left + s * hi / 2, left + s * (hi + HELLO_WORD + total / 2)
+
+
 def hello(args):
-    """HI em cima e o apelido entrando da direita, com um brilho que passa."""
-    name = nick(args[0] if args else '', 12)
-    images = []
-    for i in range(18):
-        img, draw = canvas()
-        k = min(1.0, i / 8)
-        f = fitting(draw, name, W - 8, range(16, 8, -1)) or dmd.font(9)
-        nw = width(draw, name, f)
-        x = int(W - (W - (W - nw) // 2) * (1 - (1 - k) ** 3))
-        small(draw, 'HI', W // 2, 1, PINK, center=True)
-        dmd.draw_line(draw, name, f, 12, YELLOW, x=x)
-        if i >= 9:                  # o brilho passando pelo nome
-            sx = (W - nw) // 2 + (i - 9) * nw // 8
-            for y in range(12, 30):
-                for dx in (0, 1):
-                    p = img.getpixel((sx + dx, y)) if 0 <= sx + dx < W else BLACK
-                    if p != BLACK:
-                        img.putpixel((sx + dx, y), WHITE)
+    """As boas-vindas na cara da abertura do FliperOS, tudo no traco 3D das
+    letras do NOW PLAYING: o piso de arame abre, o HI entra girando como
+    moeda (ciano na frente, magenta no fundo), da uma ola e a faixa de
+    varredura troca as cores; o piso fecha, o HI vai para a esquerda, no
+    tamanho do apelido (os dois sempre na mesma escala, a que faz a linha
+    caber), e o apelido entra letra por letra girando, com as cores trocadas
+    (magenta na frente, como o OS do logo). Mais uma varredura e uma ola de
+    tudo. Uma vez e fica."""
+    name = ''.join(c if c in dmd.STROKES or c == ' ' else '?' for c in nick(args[0] if args else '', 12)).strip() or '?'
+    hi_letters = dmd.stroke_letters('HI')
+    name_letters = dmd.stroke_letters(name, gap=HELLO_GAP, space=HELLO_SPACE)
+    s, hi_x, name_x = hello_layout(name)
+    fly, ola, scan_at, move_at, move = 0.20, 1.00, 1.30, 1.75, 0.40
+    name_at, step = 2.05, 0.06
+    landed = name_at + step * (len(name_letters) - 1) + 0.45
+    scan2_at, again = landed + 0.05, landed + 0.35
+    end = again + 0.05 * len(name_letters) + 0.75
+    images, t = [], 0.0
+    while t < end:
+        img, d = canvas()
+        close = 1 - dmd.ease_in((t - move_at) / 0.3)
+        dmd.floor3d(d, dmd.ease_out(t / 0.25) * close, dmd.ease_out((t - 0.12) / 0.25) * close)
+        m = dmd.ease_io((t - move_at) / move)
+        scan = None
+        for at in (scan_at, scan2_at):
+            if at <= t < at + 0.45:
+                scan = -10 + 150 * (t - at) / 0.45
+        for i, (cx, segs) in enumerate(hi_letters):
+            start = fly + 0.08 * i
+            if t < start:
+                continue
+            u = dmd.ease_out((t - start) / 0.45)
+            grow = 1 + (s - 1) * m      # vai para o seu lugar, no tamanho do apelido
+            st = dict(yaw=math.radians(540) * (1 - u), tip=0.0, s=(0.15 + 0.85 * u) * grow,
+                      tx=cx * u * grow + (hi_x - dmd.CX3D) * m,
+                      ty=(H - 16 - dmd.Y3D) * (1 - u) + 5.5 * m, tz=-60 * (1 - u))
+            for at in (ola, again):     # a ola (giro inteiro, uma letra depois da outra)
+                o = (t - at - 0.07 * i) / 0.32
+                if 0 < o < 1:
+                    st['yaw'] = 2 * math.pi * dmd.ease_io(o)
+            dmd.draw_stroke_letter(d, segs, st, swap=scan is not None and abs(dmd.CX3D + st['tx'] - scan) < 9)
+        for i, (cx, segs) in enumerate(name_letters):
+            start = name_at + step * i
+            if t < start:
+                continue
+            u = dmd.ease_out((t - start) / 0.45)
+            tx = name_x - dmd.CX3D + cx * s
+            st = dict(yaw=math.radians(540) * (1 - u), tip=0.0, s=s * (0.15 + 0.85 * u),
+                      tx=tx, ty=5.5 + 8 * (1 - u), tz=-60 * (1 - u))
+            o = (t - again - 0.14 - 0.05 * i) / 0.32
+            if 0 < o < 1:
+                st['yaw'] = 2 * math.pi * dmd.ease_io(o)
+            near = scan is not None and abs(dmd.CX3D + tx - scan) < 9
+            dmd.draw_stroke_letter(d, segs, st, swap=not near)
         images.append(img)
-    return (), seq(images, 60), True
+        t += HELLO_MS / 1000
+    return (), seq(images, HELLO_MS), True
 
 
 # -- B. Na lista / no SONAR -----------------------------------------------
