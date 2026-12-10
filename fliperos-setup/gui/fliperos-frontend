@@ -122,9 +122,9 @@ EMULATORS_TOOL = os.environ.get("FLIPEROS_EMULATORS_TOOL", "/opt/fliperos/bin/fl
 # A Sega Chihiro: o disco do jogo vira a imagem de netboot que o xemu abre (config/fliperos-chihiro).
 CHIHIRO_TOOL = os.environ.get("FLIPEROS_CHIHIRO_TOOL", "/usr/local/bin/fliperos-chihiro")
 # O marquee (Pixelcade, ZeDMD): o logotipo do sistema ao trocar de romlist.
-PIXELCADE_TOOL = os.environ.get("FLIPEROS_PIXELCADE", "/opt/fliperos/bin/fliperos-pixelcade")
+PIXELCADE_TOOL = os.environ.get("FLIPEROS_PIXELCADE", "/opt/fliperos/bin/fliperos-marquee")
 # O protetor de tela do marquee: IDLE_SECONDS sem apertar nenhum botao e o ZeDMD
-# toca a animacao do logo (fliperos-pixelcade screensaver start); o primeiro
+# toca a animacao do logo (fliperos-marquee screensaver start); o primeiro
 # toque traz de volta o sistema selecionado. 0 desliga.
 IDLE_SECONDS = float(os.environ.get("FLIPEROS_IDLE_SECONDS", "30"))
 # O modo atracao: ATTRACT_SECONDS sem apertar nenhum botao e o cursor vai para
@@ -1000,7 +1000,7 @@ class Frontend:
     def marquee_logo(self, name, before, step):
         """O logotipo do sistema novo no marquee (Pixelcade e ZeDMD): uma
         varredura, no lado em que a lista andou, troca o de antes pelo novo.
-        Em segundo plano; sem marquee, o fliperos-pixelcade nao faz nada."""
+        Em segundo plano; sem marquee, o fliperos-marquee nao faz nada."""
         if self.shot or not name:
             return
         self.announced = name
@@ -3449,7 +3449,13 @@ class Frontend:
             ready.wait(2)
             argv = self.menu_argv(argv)
         try:
-            proc = subprocess.Popen(argv, env=game_env())
+            env = game_env()
+            if game:
+                # O nome que a lista mostra, para o marquee (config/fliperos-marquee
+                # launch): sem ele, o marquee so tinha o nome do arquivo da ROM.
+                env["FLIPEROS_GAME_TITLE"] = self.fd.short_title(game)
+                env["FLIPEROS_GAME_NAME"] = game.get("Name") or ""
+            proc = subprocess.Popen(argv, env=env)
         except OSError:
             if watch:
                 watch.terminate()

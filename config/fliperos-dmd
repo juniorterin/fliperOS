@@ -13,6 +13,10 @@
 # imagem, o nome do jogo em texto (rolando se nao cabe).
 #
 #   fliperos-dmd show game|select|system SISTEMA ROM [TITULO] [ABERTURA]
+#   fliperos-dmd game SISTEMA ROM [TITULO [RECORDES]]   o jogo abriu: a abertura NOW PLAYING em 3D, o
+#                                     nome no tema do Setup > Marquee, os recordes e a arte
+#   fliperos-dmd preview [TEMA [TITULO [on|off [COR]]]]   a previa do Setup > Marquee (on|off: a abertura 3D;
+#                                     COR: modo:cor:nivel:metodo, a cor do painel sob o cursor)
 #   fliperos-dmd slide SISTEMA [ANTERIOR [PASSO]]   a varredura que troca o logotipo do sistema de antes pelo novo
 #   fliperos-dmd image ARQUIVO
 #   fliperos-dmd text TEXTO
@@ -34,6 +38,7 @@
 # aberto ate o proximo evento, que o encerra (o pid fica em
 # $XDG_RUNTIME_DIR/fliperos-dmd.pid).
 import glob
+import itertools
 import math
 import os
 import random
@@ -47,7 +52,7 @@ import time
 # Sem o Pillow (Setup > Games > Extras > ZeDMD) nada e desenhado; o "title" nao
 # precisa dele.
 try:
-    from PIL import Image, ImageDraw, ImageFont, ImageSequence
+    from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageSequence
 except ImportError:
     Image = None
 
@@ -154,11 +159,172 @@ def fit(img):
     return frame.tobytes()
 
 
-def image_frames(path):
+# A arte do jogo (dmd/ e marquee/ de ~/media) no Setup > Marquee: "Art size"
+# (marquee_fit), "Saturation" (marquee_logo) e "Saturation method"
+# (marquee_sat_method). O logotipo e o que se destaca da vizinhanca: mais
+# claro, mais saturado ou com borda forte. No cover a arte preenche os 128x32
+# sem distorcer, com o corte centrado nele. A saturacao e no logotipo: ele
+# mais saturado (do jeito do metodo) e aceso, o fundo mais apagado e
+# desfocado; no Strong e no Max o escuro tambem desce ate o preto.
+FITS = ('contain', 'cover')
+LOGO_LEVELS = {'off': 0, 'soft': 0.5, 'medium': 1.0, 'strong': 1.5, 'max': 2.2}
+SAT_METHODS = ('natural', 'hsv', 'vibrance', 'vivid')
+
+
+def art_settings():
+    fit_mode = conf('marquee_fit', 'contain')
+    level = conf('marquee_logo', 'off')
+    method = conf('marquee_sat_method', 'natural')
+    return (fit_mode if fit_mode in FITS else 'contain', level if level in LOGO_LEVELS else 'off',
+            method if method in SAT_METHODS else 'natural')
+
+
+def parse_art(text):
+    """"tamanho:saturacao:metodo" (a previa do Setup) -> as configuracoes; None se nao vale."""
+    parts = text.split(':')
+    if len(parts) == 3 and parts[0] in FITS and parts[1] in LOGO_LEVELS and parts[2] in SAT_METHODS:
+        return tuple(parts)
+    return None
+
+
+# As artes da previa do Setup (as que houver em ~/media/marquee; senao, a primeira).
+PREVIEW_ARTS = (('atomiswave', 'dirtypig'), ('mame', '64street'), ('mame', '88games'), ('atomiswave', 'demofist'))
+
+
+def preview_arts():
+    found = [p for system, rom in PREVIEW_ARTS for p in glob.glob(os.path.join(MEDIA, 'marquee', system, rom + '.png'))]
+    if len(found) < 2:
+        found += sorted(glob.glob(os.path.join(MEDIA, 'marquee', '*', '*.png')))[:2]
+    return found[:2]
+
+
+def is_game_art(path, kinds=('dmd', 'marquee')):
+    """Uma imagem de ~/media: dmd/ e marquee/ (o tamanho e o destaque), e logo/
+    tambem (as cores). As animacoes do sistema e do menu, nao."""
+    real = os.path.abspath(path)
+    return any(real.startswith(os.path.join(os.path.abspath(MEDIA), kind) + os.sep) for kind in kinds)
+
+
+def saliency(img):
+    """'L' 0..255: quanto cada ponto e logotipo. Os 20% que mais se destacam da
+    vizinhanca (fora das faixas pretas), com a borda suave."""
+    _, s, v = img.convert('HSV').split()
+    local = ImageChops.subtract(v, v.filter(ImageFilter.GaussianBlur(3)), 0.5)
+    score = ImageChops.add(ImageChops.add(v.point(lambda x: x * 45 // 100), local),
+                           ImageChops.multiply(s, v).point(lambda x: x // 4))
+    live = v.point(lambda x: 255 if x > 10 else 0)
+    hist = score.histogram(mask=live)
+    total, acc, cut = sum(hist), 0, 255
+    for i in range(255, -1, -1):
+        acc += hist[i]
+        if acc >= total * 0.2:
+            cut = i
+            break
+    # O corte cai num empate grande abaixo do maximo: um fundo liso, que fica de
+    # fora. No maximo (uma arte toda forte) o empate e o logotipo, e entra.
+    low = cut if cut < 255 and hist[cut] > total * 0.3 else cut - 20
+    ramp = score.point(lambda x: max(0, min(255, (x - low) * 255 // 40)))
+    # Um ponto a mais em volta: o contorno escuro das letras fica nitido junto.
+    return ImageChops.multiply(ramp, live).filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(0.7))
+
+
+def cover_box(img):
+    """(tamanho, corte) do cover: a arte sem as bordas pretas ou transparentes,
+    escalada ate preencher os 128x32, e o corte em volta do logotipo."""
+    rgba = img.convert('RGBA')
+    flat = Image.new('RGB', rgba.size)
+    flat.paste(rgba, (0, 0), rgba)
+    box = flat.convert('L').point(lambda x: 255 if x > 12 else 0).getbbox() or (0, 0) + flat.size
+    w, h = box[2] - box[0], box[3] - box[1]
+    scale = max(W / w, H / h)
+    size = (max(W, round(w * scale)), max(H, round(h * scale)))
+    big = flat.crop(box).resize(size, Image.LANCZOS)
+    mask = saliency(big)
+    px, tx, ty, tot = mask.load(), 0, 0, 0
+    for y in range(0, size[1], 2):
+        for x in range(0, size[0], 2):
+            a = px[x, y]
+            tx, ty, tot = tx + a * x, ty + a * y, tot + a
+    cx, cy = (tx / tot, ty / tot) if tot else (size[0] / 2, size[1] / 2)
+    left = int(max(0, min(size[0] - W, cx - W / 2)))
+    top = int(max(0, min(size[1] - H, cy - H / 2)))
+    return box, size, (left, top, left + W, top + H)
+
+
+def saturate(img, k, method):
+    """A imagem k vezes mais saturada: natural mistura com o cinza (o brilho de
+    cada ponto fica), hsv multiplica a saturacao, vibrance muda mais as cores
+    apagadas, vivid como o hsv e acende cada ponto no brilho de LED."""
+    if method == 'natural':
+        return ImageEnhance.Color(img).enhance(k)
+    hue, sat, val = img.convert('HSV').split()
+    if method == 'vibrance':
+        sat = sat.point(lambda s: max(0, min(255, round(s * (1 + (k - 1) * (1 - s / 255))))))
+    else:
+        sat = sat.point(lambda s: max(0, min(255, round(s * k))))
+    if method == 'vivid':
+        val = val.point(lambda v: round(255 * (v / 255) ** 0.55) if v else 0)
+    return Image.merge('HSV', (hue, sat, val)).convert('RGB')
+
+
+def highlight(img, k, mask=None, method='natural'):
+    """O logotipo mais saturado e aceso; o fundo mais apagado e desfocado. A
+    partir do Strong (k 1,5) o escuro desce ate o preto: o ponto do preto sobe
+    com o nivel (Strong 12%, Max 30%)."""
+    mask = mask or saliency(img)
+    logo = ImageEnhance.Brightness(saturate(img, 1 + 0.6 * k, method)).enhance(1 + 0.12 * k)
+    back = img.filter(ImageFilter.GaussianBlur(0.5 + 0.8 * k))
+    back = ImageEnhance.Brightness(ImageEnhance.Color(back).enhance(max(0, 1 - 0.45 * k))).enhance(max(0.3, 1 - 0.4 * k))
+    out = Image.composite(logo, back, mask)
+    if k >= 1.5:
+        black = round(255 * min(0.3, (k - 1) * 0.25))
+        out = out.point(lambda v: max(0, round((v - black) * 255 / (255 - black))))
+    return out
+
+
+def art_frames(images, fit_mode, level, method='natural'):
+    """Os quadros (Image, ms) da arte com o tamanho e a saturacao. Numa animacao
+    o corte e a mascara saem do primeiro quadro: o logotipo nao treme."""
+    k = LOGO_LEVELS.get(level, 0)
+    box = mask = None
+    out = []
+    for img, ms in images:
+        if fit_mode == 'cover':
+            if box is None:
+                box = cover_box(img)
+            src, size, crop = box
+            rgba = img.convert('RGBA')
+            flat = Image.new('RGB', rgba.size)
+            flat.paste(rgba, (0, 0), rgba)
+            frame = flat.crop(src).resize(size, Image.LANCZOS).crop(crop)
+        else:
+            frame = Image.frombytes('RGB', (W, H), fit(img))
+        if k:
+            if mask is None:
+                mask = saliency(frame)
+            frame = highlight(frame, k, mask, method)
+        out.append((frame.tobytes(), ms))
+    return out
+
+
+def image_frames(path, settings=None, colours=None):
+    """Os quadros de uma imagem (PNG, ou um GIF animado). A arte de um jogo com o
+    tamanho e a saturacao (settings, ou os do fliperos.conf) e a cor (colours,
+    ou a do fliperos.conf: colorido ou monocromatico)."""
     img = Image.open(path)
-    frames = []
-    for f in ImageSequence.Iterator(img):
-        frames.append((fit(f), max(20, f.info.get('duration', 100) or 100)))
+    images = [(f.copy(), max(20, f.info.get('duration', 100) or 100)) for f in ImageSequence.Iterator(img)]
+    fit_mode, level, method = settings or (art_settings() if is_game_art(path) else ('contain', 'off', 'natural'))
+    mono = (colours or (LOOK[0] if is_game_art(path, ('dmd', 'marquee', 'logo')) else ('color',)))[0] == 'mono'
+    if mono:
+        # A saturacao e o metodo dela sao da arte colorida (Colours: Original).
+        level = 'off'
+    if fit_mode == 'contain' and level == 'off':
+        frames = [(fit(f), ms) for f, ms in images]
+    else:
+        frames = art_frames(images, fit_mode, level, method)
+    if colours or is_game_art(path, ('dmd', 'marquee', 'logo')):
+        colours = colours or LOOK[0]
+        frames = [(look(data, colours), ms) for data, ms in frames]
     return frames
 
 
@@ -327,6 +493,621 @@ def page_frames(text, color, loop=False):
                 frames.append((img, PAGE_MS))
         shown = img
     return frames
+
+
+# -- O nome do jogo aberto: os temas ------------------------------------
+#
+# Setup > Marquee (marquee_theme= do fliperos.conf): o nome entra letra por
+# letra, como na tela de por as iniciais de um recorde. Antes dele, a abertura
+# NOW PLAYING em 3D (marquee_intro=). Cada quadro muda poucos pontos (so as
+# letras da vez) e dura o que o link do ZeDMD leva (link_ms): nada de rolar.
+#   decode    todas giram em cinza e assentam da esquerda para a direita
+#   wave      giram uma depois da outra, em onda, com o cursor embaixo
+#   reel      cada letra rola na vertical, como um caca-niquel
+#   table     NOW PLAYING pequeno em cima e o nome girando embaixo
+#   alphabet  a barra A-Z da tela do recorde: o cursor vai a cada letra, END
+# off: o de antes ("Now Playing" e o nome em paginas, e a arte).
+CONF = os.environ.get('FLIPEROS_CONF', '/etc/fliperos/fliperos.conf')
+THEMES = ('decode', 'wave', 'reel', 'table', 'alphabet')
+DEFAULT_THEME = 'decode'
+GREY = (110, 110, 110)
+ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+PX = 'px'                  # a fonte 5x7 de pixel (nomes grandes)
+PREVIEW_TITLE = 'Street Fighter Alpha 2'
+
+
+def conf(key, default=''):
+    """A ultima linha CHAVE= do fliperos.conf."""
+    value = default
+    try:
+        with open(CONF, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                if line.startswith(key + '='):
+                    value = line[len(key) + 1:].strip()
+    except OSError:
+        pass
+    return value
+
+
+def theme_of():
+    theme = conf('marquee_theme', DEFAULT_THEME)
+    return theme if theme in THEMES + ('off',) else DEFAULT_THEME
+
+
+# A fonte 5x7 (colunas, bit 0 em cima), a das telas de teste dos fliperamas.
+F57 = {
+    'A': (0x7C, 0x12, 0x11, 0x12, 0x7C), 'B': (0x7F, 0x49, 0x49, 0x49, 0x36), 'C': (0x3E, 0x41, 0x41, 0x41, 0x22),
+    'D': (0x7F, 0x41, 0x41, 0x22, 0x1C), 'E': (0x7F, 0x49, 0x49, 0x49, 0x41), 'F': (0x7F, 0x09, 0x09, 0x09, 0x01),
+    'G': (0x3E, 0x41, 0x49, 0x49, 0x7A), 'H': (0x7F, 0x08, 0x08, 0x08, 0x7F), 'I': (0x00, 0x41, 0x7F, 0x41, 0x00),
+    'J': (0x20, 0x40, 0x41, 0x3F, 0x01), 'K': (0x7F, 0x08, 0x14, 0x22, 0x41), 'L': (0x7F, 0x40, 0x40, 0x40, 0x40),
+    'M': (0x7F, 0x02, 0x0C, 0x02, 0x7F), 'N': (0x7F, 0x04, 0x08, 0x10, 0x7F), 'O': (0x3E, 0x41, 0x41, 0x41, 0x3E),
+    'P': (0x7F, 0x09, 0x09, 0x09, 0x06), 'Q': (0x3E, 0x41, 0x51, 0x21, 0x5E), 'R': (0x7F, 0x09, 0x19, 0x29, 0x46),
+    'S': (0x46, 0x49, 0x49, 0x49, 0x31), 'T': (0x01, 0x01, 0x7F, 0x01, 0x01), 'U': (0x3F, 0x40, 0x40, 0x40, 0x3F),
+    'V': (0x1F, 0x20, 0x40, 0x20, 0x1F), 'W': (0x3F, 0x40, 0x38, 0x40, 0x3F), 'X': (0x63, 0x14, 0x08, 0x14, 0x63),
+    'Y': (0x07, 0x08, 0x70, 0x08, 0x07), 'Z': (0x61, 0x51, 0x49, 0x45, 0x43), '0': (0x3E, 0x51, 0x49, 0x45, 0x3E),
+    '1': (0x00, 0x42, 0x7F, 0x40, 0x00), '2': (0x42, 0x61, 0x51, 0x49, 0x46), '3': (0x21, 0x41, 0x45, 0x4B, 0x31),
+    '4': (0x18, 0x14, 0x12, 0x7F, 0x10), '5': (0x27, 0x45, 0x45, 0x45, 0x39), '6': (0x3C, 0x4A, 0x49, 0x49, 0x30),
+    '7': (0x01, 0x71, 0x09, 0x05, 0x03), '8': (0x36, 0x49, 0x49, 0x49, 0x36), '9': (0x06, 0x49, 0x49, 0x29, 0x1E),
+    ':': (0x00, 0x36, 0x36, 0x00, 0x00), '.': (0x00, 0x60, 0x60, 0x00, 0x00), '-': (0x08, 0x08, 0x08, 0x08, 0x08),
+    '!': (0x00, 0x00, 0x5F, 0x00, 0x00), '/': (0x20, 0x10, 0x08, 0x04, 0x02), "'": (0x00, 0x05, 0x03, 0x00, 0x00),
+    '&': (0x36, 0x49, 0x55, 0x22, 0x50), ',': (0x00, 0x50, 0x30, 0x00, 0x00), '?': (0x02, 0x01, 0x51, 0x09, 0x06),
+    '+': (0x08, 0x08, 0x3E, 0x08, 0x08), '(': (0x00, 0x1C, 0x22, 0x41, 0x00), ')': (0x00, 0x41, 0x22, 0x1C, 0x00),
+    ' ': (0, 0, 0, 0, 0),
+}
+
+
+def text57(draw, text, x, y, color):
+    for ch in text.upper():
+        for cx, col in enumerate(F57.get(ch, F57['?'])):
+            for cy in range(7):
+                if col >> cy & 1:
+                    draw.point((x + cx, y + cy), fill=color)
+        x += 6
+    return x
+
+
+def width57(text):
+    return len(text) * 6 - 1
+
+
+def blank():
+    return Image.new('RGB', (W, H))
+
+
+def probe():
+    return ImageDraw.Draw(Image.new('RGB', (1, 1)))
+
+
+def line_h(f):
+    """(altura da linha, deslocamento do topo) de uma fonte."""
+    if f == PX:
+        return 7, 0
+    top, bottom = probe().textbbox((0, 0), 'Hg', font=f)[1::2]
+    return bottom - top, -top
+
+
+def row_width(row, f):
+    if f == PX:
+        return width57(row)
+    box = probe().textbbox((0, 0), row, font=f)
+    return box[2] - box[0]
+
+
+def place(rows, f, top=0, height=H):
+    """As letras de linhas centradas: [{x, y, ch, f, w, top, bot}]."""
+    lh, off = line_h(f)
+    d = probe()
+    y = top + (height - (len(rows) * lh + len(rows) - 1)) // 2
+    glyphs = []
+    for r, row in enumerate(rows):
+        yy = y + r * (lh + 1)
+        if f == PX:
+            row = row.upper()
+            x0 = (W - width57(row)) // 2
+            xs, ws = [x0 + 6 * i for i in range(len(row))], [5] * len(row)
+        else:
+            box = d.textbbox((0, 0), row, font=f)
+            x0 = (W - (box[2] - box[0])) // 2 - box[0]
+            xs = [x0 + d.textlength(row[:i], font=f) for i in range(len(row))]
+            ws = [d.textlength(ch, font=f) for ch in row]
+        glyphs += [{'x': int(xs[i]), 'y': yy + off, 'ch': ch, 'f': f, 'w': int(ws[i]) + 1,
+                    'top': yy, 'bot': yy + lh} for i, ch in enumerate(row)]
+    return glyphs
+
+
+def split_rows(words, n, f, room):
+    """As palavras em n linhas que cabem em room, a quebra mais equilibrada; None se nao da."""
+    best = None
+    for cuts in itertools.combinations(range(1, len(words)), n - 1):
+        bounds = (0,) + cuts + (len(words),)
+        rows = [' '.join(words[bounds[i]:bounds[i + 1]]) for i in range(n)]
+        widest = max(row_width(row, f) for row in rows)
+        if widest <= room and (best is None or widest < best[0]):
+            best = (widest, rows)
+    return best and best[1]
+
+
+def layout(title, top=0, height=H):
+    """As paginas do nome (cada uma, as letras posicionadas), da maior letra que
+    cabe: uma linha grande, duas linhas, de 2 a 4 linhas na fonte de pixel (21
+    letras cada) e, so num nome maior que isso, paginas."""
+    words = []
+    for word in ' '.join(title.split()).split(' '):
+        while len(word) > 21:
+            words.append(word[:21])
+            word = word[21:]
+        words.append(word)
+    words = [w for w in words if w]
+    title = ' '.join(words)
+    if not title:
+        return []
+    for size in range(20, 13, -1):
+        f = font(size)
+        if line_h(f)[0] <= height and row_width(title, f) <= W - 4:
+            return [place([title], f, top, height)]
+    if len(words) > 1:
+        for size in range(15, 10, -1):
+            f = font(size)
+            rows = 2 * line_h(f)[0] + 1 <= height and split_rows(words, 2, f, W - 2)
+            if rows:
+                return [place(rows, f, top, height)]
+    most = max(1, (height + 1) // 8)
+    for n in range(1, most + 1):
+        rows = len(words) >= n and split_rows(words, n, PX, W)
+        if rows:
+            return [place(rows, PX, top, height)]
+    pages, start = [], 0
+    while start < len(words):
+        end = start + 1
+        while end < len(words) and any(split_rows(words[start:end + 1], n, PX, W)
+                                       for n in range(1, min(most, end + 1 - start) + 1)):
+            end += 1
+        chunk = words[start:end]
+        rows = next(r for r in (split_rows(chunk, n, PX, W) for n in range(1, min(most, len(chunk)) + 1)) if r)
+        pages.append(place(rows, PX, top, height))
+        start = end
+    return pages
+
+
+def hold_ms(glyphs):
+    """Quanto um nome fica parado: mais tempo para ler um grande."""
+    return max(PAGE_MS, 75 * len(glyphs))
+
+
+def draw_glyph(d, g, ch, color, dy=0):
+    if g['f'] == PX:
+        text57(d, ch, g['x'], g['y'] + dy, color)
+    else:
+        d.text((g['x'], g['y'] + dy), ch, font=g['f'], fill=color)
+
+
+def glyph_image(glyphs, color, base=None):
+    img = base.copy() if base else blank()
+    d = ImageDraw.Draw(img)
+    d.fontmode = '1'
+    for g in glyphs:
+        draw_glyph(d, g, g['ch'], color)
+    return img
+
+
+def spun(ch, rnd):
+    return rnd.choice(ALPHA) if ch.isalnum() else ch
+
+
+def wave(glyphs, color, base=None, spin=4):
+    rnd = random.Random(1)
+    frames = []
+    for t in range(len(glyphs) + spin + 1):
+        img = base.copy() if base else blank()
+        d = ImageDraw.Draw(img)
+        d.fontmode = '1'
+        cursor = None
+        for i, g in enumerate(glyphs):
+            age = t - i
+            if age < 0 or g['ch'] == ' ':
+                continue
+            if age < spin and g['ch'].isalnum():
+                draw_glyph(d, g, spun(g['ch'], rnd), COLOR['select'])
+                cursor = g
+            else:
+                draw_glyph(d, g, g['ch'], color)
+        if cursor:
+            u = min(H - 1, cursor['bot'])
+            d.line((cursor['x'], u, cursor['x'] + cursor['w'] - 2, u), fill=COLOR['select'])
+        frames.append((img, 30))
+    return frames
+
+
+def decode(glyphs, color, base=None):
+    rnd = random.Random(4)
+    spin, lag = 6, 0.6
+    frames = []
+    for t in range(int(len(glyphs) * lag) + spin + 1):
+        img = blank()
+        d = ImageDraw.Draw(img)
+        d.fontmode = '1'
+        for i, g in enumerate(glyphs):
+            if g['ch'] == ' ':
+                continue
+            if t >= spin + i * lag or not g['ch'].isalnum():
+                draw_glyph(d, g, g['ch'], color)
+            else:
+                draw_glyph(d, g, spun(g['ch'], rnd), GREY)
+        frames.append((img, 35))
+    return frames
+
+
+def reel(glyphs, color, base=None):
+    rnd = random.Random(2)
+    roll = 6
+    reels = [[spun(g['ch'], rnd) for _ in range(3)] + [g['ch']] for g in glyphs]
+    frames = []
+    for t in range(len(glyphs) + roll + 1):
+        img = blank()
+        d = ImageDraw.Draw(img)
+        d.fontmode = '1'
+        for i, g in enumerate(glyphs):
+            age = t - i
+            if age < 0 or g['ch'] == ' ':
+                continue
+            if age >= roll or not g['ch'].isalnum():
+                draw_glyph(d, g, g['ch'], color)
+                continue
+            step = g['bot'] - g['top'] + 2
+            pos = (1 - (1 - age / roll) ** 2) * (len(reels[i]) - 1) * step
+            cell = Image.new('RGB', (g['w'] + 1, g['bot'] - g['top'] + 1))
+            cd = ImageDraw.Draw(cell)
+            cd.fontmode = '1'
+            local = dict(g, x=0, y=g['y'] - g['top'])
+            for j, ch in enumerate(reels[i]):
+                dy = round(j * step - pos)
+                if -step < dy < step:
+                    draw_glyph(cd, local, ch, color if j == len(reels[i]) - 1 else COLOR['select'], dy)
+            img.paste(cell, (g['x'], g['top']))
+        frames.append((img, 30))
+    return frames
+
+
+def theme_pages(theme, title, color):
+    """Os quadros do nome no tema: cada pagina entra pela animacao e fica parada."""
+    frames = []
+    if theme == 'table':
+        head = blank()
+        msg = 'NOW PLAYING'
+        text57(ImageDraw.Draw(head), msg, (W - width57(msg)) // 2, 0, COLOR['system'])
+        frames.append((head, 350))
+        for glyphs in layout(title, top=9, height=H - 9):
+            frames += wave(glyphs, color, base=head)
+            frames.append((glyph_image(glyphs, color, head), hold_ms(glyphs)))
+        return frames
+    if theme == 'alphabet':
+        return alphabet(title, color)
+    anim = {'wave': wave, 'reel': reel}.get(theme, decode)
+    for glyphs in layout(title):
+        frames += anim(glyphs, color)
+        frames.append((glyph_image(glyphs, color), hold_ms(glyphs)))
+    return frames
+
+
+def alphabet(title, color):
+    strip_y = 24
+
+    def strip(img, target):
+        if target not in ALPHA:
+            return
+        d = ImageDraw.Draw(img)
+        k, cx = ALPHA.index(target), W // 2 - 2
+        for j, ch in enumerate(ALPHA):
+            x = cx + (j - k) * 8
+            if -6 < x < W:
+                text57(d, ch, x, strip_y + 1, COLOR['select'] if j == k else GREY)
+        d.rectangle((cx - 2, strip_y - 1, cx + 6, H - 1), outline=COLOR['system'])
+
+    frames = []
+    for glyphs in layout(title, top=0, height=strip_y - 2):
+        done = []
+        for g in glyphs:
+            if g['ch'] == ' ':
+                done.append(g)
+                continue
+            img = glyph_image(done, color)
+            strip(img, g['ch'].upper())
+            frames.append((img, 40))
+            img = glyph_image(done, color)
+            d = ImageDraw.Draw(img)
+            d.fontmode = '1'
+            draw_glyph(d, g, g['ch'], COLOR['select'])
+            strip(img, g['ch'].upper())
+            frames.append((img, 40))
+            done.append(g)
+        img = glyph_image(done, color)
+        d = ImageDraw.Draw(img)
+        cx = W // 2 - 8
+        text57(d, 'END', cx, strip_y + 1, COLOR['select'])
+        d.rectangle((cx - 2, strip_y - 1, cx + 18, H - 1), outline=COLOR['system'])
+        frames += [(img, 300), (glyph_image(glyphs, color), 120)]
+    # A barra sai e o nome inteiro fica no painel todo.
+    for glyphs in layout(title):
+        frames.append((glyph_image(glyphs, color), hold_ms(glyphs)))
+    return frames
+
+
+def timed(frames, shown=None):
+    """[(imagem ou bytes, ms)] -> [(bytes, ms)], cada quadro com no minimo o
+    tempo que o link do ZeDMD leva para recebe-lo."""
+    out = []
+    shown = shown or bytes(W * H * 3)
+    for img, ms in frames:
+        data = img if isinstance(img, bytes) else img.tobytes()
+        out.append((data, max(ms, link_ms(changed_pixels(shown, data)))))
+        shown = data
+    return out
+
+
+def title_frames(title, color):
+    """O nome parado (o marquee do jogo sem arte): a maior letra que cabe; num
+    nome de varias paginas, elas se revezam pela varredura."""
+    pages = [glyph_image(g, color).tobytes() for g in layout(title)]
+    if not pages:
+        return []
+    if len(pages) == 1:
+        return [(pages[0], 1000)]
+    frames = []
+    for n, page in enumerate(pages):
+        frames.append((page, PAGE_MS))
+        frames += sweep(page, pages[(n + 1) % len(pages)], color)
+    return frames
+
+
+# -- A abertura NOW PLAYING em 3D -----------------------------------------
+#
+# Arame vetorial (linhas de 1 ponto), nas cores da abertura do FliperOS: o
+# piso abre, uma ficha entra rolando, pula girando e estoura; dela saem as
+# letras de NOW PLAYING extrudadas, girando como moedas; uma ola mostra a
+# espessura, a varredura inverte as cores e elas tombam para tras no piso. So
+# uma ou duas letras se mexem por vez: o link do ZeDMD acompanha (~4 s).
+CYAN3D, MAGENTA3D = (25, 227, 255), (255, 62, 181)
+GOLD, GOLD_DARK, FLOOR3D = (255, 200, 40), (170, 110, 0), (0, 90, 120)
+CX3D, Y3D, CAM3D, DEPTH3D, HORIZON3D = (W - 1) / 2, 10.0, 200.0, 2.2, 19
+STROKES = {
+    'N': (8, [[(0, 14), (0, 0), (8, 14), (8, 0)]]),
+    'O': (9, [[(2, 0), (7, 0), (9, 2), (9, 12), (7, 14), (2, 14), (0, 12), (0, 2), (2, 0)]]),
+    'W': (10, [[(0, 0), (2, 14), (5, 5), (8, 14), (10, 0)]]),
+    'P': (8, [[(0, 14), (0, 0), (6, 0), (8, 2), (8, 5), (6, 7), (0, 7)]]),
+    'L': (7, [[(0, 0), (0, 14), (7, 14)]]),
+    'A': (9, [[(0, 14), (4, 0), (5, 0), (9, 14)], [(2, 9), (7, 9)]]),
+    'Y': (9, [[(0, 0), (4.5, 7), (9, 0)], [(4.5, 7), (4.5, 14)]]),
+    'I': (3, [[(1.5, 0), (1.5, 14)]]),
+    'G': (9, [[(9, 2), (7, 0), (2, 0), (0, 2), (0, 12), (2, 14), (7, 14), (9, 12), (9, 8), (5, 8)]]),
+}
+
+
+def clamp(x, a=0.0, b=1.0):
+    return max(a, min(b, x))
+
+
+def ease_out(x, p=3):
+    return 1 - (1 - clamp(x)) ** p
+
+
+def ease_in(x, p=2):
+    return clamp(x) ** p
+
+
+def ease_io(x):
+    x = clamp(x)
+    return 4 * x ** 3 if x < 0.5 else 1 - (-2 * x + 2) ** 3 / 2
+
+
+def stroke_letters(word='NOW PLAYING', gap=4, space=6):
+    """As letras de traco: (centro x, [(p0, p1, papel)]), papel 0 frente, 1 fundo, 2 aresta."""
+    total = sum(STROKES[c][0] if c != ' ' else space for c in word) + gap * (len(word) - 1)
+    x, out = -total / 2, []
+    for c in word:
+        w = STROKES[c][0] if c != ' ' else space
+        if c != ' ':
+            segs = []
+            for path in STROKES[c][1]:
+                pts = [(px - w / 2, py - 7) for px, py in path]
+                for a, b in zip(pts, pts[1:]):
+                    segs.append(((a[0], a[1], DEPTH3D), (b[0], b[1], DEPTH3D), 0))
+                    segs.append(((a[0], a[1], -DEPTH3D), (b[0], b[1], -DEPTH3D), 1))
+                for i, (px, py) in enumerate(pts):
+                    if not (path[0] == path[-1] and i == len(pts) - 1):
+                        segs.append(((px, py, DEPTH3D), (px, py, -DEPTH3D), 2))
+            out.append((x + w / 2, segs))
+        x += w + gap
+    return out
+
+
+def draw_stroke_letter(d, segs, st, swap=False):
+    """st: yaw (giro de moeda), tip (tomba para tras pela base), s (escala), tx, ty, tz."""
+    cy, sy = math.cos(st['yaw']), math.sin(st['yaw'])
+    ct, stp = math.cos(st['tip']), math.sin(st['tip'])
+    lines = []
+    for a, b, role in segs:
+        pts = []
+        for x, y, z in (a, b):
+            x, z = x * cy + z * sy, -x * sy + z * cy
+            y, z = 7 + (y - 7) * ct - z * stp, (y - 7) * stp + z * ct
+            x, y, z = x * st['s'] + st['tx'], y * st['s'] + st['ty'], z * st['s'] + st['tz']
+            k = CAM3D / max(20.0, CAM3D - z)
+            pts.append((CX3D + x * k, Y3D + y * k, z))
+        lines.append(((pts[0][2] + pts[1][2]) / 2, pts, role))
+    for _, pts, role in sorted(lines, key=lambda line: line[0]):
+        front = (role == 0) != swap
+        d.line((round(pts[0][0]), round(pts[0][1]), round(pts[1][0]), round(pts[1][1])),
+               fill=CYAN3D if front else MAGENTA3D)
+
+
+def floor3d(d, opened, rays):
+    if opened <= 0:
+        return
+    half = 64 * opened
+    d.line((round(CX3D - half), HORIZON3D, round(CX3D + half), HORIZON3D), fill=FLOOR3D)
+    if rays <= 0:
+        return
+    for i in range(-5, 6):
+        bx = CX3D + i * 26
+        d.line((round(CX3D + (bx - CX3D) * 0.08), HORIZON3D + 1, round(CX3D + (bx - CX3D) * rays),
+                round(HORIZON3D + (H - 1 - HORIZON3D) * rays)), fill=FLOOR3D)
+
+
+def coin3d(d, x, y, yaw, roll, flash=False):
+    rings = []
+    for side in (1.3, -1.3):
+        ring = []
+        for k in range(12):
+            a = 2 * math.pi * k / 12
+            px, py, pz = 5 * math.cos(a), 5 * math.sin(a), side
+            ring.append((x + px * math.cos(yaw) + pz * math.sin(yaw), y + py, -px * math.sin(yaw) + pz * math.cos(yaw)))
+        rings.append(ring)
+    lit = COLOR['select'] if flash else GOLD
+    back, front = sorted(rings, key=lambda ring: sum(p[2] for p in ring))
+    for ring, c in ((back, GOLD_DARK), (front, lit)):
+        d.polygon([(round(p[0]), round(p[1])) for p in ring], outline=c)
+    mx, my = 3.5 * math.cos(roll) * math.cos(yaw), 3.5 * math.sin(roll)
+    d.line((round(x - mx), round(y - my), round(x + mx), round(y + my)), fill=lit)
+
+
+def intro3d_frames(frame_ms=40):
+    letters = stroke_letters()
+    coin_in, coin_stop, hop, burst = 0.30, 1.00, 1.20, 1.25
+    ola, scan_at, tip_at, end = 2.05, 2.75, 3.25, 3.85
+    order = sorted(range(len(letters)), key=lambda i: abs(letters[i][0]))
+    start = {i: burst + 0.07 * k for k, i in enumerate(order)}
+    frames, t = [], 0.0
+    while t < end + frame_ms / 1000:
+        img = blank()
+        d = ImageDraw.Draw(img)
+        if t < tip_at + 0.4:
+            floor3d(d, ease_out(t / 0.25), ease_out((t - 0.12) / 0.25))
+        else:
+            k = 1 - ease_in((t - tip_at - 0.4) / 0.3)
+            floor3d(d, k, k)
+        if coin_in <= t < burst:
+            u = ease_out((t - coin_in) / (coin_stop - coin_in), 2)
+            x, y, yaw = W + 8 - (W + 8 - CX3D) * u, H - 7, math.radians(25)
+            roll = -(W + 8 - x) / 5.0
+            if t >= coin_stop:
+                h = (t - coin_stop) / (hop - coin_stop)
+                y -= 9 * math.sin(math.pi * clamp(h) * 0.5)
+                yaw += 4 * math.pi * ease_in(h)
+            coin3d(d, x, y, yaw, roll, flash=t >= hop)
+        if hop <= t < burst + 0.12:
+            r, cy = 3 + 10 * (t - hop) / 0.17, H - 16
+            d.line((round(CX3D - r), cy, round(CX3D + r), cy), fill=COLOR['select'])
+            d.line((round(CX3D), round(cy - r / 3), round(CX3D), round(cy + r / 3)), fill=COLOR['select'])
+        scan = -10 + 150 * (t - scan_at) / 0.45 if scan_at <= t < scan_at + 0.45 else None
+        for i, (cx, segs) in enumerate(letters):
+            if t < start[i]:
+                continue
+            u = ease_out((t - start[i]) / 0.45)
+            st = dict(yaw=math.radians(540) * (1 - u), tip=0.0, s=0.15 + 0.85 * u,
+                      tx=cx * u, ty=(H - 16 - Y3D) * (1 - u), tz=-60 * (1 - u))
+            o = (t - ola - 0.055 * i) / 0.32
+            if 0 < o < 1:
+                st['yaw'] = 2 * math.pi * ease_io(o)
+            p = (t - tip_at - 0.045 * i) / 0.3
+            if p >= 1:
+                continue
+            if p > 0:
+                st['tip'] = math.radians(90) * ease_in(p)
+            draw_stroke_letter(d, segs, st, swap=scan is not None and abs(CX3D + st['tx'] - scan) < 9)
+        frames.append((img, frame_ms))
+        t += frame_ms / 1000
+    return frames
+
+
+def game_intro(title, hiscores='', theme=None, intro=None):
+    """O que o painel toca quando o jogo abre, antes da arte: a abertura 3D, o
+    nome no tema e os recordes. Sem tema (off): "Now Playing" e o nome em paginas."""
+    theme = theme or theme_of()
+    intro = conf('marquee_intro', 'on') != 'off' if intro is None else intro
+    color = COLOR['game']
+    if theme == 'off':
+        return page_frames(hiscores or 'Now Playing %s' % title, COLOR['select'])
+    frames = timed((intro3d_frames() if intro else []) + theme_pages(theme, title, color))
+    if hiscores:
+        frames += page_frames(hiscores, COLOR['select'])
+    return frames
+
+
+def game_frames(system, rom, title):
+    """O marquee que fica no jogo: a arte (marquee_show=art, o padrao) ou o nome."""
+    art = find_art(system, rom) if conf('marquee_show', 'art') != 'title' else None
+    return image_frames(art) if art else title_frames(title, COLOR['game'])
+
+
+# -- A cor do painel (Setup > Marquee) ------------------------------------
+#
+# As imagens (a arte dos jogos: dmd/, marquee/ e logo/ de ~/media) passam por
+# look() quando sao carregadas (image_frames), depois da saturacao do logotipo
+# (highlight): colorido (como esta) ou monocromatico, o brilho de cada ponto na
+# cor escolhida, como um DMD de pinball. marquee_mode=color|mono e
+# marquee_mono=COR do fliperos.conf. As cores:
+# primeiro as do FliperOS (a interface e a abertura), depois as de LED e DMD.
+# Os textos e as animacoes (o nome, a abertura 3D, o menu) ficam nas cores deles.
+MONO_COLORS = (
+    ('orange', 'Orange', (0xFF, 0xB8, 0x6C)), ('cyan', 'Cyan', (0x8B, 0xE9, 0xFD)),
+    ('pink', 'Pink', (0xFF, 0x79, 0xC6)), ('purple', 'Purple', (0xBD, 0x93, 0xF9)),
+    ('green', 'Green', (0x50, 0xFA, 0x7B)), ('yellow', 'Yellow', (0xF1, 0xFA, 0x8C)),
+    ('red', 'Red', (0xFF, 0x55, 0x55)), ('white', 'White', (0xF8, 0xF8, 0xF2)),
+    ('neoncyan', 'Neon cyan', (0x19, 0xE3, 0xFF)), ('magenta', 'Magenta', (0xFF, 0x3E, 0xB5)),
+    ('gold', 'Gold', (0xFF, 0xC8, 0x28)), ('amber', 'Pinball amber', (0xFF, 0x58, 0x00)),
+    ('dmdred', 'DMD red', (0xFF, 0x20, 0x00)), ('phosphor', 'Phosphor green', (0x33, 0xFF, 0x33)),
+    ('ice', 'Ice blue', (0x66, 0xCC, 0xFF)), ('blue', 'Blue', (0x33, 0x66, 0xFF)),
+    ('lime', 'Lime', (0xB0, 0xFF, 0x00)), ('teal', 'Teal', (0x00, 0xFF, 0xC0)),
+    ('violet', 'Violet', (0x9D, 0x4D, 0xFF)), ('warmwhite', 'Warm white', (0xFF, 0xE8, 0xC0)),
+)
+PLAIN = ('color', 'orange')
+_looked = {}
+
+
+def look_settings():
+    """(modo, cor) do fliperos.conf; o que nao vale, o padrao."""
+    mode = conf('marquee_mode', 'color')
+    color = conf('marquee_mono', 'orange')
+    return (mode if mode in ('color', 'mono') else 'color',
+            color if color in dict((k, c) for k, _, c in MONO_COLORS) else 'orange')
+
+
+def parse_look(text):
+    """"modo:cor" (a previa do Setup) -> as configuracoes; None se nao vale."""
+    parts = text.split(':')
+    if len(parts) != 2 or parts[0] not in ('color', 'mono') or parts[1] not in dict((k, c) for k, _, c in MONO_COLORS):
+        return None
+    return tuple(parts)
+
+
+def look(data, settings=None):
+    """O quadro com a cor do painel aplicada."""
+    settings = settings or LOOK[0]
+    mode, color = settings
+    if mode == 'color':
+        return data
+    key = (settings, data)
+    if key in _looked:
+        return _looked[key]
+    # O brilho de cada ponto (o maior dos tres, como o V do HSV): uma cor pura
+    # acende no maximo, como no DMD de um pinball.
+    lum = Image.frombytes('RGB', (W, H), data).convert('HSV').split()[2]
+    rgb = dict((k, c) for k, _, c in MONO_COLORS)[color]
+    data2 = Image.merge('RGB', [lum.point(lambda v, c=c: v * c // 255) for c in rgb]).tobytes()
+    if len(_looked) < 4096:
+        _looked[key] = data2
+    return data2
+
+
+class _Look(list):
+    """As configuracoes lidas uma vez por evento, so quando o primeiro quadro sai."""
+    def __getitem__(self, i):
+        if not len(self):
+            self.append(look_settings())
+        return list.__getitem__(self, i)
+
+
+LOOK = _Look()
 
 
 # -- dmdserver ------------------------------------------------------
@@ -745,10 +1526,13 @@ def show(kind, system, rom, title):
         if art:
             return image_frames(art)
         return text_frames(title or system.replace('_', ' ').upper(), color)
+    title = clean(title or title_of(rom))
+    if kind == 'game':
+        return game_frames(system, rom, title)
     art = find_art(system, rom)
     if art:
         return image_frames(art)
-    return text_frames(clean(title or title_of(rom)), color)
+    return title_frames(title, color)
 
 
 def main(argv):
@@ -782,6 +1566,28 @@ def run(argv):
             frames = show(argv[2], argv[3], argv[4] if len(argv) > 4 else '', argv[5] if len(argv) > 5 else '')
             if len(argv) > 6 and argv[6]:
                 intro = page_frames(argv[6], COLOR['select'])
+        elif 4 <= len(argv) <= 6 and argv[1] == 'game':
+            # game SISTEMA ROM [TITULO [RECORDES]]: o jogo abriu.
+            title = clean((argv[4] if len(argv) > 4 else '') or title_of(argv[3]))
+            frames = game_frames(argv[2], argv[3], title)
+            intro = game_intro(title, argv[5] if len(argv) > 5 else '')
+        elif 2 <= len(argv) <= 6 and argv[1] == 'preview':
+            # preview [TEMA [TITULO [on|off [COR]]]]: a previa do Setup > Marquee (on|off:
+            # com ou sem a abertura 3D; sem, a do fliperos.conf; COR: modo:cor,
+            # a cor sob o cursor do Setup no lugar da gravada).
+            if len(argv) > 5 and parse_look(argv[5]):
+                LOOK[:] = [parse_look(argv[5])]
+            art = parse_art(argv[4]) if len(argv) > 4 and len(argv) > 2 and argv[2] == 'art' else None
+            arts = preview_arts() if art else []
+            if arts:
+                # preview art TAMANHO:SATURACAO:METODO [COR]: a arte de um jogo
+                # como o Setup > Marquee > Images sob o cursor.
+                frames = image_frames(arts[0], art)
+            else:
+                theme = argv[2] if len(argv) > 2 and argv[2] in THEMES + ('off',) else theme_of()
+                title = (argv[3] if len(argv) > 3 else '') or PREVIEW_TITLE
+                frames = title_frames(title, COLOR['game'])
+                intro = game_intro(title, '', theme, argv[4] == 'on' if len(argv) > 4 else None)
         elif len(argv) in (3, 4, 5) and argv[1] == 'slide':
             frames = slide_frames(argv[2], argv[3] if len(argv) > 3 else '', -1 if len(argv) > 4 and argv[4] == '-1' else 1)
             once = len(frames) > 1
@@ -801,6 +1607,9 @@ def run(argv):
             frames, retry = startup_frames(), 20
         else:
             sys.stderr.write('usage: fliperos-dmd show game|select|system SYSTEM ROM [TITLE] [INTRO]\n'
+                             '       fliperos-dmd game SYSTEM ROM [TITLE [HISCORES]]\n'
+                             '       fliperos-dmd preview [THEME [TITLE [on|off [MODE:COLOUR:LEVEL:METHOD]]]]\n'
+                             '       fliperos-dmd preview art "" FIT:SATURATION:METHOD [MODE:COLOUR]\n'
                              '       fliperos-dmd slide SYSTEM [PREVIOUS [STEP]]\n'
                              '       fliperos-dmd image FILE\n'
                              '       fliperos-dmd text TEXT\n'

@@ -5,4 +5,4 @@ Description=FliperOS Pixelcade LCD marquee over USB (%I)
 
 [Service]
 Type=oneshot
-ExecStart=/opt/fliperos/bin/fliperos-pixelcade lcd-usb %I
+ExecStart=/opt/fliperos/bin/fliperos-marquee lcd-usb %I

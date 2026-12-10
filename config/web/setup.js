@@ -48,7 +48,7 @@ const SETUP_TREE = [
   ] },
   { id: "network", icon: "px-network", items: [
     { id: "wifi", also: ["hidden", "status"], box: "wifi", title: true },
-    { id: "live", keys: ["stream_audio", "stream_quality", "marquee_overlay", "versus_ft", "versus_p1", "versus_p2"], extra: true, title: true },
+    { id: "live", keys: ["stream_audio", "stream_quality", "marquee_overlay"], extra: true, title: true },
   ] },
   { id: "games", icon: "px-games", items: [
     { id: "emulators", link: "#library/install" },
@@ -70,6 +70,16 @@ const SETUP_TREE = [
     { id: "cleaner", link: "#library/romfilter" },
     { id: "scraper", link: "#library/art" },
     { id: "romlist", box: "romlist" },
+  ] },
+  // Setup > Marquee: o nome do jogo no ZeDMD, a abertura 3D, o que fica no jogo e
+  // os recordes; Images (so a arte: o tamanho, o destaque do logotipo, o
+  // monocromatico e a saturacao) e Scoreboard (o placar, o first to e os nomes).
+  { id: "marquee", icon: "px-marquee", items: [
+    { id: "marquee", label: "marquee_game", keys: ["marquee_theme", "marquee_intro", "marquee_show", "marquee_hiscores",
+      "marquee.preview"], title: true },
+    { id: "images", keys: ["marquee_fit", "marquee_mode", "marquee_logo", "marquee_sat_method", "marquee_mono"],
+      title: true },
+    { id: "scoreboard", keys: ["marquee_scoreboard", "versus_ft", "versus_p1", "versus_p2"], title: true },
   ] },
   { id: "joysticks", icon: "px-joysticks", items: [
     { id: "controllers", cabinet: "controllers", info: "buttons" },
@@ -111,11 +121,11 @@ const SETUP_ICON = { monitor: "px-video", geometry_reset: "px-reset", monitors: 
   lowdot: "px-outputs", osd: "px-layout", card: "px-system", volume: "px-audio", output: "px-audio", test: "px-audio", sounds: "px-audio",
   wifi: "px-network", live: "px-outputs", extras: "px-freeroms", custom: "px-customgames", folders: "px-dest",
   downloader: "px-install", cleaner: "px-filter", update: "px-reset", version: "px-reset", whatsnew: "px-romlist",
-  splash: "px-video", storage: "px-disk", themes: "px-frontend", controllers: "px-joysticks", other: "px-setup" };
+  splash: "px-video", storage: "px-disk", images: "px-colour", scoreboard: "px-achievements", themes: "px-frontend", controllers: "px-joysticks", other: "px-setup" };
 // Os grupos do --settings, para um ajuste novo que nenhum item pega (ele vai
 // para "Outros ajustes" do grupo dele: nada some).
 const SETUP_ROW_GROUP = { Video: "video", Colour: "video", Scanlines: "video", "Interlaced hacks": "video",
-  Audio: "audio", "GunCon 2": "joysticks", Joysticks: "joysticks", "Live screen": "network" };
+  Audio: "audio", "GunCon 2": "joysticks", Joysticks: "joysticks", "Live screen": "network", Marquee: "marquee" };
 // As caixas com secao propria (split) e as que levam uma nota embaixo.
 const SETUP_BOX_META = {
   frontends: { split: true, title: "fe_custom", note: "fe_boot" },

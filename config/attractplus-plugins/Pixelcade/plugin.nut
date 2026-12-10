@@ -1,13 +1,13 @@
 ///////////////////////////////////////////////////
 //
 // Pixelcade plugin do FliperOS: o marquee do Pixelcade mostra o jogo
-// selecionado. Quem fala com o pixelweb e o config/fliperos-pixelcade; o
+// selecionado. Quem fala com o pixelweb e o config/fliperos-marquee; o
 // jogo aberto vai pelo fliperos-kms-run / fliperos-x11-run.
 //
 ///////////////////////////////////////////////////
 class UserConfig </ help="Shows the selected game on the Pixelcade marquee (FliperOS)" /> {
 	</ label="Command", help="FliperOS Pixelcade helper", order=1 />
-	command = "/opt/fliperos/bin/fliperos-pixelcade";
+	command = "/opt/fliperos/bin/fliperos-marquee";
 }
 
 class FliperosPixelcade {

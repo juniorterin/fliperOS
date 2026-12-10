@@ -26,13 +26,13 @@ import time
 
 FS, RS, GS = "\x1f", "\x1e", "\x1d"
 # O menu do FliperOS (screens/main-menu.sh) no marquee: o item sob o cursor vai
-# para o fliperos-pixelcade menu, que toca a animacao dele; os submenus nao
+# para o fliperos-marquee menu, que toca a animacao dele; os submenus nao
 # mandam nada, entao entrar no item a mantem.
 MENU_TITLE = "FliperOS"
 # Os itens do menu principal que saem do Setup para abrir algo.
 LAUNCH_VALUES = ("frontend", "desktop", "shell")
 MENU_ITEMS = ("frontend", "matchmaker", "setup", "desktop", "shell", "power", "achievements")
-PIXELCADE_TOOL = os.environ.get("FLIPEROS_PIXELCADE", "/opt/fliperos/bin/fliperos-pixelcade")
+PIXELCADE_TOOL = os.environ.get("FLIPEROS_PIXELCADE", "/opt/fliperos/bin/fliperos-marquee")
 # Os itens que voltam um nivel (o "Return" e o "Cancel" dos menus): escolhe-los
 # anima como o Esc, nao como entrar num item.
 BACK_VALUES = ("return", "cancel")
@@ -181,15 +181,29 @@ class Server:
     def marquee(self, screen):
         """Manda ao marquee o item do menu sob o cursor quando ele muda (em
         segundo plano; sem o programa, ou nos prints, nada)."""
+        if isinstance(screen, self.W.MarqueePicker):
+            # O tema (ou a cor) sob o cursor tambem no ZeDMD (sem a abertura 3D:
+            # troca rapido).
+            args = screen.preview_args()
+            if args != getattr(self, "marquee_theme", None) and not self.shots:
+                self.marquee_theme = args
+                self.tool("bg", "preview", *args)
+            return
+        self.marquee_theme = None
         item = self.menu_item(screen)
         if item == getattr(self, "marquee_item", None) or self.shots:
             return
         self.marquee_item = item
         if item is None:
             return
+        self.tool("bg", "menu", item)
+
+    @staticmethod
+    def tool(*args):
+        """O config/fliperos-marquee em segundo plano (sem ele, nada)."""
         try:
             import subprocess
-            subprocess.Popen([PIXELCADE_TOOL, "bg", "menu", item], stdin=subprocess.DEVNULL,
+            subprocess.Popen([PIXELCADE_TOOL] + list(args), stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError:
             pass
@@ -421,6 +435,10 @@ class Server:
                 # Map controllers: as vagas de player em cartoes, duas por linha.
                 screen = W.SlotGrid(title, entries, current)
                 screen.watch = W.joystick_signature
+            elif cmd == "radio" and (style == "marquee" or style.startswith("marquee-")):
+                # Setup > Marquee > Game name (marquee) e as cores (marquee-mode,
+                # -mono, -fit, -logo, -sat_method): a previa do painel de LED.
+                screen = W.MarqueePicker(title, entries, current, text, style[8:] or "theme")
             elif cmd == "menu" and style in ("visual", "layout", "type"):
                 # Type, Visual layout e Buttons layout: um seletor < desenho > (esquerda e
                 # direita trocam o tipo, o painel, o joypad ou o layout dos botoes).

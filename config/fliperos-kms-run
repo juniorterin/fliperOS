@@ -43,9 +43,9 @@ crt_card_driver() {
 after_game() {
   (PIXELCADE_GAME_PID=$$ FLIPEROS_GAME_PID=$$ PADCOLOR_GAME_PID=$$ HAPTIC_GAME_PID=$$ "$@" < /dev/null > /dev/null 2>&1 &)
 }
-# O jogo da linha de comando no marquee do Pixelcade (config/fliperos-pixelcade;
+# O jogo da linha de comando no marquee do Pixelcade (config/fliperos-marquee;
 # sem o Pixelcade instalado, nada). Em segundo plano: a abertura nao espera.
-pixelcade=${FLIPEROS_PIXELCADE:-/opt/fliperos/bin/fliperos-pixelcade}
+pixelcade=${FLIPEROS_PIXELCADE:-/opt/fliperos/bin/fliperos-marquee}
 [[ -x $pixelcade ]] && after_game "$pixelcade" launch "$@"
 # As conquistas do RetroAchievements (config/fliperos-cheevos).
 cheevos=${FLIPEROS_CHEEVOS_TOOL:-/opt/fliperos/bin/fliperos-cheevos}

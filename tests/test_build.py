@@ -9758,7 +9758,8 @@ class FrontendDataTests(unittest.TestCase):
         self.assertIn('sdl=("FLIPEROS_FRONTEND_SDL=$kms_sdl" "LD_LIBRARY_PATH=$kms_sdl'
                       '${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")', session)
         source = (ROOT / 'fliperos-setup/gui/fliperos-frontend').read_text()
-        self.assertIn('proc = subprocess.Popen(argv, env=game_env())', source)
+        self.assertIn('env = game_env()', source)
+        self.assertIn('proc = subprocess.Popen(argv, env=env)', source)
         func = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == 'game_env')
         scope = {'os': os}
         exec(compile(ast.Module(body=[func], type_ignores=[]), 'game_env', 'exec'), scope)
@@ -12928,7 +12929,10 @@ class WebSetupTests(WebSetupBase):
     def test_every_setting_has_its_item(self):
         # Toda chave do --settings (lib/system.sh) cai num item da arvore: nada
         # some do painel.
-        body = (ROOT / 'fliperos-setup/lib/system.sh').read_text().split('settings_list() {')[1].split('\n}\n')[0]
+        system = (ROOT / 'fliperos-setup/lib/system.sh').read_text()
+        body = system.split('\nsettings_list() {')[1].split('\n}\n')[0]
+        # (as do Marquee e do placar numa funcao propria, a que o OSD le sozinha)
+        body += system.split('\nsettings_list_marquee() {')[1].split('\n}\n')[0]
         keys = set(re.findall(r"printf '([a-z0-9_.]+(?:%s)?)\|", body))
         self.assertGreater(len(keys), 25)
         js = (ROOT / 'config/web/setup.js').read_text()
@@ -14399,7 +14403,7 @@ class WebPanelTests(unittest.TestCase):
 
     def test_play_ft_writes_the_match_first_to_for_the_player(self):
         # Jogar FT: o N e os nomes vao para o arquivo da sessao do jogador, com o
-        # jogo dele (o fliperos-pixelcade o apaga quando esse jogo fecha).
+        # jogo dele (o fliperos-marquee o apaga quando esse jogo fecha).
         import pwd
         web = SourceFileLoader('fliperos_web_ft', str(ROOT / 'config/fliperos-web')).load_module()
         user = pwd.getpwuid(os.getuid())
@@ -15378,7 +15382,7 @@ def fightcade_package(path, files=None):
 
 class LiveScreenTests(unittest.TestCase):
     """config/fliperos-stream: a tela ao vivo (fase 5c) pelo go2rtc e o ffmpeg,
-    e o marquee para o OBS (fliperos-pixelcade, fliperos-dmd art)."""
+    e o marquee para o OBS (fliperos-marquee, fliperos-dmd art)."""
     STREAM = ROOT / 'config/fliperos-stream'
 
     def setUp(self):
@@ -19624,9 +19628,9 @@ class NewEmulatorBuildTests(unittest.TestCase):
 
 
 class PixelcadeTests(unittest.TestCase):
-    """config/fliperos-pixelcade: o marquee do Pixelcade pelo pixelweb (baixado
+    """config/fliperos-marquee: o marquee do Pixelcade pelo pixelweb (baixado
     pelo Setup > Games > Extras), com os eventos dos lancadores e dos frontends."""
-    SCRIPT = ROOT / 'config/fliperos-pixelcade'
+    SCRIPT = ROOT / 'config/fliperos-marquee'
     GAME_DIGDUG = ['attract/stop', 'console/stream/black',
                    'text?t=Now%20Playing%20digdug&ss=1&l=1&scroll=true&game=digdug&system=mame&event=GameStart',
                    'arcade/stream/mame/digdug?l=99999&event=GameStart']
@@ -19777,7 +19781,7 @@ class PixelcadeTests(unittest.TestCase):
         env['FLIPEROS_USER'] = __import__('pwd').getpwuid(os.getuid()).pw_name
         run('now')
         self.assertEqual(state.read_text().splitlines()[:3], ['event=game', 'system=mame', 'rom=mvsc2'])
-        self.assertIn('fliperos-pixelcade" now', (ROOT / 'fliperos-setup/lib/system.sh').read_text())
+        self.assertIn('fliperos-marquee" now', (ROOT / 'fliperos-setup/lib/system.sh').read_text())
 
     def test_paid_art_pack_installs_with_the_license_code(self):
         # O "pixelweb -install-artpack CODIGO" do guia do Pixelcade, pelo Setup.
@@ -19866,13 +19870,50 @@ class PixelcadeTests(unittest.TestCase):
         self.assertEqual(self.run_('esde', 'game-select', str(smw), 'Super Mario World', 'snes', 'SNES'), [])
         self.assertEqual(self.run_('esde', 'system-select', 'dreamcast', 'Sega Dreamcast', str(self.roms / 'dreamcast')),
                          [])
-        self.assertCountEqual(self.dmd_calls(3), ['show game mame mvsc2 mvsc2 Now Playing mvsc2',
+        # O jogo aberto no ZeDMD: "game" (a abertura 3D e o nome no tema do Setup >
+        # Marquee); sem recordes, o ultimo argumento vazio.
+        self.assertCountEqual(self.dmd_calls(3), ['game mame mvsc2 mvsc2 ',
                                                   'show select snes smw Super Mario World',
                                                   'show system dreamcast  Sega Dreamcast'])
         # Os dois juntos: o mesmo evento vai para os dois.
         self.install()
         self.assertEqual(self.run_('launch', 'groovymame', 'digdug'), self.GAME_DIGDUG)
-        self.assertIn('show game mame digdug digdug Now Playing digdug', self.dmd_calls(4))
+        self.assertIn('game mame digdug digdug ', self.dmd_calls(4))
+
+    def test_game_name_comes_from_the_frontend(self):
+        # O frontend do FliperOS poe no ambiente do jogo o nome que a lista mostra
+        # (FLIPEROS_GAME_TITLE) e o da ROM (FLIPEROS_GAME_NAME): sem ele o marquee so
+        # tinha o nome do arquivo ("1943" num jogo do RetroArch). O nome de outro
+        # jogo (um ambiente que sobrou) nao vale.
+        self.install_zedmd()
+        rom = self.roms / 'retroarch/snes9x/1943.zip'
+        rom.write_text('')
+        env = dict(self.env, FLIPEROS_GAME_NAME='1943', FLIPEROS_GAME_TITLE='1943: The Battle of Midway')
+        subprocess.run(['bash', str(self.SCRIPT), 'launch', 'retroarch', '-L', '/c/fbneo_libretro.so', str(rom)],
+                       env=env, check=True, timeout=30)
+        self.assertEqual(self.dmd_calls(1), ['game snes 1943 1943: The Battle of Midway '])
+        (self.tmp / 'run/fliperos-pixelcade.last').unlink()
+        env['FLIPEROS_GAME_NAME'] = 'outro'
+        subprocess.run(['bash', str(self.SCRIPT), 'launch', 'retroarch', '-L', '/c/fbneo_libretro.so', str(rom)],
+                       env=env, check=True, timeout=30)
+        self.assertEqual(self.dmd_calls(2)[1], 'game snes 1943 1943 ')
+
+    def test_high_scores_and_scoreboard_can_be_turned_off(self):
+        # Setup > Marquee: sem recordes, o ZeDMD nao os recebe; sem o placar, o
+        # first to nao abre o jogo no placar.
+        self.install_zedmd()
+        versus = self.tmp / 'bin/fliperos-versus'
+        versus.write_text('#!/bin/sh\n[ "$1" = has ]\n')         # todo jogo tem placar
+        versus.chmod(0o755)
+        conf = self.tmp / 'fliperos.conf'
+        conf.write_text('versus_ft=3\n')
+        self.env.update(FLIPEROS_CONF=str(conf), FLIPEROS_VERSUS=str(versus))
+        self.run_('launch', 'groovymame', 'sf2')
+        self.assertTrue(self.dmd_calls(1)[0].startswith('versus P1 0 0 P2'))     # FT: abre no placar
+        (self.tmp / 'run/fliperos-pixelcade.last').unlink()
+        conf.write_text('versus_ft=3\nmarquee_hiscores=off\nmarquee_scoreboard=off\n')
+        self.run_('launch', 'groovymame', 'sf2')
+        self.assertEqual(self.dmd_calls(2)[1], 'game mame sf2 sf2 ')
 
     def test_high_scores_scroll_before_the_marquee(self):
         self.install()
@@ -20269,7 +20310,7 @@ class PixelcadeTests(unittest.TestCase):
         self.assertEqual(self.dmd_calls(1), ['text Bye'])
         for unit in ('fliperos-pixelcade.service', 'fliperos-zedmd.service'):
             text = (ROOT / 'config' / unit).read_text()
-            self.assertRegex(text, r'ExecStop=-/opt/fliperos/bin/fliperos-pixelcade bye (pixelcade|zedmd)\n', unit)
+            self.assertRegex(text, r'ExecStop=-/opt/fliperos/bin/fliperos-marquee bye (pixelcade|zedmd)\n', unit)
 
     def test_startup_logo_and_the_panel_lent_to_a_pinball(self):
         self.install()
@@ -20330,7 +20371,7 @@ class PixelcadeTests(unittest.TestCase):
                       rules)
         self.assertIn('fliperos-pixelcade-lcd@$name.service', rules)
         unit = (ROOT / 'config/fliperos-pixelcade-lcd@.service').read_text()
-        self.assertIn('ExecStart=/opt/fliperos/bin/fliperos-pixelcade lcd-usb %I', unit)
+        self.assertIn('ExecStart=/opt/fliperos/bin/fliperos-marquee lcd-usb %I', unit)
         helper = self.SCRIPT.read_text().split('lcd_usb() {')[1].split('\n}\n')[0]
         self.assertIn('ip addr replace "$lcd_host_ip/16" dev "$iface"', helper)
 
@@ -20398,7 +20439,7 @@ class PixelcadeTests(unittest.TestCase):
         for name in ('CustomEventScripts', 'CustomEventScriptsBrowsing', 'CustomEventScriptsBrowsingNonBlocking'):
             self.assertIn('<bool name="%s" value="true" />' % name, text)
         for event in ('game-select', 'system-select', 'screensaver-start', 'screensaver-end'):
-            script = self.tmp / 'ES-DE/scripts' / event / 'fliperos-pixelcade'
+            script = self.tmp / 'ES-DE/scripts' / event / 'fliperos-marquee'
             self.assertTrue(os.access(script, os.X_OK))
             self.assertIn('esde %s "$@"' % event, script.read_text())
         self.assertTrue((self.tmp / 'attract/plugins/Pixelcade/plugin.nut').is_file())
@@ -20407,7 +20448,7 @@ class PixelcadeTests(unittest.TestCase):
         self.assertIn('enabled              yes', plugins)
 
     def test_installed_into_the_image(self):
-        self.assertIn('install -Dm755 "$src/config/fliperos-pixelcade" "$root/opt/fliperos/bin/fliperos-pixelcade"',
+        self.assertIn('install -Dm755 "$src/config/fliperos-marquee" "$root/opt/fliperos/bin/fliperos-marquee"',
                       ROOTFS)
         self.assertIn('multi-user.target.wants/fliperos-pixelcade.service', ROOTFS)
         self.assertIn('99-fliperos-pixelcade.rules', ROOTFS)
@@ -20433,7 +20474,7 @@ class PixelcadeTests(unittest.TestCase):
         unit = (ROOT / 'config/fliperos-zedmd.service').read_text()
         self.assertIn('ConditionPathExists=/home/fliperos/zedmd/dmdserver', unit)
         self.assertIn('StartLimitBurst=3', unit.split('[Service]')[0])
-        self.assertIn('ExecStart=/opt/fliperos/bin/fliperos-pixelcade zedmd-daemon', unit)
+        self.assertIn('ExecStart=/opt/fliperos/bin/fliperos-marquee zedmd-daemon', unit)
         rules = (ROOT / 'config/99-fliperos-zedmd.rules').read_text()
         for ids in ('"10c4", ATTRS{idProduct}=="ea60"', '"1a86", ATTRS{idProduct}=="7523"',
                     '"303a", ATTRS{idProduct}=="1001"'):
@@ -21015,7 +21056,7 @@ class VersusTests(unittest.TestCase):
         finally:
             self.versus.DETECTORS = before
         self.assertTrue(found and found['chars'] and found['names'][0] == 'Haohmaru')
-        self.assertIn('"$versus" fetch >&2', (ROOT / 'config/fliperos-pixelcade').read_text())
+        self.assertIn('"$versus" fetch >&2', (ROOT / 'config/fliperos-marquee').read_text())
         folder = self.detectors(old='x')
         package = self.tmp / 'detectors.tar.gz'
         with tarfile.open(package, 'w:gz') as tar:
@@ -21366,7 +21407,7 @@ class VersusTests(unittest.TestCase):
         # O SM2-Emu publica os rounds: a porta abre para o placar, e o leitor e a fonte "model2".
         self.assertIn('"$versus" has model2 "${game%.zip}"; }; then',
                       (ROOT / 'config/fliperos-x11-run').read_text())
-        self.assertIn('fliperos-model2 | keisho | sm2-emu) echo model2 ;;', (ROOT / 'config/fliperos-pixelcade').read_text())
+        self.assertIn('fliperos-model2 | keisho | sm2-emu) echo model2 ;;', (ROOT / 'config/fliperos-marquee').read_text())
         # O Network Command Interface so num jogo da tabela.
         self.assertIn('network_cmd_enable = "true"', (ROOT / 'config/retroarch-versus.cfg').read_text())
         self.assertNotIn('network_cmd', (ROOT / 'config/retroarch.cfg').read_text())
@@ -21568,6 +21609,162 @@ class ZeDMDTests(unittest.TestCase):
         word = dmd.page_frames('SUPERCALIFRAGILISTICEXPIALIDOCIOUS', dmd.COLOR['game'], loop=True)
         self.assertGreater(len(word), 20)
         self.assertTrue(all(ms >= dmd.MIN_FRAME_MS for _, ms in word))
+
+    def test_game_name_takes_the_biggest_letters_that_fit(self):
+        # O nome do jogo: uma linha grande, duas linhas, de 2 a 4 linhas na fonte
+        # de pixel 5x7 e so num nome maior que isso, paginas.
+        dmd = load_script('fliperos_dmd_layout', 'config/fliperos-dmd')
+        rows = lambda page: len({g['top'] for g in page})
+        short = dmd.layout('Dig Dug')
+        self.assertEqual((len(short), rows(short[0])), (1, 1))
+        self.assertNotEqual(short[0][0]['f'], dmd.PX)
+        two = dmd.layout('Street Fighter Alpha 2')
+        self.assertEqual((len(two), rows(two[0])), (1, 2))
+        self.assertNotEqual(two[0][0]['f'], dmd.PX)
+        long = dmd.layout('Teenage Mutant Ninja Turtles IV: Turtles in Time')
+        self.assertEqual(len(long), 1)
+        self.assertEqual(long[0][0]['f'], dmd.PX)
+        self.assertLessEqual(rows(long[0]), 4)
+        huge = dmd.layout(' '.join(['Championship'] * 12))
+        self.assertGreater(len(huge), 1)
+        for page in short + two + long + huge:
+            self.assertTrue(all(0 <= g['x'] and g['x'] + g['w'] <= dmd.W + 1 and 0 <= g['top'] and g['bot'] <= dmd.H
+                                for g in page))
+        self.assertEqual(dmd.layout('   '), [])
+
+    def test_game_name_themes_keep_up_with_the_link_and_end_on_the_name(self):
+        # Os temas do Setup > Marquee: cada quadro dura o que o link do ZeDMD
+        # leva, e o ultimo e o nome inteiro, parado.
+        dmd = load_script('fliperos_dmd_themes', 'config/fliperos-dmd')
+        color = dmd.COLOR['game']
+        for title in ('Street Fighter Alpha 2', 'Teenage Mutant Ninja Turtles IV: Turtles in Time'):
+            full = dmd.glyph_image(dmd.layout(title)[-1], color).tobytes()
+            # A tabela: o NOW PLAYING pequeno em cima e o nome embaixo dele.
+            head = dmd.theme_pages('table', title, color)[0][0]
+            table = dmd.glyph_image(dmd.layout(title, top=9, height=dmd.H - 9)[-1], color, head).tobytes()
+            for theme in dmd.THEMES:
+                frames = dmd.game_intro(title, '', theme, False)
+                self.assertGreater(len(frames), 5, theme)
+                shown = bytes(dmd.W * dmd.H * 3)
+                for data, ms in frames:
+                    self.assertGreaterEqual(ms, dmd.link_ms(dmd.changed_pixels(shown, data)), theme)
+                    shown = data
+                self.assertEqual(frames[-1][0], table if theme == 'table' else full, (theme, title))
+        # Sem tema (off): o "Now Playing" de antes; com recordes, eles vem depois do nome.
+        self.assertTrue(dmd.game_intro('Dig Dug', '', 'off', False))
+        plain = dmd.game_intro('Dig Dug', '', 'wave', False)
+        scores = dmd.game_intro('Dig Dug', '#1 500 AAA', 'wave', False)
+        self.assertGreater(len(scores), len(plain))
+
+    def test_now_playing_3d_intro_changes_few_dots_per_frame(self):
+        # A abertura em arame: so uma ou duas letras se mexem por vez, entao
+        # nenhum quadro passa de ~100 ms no link; ela dura uns 4 segundos.
+        dmd = load_script('fliperos_dmd_intro3d', 'config/fliperos-dmd')
+        frames = dmd.timed(dmd.intro3d_frames())
+        total = sum(ms for _, ms in frames) / 1000
+        self.assertTrue(3.5 < total < 5.5, total)
+        self.assertLessEqual(max(ms for _, ms in frames), 100)
+        # Desligada no fliperos.conf, o jogo abre direto no nome.
+        conf = self.tmp / 'fliperos.conf'
+        conf.write_text('marquee_intro=off\nmarquee_theme=reel\n')
+        dmd.CONF = str(conf)
+        self.assertEqual(dmd.game_intro('Dig Dug'), dmd.game_intro('Dig Dug', '', 'reel', False))
+        conf.write_text('marquee_theme=nonsense\n')
+        self.assertEqual(dmd.theme_of(), dmd.DEFAULT_THEME)
+
+    def test_marquee_colours_monochrome(self):
+        # O padrao (colorido) manda o quadro como ele e; o monocromatico e o
+        # brilho de cada ponto na cor (o apagado fica apagado).
+        dmd = load_script('fliperos_dmd_look', 'config/fliperos-dmd')
+        conf = self.tmp / 'fliperos.conf'
+        conf.write_text('')
+        dmd.CONF = str(conf)
+        self.assertEqual(dmd.look_settings(), dmd.PLAIN)
+        frame = bytes([0, 0, 0, 255, 0, 0, 0, 128, 255] + [40, 200, 90] * (128 * 32 - 3))
+        self.assertIs(dmd.look(frame, dmd.PLAIN), frame)
+        mono = dmd.look(frame, ('mono', 'cyan'))
+        self.assertEqual(mono[:3], b'\0\0\0')
+        px = [tuple(mono[i:i + 3]) for i in range(3, len(mono), 3)]
+        for r, g, b in px[:3]:
+            # Tudo no tom do ciano 8be9fd (vermelho < verde < azul).
+            self.assertTrue(r <= g <= b and b > 0, (r, g, b))
+        # As configuracoes: do fliperos.conf (o que nao vale, o padrao) e da previa.
+        conf.write_text('marquee_mode=mono\nmarquee_mono=amber\n')
+        self.assertEqual(dmd.look_settings(), ('mono', 'amber'))
+        conf.write_text('marquee_mode=x\nmarquee_mono=beige\n')
+        self.assertEqual(dmd.look_settings(), dmd.PLAIN)
+        self.assertEqual(dmd.parse_look('mono:dmdred'), ('mono', 'dmdred'))
+        for bad in ('mono', 'grey:orange', 'mono:beige', 'mono:dmdred:100:natural'):
+            self.assertIsNone(dmd.parse_look(bad), bad)
+        self.assertEqual(len(dmd.MONO_COLORS), 20)
+        self.assertEqual(len({k for k, _, _ in dmd.MONO_COLORS}), 20)
+
+    def test_marquee_art_cover_and_logo_highlight(self):
+        # Uma arte 2:1 (800x400): inteira, fica no meio com faixas pretas; no
+        # cover preenche os 128x32 sem esticar, com o corte no logotipo; o
+        # destaque deixa o logotipo e escurece e desfoca o fundo.
+        from PIL import Image, ImageDraw
+        dmd = load_script('fliperos_dmd_art', 'config/fliperos-dmd')
+        media = self.tmp / 'media'
+        (media / 'marquee' / 'mame').mkdir(parents=True)
+        dmd.MEDIA = str(media)
+        conf = self.tmp / 'fliperos.conf'
+        conf.write_text('')
+        dmd.CONF = str(conf)
+        img = Image.new('RGB', (800, 400), (90, 40, 30))
+        ImageDraw.Draw(img).rectangle((250, 250, 550, 330), fill=(255, 240, 60))     # o logotipo, embaixo
+        path = media / 'marquee' / 'mame' / 'sf2.png'
+        img.save(path)
+        whole = Image.frombytes('RGB', (128, 32), dmd.image_frames(str(path))[0][0])
+        self.assertEqual(whole.getpixel((2, 16)), (0, 0, 0))
+        self.assertEqual(dmd.art_settings(), ('contain', 'off', 'natural'))
+        conf.write_text('marquee_fit=cover\n')
+        cover = Image.frombytes('RGB', (128, 32), dmd.image_frames(str(path))[0][0])
+        self.assertNotEqual(cover.getpixel((2, 16)), (0, 0, 0))
+        # Sem esticar: o logotipo (300x80 numa arte escalada 0,16) tem ~48x13 pontos,
+        # e o corte o pegou (ele estava abaixo do meio).
+        box = cover.convert('HSV').split()[2].point(lambda v: 255 if v > 200 else 0).getbbox()
+        self.assertIsNotNone(box)
+        self.assertTrue(44 <= box[2] - box[0] <= 52 and 11 <= box[3] - box[1] <= 15, box)
+        # A saturacao: o fundo mais escuro, o logotipo aceso; no Max o fundo
+        # (escuro) chega ao preto; cada metodo deixa o logotipo de um jeito.
+        conf.write_text('marquee_fit=cover\nmarquee_logo=strong\n')
+        pop = Image.frombytes('RGB', (128, 32), dmd.image_frames(str(path))[0][0])
+        self.assertLess(sum(pop.getpixel((3, 3))), sum(cover.getpixel((3, 3))))
+        mid = ((box[0] + box[2]) // 2, (box[1] + box[3]) // 2)
+        # O logotipo mais saturado e, contra o fundo, mais forte que antes.
+        sat = lambda img, xy: img.convert('HSV').getpixel(xy)[1]
+        self.assertGreater(sat(pop, mid), sat(cover, mid))
+        self.assertGreater(sum(pop.getpixel(mid)) - sum(pop.getpixel((3, 3))),
+                           sum(cover.getpixel(mid)) - sum(cover.getpixel((3, 3))))
+        conf.write_text('marquee_fit=cover\nmarquee_logo=max\n')
+        top = Image.frombytes('RGB', (128, 32), dmd.image_frames(str(path))[0][0])
+        self.assertEqual(top.getpixel((3, 3)), (0, 0, 0))
+        self.assertGreater(sum(top.getpixel(mid)), 400)
+        logos = set()
+        for method in dmd.SAT_METHODS:
+            conf.write_text('marquee_fit=cover\nmarquee_logo=medium\nmarquee_sat_method=%s\n' % method)
+            self.assertEqual(dmd.art_settings(), ('cover', 'medium', method))
+            logos.add(dmd.image_frames(str(path))[0][0])
+        self.assertEqual(len(logos), len(dmd.SAT_METHODS))
+        # Os logotipos e as animacoes de sistema ficam como sempre.
+        (media / 'logo').mkdir()
+        logo = media / 'logo' / 'x.png'
+        img.save(logo)
+        self.assertEqual(Image.frombytes('RGB', (128, 32), dmd.image_frames(str(logo))[0][0]).getpixel((2, 16)), (0, 0, 0))
+        # O monocromatico so na arte: o nome e as animacoes nao mudam. Nele a
+        # saturacao nao vale (ela e da arte colorida, Colours: Original).
+        names = dmd.title_frames('Street Fighter II', dmd.COLOR['game'])
+        conf.write_text('marquee_mode=mono\nmarquee_mono=phosphor\nmarquee_fit=cover\n')
+        dmd.LOOK[:] = []
+        mono = Image.frombytes('RGB', (128, 32), dmd.image_frames(str(path))[0][0])
+        self.assertTrue(all(r <= g and b <= g for r, g, b in mono.getdata()))
+        conf.write_text('marquee_mode=mono\nmarquee_mono=phosphor\nmarquee_fit=cover\nmarquee_logo=max\n')
+        self.assertEqual(dmd.image_frames(str(path))[0][0], mono.tobytes())
+        self.assertEqual(dmd.title_frames('Street Fighter II', dmd.COLOR['game']), names)
+        self.assertEqual(dmd.parse_art('cover:max:vivid'), ('cover', 'max', 'vivid'))
+        for bad in ('cover', 'cover:medium', 'fill:off:hsv', 'cover:huge:hsv', 'contain:off:x'):
+            self.assertIsNone(dmd.parse_art(bad), bad)
 
     def test_long_player_name_runs_in_its_half(self):
         # O nome que nao cabe na metade dele roda em circulo (nada cortado); o
@@ -22205,7 +22402,7 @@ class DockerfileTests(unittest.TestCase):
 
 class GuiMenuMarqueeTests(unittest.TestCase):
     """O menu do FliperOS no marquee: o servidor da interface grafica manda o
-    item sob o cursor (fliperos-pixelcade menu ITEM) quando ele muda; entrar
+    item sob o cursor (fliperos-marquee menu ITEM) quando ele muda; entrar
     num item (as telas dos submenus) nao manda nada."""
     GUI = ROOT / "fliperos-setup/gui"
 
@@ -22244,7 +22441,7 @@ class GuiMenuMarqueeTests(unittest.TestCase):
                 send(main)
                 self.assertEqual(lines(2), ['bg menu frontend', 'bg menu setup'])
                 # Dentro do Setup nada; de volta ao menu, o item de novo (o
-                # fliperos-pixelcade nao o reinicia).
+                # fliperos-marquee nao o reinicia).
                 send(widgets.Menu("Setup", [("video", "Video", ""), ("return", "Return", "")]))
                 send(main)
                 self.assertEqual(lines(3), ['bg menu frontend', 'bg menu setup', 'bg menu setup'])
@@ -28792,7 +28989,7 @@ class ButtonMappingTests(unittest.TestCase):
         # Games antes de Joysticks; o Controllers / Arcade panel primeiro, o Bluetooth
         # depois dele (so com um adaptador), e o Buttons layout dentro de cada controle.
         menu = (ROOT / 'fliperos-setup/screens/setup-menu.sh').read_text()
-        self.assertRegex(menu, r'"games\|Games\|[^"]+" \\\n      "joysticks\|Joysticks\|')
+        self.assertRegex(menu, r'"games\|Games\|[^"]+" \\\n      "marquee\|Marquee\|[^"]+" \\\n      "joysticks\|Joysticks\|')
         screen = (ROOT / 'fliperos-setup/screens/joysticks.sh').read_text()
         self.assertRegex(screen, r'"controllers\|Controllers / Arcade panel\|[^"]+" \\\n'
                                  r'      "\$\{bt\[@\]\}" \\\n'
@@ -29240,6 +29437,8 @@ class OsdTests(unittest.TestCase):
         self.osd.SYS_INPUT = str(Path(self.tmp.name) / 'input')
         # Os perfis da OSD num arquivo do teste.
         self.osd.PROFILES = str(Path(self.tmp.name) / 'osd-profiles.conf')
+        # Sem marquee ligado (o OSD > Marquee so no teste dele).
+        self.osd.MARQUEE = str(Path(self.tmp.name) / 'no-fliperos-marquee')
 
     MODE = {'clock': 13038, 'h': [640, 666, 727, 831], 'v': [480, 483, 489, 523], 'interlace': True}
 
@@ -29251,7 +29450,7 @@ class OsdTests(unittest.TestCase):
                    '   SR-1_640x480@60.00i  60.00*\n   640x240  60.00 +\nHDMI-A-1 disconnected (normal)\n')
         if args[1:] == ['--volume', 'state']:
             out = '80 on\n'
-        elif args[1:] == ['--settings']:
+        elif args[1:2] == ['--settings']:
             out = ('color.brightness|Colour|Brightness|number|0|-50..50:1|h\ncolor.gamma|Colour|Gamma|number|100|50..200:5|h\n'
                    'color.range|Colour|RGB range|choice|default|default=Card default;full=Full|h\n'
                    'color.reset|Colour|Back|action|||h\nlatency|System|Latency|choice|low|low=Low|h\n'
@@ -30889,6 +31088,84 @@ class OsdTests(unittest.TestCase):
         row.action()
         self.assertEqual((run / self.osd.RADAR_COMMAND).read_text(), 'radar on\n')
         self.assertNotIn('Sonar: On', self.labels(self.osd.Menu(screen, self.MODE, worker)))
+
+    def test_marquee_menu_only_with_a_marquee_and_scoreboard_only_with_a_detector(self):
+        # O OSD > Marquee: so com um marquee ligado (fliperos-marquee connected).
+        # O Scoreboard so num jogo com como captar o placar (fliperos-versus has,
+        # pelo comando do jogo). As imagens valem na hora e a arte volta ao
+        # ZeDMD com o ajuste novo (restyle); o Close sem Save nao as desfaz.
+        tool = Path(self.tmp.name) / 'tool'
+        tool.write_text('#!/bin/sh\n')
+        tool.chmod(0o755)
+        self.osd.MARQUEE = str(tool) + '-marquee'
+        self.osd.VERSUS = str(tool) + '-versus'
+        for path in (self.osd.MARQUEE, self.osd.VERSUS):
+            shutil.copy(tool, path)
+        state = {'connected': 0}
+        self.settings_extra = ('marquee_theme|Marquee|Game name|choice|decode|decode=Decode;off=Off|h\n'
+                               'marquee_intro|Marquee|NOW PLAYING 3D intro|choice|on|on=On;off=Off|h\n'
+                               'marquee_fit|Marquee|Art size|choice|contain|contain=Whole art;cover=Fill the marquee|h\n'
+                               'marquee_mode|Marquee|Colours|choice|color|color=Original;mono=Monochrome|h\n'
+                               'marquee_mono|Marquee|Monochrome colour|choice|orange|orange=Orange;cyan=Cyan|h\n'
+                               'marquee_logo|Marquee|Saturation|choice|off|off=Off;max=Max|h\n'
+                               'marquee_sat_method|Marquee|Saturation method|choice|natural|natural=Natural;hsv=HSV|h\n'
+                               'marquee_scoreboard|Marquee|Versus scoreboard|choice|on|on=On;off=Off|h\n'
+                               'versus_ft|Live screen|Scoreboard: first to (FT)|choice|0|0=Off;1=FT1|h\n'
+                               'marquee.preview|Marquee|Preview|action|||h\n')
+        plain = self.fake_run
+
+        def fake(args, timeout=30, env=None):
+            if args[0] == self.osd.MARQUEE and args[1:] == ['connected']:
+                self.calls.append(args)
+                return subprocess.CompletedProcess(args, 0 if state['connected'] else 1, '', '')
+            if args[0] == self.osd.VERSUS:
+                self.calls.append(args)
+                return subprocess.CompletedProcess(args, 0 if args[1:] == ['has', 'mame', 'sf2'] else 1, '', '')
+            return plain(args, timeout, env)
+        self.osd.run = fake
+        # Sem marquee ligado, nada.
+        self.assertNotIn('Marquee', self.labels(self.menu()[0]))
+        state['connected'] = 1
+        # Um "groovymame sf2" de verdade (o OSD le o /proc/PID/cmdline).
+        # (o sh com outro argv[0]; o "; :" o impede de virar o sleep).
+        game = subprocess.Popen(['groovymame', '-c', 'sleep 30; :', 'sf2'], executable='/bin/sh')
+        self.addCleanup(game.kill)
+        time.sleep(0.3)
+        menu, worker = self.menu({'program': 'groovymame', 'core': '', 'pid': game.pid})
+        labels = self.labels(menu)
+        self.assertIn('Marquee', labels)
+        row = menu.page['rows'][labels.index('Marquee')]
+        self.assertEqual(row.icon, ('marquee', 'PINK'))
+        self.assertIn('marquee', self.osd.Painter.ICONS)
+        row.action()
+        self.assertEqual(menu.title(), 'MARQUEE')
+        self.assertEqual(self.labels(menu), ['Game name', 'NOW PLAYING 3D intro', 'Images', 'Scoreboard',
+                                             'Replay the opening', 'Back'])
+        menu.page['rows'][3].action()
+        self.assertEqual(self.labels(menu), ['Versus scoreboard', 'First to (FT)', 'Back'])
+        menu.back()
+        menu.page['rows'][2].action()
+        # No Original a saturacao e o metodo; trocar para o monocromatico troca
+        # as linhas na hora (a cor dele no lugar), com o cursor no Colours.
+        self.assertEqual(self.labels(menu), ['Art size', 'Colours', 'Saturation', 'Saturation method', 'Back'])
+        menu.page['rows'][0].move(1)
+        worker.wait()
+        self.assertIn([self.osd.SETUP, '--setting', 'marquee_fit', 'cover'], self.calls)
+        self.assertIn([self.osd.MARQUEE, 'restyle'], self.calls)
+        self.assertEqual(menu.pending, {})
+        menu.page['rows'][1].move(1)
+        worker.wait()
+        self.assertIn([self.osd.SETUP, '--setting', 'marquee_mode', 'mono'], self.calls)
+        self.assertEqual(self.labels(menu), ['Art size', 'Colours', 'Monochrome colour', 'Back'])
+        self.assertEqual(menu.page['cursor'], 1)
+        self.assertEqual(menu.page['rows'][0].value, 'cover')
+        menu.page['rows'][1].move(-1)
+        worker.wait()
+        self.assertEqual(self.labels(menu), ['Art size', 'Colours', 'Saturation', 'Saturation method', 'Back'])
+        # Um jogo sem placar: sem o Scoreboard.
+        menu, worker = self.menu({'program': 'pcsx2', 'core': '', 'pid': os.getpid()})
+        menu.open_marquee()
+        self.assertNotIn('Scoreboard', self.labels(menu))
 
     def test_achievement_bar_runs_five_seconds_and_waits_for_the_volume(self):
         frames = []

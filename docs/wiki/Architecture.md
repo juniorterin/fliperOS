@@ -84,7 +84,7 @@ Every emulator is opened through one of them, and both refuse to run inside an X
 
 **`fliperos-kms-run`** is for what draws on KMS by itself: RetroArch and the KMS frontends. The video mode is the one from the boot, and RetroArch switches it per game on its own. Before the program starts, the wrapper:
 
-- tells the Pixelcade marquee and the game outputs (`fliperos-pixelcade launch`, `fliperos-outputs launch`) which game is opening;
+- tells the Pixelcade marquee and the game outputs (`fliperos-marquee launch`, `fliperos-outputs launch`) which game is opening;
 - for RetroArch, stacks the system configuration on top of the user's with `--appendconfig` (the FliperOS `retroarch.cfg`, the `gl` fallback for cards without OpenGL 3.2, the Button mapping, DOFLinx and the versus score);
 - turns off the extra monitors, leaving only the main one;
 - exports the console drivers: `SDL_VIDEODRIVER=kmsdrm`, `SDL_AUDIODRIVER=alsa` and Qt's `eglfs`;

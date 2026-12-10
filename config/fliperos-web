@@ -3376,7 +3376,7 @@ def stream_answer(fps, offer):
 
 
 # ── O marquee para o OBS (fase 5c) ────────────────────────────────
-# config/fliperos-pixelcade grava em $XDG_RUNTIME_DIR/fliperos-marquee o que
+# config/fliperos-marquee grava em $XDG_RUNTIME_DIR/fliperos-marquee o que
 # o marquee mostra (marquee_overlay=on); /overlay/marquee e uma pagina para o
 # Browser Source do OBS, sem login: vale a chave do endereco (/etc/fliperos).
 OVERLAY_KEY = ENV("FLIPEROS_OVERLAY_KEY", "/etc/fliperos/overlay.key")
@@ -3816,8 +3816,8 @@ def qr_svg(text):
 
 # O placar versus (config/fliperos-versus) e o first to de uma partida so
 # (Jogar FT na pagina do jogo): o N e os nomes num arquivo da sessao do
-# jogador, que o fliperos-pixelcade e o fliperos-versus leem antes do
-# fliperos.conf e que o fliperos-pixelcade apaga quando o jogo fecha.
+# jogador, que o fliperos-marquee e o fliperos-versus leem antes do
+# fliperos.conf e que o fliperos-marquee apaga quando o jogo fecha.
 VERSUS = ENV("FLIPEROS_VERSUS", BIN + "/fliperos-versus")
 VERSUS_NAME = re.compile(r"[A-Za-z0-9 ._-]{0,12}")
 
@@ -3859,7 +3859,7 @@ def versus_support(system, name):
 
 def versus_session(ft, rom=""):
     """Grava o first to desta partida (dict n, p1, p2) no arquivo da sessao do
-    jogador, com o jogo dele (rom: o nome que o fliperos-pixelcade recebe no
+    jogador, com o jogo dele (rom: o nome que o fliperos-marquee recebe no
     "end", que entao o apaga); None apaga. Devolve False com um valor invalido."""
     user = pwd.getpwnam(PLAYER)
     path = os.path.join(RUN_USER, str(user.pw_uid), "fliperos-versus.ft")
@@ -4016,7 +4016,7 @@ def versions():
             out["updates"].append({"n": int(parts[0]), "state": parts[1], "reboot": parts[2] == "yes",
                                    "title": parts[3]})
     return out
-PIXELCADE = ENV("FLIPEROS_PIXELCADE", BIN + "/fliperos-pixelcade")
+PIXELCADE = ENV("FLIPEROS_PIXELCADE", BIN + "/fliperos-marquee")
 # Uma pasta de jogos do Scraper: mame, retroarch/fbneo.
 SYSTEM_KEY = re.compile(r"[A-Za-z0-9_+-][A-Za-z0-9_.+-]*(/[A-Za-z0-9_+-][A-Za-z0-9_.+-]*)?")
 

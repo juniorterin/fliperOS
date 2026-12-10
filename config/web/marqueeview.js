@@ -90,7 +90,7 @@ function mqBuild(box) {
 
 // ── O placar ─────────────────────────────────────────────────────
 // O mesmo estado do marquee do OBS (/api/marquee/state, que o
-// fliperos-pixelcade grava com marquee_overlay=on): o placar versus no lugar
+// fliperos-marquee grava com marquee_overlay=on): o placar versus no lugar
 // da arte, o texto de abertura (os recordes) rolando uma vez e as conquistas.
 // Alem do evento versus (que o marquee do LED so manda depois da primeira
 // vitoria), o painel mostra o placar que o detector le agora (data.live),
@@ -258,7 +258,7 @@ async function mqPoll() {
     const res = await api("/api/marquee/state");
     const data = await res.json();
     if (!data.enabled && !mqTried) {
-      // Sem marquee_overlay o fliperos-pixelcade nao grava o placar: liga uma vez.
+      // Sem marquee_overlay o fliperos-marquee nao grava o placar: liga uma vez.
       mqTried = true;
       await api("/api/settings", { method: "POST", body: JSON.stringify({ key: "marquee_overlay", value: "on" }) });
     }
@@ -318,6 +318,46 @@ function mqRun(name) {
   b.style.setProperty("--delay", (-time * room / (room + textW)).toFixed(2) + "s");
 }
 
+// As cores do ZeDMD (Setup > Marquee: colorido ou monocromatico, a saturacao
+// e o metodo): o config/fliperos-dmd muda cada quadro antes de mandar ao
+// painel, entao a previa do ZeDMD passa por um filtro SVG parecido (o
+// monocromatico: o brilho de cada ponto na cor; o Vivido: o brilho de LED).
+// As cores sao as do MONO_COLORS do fliperos-dmd. O Pixelcade nao muda.
+const MQ_MONO = { orange: "ffb86c", cyan: "8be9fd", pink: "ff79c6", purple: "bd93f9", green: "50fa7b", yellow: "f1fa8c",
+  red: "ff5555", white: "f8f8f2", neoncyan: "19e3ff", magenta: "ff3eb5", gold: "ffc828", amber: "ff5800",
+  dmdred: "ff2000", phosphor: "33ff33", ice: "66ccff", blue: "3366ff", lime: "b0ff00", teal: "00ffc0",
+  violet: "9d4dff", warmwhite: "ffe8c0" };
+let mqLook = { mode: "color", mono: "orange", fit: "contain" };
+// O monocromatico na arte do jogo (os textos ficam nas cores deles). A
+// saturacao do logotipo (fliperos-dmd highlight) so o ZeDMD mostra.
+function mqLookFilter() {
+  const l = mqLook;
+  if (l.mode !== "mono") return "";
+  const ns = "http://www.w3.org/2000/svg";
+  let svg = document.getElementById("mq-look-svg");
+  if (!svg) {
+    svg = document.createElementNS(ns, "svg");
+    svg.id = "mq-look-svg";
+    svg.setAttribute("width", "0"); svg.setAttribute("height", "0");
+    svg.style.position = "absolute";
+    document.body.append(svg);
+  }
+  const node = (name, attrs) => {
+    const n = document.createElementNS(ns, name);
+    Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v));
+    return n;
+  };
+  const filter = node("filter", { id: "mq-look", "color-interpolation-filters": "sRGB" });
+  const Y = [0.299, 0.587, 0.114];
+  // O brilho (o luma com ganho, perto do maior dos tres) vezes a cor.
+  const hex = MQ_MONO[l.mono] || MQ_MONO.orange;
+  const c = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const rows = c.map((k) => Y.map((y) => (k * y * 1.4).toFixed(4)).join(" ") + " 0 0");
+  filter.append(node("feColorMatrix", { type: "matrix", values: rows.join(" ") + " 0 0 0 1 0" }));
+  svg.replaceChildren(filter);
+  return "url(#mq-look)";
+}
+
 let mqKey = "", mqStarted = false;
 function mqPaint(game) {
   document.documentElement.classList.toggle("mq-on", mq.on);
@@ -337,7 +377,16 @@ function mqPaint(game) {
   // Sem jogo, no frontend do FliperOS (ou em nenhum): o logotipo animado
   // (tools/marquee-logo-anim.py) no lugar do nome em texto, que fica de reserva.
   if (!game && (!front || front === "fliperos-frontend")) urls.push({ url: "marquee-fliperos.gif", logo: false });
+  const look = mq.device === "zedmd" && game ? mqLookFilter() : "";
   document.querySelectorAll(".mq-led").forEach((box) => {
+    // O tamanho da arte do ZeDMD (Setup > Marquee > Art size): inteira ou
+    // preenchendo o marquee (o CSS: preenchendo, como no Pixelcade); a cor
+    // (monocromatico) so na arte.
+    const art = box.querySelector(":scope > img");
+    if (art) {
+      art.style.objectFit = mq.device === "zedmd" && mqLook.fit !== "cover" ? "contain" : "";
+      art.style.filter = look;
+    }
     box.hidden = !mq.on;
     if (!mq.on) return;
     mqBuild(box);
@@ -431,7 +480,7 @@ async function mqInstall(device) {
 // ── O first to ───────────────────────────────────────────────────
 // O FT do placar versus e o nome dos dois jogadores sao ajustes do gabinete
 // (versus_ft, versus_p1, versus_p2 do fliperos.conf, lib/system.sh): o
-// config/fliperos-versus fecha a serie e o fliperos-pixelcade poe o nome e o
+// config/fliperos-versus fecha a serie e o fliperos-marquee poe o nome e o
 // WIN! no ZeDMD, no Pixelcade e no marquee do OBS. O FT e a terceira opcao do
 // "Arte | Placar": ela abre os campos, e o Salvar os grava juntos (o modo liga
 // no gabinete); Arte ou Placar o desligam. O Zerar placar volta a serie do
@@ -447,6 +496,9 @@ async function mqFtLoad() {
     const row = (k) => rows.find((r) => r.key === k) || {};
     mqFt = { ft: row("versus_ft").value || "0", p1: row("versus_p1").value || "", p2: row("versus_p2").value || "" };
     mqFtMax = Math.max(1, (row("versus_ft").options || []).length - 1) || 10;
+    mqLook = { mode: row("marquee_mode").value || "color", mono: row("marquee_mono").value || "orange",
+      fit: row("marquee_fit").value || "contain" };
+    mqKey = "";
   } catch (e) { return; }
   // O gabinete com o FT ligado: a opcao FT; desligado, um FT de antes
   // neste navegador vira o Placar.

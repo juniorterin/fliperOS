@@ -43,6 +43,7 @@ def setup():
         ("audio", "Audio Setup", "Sound card, volume and the menu sounds."),
         ("network", "Network Setup", "Wi-Fi networks and the network status."),
         ("games", "Games", "Frontend, emulators, folders, downloader and scraper."),
+        ("marquee", "Marquee", "The ZeDMD and Pixelcade: game opening, art and scoreboard."),
         ("joysticks", "Joysticks", "Button mapping, layouts, light guns and wheels."),
         ("system", "System", "Extras, latency, updates and the splash screen."),
         ("return", "Return", "Back to the FliperOS menu."),
@@ -493,8 +494,95 @@ def frontend():
     ], "fliperos", "Choose what starts when the computer turns on. Now: FliperOS frontend.")
 
 
+def marquee():
+    return Menu("Marquee", [
+        ("theme", "Game name: Decode", "How the name of the game comes in when it opens. Shows a preview."),
+        ("intro", "NOW PLAYING 3D intro (on)", "A coin rolls in and the letters of NOW PLAYING come out of it."),
+        ("show", "During the game: game art", "What stays on the marquee while the game is open."),
+        ("hiscores", "High scores (on)", "The three best scores of an arcade game when it opens."),
+        ("images", "Images", "The game art: size, colours and logo saturation."),
+        ("scoreboard", "Scoreboard", "The versus scoreboard, first to (FT) and the names of the players."),
+        ("preview", "Preview on the marquee", "Plays the opening of a game on the ZeDMD as it is set now."),
+        ("return", "Return", "Back to the Setup."),
+    ], "theme", "How a game shows on the marquee.")
+
+
+def marqueeimages():
+    return Menu("Images", [
+        ("artsize", "Art size: fill the marquee", "Whole, or filling the marquee without stretching. Shows a preview."),
+        ("colors", "Colours: Original", "Original, or one colour like a pinball DMD. Shows a preview."),
+        ("saturation", "Saturation: Medium", "Logo stronger, background darker and blurred. Shows a preview."),
+        ("satmethod", "Saturation method: Natural", "How the logo gets stronger colours. Shows a preview."),
+        ("return", "Return", "Back to Marquee."),
+    ], "artsize", "Only the game art: the names and the animations keep their colours.")
+
+
+def marqueescore():
+    return Menu("Scoreboard", [
+        ("scoreboard", "Versus scoreboard (on)", "Wins and points of each side in a versus game."),
+        ("ft", "First to (FT): FT3", "Whoever first wins this many matches gets a WIN! on the marquee."),
+        ("p1", "Player 1 name: Lucas", "The name of player 1 on the scoreboard in first to mode (empty: P1)."),
+        ("p2", "Player 2 name: Beto", "The name of player 2 on the scoreboard in first to mode (empty: P2)."),
+        ("return", "Return", "Back to Marquee."),
+    ], "scoreboard", "The score of a versus game on the marquee.")
+
+
+def marqueetheme(theme="decode", sample=0, at=0.5):
+    """Setup > Marquee > Game name; a previa ja desenhada (at: segundos dentro dela)."""
+    from widgets import MarqueePicker
+    entries = [("decode", "Decode", "Every letter spins in grey and they settle from left to right."),
+               ("wave", "Wave", "The letters spin one after the other, with a cursor under them."),
+               ("reel", "Slot reel", "Each letter rolls up like a slot machine reel and stops on the right one."),
+               ("table", "Now Playing table", "NOW PLAYING small on top and the name spinning in under it."),
+               ("alphabet", "Name entry", "The A-Z bar of a high score entry: the cursor goes to each letter, then END."),
+               ("off", "Off", "Now Playing and the name in pages, then the art (as before).")]
+    screen = MarqueePicker("Game name", entries, theme, "How the name of the game comes in on the ZeDMD when it opens.")
+    return _marquee_shown(screen, sample, at)
+
+
+def _marquee_shown(screen, sample, at):
+    """O seletor com a previa da amostra ja feita, at segundos dentro dela."""
+    import time
+    screen.sample = sample
+    screen.render((screen.theme(), screen.look(), screen.art(), sample))
+    screen.started = time.monotonic() - at
+    return screen
+
+
+def marqueelook(field="mono", value="amber", sample=0, at=1.0):
+    """Setup > Marquee > Images: o tamanho, a saturacao (logo), o metodo e a cor."""
+    from widgets import MarqueePicker
+    if field == "fit":
+        entries = [("contain", "Whole art", "All of it, with black bars when its shape is not that of the marquee."),
+                   ("cover", "Fill the marquee", "Fills the whole marquee without stretching, cut around the logo.")]
+        title, text = "Art size", "The game art on the ZeDMD."
+    elif field == "logo":
+        entries = [("off", "Off", "The art as it was drawn."),
+                   ("soft", "Soft", "The logo a little stronger, the background a little softer."),
+                   ("medium", "Medium", "The logo saturated and lit, the background darker and out of focus."),
+                   ("strong", "Strong", "Only the logo sharp and bright: the background dark, the darks black."),
+                   ("max", "Max", "The logo at full colour, the rest almost gone: darks go black.")]
+        title, text = "Saturation", "The logo of the game art standing out on the ZeDMD: more colour on it, less on the rest."
+    elif field == "mono":
+        entries = [(k, name, "One of the FliperOS colours, the ones of the menus and the logo." if i < 8 else
+                    "A classic colour of LED panels and pinball DMDs.")
+                   for i, (k, name, _) in enumerate(MarqueePicker.dmd().MONO_COLORS)]
+        title, text = "Monochrome colour", "The one colour of the game art in monochrome mode."
+    else:
+        entries = [("natural", "Natural", "Pulls the colours away from grey: every dot keeps its brightness."),
+                   ("hsv", "HSV", "Scales the saturation of every colour of the logo by the same amount."),
+                   ("vibrance", "Vibrance", "Boosts the dull colours more than the strong ones."),
+                   ("vivid", "Vivid", "Saturation plus every lit dot of the logo at full LED brightness.")]
+        title, text = "Saturation method", "How the saturation makes the colours of the logo stronger."
+    return _marquee_shown(MarqueePicker(title, entries, value, text, field), sample, at)
+
+
 SCREENS = {
-    "main": main, "live": live, "setup": setup, "video": video, "monitor": monitor,
+    "main": main, "marquee": marquee, "marqueetheme": marqueetheme, "marqueelook": marqueelook,
+    "marqueeimages": marqueeimages, "marqueescore": marqueescore,
+    "marqueefit": lambda: marqueelook("fit", "cover"), "marqueelogo": lambda: marqueelook("logo", "medium"),
+    "marqueesat": lambda: marqueelook("logo", "max"), "marqueemethod": lambda: marqueelook("sat_method", "vivid"),
+    "live": live, "setup": setup, "video": video, "monitor": monitor,
     "emulators": emulators, "power": power, "poweroff": poweroff, "install": install,
     "error": error, "wifi": wifi, "joysticks": joysticks, "players": players,
     "capture": capture, "capture8": capture8, "confirm": confirm, "confirm2": confirm2, "controllers": controllers, "player": player, "kind": kind, "panelbuttons": panelbuttons,

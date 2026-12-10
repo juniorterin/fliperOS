@@ -21,7 +21,7 @@ not see (no line, or "-") keeps its time without the FPS. Nothing with
 usage_report=0 in /etc/fliperos/fliperos.conf (Setup > System > USAGE REPORT).
 
 The game is taken from the command line the same way the Pixelcade does
-(config/fliperos-pixelcade launch): the GroovyMAME set, RetroArch's -L core,
+(config/fliperos-marquee launch): the GroovyMAME set, RetroArch's -L core,
 the last argument as the ROM, its folder under ~/roms as the system.
 """
 import json

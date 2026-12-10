@@ -80,7 +80,7 @@ A file that already exists is only replaced after you confirm, and what you send
 
 ## How it works
 
-- Every tab goes through the Setup's own functions, so the panel and the cabinet always agree: `fliperos-setup --downloader status|add|start|remove`, `--bios status|list|check [--refresh]|auto on|off` (`lib/downloader.sh`), `--romfilter` (`lib/romclean.sh`), `--scraper status|sources|systems|source|account|media|scrape|site|resume` (`lib/scraper.sh`) and `--mediapacks auto|status`, and `fliperos-emulators`, `fliperos-extras` and `fliperos-pixelcade` for Install.
+- Every tab goes through the Setup's own functions, so the panel and the cabinet always agree: `fliperos-setup --downloader status|add|start|remove`, `--bios status|list|check [--refresh]|auto on|off` (`lib/downloader.sh`), `--romfilter` (`lib/romclean.sh`), `--scraper status|sources|systems|source|account|media|scrape|site|resume` (`lib/scraper.sh`) and `--mediapacks auto|status`, and `fliperos-emulators`, `fliperos-extras` and `fliperos-marquee` for Install.
 - A site account goes to the Setup through standard input, never on a command line or in a log, and the saved password never comes back to the page.
 - The ROM filter keeps only the latest count: a new one stops the one before it.
 - An upload is written to a hidden `.part` file in the same folder and renamed at the end, so a cut upload doesn't leave a broken game under the right name. Nothing outside those folders is reachable (no `..`, no absolute paths), but links inside them work (a games folder on an external disk). The top folder is never deleted.

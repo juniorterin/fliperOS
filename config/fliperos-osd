@@ -98,6 +98,12 @@ SWITCHRES = os.environ.get("FLIPEROS_SWITCHRES", "/usr/local/bin/switchres")
 XRANDR = os.environ.get("FLIPEROS_XRANDR", "/usr/bin/xrandr")
 BUTTONS = os.environ.get("FLIPEROS_BUTTONS_TOOL", BIN + "/fliperos-buttons")
 PADKEYS = os.environ.get("FLIPEROS_PADKEYS", BIN + "/fliperos-padkeys")
+# O marquee (ZeDMD, Pixelcade) e o placar versus: o OSD > Marquee.
+MARQUEE = os.environ.get("FLIPEROS_PIXELCADE", BIN + "/fliperos-marquee")
+VERSUS = os.environ.get("FLIPEROS_VERSUS", BIN + "/fliperos-versus")
+# De onde vem o placar de um jogo, pelo programa (o mesmo do painel web).
+VERSUS_SOURCES = {"groovymame": "mame", "hbgroovymame": "mame", "fliperos-model2": "model2", "keisho": "model2",
+                  "sm2-emu": "model2", "retroarch": "retroarch"}
 GUI = os.environ.get("FLIPEROS_GUI", "/usr/local/lib/fliperos-setup/gui")
 CONF = os.environ.get("FLIPEROS_CONF", "/etc/fliperos/fliperos.conf")
 RUN_DIR = os.environ.get("FLIPEROS_OSD_DIR", "/run/fliperos-osd")
@@ -685,6 +691,30 @@ def run(args, timeout=30, env=None):
         return None
 
 
+def marquee_present():
+    """Ha um marquee (ZeDMD ou Pixelcade) ligado agora: fliperos-marquee connected."""
+    out = run([MARQUEE, "connected"], timeout=10) if os.access(MARQUEE, os.X_OK) else None
+    return bool(out) and out.returncode == 0
+
+
+def game_has_scoreboard(pid):
+    """O jogo aberto (o processo PID) tem como captar o placar versus (um
+    detector do Fightcade, o Keisho ou uma linha da tabela): fliperos-versus has,
+    pelo comando do jogo, como o painel web."""
+    try:
+        with open("/proc/%d/cmdline" % int(pid), "rb") as f:
+            argv = [a.decode(errors="replace") for a in f.read().split(b"\0") if a]
+    except (OSError, ValueError, TypeError):
+        return False
+    source = next((VERSUS_SOURCES[os.path.basename(a)] for a in argv if os.path.basename(a) in VERSUS_SOURCES), None)
+    if not source or len(argv) < 2 or not os.access(VERSUS, os.X_OK):
+        return False
+    core = argv[argv.index("-L") + 1] if "-L" in argv[:-1] else ""
+    rom = os.path.splitext(os.path.basename(argv[-1]))[0]
+    out = run([VERSUS, "has", source, rom] + ([core] if core else []), timeout=20)
+    return bool(out) and out.returncode == 0
+
+
 def process_env(pid):
     """As variaveis do programa aberto."""
     try:
@@ -1207,6 +1237,8 @@ class Menu:
         # O jogo do Media capture ({"system", "name", "title"}) e o que fazer
         # depois de fechar: "snap" ou "video" (o servico grava).
         self.capture_target = None
+        # O OSD > Marquee: ha marquee (lido na primeira vez) e o jogo tem placar.
+        self.marquee, self.scoreboard = None, False
         self.after = None
         self.stack = []
         self.geometry = None
@@ -1247,7 +1279,8 @@ class Menu:
             return "GEOMETRY " + self.geometry.key
         return {"main": "FliperOS", "config": "VIDEO CONFIGURATION", "colour": "COLOUR", "geometry": "GEOMETRY",
                 "controller": "CONTROLLER", "guncon": "GUNCON 2", "scanlines": "SCANLINES", "keys": "KEYBOARD",
-                "capture": "MEDIA CAPTURE"}.get(name, "")
+                "capture": "MEDIA CAPTURE", "marquee": "MARQUEE", "marqueeimages": "MARQUEE IMAGES",
+                "marqueescore": "SCOREBOARD"}.get(name, "")
 
     def rows_of(self, name):
         return getattr(self, "rows_" + name)()
@@ -1354,6 +1387,12 @@ class Menu:
             # A pagina dos controles: a GunCon 2 (ligada) e o controle como
             # teclado (um jogo custom, para os jogos sem joystick).
             items.append(("Controller configuration", ("pad", "CYAN"), lambda: self.open_page("controller")))
+        if self.marquee is None:
+            self.marquee = marquee_present()
+        if self.marquee:
+            # O Setup > Marquee inteiro: o nome do jogo, a abertura, as imagens e
+            # (num jogo com placar) o placar e o first to.
+            items.append(("Marquee", ("marquee", "PINK"), self.open_marquee))
         if is_game(self.screen):
             # A foto e o video do jogo para o frontend; achar o jogo na lista
             # leva um instante (o Setup), por isso o Enter e lento.
@@ -1364,9 +1403,9 @@ class Menu:
         if is_game(self.screen):
             items.append(("Quit", ("quit", "ORANGE"), lambda: self.leave("quit")))
         for label, icon, action in items:
-            row = Row("page" if label in ("Media capture", "Controller configuration") else "action", label,
+            row = Row("page" if label in ("Media capture", "Controller configuration", "Marquee") else "action", label,
                       action=action,
-                      slow=label == "Media capture")
+                      slow=label in ("Media capture", "Marquee"))
             row.icon = icon
             rows.append(row)
         return rows
@@ -1626,11 +1665,13 @@ class Menu:
         self.worker.wait()
         self.open_page("guncon")
 
-    def settings_rows(self, wanted, pretty=lambda key: str):
+    def settings_rows(self, wanted, pretty=lambda key: str, setter=None, settings=None):
         """As linhas de numero e de escolha do --settings cujas chaves passam
-        em wanted(chave); cada mudanca vale na hora (fliperos-setup --setting)."""
+        em wanted(chave); cada mudanca vale na hora (fliperos-setup --setting).
+        setter(chave): o que a mudanca faz (sem ele, a do perfil de video)."""
         rows = []
-        settings = parse_settings(self.settings_text())
+        setter = setter or self.setter
+        settings = settings if settings is not None else parse_settings(self.settings_text())
         for key, row in settings.items():
             if not wanted(key) or row["type"] == "action":
                 continue
@@ -1639,12 +1680,98 @@ class Menu:
                 if limits:
                     low, high, step = limits
                     rows.append(Row("number", row["label"], int(float(row["value"] or 0)), int(low), int(high),
-                                    int(step), pretty=pretty(key), change=self.setter(key)))
+                                    int(step), pretty=pretty(key), change=setter(key)))
                     rows[-1].key = key
             elif row["type"] == "choice":
                 rows.append(Row("choice", row["label"], row["value"], options=choice_options(row["options"]),
-                                change=self.setter(key)))
+                                change=setter(key)))
+                rows[-1].key = key
         return rows
+
+    # ── Marquee (o Setup > Marquee no OSD) ──
+    MARQUEE_KEYS = ("marquee_theme", "marquee_intro", "marquee_show", "marquee_hiscores")
+    MARQUEE_IMAGE_KEYS = ("marquee_fit", "marquee_mode", "marquee_logo", "marquee_sat_method", "marquee_mono")
+    MARQUEE_SCORE_KEYS = ("marquee_scoreboard", "versus_ft")
+
+    def open_marquee(self):
+        """O Marquee: o placar so num jogo que tem como capta-lo (fliperos-versus
+        has), por isso o Enter e lento."""
+        self.worker.wait()
+        self.scoreboard = is_game(self.screen) and game_has_scoreboard(self.screen.get("pid"))
+        self.open_page("marquee")
+
+    def marquee_settings(self):
+        """So as linhas do Marquee (fliperos-setup --settings marquee): na hora."""
+        return parse_settings(self.settings_text("marquee"))
+
+    def marquee_setter(self, after=None):
+        """Os ajustes do marquee nao sao do perfil de video: valem na hora, e o
+        Close sem Save nao os desfaz. after: o evento do marquee depois (restyle:
+        a arte do jogo aberto de novo, com o ajuste novo)."""
+        def make(key):
+            def change(value):
+                def apply():
+                    apply_setting(key, value)
+                    if after:
+                        run([MARQUEE, after], timeout=20)
+                self.worker.put("marquee-" + key, apply)
+            return change
+        return make
+
+    def rows_marquee(self):
+        # O Durante o jogo (arte | nome) troca o que esta no ZeDMD na hora: o restyle
+        # redesenha o jogo aberto; os outros so valem na proxima abertura.
+        plain, restyle = self.marquee_setter(), self.marquee_setter("restyle")
+        rows = self.settings_rows(lambda key: key in self.MARQUEE_KEYS, settings=self.marquee_settings(),
+                                  setter=lambda key: (restyle if key == "marquee_show" else plain)(key))
+        rows.append(Row("page", "Images", action=lambda: self.open_page("marqueeimages"), slow=True))
+        if self.scoreboard:
+            rows.append(Row("page", "Scoreboard", action=lambda: self.open_page("marqueescore"), slow=True))
+        rows.append(Row("action", "Replay the opening", action=self.replay_marquee))
+        rows.append(Row("action", "Back", action=self.back))
+        return rows
+
+    def rows_marqueeimages(self, settings=None):
+        """So a arte do jogo: o tamanho, as cores e, no Original, a saturacao e o
+        metodo dela; no monocromatico, a cor dele. Cada mudanca aparece no ZeDMD
+        na hora; mudar Colours troca as linhas (com as do --settings, a mao)."""
+        settings = settings if settings is not None else self.marquee_settings()
+        mono = settings.get("marquee_mode", {}).get("value") == "mono"
+        hidden = ("marquee_logo", "marquee_sat_method") if mono else ("marquee_mono",)
+        base = self.marquee_setter("restyle")
+
+        def setter(key):
+            change = base(key)
+
+            def remember(value):
+                change(value)
+                if key in settings:
+                    settings[key]["value"] = value
+                if key == "marquee_mode":
+                    rows = self.rows_marqueeimages(settings)
+                    at = next((i for i, row in enumerate(rows) if getattr(row, "key", "") == key), 0)
+                    self.page.update(rows=rows, cursor=at)
+                    self.dirty = True
+            return remember
+        rows = self.settings_rows(lambda key: key in self.MARQUEE_IMAGE_KEYS and key not in hidden,
+                                  settings=settings, setter=setter)
+        rows.append(Row("action", "Back", action=self.back))
+        return rows
+
+    def rows_marqueescore(self):
+        """O placar versus e o first to (os nomes sao do Setup e do painel web:
+        aqui nao ha teclado)."""
+        rows = self.settings_rows(lambda key: key in self.MARQUEE_SCORE_KEYS, settings=self.marquee_settings(), setter=self.marquee_setter())
+        for row in rows:
+            if row.label.startswith("Scoreboard: "):
+                row.label = row.label[len("Scoreboard: "):].capitalize().replace("(ft)", "(FT)")
+        rows.append(Row("action", "Back", action=self.back))
+        return rows
+
+    def replay_marquee(self):
+        """A abertura do jogo aberto de novo no marquee, com o tema de agora."""
+        self.put_task("marquee-now", lambda: run([MARQUEE, "now"], timeout=30))
+        self.status = "MARQUEE"
 
     def rows_colour(self):
         rows = self.settings_rows(lambda key: key.startswith("color."), pretty_color)
@@ -1682,9 +1809,10 @@ class Menu:
             Row("action", "Back", action=self.back),
         ]
 
-    def settings_text(self):
-        """Os ajustes do Setup, os mesmos do painel web."""
-        out = run([SETUP, "--settings"], timeout=20)
+    def settings_text(self, group=None):
+        """Os ajustes do Setup, os mesmos do painel web (group: so os de um grupo,
+        "marquee", que sai na hora; a lista inteira leva uns segundos)."""
+        out = run([SETUP, "--settings"] + ([group] if group else []), timeout=20)
         return out.stdout if out else ""
 
     # O que as linhas fazem.
@@ -2477,6 +2605,8 @@ class Painter:
         # Uma camera (Media capture, Thumbnail) e uma tira de filme (Preview video).
         "camera": ("........", "..###...", "########", "###..###", "##.##.##", "##.##.##", "###..###", "########"),
         "film": ("########", "#.#..#.#", "########", "#......#", "#......#", "########", "#.#..#.#", "########"),
+        # Um painel de pontos de LED num pe (Marquee).
+        "marquee": ("........", "########", "#.#.#.##", "##.#.#.#", "#.#.#.##", "########", "...##...", "..####.."),
         # Uma engrenagem (Configuration).
         "gear": ("...##...", "#.####.#", ".######.", "###..###", "###..###", ".######.", "#.####.#", "...##..."),
     }
@@ -3325,6 +3455,8 @@ def shot(page, path):
         when = float(os.environ.get("FLIPEROS_OSD_SHOT_TIME", "1.5"))
         canvas = painter.fit(lambda: painter.achievement_bar(title, when, "capture"), mode)
     else:
+        # FLIPEROS_OSD_SHOT_SCORE=1: o Marquee de um jogo com placar versus.
+        menu.scoreboard = os.environ.get("FLIPEROS_OSD_SHOT_SCORE") == "1"
         if page not in ("main", "online-menu"):
             menu.open_page(page)
             if page == "capture":

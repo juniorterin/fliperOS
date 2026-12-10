@@ -349,8 +349,9 @@ main() {
       return 0
       ;;
     --settings)
-      # Os ajustes que o painel web mostra (lib/system.sh).
-      settings_list
+      # Os ajustes que o painel web mostra (lib/system.sh); "marquee": so os do
+      # Setup > Marquee e do placar (o OSD > Marquee, sem esperar a lista toda).
+      if [[ ${2:-} == marquee ]]; then settings_list_marquee all; else settings_list; fi
       return 0
       ;;
     --setting)

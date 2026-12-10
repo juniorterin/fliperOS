@@ -80,14 +80,89 @@ cabinet_name_set() {
 # tela, e o caminho de volta. O driver de video fica so no Setup: a troca
 # pede uma confirmacao na tela (amd_driver_trial).
 
-# marquee_overlay_enabled: o marquee do jogo para o OBS (config/fliperos-pixelcade
+# marquee_overlay_enabled: o marquee do jogo para o OBS (config/fliperos-marquee
 # grava o estado, o painel web mostra a pagina).
 marquee_overlay_enabled() {
   [[ $(conf_get marquee_overlay 2> /dev/null) == on ]]
 }
 
+# O marquee (Setup > Marquee): o tema do nome do jogo que abre no ZeDMD
+# (config/fliperos-dmd), a abertura NOW PLAYING em 3D, o que fica durante o
+# jogo, os recordes e o placar versus (config/fliperos-marquee). Chaves
+# marquee_theme, marquee_intro, marquee_show, marquee_hiscores e
+# marquee_scoreboard do fliperos.conf.
+MARQUEE_CMD=${MARQUEE_CMD:-${FLIPEROS_BIN:-/opt/fliperos/bin}/fliperos-marquee}
+
+# marquee_themes: "tema|nome|o que faz", o padrao primeiro.
+marquee_themes() {
+  printf '%s\n' \
+    "decode|Decode|Every letter spins in grey and they settle from left to right." \
+    "wave|Wave|The letters spin one after the other, with a cursor under them." \
+    "reel|Slot reel|Each letter rolls up like a slot machine reel and stops on the right one." \
+    "table|Now Playing table|NOW PLAYING small on top and the name spinning in under it." \
+    "alphabet|Name entry|The A-Z bar of a high score entry: the cursor goes to each letter, then END."
+}
+
+# marquee_colors: "cor|nome" do modo monocromatico, as do FliperOS primeiro (a
+# interface e a abertura), depois as de LED e DMD. As mesmas do MONO_COLORS do
+# config/fliperos-dmd.
+marquee_colors() {
+  printf '%s\n' "orange|Orange" "cyan|Cyan" "pink|Pink" "purple|Purple" "green|Green" "yellow|Yellow" \
+    "red|Red" "white|White" "neoncyan|Neon cyan" "magenta|Magenta" "gold|Gold" "amber|Pinball amber" \
+    "dmdred|DMD red" "phosphor|Phosphor green" "ice|Ice blue" "blue|Blue" "lime|Lime" "teal|Teal" \
+    "violet|Violet" "warmwhite|Warm white"
+}
+
+# marquee_sat_methods: "metodo|nome|o que faz": como a saturacao deixa o
+# logotipo mais forte (config/fliperos-dmd saturate).
+marquee_sat_methods() {
+  printf '%s\n' \
+    "natural|Natural|Pulls the colours away from grey: every dot keeps its brightness." \
+    "hsv|HSV|Scales the saturation of every colour of the logo by the same amount." \
+    "vibrance|Vibrance|Boosts the dull colours more than the strong ones." \
+    "vivid|Vivid|Saturation plus every lit dot of the logo at full LED brightness."
+}
+
+# marquee_logo_levels: "nivel|nome|o que faz" da saturacao (o destaque do
+# logotipo na arte; Strong e Max tambem levam o escuro ate o preto).
+marquee_logo_levels() {
+  printf '%s\n' \
+    "off|Off|The art as it was drawn." \
+    "soft|Soft|The logo a little stronger, the background a little softer." \
+    "medium|Medium|The logo saturated and lit, the background darker and out of focus." \
+    "strong|Strong|Only the logo sharp and bright: the background dark, the darks black." \
+    "max|Max|The logo at full colour, the rest almost gone: darks go black."
+}
+
+# marquee_get theme|intro|show|hiscores|scoreboard|mode|mono|sat_method|fit|logo:
+# o valor (ou o padrao).
+marquee_get() {
+  local value
+  value=$(conf_get "marquee_$1" 2> /dev/null) || value=""
+  case $1 in
+    theme)
+      if [[ $value != off ]] && ! marquee_themes | cut -d'|' -f1 | grep -qx -- "$value"; then value=decode; fi
+      ;;
+    show) [[ $value == title ]] || value=art ;;
+    mode) [[ $value == mono ]] || value=color ;;
+    mono) marquee_colors | cut -d'|' -f1 | grep -qx -- "$value" || value=orange ;;
+    sat_method) marquee_sat_methods | cut -d'|' -f1 | grep -qx -- "$value" || value=natural ;;
+    fit) [[ $value == cover ]] || value=contain ;;
+    logo) marquee_logo_levels | cut -d'|' -f1 | grep -qx -- "$value" || value=off ;;
+    *) [[ $value == off ]] || value=on ;;
+  esac
+  printf '%s\n' "$value"
+}
+
+# marquee_preview [TEMA [on|off]]: a abertura de um jogo no ZeDMD, em segundo
+# plano (sem TEMA, o do fliperos.conf).
+marquee_preview() {
+  [[ -x $MARQUEE_CMD ]] || return 0
+  "$MARQUEE_CMD" bg preview "$@" > /dev/null 2>&1 || true
+}
+
 # O first to do placar versus (versus_ft=, config/fliperos-versus) e o nome
-# de cada jogador nele (versus_p1=, versus_p2=; o config/fliperos-pixelcade
+# de cada jogador nele (versus_p1=, versus_p2=; o config/fliperos-marquee
 # os poe no marquee).
 VERSUS_FT_MAX=10
 VERSUS_NAME_MAX=12
@@ -111,6 +186,51 @@ settings_opts() {
 
 # O Qt WebEngine do motor das telas em HTML (gui/fliperos-ui-shell).
 UI_ENGINE_LIB=${FLIPEROS_QTWEBENGINE:-/usr/lib/python3/dist-packages/PyQt5/QtWebEngine.abi3.so}
+
+# settings_list_marquee: as linhas do Setup > Marquee e do placar versus, as
+# mesmas do settings_list. Sozinhas (fliperos-setup --settings marquee), na
+# hora: o OSD > Marquee abre sem esperar a lista inteira (uns 9 s no gabinete).
+settings_list_marquee() {
+  local opts value
+  # ── Setup > Marquee (o ZeDMD: config/fliperos-dmd; os eventos: config/fliperos-marquee) ──
+  printf 'marquee_theme|Marquee|Game name|choice|%s|%s;off=Off|How the name of the game comes in on the ZeDMD when it opens, letter by letter like a high score entry. Off: Now Playing and the name, then the art.\n' \
+    "$(marquee_get theme)" "$(marquee_themes | cut -d'|' -f1,2 | settings_opts)"
+  printf 'marquee_intro|Marquee|NOW PLAYING 3D intro|choice|%s|on=On;off=Off|Before the name, a 3D NOW PLAYING: a coin rolls in and the letters come out of it, spinning.\n' \
+    "$(marquee_get intro)"
+  printf 'marquee_show|Marquee|During the game|choice|%s|art=Game art;title=Game name|What stays on the marquee while the game is open: its art (the name when it has none) or its name.\n' \
+    "$(marquee_get show)"
+  printf 'marquee_hiscores|Marquee|High scores|choice|%s|on=On;off=Off|The three best scores of an arcade game when it opens (hi2txt).\n' \
+    "$(marquee_get hiscores)"
+  printf 'marquee_scoreboard|Marquee|Versus scoreboard|choice|%s|on=On;off=Off|In a versus game the marquee shows the wins and the points of each side; the first to (FT) needs it.\n' \
+    "$(marquee_get scoreboard)"
+  printf 'marquee_fit|Marquee|Art size|choice|%s|contain=Whole art;cover=Fill the marquee|The game art on the ZeDMD: whole, with black bars when its shape is not 4:1, or filling the whole marquee without stretching (the cut follows the logo).\n' \
+    "$(marquee_get fit)"
+  # Colours decide o resto: no Original a saturacao e o metodo dela (a arte
+  # colorida); no monocromatico, a cor dele.
+  printf 'marquee_mode|Marquee|Colours|choice|%s|color=Original;mono=Monochrome|The game art on the ZeDMD in its own colours, or in one colour like a pinball DMD (the brightness of each dot in the colour chosen).\n' \
+    "$(marquee_get mode)"
+  if [[ $(marquee_get mode) == mono || ${1:-} == all ]]; then
+    printf 'marquee_mono|Marquee|Monochrome colour|choice|%s|%s|The colour of the monochrome mode: first the FliperOS ones, then LED and DMD classics.\n' \
+      "$(marquee_get mono)" "$(marquee_colors | settings_opts)"
+  fi
+  if [[ $(marquee_get mode) != mono || ${1:-} == all ]]; then
+    printf 'marquee_logo|Marquee|Saturation|choice|%s|%s|Makes the logo of the game art stand out on the ZeDMD: the logo more saturated and lit, the background darker and out of focus (Strong and Max: the darks go black).\n' \
+      "$(marquee_get logo)" "$(marquee_logo_levels | cut -d'|' -f1,2 | settings_opts)"
+    printf 'marquee_sat_method|Marquee|Saturation method|choice|%s|%s|How the saturation makes the colours of the logo stronger.\n' \
+      "$(marquee_get sat_method)" "$(marquee_sat_methods | cut -d'|' -f1,2 | settings_opts)"
+  fi
+  printf 'marquee.preview|Marquee|Preview on the marquee|action|||Plays the opening of a game on the ZeDMD as it is set now.\n'
+  # O first to do placar versus (config/fliperos-versus): quem chega a N
+  # vitorias aparece no marquee com WIN! e a serie recomeca.
+  opts="0=Off"
+  for value in $(seq 1 "$VERSUS_FT_MAX"); do opts+=";$value=FT$value"; done
+  printf 'versus_ft|Live screen|Scoreboard: first to (FT)|choice|%s|%s|In a versus game with a scoreboard, the first player to win this many matches gets their name and WIN! on the marquee, and a new set starts from 0 x 0.\n' \
+    "$(versus_ft_get)" "$opts"
+  printf 'versus_p1|Live screen|Scoreboard: player 1 name|text|%s|%s|The name of player 1 on the marquee scoreboard in first to mode, up to %s letters (empty: P1).\n' \
+    "$(conf_get versus_p1 2> /dev/null)" "$VERSUS_NAME_MAX" "$VERSUS_NAME_MAX"
+  printf 'versus_p2|Live screen|Scoreboard: player 2 name|text|%s|%s|The name of player 2 on the marquee scoreboard in first to mode, up to %s letters (empty: P2).\n' \
+    "$(conf_get versus_p2 2> /dev/null)" "$VERSUS_NAME_MAX" "$VERSUS_NAME_MAX"
+}
 
 settings_list() {
   local name desc key label state allowed help opts min max step entry monitor res value
@@ -236,16 +356,7 @@ settings_list() {
   fi
   printf 'marquee_overlay|Live screen|Marquee overlay for OBS|choice|%s|off=Off;on=On|The marquee of the game on screen as a page for an OBS Browser Source (the address is on the Live page of the panel).\n' \
     "$(marquee_overlay_enabled && echo on || echo off)"
-  # O first to do placar versus (config/fliperos-versus): quem chega a N
-  # vitorias aparece no marquee com WIN! e a serie recomeca.
-  opts="0=Off"
-  for value in $(seq 1 "$VERSUS_FT_MAX"); do opts+=";$value=FT$value"; done
-  printf 'versus_ft|Live screen|Scoreboard: first to (FT)|choice|%s|%s|In a versus game with a scoreboard, the first player to win this many matches gets their name and WIN! on the marquee, and a new set starts from 0 x 0.\n' \
-    "$(versus_ft_get)" "$opts"
-  printf 'versus_p1|Live screen|Scoreboard: player 1 name|text|%s|%s|The name of player 1 on the marquee scoreboard in first to mode, up to %s letters (empty: P1).\n' \
-    "$(conf_get versus_p1 2> /dev/null)" "$VERSUS_NAME_MAX" "$VERSUS_NAME_MAX"
-  printf 'versus_p2|Live screen|Scoreboard: player 2 name|text|%s|%s|The name of player 2 on the marquee scoreboard in first to mode, up to %s letters (empty: P2).\n' \
-    "$(conf_get versus_p2 2> /dev/null)" "$VERSUS_NAME_MAX" "$VERSUS_NAME_MAX"
+  settings_list_marquee
   # ── System (Setup > System, e o Frontend de Setup > Games) ──
   name=$(cabinet_name_py default 2> /dev/null) || name=""
   printf 'cabinet_name|System|Cabinet name|text|%s|%s|The name the other cabinets on the network see in party and link play. Up to %s letters and numbers; empty: %s.\n' \
@@ -364,10 +475,10 @@ settings_set() {
       # para os arquivos do ES-DE continuarem dele.
       # E o jogo que ja esta aberto (ligado no meio de uma live): sem
       # isto, a pagina so mostrava algo no proximo jogo.
-      if [[ $value == on && -x $FLIPEROS_BIN/fliperos-pixelcade ]]; then
-        runuser -u "$FLIPEROS_USER" -- "$FLIPEROS_BIN/fliperos-pixelcade" frontends >> "$FLIPEROS_LOG" 2>&1 || true
+      if [[ $value == on && -x $FLIPEROS_BIN/fliperos-marquee ]]; then
+        runuser -u "$FLIPEROS_USER" -- "$FLIPEROS_BIN/fliperos-marquee" frontends >> "$FLIPEROS_LOG" 2>&1 || true
         runuser -u "$FLIPEROS_USER" -- env XDG_RUNTIME_DIR="/run/user/$(id -u "$FLIPEROS_USER")" \
-          "$FLIPEROS_BIN/fliperos-pixelcade" now >> "$FLIPEROS_LOG" 2>&1 || true
+          "$FLIPEROS_BIN/fliperos-marquee" now >> "$FLIPEROS_LOG" 2>&1 || true
       fi
       # Os detectores de placar do Fightcade (config/fliperos-versus) so eram
       # baixados ao instalar o Pixelcade ou o ZeDMD: sem eles o marquee e a
@@ -418,6 +529,40 @@ settings_set() {
     video.previous)
       video_previous_restore || return 2
       settings_video
+      ;;
+    marquee_theme)
+      [[ $value == off ]] || marquee_themes | cut -d'|' -f1 | grep -qx -- "$value" || return 2
+      conf_set marquee_theme "$value"
+      ;;
+    marquee_show)
+      [[ $value == art || $value == title ]] || return 2
+      conf_set marquee_show "$value"
+      ;;
+    marquee_intro | marquee_hiscores | marquee_scoreboard)
+      [[ $value == on || $value == off ]] || return 2
+      conf_set "$key" "$value"
+      ;;
+    marquee_mode)
+      [[ $value == color || $value == mono ]] || return 2
+      conf_set marquee_mode "$value"
+      ;;
+    marquee_fit)
+      [[ $value == contain || $value == cover ]] || return 2
+      conf_set marquee_fit "$value"
+      ;;
+    marquee_logo)
+      marquee_logo_levels | cut -d'|' -f1 | grep -qx -- "$value" || return 2
+      conf_set marquee_logo "$value"
+      ;;
+    marquee_mono | marquee_sat_method)
+      case $key in
+        marquee_mono) marquee_colors ;;
+        *) marquee_sat_methods ;;
+      esac | cut -d'|' -f1 | grep -qx -- "$value" || return 2
+      conf_set "$key" "$value"
+      ;;
+    marquee.preview)
+      marquee_preview
       ;;
     versus_ft)
       [[ $value =~ ^[0-9]+$ ]] && ((value <= VERSUS_FT_MAX)) || return 2

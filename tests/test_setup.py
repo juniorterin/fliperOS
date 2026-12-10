@@ -1886,6 +1886,102 @@ class WebVideoSettingsTests(Base):
         self.env.out("settings_set cabinet_name ''", self.envs)
         self.assertNotIn("cabinet_name=", self.conf())
 
+    def hand_edit(self, **values):
+        """Troca linhas do fliperos.conf como uma edicao a mao (o conf_get le a primeira)."""
+        path = self.env.etc / "fliperos.conf"
+        lines = [line for line in path.read_text().splitlines() if line.split("=")[0] not in values]
+        path.write_text("\n".join(lines + ["%s=%s" % kv for kv in values.items()]) + "\n")
+
+    def test_marquee_settings(self):
+        # Setup > Marquee (e o painel web): o tema do nome do jogo (decode o
+        # padrao), a abertura 3D, o que fica no jogo, os recordes e o placar.
+        rows = self.rows()
+        self.assertEqual(rows["marquee_theme"][1:5], ["Marquee", "Game name", "choice", "decode"])
+        self.assertEqual(rows["marquee_theme"][5],
+                         "decode=Decode;wave=Wave;reel=Slot reel;table=Now Playing table;alphabet=Name entry;off=Off")
+        self.assertEqual([rows[k][4] for k in ("marquee_intro", "marquee_show", "marquee_hiscores", "marquee_scoreboard")],
+                         ["on", "art", "on", "on"])
+        self.assertEqual(rows["marquee.preview"][3], "action")
+        for line in ("marquee_theme reel", "marquee_intro off", "marquee_show title", "marquee_hiscores off",
+                     "marquee_scoreboard off"):
+            self.env.out("settings_set " + line, self.envs)
+        for line in ("marquee_theme=reel\n", "marquee_intro=off\n", "marquee_show=title\n", "marquee_hiscores=off\n",
+                     "marquee_scoreboard=off\n"):
+            self.assertIn(line, self.conf())
+        self.assertEqual(self.rows()["marquee_theme"][4], "reel")
+        self.env.out("settings_set marquee_theme off", self.envs)
+        self.assertEqual(self.rows()["marquee_theme"][4], "off")
+        for line in ("marquee_theme bogus", "marquee_theme ''", "marquee_show both", "marquee_intro yes",
+                     "marquee_scoreboard 1"):
+            self.assertEqual(self.env.run("settings_set " + line, self.envs).returncode, 2, line)
+        # Um valor estranho a mao no fliperos.conf: o padrao.
+        self.hand_edit(marquee_theme="nonsense")
+        self.assertEqual(self.rows()["marquee_theme"][4], "decode")
+
+    def test_marquee_colour_settings(self):
+        # As cores do ZeDMD: colorido ou monocromatico, 20 cores (as do FliperOS
+        # primeiro), e a saturacao do logotipo com o metodo dela. As cores sao as
+        # mesmas do config/fliperos-dmd (MONO_COLORS).
+        # No Original (o padrao) a saturacao e o metodo; no monocromatico, a cor.
+        rows = self.rows()
+        self.assertNotIn("marquee_saturation", rows)
+        self.assertNotIn("marquee_mono", rows)
+        self.assertEqual(rows["marquee_mode"][5], "color=Original;mono=Monochrome")
+        self.assertEqual([rows[k][4] for k in ("marquee_mode", "marquee_sat_method")], ["color", "natural"])
+        self.env.out("settings_set marquee_mode mono", self.envs)
+        rows = self.rows()
+        self.assertNotIn("marquee_logo", rows)
+        self.assertNotIn("marquee_sat_method", rows)
+        self.assertEqual(rows["marquee_mono"][4], "orange")
+        # O OSD (--settings marquee) recebe todas e esconde ele mesmo.
+        every = self.env.out("settings_list_marquee all", self.envs)
+        for key in ("marquee_mono", "marquee_logo", "marquee_sat_method"):
+            self.assertIn("\n" + key + "|", every)
+        colours = [o.split("=")[0] for o in rows["marquee_mono"][5].split(";")]
+        self.env.out("settings_set marquee_mode color", self.envs)
+        rows = self.rows()
+        self.assertEqual(len(colours), 20)
+        self.assertEqual(colours[:8], ["orange", "cyan", "pink", "purple", "green", "yellow", "red", "white"])
+        dmd = (ROOT / "config" / "fliperos-dmd").read_text()
+        # A previa do painel web (marqueeview.js MQ_MONO) com as mesmas cores.
+        web = re.search(r"const MQ_MONO = \{(.*?)\};", (ROOT / "config" / "web" / "marqueeview.js").read_text(), re.S)
+        web = dict(re.findall(r'(\w+): "([0-9a-f]{6})"', web.group(1)))
+        self.assertEqual(list(web), colours)
+        for name in colours:
+            self.assertIn("('%s', " % name, dmd)
+            rgb = re.search(r"\('%s', '[^']+', \((0x\w\w), (0x\w\w), (0x\w\w)\)\)" % name, dmd).groups()
+            self.assertEqual("".join("%02x" % int(v, 16) for v in rgb), web[name], name)
+        self.assertEqual([o.split("=")[0] for o in rows["marquee_sat_method"][5].split(";")],
+                         ["natural", "hsv", "vibrance", "vivid"])
+        for line in ("marquee_mono amber", "marquee_sat_method vivid"):
+            self.env.out("settings_set " + line, self.envs)
+        rows = self.rows()
+        self.assertEqual(rows["marquee_sat_method"][4], "vivid")
+        self.env.out("settings_set marquee_mode mono", self.envs)
+        self.assertEqual(self.rows()["marquee_mono"][4], "amber")
+        self.env.out("settings_set marquee_mode color", self.envs)
+        for line in ("marquee_mode grey", "marquee_mono beige", "marquee_saturation 150", "marquee_sat_method ''",
+                     "marquee_sat_method lab"):
+            self.assertEqual(self.env.run("settings_set " + line, self.envs).returncode, 2, line)
+        # A arte: inteira (o padrao) ou preenchendo o marquee, e a saturacao (o
+        # destaque do logotipo), logo antes do metodo dela.
+        self.assertEqual((rows["marquee_fit"][4], rows["marquee_logo"][4]), ("contain", "off"))
+        self.assertEqual(rows["marquee_fit"][5], "contain=Whole art;cover=Fill the marquee")
+        self.assertEqual(rows["marquee_logo"][2], "Saturation")
+        self.assertEqual(rows["marquee_logo"][5], "off=Off;soft=Soft;medium=Medium;strong=Strong;max=Max")
+        keys = list(rows)
+        self.assertEqual(keys.index("marquee_sat_method"), keys.index("marquee_logo") + 1)
+        self.env.out("settings_set marquee_fit cover", self.envs)
+        self.env.out("settings_set marquee_logo max", self.envs)
+        self.assertIn("marquee_fit=cover\n", self.conf())
+        self.assertIn("marquee_logo=max\n", self.conf())
+        for line in ("marquee_fit stretch", "marquee_logo huge"):
+            self.assertEqual(self.env.run("settings_set " + line, self.envs).returncode, 2, line)
+        self.hand_edit(marquee_mono="nonsense", marquee_logo="7")
+        self.assertEqual(self.rows()["marquee_logo"][4], "off")
+        self.hand_edit(marquee_mode="mono")
+        self.assertEqual(self.rows()["marquee_mono"][4], "orange")
+
     def test_scoreboard_first_to_and_player_names(self):
         rows = self.rows()
         self.assertEqual(rows["versus_ft"][1:5], ["Live screen", "Scoreboard: first to (FT)", "choice", "0"])
@@ -12352,7 +12448,7 @@ class SetupGroupsTests(Base):
                 self.assertIn("      %s) " % value, body, name)
         # Imagem, som, rede, jogos, controles e o resto do sistema.
         self.assertEqual(order["screen_setup_menu"],
-                         ["video", "audio", "network", "games", "joysticks", "system", "cloud", "return"])
+                         ["video", "audio", "network", "games", "marquee", "joysticks", "system", "cloud", "return"])
         # Na ordem de por jogos no gabinete.
         self.assertEqual(order["screen_setup_games"], ["emulators", "frontend", "extras", "custom", "folders", "downloader", "cleaner",
                                                        "scraper", "romlist", "return"])
@@ -12437,9 +12533,9 @@ class ExtrasScreenTests(Base):
         calls = self.env.dir / "extras.calls"
         self.env.stub("fliperos-extras", 'case $1 in list) echo "pixelcade|1|Pixelcade (LED/LCD marquee)" ;; '
                       'installed) exit 0 ;; *) echo "extras $*" >> %s ;; esac' % calls)
-        self.env.stub("fliperos-pixelcade", 'echo "pixelcade $*" >> %s' % calls)
+        self.env.stub("fliperos-marquee", 'echo "pixelcade $*" >> %s' % calls)
         env = dict(EXTRAS_CMD=str(self.env.bin / "fliperos-extras"),
-                   PIXELCADE_CMD=str(self.env.bin / "fliperos-pixelcade"), MENU_COUNT=str(self.env.dir / "menu.count"))
+                   PIXELCADE_CMD=str(self.env.bin / "fliperos-marquee"), MENU_COUNT=str(self.env.dir / "menu.count"))
         r = self.env.run("""
             source %s/lib/ui.sh
             source %s/lib/extras.sh

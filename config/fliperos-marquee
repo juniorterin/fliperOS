@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# Pixelcade (pixelcade.org): o marquee de LED ou LCD do gabinete mostra o
-# jogo selecionado no frontend e o jogo aberto.
+# O marquee do gabinete: leva os eventos (o jogo selecionado no frontend, o
+# jogo aberto, o placar, as conquistas) a todos os marquees ligados: o
+# Pixelcade (LED ou LCD), o ZeDMD (config/fliperos-dmd desenha), o DOFLinx e o
+# marquee do painel web/OBS. Antes se chamava fliperos-pixelcade (o nome
+# continua como um link, fliperos-rootfs.sh).
+#
+# Pixelcade (pixelcade.org):
 #
 # Quem fala com o marquee pela USB e o pixelweb, programa de codigo fechado
 # do Pixelcade, com uma API REST em localhost:8080. Ele e a arte nao vem na
@@ -25,38 +30,41 @@
 # Extras > ZeDMD baixou o dmdserver (libdmdutil) para ~/zedmd: o
 # fliperos-dmd desenha a imagem e o fliperos-zedmd.service abre o servidor.
 #
-#   fliperos-pixelcade fetch [--progress]          baixa o pixelweb, a arte e o hi2txt (de novo: atualiza)
-#   fliperos-pixelcade artpack CODIGO [--progress] instala o pacote de arte pago do Pixelcade (o codigo da compra)
-#   fliperos-pixelcade installed                   status 0 se o pixelweb esta baixado
-#   fliperos-pixelcade daemon                      o servico: liga os frontends e abre o pixelweb
-#   fliperos-pixelcade fetch-zedmd [--progress]    baixa o dmdserver do ZeDMD
-#   fliperos-pixelcade zedmd-installed             status 0 se o dmdserver e o Pillow estao la
-#   fliperos-pixelcade zedmd-daemon                o servico do ZeDMD: abre o dmdserver
-#   fliperos-pixelcade fetch-doflinx [--progress]  baixa o DOFLinx (efeitos durante o jogo)
-#   fliperos-pixelcade doflinx-installed           status 0 se o DOFLinx esta baixado
-#   fliperos-pixelcade doflinx-daemon              o servico do DOFLinx
-#   fliperos-pixelcade frontends                   scripts do ES-DE e plugin do Attract-Mode Plus
-#   fliperos-pixelcade launch PROGRAMA [ARGS...]   o jogo da linha de comando, se houver
-#   fliperos-pixelcade now                         o jogo que ja esta aberto (o marquee do OBS ligado no meio dele)
-#   fliperos-pixelcade esde EVENTO [ARGS...]       os argumentos de um evento do ES-DE
-#   fliperos-pixelcade attract EMULADOR ROM        o jogo selecionado no Attract-Mode Plus
-#   fliperos-pixelcade game|select SISTEMA ROM [TITULO]   o marquee do jogo (aberto | selecionado)
-#   fliperos-pixelcade end SISTEMA ROM             o jogo fechou: volta ao marquee da selecao
-#   fliperos-pixelcade system SISTEMA              o marquee do sistema
-#   fliperos-pixelcade logo SISTEMA [ANTERIOR [PASSO]]   a troca de sistema no frontend do FliperOS: o logotipo entra deslizando e pisca duas vezes
-#   fliperos-pixelcade screensaver start|stop      o modo attract, no protetor de tela do frontend
-#   fliperos-pixelcade home                        saiu do frontend: a animacao do logo
-#   fliperos-pixelcade menu ITEM                   o item do menu do FliperOS sob o cursor (frontend,
+#   fliperos-marquee fetch [--progress]          baixa o pixelweb, a arte e o hi2txt (de novo: atualiza)
+#   fliperos-marquee artpack CODIGO [--progress] instala o pacote de arte pago do Pixelcade (o codigo da compra)
+#   fliperos-marquee installed                   status 0 se o pixelweb esta baixado
+#   fliperos-marquee daemon                      o servico: liga os frontends e abre o pixelweb
+#   fliperos-marquee fetch-zedmd [--progress]    baixa o dmdserver do ZeDMD
+#   fliperos-marquee zedmd-installed             status 0 se o dmdserver e o Pillow estao la
+#   fliperos-marquee zedmd-daemon                o servico do ZeDMD: abre o dmdserver
+#   fliperos-marquee fetch-doflinx [--progress]  baixa o DOFLinx (efeitos durante o jogo)
+#   fliperos-marquee doflinx-installed           status 0 se o DOFLinx esta baixado
+#   fliperos-marquee doflinx-daemon              o servico do DOFLinx
+#   fliperos-marquee frontends                   scripts do ES-DE e plugin do Attract-Mode Plus
+#   fliperos-marquee launch PROGRAMA [ARGS...]   o jogo da linha de comando, se houver
+#   fliperos-marquee now                         o jogo que ja esta aberto (o marquee do OBS ligado no meio dele)
+#   fliperos-marquee esde EVENTO [ARGS...]       os argumentos de um evento do ES-DE
+#   fliperos-marquee attract EMULADOR ROM        o jogo selecionado no Attract-Mode Plus
+#   fliperos-marquee game|select SISTEMA ROM [TITULO]   o marquee do jogo (aberto | selecionado)
+#   fliperos-marquee end SISTEMA ROM             o jogo fechou: volta ao marquee da selecao
+#   fliperos-marquee system SISTEMA              o marquee do sistema
+#   fliperos-marquee logo SISTEMA [ANTERIOR [PASSO]]   a troca de sistema no frontend do FliperOS: o logotipo entra deslizando e pisca duas vezes
+#   fliperos-marquee screensaver start|stop      o modo attract, no protetor de tela do frontend
+#   fliperos-marquee home                        saiu do frontend: a animacao do logo
+#   fliperos-marquee preview [TEMA [on|off [COR]]]   a previa do Setup > Marquee no ZeDMD (on|off: a abertura 3D; COR: modo:cor:nivel:metodo)
+#   fliperos-marquee connected                   status 0 com um marquee ligado agora (ZeDMD ou Pixelcade)
+#   fliperos-marquee restyle                     a arte do jogo aberto de novo no ZeDMD, com os ajustes de imagem de agora (o OSD)
+#   fliperos-marquee menu ITEM                   o item do menu do FliperOS sob o cursor (frontend,
 #                                                  setup, desktop, shell, power): a animacao dele
-#   fliperos-pixelcade achievement ID TITULO [DESCRICAO]   uma conquista do jogo aberto
-#   fliperos-pixelcade cheevos                     status 0 se ha um marquee que mostra as conquistas
-#   fliperos-pixelcade versus V1 V2 P1 P2          o placar de uma partida versus (vitorias e pontos de cada lado)
-#   fliperos-pixelcade versus-win JOGADOR V1 V2    o jogador (1 ou 2) fechou o first to: o nome dele e WIN!
-#   fliperos-pixelcade versus-reset                a serie zerada (Reset do cartao Marquee): 0 x 0
-#   fliperos-pixelcade bg COMANDO [ARGS...]        o mesmo comando em segundo plano (volta na hora)
-#   fliperos-pixelcade panel                       status 0 se ha um painel instalado (Pixelcade ou ZeDMD)
-#   fliperos-pixelcade bye pixelcade|zedmd         "Bye", quando o computador desliga
-#   fliperos-pixelcade lcd-usb INTERFACE           o Pixelcade LCD ligado pela USB (root, pela udev)
+#   fliperos-marquee achievement ID TITULO [DESCRICAO]   uma conquista do jogo aberto
+#   fliperos-marquee cheevos                     status 0 se ha um marquee que mostra as conquistas
+#   fliperos-marquee versus V1 V2 P1 P2          o placar de uma partida versus (vitorias e pontos de cada lado)
+#   fliperos-marquee versus-win JOGADOR V1 V2    o jogador (1 ou 2) fechou o first to: o nome dele e WIN!
+#   fliperos-marquee versus-reset                a serie zerada (Reset do cartao Marquee): 0 x 0
+#   fliperos-marquee bg COMANDO [ARGS...]        o mesmo comando em segundo plano (volta na hora)
+#   fliperos-marquee panel                       status 0 se ha um painel instalado (Pixelcade ou ZeDMD)
+#   fliperos-marquee bye pixelcade|zedmd         "Bye", quando o computador desliga
+#   fliperos-marquee lcd-usb INTERFACE           o Pixelcade LCD ligado pela USB (root, pela udev)
 set -uo pipefail
 dir=${PIXELCADE_DIR:-/home/fliperos/pixelcade}
 base_url=${PIXELCADE_URL:-https://github.com/alinke/pixelcade-linux-builds/raw/main/linux_amd64/pixelweb}
@@ -122,7 +130,7 @@ say() {
   if ((progress)); then printf '@step %s %s\n' "$((from + $1 * (100 - from) / 100))" "$2"; else printf '%s\n' "$2"; fi
 }
 fail() {
-  if ((progress)); then printf '@fail %s|%s\n' "$fail_label" "$1"; else printf 'fliperos-pixelcade: %s\n' "$1" >&2; fi
+  if ((progress)); then printf '@fail %s|%s\n' "$fail_label" "$1"; else printf 'fliperos-marquee: %s\n' "$1" >&2; fi
   exit 1
 }
 
@@ -208,10 +216,10 @@ fetch() {
   fi
   ((rc == 0)) || fail "the artwork download failed (details in the log)"
   say 95 "Downloading hi2txt (high scores)"
-  fetch_hi2txt || echo "fliperos-pixelcade: hi2txt was not installed; the marquee works without the high scores" >&2
+  fetch_hi2txt || echo "fliperos-marquee: hi2txt was not installed; the marquee works without the high scores" >&2
   # O placar das partidas versus: os detectores do Fightcade (sem eles, so
   # nao ha placar).
-  [[ -x $versus ]] && { "$versus" fetch >&2 || echo "fliperos-pixelcade: the versus detectors were not downloaded" >&2; }
+  [[ -x $versus ]] && { "$versus" fetch >&2 || echo "fliperos-marquee: the versus detectors were not downloaded" >&2; }
   say 96 "Frontend events (ES-DE, Attract-Mode Plus)"
   frontends
   # Pelo Setup, quem fecha e o root, depois de abrir o servico.
@@ -330,7 +338,7 @@ fetch_zedmd() {
   ((rc == 0)) && [[ -x $zedmd_dir/dmdserver ]] || fail "could not unpack dmdserver into $zedmd_dir"
   # O placar das partidas versus: os detectores do Fightcade (sem eles, so
   # nao ha placar).
-  [[ -x $versus ]] && { "$versus" fetch >&2 || echo "fliperos-pixelcade: the versus detectors were not downloaded" >&2; }
+  [[ -x $versus ]] && { "$versus" fetch >&2 || echo "fliperos-marquee: the versus detectors were not downloaded" >&2; }
   say 96 "Frontend events (ES-DE, Attract-Mode Plus)"
   frontends
   [[ -n ${PIXELCADE_AS_ROOT:-} ]] && return 0
@@ -345,7 +353,7 @@ zedmd_config() {
   local device=""
   [[ -e $zedmd_device ]] && device=$zedmd_device
   cat > "$zedmd_dir/dmdserver.ini" << EOF
-; FliperOS: gerado pelo fliperos-pixelcade zedmd-daemon a cada inicio.
+; FliperOS: gerado pelo fliperos-marquee zedmd-daemon a cada inicio.
 [DMDServer]
 Addr = 127.0.0.1
 Port = 6789
@@ -426,7 +434,7 @@ fetch_doflinx() {
   say 80 "Downloading the DOFLinx game files"
   curl -s -m 2 -o /dev/null "$api/quit" 2> /dev/null
   (cd "$dir" && ./pixelweb -p "$dir" -update-doflinx) >&2 ||
-    echo "fliperos-pixelcade: the DOFLinx game files were not updated; the ones of the artwork stay" >&2
+    echo "fliperos-marquee: the DOFLinx game files were not updated; the ones of the artwork stay" >&2
   [[ -n ${PIXELCADE_AS_ROOT:-} ]] && return 0
   say 100 "DOFLinx installed (as root: fliperos-extras install doflinx turns the service on)"
 }
@@ -551,9 +559,11 @@ frontends() {
     local event
     for event in game-select system-select screensaver-start screensaver-end; do
       mkdir -p "$esde_dir/scripts/$event"
-      printf '#!/bin/sh\n# FliperOS: o marquee do Pixelcade (config/fliperos-pixelcade).\nexec %s esde %s "$@"\n' \
-        "$self" "$event" > "$esde_dir/scripts/$event/fliperos-pixelcade"
-      chmod 755 "$esde_dir/scripts/$event/fliperos-pixelcade"
+      printf '#!/bin/sh\n# FliperOS: o marquee (config/fliperos-marquee).\nexec %s esde %s "$@"\n' \
+        "$self" "$event" > "$esde_dir/scripts/$event/fliperos-marquee"
+      chmod 755 "$esde_dir/scripts/$event/fliperos-marquee"
+      # O nome de antes (o script se chamava fliperos-pixelcade): um so por evento.
+      rm -f "$esde_dir/scripts/$event/fliperos-pixelcade"
     done
     if ! pgrep -x es-de > /dev/null 2>&1; then
       esde_setting CustomEventScripts true
@@ -806,10 +816,14 @@ game() {
     return 0
   fi
   title=$(title_of "$2" "${3:-}")
-  intro=$(highscores "$1" "$2") || intro="Now Playing $title"
+  # Os recordes (Setup > Marquee > High scores) ou "Now Playing" e o nome.
+  local scores=""
+  [[ $(conf_value marquee_hiscores) == off ]] || scores=$(highscores "$1" "$2") || scores=""
+  intro=${scores:-"Now Playing $title"}
   # O ZeDMD e o marquee do painel/OBS antes do Pixelcade: um pixelweb sem o
-  # painel ligado so devolve cada pedido no fim dos 3 s do curl.
-  zedmd show game "$1" "$2" "$title" "$intro"
+  # painel ligado so devolve cada pedido no fim dos 3 s do curl. No ZeDMD, a
+  # abertura 3D e o nome no tema do Setup > Marquee (fliperos-dmd game).
+  zedmd game "$1" "$2" "$title" "$scores"
   overlay game "$1" "$2" "$title" "$intro"
   if installed; then
     call "attract/stop"
@@ -855,7 +869,7 @@ watch() {
     # O placar de uma partida versus, se o jogo esta na tabela
     # (config/fliperos-versus): ele mesmo sai quando o jogo fecha.
     source=$(versus_source "${3:-}")
-    if [[ -n $source && -n $2 && -x $versus ]] && "$versus" has "$source" "$2" "${4:-}"; then
+    if [[ -n $source && -n $2 && -x $versus ]] && scoreboard_on && "$versus" has "$source" "$2" "${4:-}"; then
       "$versus" run "$source" "$2" "$pid" "${4:-}" &
     fi
     tail --pid="$pid" -f /dev/null
@@ -926,6 +940,11 @@ conf_value() {
     return 0
   fi
   sed -n "s/^$1=//p" "$conf" 2> /dev/null | tail -1
+}
+
+# scoreboard_on: o placar versus no marquee (Setup > Marquee > Scoreboard).
+scoreboard_on() {
+  [[ $(conf_value marquee_scoreboard) != off ]]
 }
 
 # ft_on: o first to esta ligado (o da partida ou o do fliperos.conf).
@@ -1051,6 +1070,35 @@ menu() {
   if installed && [[ -d $dir/console ]] && cp -f "$gif" "$dir/console/fliperos-menu-$item.gif" 2> /dev/null; then
     call "console/stream/fliperos-menu-$item"
   fi
+}
+
+# preview [TEMA [on|off [COR]]]: a previa do Setup > Marquee no ZeDMD: o nome de
+# exemplo no tema (sem TEMA, o do fliperos.conf), com ou sem a abertura 3D.
+# O estado gravado sai: o proximo evento (o menu, o frontend) volta a valer.
+preview() {
+  local theme=${1:-} intro=${2:-} look=${3:-}
+  # O tema art: a arte de um jogo, e no lugar do on|off tamanho:saturacao:metodo.
+  [[ -z $theme || $theme =~ ^[a-z]+$ ]] || return 0
+  if [[ $theme == art ]]; then
+    [[ $intro =~ ^[a-z]+:[a-z]+:[a-z]+$ ]] || return 0
+  else
+    [[ -z $intro || $intro == on || $intro == off ]] || return 0
+  fi
+  # A cor sob o cursor do Setup (modo:cor); o fliperos-dmd a confere.
+  [[ -z $look || $look =~ ^[a-z]+:[a-z]+$ ]] || return 0
+  [[ -n $look && -z $intro ]] && intro=off
+  rm -f "$last_file"
+  zedmd preview "$theme" "" ${intro:+"$intro"} ${look:+"$look"}
+}
+
+# restyle: a arte do jogo aberto de novo no ZeDMD, com o tamanho, a saturacao e
+# a cor de agora (o menu OSD > Marquee > Images muda e ve na hora).
+restyle() {
+  local last
+  last=$(cat "$last_file" 2> /dev/null)
+  [[ $last == game:*/* ]] || return 0
+  last=${last#game:}
+  zedmd show game "${last%%/*}" "${last#*/}"
 }
 
 screensaver() {
@@ -1184,11 +1232,15 @@ launch() {
   done
   # O first to ligado num jogo com placar: o marquee abre no placar.
   local ft_game=""
-  if ft_on && [[ -n $(versus_source "$prog") && -x $versus ]] &&
+  if ft_on && scoreboard_on && [[ -n $(versus_source "$prog") && -x $versus ]] &&
     "$versus" has "$(versus_source "$prog")" "$rom" "${core:-}" > /dev/null 2>&1; then
     ft_game=1
   fi
-  GAME_FT=$ft_game game "$sys" "$rom" && watch "$sys" "$rom" "$prog" "${core:-}"
+  # O nome que a lista do frontend do FliperOS mostra (ele o poe no ambiente
+  # do jogo); sem ele, o das listas dos outros frontends ou o do arquivo.
+  local title=""
+  [[ -n ${FLIPEROS_GAME_NAME:-} && $FLIPEROS_GAME_NAME == "$rom" ]] && title=${FLIPEROS_GAME_TITLE:-}
+  GAME_FT=$ft_game game "$sys" "$rom" "$title" && watch "$sys" "$rom" "$prog" "${core:-}"
 }
 
 # now: o jogo que ja esta aberto, como o launch dele. O marquee do OBS
@@ -1209,7 +1261,15 @@ now() {
       groovymame | hbgroovymame | fliperos-model2 | fliperos-odin | odin) [[ $last != -* ]] || continue ;;
       *) [[ $last == "$roms"/* && -f $last ]] || continue ;;
     esac
-    PIXELCADE_GAME_PID=${dir#/proc/} launch "${args[@]}"
+    # O nome do jogo que o frontend deu a ele (launch).
+    local env name="" title=""
+    while IFS= read -r -d '' env; do
+      case $env in
+        FLIPEROS_GAME_NAME=*) name=${env#*=} ;;
+        FLIPEROS_GAME_TITLE=*) title=${env#*=} ;;
+      esac
+    done < "$dir/environ" 2> /dev/null
+    FLIPEROS_GAME_NAME=$name FLIPEROS_GAME_TITLE=$title PIXELCADE_GAME_PID=${dir#/proc/} launch "${args[@]}"
     return 0
   done
 }
@@ -1263,7 +1323,7 @@ case $cmd in
     ;;
   frontends) frontends ;;
   daemon)
-    installed || { echo "fliperos-pixelcade: pixelweb is not installed (Setup > Games > Extras)" >&2; exit 1; }
+    installed || { echo "fliperos-marquee: pixelweb is not installed (Setup > Games > Extras)" >&2; exit 1; }
     frontends
     cd "$dir" || exit 1
     # Ao ligar, o logo do FliperOS no lugar do do Pixelcade.
@@ -1285,7 +1345,7 @@ case $cmd in
     exit $?
     ;;
   doflinx-daemon)
-    doflinx_installed || { echo "fliperos-pixelcade: DOFLinx is not installed (Setup > Games > Extras)" >&2; exit 1; }
+    doflinx_installed || { echo "fliperos-marquee: DOFLinx is not installed (Setup > Games > Extras)" >&2; exit 1; }
     # O DOFLinx fala com o pixelweb: espera a API dele (ate 60 s).
     for _ in {1..30}; do
       curl -s -m 2 -o /dev/null "$api/info" 2> /dev/null && break
@@ -1305,7 +1365,7 @@ case $cmd in
     exit $?
     ;;
   zedmd-daemon)
-    zedmd_installed || { echo "fliperos-pixelcade: dmdserver is not installed (Setup > Games > Extras)" >&2; exit 1; }
+    zedmd_installed || { echo "fliperos-marquee: dmdserver is not installed (Setup > Games > Extras)" >&2; exit 1; }
     frontends
     zedmd_config
     cd "$zedmd_dir" || exit 1
@@ -1319,6 +1379,17 @@ case $cmd in
     installed || zedmd_installed
     exit $?
     ;;
+  # connected: um marquee ligado agora (o OSD > Marquee so aparece com ele): o
+  # ZeDMD (/dev/zedmd) ou o Pixelcade (/dev/pixelcade*, o LCD pela rede USB),
+  # com o programa dele instalado.
+  connected)
+    if zedmd_installed && [[ -e $zedmd_device ]]; then exit 0; fi
+    if installed; then
+      compgen -G "${PIXELCADE_DEV:-/dev}/pixelcade*" > /dev/null && exit 0
+      systemctl list-units --state=active --no-legend 'fliperos-pixelcade-lcd@*' 2> /dev/null | grep -q . && exit 0
+    fi
+    exit 1
+    ;;
   # bg COMANDO [ARGS...]: o mesmo comando, solto, e volta na hora. Para quem
   # espera o filho acabar (o plugin do Attract-Mode Plus): a espera e so a
   # deste bash abrir.
@@ -1326,7 +1397,7 @@ case $cmd in
     setsid "$self" "$@" < /dev/null > /dev/null 2>&1 &
     exit 0
     ;;
-  launch | esde | attract | game | select | system | logo | end | screensaver | home | menu | achievement | versus | versus-win | versus-reset | now)
+  launch | esde | attract | game | select | system | logo | end | screensaver | home | menu | achievement | versus | versus-win | versus-reset | now | preview | restyle)
     # Os eventos sao da sessao do usuario do gabinete: o que o marquee mostra
     # (e o estado que o painel web le) fica no XDG_RUNTIME_DIR dele. Chamado
     # como root (o menu do FliperOS roda pelo sudo), roda de novo como ele;
@@ -1348,7 +1419,7 @@ case $cmd in
     esac
     ;;
   *)
-    sed -n '/^#   fliperos-pixelcade /p' "$0" | sed 's/^# *//' >&2
+    sed -n '/^#   fliperos-marquee /p' "$0" | sed 's/^# *//' >&2
     exit 1
     ;;
 esac

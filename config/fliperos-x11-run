@@ -57,9 +57,9 @@ cloud=${FLIPEROS_CLOUD:-/opt/fliperos/bin/fliperos-cloud}
 if [[ ( $name == groovymame || $name == hbgroovymame ) && -z $mode && -z ${FLIPEROS_GROOVYMAME_X11:-} ]]; then
   exec "$@"
 fi
-# O jogo da linha de comando no marquee do Pixelcade (config/fliperos-pixelcade;
+# O jogo da linha de comando no marquee do Pixelcade (config/fliperos-marquee;
 # sem o Pixelcade instalado, nada). Em segundo plano: a abertura nao espera.
-pixelcade=${FLIPEROS_PIXELCADE:-/opt/fliperos/bin/fliperos-pixelcade}
+pixelcade=${FLIPEROS_PIXELCADE:-/opt/fliperos/bin/fliperos-marquee}
 [[ -x $pixelcade ]] && after_game "$pixelcade" launch "$@"
 # As conquistas do RetroAchievements na barra da OSD e no marquee: o
 # fliperos-cheevos watch as le do log do emulador ate ele fechar (num programa

@@ -8,7 +8,7 @@
 #   marquee-fliperos.gif       o logotipo padrao: um coqueiro balancando e FliperOS, o
 #                              OS com o cromado invertido (a previa do painel web sem
 #                              jogo nem sistema)
-#   marquee-menu-ITEM.gif      cada item do menu do FliperOS (fliperos-pixelcade
+#   marquee-menu-ITEM.gif      cada item do menu do FliperOS (fliperos-marquee
 #                              menu ITEM): frontend (joystick), setup (engrenagens),
 #                              desktop (monitor), shell (terminal), power (energia),
 #                              achievements (taca), matchmaker (o radar do SONAR).

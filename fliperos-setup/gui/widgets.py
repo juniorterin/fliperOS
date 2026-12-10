@@ -1544,6 +1544,239 @@ class Picker:
             centered(surf, line, T.CYAN, 190 + i * 11)
 
 
+class MarqueePicker(Picker):
+    """Setup > Marquee > Game name: o seletor < tema > com a previa. O painel de LED
+    (128x32, cada ponto um LED) desenhado na tela toca o tema sob o cursor, com um
+    nome curto e um comprido alternados; o ZeDMD de verdade toca junto (serve.py
+    marquee). Os quadros sao os do proprio config/fliperos-dmd (game_intro e
+    title_frames), feitos numa thread: a tela mostra o que o painel vai mostrar."""
+
+    SAMPLES = ("Street Fighter Alpha 2", "Teenage Mutant Ninja Turtles IV: Turtles in Time")
+    PANEL = (128, 32)
+    DOT = 2                    # cada LED: 2x2 pontos na tela (o painel: 256x64)
+    _dmd = None
+
+    # O campo do seletor (UI_STYLE marquee-CAMPO) e onde o valor sob o cursor entra
+    # nas configuracoes de cor (modo, cor) do fliperos-dmd.
+    LOOK_FIELDS = {"mode": 0, "mono": 1}
+    # Os da arte (marquee_fit, marquee_logo: a saturacao, marquee_sat_method).
+    ART_FIELDS = {"fit": 0, "logo": 1, "sat_method": 2}
+
+    def __init__(self, title, entries, default=None, text="", field="theme"):
+        super().__init__(title, entries, default, text)
+        self.field = field
+        self.frames = {}       # (tema, cor, amostra) -> [(bytes, ms)]
+        self.surfaces = {}
+        self.busy = set()
+        self.sample = 0
+        self.started = time.monotonic()
+        self.shown = None
+        self.error = ""
+
+    @classmethod
+    def dmd(cls):
+        """O config/fliperos-dmd como modulo (o do sistema, ou o do repositorio)."""
+        if cls._dmd is None:
+            import importlib.machinery
+            import importlib.util
+            here = os.path.dirname(os.path.abspath(__file__))
+            path = next((p for p in (os.environ.get("FLIPEROS_DMD", ""), "/opt/fliperos/bin/fliperos-dmd",
+                                     os.path.join(here, "..", "..", "config", "fliperos-dmd")) if p and os.path.isfile(p)),
+                        None)
+            if path is None:
+                raise ImportError("fliperos-dmd")
+            loader = importlib.machinery.SourceFileLoader("fliperos_dmd", path)
+            spec = importlib.util.spec_from_loader("fliperos_dmd", loader)
+            mod = importlib.util.module_from_spec(spec)
+            loader.exec_module(mod)
+            if mod.Image is None:
+                raise ImportError("python3-pil")
+            cls._dmd = mod
+        return cls._dmd
+
+    def theme(self):
+        """O tema da previa: o sob o cursor, ou (nos seletores de cor) o gravado."""
+        if self.field == "theme":
+            return self.entries[self.cursor][0]
+        try:
+            return self.dmd().theme_of()
+        except Exception:
+            return "decode"
+
+    def look(self):
+        """(modo, cor) da previa: os gravados com o valor sob o cursor. A cor
+        monocromatica mostra o modo mono."""
+        try:
+            settings = list(self.dmd().look_settings())
+        except Exception:
+            settings = ["color", "orange"]
+        at = self.LOOK_FIELDS.get(self.field)
+        if at is not None:
+            settings[at] = self.entries[self.cursor][0]
+            if self.field == "mono":
+                settings[0] = "mono"
+        return tuple(settings)
+
+    def art(self):
+        """(tamanho, saturacao, metodo) da arte na previa: os gravados com o valor
+        sob o cursor. No metodo com a saturacao desligada, a Medium: senao o
+        metodo nao muda nada na previa."""
+        try:
+            settings = list(self.dmd().art_settings())
+        except Exception:
+            settings = ["contain", "off", "natural"]
+        if self.field == "sat_method" and settings[1] == "off":
+            settings[1] = "medium"
+        at = self.ART_FIELDS.get(self.field)
+        if at is not None:
+            settings[at] = self.entries[self.cursor][0]
+        return tuple(settings)
+
+    def art_paths(self):
+        """As artes de jogo da previa (as mesmas do fliperos-dmd preview art)."""
+        if getattr(self, "_arts", None) is None:
+            self._arts = self.dmd().preview_arts()
+        return self._arts
+
+    def preview_args(self):
+        """O que o serve.py manda ao fliperos-marquee preview (o ZeDMD de verdade)."""
+        if self.field == "theme":
+            return (self.theme(), "off")
+        return ("art", ":".join(self.art()), ":".join(self.look()))
+
+    def render(self, key):
+        """Os quadros de um tema com um nome e uma cor (na thread)."""
+        theme, settings, art, n = key
+        try:
+            mod = self.dmd()
+            # As imagens (o tamanho, o destaque e as cores): a arte de um jogo.
+            arts = self.art_paths() if self.field != "theme" else []
+            if arts:
+                frames = mod.image_frames(arts[n % len(arts)], art, settings)
+                self.frames[key] = [(frames[0][0], 2500)] if len(frames) == 1 else frames
+                return
+            title = self.SAMPLES[n]
+            frames = mod.game_intro(title, "", theme, False)
+            steady = mod.title_frames(title, mod.COLOR["game"])
+            frames = frames + [(steady[0][0], 1800)] if steady else frames
+            self.frames[key] = frames or [(bytes(128 * 32 * 3), 1000)]
+        except Exception as error:      # sem o Pillow, um fliperos-dmd velho
+            self.error = "NO PREVIEW: %s" % error
+            self.frames[key] = []
+        finally:
+            self.busy.discard(key)
+
+    def want(self, key):
+        if key in self.frames or key in self.busy:
+            return
+        import threading
+        self.busy.add(key)
+        threading.Thread(target=self.render, args=(key,), daemon=True).start()
+
+    def key(self, k):
+        before = self.cursor
+        result = super().key(k)
+        if self.cursor != before:
+            self.started, self.sample, self.shown = time.monotonic(), 0, None
+        return result
+
+    def current(self):
+        """(indice do quadro, quadros) agora; no fim, a proxima amostra."""
+        theme, settings, art = self.theme(), self.look(), self.art()
+        key = (theme, settings, art, self.sample)
+        self.want(key)
+        self.want((theme, settings, art, 1 - self.sample))
+        frames = self.frames.get(key)
+        if not frames:
+            self.started = time.monotonic()
+            return None, key
+        at = (time.monotonic() - self.started) * 1000
+        for i, (_, ms) in enumerate(frames):
+            if at < ms:
+                return i, key
+            at -= ms
+        self.sample, self.started = 1 - self.sample, time.monotonic()
+        return None, key
+
+    def tick(self):
+        index, key = self.current()
+        if (index, key) != self.shown:
+            self.shown = (index, key)
+            return "redraw"
+        return None
+
+    def surface(self, key, index):
+        cache = self.surfaces.setdefault(key, {})
+        if index not in cache:
+            w, h = self.PANEL
+            led = pygame.image.frombuffer(self.frames[key][index][0], (w, h), "RGB").copy()
+            cache[index] = pygame.transform.scale(led, (w * self.DOT, h * self.DOT))
+        return cache[index]
+
+    @landscape
+    def draw(self, surf, ctx):
+        frame(surf, ctx, self.title, [("< >", "CHANGE"), ("ENTER", "OK"), ("ESC", "BACK")])
+        value, label, hint = self.entries[self.cursor]
+        for i, line in enumerate(wrap(self.text, T.SAFE_W)[:2]):
+            centered(surf, line, T.PINK, 34 + i * 11)
+        w, h = self.PANEL[0] * self.DOT, self.PANEL[1] * self.DOT
+        left, top = (T.WIDTH - w - 8) // 2, 60
+        block(surf, (left, top, w + 8, h + 8), (0, 0, 0), T.PURPLE)
+        # Os LEDs apagados (um ponto escuro em cada) e, por cima, os acesos.
+        panel = pygame.Rect(left + 4, top + 4, w, h)
+        for y in range(panel.top, panel.bottom, self.DOT):
+            for x in range(panel.left, panel.right, self.DOT):
+                surf.set_at((x, y), (22, 22, 26))
+        index, key = self.shown or self.current()
+        if index is not None and self.frames.get(key):
+            lit = self.surface(key, index)
+            grid = getattr(MarqueePicker, "_grid", None)
+            if grid is None or grid.get_size() != lit.get_size():
+                grid = pygame.Surface(lit.get_size())
+                grid.fill((0, 0, 0))
+                for y in range(0, lit.get_height(), self.DOT):
+                    for x in range(0, lit.get_width(), self.DOT):
+                        grid.set_at((x, y), (255, 255, 255))
+                MarqueePicker._grid = grid
+            dots = lit.copy()
+            if self.field == "theme":
+                # O nome: um ponto aceso por LED (o painel de pontinhos). A arte
+                # acende o LED inteiro: com um ponto em quatro ela fica escura.
+                dots.blit(grid, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+            surf.blit(dots, panel.topleft, special_flags=pygame.BLEND_RGB_MAX)
+        elif self.error:
+            centered(surf, self.error[:40], T.ORANGE, panel.centery - 4)
+        pygame.draw.rect(surf, T.PINK, (left, top, w + 8, h + 8), 2)
+        mid = top + (h + 8) // 2
+        for side, x in ((-1, left - 12), (1, left + w + 8 + 12)):
+            pygame.draw.polygon(surf, T.PINK, [(x - 6 * side, mid - 10), (x + 3 * side, mid), (x - 6 * side, mid + 10)])
+        text_label = label.upper()
+        scale = 2 if width(text_label) * 2 <= T.SAFE_W else 1
+        name = big(text_label, scale, LABEL)
+        nx = (T.WIDTH - name.get_width()) // 2
+        surf.blit(big(text_label, scale, (0x80, 0x30, 0x60)), (nx + 2, 150))
+        surf.blit(name, (nx, 148))
+        count = len(self.entries)
+        swatches = {}
+        if self.field == "mono":
+            # A cor monocromatica: cada ponto e a amostra da cor (a escolhida, maior).
+            try:
+                swatches = dict((k, c) for k, _, c in self.dmd().MONO_COLORS)
+            except Exception:
+                swatches = {}
+        for i in range(count):
+            x = T.WIDTH // 2 - count * 5 + 2 + i * 10
+            swatch = swatches.get(self.entries[i][0])
+            if swatch:
+                if i == self.cursor:
+                    pygame.draw.rect(surf, T.PINK, (x - 2, 170, 10, 10), 1)
+                pygame.draw.rect(surf, swatch, (x, 172, 6, 6))
+            else:
+                pygame.draw.rect(surf, T.PINK if i == self.cursor else T.LINE, (x, 172, 6, 6))
+        for i, line in enumerate(wrap(hint, T.SAFE_W)[:2]):
+            centered(surf, line, T.CYAN, 186 + i * 11)
+
+
 def joypad_tile():
     """A ilustracao de um joypad (o tipo "Joypad" do Controllers / Arcade panel): o corpo com
     as duas empunhaduras, a cruz a esquerda e os quatro botoes coloridos a direita."""

@@ -222,7 +222,7 @@ fi
 # duelo do Matchmaker (o arquivo da partida, fliperos-versus.ft) o placar e
 # lido com ou sem painel: e dele que sai o resultado que vai ao servidor.
 versus=${FLIPEROS_VERSUS:-/opt/fliperos/bin/fliperos-versus}
-panel=${FLIPEROS_PIXELCADE:-/opt/fliperos/bin/fliperos-pixelcade}
+panel=${FLIPEROS_PIXELCADE:-/opt/fliperos/bin/fliperos-marquee}
 plugins=${FLIPEROS_MAME_PLUGINS:-/usr/local/share/fliperos/mame-plugins}
 duel_file=${FLIPEROS_VERSUS_FT:-${XDG_RUNTIME_DIR:-/tmp}/fliperos-versus.ft}
 game=${*: -1}

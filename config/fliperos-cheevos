@@ -22,7 +22,7 @@
 # O watch le as conquistas do log do emulador (os avisos de cada um ficam
 # desligados, ver o fliperos-x11-run) ate o PID fechar, e cada uma vai para a
 # barra da OSD (config/fliperos-osd, por $XDG_RUNTIME_DIR/fliperos-osd-achievements)
-# e para o marquee (fliperos-pixelcade achievement). As linhas:
+# e para o marquee (fliperos-marquee achievement). As linhas:
 #
 #   RetroArch, Dolphin, PCSX2  "Awarding achievement ID: TITULO" (o rc_client)
 #   PCSX2                      "Achievement TITULO (ID) for game N unlocked"
@@ -63,7 +63,7 @@ log_of() {
 # ela apaga ao ler) e para o marquee.
 announce() {
   local dir=${FLIPEROS_OSD_ACHIEVEMENTS:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/fliperos-osd-achievements} tmp
-  local pixelcade=${FLIPEROS_PIXELCADE:-/opt/fliperos/bin/fliperos-pixelcade}
+  local pixelcade=${FLIPEROS_PIXELCADE:-/opt/fliperos/bin/fliperos-marquee}
   [[ -d $dir ]] || mkdir -m 700 "$dir" 2> /dev/null
   if [[ -d $dir ]] && tmp=$(mktemp "$dir/.new.XXXXXX" 2> /dev/null); then
     printf '%s\n' "$2" > "$tmp"

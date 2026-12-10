@@ -753,7 +753,7 @@ class SoundsTests(unittest.TestCase):
         be.sfx = types.SimpleNamespace(play=played.append, reload_one=lambda e: None,
                                        play_file=lambda p, v: played.append(p))
         be.fefront = types.SimpleNamespace(load_config=lambda: {}, save_config=lambda cfg: None,
-                                           PIXELCADE_TOOL='/opt/fliperos/bin/fliperos-pixelcade')
+                                           PIXELCADE_TOOL='/opt/fliperos/bin/fliperos-marquee')
         be.sound_settings = self.ui.ThemeSounds(be.snd, {'move': str(self.theme_dir / 'snd/move.wav')},
                                                 be.theme_sounds_on())
         be.theme_music = ''

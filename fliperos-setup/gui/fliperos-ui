@@ -495,12 +495,12 @@ class Backend:
             else:
                 self.event("notice", text=text)
 
-    # ── O marquee (Pixelcade, ZeDMD): o fliperos-pixelcade, como no classico ──
+    # ── O marquee (Pixelcade, ZeDMD): o fliperos-marquee, como no classico ──
     def marquee(self, a):
         """op logo {name, before, step}: o logotipo do sistema (a varredura do
         lado em que a lista andou); screensaver {on}: o protetor de tela;
         home: fora do frontend, a animacao do logo. Em segundo plano; sem
-        marquee o fliperos-pixelcade nao faz nada (no --headless, nada)."""
+        marquee o fliperos-marquee nao faz nada (no --headless, nada)."""
         op = a.get("op")
         if op == "logo":
             name, before = str(a.get("name") or ""), str(a.get("before") or "")

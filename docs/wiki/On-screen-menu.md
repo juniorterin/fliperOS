@@ -20,6 +20,7 @@ Under the title, on every page, a small line shows the resolution, the two frequ
 | **Video configuration** | The picture settings below (video only), and the profile they are saved to |
 | **Emulator menu** | Closes this menu and opens the emulator's own: RetroArch's Quick Menu, MAME's, Flycast's, the PCSX2 and DuckStation pause menu, the Keisho overlay. Only in an emulator that has one |
 | **Controller configuration** | Only controller things, and only when there is something to set: **GunCon 2** (while the light gun is connected) and **Joystick to keyboard** (in a custom game). See [Controller configuration](#controller-configuration) |
+| **Marquee** | Only while a marquee is connected (a ZeDMD or a Pixelcade): the whole [Setup > Marquee](LED-displays.md#setup--marquee). See [Marquee](#marquee) |
 | **Media capture** | In a game: records the game's art for the frontend, as the scraper would. **Thumbnail** takes a picture of the screen (`~/media/snap/<folder>/<game>.png`, always 4:3). **Preview video (30 s)** records 30 seconds at 60 fps with the game's sound (`~/media/preview/<folder>/<game>.mp4`; the sound needs the live screen's sound on, otherwise the file has a silent track). The menu closes first so it is not in the picture, a blue bar says "Recording 30 s", then "saved" (or why it failed), and the menu shortcut stays off while it records. The game is found in the frontend's lists the same way the web panel finds it; a program that is in no games folder has no capture |
 | **Sonar** | On or off, in a game opened from the frontend with the [sonar](Matchmaker.md#the-sonar) (the bridge to the Matchmaker); the menu stays open |
 | **Close OSD menu** | Closes this menu, putting back what wasn't saved |
@@ -42,6 +43,17 @@ Only video settings: picture, geometry, colour, scanlines and the profile they a
 | **16:9 crop** | In a custom game | Off or On: the game opens in a 16:9 screen and the tube shows only its middle, in 4:3 (see [16:9 crop](#169-crop)). Saved in the game's `.cfg`, and it counts the next time the game opens (the menu says *REOPEN THE GAME*) |
 
 **Save** and **Back** are at the bottom. Leaving without saving puts everything back (the 16:9 crop is written at once, not by Save).
+
+## Marquee
+
+The same settings as [Setup > Marquee](LED-displays.md#setup--marquee), with the game open. They are not part of the video profiles: each change is saved at once and stays when the menu closes.
+
+| Item | When it shows | What it does |
+| --- | --- | --- |
+| **Game name**, **NOW PLAYING 3D intro**, **During the game**, **High scores** | Always | How the next game opens on the marquee |
+| **Images** | Always | Art size and colours; in Original, saturation (the logo standing out) and its method; in Monochrome, its colour. Changing Colours swaps those rows at once. Only the game art changes, and the ZeDMD shows it with each new value as you go |
+| **Scoreboard** | In a game the scoreboard can read (a Fightcade detector, Keisho or a line of the table) | The versus scoreboard and first to (FT). The player names are set in the Setup or the web panel |
+| **Replay the opening** | Always | The open game's opening again on the marquee, as it is set now |
 
 ## Controller configuration
 

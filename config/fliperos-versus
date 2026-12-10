@@ -36,7 +36,7 @@
 #
 # As vitorias da sessao vem do detector, do proprio jogo (wins1, wins2) ou
 # dos rounds: o vencedor e contado quando os rounds voltam a zero. A cada
-# mudanca vai um evento "versus" para o config/fliperos-pixelcade.
+# mudanca vai um evento "versus" para o config/fliperos-marquee.
 #
 #   fliperos-versus has SOURCE GAME          status 0 se ha placar para o jogo (SOURCE: mame | retroarch | model2)
 #   fliperos-versus run SOURCE GAME [PID]    o placar no LED ate o jogo (o processo PID) fechar
@@ -54,7 +54,7 @@ import time
 import urllib.request
 
 TABLES = os.environ.get('VERSUS_TABLES', '/etc/fliperos/versus-games.conf:/home/fliperos/config/versus-games.conf')
-PIXELCADE = os.environ.get('FLIPEROS_PIXELCADE', '/opt/fliperos/bin/fliperos-pixelcade')
+PIXELCADE = os.environ.get('FLIPEROS_PIXELCADE', '/opt/fliperos/bin/fliperos-marquee')
 # O arquivo em que o plugin do MAME escreve o placar (o mesmo caminho de la).
 FEED = os.environ.get('VERSUS_FEED') or os.path.join(os.environ.get('XDG_RUNTIME_DIR') or '/tmp', 'fliperos-versus.feed')
 RA_COMMAND = os.environ.get('RA_COMMAND', '127.0.0.1:55355')

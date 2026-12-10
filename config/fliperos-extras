@@ -5,7 +5,7 @@
 # arquivo. O Steam e o Heroic ja precisam de rede para servir; o Fightcade
 # tambem (o fliperos-fightcade fetch instala o Wine junto). A configuracao
 # deles (prefixos do Wine, lancadores, atalhos) ja vem na imagem. O
-# Pixelcade (marquee de LED/LCD) e codigo fechado: o config/fliperos-pixelcade
+# Pixelcade (marquee de LED/LCD) e codigo fechado: o config/fliperos-marquee
 # baixa o pixelweb e a arte do GitHub do Pixelcade. O ZeDMD (DMD de LED open
 # source) usa o dmdserver do libdmdutil, baixado pelo mesmo helper, e o
 # DOFLinx (efeitos no marquee durante o jogo) vem do GitHub dele. O Java do
@@ -62,7 +62,7 @@ STEAM_PACKAGES="steam-installer xterm- xterm:i386-"
 wine_bin=${FLIPEROS_WINE:-/usr/bin/wine}
 steam_bin=${FLIPEROS_STEAM:-/usr/games/steam}
 heroic_bin=${FLIPEROS_HEROIC:-/opt/Heroic/heroic}
-pixelcade=${FLIPEROS_PIXELCADE:-/opt/fliperos/bin/fliperos-pixelcade}
+pixelcade=${FLIPEROS_PIXELCADE:-/opt/fliperos/bin/fliperos-marquee}
 # As saidas dos jogos para pistolas, placas e LEDs (config/fliperos-outputs):
 # o Hook Of The Reaper e um programa de Windows, baixado do site dele pelo
 # helper e aberto pelo Wine de 64 bits numa tela virtual (xvfb); o LEDSpicer

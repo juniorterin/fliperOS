@@ -50,8 +50,8 @@ extras_done() {
 }
 
 # extras_artpack CODIGO: o pacote de arte pago do Pixelcade, com o codigo de
-# licenca da compra (config/fliperos-pixelcade artpack).
-PIXELCADE_CMD=${PIXELCADE_CMD:-${FLIPEROS_BIN:-/opt/fliperos/bin}/fliperos-pixelcade}
+# licenca da compra (config/fliperos-marquee artpack).
+PIXELCADE_CMD=${PIXELCADE_CMD:-${FLIPEROS_BIN:-/opt/fliperos/bin}/fliperos-marquee}
 extras_artpack() {
   ev_step 0 "Starting"
   if [[ ! -x $PIXELCADE_CMD ]]; then

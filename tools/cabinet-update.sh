@@ -565,7 +565,7 @@ echo "fliperos-gunkeys: $(systemctl is-active fliperos-gunkeys.service)"
 echo "fliperos-osd: $(systemctl is-active fliperos-osd.service)"
 # Pixelcade: so sobe com o pixelweb baixado (Setup > Games > Extras).
 systemctl restart fliperos-pixelcade.service 2> /dev/null || true
-echo "fliperos-pixelcade: $(systemctl is-active fliperos-pixelcade.service 2> /dev/null)"
+echo "fliperos-marquee: $(systemctl is-active fliperos-pixelcade.service 2> /dev/null)"
 # ZeDMD: so sobe com o dmdserver baixado (Setup > Games > Extras).
 systemctl restart fliperos-zedmd.service 2> /dev/null || true
 echo "fliperos-zedmd: $(systemctl is-active fliperos-zedmd.service 2> /dev/null)"

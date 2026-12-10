@@ -147,7 +147,7 @@ case ${1:-} in
     # chamam pelo after_game, fora da arvore do jogo, e viram o emulador; sem
     # ele, o pai): cores de jogo ate ele fechar, mesmo fechado pelo atalho
     # do frontend, que mata tudo abaixo do jogo. Jogo,
-    # como no fliperos-pixelcade: o ultimo argumento e um arquivo, ou o set
+    # como no fliperos-marquee: o ultimo argumento e um arquivo, ou o set
     # do GroovyMAME e do Model 2. Sem jogo (um frontend, o menu de um
     # emulador), nada.
     [[ $color == fliperos && -x $ultimate2 && $# -ge 3 ]] || exit 0

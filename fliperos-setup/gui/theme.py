@@ -1728,8 +1728,34 @@ GGG...G..GGG...G
 .OOOOOOOOOOOOOO.
 ................
 """,
+    # Setup > Marquee: o painel de LED (o ZeDMD) com os pontos acesos, no suporte.
+    "marquee": """
+................
+................
+PPPPPPPPPPPPPPPP
+PDDDDDDDDDDDDDDP
+PDODODODODODODDP
+PDDDDDDDDDDDDDDP
+PDCDCDCDCDCDCDDP
+PDDDDDDDDDDDDDDP
+PDODODODODODODDP
+PDDDDDDDDDDDDDDP
+PDLDLDLDLDLDLDDP
+PPPPPPPPPPPPPPPP
+......M..M......
+......M..M......
+....MMMMMMMM....
+................
+""",
 })
 for _alias, _name in {
+    # Setup > Marquee: os itens e os temas do nome do jogo.
+    "theme": "marquee", "intro": "marquee", "show": "marquee", "decode": "marquee", "wave": "marquee",
+    "reel": "marquee", "table": "marquee", "alphabet": "marquee", "hiscores": "achievements",
+    "scoreboard": "achievements", "ft": "achievements", "p1": "joysticks", "p2": "joysticks",
+    "art": "scraper", "title": "romlist", "colors": "colour", "monocolor": "colour", "saturation": "colour",
+    "satmethod": "colour", "artsize": "marquee", "images": "colour",
+    "contain": "marquee", "cover": "marquee", "color": "colour",
     "scrape": "scraper", "source": "network", "cleaner": "filter", "folders": "dest", "downloader": "install",
     "extras": "freeroms", "update": "reset", "splash": "video", "geometry_reset": "reset", "monitors": "outputs",
     "poweroff": "power", "reboot": "reset", "card": "system", "volume": "audio", "output": "stereo", "test": "audio",

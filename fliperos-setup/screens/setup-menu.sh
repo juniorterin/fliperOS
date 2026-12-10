@@ -14,6 +14,7 @@ screen_setup_menu() {
       "audio|Audio Setup|Sound card, volume, MAME audio latency and menu sounds." \
       "network|Network Setup|Wi-Fi and the network status. Downloads and updates need it." \
       "games|Games|Emulators, frontend, extras, downloads, cleaner and art." \
+      "marquee|Marquee|The ZeDMD and Pixelcade: game opening, art and scoreboard." \
       "joysticks|Joysticks|Button mapping, light gun, wheel, LPT and USB controller fixes." \
       "system|System|Low latency, services, updates, debug mode and the boot splash." \
       "cloud|Cloud backup|High scores, saves and settings in your cloud (rclone)." \
@@ -24,12 +25,207 @@ screen_setup_menu() {
       audio) screen_audio ;;
       network) screen_network ;;
       games) screen_setup_games ;;
+      marquee) screen_marquee ;;
       joysticks) screen_joysticks ;;
       system) screen_setup_system ;;
       cloud) screen_cloud ;;
       return) return 0 ;;
     esac
   done
+}
+
+# screen_marquee (Setup > Marquee): tudo do marquee num lugar so (lib/system.sh,
+# as mesmas chaves do painel web): o tema do nome do jogo que abre no ZeDMD, com
+# a previa (na tela e no painel), a abertura NOW PLAYING em 3D, o que fica no
+# jogo, os recordes, o placar versus, o first to e os nomes dos jogadores.
+screen_marquee() {
+  local title="Marquee" choice last="" value text
+  local -a items
+  while true; do
+    UI_STATUS=$(status_line)
+    text="How a game shows on the marquee."
+    "$MARQUEE_CMD" panel > /dev/null 2>&1 ||
+      text="No ZeDMD or Pixelcade installed yet (Setup > Games > Extras): these settings are kept for when it is."
+    items=(
+      "theme|Game name: $(screen_marquee_theme_label "$(marquee_get theme)")|How the name of the game comes in when it opens. Shows a preview."
+      "intro|NOW PLAYING 3D intro ($(marquee_get intro))|A coin rolls in and the letters of NOW PLAYING come out of it."
+      "show|During the game: $([[ $(marquee_get show) == title ]] && echo "game name" || echo "game art")|What stays on the marquee while the game is open."
+      "hiscores|High scores ($(marquee_get hiscores))|The three best scores of an arcade game when it opens."
+      "images|Images|The game art: size, colours and logo saturation."
+      "scoreboard|Scoreboard|The versus scoreboard, first to (FT) and the names of the players."
+      "preview|Preview on the marquee|Plays the opening of a game on the ZeDMD as it is set now."
+      "return|Return|Back to the Setup.")
+    choice=$(ui_menu_hints "$title" "$text" "$last" "${items[@]}") || return 0
+    last=$choice
+    case $choice in
+      theme) screen_marquee_theme ;;
+      intro | hiscores)
+        [[ $(marquee_get "$choice") == on ]] && value=off || value=on
+        settings_set "marquee_$choice" "$value"
+        ;;
+      show)
+        value=$(ui_radio "$title" "What stays on the marquee while the game is open." "$(marquee_get show)" \
+          "art|Game art (the name when there is no art)" "title|Game name") || continue
+        settings_set marquee_show "$value"
+        ;;
+      images) screen_marquee_images ;;
+      scoreboard) screen_marquee_scoreboard ;;
+      preview) marquee_preview ;;
+      return) return 0 ;;
+    esac
+  done
+}
+
+# screen_marquee_images (Setup > Marquee > Images): so a arte dos jogos (dmd/,
+# marquee/ e logo/ de ~/media) no ZeDMD: o tamanho, a saturacao (o destaque do
+# logotipo) e o metodo dela, e o monocromatico. Os textos e as animacoes ficam nas cores deles.
+# Cada seletor mostra a arte de um jogo com o valor sob o cursor.
+screen_marquee_images() {
+  local title="Images" choice last="" value text
+  local -a items looks
+  while true; do
+    UI_STATUS=$(status_line)
+    # A saturacao e o metodo so no Original (a arte colorida); a cor, so no
+    # monocromatico.
+    items=(
+      "artsize|Art size: $([[ $(marquee_get fit) == cover ]] && echo "fill the marquee" || echo "whole art")|Whole, or filling the marquee without stretching. Shows a preview."
+      "colors|Colours: $([[ $(marquee_get mode) == mono ]] && echo Monochrome || echo Original)|Original, or one colour like a pinball DMD. Shows a preview.")
+    if [[ $(marquee_get mode) == mono ]]; then
+      items+=("monocolor|Monochrome colour: $(screen_marquee_label colors "$(marquee_get mono)")|The colour of the monochrome mode. Shows a preview.")
+    else
+      items+=(
+        "saturation|Saturation: $(screen_marquee_label logo_levels "$(marquee_get logo)")|Logo stronger, background darker and blurred. Shows a preview."
+        "satmethod|Saturation method: $(screen_marquee_label sat_methods "$(marquee_get sat_method)")|How the logo gets stronger colours. Shows a preview.")
+    fi
+    items+=("return|Return|Back to Marquee.")
+    choice=$(ui_menu_hints "$title" "Only the game art: the names and the animations keep their colours." "$last" "${items[@]}") ||
+      return 0
+    last=$choice
+    looks=()
+    case $choice in
+      artsize)
+        screen_marquee_look fit "Art size" "The game art on the ZeDMD." \
+          "contain|Whole art|All of it, with black bars when its shape is not that of the marquee." \
+          "cover|Fill the marquee|Fills the whole marquee without stretching, cut around the logo."
+        ;;
+      saturation)
+        while IFS= read -r value; do looks+=("$value"); done < <(marquee_logo_levels)
+        screen_marquee_look logo "Saturation" "The logo of the game art standing out on the ZeDMD: more colour on it, less on the rest." "${looks[@]}"
+        ;;
+      satmethod)
+        while IFS= read -r value; do looks+=("$value"); done < <(marquee_sat_methods)
+        screen_marquee_look sat_method "Saturation method" "How the saturation makes the colours of the logo stronger." "${looks[@]}"
+        ;;
+      colors)
+        screen_marquee_look mode "Colours" "The game art on the ZeDMD in its own colours, or in one colour like a pinball DMD." \
+          "color|Original|The colours of the art, with the saturation and its method." \
+          "mono|Monochrome|Only the brightness of each dot, in the monochrome colour."
+        ;;
+      monocolor)
+        while IFS='|' read -r value text; do
+          ((${#looks[@]} < 8)) && looks+=("$value|$text|One of the FliperOS colours, the ones of the menus and the logo.") ||
+            looks+=("$value|$text|A classic colour of LED panels and pinball DMDs.")
+        done < <(marquee_colors)
+        screen_marquee_look mono "Monochrome colour" "The one colour of the game art in monochrome mode." "${looks[@]}"
+        ;;
+      return) return 0 ;;
+    esac
+  done
+}
+
+# screen_marquee_scoreboard (Setup > Marquee > Scoreboard): o placar versus, o
+# first to (FT) e os nomes dos jogadores.
+screen_marquee_scoreboard() {
+  local title="Scoreboard" choice last="" value ft
+  local -a items opts
+  while true; do
+    UI_STATUS=$(status_line)
+    ft=$(versus_ft_get)
+    items=(
+      "scoreboard|Versus scoreboard ($(marquee_get scoreboard))|Wins and points of each side in a versus game."
+      "ft|First to (FT): $( ((ft > 0)) && echo "FT$ft" || echo off)|Whoever first wins this many matches gets a WIN! on the marquee."
+      "p1|Player 1 name: $(conf_get versus_p1 2> /dev/null || true)|The name of player 1 on the scoreboard in first to mode (empty: P1)."
+      "p2|Player 2 name: $(conf_get versus_p2 2> /dev/null || true)|The name of player 2 on the scoreboard in first to mode (empty: P2)."
+      "return|Return|Back to Marquee.")
+    choice=$(ui_menu_hints "$title" "The score of a versus game on the marquee." "$last" "${items[@]}") || return 0
+    last=$choice
+    case $choice in
+      scoreboard)
+        [[ $(marquee_get scoreboard) == on ]] && value=off || value=on
+        settings_set marquee_scoreboard "$value"
+        ;;
+      ft)
+        opts=("0|Off")
+        for value in $(seq 1 "$VERSUS_FT_MAX"); do opts+=("$value|FT$value"); done
+        value=$(UI_STYLE=dots ui_radio "First to (FT)" \
+          "In a versus game with a scoreboard, the first player to win this many matches gets their name and WIN! on the marquee, and a new set starts from 0 x 0." \
+          "$ft" "${opts[@]}") || continue
+        settings_set versus_ft "$value"
+        ;;
+      p1 | p2)
+        value=$(ui_input "Player ${choice#p} name" \
+          "The name on the marquee scoreboard in first to mode, up to $VERSUS_NAME_MAX letters and numbers (empty: P${choice#p})." \
+          "$(conf_get "versus_$choice" 2> /dev/null || true)") || continue
+        settings_set "versus_$choice" "$value" ||
+          ui_msg "$title" "$(ui_bad "Up to $VERSUS_NAME_MAX letters, numbers, spaces and - _ . only.")"
+        ;;
+      return) return 0 ;;
+    esac
+  done
+}
+
+# screen_marquee_label colors|logo_levels|sat_methods VALOR: o nome do valor.
+screen_marquee_label() {
+  "marquee_$1" | awk -F'|' -v v="$2" '$1 == v { print $2 }'
+}
+
+# screen_marquee_look CAMPO TITULO TEXTO VALOR|NOME|DICA...: um ajuste das
+# imagens do ZeDMD num seletor com a previa (UI_STYLE=marquee-CAMPO: o painel de
+# LED na tela e o ZeDMD mostram a arte de um jogo com o valor sob o cursor).
+# Escolher grava e mostra a arte no painel como ficou.
+screen_marquee_look() {
+  local field=$1 title=$2 text=$3 value
+  shift 3
+  local -a entries=() hints=()
+  for value in "$@"; do
+    entries+=("$(cut -d'|' -f1,2 <<< "$value")")
+    hints+=("$(cut -d'|' -f3 <<< "$value")")
+  done
+  UI_HINTS=("${hints[@]}")
+  value=$(UI_STYLE="marquee-$field" ui_radio "$title" "$text" "$(marquee_get "$field")" "${entries[@]}")
+  local rc=$?
+  UI_HINTS=()
+  ((rc == 0)) || return 0
+  settings_set "marquee_$field" "$value" || return 0
+  marquee_preview art "$(marquee_get fit):$(marquee_get logo):$(marquee_get sat_method)"
+}
+
+# screen_marquee_theme_label TEMA: o nome do tema (Off).
+screen_marquee_theme_label() {
+  [[ $1 == off ]] && { echo Off; return; }
+  marquee_themes | awk -F'|' -v t="$1" '$1 == t { print $2 }'
+}
+
+# screen_marquee_theme: o tema do nome do jogo. Na interface grafica, um seletor
+# < previa >: o painel de LED desenhado na tela toca o tema sob o cursor, e o
+# ZeDMD de verdade tambem (gui/widgets.py MarqueePicker). Escolher grava e toca
+# a abertura inteira (com a 3D, se ligada) no painel.
+screen_marquee_theme() {
+  local value theme name hint
+  local -a entries=() hints=()
+  while IFS='|' read -r theme name hint; do
+    entries+=("$theme|$name")
+    hints+=("$hint")
+  done < <(marquee_themes)
+  entries+=("off|Off")
+  hints+=("Now Playing and the name in pages, then the art (as before).")
+  UI_HINTS=("${hints[@]}")
+  value=$(UI_STYLE=marquee ui_radio "Game name" \
+    "How the name of the game comes in on the ZeDMD when it opens." "$(marquee_get theme)" "${entries[@]}")
+  local rc=$?
+  UI_HINTS=()
+  ((rc == 0)) || return 0
+  settings_set marquee_theme "$value" && marquee_preview "$value"
 }
 
 # screen_cloud (Setup > Cloud backup): o mesmo backup do painel web

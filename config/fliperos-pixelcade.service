@@ -1,6 +1,6 @@
 [Unit]
 Description=FliperOS Pixelcade marquee (pixelweb)
-# So depois do Setup > Games > Extras > Pixelcade (config/fliperos-pixelcade fetch).
+# So depois do Setup > Games > Extras > Pixelcade (config/fliperos-marquee fetch).
 ConditionPathExists=/home/fliperos/pixelcade/pixelweb
 After=network.target
 # Sem o marquee conectado o pixelweb procura uns 30 s e sai com erro, mesmo
@@ -12,10 +12,10 @@ StartLimitBurst=3
 [Service]
 User=fliperos
 WorkingDirectory=/home/fliperos/pixelcade
-ExecStart=/opt/fliperos/bin/fliperos-pixelcade daemon
+ExecStart=/opt/fliperos/bin/fliperos-marquee daemon
 # "Bye" no marquee quando o computador desliga (numa reabertura do servico,
 # nada).
-ExecStop=-/opt/fliperos/bin/fliperos-pixelcade bye pixelcade
+ExecStop=-/opt/fliperos/bin/fliperos-marquee bye pixelcade
 Restart=on-failure
 RestartSec=10
 

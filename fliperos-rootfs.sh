@@ -281,7 +281,10 @@ install -Dm755 "$src/config/fliperos-core" "$root/opt/fliperos/bin/fliperos-core
 # Setup > Games > Extras para ~/pixelcade (codigo fechado). Daqui vem o que liga os
 # frontends e os lancadores a ele, o servico (so sobe com o pixelweb
 # baixado) e a regra da udev que o abre quando o marquee e conectado.
-install -Dm755 "$src/config/fliperos-pixelcade" "$root/opt/fliperos/bin/fliperos-pixelcade"
+install -Dm755 "$src/config/fliperos-marquee" "$root/opt/fliperos/bin/fliperos-marquee"
+# O nome de antes: os scripts do ES-DE e o plugin do Attract-Mode Plus ja
+# instalados (e os gabinetes num update antigo) ainda chamam fliperos-pixelcade.
+ln -sfn fliperos-marquee "$root/opt/fliperos/bin/fliperos-pixelcade"
 install -Dm644 "$src/config/attractplus-plugins/Pixelcade/plugin.nut" \
   "$root/usr/local/share/fliperos/attractplus-plugins/Pixelcade/plugin.nut"
 install -Dm644 "$src/config/fliperos-pixelcade.service" "$root/etc/systemd/system/fliperos-pixelcade.service"
