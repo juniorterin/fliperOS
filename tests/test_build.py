@@ -6047,6 +6047,22 @@ class MediaPacksTests(unittest.TestCase):
         self.assertEqual((self.state / 'videos.done').read_text().splitlines()[:2], ['found=3', 'missing=1'])
         self.assertFalse((self.staging / 'videos').exists())
         self.assertNotIn(self.VIDEOS, self.torrents)
+        # O pong nao esta no pacote: o scrape automatico (de 6 em 6 h) nao o
+        # baixa de novo por ele (os videos do MAME recomecavam para sempre).
+        self.assertEqual((self.state / 'videos.missing').read_text(), 'pong\n')
+        names = ['mslug', 'SF2', '1942', 'pong']
+        out = self.mp('start', 'videos', '--link', 'magnet:?xt=urn:btih:%s&dn=videos' % self.VIDEOS,
+                      '--type', 'preview', *self.target('mame', 'preview', names), '--progress').stdout
+        self.assertIn('@step 100 None of the 1 games is in this pack', out)
+        self.assertNotIn(self.VIDEOS, self.torrents)
+        self.assertTrue((self.state / 'videos.done').exists())
+        # Um jogo novo na pasta: baixa de novo.
+        out = self.mp('start', 'videos', '--link', 'magnet:?xt=urn:btih:%s&dn=videos' % self.VIDEOS,
+                      '--type', 'preview', *self.target('mame', 'preview', names + ['sonic']),
+                      '--progress').stdout
+        self.assertIn('@step 100 Downloading', out)
+        self.mp('cancel', 'videos')
+        self.assertFalse((self.state / 'videos.missing').exists())
 
     def test_stalled_torrent_comes_by_http_from_archive_org(self):
         # O webseed do archive.org largado pelo Transmission (0 B/s, sem

@@ -117,6 +117,28 @@ def forget(name):
         pass
 
 
+# Os jogos que o pacote nao tem (ID.missing, um por linha, gravado no fim
+# dele): enquanto os jogos sem a arte forem so esses, o start nao baixa o
+# pacote de novo. Sem isto o scrape automatico (fliperos-setup --mediapacks
+# auto, de 6 em 6 h) recomecava os videos do MAME (25 .zip, GB cada) para
+# sempre por 192 jogos que nao estao nele, e o frontend mostrava "baixando".
+# MISSING_DAYS depois tenta de novo: o pacote pode ter ganho os jogos.
+MISSING_DAYS = 30
+
+
+def known_missing(pack):
+    """Os jogos (em minusculas) que o pacote nao tinha da ultima vez, ou um
+    conjunto vazio (nunca acabou, ou faz mais de MISSING_DAYS dias)."""
+    path = state(pack + '.missing')
+    try:
+        if time.time() - os.path.getmtime(path) > MISSING_DAYS * 86400:
+            return set()
+        with open(path, encoding='utf-8') as f:
+            return {line.strip() for line in f if line.strip()}
+    except OSError:
+        return set()
+
+
 def meta_of(pack):
     try:
         with open(state(pack + '.json'), encoding='utf-8') as f:
@@ -361,6 +383,11 @@ def cmd_start(args):
         write_result(args.result, stats)
         say(args.progress, '@step 100 Nothing to download: the games already have it')
         return
+    if set(need) <= known_missing(args.id):
+        stats['games'] = 0
+        write_result(args.result, stats)
+        say(args.progress, '@step 100 None of the %d games is in this pack' % len(need))
+        return
     say(args.progress, '@step 0 Connecting to the download service')
     rpc = dl.Rpc()
     try:
@@ -518,6 +545,8 @@ def step_done(rpc, pack, meta):
     if next_archive(rpc, pack, meta, found):
         return
     found = meta.get('found', found)
+    need, _ = needed(meta['targets'], EXTS[meta['type']])
+    write_state(pack + '.missing', ''.join('%s\n' % n for n in sorted(need)))
     rpc.remove(meta['hash'], delete=True)
     clean_staging(pack)
     write_state(pack + '.done', 'found=%d\nmissing=%d\nwhen=%s\n'
@@ -722,6 +751,7 @@ def cmd_cancel(args):
             clean_staging(args.id)
         forget(args.id + '.json')
         forget(args.id + '.done')
+        forget(args.id + '.missing')
 
 
 def main():

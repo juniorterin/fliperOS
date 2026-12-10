@@ -1848,7 +1848,9 @@ def system_icon(system):
 # Arcade: o Arcade Database (adb.arcadeitalia.net) pelo nome do set: titulo,
 # historia, genero, serie, botoes, imagens e video. Ele nao manda CORS, entao
 # o painel pede por aqui; o navegador guarda a resposta. Consoles: as
-# imagens do libretro-thumbnails pelo nome do arquivo (No-Intro).
+# imagens do libretro-thumbnails pelo nome do arquivo (No-Intro), do GitHub:
+# o thumbnails.libretro.com esvaziou (2026-12, a raiz lista nada e toda imagem
+# da 404).
 ADB_URL = ENV("FLIPEROS_ADB_URL", "https://adb.arcadeitalia.net/service_scraper.php")
 ADB_ORIGIN = "https://adb.arcadeitalia.net"
 ADB_FIELDS = ("title", "short_title", "cloneof", "manufacturer", "year", "genre", "players", "nplayers", "status",
@@ -1856,7 +1858,7 @@ ADB_FIELDS = ("title", "short_title", "cloneof", "manufacturer", "year", "genre"
               "buttons_colors", "screen_orientation", "screen_resolution", "languages", "url", "url_image_ingame",
               "url_image_title", "url_image_marquee", "url_image_cabinet", "url_image_flyer", "url_video_shortplay",
               "youtube_video_id")
-THUMBS_URL = "https://thumbnails.libretro.com"
+THUMBS_URL = "https://raw.githubusercontent.com"
 
 
 def http_body(res, limit):
@@ -2073,7 +2075,8 @@ def thumbnails(system, entry):
     if not playlist:
         return []
     name = re.sub(r'[&*/:`<>?\\|"]', "_", os.path.splitext(entry.get("file") or entry["Name"])[0])
-    return [{"kind": kind, "url": "%s/%s/%s/%s.png" % (THUMBS_URL, quote(playlist), folder, quote(name))}
+    repo = "libretro-thumbnails/%s/master" % quote(playlist.replace(" ", "_"))
+    return [{"kind": kind, "url": "%s/%s/%s/%s.png" % (THUMBS_URL, repo, folder, quote(name))}
             for kind, folder in (("boxart", "Named_Boxarts"), ("snap", "Named_Snaps"), ("title", "Named_Titles"))]
 
 
