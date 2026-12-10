@@ -182,12 +182,28 @@ CABINET = (                        # o gabinete (a copia: de um ao outro)
     'oOOOOOOOo',
     'ooooooooo',
 )
-PERSON = (
-    '.oo.',
-    'oooo',
-    '.oo.',
-    'oooo',
-    'oooo',
+PERSON = (                 # (o do selo da sala: 5x7, um boneco de palito)
+    '.ooo.',
+    '.ooo.',
+    '..o..',
+    'ooooo',
+    '..o..',
+    '.o.o.',
+    'o...o',
+)
+PERSON_BIG = (             # (o do lado do numero grande: cabeca, bracos, pernas)
+    '..ooo..',
+    '.ooooo.',
+    '.ooooo.',
+    '..ooo..',
+    '.......',
+    '.ooooo.',
+    'ooooooo',
+    'o.ooo.o',
+    'o.ooo.o',
+    '..o.o..',
+    '..o.o..',
+    '..o.o..',
 )
 LOCK_SHUT = (
     '..ooo..',
@@ -214,8 +230,8 @@ def glove_palette(color):
     return {'o': mix(color, BLACK, 0.45), 'O': color, 'w': (150, 150, 160), 'W': WHITE}
 
 
-def person(draw, x, y, color):
-    sprite(draw, PERSON, x, y, {'o': color})
+def person(draw, x, y, color, big=False):
+    sprite(draw, PERSON_BIG if big else PERSON, x, y, {'o': color})
 
 
 # -- O radar do SONAR (o desenho do tools/marquee-logo-anim.py, sem o numpy) --
@@ -360,18 +376,15 @@ def hello(args):
 # -- B. Na lista / no SONAR -----------------------------------------------
 
 def pages(texts, color, hold=1600):
-    """Paginas paradas trocadas pela varredura (o link nao acompanha um texto rolando)."""
+    """Paginas paradas, trocadas secas (o link nao acompanha um texto rolando)."""
     shots = []
     for text, c in texts:
         img, draw = canvas()
         label(draw, text, W - 4, 8, c or color, sizes=range(16, 8, -1))
         shots.append(img.tobytes())
     frames = []
-    for n, shot in enumerate(shots):
-        nxt = shots[(n + 1) % len(shots)]
+    for shot in shots:
         frames.append((shot, hold))
-        if len(shots) > 1:
-            frames += dmd.sweep(shot, nxt, PINK)
     return frames
 
 
@@ -385,17 +398,16 @@ def online(args):
         num = str(count)
         big = dmd.font(20)
         nw = width(draw, num, big)
-        f = fitting(draw, word, W - nw - 18, range(12, 7, -1)) or dmd.font(8)
+        f = fitting(draw, word, W - nw - 22, range(12, 7, -1)) or dmd.font(8)
         ww = width(draw, word, f)
-        x = (W - (nw + 6 + ww + 9)) // 2
+        x = (W - (nw + 15 + ww)) // 2
         dmd.draw_line(draw, num, big, 6, color, x=x)
-        person(draw, x + nw + 4, 13, color)
-        dmd.draw_line(draw, word, f, 11, WHITE, x=x + nw + 11)
+        person(draw, x + nw + 4, 8, color, big=True)
+        dmd.draw_line(draw, word, f, 11, WHITE, x=x + nw + 15)
         shots.append(img.tobytes())
     frames = []
-    for n, shot in enumerate(shots):
+    for shot in shots:
         frames.append((shot, 2200))
-        frames += dmd.sweep(shot, shots[1 - n], PINK)
     return (), frames, False
 
 
@@ -407,9 +419,9 @@ def badge(img, count):
     from PIL import ImageDraw
     draw = ImageDraw.Draw(img)
     text = str(count)
-    w = dmd.width57(text) + 9
-    draw.rectangle((W - w - 2, 0, W - 1, 9), fill=BLACK)
-    draw.rectangle((W - w - 2, 0, W - 1, 9), outline=GREEN)
+    w = dmd.width57(text) + 10
+    draw.rectangle((W - w - 2, 0, W - 1, 10), fill=BLACK)
+    draw.rectangle((W - w - 2, 0, W - 1, 10), outline=GREEN)
     person(draw, W - w, 2, GREEN)
     small(draw, text, W - 3, 2, GREEN, right=True)
     return img
@@ -488,9 +500,9 @@ def radar_map(args):
 
 def ticker(args):
     """Os ultimos duelos (A|VITORIAS_A|VITORIAS_B|B|TITULO cada um): o placar
-    como num jornal de esportes, uma pagina por duelo, trocadas pela varredura.
-    O nome do jogo que nao cabe corre: parado no comeco, ate o fim, parado
-    no fim, e so entao o proximo placar."""
+    como num jornal de esportes, uma pagina por duelo, trocadas secas. Os
+    apelidos e o nome do jogo na fonte 5x7 (a do NEAR); o que nao cabe anda
+    letra por letra ate o fim, e so entao o proximo placar."""
     pages = []
     for item in args[:8]:
         parts = (item.split('|') + [''] * 5)[:5]
@@ -499,46 +511,67 @@ def ticker(args):
         f = dmd.font(9)
         score = '%s x %s' % (va or '0', vb or '0')
         sw = width(draw, score, f)
-        dmd.draw_line(draw, score, f, 2, WHITE, x=(W - sw) // 2)
+        _, top, _, bottom = draw.textbbox((0, 0), score, font=f)
+        # (a base dos numeros na dos apelidos: 5x7 de y 4 a 10)
+        dmd.draw_line(draw, score, f, 4 + 7 - (bottom - top), WHITE, x=(W - sw) // 2)
         room = (W - sw) // 2 - 4
-        label(draw, nick(a, 8), room, 3, P1, x=1, sizes=range(9, 7, -1))
-        label(draw, nick(b, 8), room, 3, P2, x=W - 1, right=True, sizes=range(9, 7, -1))
-        draw.line((8, 14, W - 9, 14), fill=DIM)
-        pages.append(ticker_title(img, draw, dmd.clean(title) or '?'))
+        pages.append(ticker_page(img, [
+            (nick(a, 99), letters57(room), 1, 4, P1, 'left'),
+            (nick(b, 99), letters57(room), W - 1, 4, P2, 'right'),
+            ((dmd.clean(title) or '?').upper(), letters57(W - 4), W // 2, TICKER_Y, YELLOW, 'center')]))
     if not pages:
         return (), dmd.text_frames('NO DUELS YET', GREY), False
-    frames = []
-    for n, page in enumerate(pages):
-        frames += page
-        if len(pages) > 1:
-            frames += dmd.sweep(page[-1][0], pages[(n + 1) % len(pages)][0][0], P1)
-    return (), frames, False
+    return (), [frame for page in pages for frame in page], False
 
 
-TICKER_HOLD, TICKER_EDGE, TICKER_STEP, TICKER_MS, TICKER_Y = 2500, 900, 2, 50, 18
+TICKER_HOLD, TICKER_EDGE, TICKER_LETTER_MS, TICKER_Y = 2520, 1020, 300, 20
+TICKER_TICK_MS, TICKER_LINE_MS, TICKER_LINE_TAIL = 60, 1800, 10
 
 
-def ticker_title(img, draw, title):
-    """A metade de baixo de uma pagina do ticker: o nome do jogo na maior fonte
-    que cabe (um quadro, TICKER_HOLD) ou, sem nenhuma, correndo na de 9 pontos
-    (TICKER_EDGE parado em cada ponta). [(quadro, ms)]."""
+def letters57(room):
+    """Quantas letras da fonte 5x7 cabem em room pontos."""
+    return max(1, (room + 1) // 6)
+
+
+def ticker_line(draw, t):
+    """A linha entre o placar e o jogo, com um brilho que corre por ela da
+    esquerda para a direita (uma volta a cada TICKER_LINE_MS): poucos pontos
+    mudam por quadro, o link do ZeDMD acompanha."""
+    left, right = 8, W - 9
+    tail = TICKER_LINE_TAIL
+    at = left - tail + (t % TICKER_LINE_MS) / TICKER_LINE_MS * (right - left + 2 * tail)
+    for x in range(left, right + 1):
+        draw.point((x, 14), fill=mix(WHITE, DIM, abs(x - at) / tail))
+
+
+def ticker_page(img, texts):
+    """Uma pagina do ticker com os textos (texto, letras que cabem, x, y, cor,
+    left/right/center) na fonte 5x7. Tudo cabe: parado (TICKER_HOLD). Se
+    nao, o que nao cabe anda uma letra por passo (TICKER_LETTER_MS), juntos,
+    parado TICKER_EDGE no comeco e no fim; o que acaba antes fica no fim. Uma
+    letra inteira por vez: no link do ZeDMD, texto deslizando vira mancha.
+    Por baixo, a linha com o brilho, um quadro a cada TICKER_TICK_MS.
+    [(quadro, ms)]."""
     from PIL import ImageDraw
-    if fitting(draw, title, W - 4, range(10, 7, -1)) is not None:
-        label(draw, title, W - 4, TICKER_Y, YELLOW, sizes=range(10, 7, -1))
-        return [(img.tobytes(), TICKER_HOLD)]
-    f = dmd.font(9)
-    tw = width(draw, title, f)
-    span = tw - (W - 4)
-    out, shown = [], None
-    for off in list(range(0, span, TICKER_STEP)) + [span]:
-        page = img.copy()
-        d = ImageDraw.Draw(page)
-        dmd.draw_line(d, title, f, TICKER_Y, YELLOW, x=2 - off)
-        data = page.tobytes()
-        ms = TICKER_EDGE if off in (0, span) else TICKER_MS
-        need = dmd.link_ms(dmd.changed_pixels(shown, data)) if shown is not None else ms
-        out.append((data, max(ms, need)))
-        shown = data
+    steps = max(len(text) - n for text, n, *_ in texts)
+    if steps <= 0:
+        plan = [(0, TICKER_HOLD)]
+    else:
+        plan = [(0, TICKER_EDGE)] + [(k, TICKER_LETTER_MS) for k in range(1, steps)] + [(steps, TICKER_EDGE)]
+    out, t = [], 0
+    for k, ms in plan:
+        base = img.copy()
+        draw = ImageDraw.Draw(base)
+        for text, n, x, y, color, align in texts:
+            shown = text[max(0, min(k, len(text) - n)):][:n]
+            if align != 'left':
+                x -= dmd.width57(shown) // (2 if align == 'center' else 1)
+            dmd.text57(draw, shown, x, y, color)
+        for _ in range(0, ms, TICKER_TICK_MS):
+            page = base.copy()
+            ticker_line(ImageDraw.Draw(page), t)
+            out.append((page.tobytes(), TICKER_TICK_MS))
+            t += TICKER_TICK_MS
     return out
 
 

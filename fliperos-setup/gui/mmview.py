@@ -706,6 +706,20 @@ def card_tile_icon(ui, kind, cx, cy, on, now):
         feview.plus_mark(ui, cx + 8, cy + 6, now if on else 0.0, False, 9)
 
 
+FT_TOP = 15        # o FT mais alto do azulejo (o FT_MAX do Matchmaker)
+
+
+def ft_arrows(ui, cx, ty, size, n, now):
+    """As setas do FT, as do PLAY ONLINE do frontend (feview.draw_onlinepick):
+    grandes, em cima e embaixo do azulejo, fora da moldura, em pixels inteiros
+    (nitidas no tubo); rosa a que ainda anda, apagada a do limite (0 embaixo,
+    FT_TOP em cima)."""
+    up, down = n < FT_TOP, n > 0
+    for i in range(6):
+        pygame.draw.line(ui, T.PINK if up else T.LINE, (cx - i, ty - 9 + i), (cx + i, ty - 9 + i))
+        pygame.draw.line(ui, T.PINK if down else T.LINE, (cx - i, ty + size + 8 - i), (cx + i, ty + size + 8 - i))
+
+
 def draw_card(mm, ui, now):
     """O cartao do jogo (o do frontend: os azulejos e o nome do escolhido
     embaixo), por cima da tela escurecida. JOIN e ONLINE PARTY mostram as
@@ -718,25 +732,29 @@ def draw_card(mm, ui, now):
     sel = c["sel"] % n
     tile = tiles[sel]
     slots = tile.get("slots")
-    ph = 24 + size + 26 + 20 + feview.CARD_HINT     # a mesma altura em todos os azulejos (o cartao nao pula)
+    ph = 32 + size + 26 + 20 + feview.CARD_HINT     # (+8: as setas do FT, fora do azulejo) a mesma altura em todos os azulejos (o cartao nao pula)
     px, py = (WW - pw) // 2, (HH - ph) // 2 - 4
     feview.dim(ui, 150)
     feview.card(ui, (px, py, pw, ph))
     feview.ticker(ui, feview.text_img(title_of(c["game"]).upper(), T.YELLOW), px + 8, py + 8, pw - 16, now)  # (corre)
     tx0 = px + (pw - (n * size + (n - 1) * gap)) // 2
-    ty = py + 24
+    ty = py + 28
     for i, t in enumerate(tiles):
         x = tx0 + i * (size + gap)
         on = i == sel
         feview.tile_frame(ui, (x, ty, size, size), on, now)
         pygame.draw.rect(ui, T.PINK if on else T.LINE, (x, ty, size, size), 2 if on else 1)
-        card_tile_icon(ui, t["kind"], x + size // 2, ty + size // 2, on, now)
+        # O azulejo do numero (jogo com placar): no 0 a party (o icone dela), acima o DUEL (o selo FT).
+        kind = "party" if t["kind"] == "ft" and t.get("n") == 0 else t["kind"]
+        card_tile_icon(ui, kind, x + size // 2, ty + size // 2, on, now)
+        if t["kind"] == "ft" and on:
+            ft_arrows(ui, x + size // 2, ty, size, t.get("n", 0), now)
     label = tile["label"]
-    W.text(ui, label, T.YELLOW, px + (pw - W.width(label)) // 2, ty + size + 8)
+    W.text(ui, label, T.YELLOW, px + (pw - W.width(label)) // 2, ty + size + 12)
     # O que ele faz: cinza, na fonte pequena, embaixo do nome; as vagas descem.
-    feview.draw_hint(ui, tile.get("hint", ""), px + 8, ty + size + 19, pw - 16, now, rows=1, color=T.COMMENT,
+    feview.draw_hint(ui, tile.get("hint", ""), px + 8, ty + size + 23, pw - 16, now, rows=1, color=T.COMMENT,
                      center=True)
-    y = ty + size + 22 + feview.CARD_HINT
+    y = ty + size + 26 + feview.CARD_HINT
     if slots:
         used, total, ring = slots
         width = total * 14 - 4
@@ -869,8 +887,24 @@ def draw_room(mm, ui, now):
         if room["status"] == "start":
             # O botao que a pessoa pos para aceitar (o desenho do guia), e o PLAY.
             feview.button_hint(s, px, y - 4, [("b1", "PLAY")])
-        for i, part in enumerate(wrap(text, pw + 8)[:3]):
-            W.text(s, part, color, px, y + i * 11)
+        tx = px
+        if room["status"] == "more":
+            wait_clock(s, px + 9, y + 9, color, mm.abs_now)     # (o relogio andando ao lado da espera)
+            tx += 23
+        for i, part in enumerate(wrap(text, pw + 8 - (tx - px))[:3]):
+            W.text(s, part, color, tx, y + i * 11)
+
+
+def wait_clock(ui, cx, cy, color, t):
+    """O relogio da espera (da altura das duas linhas do texto): o aro, as
+    marcas das 12/3/6/9, o ponteiro curto parado e o longo dando a volta em
+    2 s, aos saltos de 1/8 (pixel art nao gira liso)."""
+    pygame.draw.circle(ui, color, (cx, cy), 9, 2)
+    for dx, dy in ((0, -6), (6, 0), (0, 6), (-6, 0)):
+        ui.fill(color, (cx + dx, cy + dy, 1, 1))
+    pygame.draw.line(ui, color, (cx, cy), (cx + 3, cy))
+    a = int(t * 4) % 8 * math.pi / 4
+    pygame.draw.line(ui, color, (cx, cy), (cx + round(5 * math.sin(a)), cy - round(5 * math.cos(a))), 2)
 
 
 def mb(n):

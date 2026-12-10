@@ -1339,7 +1339,10 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(mm.screen, "home")
 
     # ── DUEL: in a game with a versus scoreboard, the party is a duel of two in FT ──
-    def test_a_game_with_a_scoreboard_has_duel_not_party_with_ft_free_or_three_to_fifteen(self):
+    def test_a_game_with_a_scoreboard_has_one_tile_party_at_zero_duel_from_three_to_fifteen(self):
+        # Num jogo com placar, um azulejo so: o numero nas setas de cima e de
+        # baixo. 0 e a party (CREATE ONLINE PARTY, todos os lugares, sem FT);
+        # de 3 a 15, DUEL FTn (dois lugares). O 1 abre direto, sem o seletor.
         mm = self.with_parties(self.make())
         self.addCleanup(setattr, mm.mp, "OnlineParty", mm.mp.OnlineParty)
         mm.mp.OnlineParty = self.fake_party_class([])
@@ -1350,36 +1353,39 @@ class ProgramTests(unittest.TestCase):
         mm.close_card()
         mm.ft_cache[("mame", "sf2ce")] = True                                   # (fliperos-versus has)
         kinds = self.card_on(mm, "mame:sf2ce")
-        self.assertEqual(kinds, ["join", "ft", "lobby"])                        # no ONLINE PARTY: DUEL
-        self.assertEqual(mm.card["tiles"][1]["label"], "DUEL")
+        self.assertEqual(kinds, ["join", "ft", "lobby"])
         mm.card["sel"] = 1
-        mm.act("b1")
-        self.assertEqual((mm.overlay, mm.ov["n"]), ("ft", self.prog.FT_FIRST))
+        self.assertEqual(mm.card["tiles"][1]["label"], "DUEL FT%d" % self.prog.FT_FIRST)
         for _ in range(20):
-            mm.act("left")
-        self.assertEqual(mm.ov["n"], 0)                                         # down to 0: free play
+            mm.act("down")
+        tile = mm.card["tiles"][1]
+        self.assertEqual((tile["n"], tile["label"]), (0, "CREATE ONLINE PARTY"))
+        self.assertEqual(tile["slots"][1], tile["profile"]["max"])             # all the game's places
         mm.draw(time.monotonic())
-        mm.act("right")
-        self.assertEqual(mm.ov["n"], 3)                                         # then 3
+        mm.act("up")
+        self.assertEqual(mm.card["tiles"][1]["label"], "DUEL FT3")              # then 3
         for _ in range(20):
-            mm.act("right")
-        self.assertEqual(mm.ov["n"], 15)                                        # not over 15
+            mm.act("up")
+        self.assertEqual(mm.card["tiles"][1]["n"], 15)                          # not over 15
         mm.act("down")
         mm.draw(time.monotonic())
         mm.act("b1")
+        self.assertIsNone(mm.overlay)                                           # (no FT picker)
         opened = [m for kind, m in self.online.sent if kind == "send" and m.get("op") == "open"][-1]
         self.assertEqual((opened["ft"], opened["max"], mm.screen), (14, 2, "room"))
-        self.assertEqual(self.read(self.prog.CONFIG)["ft"], 14)                 # the next FT starts from it
+        self.assertEqual(self.read(self.prog.CONFIG)["ft"], 14)                 # the next card starts from it
         self.assertEqual(mm.pending["game"]["ft"], 14)
         mm.leave_party()
         self.card_on(mm, "mame:sf2ce")
         mm.card["sel"] = 1
-        mm.act("b1")
+        self.assertEqual(mm.card["tiles"][1]["label"], "DUEL FT14")
         for _ in range(20):
-            mm.act("left")
+            mm.act("down")
         mm.act("b1")
         opened = [m for kind, m in self.online.sent if kind == "send" and m.get("op") == "open"][-1]
-        self.assertEqual((opened["ft"], opened["max"], mm.pending["game"]["ft"]), (0, 2, 0))   # free play
+        self.assertNotIn("ft", opened)                                          # 0: the party, no FT
+        self.assertIsNone(mm.pending["game"]["ft"])
+        self.assertEqual(self.read(self.prog.CONFIG)["ft"], 0)
 
     # ── The result of a duel: the fights, the report, the screen, the rematch ──
     def test_the_score_of_a_duel_by_its_fights(self):

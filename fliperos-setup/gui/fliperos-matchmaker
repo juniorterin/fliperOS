@@ -1347,9 +1347,20 @@ class Matchmaker(fefront.Frontend):
                           "slots": (p["used"], p["max"], (p["used"] + 1, 1))})
         prof = self.party_profile(c["game"]) if c["have"] else None
         if prof and self.ft_ok(c["game"]):
-            # DUEL: a party de dois no FT (o numero escolhido em seguida, ft_act; 0 e jogo livre).
-            tiles.append({"kind": "ft", "label": "DUEL", "profile": prof, "slots": (1, 2, (1, 1)),
-                          "hint": "ONE AGAINST ONE: THE FIRST TO N WINS TAKES IT"})
+            # Num jogo com placar, um azulejo so, o numero nas setas de cima e
+            # de baixo (card_act): 0 e a party (todos os lugares do jogo), de
+            # FT_MIN a FT_MAX o DUEL de dois no FT. Comeca no ultimo escolhido.
+            if c.get("ft") not in FT_STEPS:
+                c["ft"] = self.cfg.get("ft") if self.cfg.get("ft") in FT_STEPS else FT_FIRST
+            n = c["ft"]
+            if n == FT_FREE:
+                tiles.append({"kind": "ft", "n": n, "label": "CREATE ONLINE PARTY", "profile": prof,
+                              "hint": "OPEN A PARTY FOR THIS GAME. UP: A DUEL, FIRST TO N",
+                              "slots": (1, prof["max"], (1, 1))})
+            else:
+                tiles.append({"kind": "ft", "n": n, "label": "DUEL FT%d" % n, "profile": prof,
+                              "hint": "ONE AGAINST ONE: THE FIRST TO %d WINS. DOWN TO 0: A PARTY" % n,
+                              "slots": (1, 2, (1, 1))})
         elif prof:
             tiles.append({"kind": "party", "label": "CREATE ONLINE PARTY", "profile": prof,
                           "hint": "OPEN A PARTY FOR THIS GAME: PLAYERS ONLINE JOIN IT",
@@ -1778,6 +1789,11 @@ class Matchmaker(fefront.Frontend):
         tiles = self.card_tiles()
         if a in ("left", "right"):
             c["sel"] = (c["sel"] + (-1 if a == "left" else 1)) % len(tiles)
+        elif a in ("up", "down") and tiles[c["sel"]]["kind"] == "ft":
+            # O numero do azulejo: cima aumenta, baixo diminui (0 e a party).
+            at = FT_STEPS.index(c["ft"])
+            c["ft"] = FT_STEPS[max(0, min(len(FT_STEPS) - 1, at + (1 if a == "up" else -1)))]
+            self.card_tiles()
         elif a in ("b2", "esc"):
             self.close_card()
         elif a == "b1":
@@ -1789,7 +1805,10 @@ class Matchmaker(fefront.Frontend):
             elif tile["kind"] == "party":
                 self.host_party(row, tile["profile"])
             elif tile["kind"] == "ft":
-                self.open_ft(row, tile["profile"])
+                n = tile["n"]
+                self.cfg["ft"] = n
+                write_json(CONFIG, self.cfg)
+                self.host_party(row, tile["profile"], ft=None if n == FT_FREE else n)
             elif tile["kind"] == "join" and tile["party"].get("alone"):
                 self.invite_player(tile["party"]["host"], row)
             elif tile["kind"] == "join":
