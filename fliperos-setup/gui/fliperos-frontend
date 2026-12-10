@@ -2349,7 +2349,7 @@ class Frontend:
         # outro, feview.draw_more).
         self.ov = {"game": g, "info": None, "loading": False, "scroll": 0, "t0": time.monotonic()}
         system = g["_system"]
-        if not system["arcade"]:
+        if not fedata.web.arcade_game(system, g):
             return
         self.ov["loading"] = True
         ov = self.ov

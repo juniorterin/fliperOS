@@ -7494,6 +7494,20 @@ class FrontendDataTests(unittest.TestCase):
             self.assertNotIn('http://x/v.mp4', got)
             h.state['tried'] = {'mame/kof98': int(time.time())}
             self.assertEqual([g['Name'] for g in h.scan()], ['zelda'])
+            # O kof98 nao teve resposta (sem o arquivo de informacoes: uma queda do Arcade Database, sem rede):
+            # volta em FAILED_RETRY, nao em um mes. O que respondeu (mesmo "nao conheco") espera os 30 dias.
+            h.state['tried'] = {'mame/kof98': int(time.time()) - feharvest.FAILED_RETRY - 1,
+                                'snes/zelda': int(time.time()) - feharvest.FAILED_RETRY - 1}
+            self.assertEqual([g['Name'] for g in h.scan()], ['kof98'])
+            (tmp / 'kof98.json').write_text('{"info": null}')
+            self.assertEqual(h.scan(), [])
+            # O jogo de uma subpasta de console do FBNeo (Platform) nao e de arcade: nada do Arcade Database
+            # (o nes/1942 recebia os dados do arcade 1942).
+            nes = {'Name': 'digdug', 'Platform': 'nes', '_system': dict(arcade, key='retroarch/fbneo')}
+            self.assertFalse(fd.web.arcade_game(nes['_system'], nes))
+            self.assertEqual(h.kinds(nes), ('snap', 'box'))
+            self.assertFalse(h.unanswered(nes))
+            self.assertTrue(fd.web.arcade_game(arcade, {'Name': 'sf2'}))
         finally:
             fd.download, fd.PACKS_FILE = old
             os.environ.pop('FLIPEROS_HOME', None)
@@ -14968,6 +14982,16 @@ class WebPanelTests(unittest.TestCase):
                 self.assertEqual(titles, {'10yardfight': '10-Yard Fight (USA)', '1942c': '1942 (Hack)',
                                           'sf2 [arcade]': 'Street Fighter II (World 910522)',
                                           'sf2': 'Street Fighter II (World 910522)', 'unknown': 'unknown'})
+                # A subpasta de console e console: as imagens do libretro-thumbnails do NES pelo nome do DAT.
+                fb_games = {g['Name']: g for g in web.games(fbneo)}
+                yard = fb_games['10yardfight']
+                self.assertEqual((yard['Platform'], yard['NoIntro']), ('nes', '10-Yard Fight (USA)'))
+                self.assertFalse(web.arcade_game(fbneo, yard))
+                self.assertIn('Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/10-Yard%20Fight%20%28USA',
+                              web.thumbnails(fbneo, yard)[0]['url'])
+                for name in ('sf2', 'sf2 [arcade]'):
+                    self.assertNotIn('Platform', fb_games[name])
+                    self.assertTrue(web.arcade_game(fbneo, fb_games[name]))
                 # Os arcades do MAME tem a lista deles: nada.
                 mame = dict(fbneo, key='mame', name='MAME')
                 self.assertEqual(web.name_games(mame)[0], 0)

@@ -1695,7 +1695,9 @@ def game_description(fe, game):
     key = ("desc", system["key"], game["Name"])
     if key not in fe.media:
         text = ""
-        for name in (game["Name"], game.get("CloneOf")) if system.get("arcade") else ():
+        # O jogo de console do FBNeo (Platform) nao tem os dados do arcade de mesmo nome.
+        arcade = system.get("arcade") and not game.get("Platform")
+        for name in (game["Name"], game.get("CloneOf")) if arcade else ():
             path = fe.lib.info.path(system["key"], name, "en") if name else None
             info = ((fe.lib.info.load(path) if path else None) or {}).get("info")
             if info:
@@ -4354,7 +4356,7 @@ def more_page(fe, ui, now, page, fx, scroll=None, arrows=True):
             W.glow(ui, (box[0] + 2, box[1] + 2, box[2] - 4, box[3] - 4), {"now": now})
             W.centered(ui, "LOOKING IT UP...", T.CYAN, ty + box[3] // 2 - 4)
         else:
-            empty = "Not in the Arcade Database." if g["_system"]["arcade"] else \
+            empty = "Not in the Arcade Database." if g["_system"]["arcade"] and not g.get("Platform") else \
                 "No information yet. Tab > Scrape this game brings it."
             text_box(fe, ui, box, [(T.FG, description)] if description else [], empty, fx=fx, scroll=scroll)
         if arrows:

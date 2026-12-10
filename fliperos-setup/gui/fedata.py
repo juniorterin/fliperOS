@@ -999,7 +999,7 @@ def scrape(library, game, lang="en", only_missing=False, bulk=False):
     want = set(missing_art(library, game)) if only_missing else None
     if bulk and want is not None:
         want.discard("preview")
-    if system["arcade"]:
+    if web.arcade_game(system, game):
         path = library.info.path(system["key"], game["Name"], lang)
         if path and os.path.exists(path):
             os.remove(path)            # pedido de novo: busca de verdade

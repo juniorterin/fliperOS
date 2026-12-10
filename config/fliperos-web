@@ -1363,6 +1363,19 @@ FBNEO_DATS = {
 }
 
 
+# A subpasta de console do FBNeo -> a plataforma (a do Skyscraper): o jogo
+# dela e de console (as imagens do libretro-thumbnails, nao o Arcade
+# Database: o nes/1942 recebia os dados do arcade 1942). A raiz, arcade/ e
+# neogeo/ sao de arcade.
+FBNEO_PLATFORMS = {
+    "nes": "nes", "fds": "fds", "megadrive": "megadrive", "megadriv": "megadrive", "sms": "mastersystem",
+    "gamegear": "gamegear", "pce": "pcengine", "tg16": "pcengine", "sgx": "supergrafx", "coleco": "coleco",
+    "msx": "msx", "spectrum": "zxspectrum", "sg1000": "sg1000", "snes": "snes", "gba": "gba",
+    "a2600": "atari2600", "channelf": "channelf", "chf": "channelf", "ngp": "ngpc", "32x": "32x",
+    "astrocade": "astrocade",
+}
+
+
 def fbneo_system(system):
     return re.match(r"^retroarch/(fbneo|fbalpha)", system["key"]) is not None
 
@@ -1783,13 +1796,20 @@ def games(system, favs=frozenset()):
             except OSError:
                 continue
         out.append({"Name": name, "Title": name, "file": file})
-    # O nome de verdade (name_games) onde o titulo ainda e o do arquivo.
+    # Os jogos das subpastas de console do FBNeo: Platform (arcade_game).
+    if fbneo_system(system):
+        for entry in out:
+            sub = (entry.get("file") or "").split("/", 1)
+            if len(sub) == 2 and sub[0].lower() in FBNEO_PLATFORMS:
+                entry["Platform"] = FBNEO_PLATFORMS[sub[0].lower()]
+    # O nome de verdade (name_games) onde o titulo ainda e o do arquivo. O do
+    # DAT do FBNeo num console segue o No-Intro: acha as imagens tambem.
     names = read_names(system)
     if names:
         for entry in out:
             found = names.get(entry.get("file") or "")
             if found:
-                if found[1] == "nointro":
+                if found[1] == "nointro" or (found[1] == "fbneo" and entry.get("Platform")):
                     entry["NoIntro"] = found[0]
                 if entry.get("Title", entry["Name"]) == entry["Name"]:
                     entry["Title"] = found[0]
@@ -2170,7 +2190,9 @@ THUMB_SYSTEMS = {
     "vectrex": "GCE - Vectrex", "videopac": "Magnavox - Odyssey2", "channelf": "Fairchild - Channel F",
     "msx": "Microsoft - MSX", "amstradcpc": "Amstrad - CPC", "zxspectrum": "Sinclair - ZX Spectrum",
     "x68000": "Sharp - X68000", "pc98": "NEC - PC-98", "pc": "DOS", "3do": "The 3DO Company - 3DO",
-    "cdi": "Philips - CD-i", "scummvm": "ScummVM",
+    "cdi": "Philips - CD-i", "scummvm": "ScummVM", "gamegear": "Sega - Game Gear", "sg1000": "Sega - SG-1000",
+    "fds": "Nintendo - Family Computer Disk System", "32x": "Sega - 32X",
+    "supergrafx": "NEC - PC Engine SuperGrafx",
 }
 
 
@@ -2343,10 +2365,16 @@ def history_parts(text):
     return clean(intro), sections
 
 
+def arcade_game(system, entry):
+    """O jogo e de arcade (as informacoes vem do Arcade Database)? O da pasta
+    de arcade, menos o de uma subpasta de console do FBNeo (Platform)."""
+    return bool(system.get("arcade")) and not entry.get("Platform")
+
+
 def thumbnails(system, entry):
     """As imagens do libretro-thumbnails do jogo (capa, tela, titulo), pelo
     nome do arquivo, como o RetroArch procura."""
-    playlist = THUMB_SYSTEMS.get(system["platform"])
+    playlist = THUMB_SYSTEMS.get(entry.get("Platform") or system["platform"])
     if not playlist:
         return []
     # O nome No-Intro achado pelo CRC (name_games), senao o do arquivo.
@@ -5335,7 +5363,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, {"error": "no such game"})
             lang = (query.get("lang") or ["en"])[0]
             lang = lang if re.fullmatch(r"[a-z]{2}", lang) else "en"
-            if not system["arcade"]:
+            if not arcade_game(system, entry):
                 return self.send(200, {"source": "libretro-thumbnails", "images": thumbnails(system, entry)})
             try:
                 info, saved = self.panel.gameinfo.arcade(system["key"], entry["Name"], lang)

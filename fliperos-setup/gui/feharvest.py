@@ -26,6 +26,12 @@ import threading
 import time
 
 RETRY_DAYS = 30
+# O arcade que ficou sem o arquivo de informacoes nao foi respondido (sem
+# rede, o Arcade Database fora, tempo esgotado): a resposta, mesmo "nao
+# conheco", e sempre gravada. Esse volta em FAILED_RETRY, nao em RETRY_DAYS:
+# uma queda de uma noite deixava milhares de jogos (o FBNeo inteiro, a Naomi)
+# sem dados por um mes.
+FAILED_RETRY = 6 * 3600
 PAUSE = 0.6                # entre um jogo e outro (o Arcade Database agradece)
 TORRENT_EVERY = 6 * 3600   # de quanto em quanto tempo os pacotes sao conferidos
 STATUS_EVERY = 20          # o andamento dos torrents, enquanto baixam
@@ -177,19 +183,27 @@ class Harvester:
     # ── O que falta ──
     def kinds(self, game):
         """A arte que o scrape de um jogo traz (os videos vem do torrent)."""
-        if game["_system"].get("arcade"):
+        if self.fd.web.arcade_game(game["_system"], game):
             return ("snap", "box", "marquee", "logo")
         return ("snap", "box")
 
     def needs(self, game):
         tried = self.state.get("tried", {}).get(self.key(game), 0)
-        if time.time() - tried < RETRY_DAYS * 86400:
+        wait = FAILED_RETRY if self.unanswered(game) else RETRY_DAYS * 86400
+        if time.time() - tried < wait:
             return False
         return self.missing(game)
 
+    def unanswered(self, game):
+        """O arcade sem o arquivo de informacoes: a busca nao teve resposta."""
+        if not self.fd.web.arcade_game(game["_system"], game):
+            return False
+        path = self.lib.info.path(game["_system"]["key"], game["Name"], "en")
+        return bool(path) and not os.path.exists(path)
+
     def missing(self, game):
         """O jogo ainda sem as informacoes (arcade) ou sem alguma arte."""
-        if game["_system"].get("arcade"):
+        if self.fd.web.arcade_game(game["_system"], game):
             path = self.lib.info.path(game["_system"]["key"], game["Name"], "en")
             if path and not os.path.exists(path):
                 return True
