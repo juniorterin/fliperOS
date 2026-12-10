@@ -471,15 +471,26 @@ def make_plan(profile, members):
 FRAME_MS = 1000.0 / 60
 
 
+# O rollback online (o GGPO do Flycast, o net play do RetroArch, o rollback do
+# GroovyMAME): o atraso como o do Flycast Dojo, ceil(ping/32) - 3. Abaixo de
+# uns 96 ms de ping, nenhum: o rollback refaz o que chega atrasado (e a
+# sincronia de tempo de cada um mantem as maquinas lado a lado). Mais longe,
+# um pouco, ate ROLLBACK_DELAY_MAX (o rollback refaz ate 8 quadros).
+ROLLBACK_DELAY_FREE = 3
+ROLLBACK_DELAY_MAX = 4
+
+
 def online_delay(rtt, profile):
     """O atraso de entrada (quadros) de uma party online, pelo ping (ms) do
     pior par do tunel. No lockstep (GroovyMAME, Dolphin) o controle do outro
     tem de chegar antes do quadro: meia volta e uma folga. No rollback
-    (RetroArch, o GGPO do Flycast) o resto e refeito: um pouco, ate 3."""
-    one_way = max(0.0, float(rtt or 0)) / 2
+    (RetroArch, o GGPO do Flycast, o rollback do GroovyMAME) o resto e
+    refeito: o do Flycast Dojo, de 0 ate ROLLBACK_DELAY_MAX."""
+    ping = max(0.0, float(rtt or 0))
+    one_way = ping / 2
     if (profile.get("lockstep") and not profile.get("rollback")) or profile.get("dolphin"):
         return max(1, int(-(-(one_way + 10) // FRAME_MS)))
-    return min(3, max(1, int(-(-one_way // FRAME_MS))))
+    return min(ROLLBACK_DELAY_MAX, max(0, int(-(-ping // 32)) - ROLLBACK_DELAY_FREE))
 
 
 def send_line(conn, obj):
@@ -952,6 +963,22 @@ def party_log(home):
     return os.path.join(home, ".cache", "fliperos", "party-mame", "lockstep.log")
 
 
+def net_log(profile, home):
+    """O log de rede do jogo online deste perfil, no formato do lockstep.log
+    (net_summary le os tres): o GroovyMAME escreve o da party, o Flycast
+    (patch 0007) e o RetroArch (patch 0002) escrevem o seu em ~/.cache/fliperos
+    a cada sessao. None se o emulador nao escreve um (o Dolphin)."""
+    profile = profile or {}
+    cache = os.path.join(home, ".cache", "fliperos")
+    if profile.get("lockstep"):
+        return party_log(home)
+    if profile.get("ggpo"):
+        return os.path.join(cache, "flycast-net.log")
+    if profile.get("emulator") == "retroarch":
+        return os.path.join(cache, "retroarch-net.log")
+    return None
+
+
 def keep_party_log(home):
     """O lockstep.log da party de antes vai para ~/.cache/fliperos/party-logs
     (AAAAMMDD-HHMMSS-jogo.log, os PARTY_LOGS_KEEP mais novos): a pasta da party
@@ -1417,15 +1444,24 @@ def netplay_fairplay():
             + "".join('input_%s%s = "nul"\n' % (k, t) for k in NETPLAY_FAIRPLAY_KEYS for t in ("", "_btn", "_axis")))
 
 
+# Online, o RetroArch pode subir o atraso de entrada ate esta faixa acima do
+# minimo quando a rede piora (e descer de novo): o delay que se ajusta.
+NETPLAY_LATENCY_RANGE = 2
+
+
 def netplay_cfg(profile, slots, delay=None, fairplay=False):
     """A config do net play deste gabinete: a de cima e os jogadores que ele
     ocupa (netplay_request_device_pN), um por controle configurado. delay: o
-    atraso de entrada da party online (o RetroArch refaz o resto). fairplay
-    (um duelo online): NETPLAY_FAIRPLAY_*."""
+    atraso de entrada da party online (o RetroArch refaz o resto), com uma
+    faixa de NETPLAY_LATENCY_RANGE quadros que o proprio RetroArch usa conforme
+    a rede anda; None no cabo (sem atraso nem faixa). fairplay (um duelo
+    online): NETPLAY_FAIRPLAY_*."""
     text = NETPLAY_CFG % profile["max"]
-    if delay:
+    if delay is not None:
         text = text.replace('netplay_input_latency_frames_min = "0"',
                             'netplay_input_latency_frames_min = "%d"' % delay)
+        text = text.replace('netplay_input_latency_frames_range = "0"',
+                            'netplay_input_latency_frames_range = "%d"' % NETPLAY_LATENCY_RANGE)
     if fairplay:
         text += netplay_fairplay()
     return text + "".join('netplay_request_device_p%d = "true"\n' % k for k in slots)

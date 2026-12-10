@@ -1,0 +1,187 @@
+From: FliperOS <fliperos@localhost>
+Subject: [PATCH] netplay: the network of a session in
+ ~/.cache/fliperos/retroarch-net.log (FliperOS)
+
+How the network went, in the format of the GroovyMAME party log that
+FliperOS reads (felink.net_summary): a line per frame run (frame, ms since
+the last, ms stalled before it, frames ahead of the others' input, ping)
+and at the end the frames, stalls, rollbacks (times, frames again,
+deepest), catch-ups, desyncs and the input latency it went up to.
+Rewritten by every net play session.
+---
+diff --git a/network/netplay/netplay_frontend.c b/network/netplay/netplay_frontend.c
+--- a/network/netplay/netplay_frontend.c
++++ b/network/netplay/netplay_frontend.c
+@@ -3928,9 +3928,15 @@
+       netplay->flags &= ~NETPLAY_FLAG_CRCS_VALID;
+    }
+    else if (netplay->check_frames)
++   {
++      netlog_desyncs++;
+       netplay_cmd_request_savestate(netplay);
++   }
+    else
++   {
++      netlog_desyncs++;
+       RARCH_WARN("[Netplay] Netplay CRCs mismatch!\n");
++   }
+ }
+ 
+ static void netplay_handle_frame_hash(netplay_t *netplay,
+@@ -4661,6 +4667,14 @@
+ 
+       /* Replay frames. */
+       netplay->flags |= NETPLAY_FLAG_IS_REPLAY;
++      netlog_rollbacks++;
++      if (netplay->run_frame_count > netplay->replay_frame_count)
++      {
++         int depth = (int)(netplay->run_frame_count - netplay->replay_frame_count);
++         netlog_resim += depth;
++         if (depth > netlog_deepest)
++            netlog_deepest = depth;
++      }
+ 
+       /* If we have a keyboard device, we replay the previous frame's input
+        * just to assert that the keydown/keyup events work if the core
+@@ -4854,6 +4868,7 @@
+             {
+                /* We're definitely falling behind! */
+                netplay->flags |= NETPLAY_FLAG_CATCH_UP;
++               netlog_catchups++;
+                netplay->catch_up_time        = 0;
+                input_driver_set_nonblocking(true);
+                driver_set_nonblock_state();
+@@ -8219,6 +8234,8 @@
+ {
+    size_t i;
+ 
++   netlog_close();
++
+    if (netplay->listen_fd >= 0)
+       socket_close(netplay->listen_fd);
+ 
+@@ -8307,6 +8324,107 @@
+    if (!core_info_current_supports_netplay())
+       return core_info_current_supports_savestate();
+    return core_serialize_size_special() > NETPLAY_LOCKSTEP_STATE_SIZE;
++}
++
++/* FliperOS: how the network went, in ~/.cache/fliperos/retroarch-net.log, in
++ * the format of the GroovyMAME party log that FliperOS reads
++ * (felink.net_summary): a line per frame run "f frame dt waited lead ping"
++ * (ms since the last, ms stalled before it, frames ahead of the others'
++ * input, ping) and at the end the frames, stalls, rollbacks (times, frames
++ * again, deepest), catch-ups, desyncs and the input latency it went up to.
++ * Rewritten by every net play session. */
++static FILE *netlog_fp;
++static bool netlog_done;
++static int netlog_frames, netlog_waits, netlog_rollbacks, netlog_resim, netlog_deepest;
++static int netlog_catchups, netlog_desyncs, netlog_latency_max;
++static double netlog_waited, netlog_worst, netlog_pending;
++static retro_time_t netlog_last;
++
++static double netlog_now_ms(void)
++{
++   return cpu_features_get_time_usec() / 1000.0;
++}
++
++static void netlog_open(netplay_t *netplay)
++{
++   char path[PATH_MAX_LENGTH];
++   const char *cache = getenv("XDG_CACHE_HOME");
++   const char *home  = getenv("HOME");
++   netlog_done        = true;
++   netlog_frames      = netlog_waits = netlog_rollbacks = netlog_resim = netlog_deepest = 0;
++   netlog_catchups    = netlog_desyncs = 0;
++   netlog_latency_max = netplay->input_latency_frames;
++   netlog_waited      = netlog_worst = netlog_pending = 0;
++   netlog_last        = 0;
++   if (cache && *cache)
++      snprintf(path, sizeof(path), "%s/fliperos/retroarch-net.log", cache);
++   else if (home && *home)
++      snprintf(path, sizeof(path), "%s/.cache/fliperos/retroarch-net.log", home);
++   else
++      return;
++   netlog_fp = fopen(path, "w");
++   if (!netlog_fp)
++      return;
++   fprintf(netlog_fp, "%.1f retroarch netplay: %s, delay %d, 0 ports\n", netlog_now_ms(),
++         (netplay->flags & NETPLAY_FLAG_IS_SERVER) ? "host" : "client", netplay->input_latency_frames_min);
++   fprintf(netlog_fp, "%.1f rollback: window %d, check %u, state %u bytes\n", netlog_now_ms(),
++         NETPLAY_MAX_STALL_FRAMES, netplay->check_frames, (unsigned)netplay->state_size);
++}
++
++/* a display frame: stalled (no core frame run, the others' input is late)
++ * or run */
++static void netlog_frame(netplay_t *netplay, bool stalled)
++{
++   retro_time_t now = cpu_features_get_time_usec();
++   double dt        = netlog_last ? (now - netlog_last) / 1000.0 : 0;
++   size_t i;
++   int ping         = -1;
++   if (!netlog_done)
++      netlog_open(netplay);
++   if (!netlog_fp)
++      return;
++   netlog_last = now;
++   if (stalled)
++   {
++      netlog_pending += dt;
++      return;
++   }
++   for (i = 0; i < netplay->connections_size; i++)
++      if ((netplay->connections[i].flags & NETPLAY_CONN_FLAG_ACTIVE) && netplay->connections[i].ping > ping)
++         ping = netplay->connections[i].ping;
++   netlog_frames++;
++   if (netlog_pending > 1)
++      netlog_waits++;
++   netlog_waited += netlog_pending;
++   if (netlog_pending > netlog_worst)
++      netlog_worst = netlog_pending;
++   if (netplay->input_latency_frames > netlog_latency_max)
++      netlog_latency_max = netplay->input_latency_frames;
++   fprintf(netlog_fp, "f %d %.2f %.2f %d %.2f\n", netlog_frames, dt + netlog_pending, netlog_pending,
++         (int)netplay->run_frame_count - (int)netplay->unread_frame_count, (double)ping);
++   netlog_pending = 0;
++   if (netlog_frames % 60 == 0)
++      fflush(netlog_fp);
++}
++
++static void netlog_close(void)
++{
++   if (!netlog_fp)
++   {
++      netlog_done = false;
++      return;
++   }
++   fprintf(netlog_fp, "%.1f end: %d frames, %d waited over 1 ms, %.0f ms waiting in all, worst %.1f ms, 0 resends\n",
++         netlog_now_ms(), netlog_frames, netlog_waits, netlog_waited, netlog_worst);
++   fprintf(netlog_fp, "%.1f time sync: %d frames given back, %d times, on\n", netlog_now_ms(), 0, netlog_catchups);
++   fprintf(netlog_fp, "%.1f rollback: %d times back, %d frames again (deepest %d), 0.00 ms per save (0), 0 ms going "
++         "back in all, 0 states missing, synctest: %d frames differed\n", netlog_now_ms(), netlog_rollbacks,
++         netlog_resim, netlog_deepest, netlog_desyncs);
++   fprintf(netlog_fp, "%.1f catch up %d times, desync %d times, input latency up to %d frames\n", netlog_now_ms(),
++         netlog_catchups, netlog_desyncs, netlog_latency_max);
++   fclose(netlog_fp);
++   netlog_fp   = NULL;
++   netlog_done = false;
+ }
+ 
+ static netplay_t *netplay_new(const char *server, const char *mitm,
+@@ -10501,6 +10619,7 @@
+        * lockstep host waits on a joiner that waits on the state queued
+        * for it */
+       netplay_flush_output(netplay);
++      netlog_frame(netplay, true);
+       return false;
+    }
+ #ifdef HAVE_BSV_MOVIE
+@@ -10529,6 +10648,8 @@
+    }
+ 
+    netplay_flush_output(netplay);
++   if (netplay->modus == NETPLAY_MODUS_INPUT_FRAME_SYNC)
++      netlog_frame(netplay, false);
+ 
+    /* If we're disconnected, deinitialize */
+    if (     (!(netplay->flags & NETPLAY_FLAG_IS_SERVER))

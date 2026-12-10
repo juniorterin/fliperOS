@@ -2209,10 +2209,11 @@ class Matchmaker(fefront.Frontend):
         rows.sort(key=lambda r: (r["n"] or [99])[0])
         prof = (p.game or {}).get("profile") or {}
         live = None
-        if prof.get("lockstep"):
+        log = self.fl.net_log(prof, os.path.expanduser("~"))
+        if log:
             try:
-                if os.path.getmtime(LOCKSTEP_LOG) >= started - 5:
-                    live = self.fl.net_summary(LOCKSTEP_LOG)
+                if os.path.getmtime(log) >= started - 5:
+                    live = self.fl.net_summary(log)
             except OSError:
                 live = None
         mode = "ROLLBACK" if plan.get("rollback") else "LOCKSTEP" if prof.get("lockstep") else "NET PLAY"
@@ -2413,13 +2414,14 @@ class Matchmaker(fefront.Frontend):
 
     def send_netstats(self, p, started):
         """Depois do jogo da party: como a rede andou vai ao servidor (o admin
-        ve por que uma partida travou). O log do lockstep conta so se e deste
-        jogo (o RetroArch e o Flycast nao escrevem um); o caminho e o ping sao
-        do tunel, o atraso e o rollback do plano."""
+        ve por que uma partida travou). O log de rede do emulador (felink.net_log:
+        GroovyMAME, Flycast ou RetroArch) conta so se e deste jogo; o caminho e
+        o ping sao do tunel, o atraso e o rollback do plano."""
         if self.online is None:
             return
+        log = self.fl.net_log((p.game or {}).get("profile"), os.path.expanduser("~"))
         try:
-            net = self.fl.net_summary(LOCKSTEP_LOG) if os.path.getmtime(LOCKSTEP_LOG) >= started - 5 else None
+            net = self.fl.net_summary(log) if log and os.path.getmtime(log) >= started - 5 else None
         except OSError:
             net = None
         try:
@@ -2431,7 +2433,7 @@ class Matchmaker(fefront.Frontend):
         game = (self.party_row or {}).get("id")
         # O log inteiro do jogo vai depois, em partes (feonline.queue_log): o
         # servidor o guarda 7 dias, ligado a este resumo pela chave.
-        key = self.fo.queue_log(LOCKSTEP_LOG, game) if net else None
+        key = self.fo.queue_log(log, game) if net else None
         self.online.send({"t": "netstats", "game": game, "net": net,
                           "paths": [[q.get("path"), q.get("via"), q.get("rtt")] for q in peers],
                           "delay": plan.get("input_delay"), "rollback": bool(plan.get("rollback")),

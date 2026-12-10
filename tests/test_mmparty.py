@@ -34,14 +34,25 @@ class DelayTests(unittest.TestCase):
         self.assertEqual(felink.online_delay(22, LOCKSTEP), 2)
         self.assertEqual(felink.online_delay(150, LOCKSTEP), 6)
 
-    def test_rollback_keeps_it_small(self):
-        self.assertEqual(felink.online_delay(22, ROLLBACK), 1)
-        self.assertEqual(felink.online_delay(60, ROLLBACK), 2)
-        self.assertEqual(felink.online_delay(400, ROLLBACK), 3)
+    def test_rollback_takes_the_dojo_delay(self):
+        # ceil(ping/32) - 3 (Flycast Dojo): none below ~96 ms, then a little, up to 4.
+        self.assertEqual(felink.online_delay(22, ROLLBACK), 0)
+        self.assertEqual(felink.online_delay(96, ROLLBACK), 0)
+        self.assertEqual(felink.online_delay(97, ROLLBACK), 1)
+        self.assertEqual(felink.online_delay(160, ROLLBACK), 2)
+        self.assertEqual(felink.online_delay(400, ROLLBACK), 4)
+        # Flycast's GGPO and the RetroArch net play: delay 0 is still online.
+        members = [{"number": 1, "name": "A", "ip": "10.207.0.1"}, {"number": 2, "name": "B", "ip": "10.207.0.2"}]
+        plan = felink.make_plan(dict(ROLLBACK, input_delay=0), members)
+        self.assertEqual(plan["input_delay"], 0)
+        cfg = felink.netplay_cfg(ROLLBACK, [1], 0)
+        self.assertIn('netplay_input_latency_frames_min = "0"', cfg)
+        self.assertIn('netplay_input_latency_frames_range = "2"', cfg)
+        self.assertIn('netplay_input_latency_frames_range = "0"', felink.netplay_cfg(ROLLBACK, [1]))
 
     def test_the_groovymame_rollback_online_small_delay_and_mode_rollback(self):
         mame_rb = dict(LOCKSTEP, rollback=True)
-        self.assertEqual(felink.online_delay(150, mame_rb), 3)                  # refaz o resto: ate 3
+        self.assertEqual(felink.online_delay(150, mame_rb), 2)                  # refaz o resto (Dojo)
         members = [{"number": 1, "name": "A", "ip": "10.207.0.1"}, {"number": 2, "name": "B", "ip": "10.207.0.2"}]
         self.assertNotIn("rollback", felink.make_plan(mame_rb, members))        # no cabo: lockstep
         plan = felink.make_plan(dict(mame_rb, input_delay=2), members)
@@ -95,6 +106,27 @@ class DelayTests(unittest.TestCase):
         felink.mame_lockstep_args(LOCKSTEP, plan, 1, home)
         with open(os.path.join(home, ".cache", "fliperos", "party-mame", "cfg", "fliperos-lockstep.ini")) as f:
             self.assertIn("delay=3\n", f.read())
+
+    def test_flycast_and_retroarch_logs_are_read_like_the_party_log(self):
+        home = tempfile.mkdtemp()
+        self.assertEqual(felink.net_log(LOCKSTEP, home), felink.party_log(home))
+        self.assertTrue(felink.net_log({"ggpo": True}, home).endswith("flycast-net.log"))
+        log = felink.net_log(ROLLBACK, home)
+        self.assertTrue(log.endswith("retroarch-net.log"))
+        self.assertIsNone(felink.net_log({"dolphin": True}, home))
+        os.makedirs(os.path.dirname(log))
+        with open(log, "w") as f:           # (o que o patch 0002 do RetroArch escreve)
+            f.write("1.0 retroarch netplay: host, delay 1, 0 ports\n"
+                    "1.0 rollback: window 60, check 0, state 0 bytes\n"
+                    "f 1 16.70 0.00 1 40.00\nf 2 40.00 23.30 0 44.00\n"
+                    "9.0 end: 2 frames, 1 waited over 1 ms, 23 ms waiting in all, worst 23.3 ms, 0 resends\n"
+                    "9.0 time sync: 0 frames given back, 1 times, on\n"
+                    "9.0 rollback: 3 times back, 5 frames again (deepest 2), 0.00 ms per save (0), 0 ms going "
+                    "back in all, 0 states missing, synctest: 0 frames differed\n")
+        net = felink.net_summary(log)
+        self.assertEqual((net["frames"], net["waits"], net["hitches"], net["mode"], net["delay"]),
+                         (2, 1, 1, "rollback", 1))
+        self.assertEqual((net["rollbacks"], net["resim"], net["deepest"], net["rtt_max"]), (3, 5, 2, 44.0))
 
 
 class FileServerTests(unittest.TestCase):

@@ -1,0 +1,157 @@
+From 7f3badebd68ce6d777291fe27309f8d13f670f8f Mon Sep 17 00:00:00 2001
+From: FliperOS <fliperos@localhost>
+Date: Thu, 10 Dec 2026 03:03:44 +0000
+Subject: [PATCH] ggpo: the network of a session in
+ ~/.cache/fliperos/flycast-net.log (FliperOS)
+
+How the network went, in the format of the GroovyMAME party log that
+FliperOS reads (felink.net_summary): a line per frame (frame, ms since the
+last, ms waited at the prediction barrier, frames ahead, ping) and at the
+end the frames, waits, rollbacks (times, frames again, deepest), time sync
+waits and connection interruptions. Rewritten by every GGPO session.
+---
+ core/network/ggpo.cpp | 76 +++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 76 insertions(+)
+
+diff --git a/core/network/ggpo.cpp b/core/network/ggpo.cpp
+index 5cbcbfb..0f58bb7 100644
+--- a/core/network/ggpo.cpp
++++ b/core/network/ggpo.cpp
+@@ -172,6 +172,54 @@ static int lastSavedFrame = -1;
+ 
+ static int timesyncOccurred;
+ 
++// FliperOS: how the network went in a GGPO session, in the format of the
++// GroovyMAME party's lockstep.log (felink.net_summary reads both): a line
++// per frame "f frame dt waited lead rtt" and the end lines. The file is
++// ~/.cache/fliperos/flycast-net.log, written again by every session.
++static FILE *netLog;
++static int netFrames, netWaits, netRollbacks, netResim, netDepth, netDeepest;
++static int netSyncTimes, netSyncFrames, netInterrupted;
++static double netWaited, netWorst;
++static time_point<steady_clock> netLastFrame;
++
++static double netNow()
++{
++	return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
++}
++
++static void netLogOpen(int delay)
++{
++	const char *cache = getenv("XDG_CACHE_HOME");
++	const char *home = getenv("HOME");
++	std::string dir = cache != nullptr && *cache ? std::string(cache) : home != nullptr ? std::string(home) + "/.cache" : "";
++	netFrames = netWaits = netRollbacks = netResim = netDepth = netDeepest = 0;
++	netSyncTimes = netSyncFrames = netInterrupted = 0;
++	netWaited = netWorst = 0;
++	netLastFrame = {};
++	if (dir.empty())
++		return;
++	netLog = fopen((dir + "/fliperos/flycast-net.log").c_str(), "w");
++	if (netLog == nullptr)
++		return;
++	fprintf(netLog, "%.1f flycast ggpo: player %d of %d, delay %d, 0 ports\n", netNow(), localPlayerNum + 1, numPlayers, delay);
++	fprintf(netLog, "%.1f rollback: window %d, check 0, state 0 bytes\n", netNow(),
++			config::GGPOMaxPrediction > 0 ? (int)config::GGPOMaxPrediction : 8);
++}
++
++static void netLogClose()
++{
++	if (netLog == nullptr)
++		return;
++	fprintf(netLog, "%.1f end: %d frames, %d waited over 1 ms, %.0f ms waiting in all, worst %.1f ms, 0 resends\n",
++			netNow(), netFrames, netWaits, netWaited, netWorst);
++	fprintf(netLog, "%.1f time sync: %d frames given back, %d times, on\n", netNow(), netSyncFrames, netSyncTimes);
++	fprintf(netLog, "%.1f rollback: %d times back, %d frames again (deepest %d), 0.00 ms per save (0), 0 ms going back "
++			"in all, 0 states missing, synctest: 0 frames differed\n", netNow(), netRollbacks, netResim, netDeepest);
++	fprintf(netLog, "%.1f connection interrupted %d times\n", netNow(), netInterrupted);
++	fclose(netLog);
++	netLog = nullptr;
++}
++
+ #pragma pack(push, 1)
+ struct Inputs
+ {
+@@ -269,9 +317,12 @@ static bool on_event(GGPOEvent *info)
+ 			break;
+ 		timesyncOccurred += 5;
+ 		std::this_thread::sleep_for(std::chrono::milliseconds(1000 / (msPerFrameAvg >= 25 ? 30 : 60)));
++		netSyncTimes++;
++		netSyncFrames++;
+ 		break;
+ 	case GGPO_EVENTCODE_CONNECTION_INTERRUPTED:
+ 		INFO_LOG(NETWORK, "Connection interrupted with player %d", info->u.connection_interrupted.player);
++		netInterrupted++;
+ 		os_notify(T("Connection interrupted"), 2000);
+ 		break;
+ 	case GGPO_EVENTCODE_CONNECTION_RESUMED:
+@@ -297,6 +348,8 @@ static bool advance_frame(int)
+ 	settings.aica.muteAudio = true;
+ 	rend_enable_renderer(false);
+ 	inRollback = true;
++	netResim++;
++	netDepth++;
+ 
+ 	emu.run();
+ 	ggpo_advance_frame(ggpoSession);
+@@ -319,6 +372,7 @@ static bool advance_frame(int)
+ static bool load_game_state(unsigned char *buffer, int len)
+ {
+ 	INFO_LOG(NETWORK, "load_game_state");
++	netRollbacks++;
+ 
+ 	rend_start_rollback();
+ 	// FIXME dynarecs
+@@ -749,6 +803,7 @@ void startSession(int localPort, int localPlayerNum)
+ 		throw FlycastException("GGPO cannot add local player");
+ 	}
+ 	ggpo_set_frame_delay(ggpoSession, localPlayer, config::GGPODelay.get());
++	netLogOpen(config::GGPODelay.get());
+ 	// How far this machine may run on predictions (FliperOS): with 1, the
+ 	// faster machine waits a few ms for the others' input each frame, as on
+ 	// an arcade link, instead of getting frames ahead and waiting a whole
+@@ -799,6 +854,7 @@ void stopSession()
+ 	std::lock_guard<std::recursive_mutex> lock(ggpoMutex);
+ 	if (ggpoSession == nullptr)
+ 		return;
++	netLogClose();
+ 	ggpo_close_session(ggpoSession);
+ 	ggpoSession = nullptr;
+ 	miniupnp.Term();
+@@ -914,6 +970,7 @@ bool nextFrame()
+ 	}
+ 
+ 	// may call save_game_state
++	double const netWait0 = netNow();
+ 	do {
+ 		if (!config::ThreadedRendering)
+ 			os_UpdateInputState();
+@@ -980,6 +1037,25 @@ bool nextFrame()
+ 			throw FlycastException("GGPO error");
+ 		}
+ 	} while (active());
++	if (netLog != nullptr)
++	{
++		double const waited = netNow() - netWait0;
++		double const dt = netLastFrame != time_point<steady_clock>() ? duration<double, std::milli>(now - netLastFrame).count() : 0;
++		netLastFrame = now;
++		GGPONetworkStats stats {};
++		ggpo_get_network_stats(ggpoSession, remotePlayer, &stats);
++		netFrames++;
++		if (waited > 1)
++			netWaits++;
++		netWaited += waited;
++		netWorst = std::max(netWorst, waited);
++		netDeepest = std::max(netDeepest, netDepth);
++		netDepth = 0;
++		fprintf(netLog, "f %d %.2f %.2f %d %.2f\n", netFrames, dt, waited, -stats.timesync.local_frames_behind,
++				(double)stats.network.ping);
++		if (netFrames % 60 == 0)
++			fflush(netLog);
++	}
+ #ifdef SYNC_TEST
+ 	u32 input = ~kcode[1 - localPlayerNum];
+ 	GGPOErrorCode result = ggpo_add_local_input(ggpoSession, remotePlayer, &input, sizeof(input));
+-- 
+2.43.0
+
