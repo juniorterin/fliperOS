@@ -76,7 +76,7 @@ const SETUP_TREE = [
   // monocromatico e a saturacao) e Scoreboard (o placar, o first to e os nomes).
   { id: "marquee", icon: "px-marquee", items: [
     { id: "marquee", label: "marquee_game", keys: ["marquee_theme", "marquee_intro", "marquee_show", "marquee_hiscores",
-      "marquee_arcadedmd", "marquee.preview"], title: true },
+      "marquee.preview"], title: true },
     { id: "images", keys: ["marquee_fit", "marquee_mode", "marquee_logo", "marquee_sat_method", "marquee_mono"],
       title: true },
     { id: "scoreboard", keys: ["marquee_scoreboard", "versus_ft", "versus_p1", "versus_p2"], title: true },

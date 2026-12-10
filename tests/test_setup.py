@@ -1900,7 +1900,7 @@ class WebVideoSettingsTests(Base):
         self.assertEqual(rows["marquee_theme"][5],
                          "decode=Decode;wave=Wave;reel=Slot reel;table=Now Playing table;alphabet=Name entry;off=Off")
         self.assertEqual([rows[k][4] for k in ("marquee_intro", "marquee_show", "marquee_hiscores", "marquee_scoreboard")],
-                         ["on", "art", "on", "on"])
+                         ["on", "arcadedmd", "on", "on"])     # (show: o ArcadeDMD, ligado por padrao)
         self.assertEqual(rows["marquee.preview"][3], "action")
         for line in ("marquee_theme reel", "marquee_intro off", "marquee_show title", "marquee_hiscores off",
                      "marquee_scoreboard off"):
@@ -1917,13 +1917,25 @@ class WebVideoSettingsTests(Base):
         # Um valor estranho a mao no fliperos.conf: o padrao.
         self.hand_edit(marquee_theme="nonsense")
         self.assertEqual(self.rows()["marquee_theme"][4], "decode")
-        # O ArcadeDMD (config/fliperos-arcadedmd): ligado por padrao, desligado aqui.
-        row = self.rows()["marquee_arcadedmd"]
-        self.assertEqual(row[1:6], ["Marquee", "Live score (ArcadeDMD)", "choice", "on", "on=On;off=Off"])
-        self.assertIn("Never in Matchmaker matches.", row[6])
-        self.env.out("settings_set marquee_arcadedmd off", self.envs)
+        # O ArcadeDMD (config/fliperos-arcadedmd) e uma das escolhas do Durante o
+        # jogo: a arte ou o nome o desligam; ele liga e deixa a arte ou o nome
+        # (marquee_show) para os jogos que nao conhece. Sem linha propria.
+        self.assertNotIn("marquee_arcadedmd", self.rows())
+        row = self.rows()["marquee_show"]
+        self.assertEqual(row[2:6], ["During the game", "choice", "title",
+                                    "art=Game art;title=Game name;arcadedmd=Live score (ArcadeDMD)"])
+        self.assertIn("never in Matchmaker matches", row[6])
+        self.assertIn("marquee_arcadedmd=off\n", self.conf())           # (o marquee_show title acima)
+        self.env.out("settings_set marquee_show arcadedmd", self.envs)
+        self.assertIn("marquee_arcadedmd=on\n", self.conf())
+        self.assertIn("marquee_show=title\n", self.conf())
+        self.assertEqual(self.rows()["marquee_show"][4], "arcadedmd")
+        self.env.out("settings_set marquee_show art", self.envs)
         self.assertIn("marquee_arcadedmd=off\n", self.conf())
-        self.assertEqual(self.rows()["marquee_arcadedmd"][4], "off")
+        self.assertEqual(self.rows()["marquee_show"][4], "art")
+        # (o comando antigo ainda vale: o painel de uma versao anterior)
+        self.env.out("settings_set marquee_arcadedmd on", self.envs)
+        self.assertEqual(self.rows()["marquee_show"][4], "arcadedmd")
         self.assertEqual(self.env.run("settings_set marquee_arcadedmd maybe", self.envs).returncode, 2)
 
     def test_marquee_colour_settings(self):

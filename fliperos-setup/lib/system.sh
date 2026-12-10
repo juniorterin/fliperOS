@@ -91,7 +91,8 @@ marquee_overlay_enabled() {
 # jogo, os recordes e o placar versus (config/fliperos-marquee). Chaves
 # marquee_theme, marquee_intro, marquee_show, marquee_hiscores e
 # marquee_scoreboard do fliperos.conf. marquee_arcadedmd: o ArcadeDMD
-# (config/fliperos-arcadedmd), ligado por padrao.
+# (config/fliperos-arcadedmd), ligado por padrao; no Setup e uma das
+# escolhas do Durante o jogo (marquee_show=arcadedmd, marquee_get during).
 MARQUEE_CMD=${MARQUEE_CMD:-${FLIPEROS_BIN:-/opt/fliperos/bin}/fliperos-marquee}
 
 # marquee_themes: "tema|nome|o que faz", o padrao primeiro.
@@ -139,6 +140,12 @@ marquee_logo_levels() {
 # o valor (ou o padrao).
 marquee_get() {
   local value
+  # during: o que fica no jogo, numa escolha so (o Durante o jogo): o placar do
+  # ArcadeDMD ligado, ou a arte ou o nome (marquee_show).
+  if [[ $1 == during ]]; then
+    if [[ $(marquee_get arcadedmd) == on ]]; then echo arcadedmd; else marquee_get show; fi
+    return
+  fi
   value=$(conf_get "marquee_$1" 2> /dev/null) || value=""
   case $1 in
     theme)
@@ -198,14 +205,12 @@ settings_list_marquee() {
     "$(marquee_get theme)" "$(marquee_themes | cut -d'|' -f1,2 | settings_opts)"
   printf 'marquee_intro|Marquee|NOW PLAYING 3D intro|choice|%s|on=On;off=Off|Before the name, a 3D NOW PLAYING: a coin rolls in and the letters come out of it, spinning.\n' \
     "$(marquee_get intro)"
-  printf 'marquee_show|Marquee|During the game|choice|%s|art=Game art;title=Game name|What stays on the marquee while the game is open: its art (the name when it has none) or its name.\n' \
-    "$(marquee_get show)"
+  printf 'marquee_show|Marquee|During the game|choice|%s|art=Game art;title=Game name;arcadedmd=Live score (ArcadeDMD)|What stays on the marquee while the game is open: its art (the name when it has none), its name, or the live score, lives and credits from ArcadeDMD in the MAME and RetroArch games it knows, a scene for each game (from github.com/Byoyoyo/ArcadeDMD; the other games keep the art or the name; never in Matchmaker matches).\n' \
+    "$(marquee_get during)"
   printf 'marquee_hiscores|Marquee|High scores|choice|%s|on=On;off=Off|The three best scores of an arcade game when it opens (hi2txt).\n' \
     "$(marquee_get hiscores)"
   printf 'marquee_scoreboard|Marquee|Versus scoreboard|choice|%s|on=On;off=Off|In a versus game the marquee shows the wins and the points of each side; the first to (FT) needs it.\n' \
     "$(marquee_get scoreboard)"
-  printf 'marquee_arcadedmd|Marquee|Live score (ArcadeDMD)|choice|%s|on=On;off=Off|In the MAME and RetroArch games ArcadeDMD knows, their live score, lives and credits on the LED marquee, with a scene for each game (downloaded and kept up to date from github.com/Byoyoyo/ArcadeDMD). Never in Matchmaker matches.\n' \
-    "$(marquee_get arcadedmd)"
   printf 'marquee_fit|Marquee|Art size|choice|%s|contain=Whole art;cover=Fill the marquee|The game art on the ZeDMD: whole, with black bars when its shape is not 4:1, or filling the whole marquee without stretching (the cut follows the logo).\n' \
     "$(marquee_get fit)"
   # Colours decide o resto: no Original a saturacao e o metodo dela (a arte
@@ -538,8 +543,13 @@ settings_set() {
       conf_set marquee_theme "$value"
       ;;
     marquee_show)
-      [[ $value == art || $value == title ]] || return 2
-      conf_set marquee_show "$value"
+      # (o ArcadeDMD e uma das escolhas: a arte ou o nome o desligam, ele
+      # liga e deixa a arte ou o nome para os jogos que nao conhece)
+      case $value in
+        arcadedmd) conf_set marquee_arcadedmd on ;;
+        art | title) conf_set marquee_show "$value" && conf_set marquee_arcadedmd off ;;
+        *) return 2 ;;
+      esac
       ;;
     marquee_intro | marquee_hiscores | marquee_scoreboard | marquee_arcadedmd)
       [[ $value == on || $value == off ]] || return 2

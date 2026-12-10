@@ -49,9 +49,8 @@ screen_marquee() {
     items=(
       "theme|Game name: $(screen_marquee_theme_label "$(marquee_get theme)")|How the name of the game comes in when it opens. Shows a preview."
       "intro|NOW PLAYING 3D intro ($(marquee_get intro))|A coin rolls in and the letters of NOW PLAYING come out of it."
-      "show|During the game: $([[ $(marquee_get show) == title ]] && echo "game name" || echo "game art")|What stays on the marquee while the game is open."
+      "show|During the game: $(case $(marquee_get during) in title) echo "game name" ;; arcadedmd) echo "live score" ;; *) echo "game art" ;; esac)|What stays on the marquee while the game is open: the art, the name or the ArcadeDMD live score."
       "hiscores|High scores ($(marquee_get hiscores))|The three best scores of an arcade game when it opens."
-      "arcadedmd|Live score: ArcadeDMD ($(marquee_get arcadedmd))|Live score, lives and credits on the marquee. Off in Matchmaker."
       "images|Images|The game art: size, colours and logo saturation."
       "scoreboard|Scoreboard|The versus scoreboard, first to (FT) and the names of the players."
       "preview|Preview on the marquee|Plays the opening of a game on the ZeDMD as it is set now."
@@ -60,13 +59,14 @@ screen_marquee() {
     last=$choice
     case $choice in
       theme) screen_marquee_theme ;;
-      intro | hiscores | arcadedmd)
+      intro | hiscores)
         [[ $(marquee_get "$choice") == on ]] && value=off || value=on
         settings_set "marquee_$choice" "$value"
         ;;
       show)
-        value=$(ui_radio "$title" "What stays on the marquee while the game is open." "$(marquee_get show)" \
-          "art|Game art (the name when there is no art)" "title|Game name") || continue
+        value=$(ui_radio "$title" "What stays on the marquee while the game is open." "$(marquee_get during)" \
+          "art|Game art (the name when there is no art)" "title|Game name" \
+          "arcadedmd|Live score (ArcadeDMD): score, lives and credits in the MAME and RetroArch games it knows") || continue
         settings_set marquee_show "$value"
         ;;
       images) screen_marquee_images ;;
