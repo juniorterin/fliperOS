@@ -6119,8 +6119,8 @@ def draw_delete(fe, ui, now):
     names = ", ".join(os.path.basename(f) + ("/" if os.path.isdir(f) else "") for f in files)
     tiny.centered(ui, tiny.fit(names, pw - 16), T.COMMENT, WW // 2, py + 34)
     tiny.centered(ui, "THE FILES CANNOT BE BROUGHT BACK", T.ORANGE, WW // 2, py + 44)
-    W.button(ui, "YES", WW // 2 - 50, py + 60, fe.ov["sel"] == 0)
-    W.button(ui, "NO", WW // 2 + 50, py + 60, fe.ov["sel"] == 1)
+    W.button(ui, "YES", WW // 2 - 50, py + 60, fe.ov["sel"] == 0, w=88, icon="ok")
+    W.button(ui, "NO", WW // 2 + 50, py + 60, fe.ov["sel"] == 1, w=88, icon="cancel")
 
 
 def draw_capture(fe, ui, now):
@@ -6168,8 +6168,8 @@ def draw_exit(fe, ui, now):
     card(ui, (px, py, pw, ph))
     # (um programa feito sobre o frontend diz a pergunta dele em EXIT_QUESTION)
     W.centered(ui, getattr(fe, "EXIT_QUESTION", "BACK TO THE FliperOS MENU?"), T.FG, py + 12)
-    W.button(ui, "YES", WW // 2 - 50, py + 40, fe.ov["sel"] == 0)
-    W.button(ui, "NO", WW // 2 + 50, py + 40, fe.ov["sel"] == 1)
+    W.button(ui, "YES", WW // 2 - 50, py + 40, fe.ov["sel"] == 0, w=88, icon="ok")
+    W.button(ui, "NO", WW // 2 + 50, py + 40, fe.ov["sel"] == 1, w=88, icon="cancel")
 
 
 # A pergunta do SONAR (o radar online: o nome para o jogador e sonar, o
@@ -6339,8 +6339,8 @@ def draw_storage(fe, ui, now):
                       else "EACH CONSOLE GETS A CORE YOU CAN CHANGE", T.COMMENT, cx, py + 48)
         tiny.centered(ui, "NOTHING IS COPIED OR DELETED. A FEW NEW", T.ORANGE, cx, py + 62)
         tiny.centered(ui, "FOLDERS ARE ADDED FOR FliperOS SYSTEMS", T.ORANGE, cx, py + 70)
-        W.button(ui, "YES", cx - 50, py + 90, ov["sel"] == 0)
-        W.button(ui, "NO", cx + 50, py + 90, ov["sel"] == 1)
+        W.button(ui, "YES", cx - 50, py + 90, ov["sel"] == 0, w=88, icon="ok")
+        W.button(ui, "NO", cx + 50, py + 90, ov["sel"] == 1, w=88, icon="cancel")
     elif stage == "ask":
         W.centered(ui, "NEW DISK", T.YELLOW, py + 10)
         tiny.centered(ui, tiny.fit(disk, pw - 16), T.FG, cx, py + 26)
@@ -6348,8 +6348,8 @@ def draw_storage(fe, ui, now):
         tiny.centered(ui, "AND DOWNLOADS OF FliperOS?", T.COMMENT, cx, py + 48)
         tiny.centered(ui, "NOTHING IS DELETED: THE FOLDERS YOU HAVE NOW", T.ORANGE, cx, py + 62)
         tiny.centered(ui, "STAY IN YOUR HOME AS OLD-ROMS, OLD-BIOS...", T.ORANGE, cx, py + 70)
-        W.button(ui, "YES", cx - 50, py + 90, ov["sel"] == 0)
-        W.button(ui, "NO", cx + 50, py + 90, ov["sel"] == 1)
+        W.button(ui, "YES", cx - 50, py + 90, ov["sel"] == 0, w=88, icon="ok")
+        W.button(ui, "NO", cx + 50, py + 90, ov["sel"] == 1, w=88, icon="cancel")
     elif stage == "work":
         W.centered(ui, "SETTING UP" + "." * (int(now * 3) % 4), T.FG, py + 38)
         tiny.centered(ui, tiny.fit(disk, pw - 16), T.COMMENT, cx, py + 58)

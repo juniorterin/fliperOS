@@ -1013,17 +1013,21 @@ class YesNo:
         img = T.icon(self.icon, 2) if self.icon else None
         if img:
             surf.blit(img, ((T.WIDTH - 32) // 2, 38))
-        w = max(80, max(width(label) for label in self.labels) + 16)
+        # Um sim/nao (o segundo e NO ou CANCEL) leva o visto verde e o X
+        # vermelho, como todo par sim/nao do FliperOS; uma escolha entre duas
+        # coisas (ui_choice2 com outros nomes) fica so com o texto.
+        icons = ("ok", "cancel") if self.labels[1].upper() in ("NO", "CANCEL") else (None, None)
+        w = max(80, max(width(label) for label in self.labels) + 16 + (20 if icons[0] else 0))
         if 2 * w + 16 <= T.SAFE_W:
             y = body(surf, self.lines)
-            button(surf, self.labels[0], T.WIDTH // 2 - w // 2 - 8, y, self.choice == 0, w)
-            button(surf, self.labels[1], T.WIDTH // 2 + w // 2 + 8, y, self.choice == 1, w)
+            button(surf, self.labels[0], T.WIDTH // 2 - w // 2 - 8, y, self.choice == 0, w, icons[0])
+            button(surf, self.labels[1], T.WIDTH // 2 + w // 2 + 8, y, self.choice == 1, w, icons[1])
         else:
             # Rotulos longos: um botao embaixo do outro.
             y = body(surf, self.lines, 46)
             w = min(w, T.SAFE_W)
-            button(surf, self.labels[0], T.WIDTH // 2, y, self.choice == 0, w)
-            button(surf, self.labels[1], T.WIDTH // 2, y + 26, self.choice == 1, w)
+            button(surf, self.labels[0], T.WIDTH // 2, y, self.choice == 0, w, icons[0])
+            button(surf, self.labels[1], T.WIDTH // 2, y + 26, self.choice == 1, w, icons[1])
 
 
 class Message:

@@ -3026,8 +3026,8 @@
     const pw = 220, ph = 74, px = (WW() - pw) >> 1, py = (HH() - ph) >> 1;
     card(ui, [px, py, pw, ph]);
     W.centered(ui, "BACK TO THE FliperOS MENU?", T.FG, py + 12);
-    W.button(ui, "YES", (WW() >> 1) - 50, py + 40, fe.ov.sel === 0);
-    W.button(ui, "NO", (WW() >> 1) + 50, py + 40, fe.ov.sel === 1);
+    W.button(ui, "YES", (WW() >> 1) - 50, py + 40, fe.ov.sel === 0, 88, "ok");
+    W.button(ui, "NO", (WW() >> 1) + 50, py + 40, fe.ov.sel === 1, 88, "cancel");
   }
 
   // ── Tab > Delete this game, Classify and Rename ──
@@ -3039,8 +3039,8 @@
     tiny.centered(ui, tiny.fit(g.Title || g.Name, pw - 16), T.FG, WW() >> 1, py + 24);
     tiny.centered(ui, tiny.fit(files.join(", "), pw - 16), T.COMMENT, WW() >> 1, py + 34);
     tiny.centered(ui, "THE FILES CANNOT BE BROUGHT BACK", T.ORANGE, WW() >> 1, py + 44);
-    W.button(ui, "YES", (WW() >> 1) - 50, py + 60, fe.ov.sel === 0);
-    W.button(ui, "NO", (WW() >> 1) + 50, py + 60, fe.ov.sel === 1);
+    W.button(ui, "YES", (WW() >> 1) - 50, py + 60, fe.ov.sel === 0, 88, "ok");
+    W.button(ui, "NO", (WW() >> 1) + 50, py + 60, fe.ov.sel === 1, 88, "cancel");
   }
 
   const LABELS = { Category: "GENRE", Players: "PLAYERS", Buttons: "BUTTONS", Control: "CONTROL", Year: "YEAR",
