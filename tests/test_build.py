@@ -30858,17 +30858,17 @@ class OsdTests(unittest.TestCase):
         screen = {'program': 'groovymame', 'core': '', 'runtime': str(run)}
         menu = self.osd.Menu(screen, self.MODE, worker, radar=True)
         labels = self.labels(menu)
-        self.assertIn('Online radar: On', labels)
-        row = menu.page['rows'][labels.index('Online radar: On')]
+        self.assertIn('Sonar: On', labels)
+        row = menu.page['rows'][labels.index('Sonar: On')]
         self.assertEqual(row.icon, ('radar', 'GREEN'))
         self.assertIn('radar', self.osd.Painter.ICONS)
         row.action()
         self.assertEqual((run / self.osd.RADAR_COMMAND).read_text(), 'radar off\n')
-        self.assertIn('Online radar: Off', self.labels(menu))
+        self.assertIn('Sonar: Off', self.labels(menu))
         self.assertEqual(row.icon, ('radar', 'GRAY'))
         row.action()
         self.assertEqual((run / self.osd.RADAR_COMMAND).read_text(), 'radar on\n')
-        self.assertNotIn('Online radar: On', self.labels(self.osd.Menu(screen, self.MODE, worker)))
+        self.assertNotIn('Sonar: On', self.labels(self.osd.Menu(screen, self.MODE, worker)))
 
     def test_achievement_bar_runs_five_seconds_and_waits_for_the_volume(self):
         frames = []

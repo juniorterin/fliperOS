@@ -211,6 +211,8 @@
     V.dim(back, Math.round(160 * V.popup_motion(m, now)[2]));
     let top = new PG.Surface(T.WIDTH, T.HEIGHT);
     top = V.popup_fx(m, top, V.draw_popup(m, top, t), now);
+    // The achievements coming: only the corner hourglass (the Setup's).
+    if (m.cheevos_wait) V.hourglass(top, now - m.cheevos_wait.t0);
     if (m.toast && now < m.toast[1]) V.draw_toast(top, m.toast[0]);
     back.blit(top, [0, 0]);
   }
@@ -318,20 +320,27 @@
     else if (a === "b2" || a === "esc") backToPopup("more");
   }
 
-  // The achievements list (the trophy): 1 plays.
+  // The achievements list (the trophy). While it comes the game menu stays,
+  // with only the corner hourglass (m.cheevos_wait); the list opens when it
+  // arrives, if the menu is still on that game. 1 does nothing in the list.
   function openCheevos() {
+    if (m.cheevos_wait) return;
     const g = m.game();
-    m.overlay = "cheevos";
-    const ov = m.ov = { game: g, list: null, loading: true, error: false, sel: 0 };
-    sdk.library.achievements(g.id).then(d => { ov.list = d.list || []; ov.error = !!d.error; ov.loading = false; })
-      .catch(() => { ov.error = true; ov.loading = false; });
+    const ov = m.cheevos_wait = { game: g, list: null, loading: true, error: false, sel: 0, t0: clock() };
+    const arrived = () => {
+      ov.loading = false;
+      if (!m || m.cheevos_wait !== ov) return;
+      m.cheevos_wait = null;
+      if (m.overlay === "popup" && m.game() === g && !m.ov.act) { m.overlay = "cheevos"; m.ov = ov; }
+    };
+    sdk.library.achievements(g.id).then(d => { ov.list = d.list || []; ov.error = !!d.error; arrived(); })
+      .catch(() => { ov.error = true; arrived(); });
   }
 
   function cheevosAct(a) {
     const ov = m.ov, n = (ov.list || []).length;
     if (n && (a === "up" || a === "down")) ov.sel = (ov.sel + (a === "down" ? 1 : -1) + n) % n;
     else if (n && (a === "b3" || a === "b6")) ov.sel = Math.max(0, Math.min(n - 1, ov.sel + (a === "b3" ? -6 : 6)));
-    else if (a === "b1") play();
     else if (a === "b4") toggleFav();
     else if (a === "b2" || a === "esc") backToPopup("cheevos");
   }

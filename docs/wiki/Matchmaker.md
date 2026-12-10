@@ -3,7 +3,7 @@
 > [!WARNING]
 > **Beta.** The Matchmaker came in update 124 and is being tested between real cabinets now. A duel that loses sync counts nothing, and a game or emulator may still misbehave online. Tell us in the [Telegram group](https://t.me/fliperos15khz) what worked and what didn't, with the game and the time.
 
-The **FliperOS Matchmaker** plays online with cabinets anywhere: duels by swiping cards, open parties, and the game copied from the other cabinet when you don't have it. It is a frontend of its own, with the look of the [FliperOS frontend](FliperOS-frontend.md)'s list, so the same controls work in it ([Frontend controls](Frontend-controls.md)). The cabinet is online only while the Matchmaker is open, or while you play from the frontend with the [online radar](#the-online-radar) on.
+The **FliperOS Matchmaker** plays online with cabinets anywhere: duels by swiping cards, open parties, and the game copied from the other cabinet when you don't have it. It is a frontend of its own, with the look of the [FliperOS frontend](FliperOS-frontend.md)'s list, so the same controls work in it ([Frontend controls](Frontend-controls.md)). The cabinet is online only while the Matchmaker is open, or while you play from the frontend with the [sonar](#the-sonar) on.
 
 On the network cable at home, the [party and net play](Net-play.md) of the frontend and the [linked cabinets](Linked-cabinets.md) still work with no internet at all.
 
@@ -46,18 +46,18 @@ While you wait in the game, a party in one of your favourites shows on the same 
 
 The **lobby** of a game lists who is LOOKING, who is PLAYING (with the score as it goes) and who is IN PARTY, each with a cable or Wi-Fi icon and ping bars; a player copying the game shows the percentage.
 
-## The online radar
+## The sonar
 
-The [FliperOS frontend](FliperOS-frontend.md) asks, every time it opens with the internet (after the controls guide): **PLAY WITH PEOPLE ONLINE?** With YES, while you play from the frontend the cabinet is on the Matchmaker's server: whoever is online sees the game you are playing and can come in.
+The sonar is the frontend's bridge to the Matchmaker, for casual players who want a simple match online without leaving the [FliperOS frontend](FliperOS-frontend.md). The frontend asks, every time it opens with the internet (after the controls guide): **TURN ON THE SONAR?** With YES, while you play from the frontend the cabinet is on the Matchmaker's server: whoever is online sees the game you are playing and can come in. Duels by swiping cards, the lobby and the rest are in the Matchmaker itself.
 
 - A party (or a duel) opening in one of your favourites shows a bar at the bottom: **DUEL IN A FAVOURITE** (a game with a scoreboard) or **PARTY IN A FAVOURITE**, with who opened it and the game. In the frontend and over the game (the on-screen menu draws it). **Hold START for 3 seconds**: a line fills up, the game you were playing closes and the Matchmaker opens straight in that party. Back from it, you are in the frontend again.
-- While you are on the radar, a game that plays online has **gloves** on the right in the list (only on the parent's row): grey, or red and blue when someone online is in that game.
-- The game menu has **ONLINE** after PLAY (on the parent and on its clones), with how many are on the radar in that game. In a game with a scoreboard it asks **PARTY** or **DUEL**; on DUEL, up and down choose the first to (FREE, FT3 to FT15). The Matchmaker opens, joins an open party of that game in the same mode (party, or a duel in the same FT) or opens yours, and you are already playing while you wait. When the match ends, or you close the waiting game, you are back in the frontend.
-- Turn it off or on in **Tab > ONLINE RADAR**, or in the game with the [on-screen menu](On-screen-menu.md) (**Online radar**).
+- While the sonar is on, a game that plays online has **gloves** on the right in the list (only on the parent's row): grey, or red and blue when someone online is in that game.
+- The game menu has **ONLINE** after PLAY (on the parent and on its clones), with how many are on the sonar in that game. In a game with a scoreboard it asks **PARTY** or **DUEL**; on DUEL, up and down choose the first to (FREE, FT3 to FT15). The Matchmaker opens, joins an open party of that game in the same mode (party, or a duel in the same FT) or opens yours, and you are already playing while you wait. When the match ends, or you close the waiting game, you are back in the frontend.
+- Turn it off or on in **Tab > SONAR**, or in the game with the [on-screen menu](On-screen-menu.md) (**Sonar**).
 
 In a party or a duel (online, or the [party on the cable](Net-play.md)) no notice comes, and the ones from before it are dropped.
 
-It is the same online identity as the Matchmaker: while the Matchmaker is open the radar steps out, and comes back after.
+It is the same online identity as the Matchmaker: while the Matchmaker is open the sonar steps out, and comes back after.
 
 ## The game comes from the other cabinet
 

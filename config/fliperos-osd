@@ -1372,7 +1372,7 @@ class Menu:
         return rows
 
     def radar_label(self):
-        return "Online radar: " + ("On" if self.radar else "Off")
+        return "Sonar: " + ("On" if self.radar else "Off")
 
     def radar_icon(self):
         return ("radar", "GREEN" if self.radar else "GRAY")
@@ -1384,7 +1384,7 @@ class Menu:
             return
         self.radar = not self.radar
         for row in self.page["rows"]:
-            if row.label.startswith("Online radar"):
+            if row.label.startswith("Sonar:"):
                 row.label, row.icon = self.radar_label(), self.radar_icon()
         self.dirty = True
 

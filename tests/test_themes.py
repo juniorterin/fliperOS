@@ -898,6 +898,25 @@ class MenuTests(unittest.TestCase):
                         'function openVersions(', 'function openControls(', 'function musicBar(', 'fliperos.library.window('):
             self.assertIn(feature, js)
 
+    def test_the_achievements_load_behind_a_clock_and_b1_does_not_play(self):
+        # Sem a tela de LOOKING IT UP (o usuario): o menu do jogo fica, com a
+        # ampulheta do canto (a do Setup, nao um relogio: o usuario), e a lista abre quando chega; o 1 na lista nao abre
+        # o jogo (uma conquista nao se escolhe). No pygame e no HTML.
+        fe = (GUI / 'fliperos-frontend').read_text()
+        self.assertIn('self.cheevos_wait = ov', fe)
+        self.assertIn('self.overlay, self.ov = "cheevos", ov', fe)
+        body = fe[fe.index('        if o == "cheevos":'):fe.index('        if o == "more":')]
+        self.assertNotIn('"launch"', body)
+        view = (GUI / 'feview.py').read_text()
+        self.assertNotIn('LOOKING IT UP', view[view.index('def draw_cheevos('):view.index('def draw_filter(')])
+        self.assertIn('W.hourglass(top, now - wait["t0"])', view)
+        menu = (GUI / 'sdk/menu/menu.js').read_text()
+        body = menu[menu.index('function cheevosAct('):menu.index('// ── GAME / THEME / FRONTEND OPTIONS')]
+        self.assertNotIn('play()', body)
+        self.assertIn('if (m.cheevos_wait) V.hourglass(top, ', menu)
+        js = (GUI / 'sdk/pixel/view.js').read_text()
+        self.assertNotIn('LOOKING IT UP', js[js.index('function draw_cheevos('):js.index('function draw_cheevos(') + 1200])
+
     def test_every_menu_item_says_what_it_does(self):
         # O texto pequeno e cinza embaixo do rotulo do item escolhido (Tab e
         # cartao do Matchmaker; o menu do jogo nao tem, o usuario): as mesmas

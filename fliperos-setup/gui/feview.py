@@ -4415,9 +4415,10 @@ def draw_cheevos(fe, ui, now):
         box = (SX, y0, SW, HH - 12 - y0)
         W.block(ui, box, T.BG_DEEP, None)
         if fe.ov.get("loading"):
-            W.glow(ui, (box[0] + 2, box[1] + 2, box[2] - 4, box[3] - 4), {"now": now})
-            msg, color = "LOOKING IT UP...", T.CYAN
-        elif fe.ov.get("error"):
+            # (a lista abre so quando chega: aqui, no maximo o relogio)
+            W.hourglass(ui, now - fe.ov.get("t0", now))
+            return
+        if fe.ov.get("error"):
             msg, color = "NO ANSWER FROM RETROACHIEVEMENTS.ORG", T.ORANGE
         else:
             msg, color = "NO ACHIEVEMENTS", T.COMMENT
@@ -4855,7 +4856,7 @@ FE_HINTS = {"mode": "HOW THE GAMES SHOW: A LIST, FULL SCREEN ART OR A GRID",
             "controls": "WHICH BUTTON DOES WHAT IN THE FRONTEND",
             "sounds": "THE SOUNDS, THE MUSIC AND THE PREVIEW VOLUME",
             "power": "ON: THE POWER BUTTON CLOSES THE GAME. OFF: IT DOES NOTHING IN GAMES",
-            "radar": "HOW MANY PLAYERS ARE ONLINE IN EACH GAME, ON THE LIST",
+            "radar": "YOUR BRIDGE TO THE MATCHMAKER: CASUAL MATCHES ONLINE FROM HERE",
             "commercial": "GAMES NEED A COIN: EACH COIN BUYS MINUTES OF PLAY",
             "coin": "HOW MANY MINUTES OF PLAY EACH COIN BUYS"}
 HINT_ROW = 7            # cada linha da descricao embaixo do rotulo (a fonte pequena e o espaco)
@@ -5079,7 +5080,7 @@ def chip(ui, right, y, text, lit, on):
 # comercial ligado.
 FE_OPTIONS = [("mode", "VIEW"), ("transition", "TRANSITION"), ("clones", "SHOW CLONES"),
               ("folders", "GROUP BY FOLDER"), ("hidden", "HIDDEN GAMES"), ("controls", "FRONTEND CONTROLS"), ("sounds", "FRONTEND SOUNDS"), ("power", "POWER CLOSES GAME"),
-              ("radar", "ONLINE RADAR"), ("commercial", "COMMERCIAL MODE"), ("coin", "MINUTES PER COIN")]
+              ("radar", "SONAR"), ("commercial", "COMMERCIAL MODE"), ("coin", "MINUTES PER COIN")]
 
 
 def draw_option(fe, ui, opt, rect, on, right, now):
@@ -5806,20 +5807,66 @@ def draw_exit(fe, ui, now):
     W.button(ui, "NO", WW // 2 + 50, py + 40, fe.ov["sel"] == 1)
 
 
-# A pergunta em frases inteiras (a fonte pequena: ate 53 letras por linha); "" e uma linha em branco.
-RADAR_TITLE = "PLAY WITH PEOPLE ONLINE?"
-RADAR_ASK = ("OTHER PLAYERS WILL SEE WHICH GAME YOU ARE PLAYING",
-             "AND CAN ASK TO PLAY WITH YOU OVER THE INTERNET.",
+# A pergunta do SONAR (o radar online: o nome para o jogador e sonar, o
+# usuario), a ponte do frontend para o Matchmaker, em frases inteiras (a fonte
+# pequena: ate 53 letras por linha); "" e uma linha em branco. \x01 e a
+# estrelinha amarela dos favoritos (TINY_STAR, 2 letras) e \x02 as luvas do
+# Matchmaker (TINY_GLOVES, 13x5: 3 letras e meia); \x03START\x03
+# e o nome de um botao, desenhado como um (tiny_key).
+TINY_STAR = ("..Y..", "YYYYY", ".YYY.", ".Y.Y.", "Y...Y")
+# As luvas do Matchmaker (as do icone dele: a vermelha e a azul, os punhos
+# brancos para fora) na altura da fonte pequena; cores do T.ICON_COLORS.
+TINY_GLOVES = ("..RRR...BBB..", "FRRRRR.BBBBBF", "FRRRRR.BBBBBF", "FRRRRR.BBBBBF", "..RRR...BBB..")
+RADAR_TITLE = "TURN ON THE SONAR?"
+RADAR_ASK = ("THE SONAR IS YOUR BRIDGE TO THE MATCHMAKER: A QUICK,",
+             "CASUAL MATCH ONLINE WITHOUT LEAVING THE FRONTEND.",
+             "WHILE YOU PLAY, THE \x02MATCHMAKER SHOWS WHICH GAME",
+             "YOU ARE IN, AND OTHER PLAYERS CAN ASK TO JOIN YOU.",
              "",
-             "WHEN SOMEONE OPENS A MATCH IN ONE OF YOUR FAVOURITE",
-             "GAMES, A NOTICE POPS UP: HOLD START FOR 3 SECONDS",
-             "TO JOIN THEM. (THE SAME FAVOURITES AS THE MATCHMAKER.)",
+             "WHEN SOMEONE OPENS A MATCH IN ONE OF YOUR \x01FAVOURITE",
+             "GAMES (THE SAME AS THE MATCHMAKER'S), A NOTICE POPS",
+             "UP: HOLD \x03START\x03 FOR 3 SECONDS AND THE MATCHMAKER",
+             "TAKES YOU INTO IT.",
              "",
-             "YOU CAN TURN THIS OFF ANYTIME IN TAB OR THE OSD MENU.")
+             "WANT MORE? DUELS WITH A SCOREBOARD, OPEN PARTIES AND",
+             "THE LOBBY ARE IN THE MATCHMAKER ITSELF.",
+             "",
+             "TURN IT OFF ANYTIME: TAB > SONAR, OR THE OSD MENU.")
+
+
+def tiny_key(ui, label, x, y):
+    """O nome de um botao na fonte pequena como uma tecla: o tampo claro com
+    os cantos cortados, a borda de baixo mais escura (o botao em relevo) e o
+    nome escuro. y e o alto do texto da linha; devolve a largura."""
+    w, top, h = tiny.width(label) + 6, y - 2, 9
+    ui.fill(T.FG, (x + 1, top, w - 2, h - 1))
+    ui.fill(T.FG, (x, top + 1, w, h - 3))
+    ui.fill(T.COMMENT, (x + 1, top + h - 1, w - 2, 1))      # a borda de baixo
+    ui.fill(T.COMMENT, (x, top + h - 2, 1, 1))
+    ui.fill(T.COMMENT, (x + w - 1, top + h - 2, 1, 1))
+    tiny.text(ui, label, T.BG_DEEP, x + 3, y)
+    return w
+
+
+def tiny_line(ui, line, color, x, y):
+    """Uma linha da fonte pequena; \\x01 vira a estrelinha amarela
+    (TINY_STAR) e \\x02 as luvas do Matchmaker, cada um com 1 pixel de folga."""
+    for part in re.split("(\x01|\x02|\x03[^\x03]*\x03)", line):
+        if part.startswith("\x03"):
+            x += tiny_key(ui, part.strip("\x03"), x + 1, y) + 3
+        elif part in ("\x01", "\x02"):
+            art = TINY_STAR if part == "\x01" else TINY_GLOVES
+            for r, row in enumerate(art):
+                for c, ch in enumerate(row):
+                    if ch != ".":
+                        ui.fill(T.ICON_COLORS[ch], (x + c, y + r, 1, 1))
+            x += len(art[0]) + 3
+        elif part:
+            x += tiny.text(ui, part, color, x, y) + 1
 
 
 def draw_radarask(fe, ui, now):
-    """A pergunta do radar online (depois do guia dos controles, com rede)."""
+    """A pergunta do SONAR (o radar online; depois do guia dos controles, com rede)."""
     import onlinebar
     pw, ph = 236, 32 + 9 * len(RADAR_ASK) + 34
     px, py = (WW - pw) // 2, (HH - ph) // 2
@@ -5827,7 +5874,7 @@ def draw_radarask(fe, ui, now):
     onlinebar.radar(pygame, ui, px + 18, py + 17, 9, (now - fe.start) * 2 * 3.14159 / onlinebar.RADAR_PERIOD)
     W.text(ui, RADAR_TITLE, T.FG, px + 32, py + 12)
     for i, line in enumerate(RADAR_ASK):
-        tiny.text(ui, line, T.COMMENT, px + 12, py + 32 + 9 * i)
+        tiny_line(ui, line, T.COMMENT, px + 12, py + 32 + 9 * i)
     # O par sim/nao do Matchmaker (o visto e o X; o mmview.yes_no).
     W.button(ui, "YES", WW // 2 - 50, py + ph - 24, fe.ov.get("sel", 0) == 0, w=88, icon="ok")
     W.button(ui, "NO", WW // 2 + 50, py + ph - 24, fe.ov.get("sel", 0) == 1, w=88, icon="cancel")
@@ -6557,6 +6604,10 @@ def draw_top(fe, back, now, t):
             draw_media_carts(fe, top, t)
         elif o == "popup" and fe.rows:
             top = popup_fx(fe, top, draw_popup(fe, top, t), now)
+            wait = getattr(fe, "cheevos_wait", None)
+            if wait is not None:
+                # As conquistas chegando: so a ampulheta do canto (a do Setup).
+                W.hourglass(top, now - wait["t0"])
         elif o == "clones":
             draw_clones(fe, top, t)
         elif o == "more":

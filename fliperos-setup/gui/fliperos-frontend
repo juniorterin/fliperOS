@@ -470,7 +470,7 @@ class Frontend:
         # Tab > Frontend options > Show clones (gravado no frontend.json).
         self.show_clones = cfg.get("clones", True) is not False
         # O radar online: a pergunta vem a cada abertura (depois do guia, com
-        # rede); True/False a ultima resposta (Tab > Frontend options > ONLINE RADAR).
+        # rede); True/False a ultima resposta (Tab > Frontend options > SONAR).
         self.radar_cfg = cfg.get("radar") if cfg.get("radar") in (True, False) else None
         self.radar = None
         self.radar_asked = False   # a pergunta do radar ja veio nesta abertura
@@ -1806,15 +1806,13 @@ class Frontend:
                     self.say(tile["label"])
             return None
         if o == "cheevos":
-            # A lista das conquistas: cima/baixo uma, 3/6 uma pagina; o 1 joga.
+            # A lista das conquistas: cima/baixo uma, 3/6 uma pagina. O 1 nao
+            # faz nada (uma conquista nao se escolhe; jogar e no PLAY).
             n = len(self.ov.get("list") or [])
             if n and a in ("up", "down"):
                 self.ov["sel"] = (self.ov["sel"] + (1 if a == "down" else -1)) % n
             elif n and a in ("b3", "b6"):
                 self.ov["sel"] = max(0, min(n - 1, self.ov["sel"] + (-6 if a == "b3" else 6)))
-            elif a == "b1":
-                self.overlay = None
-                return "launch"
             elif a == "b4":
                 self.toggle_fav()
             return None
@@ -2326,11 +2324,15 @@ class Frontend:
 
     def open_cheevos(self):
         """O trofeu do menu do jogo: as conquistas dele (feitas e por fazer),
-        buscadas agora no RetroAchievements (gui/fecheevos.py), numa thread."""
+        buscadas agora no RetroAchievements (gui/fecheevos.py), numa thread.
+        Enquanto isso o menu do jogo fica, com a ampulheta no canto
+        (cheevos_wait, feview.draw); a lista abre quando chega (cheevos_tick)."""
+        if getattr(self, "cheevos_wait", None) is not None:
+            return
         g = self.game()
-        self.overlay = "cheevos"
-        self.ov = {"game": g, "list": None, "loading": True, "error": False, "sel": 0}
-        ov = self.ov
+        ov = {"game": g, "list": None, "loading": True, "error": False, "sel": 0,
+              "t0": time.monotonic()}
+        self.cheevos_wait = ov
 
         def work():
             try:
@@ -2341,6 +2343,20 @@ class Frontend:
             ov["loading"] = False
 
         threading.Thread(target=work, daemon=True).start()
+
+    def cheevos_tick(self):
+        """A lista das conquistas chegou: abre, se o menu do jogo ainda esta
+        aberto nele; se a pessoa saiu dele, fica para la."""
+        ov = getattr(self, "cheevos_wait", None)
+        if ov is None:
+            return
+        if self.overlay != "popup" or self.game() is not ov["game"]:
+            self.cheevos_wait = None
+            return
+        if ov["loading"]:
+            return
+        self.cheevos_wait = None
+        self.overlay, self.ov = "cheevos", ov
 
     def open_more(self):
         g = self.game()
@@ -3496,11 +3512,11 @@ class Frontend:
         self.remember()
         if on:
             self.radar_start()
-            self.say("ONLINE RADAR ON", 2)
+            self.say("SONAR ON", 2)
         else:
             if self.radar is not None:
                 self.radar.set_on(False)
-            self.say("ONLINE RADAR OFF", 2)
+            self.say("SONAR OFF", 2)
 
     def radar_start(self):
         if not self.RADAR or self.shot:
@@ -3656,7 +3672,7 @@ class Frontend:
         if gid is None:
             return None
         n = (radar.counts.get(gid) or {}).get("players", 0)
-        return {"kind": "online", "label": "ONLINE: %d ON THE RADAR" % n if n else "ONLINE", "gid": gid}
+        return {"kind": "online", "label": "ONLINE: %d ON THE SONAR" % n if n else "ONLINE", "gid": gid}
 
     def open_matchmaker_game(self, gid):
         """O azulejo ONLINE: num jogo com placar versus, a escolha PARTY ou
@@ -3889,6 +3905,8 @@ class Frontend:
         self.last_tick = now
         if self.overlay == "popup" and self.ov.get("act"):
             self.popup_act_done(now)
+        if getattr(self, "cheevos_wait", None) is not None:
+            self.cheevos_tick()          # as conquistas chegaram: a lista abre
         if self.overlay == "clones":
             self.clones_tick(now)
         if getattr(self, "version", None) is not None and not self.overlay and not self.launching:

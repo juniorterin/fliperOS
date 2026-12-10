@@ -1,5 +1,5 @@
 """O radar online do frontend: com ele ligado (a pergunta depois do guia dos
-controles, Tab > Frontend options > ONLINE RADAR ou o menu da OSD no jogo), o
+controles, Tab > Frontend options > SONAR ou o menu da OSD no jogo), o
 gabinete fica no servidor do Matchmaker enquanto se joga. Quem esta online ve
 o jogo daqui; uma party que abre num favorito daqui (os favoritos do frontend,
 os mesmos do Matchmaker) vira um aviso, no frontend ou no jogo (a barra da
@@ -186,7 +186,7 @@ class Radar:
         self.hide_status()
 
     def hide_status(self):
-        """Sem o arquivo, o menu da OSD nao mostra o Online radar."""
+        """Sem o arquivo, o menu da OSD nao mostra o Sonar."""
         try:
             os.unlink(os.path.join(self.folder or onlinebar.runtime(), STATUS))
         except OSError:

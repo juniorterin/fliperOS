@@ -1897,10 +1897,10 @@ class ProgramTests(unittest.TestCase):
         fe3.overlay = "guide"
         fe3.act("b2")
         self.assertIsNone(fe3.overlay)
-        # No Tab, ONLINE RADAR (no Matchmaker, nao).
+        # No Tab, SONAR (no Matchmaker, nao).
         import feview
-        self.assertIn(("radar", "ONLINE RADAR"), feview.FE_OPTIONS)
-        self.assertEqual(feview.FE_OPTIONS.index(("radar", "ONLINE RADAR")) + 5, self.prog.fefront.OPT_RADAR)
+        self.assertIn(("radar", "SONAR"), feview.FE_OPTIONS)
+        self.assertEqual(feview.FE_OPTIONS.index(("radar", "SONAR")) + 5, self.prog.fefront.OPT_RADAR)
         mm = self.make()
         self.assertFalse(mm.RADAR)
         self.assertIn(self.prog.fefront.OPT_RADAR, feview.fe_options(fe))
@@ -1940,7 +1940,7 @@ class ProgramTests(unittest.TestCase):
         fe.radar = feradar.Radar("X", make_online=lambda n: online)
         fe.radar.tick()
         tile = fe.online_tile(games["sf2ce"])
-        self.assertEqual((tile["gid"], tile["label"]), ("mame:sf2ce", "ONLINE: 8 ON THE RADAR"))
+        self.assertEqual((tile["gid"], tile["label"]), ("mame:sf2ce", "ONLINE: 8 ON THE SONAR"))
         self.assertEqual(fe.online_tile(games["1944"])["label"], "ONLINE")
         clone = next(g for g in games.values() if g.get("CloneOf") and fe.online_id(g))
         self.assertEqual(fe.online_tile(clone)["kind"], "online")            # num clone tambem

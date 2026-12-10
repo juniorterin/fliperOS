@@ -2851,8 +2851,8 @@
       const box = [SX(), y0, SW(), HH() - 12 - y0];
       W.block(ui, box, T.BG_DEEP, null);
       let msg, color;
-      if (fe.ov.loading) { W.glow(ui, [box[0] + 2, box[1] + 2, box[2] - 4, box[3] - 4], { now }); msg = "LOOKING IT UP..."; color = T.CYAN; }
-      else if (fe.ov.error) { msg = "NO ANSWER FROM RETROACHIEVEMENTS.ORG"; color = T.ORANGE; }
+      if (fe.ov.loading) { hourglass(ui, now - (fe.ov.t0 || now)); return; }
+      if (fe.ov.error) { msg = "NO ANSWER FROM RETROACHIEVEMENTS.ORG"; color = T.ORANGE; }
       else { msg = "NO ACHIEVEMENTS"; color = T.COMMENT; }
       tiny.centered(ui, msg, color, SX() + (SW() >> 1), y0 + (box[3] >> 1) - 2);
       return;
@@ -3024,7 +3024,7 @@
     controls: "WHICH BUTTON DOES WHAT IN THE FRONTEND",
     sounds: "THE SOUNDS, THE MUSIC AND THE PREVIEW VOLUME",
     power: "ON: THE POWER BUTTON CLOSES THE GAME. OFF: IT DOES NOTHING IN GAMES",
-    radar: "HOW MANY PLAYERS ARE ONLINE IN EACH GAME, ON THE LIST",
+    radar: "YOUR BRIDGE TO THE MATCHMAKER: CASUAL MATCHES ONLINE FROM HERE",
     commercial: "GAMES NEED A COIN: EACH COIN BUYS MINUTES OF PLAY",
     coin: "HOW MANY MINUTES OF PLAY EACH COIN BUYS",
     tsounds: "ON: THE THEME'S OWN SOUNDS AND MUSIC TAKE THE FRONTEND'S PLACE",
@@ -3072,6 +3072,27 @@
     return row ? FE_HINTS[row[0]] || "" : "";
   }
   Object.assign(V, { draw_hint, option_hint });
+
+  // The corner hourglass (widgets.py hourglass, the Setup's): something is
+  // loading. The sand runs still and, every second, it turns over (180
+  // degrees in 0.4 s).
+  const HOURGLASS = ["FFFFFFFFF", ".FYYYYYF.", ".FYYYYYF.", "..FYYYF..", "...FYF...", "....F....",
+    "...F.F...", "..F...F..", ".F..Y..F.", ".FYYYYYF.", "FFFFFFFFF"];
+  let hourglassImg = null;
+  function hourglass(ui, t, cx, cy) {
+    cx = cx == null ? T.SAFE_X + T.SAFE_W - 8 : cx;
+    cy = cy == null ? T.HEIGHT - 20 : cy;
+    if (!hourglassImg) {
+      const s = new Surface(HOURGLASS[0].length, HOURGLASS.length);
+      HOURGLASS.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== ".") s.set_at([x, y], T.ICON_COLORS[ch]); }));
+      hourglassImg = transform.scale(s, [s.w * 2, s.h * 2]);
+    }
+    const phase = ((t % 1) + 1) % 1;
+    const angle = phase < 0.6 ? 0 : (phase - 0.6) / 0.4 * 180;
+    const img = angle ? transform.rotate(hourglassImg, -angle) : hourglassImg;
+    ui.blit(img, [cx - (img.w >> 1), cy - (img.h >> 1)]);
+  }
+  V.hourglass = hourglass;
 
   function game_option(ui, i, rect, on, now) {
     const [label, color] = GAME_ITEMS[i];
