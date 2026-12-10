@@ -697,6 +697,7 @@ class Bank:
     pygame, cada um no volume dele."""
 
     GAP = 0.03                  # nao toca o mesmo som duas vezes em menos que isso
+    ALERT_WINS = 0.25           # depois do alerta, o tempo em que outro som nao o corta
 
     def __init__(self, pygame, settings):
         self.pg, self.settings = pygame, settings
@@ -744,22 +745,44 @@ class Bank:
         sound.set_volume(volume / 100.0)
         return sound
 
+    def channel(self):
+        """O canal dos sons: um so, reservado. Um som novo corta o que esta
+        tocando em vez de somar por cima (o alerta nao vem empilhado com o
+        Select). None: o mixer nao deu o canal."""
+        try:
+            self.pg.mixer.set_reserved(1)
+            return self.pg.mixer.Channel(0)
+        except (self.pg.error, AttributeError):
+            return None
+
+    def _start(self, sound):
+        channel = self.channel()
+        try:
+            if channel:
+                channel.play(sound)
+            else:
+                sound.play()
+        except self.pg.error:
+            pass
+
     def play(self, event):
         sound = self.sounds.get(event)
         now = time.monotonic()
-        if sound and now - self.last.get(event, 0.0) >= self.GAP:
-            self.last[event] = now
-            try:
-                sound.play()
-            except self.pg.error:
-                pass
+        if not sound or now - self.last.get(event, 0.0) < self.GAP:
+            return
+        # O alerta ganha: o Select (ou o mover) da mesma tecla que abriu o
+        # alerta, tocado logo depois dele, nao corta o alerta.
+        if event != "alert" and now - self.last.get("alert", -1.0) < self.ALERT_WINS:
+            return
+        self.last[event] = now
+        self._start(sound)
 
     def play_file(self, path, volume):
         """Um arquivo avulso (a escolha na tela: ouvir antes de ficar)."""
         if self.usable and ensure_mixer(self.pg):
             sound = self.load(path, volume)
             if sound:
-                sound.play()
+                self._start(sound)
 
 
 class Music:
