@@ -488,8 +488,10 @@ def radar_map(args):
 
 def ticker(args):
     """Os ultimos duelos (A|VITORIAS_A|VITORIAS_B|B|TITULO cada um): o placar
-    como num jornal de esportes, uma pagina por duelo, trocadas pela varredura."""
-    shots = []
+    como num jornal de esportes, uma pagina por duelo, trocadas pela varredura.
+    O nome do jogo que nao cabe corre: parado no comeco, ate o fim, parado
+    no fim, e so entao o proximo placar."""
+    pages = []
     for item in args[:8]:
         parts = (item.split('|') + [''] * 5)[:5]
         a, va, vb, b, title = parts
@@ -502,16 +504,42 @@ def ticker(args):
         label(draw, nick(a, 8), room, 3, P1, x=1, sizes=range(9, 7, -1))
         label(draw, nick(b, 8), room, 3, P2, x=W - 1, right=True, sizes=range(9, 7, -1))
         draw.line((8, 14, W - 9, 14), fill=DIM)
-        label(draw, dmd.clean(title) or '?', W - 4, 18, YELLOW, sizes=range(10, 7, -1))
-        shots.append(img.tobytes())
-    if not shots:
+        pages.append(ticker_title(img, draw, dmd.clean(title) or '?'))
+    if not pages:
         return (), dmd.text_frames('NO DUELS YET', GREY), False
     frames = []
-    for n, shot in enumerate(shots):
-        frames.append((shot, 2500))
-        if len(shots) > 1:
-            frames += dmd.sweep(shot, shots[(n + 1) % len(shots)], P1)
+    for n, page in enumerate(pages):
+        frames += page
+        if len(pages) > 1:
+            frames += dmd.sweep(page[-1][0], pages[(n + 1) % len(pages)][0][0], P1)
     return (), frames, False
+
+
+TICKER_HOLD, TICKER_EDGE, TICKER_STEP, TICKER_MS, TICKER_Y = 2500, 900, 2, 50, 18
+
+
+def ticker_title(img, draw, title):
+    """A metade de baixo de uma pagina do ticker: o nome do jogo na maior fonte
+    que cabe (um quadro, TICKER_HOLD) ou, sem nenhuma, correndo na de 9 pontos
+    (TICKER_EDGE parado em cada ponta). [(quadro, ms)]."""
+    from PIL import ImageDraw
+    if fitting(draw, title, W - 4, range(10, 7, -1)) is not None:
+        label(draw, title, W - 4, TICKER_Y, YELLOW, sizes=range(10, 7, -1))
+        return [(img.tobytes(), TICKER_HOLD)]
+    f = dmd.font(9)
+    tw = width(draw, title, f)
+    span = tw - (W - 4)
+    out, shown = [], None
+    for off in list(range(0, span, TICKER_STEP)) + [span]:
+        page = img.copy()
+        d = ImageDraw.Draw(page)
+        dmd.draw_line(d, title, f, TICKER_Y, YELLOW, x=2 - off)
+        data = page.tobytes()
+        ms = TICKER_EDGE if off in (0, span) else TICKER_MS
+        need = dmd.link_ms(dmd.changed_pixels(shown, data)) if shown is not None else ms
+        out.append((data, max(ms, need)))
+        shown = data
+    return out
 
 
 # -- C. Duelo / party ----------------------------------------------------
