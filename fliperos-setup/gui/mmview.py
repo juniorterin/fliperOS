@@ -377,6 +377,12 @@ def panel_player(mm, ui, p, game, players):
         text, color = STATE_TEXT.get(st, STATE_TEXT["idle"])
         group = p.get("group")
         mates = [q for q in players if group and q.get("group") == group and q.get("id") != p.get("id")]
+        if st == "playing" and not group:
+            # Sozinho online (o radar): uma party de um com vaga (mmdata.alone).
+            W.text(s, feview.fit("PARTY OF 1", pw + 8), T.GREEN, px, y)
+            if not you:
+                W.text(s, feview.fit("PRESS TO JOIN", pw + 8), T.GREEN, px, y + 14)
+            return
         if st == "playing" and mates:
             text = "VS YOU" if mates[0].get("id") == mm.me_id() else tag_text(mates[0], pw + 8, "VS ")
         elif st in ("party", "download") and group:
@@ -861,8 +867,8 @@ def draw_room(mm, ui, now):
             dim, lit = PULSING[room["status"]]
             color = fade(lit, dim, mm.pulse(mm.abs_now))
         if room["status"] == "start":
-            # O botao que a pessoa pos para aceitar (o desenho do guia), e o START.
-            feview.button_hint(s, px, y - 4, [("b1", "START")])
+            # O botao que a pessoa pos para aceitar (o desenho do guia), e o PLAY.
+            feview.button_hint(s, px, y - 4, [("b1", "PLAY")])
         for i, part in enumerate(wrap(text, pw + 8)[:3]):
             W.text(s, part, color, px, y + i * 11)
 
@@ -1023,7 +1029,11 @@ def draw_countdown(mm, back, room):
     import math
     import felink
     left = max(0.0, float(room.get("left") or 0.0))
-    feview.dim(back, 195)
+    if getattr(mm, "straight", None) is None:
+        # O fundo da tela grande (versus): as linhas de impacto girando atras das luvas.
+        impact_lines(back, felink.COUNTDOWN - left, WW // 2, BUMP_Y)
+    else:
+        feview.dim(back, 195)
     top = pygame.Surface((WW, HH), pygame.SRCALPHA)
     beat = math.ceil(left) - left if left > 0 else 1.0
     # (quem tem atraso a mais no plano comeca com mais que COUNTDOWN: as luvas esperam)
@@ -1487,6 +1497,157 @@ def draw_profile(mm, ui, card, now):
               T.COMMENT)
 
 
+# ── O menu de um jogador do lobby e o perfil dele ──
+_profile_icons = {}
+
+
+def profile_icon(size):
+    """O PROFILE: a ficha de pixel (o clipe, o boneco e as linhas), chapada
+    no tamanho de uso (16 ou 32 px), como os outros icones desenhados aqui."""
+    img = _profile_icons.get(size)
+    if img is None:
+        k = max(1, size // 16)
+        img = pygame.Surface((16 * k, 16 * k), pygame.SRCALPHA)
+        for x, y, w, h, c in ((1, 3, 14, 11, T.CYAN), (2, 4, 12, 9, T.BG_DEEP), (4, 5, 3, 3, T.YELLOW),
+                              (3, 9, 5, 3, T.PINK), (9, 6, 4, 1, T.FG), (9, 8, 3, 1, T.COMMENT),
+                              (9, 10, 4, 1, T.COMMENT), (5, 2, 6, 2, T.PURPLE)):
+            img.fill(c, (x * k, y * k, w * k, h * k))
+        _profile_icons[size] = img
+    return img
+
+
+def short_title(mm, gid):
+    """O nome curto de um jogo (antes do ':' e do '('), em maiusculas."""
+    title = mm.game_title(gid) or str(gid or "")
+    return title.split("(")[0].split(":")[0].strip().upper()
+
+
+def player_head(mm, ui, p, px, py, pw):
+    """O cabecalho do jogador (o menu e o perfil): NICK grande com a sombra,
+    a #tag, cabo ou Wi-Fi e o ping; embaixo o que ele faz agora."""
+    nick = (p.get("nick") or "?").upper()
+    ui.blit(W.big(nick, 2, [T.PURPLE]), (px + 11, py + 9))
+    big = W.big(nick, 2, [T.FG])
+    ui.blit(big, (px + 10, py + 8))
+    W.text(ui, "#" + p.get("tag", ""), T.CYAN, px + 12 + big.get_width(), py + 16)
+    right = px + pw - 10
+    rtt = p.get("rtt")
+    x = right
+    if isinstance(rtt, int):
+        ms = "%dMS" % rtt
+        W.text(ui, ms, ping_color(rtt), right, py + 12, right=True)
+        x -= W.width(ms) + 2
+        bars = ping_icon(rtt)
+        if bars is not None:
+            x -= bars.get_width()
+            ui.blit(bars, (x, py + 11))
+    conn = icon("wifi_10" if p.get("conn") == "wifi" else "cable_10")
+    if conn is not None:
+        ui.blit(conn, (x - conn.get_width() - 4, py + 11))
+    st = p.get("state") or "idle"
+    game = p.get("game") or mm.lobby_id
+    doing = {"playing": "PLAYING ", "party": "IN A PARTY OF ", "download": "GETTING ",
+             "looking": "LOOKING IN "}.get(st, "IDLE IN ")
+    x = px + 10
+    x += W.text(ui, doing, T.COMMENT, x, py + 32)
+    feview.ticker(ui, feview.text_img(short_title(mm, game), T.CYAN), x, py + 32, right - x, mm_now(mm))
+
+
+def mm_now(mm):
+    return getattr(mm, "abs_now", None) or 0.0
+
+
+def draw_player(mm, ui, t):
+    if (mm.ov or {}).get("page") == "profile":
+        draw_player_profile(mm, ui, t)
+        return
+    ov = mm.ov
+    p = ov["who"]
+    tiles = ov["tiles"]
+    sel = ov["sel"] % len(tiles)
+    size, gap = 44, 8
+    pw, ph = 232, 150
+    px, py = (WW - pw) // 2, (HH - ph) // 2
+    feview.card(ui, (px, py, pw, ph))
+    player_head(mm, ui, p, px, py, pw)
+    n = len(tiles)
+    tx0 = px + (pw - (n * size + (n - 1) * gap)) // 2
+    ty = py + 50
+    for i, tile in enumerate(tiles):
+        x = tx0 + i * (size + gap)
+        on = i == sel
+        feview.tile_frame(ui, (x, ty, size, size), on, t)
+        pygame.draw.rect(ui, T.PINK if on else T.LINE, (x, ty, size, size), 2 if on else 1)
+        img = icon("online_32") if tile["kind"] == "join" else profile_icon(32)
+        if img is not None:
+            ui.blit(img, (x + (size - img.get_width()) // 2, ty + (size - img.get_height()) // 2))
+    tile = tiles[sel]
+    W.text(ui, tile["label"], T.YELLOW, px + (pw - W.width(tile["label"])) // 2, ty + size + 8)
+    feview.draw_hint(ui, tile["hint"], px + 8, ty + size + 19, pw - 16, t, rows=1, color=T.COMMENT, center=True)
+
+
+def draw_player_profile(mm, ui, t):
+    """O perfil (o desenho B): o cabecalho do jogador, os jogos que ele jogou
+    online (os logos), os numeros neste jogo e em todos, o placar contra
+    voce e o BACK. Ate o servidor responder, a ampulheta."""
+    ov = mm.ov
+    p = dict(ov["who"], **{k: v for k, v in (ov.get("card") or {}).items() if k in ("rtt", "conn")})
+    card = ov.get("card")
+    px, py, pw, ph = 12, 12, WW - 24, HH - 24
+    feview.card(ui, (px, py, pw, ph))
+    player_head(mm, ui, p, px, py, pw)
+    right = px + pw - 10
+    W.button(ui, "BACK", WW // 2, py + ph - 28, True, w=88, icon="return")
+    if card is None:
+        W.hourglass(ui, t, cx=px + pw - 14, cy=py + ph - 18)
+        return
+    y = py + 48
+    pygame.draw.line(ui, T.LINE, (px + 10, y), (right, y))
+    y += 6
+    W.text(ui, "PLAYS ONLINE", T.COMMENT, px + 10, y)
+    y += 11
+    games = [g for g in card.get("history") or [] if isinstance(g, str)][:4]
+    lw = (pw - 20 - 3 * 6) // 4
+    for i, gid in enumerate(games):
+        bx = px + 10 + i * (lw + 6)
+        pygame.draw.rect(ui, T.LINE, (bx, y, lw, 26), 1)
+        g = mm.page_ids().get(gid)
+        logo = None
+        if g is not None:
+            try:
+                logo = feview.image(mm, feview.media(mm, g, "logo"), lw - 6, 22)
+            except Exception:       # um logo estragado nao derruba a tela
+                logo = None
+        if logo is not None:
+            feview.blit_center(ui, logo, bx + 3, y + 2, lw - 6, 22)
+        else:
+            feview.ticker(ui, feview.text_img(short_title(mm, gid), T.FG), bx + 3, y + 9, lw - 6, t)
+    if not games:
+        W.text(ui, "NOTHING YET", T.COMMENT, px + 10, y + 9)
+    y += 34
+    half = (pw - 30) // 2
+    for k, (label, rec) in enumerate((("IN THIS GAME", card.get("record") or {}),
+                                      ("IN ALL GAMES", card.get("all") or {}))):
+        x = px + 10 + k * (half + 10)
+        W.text(ui, label, T.COMMENT, x, y)
+        x2 = x + W.text(ui, str(rec.get("matches", 0)), T.FG, x, y + 12)
+        W.text(ui, " MATCHES", T.COMMENT, x2, y + 12)
+        x2 = x + W.text(ui, "%d WON" % rec.get("wins", 0), T.GREEN, x, y + 24) + 10
+        W.text(ui, "%d LOST" % rec.get("losses", 0), T.RED, x2, y + 24)
+    y += 42
+    pygame.draw.line(ui, T.LINE, (px + 10, y), (right, y))
+    y += 6
+    W.text(ui, "AGAINST YOU", T.COMMENT, px + 10, y)
+    mine, theirs = (list(card.get("vs") or (0, 0)) + [0, 0])[:2]
+    parts = [W.big("YOU", 2, [T.PINK]), W.big("%d - %d" % (mine, theirs), 2, [T.FG]),
+             W.big((p.get("nick") or "?").upper(), 2, [T.YELLOW])]
+    total = sum(i.get_width() for i in parts) + 20
+    x = px + (pw - total) // 2
+    for img in parts:
+        ui.blit(img, (x, y + 12))
+        x += img.get_width() + 10
+
+
 def shadowed(ui, text, color, cx, y, scale=1):
     """Um texto centrado em cx com a sombra roxa de 1 pixel (a do DUEL! dos desenhos)."""
     if scale > 1:
@@ -1628,7 +1789,7 @@ def draw_go(mm, ui, room):
         shadowed(ui, "YOU ARE P%d: PLAY WITH YOUR P1 CONTROLS" % mine, T.COMMENT, WW // 2, 186 + DUEL_DY + 22)
     if room["status"] == "start":
         # Quem abriu uma party que nao encheu: o botao de comecar ja.
-        hint_center(ui, HH - feview.HINT_H - 8, [("b1", "START")])
+        hint_center(ui, HH - feview.HINT_H - 8, [("b1", "PLAY")])
 
 
 def draw_early(mm, ui, now):
@@ -1823,9 +1984,10 @@ def draw(mm, now):
         back.blit(ui, (0, 0))
     mm.last_screen = back.copy()
     feview.draw_top(mm, back, now, t)
-    if getattr(mm, "overlay", None) in ("leave", "knock", "ft", "report"):
+    if getattr(mm, "overlay", None) in ("leave", "knock", "ft", "report", "player"):
         top = pygame.Surface((WW, HH), pygame.SRCALPHA)       # (o escuro e o do draw_top)
-        {"leave": draw_leave, "knock": draw_knock, "ft": draw_ft, "report": draw_report}[mm.overlay](mm, top, t)
+        {"leave": draw_leave, "knock": draw_knock, "ft": draw_ft, "report": draw_report,
+         "player": draw_player}[mm.overlay](mm, top, t)
         back.blit(top, (0, 0))
     if mm.screen == "room":
         room = mm.room_view()

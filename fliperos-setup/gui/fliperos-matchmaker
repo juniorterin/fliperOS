@@ -91,6 +91,10 @@ PULSE_STEPS = 5                  # os degraus de cor do aviso da sala pulsando (
 # joga), AUTO-ACCEPT (quem pede entra direto; desligado, voce aceita ou nao,
 # vendo o card dele) e so pelo relay (o IP fica escondido; a ROM nao vem).
 MM_OPTIONS = ("player", "pin", "connection", "show", "auto", "relay")
+# JOIN em quem joga sozinho (o radar do frontend): a party de dois abre e o
+# chama; ele tem INVITE_ANSWER s para segurar START (o aviso do radar fica
+# 15 s) e, aceito, INVITE_COME s para o Matchmaker dele abrir e entrar.
+INVITE_ANSWER, INVITE_COME = 25.0, 90.0
 KNOCK_WAIT = 60.0               # quem pediu para entrar espera o sim do anfitriao ate isso
 NICK_MAX = 12                    # o apelido: ate 12 (o NICK_MAX do servidor, server/matchmaker/matchmaker/identity.py)
 NICK_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -"
@@ -382,6 +386,8 @@ class Matchmaker(fefront.Frontend):
         self.update_given = update_run is not None
         self.update_info = None         # {"level", "latest", "reboot"}: o que falta
         self.upd = None                 # o update rodando: {"pct", "msg", "rc", "reboot", "level", "applied"}
+        self.update_told = None         # o update que saiu ja avisado no jogo (a barra da OSD)
+        self.update_forced = None       # ... e o que ja foi instalar (uma vez cada: o que falhou nao repete)
         self.upd_at = None              # quando ficou UP TO DATE
         self.nick = nick
         self.online = online
@@ -452,6 +458,7 @@ class Matchmaker(fefront.Frontend):
         self.sonar_next = None           # o proximo pulso do aviso da sala (sonar_tick)
         self.renaming = None            # o apelido de antes, enquanto o servidor confere o novo
         self.knocks = []                # os cards de quem pede para entrar na sua party (AUTO-ACCEPT desligado)
+        self.invite = None              # o JOIN em quem joga sozinho: {"to", "who", "at", "accepted"}
         self.swipe = None               # a tela das cartas: {"page", "since", "out", "info", "gone"}
         self.swipe_down = None          # (o ultimo quadro das cartas, quando) descendo ao voltar a lista
         self.fists_in = {}              # id -> a carta de quem deu o punho neste gabinete (WANTS A DUEL)
@@ -1292,10 +1299,17 @@ class Matchmaker(fefront.Frontend):
                 used, total = len(members), len(members) + 1
             if used < total:
                 out.append({"id": pid, "host": host, "used": used, "max": total, "ft": host.get("ft")})
+        me = self.me_id()
+        for p in rooms.get(gid) or []:
+            if self.md.alone(p) and p.get("id") != me:
+                # Sozinho online: uma party de um com vaga (entrar e chama-lo: invite_player).
+                out.append({"id": self.md.ALONE + str(p.get("id")), "host": p, "used": 1, "max": 2, "ft": None,
+                            "alone": True})
         def order(p):
             rtt = p["host"].get("rtt")
             exact = rtt if isinstance(rtt, (int, float)) and not isinstance(rtt, bool) else float("inf")
-            return (self.mmv.ping_level(rtt), -p["used"], exact, p["host"].get("nick", ""))
+            # (no mesmo ping, a party de verdade antes da de um: nela se entra sem esperar o sim)
+            return (self.mmv.ping_level(rtt), bool(p.get("alone")), -p["used"], exact, p["host"].get("nick", ""))
         out.sort(key=order)
         return out
 
@@ -1306,7 +1320,7 @@ class Matchmaker(fefront.Frontend):
         aqui e com party online para ele."""
         c = self.card
         tiles = []
-        parties = self.open_parties(c["id"])
+        parties = [p for p in self.open_parties(c["id"]) if c["have"] or not p.get("alone")]
         if parties:
             p = parties[0]
             tag = "%s#%s" % (p["host"].get("nick", "?"), p["host"].get("tag", ""))
@@ -1759,6 +1773,8 @@ class Matchmaker(fefront.Frontend):
                 self.host_party(row, tile["profile"])
             elif tile["kind"] == "ft":
                 self.open_ft(row, tile["profile"])
+            elif tile["kind"] == "join" and tile["party"].get("alone"):
+                self.invite_player(tile["party"]["host"], row)
             elif tile["kind"] == "join":
                 self.join_party(row, tile["party"])
 
@@ -1981,7 +1997,9 @@ class Matchmaker(fefront.Frontend):
         self.host_look = None
         if self.screen == "home":
             self.online.watch(None)
-        if same:
+        if same and same[0].get("alone"):
+            self.invite_player(same[0]["host"], look["row"])
+        elif same:
             self.join_party(look["row"], same[0])
         else:
             self.host_party(look["row"], look["prof"], ft=look["ft"])
@@ -2066,6 +2084,7 @@ class Matchmaker(fefront.Frontend):
         p = self.pending
         self.pending = None
         if m.get("op") == "error":
+            self.invite = None
             reasons = {"full": "THE PARTY IS FULL", "closed": "THE PARTY ALREADY STARTED",
                        "gone": "THE PARTY IS OVER", "nets": "THE SERVER IS FULL, TRY LATER",
                        "declined": "THE HOST SAID NO"}
@@ -2079,6 +2098,8 @@ class Matchmaker(fefront.Frontend):
         self.party = self.mp.OnlineParty(self.online, m, p["game"], os.path.expanduser("~"), nick,
                                          relay_only=relay_only)
         self.party.start()
+        if m.get("op") == "opened":
+            self.invite_send(time.monotonic())
 
     def leave_party(self, message=None):
         """Sai da party (o tunel desce) e volta para onde estava."""
@@ -2178,6 +2199,7 @@ class Matchmaker(fefront.Frontend):
 
         def poll():
             now = time.monotonic()
+            self.update_in_game()
             if now - shown["at"] >= MATCH_EVERY:
                 shown["at"] = now
                 self.write_match(p, g, started)
@@ -2263,6 +2285,8 @@ class Matchmaker(fefront.Frontend):
         # o jogo da espera abre outra vez)
         if self.screen != "room" or self.overlay or self.knocks or not self.hosting() or p.stage != "lobby":
             return False
+        if self.invite is not None:
+            return False                    # (chamando alguem: ele chega logo, nada de jogo da espera)
         g = (self.party_row or {}).get("game")
         return g is not None and not g.get("_missing") and self.room_view()["count"] == 1
 
@@ -2278,6 +2302,7 @@ class Matchmaker(fefront.Frontend):
         now = time.monotonic()
         solo = self.solo
         self.take_messages(now)
+        self.update_in_game()
         if self.party is not None or self.pending is not None:
             self.party_tick(now)
         p = self.party
@@ -2745,10 +2770,142 @@ class Matchmaker(fefront.Frontend):
             if row["kind"] == "group":
                 self.lobby_open[row["name"]] = not row["open"]
                 self.rebuild_mm()
+            elif row["kind"] == "sub" and str(row["id"]).startswith(self.md.ALONE):
+                self.open_player(row["members"][0])
             elif row["kind"] == "sub":
                 self.lobby_subs[row["id"]] = not row["open"]
                 self.rebuild_mm()
+            elif row["kind"] == "player" and row["player"].get("id") != self.me_id():
+                self.open_player(row["player"])
         return None
+
+    # -- O menu de um jogador do lobby (JOIN PARTY, PROFILE) e o perfil --
+    def player_party(self, p):
+        """A party em que se entra pelo jogador: a de um (sozinho online), a
+        aberta dele com vaga, ou None (numa partida, parado, a party cheia)."""
+        if self.md.alone(p):
+            return {"alone": True, "host": p}
+        for party in self.open_parties(self.lobby_id):
+            if not party.get("alone") and party["id"] == p.get("group"):
+                return party
+        return None
+
+    def player_tiles(self, p):
+        """Os azulejos do menu: JOIN PARTY (so com party em que entrar e o
+        jogo aqui) e PROFILE."""
+        tiles = []
+        party = self.player_party(p)
+        g = self.lobby_game
+        if party is not None and g is not None and (not g.get("_missing") or not party.get("alone")):
+            tiles.append({"kind": "join", "label": "JOIN PARTY", "party": party,
+                          "hint": ("PLAY WITH %s: THEY HOLD START TO ACCEPT" if party.get("alone")
+                                   else "JOIN THE PARTY OF %s") % p.get("nick", "?")})
+        tiles.append({"kind": "profile", "label": "PROFILE",
+                      "hint": "THE GAMES, THE MATCHES AND YOUR SCORE WITH %s" % p.get("nick", "?")})
+        return tiles
+
+    def open_player(self, p):
+        """B1 num jogador do lobby: o menu dele (o desenho 3)."""
+        self.overlay, self.ov = "player", {"who": dict(p), "sel": 0, "tiles": self.player_tiles(p),
+                                           "page": "menu"}
+
+    def player_act(self, a):
+        ov = self.ov
+        if ov.get("page") == "profile":
+            if a in ("b1", "b2", "esc"):                 # BACK: de volta ao menu
+                ov["page"] = "menu"
+            return None
+        tiles = ov["tiles"]
+        if a in ("left", "right"):
+            ov["sel"] = (ov["sel"] + (-1 if a == "left" else 1)) % len(tiles)
+        elif a in ("b2", "esc"):
+            self.overlay, self.ov = None, {}
+        elif a == "b1":
+            tile = tiles[ov["sel"] % len(tiles)]
+            if tile["kind"] == "profile":
+                ov.update(page="profile", card=None, asked=time.monotonic())
+                if self.online is not None:
+                    self.online.send({"t": "profile-of", "id": ov["who"].get("id"), "game": self.lobby_id})
+            elif tile["kind"] == "join":
+                party = tile["party"]
+                self.overlay, self.ov = None, {}
+                if party.get("alone"):
+                    self.invite_player(party["host"])
+                else:
+                    self.join_party({"id": self.lobby_id, "game": self.lobby_game,
+                                     "have": not (self.lobby_game or {}).get("_missing")}, party)
+        return None
+
+    def on_profile_msg(self, m):
+        """O perfil pedido chegou (o servidor: profile-of); fora do ar, o aviso."""
+        ov = self.ov
+        if self.overlay != "player" or ov.get("page") != "profile" or m.get("id") != ov["who"].get("id"):
+            return
+        if m.get("card") is None:
+            self.overlay, self.ov = None, {}
+            self.warn("%s IS NOT ONLINE ANYMORE" % ov["who"].get("nick", "?"), 4)
+            return
+        ov["card"] = m["card"]
+
+    # -- O JOIN em quem joga sozinho --
+    def invite_player(self, p, row=None):
+        """Entrar na party de um (quem joga sozinho online, o radar): pelo
+        lobby ou pelo QUICK JOIN. A party de dois deste jogo abre sem tela de
+        party e o servidor chama so ele; ele segura START para aceitar, o jogo
+        dele fecha e o Matchmaker dele entra; cheia, ela comeca sozinha.
+        row: o jogo ({id, game}); sem, o do lobby."""
+        if p.get("id") == self.me_id():
+            return
+        gid, g = (row["id"], row["game"]) if row is not None else (self.lobby_id, self.lobby_game)
+        if g is None or g.get("_missing"):
+            self.warn("YOU NEED THIS GAME TO PLAY WITH THEM", 4)
+            return
+        prof = self.party_profile(g)
+        if not prof:
+            self.warn("THIS GAME HAS NO ONLINE PARTY HERE", 4)
+            return
+        who = "%s#%s" % (p.get("nick", "?"), p.get("tag", ""))
+        self.invite = {"to": p.get("id"), "who": who, "at": None, "accepted": False}
+        self.host_party({"id": gid, "game": g, "have": True}, dict(prof, max=2, players=2))
+
+    def invite_send(self, now):
+        """A party abriu: o chamado vai."""
+        inv = self.invite
+        if inv is None or inv["at"] is not None or self.party is None:
+            return
+        inv["at"] = now
+        self.online.send({"t": "party", "op": "invite", "to": inv["to"]})
+        self.warn("CALLING %s: THEY HOLD START TO ACCEPT" % inv["who"], INVITE_ANSWER)
+
+    def invite_tick(self, now):
+        """Ele chegou: o chamado acabou. Sem aceitar (ou sem chegar) a tempo,
+        a party fecha e o aviso diz."""
+        inv = self.invite
+        if inv is None or inv["at"] is None:
+            return
+        if self.party is None:
+            self.invite = None
+            return
+        if self.room_view()["count"] > 1:
+            self.invite = None
+            self.message = None
+            return
+        if now - inv["at"] >= (INVITE_COME if inv["accepted"] else INVITE_ANSWER):
+            self.invite = None
+            self.leave_party("%s DID NOT ACCEPT" % inv["who"] if not inv["accepted"]
+                             else "%s DID NOT ARRIVE" % inv["who"])
+
+    def on_invite_msg(self, m, now):
+        inv = self.invite
+        if inv is None:
+            return
+        op = m.get("op")
+        if op == "accepted" and m.get("who") == inv["to"]:
+            inv["accepted"], inv["at"] = True, now
+            self.warn("%s ACCEPTED: OPENING THE GAME" % inv["who"], INVITE_COME)
+        elif op == "invite-failed":
+            self.invite = None
+            self.leave_party("%s CANNOT PLAY NOW" % inv["who"])
 
     # ── O controle ──
     def ask_exit(self):
@@ -2811,6 +2968,8 @@ class Matchmaker(fefront.Frontend):
             return self.ft_act(a)
         if self.overlay == "report":
             return self.report_act(a)
+        if self.overlay == "player":
+            return self.player_act(a)
         if self.overlay == "knock":
             return self.knock_act(a)
         if self.overlay == "options" and isinstance(self.ov.get("sel"), tuple) and a in ("left", "right", "b1"):
@@ -2903,6 +3062,9 @@ class Matchmaker(fefront.Frontend):
             if m.get("t") == "duel":
                 self.on_duel_msg(m, now)        # os punhos e o duelo
                 continue
+            if m.get("t") == "profile-of":
+                self.on_profile_msg(m)          # o PROFILE do menu de um jogador do lobby
+                continue
             if m.get("t") == "report":
                 self.on_report_msg(m)           # a denuncia (FairPlay v2)
                 continue
@@ -2914,12 +3076,16 @@ class Matchmaker(fefront.Frontend):
                 self.on_party_reply(m)
             elif op in ("knock", "knock-gone"):
                 self.on_knock(m)
+            elif op in ("invited", "invite-failed", "accepted"):
+                self.on_invite_msg(m, now)
             elif op == "favourite":
                 self.on_favourite(m, now)
             elif self.party is not None:
                 self.party.handle(m)
 
     def tick_rest(self, now):
+        self.update_now()
+        self.invite_tick(now)
         if self.screen == "room":
             view = self.room_view()
             self.mm_rows = view["rows"]
@@ -3197,6 +3363,37 @@ class Matchmaker(fefront.Frontend):
         except ValueError:
             return None
         return {"level": level, "latest": latest, "reboot": reboot} if level < latest else None
+
+    def update_pending(self):
+        """O update que saiu com o Matchmaker aberto ({"t": "update"} do
+        servidor) e que este gabinete ainda nao tem, ou None."""
+        ask = getattr(self.online, "update_need", None)
+        need = ask() if ask is not None else None
+        if not isinstance(need, int):
+            return None
+        level = self.fo.update_level()
+        return need if level is None or level < need else None
+
+    def update_in_game(self):
+        """No jogo (o da espera ou o da party): o aviso do update na OSD, uma vez."""
+        need = self.update_pending()
+        if need is not None and self.update_told != need:
+            self.update_told = need
+            self.ob.write_state(self.ob.update_state(need))
+
+    def update_now(self):
+        """Nos menus: o update que saiu vai na hora (todos online jogam o mesmo
+        update). Na party, sai dela antes; num jogo, update_in_game avisa e
+        este vem quando ele fecha."""
+        need = self.update_pending()
+        if need is None or self.update_forced == need or self.screen in ("updating", "updated", "offline"):
+            return
+        self.update_forced = need
+        if self.party is not None or self.pending is not None:
+            self.leave_party()
+        self.overlay, self.ov = None, {}
+        self.update_info = {"level": self.fo.update_level(), "latest": need, "reboot": False}
+        self.begin_update()
 
     def refused_update(self, need):
         """O servidor nao deixou entrar: ele quer o update NEED (os updates

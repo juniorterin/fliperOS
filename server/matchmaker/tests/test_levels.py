@@ -117,6 +117,42 @@ class HelloTests(unittest.TestCase):
     def test_at_the_newest_update_it_gets_in(self):
         self.assertEqual(self.online("136")["status"], "online")
 
+    def test_the_profile_of_one_online_and_of_one_gone(self):
+        os.environ["FLIPEROS_ONLINE_LEVEL"] = "136"
+        ons = []
+        for nick in ("MANGO", "KIWI"):
+            o = feonline.Online(nick, "ws://127.0.0.1:%d/ws" % self.port, secret=os.urandom(32).hex(), netlog_dir=None)
+            o.start()
+            self.addCleanup(o.stop)
+            self.assertTrue(wait_for(lambda: o.snapshot()["status"] == "online"))
+            ons.append(o)
+        kiwi = ons[1].snapshot()["me"]["id"]
+        got = []
+
+        def answer():
+            got.extend(m for m in ons[0].take() if m.get("t") == "profile-of")
+            return bool(got)
+        ons[0].send({"t": "profile-of", "id": kiwi, "game": "mame:sf2ce"})
+        self.assertTrue(wait_for(answer))
+        card = got[0]["card"]
+        self.assertEqual((card["nick"], card["game"], card["record"]["matches"], card["vs"]),
+                         ("KIWI", "mame:sf2ce", 0, [0, 0]))
+        got.clear()
+        ons[0].send({"t": "profile-of", "id": 99999, "game": "mame:sf2ce"})
+        self.assertTrue(wait_for(answer))
+        self.assertIsNone(got[0]["card"])
+
+    def test_a_new_update_while_online_is_told_and_the_cabinet_stays(self):
+        os.environ["FLIPEROS_ONLINE_LEVEL"] = "136"
+        o = feonline.Online("MANGO", "ws://127.0.0.1:%d/ws" % self.port, secret=os.urandom(32).hex(), netlog_dir=None)
+        o.start()
+        self.addCleanup(o.stop)
+        self.assertTrue(wait_for(lambda: o.snapshot()["status"] == "online"))
+        self.assertIsNone(o.snapshot()["update"])
+        self.lv.seen[137] = time.monotonic() - levels.GRACE              # update 137 is out (and its grace over)
+        self.assertTrue(wait_for(lambda: o.snapshot()["update"] == 137))
+        self.assertEqual(o.snapshot()["status"], "online")                # not sent away
+
 
 if __name__ == "__main__":
     unittest.main()

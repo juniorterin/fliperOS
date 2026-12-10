@@ -109,6 +109,18 @@ class LobbyRowsTests(unittest.TestCase):
         self.assertNotIn("KIWI", names)
         self.assertEqual(names[-1], "ACAI")
 
+    def test_one_playing_alone_online_is_a_party_of_one_with_a_place(self):
+        solo = {"id": 7, "nick": "LIME", "tag": "k2k2", "state": "playing", "radar": True}
+        rows = mmdata.lobby_rows(self.PLAYERS + [solo])
+        names = [r.get("name") or r.get("text") or r["player"]["nick"] for r in rows]
+        self.assertTrue(names.index("IN PARTY") < names.index("PARTY LIME") < names.index("IDLE"))
+        self.assertEqual(names[names.index("PARTY LIME") + 1], "LIME")
+        sub =next(r for r in rows if r["kind"] == "sub" and r["text"] == "PARTY LIME")
+        self.assertEqual((sub["id"], sub["right"]), (mmdata.ALONE + "7", "1/2"))
+        playing = rows[[r.get("name") for r in rows].index("PLAYING")]
+        self.assertEqual(playing["count"], 2)                               # not a match of one
+        self.assertEqual(rows[-1]["name"], "IDLE")
+
     def test_counts_are_players(self):
         rows = mmdata.lobby_rows(self.PLAYERS)
         self.assertEqual({r["name"]: r["count"] for r in rows if r["kind"] == "group"},
@@ -748,6 +760,37 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(mm.mmv.offline_text(mm)[1][0], "UPDATE 138 IS STILL")
         mm.act("b1")                                     # TRY AGAIN: the check again
         self.assertEqual(mm.screen, "home")
+
+    def test_an_update_out_while_in_the_menus_installs_at_once(self):
+        mm = self.make_updating(None)
+        self.addCleanup(setattr, mm.fo, "update_level", mm.fo.update_level)
+        mm.fo.update_level = lambda: 137
+        self.online.state["update"] = 137                # (at 137 already: nothing)
+        mm.tick(time.monotonic())
+        self.assertEqual((mm.screen, self.runs), ("home", []))
+        self.online.state["update"] = 138                # {"t": "update", "need": 138} from the server
+        self.online.changed.set()
+        mm.tick(time.monotonic())
+        self.assertEqual((len(self.runs), mm.update_info["latest"]), (1, 138))
+        self.assertIn(mm.screen, ("updating", "updated"))
+
+    def test_an_update_out_during_a_game_is_a_notice_then_installs_after_it(self):
+        mm = self.make_updating(None)
+        self.addCleanup(setattr, mm.fo, "update_level", mm.fo.update_level)
+        mm.fo.update_level = lambda: 137
+        written = []
+        self.addCleanup(setattr, mm.ob, "write_state", mm.ob.write_state)
+        mm.ob.write_state = lambda spec, folder=None: written.append(spec)
+        self.online.state["update"] = 138
+        mm.update_in_game()                              # (what the game's poll calls)
+        mm.update_in_game()
+        self.assertEqual([(s["kind"], s["need"]) for s in written], [("update", 138)])
+        self.assertTrue(mm.ob.shown(written[0]))
+        self.assertEqual(self.runs, [])
+        mm.tick(time.monotonic())                        # back in the menus: the update
+        self.assertEqual(len(self.runs), 1)
+        mm.tick(time.monotonic())
+        self.assertEqual(len(self.runs), 1)              # once per update
 
     def test_the_update_check_reads_fliperos_update_versions(self):
         mm = self.make_updating(None)
@@ -1841,6 +1884,109 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual((mm.screen, mm.overlay), ("home", None))
         self.assertEqual(mm.cursor, self.row_of(mm, "mame:xmen"))
 
+    def test_join_on_one_playing_alone_opens_a_party_of_two_and_calls_them(self):
+        mm = self.with_parties(self.make())
+        made = []
+        self.addCleanup(setattr, mm.mp, "OnlineParty", mm.mp.OnlineParty)
+        mm.mp.OnlineParty = self.fake_party_class(made)
+        mm.cursor = self.row_of(mm, "mame:sf2ce")
+        self.to_lobby(mm)
+        self.online.state["rooms"]["mame:sf2ce"] = self.shots.ROOM + [self.shots.ALONE]
+        mm.refresh()
+        mm.rebuild_mm()
+        mm.mm_cursor = next(i for i, r in enumerate(mm.mm_rows)
+                            if r["kind"] == "player" and r["player"]["nick"] == "LIME")
+        mm.draw(time.monotonic())
+        mm.act("b1")                                  # the player's menu: JOIN PARTY, PROFILE
+        self.assertEqual(mm.overlay, "player")
+        self.assertEqual([t["kind"] for t in mm.ov["tiles"]], ["join", "profile"])
+        mm.draw(time.monotonic())
+        mm.act("b1")                                  # JOIN PARTY: no party screen to go through
+        self.assertEqual((mm.screen, mm.overlay), ("room", None))
+        opened = [m for k, m in self.online.sent if k == "send" and m.get("op") == "open"]
+        self.assertEqual((opened[-1]["game"], opened[-1]["max"]), ("mame:sf2ce", 2))
+        self.online.inbox = [{"t": "party", "op": "opened", "party": "p3", "addr": "10.207.3.1"}]
+        now = time.monotonic()
+        mm.tick(now)
+        self.assertIn(("send", {"t": "party", "op": "invite", "to": 12}), self.online.sent)
+        self.assertIn("CALLING LIME#k2k2", mm.message[0])
+        self.assertIsNone(mm.solo)                    # no wait game while calling
+        self.online.inbox = [{"t": "party", "op": "accepted", "who": 12}]
+        mm.tick(now + 1)
+        self.assertIn("ACCEPTED", mm.message[0])
+        party = mm.party
+        mm.tick(now + 1 + self.prog.INVITE_COME + 1)  # never came: the party closes
+        self.assertTrue(party.left)
+        self.assertIsNone(mm.invite)
+        self.assertIn("DID NOT ARRIVE", mm.message[0])
+
+    def test_quick_join_takes_a_party_of_one_after_the_real_ones(self):
+        mm = self.with_parties(self.make())
+        self.addCleanup(setattr, mm.mp, "OnlineParty", mm.mp.OnlineParty)
+        mm.mp.OnlineParty = self.fake_party_class([])
+        alone = dict(self.shots.ALONE, rtt=40)               # (OTTER's ping band)
+        self.card_on(mm, "mame:sf2ce")
+        self.online.state["rooms"]["mame:sf2ce"] = self.shots.ROOM + [alone]
+        mm.refresh()
+        parties = mm.open_parties("mame:sf2ce")
+        self.assertEqual([p["host"]["nick"] for p in parties], ["OTTER", "LIME"])
+        self.online.state["rooms"]["mame:sf2ce"] = [p for p in self.shots.ROOM if p.get("group") != "p1"] + [alone]
+        mm.refresh()
+        tiles = mm.card_tiles()
+        self.assertEqual((tiles[0]["kind"], tiles[0]["host"]), ("join", "LIME#k2k2"))
+        mm.card["sel"] = 0
+        mm.act("b1")                                     # QUICK JOIN on the party of one: it calls LIME
+        self.assertEqual(mm.screen, "room")
+        self.assertEqual(mm.invite["to"], 12)
+
+    def test_the_player_menu_shows_the_profile_and_back_returns(self):
+        mm = self.with_parties(self.make())
+        mm.cursor = self.row_of(mm, "mame:sf2ce")
+        self.to_lobby(mm)
+        mm.mm_cursor = next(i for i, r in enumerate(mm.mm_rows)
+                            if r["kind"] == "player" and r["player"]["nick"] == "KIWI")
+        mm.act("b1")                                  # KIWI is in a match: no party to join
+        self.assertEqual([t["kind"] for t in mm.ov["tiles"]], ["profile"])
+        mm.act("b1")
+        self.assertEqual(mm.ov["page"], "profile")
+        self.assertIn(("send", {"t": "profile-of", "id": 4, "game": "mame:sf2ce"}), self.online.sent)
+        mm.draw(time.monotonic())                     # the hourglass until the server answers
+        card = dict(self.shots.LOOKING[0], id=4, nick="KIWI")
+        self.online.inbox = [{"t": "profile-of", "id": 4, "card": card}]
+        mm.tick(time.monotonic())
+        self.assertEqual(mm.ov["card"]["all"]["matches"], 308)
+        mm.draw(time.monotonic())
+        mm.act("b1")                                  # BACK: the menu again
+        self.assertEqual((mm.overlay, mm.ov["page"]), ("player", "menu"))
+        mm.act("b2")
+        self.assertIsNone(mm.overlay)
+        # Someone in an open party with a place: JOIN PARTY joins it.
+        mm.mm_cursor = next(i for i, r in enumerate(mm.mm_rows)
+                            if r["kind"] == "player" and r["player"]["nick"] == "OTTER")
+        mm.act("b1")
+        self.assertEqual([t["kind"] for t in mm.ov["tiles"]], ["join", "profile"])
+        # Gone before the answer: the warning.
+        mm.act("right")
+        mm.act("b1")
+        self.online.inbox = [{"t": "profile-of", "id": 6, "card": None}]
+        mm.tick(time.monotonic())
+        self.assertIsNone(mm.overlay)
+        self.assertIn("NOT ONLINE", mm.message[0])
+
+    def test_a_call_not_accepted_in_time_closes_the_party(self):
+        mm = self.with_parties(self.make())
+        self.addCleanup(setattr, mm.mp, "OnlineParty", mm.mp.OnlineParty)
+        mm.mp.OnlineParty = self.fake_party_class([])
+        mm.cursor = self.row_of(mm, "mame:sf2ce")
+        self.to_lobby(mm)
+        mm.invite_player(dict(self.shots.ALONE))
+        self.online.inbox = [{"t": "party", "op": "opened", "party": "p3", "addr": "10.207.3.1"}]
+        now = time.monotonic()
+        mm.tick(now)
+        mm.tick(now + self.prog.INVITE_ANSWER + 1)
+        self.assertIsNone(mm.party)
+        self.assertIn("LIME#k2k2 DID NOT ACCEPT", mm.message[0])
+
     def test_the_room_fades_the_music_out_pulses_and_fades_it_back(self):
         # (The ping that played with the pulse, the ROOM SONAR, is gone: no sound.)
         mm = self.with_parties(self.make())
@@ -2119,6 +2265,32 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(json.loads(argv[1])["party"], "p1")
         self.assertFalse(shown)                         # no Matchmaker, o Online radar some da OSD
         self.assertTrue(os.path.exists(status))         # e volta depois
+        fe.radar.stop()
+
+    def test_a_call_from_the_lobby_jumps_the_queue_and_start_accepts_it(self):
+        run, feradar, onlinebar = self.radar_env()
+        fe = self.frontend()
+        online = self.shots.FakeOnline()
+        fe.radar = feradar.Radar("X", make_online=lambda n: online)
+        fe.radar.tick()
+        g = next(g for g in fe.lib.games(fe.lib.systems[0]) if g["Name"] == "sf2ce")
+        radar = fe.radar_in_game(g)
+        fav = {"t": "party", "op": "favourite", "party": "p1", "game": "mame:kof98", "ft": None,
+               "host": {"nick": "MANGO", "tag": "a7k2"}}
+        call = {"t": "party", "op": "invite", "party": "p2", "game": "mame:sf2ce", "ft": None, "max": 2,
+                "places": "1/2", "host": {"nick": "KIWI", "tag": "0f3d"}}
+        online.inbox = [fav]
+        fe.radar_game_tick(radar)
+        online.inbox = [call]                           # the call takes the favourite's place
+        fe.radar_game_tick(radar)
+        state = read_json(os.path.join(run, onlinebar.STATE))
+        self.assertEqual((state["head"], state["nick"]), ("WANTS TO PLAY WITH YOU", "KIWI"))
+        fe.radar_start_held = time.monotonic() - onlinebar.HOLD_SECONDS
+        self.assertTrue(fe.radar_game_tick(radar))
+        self.assertIn(("send", {"t": "party", "op": "accept", "party": "p2"}), online.sent)
+        self.assertEqual(fe.radar.take_joined()["party"], "p2")
+        self.assertEqual(fe.radar.queue[0][0]["party"], "p1")    # the favourite still waits its turn
+        fe.radar_game_end(radar)
         fe.radar.stop()
 
     def test_in_a_party_or_a_duel_no_notice_comes(self):
@@ -2574,8 +2746,11 @@ class ProgramTests(unittest.TestCase):
         def middle(left):
             mm.party.link._lobby["left"] = left
             mm.draw(time.monotonic())
-            return [tuple(mm.back.get_at((x, y)))[:3] for x in range(130, 190, 3)
-                    for y in range(v.COUNT_Y, v.COUNT_Y + 56, 3)]
+            # (o fundo, as linhas de impacto, se mexe: so o numero conta)
+            bg = {tuple(v.IMPACT_COLOR)[:3], tuple(v.T.SPACE)[:3]}
+            px = [tuple(mm.back.get_at((x, y)))[:3] for x in range(130, 190, 3)
+                  for y in range(v.COUNT_Y, v.COUNT_Y + 56, 3)]
+            return [None if c in bg else c for c in px]
         three, two = middle(2.5), middle(1.5)
         self.assertNotEqual(three, two)                            # 3 then 2, in the middle
         self.assertEqual(middle(2.4), three)                       # the same second, the same number

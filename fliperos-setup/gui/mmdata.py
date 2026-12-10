@@ -98,6 +98,14 @@ def game_id(page_key, game):
 
 
 GROUPS = ("LOOKING", "PLAYING", "IN PARTY", "IDLE")
+ALONE = "alone-"            # o id da party de um so (alone): "alone-<id do jogador>"
+
+
+def alone(p):
+    """Joga sozinho online: um jogo do frontend (o radar), fora de party. No
+    lobby e no QUICK JOIN e uma party de um com vaga; entrar nela e chama-lo
+    (ele segura START para aceitar e o jogo dele fecha)."""
+    return p.get("state") == "playing" and not p.get("group")
 
 
 def lobby_rows(players, opened=None, open_subs=None, me=None):
@@ -116,7 +124,9 @@ def lobby_rows(players, opened=None, open_subs=None, me=None):
     playing, parties = {}, {}
     for p in players:
         st = p.get("state")
-        if st == "playing":
+        if alone(p):
+            parties[ALONE + str(p.get("id"))] = [p]      # (sozinho online: uma party de um, com vaga)
+        elif st == "playing":
             playing.setdefault(p.get("group") or "solo-%s" % p.get("id"), []).append(p)
         elif st in ("party", "download"):
             parties.setdefault(p.get("group") or "solo-%s" % p.get("id"), []).append(p)
@@ -151,6 +161,8 @@ def lobby_rows(players, opened=None, open_subs=None, me=None):
 
     def party_label(members):
         host = nick(next((p for p in members if p.get("host")), members[0]))
+        if alone(members[0]):
+            return "PARTY " + host, "1/2"
         return "PARTY " + host, next((p.get("score") for p in members if p.get("score")), "%d" % len(members))
 
     players_of("LOOKING", looking)

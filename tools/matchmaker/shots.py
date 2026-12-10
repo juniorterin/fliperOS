@@ -105,6 +105,7 @@ ROOM = [
      "kind": "party", "score": "2/4", "open": True, "pct": 45},
     dict(ME, state="idle", conn="cable", rtt=31),
 ]
+ALONE = {"id": 12, "nick": "LIME", "tag": "k2k2", "state": "playing", "conn": "cable", "rtt": 52, "radar": True}
 
 _library_class = None
 
@@ -230,6 +231,9 @@ class FakeOnline:
 
     def snapshot(self):
         return copy.deepcopy(self.state)
+
+    def update_need(self):
+        return self.state.get("update")
 
     def presence(self, **fields):
         self.sent.append(("presence", fields))
@@ -545,7 +549,33 @@ def shots(out, art, logos=None):
     save(mm, "06-lobby-downloading")
     mm.mm_cursor = next(i for i, r in enumerate(mm.mm_rows) if r["kind"] == "player" and r["player"]["nick"] == "MANGO")
     save(mm, "07-lobby-looking")
-    t = real_time.monotonic()                        # the notice over a lobby too, half its time gone
+    # Sozinho online (o radar): uma party de um com vaga (PARTY LIME 1/2).
+    online.state["rooms"]["mame:sf2ce"] = ROOM + [ALONE]
+    mm.refresh()
+    mm.rebuild_mm()
+    mm.mm_cursor = next(i for i, r in enumerate(mm.mm_rows) if r["kind"] == "player" and r["player"]["nick"] == "LIME")
+    save(mm, "07b-lobby-party-of-one")
+    # B1 nele: o menu do jogador (JOIN PARTY, PROFILE) e o perfil.
+    mm.act("b1")
+    save(mm, "07d-player-menu")
+    mm.act("right")
+    mm.act("b1")
+    mm.ov["card"] = dict(LOOKING[0], **{k: ALONE[k] for k in ("id", "nick", "tag", "rtt", "conn")})
+    save(mm, "07e-player-profile")
+    mm.overlay, mm.ov = None, {}
+    calls = getattr(prog, "INVITE_ANSWER", None)
+    if calls is not None:
+        # JOIN nele: a party de dois abre e o chama (o aviso embaixo).
+        mm.host_party = lambda row, prof: setattr(mm, "screen", mm.screen)
+        mm.invite_player(dict(ALONE))
+        mm.warn("CALLING LIME#k2k2: THEY HOLD START TO ACCEPT", calls)
+        save(mm, "07c-lobby-calling")
+        mm.invite, mm.message = None, None
+        del mm.host_party
+    online.state["rooms"]["mame:sf2ce"] = ROOM
+    mm.refresh()
+    mm.rebuild_mm()
+    t = real_time.monotonic()                       # the notice over a lobby too, half its time gone
     mm.fav_notice = {"msg": favourite_note("p9", "mame:xmen", "KIWI", "0f3d", "2/4", 4),
                      "since": t, "until": t + prog.NOTICE_TIME}
     save(mm, "33-favourite-notice-lobby", t + 1.5)

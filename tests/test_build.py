@@ -31068,6 +31068,9 @@ class OsdTests(unittest.TestCase):
                                      'places': '1/4', 'since': 1.0, 'show': 10.0, 'close': True}))
         got = self.osd.read_online(str(run))
         self.assertEqual((got['kind'], got['places'], got['runtime']), ('wait', '1/4', str(run)))
+        state.write_text(json.dumps({'kind': 'update', 'head': 'FLIPEROS UPDATE 141 IS OUT', 'need': 141,
+                                     'since': 1.0, 'show': 15.0}))
+        self.assertEqual(self.osd.read_online(str(run))['need'], 141)
         state.write_text(json.dumps({'kind': 'other'}))
         self.assertIsNone(self.osd.read_online(str(run)))
         state.write_text('not json')
@@ -31098,6 +31101,7 @@ class OsdTests(unittest.TestCase):
         wait = onlinebar.wait_state('MARVEL VS. CAPCOM: CLASH OF SUPER HEROES (EURO 980123)', '1/2', since=0)
         join = onlinebar.join_state('p1', True, 'MANGO', 'a7k2', 'STREET FIGHTER II: CHAMPION EDITION', 0.5, since=0)
         party = onlinebar.join_state('p2', False, 'MANGO', 'a7k2', 'X-MEN', 0.0, since=0)
+        update = onlinebar.update_state(141, since=0)
         self.assertEqual((join['head'], party['head']), ('DUEL IN A FAVOURITE', 'PARTY IN A FAVOURITE'))
         try:
             for orient, frame in (('', (256, 224)), ('', (160, 144)), ('', (384, 224)), ('', (2560, 240)),
@@ -31107,7 +31111,7 @@ class OsdTests(unittest.TestCase):
                 painter.size = ((h, w) if orient else (w, h)) if (w, h) != (320, 240) else None
                 try:
                     W, H = painter.area()
-                    for spec in (wait, join, party):
+                    for spec in (wait, join, party, update):
                         box = painter.online_bar(spec, 1.0).get_bounding_rect()
                         self.assertGreater(box.width, W // 2, (frame, spec['kind']))
                         self.assertLessEqual(box.right, W, frame)
@@ -31120,6 +31124,10 @@ class OsdTests(unittest.TestCase):
         self.assertTrue(onlinebar.shown(wait, now=onlinebar.WAIT_SHOW - 1))
         self.assertFalse(onlinebar.shown(wait, now=onlinebar.WAIT_SHOW + 1))
         self.assertTrue(onlinebar.shown(join, now=1000))
+        # O aviso do update (saiu um com o Matchmaker no jogo) some depois de UPDATE_SHOW s.
+        self.assertEqual(update['head'], 'FLIPEROS UPDATE 141 IS OUT')
+        self.assertTrue(onlinebar.shown(update, now=onlinebar.UPDATE_SHOW - 1))
+        self.assertFalse(onlinebar.shown(update, now=onlinebar.UPDATE_SHOW + 1))
 
     def test_menu_shows_the_online_match_in_any_frame(self):
         # Na partida online, o menu principal mostra com quem se joga e a

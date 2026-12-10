@@ -568,7 +568,7 @@ def read_online(runtime=None):
     na tela, ou de qualquer /run/user/<uid> sem runtime; None sem nenhum."""
     for folder in ([runtime] if runtime else glob.glob(os.path.join(RUN_USER, "*"))):
         data = read_user_json(folder, ONLINE_STATE)
-        if data is not None and data.get("kind") in ("wait", "join"):
+        if data is not None and data.get("kind") in ("wait", "join", "update"):
             data["runtime"] = folder
             return data
     return None
@@ -3418,6 +3418,12 @@ def shot(page, path):
         canvas = painter.fit(lambda: painter.volume_bar(60, page == "mute"), mode)
     elif page == "online-wait":
         canvas = painter.fit(lambda: painter.online_bar(wait, when), mode)
+    elif page == "online-invite":
+        call = onlinebar.join_state("p2", False, "KIWI", "0f3d", "KUNG-FU MASTER", 0.3,
+                                    head="WANTS TO PLAY WITH YOU")
+        canvas = painter.fit(lambda: painter.online_bar(call, when), mode)
+    elif page == "online-update":
+        canvas = painter.fit(lambda: painter.online_bar(onlinebar.update_state(141), when), mode)
     elif page == "online-join":
         fill = float(os.environ.get("FLIPEROS_OSD_SHOT_FILL", "0.55"))
         join = onlinebar.join_state("p1", os.environ.get("FLIPEROS_OSD_SHOT_DUEL") == "1", "MANGO", "a7k2",

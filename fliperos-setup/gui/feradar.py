@@ -136,7 +136,7 @@ class Radar:
         if self.online is None:
             return
         for m in self.online.take():
-            if m.get("t") == "party" and m.get("op") == "favourite":
+            if m.get("t") == "party" and m.get("op") in ("favourite", "invite"):
                 self.add_notice(m, now)
         if self.notice is not None and now - self.notice["since"] >= NOTICE_TIME and not self.notice["fill"]:
             self.notice = None
@@ -157,6 +157,9 @@ class Radar:
         self.notice["held"] = None if seconds is None else time.time() - seconds
         if self.notice["fill"] >= 1.0:
             self.joined, self.notice = self.notice["msg"], None
+            if self.joined.get("op") == "invite" and self.online is not None:
+                # Chamado (o JOIN de quem esta no lobby): ele fica sabendo e espera o Matchmaker daqui.
+                self.online.send({"t": "party", "op": "accept", "party": self.joined["party"]})
             return True
         return False
 
@@ -170,7 +173,8 @@ class Radar:
         host = m.get("host") or {}
         return onlinebar.join_state(m["party"], m.get("ft") is not None, host.get("nick") or "?",
                                     host.get("tag") or "", (title(m["game"]) if title else None) or m["game"], n["fill"],
-                                    since=n.get("wall"), held=n.get("held"))
+                                    since=n.get("wall"), held=n.get("held"),
+                                    head="WANTS TO PLAY WITH YOU" if m.get("op") == "invite" else None)
 
     def quiet(self):
         """Numa party (o link da rede local): os avisos que havia saem e os
@@ -198,6 +202,14 @@ class Radar:
             return
         shown = [self.notice["msg"]] if self.notice else []
         if any(n.get("party") == m["party"] for n in shown + [n for n, _ in self.queue]):
+            return
+        if m.get("op") == "invite":
+            # Um chamado so para este gabinete: antes dos avisos de favorito (o
+            # que estiver na tela da lugar a ele).
+            if self.notice is not None and self.notice["msg"].get("op") != "invite":
+                self.queue.insert(0, (self.notice["msg"], now))
+                self.notice = None
+            self.queue.insert(0, (m, now))
             return
         self.queue.append((m, now))
 

@@ -281,6 +281,8 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         await ws.close()
 
     async def test_a_ping_probe_reaches_any_cabinet_online_up_to_a_limit(self):
+        self.addCleanup(setattr, app, "PROBE_RATE", app.PROBE_RATE)
+        app.PROBE_RATE = 100.0                                                      # (the limits, not the rate)
         a, wa = await self.open(nick="MANGO")
         b, wb = await self.open(nick="KIWI", ip="10.0.0.2")
         data = {"c": {"stun": ["203.0.113.5", 40000]}, "k": "00" * 8}
@@ -288,17 +290,43 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.next_of(b, "probe"), {"t": "probe", "from": wa["id"], "data": data})
         await a.send(json.dumps({"t": "probe", "to": wa["id"], "data": data}))     # not to itself
         await a.send(json.dumps({"t": "probe", "to": 9999, "data": data}))         # nor to one offline
-        for _ in range(app.PROBE_MAX + 5):
+
+        async def count(sock):
+            got = 0
+            try:
+                while True:
+                    await self.next_of(sock, "probe", timeout=0.5)
+                    got += 1
+            except asyncio.TimeoutError:
+                return got
+        # Asks for KIWI's ping: PROBE_IN_MAX a minute reach it (a thousand watching it: only these).
+        for _ in range(app.PROBE_IN_MAX + 5):
             await a.send(json.dumps({"t": "probe", "to": wb["id"], "data": data}))
-            await asyncio.sleep(0.06)                                               # (under RATE)
-        got = 0
-        try:
-            while True:
-                await self.next_of(b, "probe", timeout=0.5)
-                got += 1
-        except asyncio.TimeoutError:
-            pass
-        self.assertEqual(got, app.PROBE_MAX - 1)
+            await asyncio.sleep(0.02)
+        self.assertEqual(await count(b), app.PROBE_IN_MAX - 1)
+        # Answers (r) do not count there; MANGO still sends at most PROBE_MAX.
+        answer = dict(data, r=1)
+        for _ in range(app.PROBE_MAX):
+            await a.send(json.dumps({"t": "probe", "to": wb["id"], "data": answer}))
+            await asyncio.sleep(0.02)
+        self.assertEqual(await count(b), app.PROBE_MAX - app.PROBE_IN_MAX)
+        await a.close()
+        await b.close()
+
+    async def test_no_ping_asks_reach_one_playing_and_pings_never_drop_party_messages(self):
+        a, wa = await self.open(nick="MANGO")
+        b, wb = await self.open(nick="KIWI", ip="10.0.0.2")
+        data = {"c": {"stun": ["203.0.113.5", 40000]}, "k": "00" * 8}
+        await b.send(json.dumps({"t": "presence", "state": "playing", "game": "mame:sf2ce"}))
+        await asyncio.sleep(0.2)
+        await a.send(json.dumps({"t": "probe", "to": wb["id"], "data": data}))
+        with self.assertRaises(asyncio.TimeoutError):
+            await self.next_of(b, "probe", timeout=0.5)                             # its game's network first
+        # A flood of pings: dropped by their own bucket, a ping after them still answered.
+        for _ in range(int(app.PROBE_BURST) + 30):
+            await b.send(json.dumps({"t": "probe", "to": wa["id"], "data": dict(data, r=1)}))
+        await b.send(json.dumps({"t": "ping", "n": 3}))
+        self.assertEqual(await self.next_of(b, "pong"), {"t": "pong", "n": 3})
         await a.close()
         await b.close()
 

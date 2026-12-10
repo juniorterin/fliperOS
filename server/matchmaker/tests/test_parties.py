@@ -218,6 +218,38 @@ class PartyRuleTests(unittest.TestCase):
         self.assertEqual(self.hub.counts()["mame:kof98"]["players"], 2)       # what it plays: the counts
         self.assertNotIn("radar", clean_presence({"radar": "yes"}))
 
+    def test_playing_the_party_s_game_alone_on_the_radar_gets_the_notice(self):
+        d = player(4)
+        self.hub.join(d)
+        self.hub.update(self.b, clean_presence({"state": "playing", "game": "mame:kungfum", "radar": True}))
+        self.hub.update(self.c, clean_presence({"state": "playing", "game": "mame:kungfum"}))  # the Matchmaker's game
+        self.hub.update(d, clean_presence({"state": "playing", "game": "mame:kof98", "radar": True}))  # another game
+        _, notes = self.parties.open_party(self.a, "mame:kungfum", "groovymame", 2)
+        self.assertEqual([who.id for who, m in notes if m["op"] == "favourite"], [2])
+
+    def test_join_on_one_playing_alone_calls_it_and_it_comes_in_with_no_knock(self):
+        d = player(4)
+        self.hub.join(d)
+        self.hub.update(self.b, clean_presence({"state": "playing", "game": "mame:kungfum", "radar": True}))
+        self.hub.update(d, clean_presence({"state": "playing", "game": "mame:kof98", "radar": True}))
+        self.assertEqual(self.parties.invite(self.a, 2), "party")             # no party yet
+        party, _ = self.parties.open_party(self.a, "mame:kungfum", "groovymame", 2, approve=True)
+        self.assertEqual(self.parties.invite(self.a, 4), "busy")              # another game
+        self.assertEqual(self.parties.invite(self.a, 3), "busy")              # not playing alone
+        self.assertEqual(self.parties.invite(self.a, 99), "gone")
+        notes = self.parties.invite(self.a, 2)
+        call = next(m for who, m in notes if who is self.b)
+        self.assertEqual((call["op"], call["party"], call["game"], call["host"]["id"], call["places"]),
+                         ("invite", party.id, "mame:kungfum", 1, "1/2"))
+        self.assertEqual(next(m for who, m in notes if who is self.a), {"t": "party", "op": "invited", "to": 2})
+        self.assertEqual(self.parties.accept(self.b, party.id),
+                         [(self.a, {"t": "party", "op": "accepted", "who": 2})])
+        self.assertEqual(self.parties.accept(d, party.id), [])               # not called
+        joined, notes = self.parties.join(self.b, party.id)                  # approve on, but called: no knock
+        self.assertIs(joined, party)
+        self.assertIn(2, party.members)
+        self.assertFalse([m for _, m in notes if m["op"] == "knock"])
+
     def test_favourites_are_game_ids_at_most_two_hundred(self):
         games = ["mame:g%d" % i for i in range(260)]
         self.assertEqual(len(clean_favourites(games)), 200)

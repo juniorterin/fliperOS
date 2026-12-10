@@ -62,6 +62,9 @@ Client to server:
     {"t": "party", "op": "approve", "on": true}           (the host turns approve on or off)
     {"t": "party", "op": "leave"}
     {"t": "party", "op": "lock", "open": false}  (the host: no more cabinets)
+    {"t": "party", "op": "invite", "to": 9}       (the host calls one playing alone in its game: JOIN;
+                                                   answers "invited", or "invite-failed" with a code)
+    {"t": "party", "op": "accept", "party": "p2a"}  (the one called held START: its host hears "accepted")
     {"t": "signal", "to": 7, "data": {...}}        (to another cabinet of the party)
     {"t": "probe", "to": 7, "data": {"c": {"lan", "stun"}, "k", "r"}}   (the ping between two cabinets: feping.py)
     {"t": "turn"}                                  (relay credentials, in a party)
@@ -76,6 +79,8 @@ Server to client:
                            a ban made while it is online closes its connection, then this.
                            update brings "need": the FliperOS update everyone online is at; the
                            hello's "level" is below it, or missing: levels.py)
+    {"t": "update", "need": 141}  (a newer update became required while it is online: it stays
+                                   connected; the Matchmaker updates in its menus, after a game)
     {"t": "counts", "games": {"mame:sf2ce": {"players": 5, "looking": 2}}}
     {"t": "results", "duels": [{"game", "p1": "MANGO", "p2": "KIWI", "score": [5, 3]}]}
                           (the last matches that counted, of everyone, the newest first: after
@@ -92,6 +97,9 @@ Server to client:
     {"t": "party", "op": "knock-gone", "party": "p2a", "who": 9}            (it stopped asking)
     {"t": "party", "op": "waiting", "party": "p2a", "host": {player}}        (to the one that knocks)
     {"t": "cards", "page": "mame", "players": [{player, "game", "ft", "record", "all", "history", "vs"}]}
+    {"t": "profile-of", "id": 9, "card": {player, "game", "record", "all", "history", "vs"} | null}
+                          (the answer to {"t": "profile-of", "id": 9, "game": "mame:sf2ce"}: the
+                           lobby's PROFILE; null when it is not online)
     {"t": "duel", "op": "fist", "game": "mame:sf2ce", "ft": 7, "from": {card}}   (one calls you to a duel)
     {"t": "duel", "op": "sent", "to": 9, "game": "mame:sf2ce", "ft": 7}          (your fist bump went)
     {"t": "duel", "op": "fist-gone", "from": 9}                          (it went into a party or left)
@@ -154,7 +162,11 @@ TICK = 0.5                    # how often counts and rooms go out
 BAN_CHECK = 15.0              # how often the players online are checked against the bans (admin.py)
 BANNED_CLOSE = 4003           # the close code of a connection whose cabinet was just banned
 PROBE_MAX = 60                # ping probes one cabinet may send (to the ones on its screen)
+PROBE_IN_MAX = 30             # ... and asks for its ping it may get (a thousand watching it: only these)
 PROBE_WINDOW = 60.0           # ... in this many seconds
+# The probes have a bucket of their own: a cabinet answering many of them
+# never has its party's messages dropped by the RATE of the rest.
+PROBE_RATE, PROBE_BURST = 5.0, 20.0
 SAMPLE_EVERY = 60.0           # the online count goes to the admin's charts once a minute
 NETSTATS_MAX = 20             # network summaries one cabinet may send ...
 NETSTATS_WINDOW = 3600.0      # ... in this many seconds
@@ -276,6 +288,15 @@ class Server:
                    standing=self.store.standing(player.id))
         return out
 
+    def profile_of(self, viewer, who, game):
+        """The profile of one online (the PROFILE of the lobby's player menu):
+        its duel card in that game (the record there and in all, its last games
+        online, the score with the viewer); "card": null when it is gone."""
+        target = self.hub.players.get(who) if isinstance(who, int) and not isinstance(who, bool) else None
+        if target is None or not (isinstance(game, str) and GAME.match(game)):
+            return {"t": "profile-of", "id": who, "card": None}
+        return {"t": "profile-of", "id": who, "card": self.duel_card(target, game, viewer)}
+
     def duel_card(self, player, game, viewer=None):
         """A card of the duel (the Matchmaker's swipe): the player, the game it
         wants, its record in that game and in all, the last games it played
@@ -360,6 +381,9 @@ class Server:
         player.key_hash = khash
         player.machines = machines
         player.ws = ws
+        level = msg.get("level")
+        player.level = level if isinstance(level, int) and not isinstance(level, bool) else None
+        player.told_update = None
         if msg.get("conn") in ("cable", "wifi"):
             player.info["conn"] = msg["conn"]
         await self.send(ws, {"t": "welcome", "id": cab_id, "nick": nick, "tag": tag})
@@ -379,22 +403,32 @@ class Server:
         player.since = time.time()
         session = self.store.session_start(player.id, player.info["conn"])
         tokens, last = BURST, self.clock()
+        ptokens = PROBE_BURST
         try:
             async for raw in ws:
                 self.results.heard(player.id)      # (in a duel's game: a long pause before this is a silence)
                 now = self.clock()
                 tokens = min(BURST, tokens + (now - last) * RATE)
+                ptokens = min(PROBE_BURST, ptokens + (now - last) * PROBE_RATE)
                 last = now
-                if tokens < 1:
+                if tokens < 1 and ptokens < 1:
                     continue                      # too fast: dropped
-                tokens -= 1
                 try:
                     msg = json.loads(raw)
                 except ValueError:
+                    tokens -= 1
                     continue
+                kind = msg.get("t") if isinstance(msg, dict) else None
+                if kind == "probe":
+                    if ptokens < 1:
+                        continue                  # too many pings: dropped (the party's messages are not)
+                    ptokens -= 1
+                else:
+                    if tokens < 1:
+                        continue                  # too fast: dropped
+                    tokens -= 1
                 if not isinstance(msg, dict):
                     continue
-                kind = msg.get("t")
                 if kind == "presence":
                     fields = clean_presence(msg)
                     if self.parties.party_of(player):
@@ -410,6 +444,8 @@ class Server:
                     if playing and player.info["game"]:
                         self.store.played(player.id, player.info["game"])    # its last game (the card)
                         await player.send({"t": "history", "games": self.store.history(player.id)})
+                elif kind == "profile-of":
+                    await player.send(self.profile_of(player, msg.get("id"), msg.get("game")))
                 elif kind == "cards":
                     page = msg.get("page")
                     await player.send({"t": "cards", "page": page, "players": self.duels.cards(player, page)})
@@ -432,7 +468,8 @@ class Server:
                     if to is not None and data is not None:
                         await to.send({"t": "signal", "from": player.id, "data": data})
                 elif kind == "probe":
-                    to = self.may_probe(player, msg.get("to"))
+                    to = self.may_probe(player, msg.get("to"), answer=isinstance(msg.get("data"), dict)
+                                        and bool(msg["data"].get("r")))
                     data = clean_signal(msg.get("data"))
                     if to is not None and data is not None:
                         await to.send({"t": "probe", "from": player.id, "data": data})
@@ -480,10 +517,12 @@ class Server:
         party = self.parties.party_of(player)
         self.store.add_netstats(player.id, game, getattr(party, "log_id", None), data)
 
-    def may_probe(self, player, to_id):
+    def may_probe(self, player, to_id, answer=False):
         """The one a ping probe goes to (the cabinets measure the ping between
-        them, for the cards and the lobby), or None: not online, itself, or
-        past PROBE_MAX probes in PROBE_WINDOW s."""
+        them, for the cards and the lobby), or None: not online, itself, past
+        PROBE_MAX probes sent in PROBE_WINDOW s, or (an ask, not the answer to
+        one) playing now (its game's network is the rollback's) or past
+        PROBE_IN_MAX asks got. Its ping then shows as --MS."""
         if not isinstance(to_id, int) or isinstance(to_id, bool) or to_id == player.id:
             return None
         to = self.hub.players.get(to_id)
@@ -494,6 +533,14 @@ class Server:
         if len(sent) >= PROBE_MAX:
             player.probes = sent
             return None
+        if not answer:
+            if to.info.get("state") == "playing":
+                return None
+            got = [t for t in getattr(to, "probes_in", ()) if now - t < PROBE_WINDOW]
+            if len(got) >= PROBE_IN_MAX:
+                to.probes_in = got
+                return None
+            to.probes_in = got + [now]
         player.probes = sent + [now]
         return to
 
@@ -556,6 +603,16 @@ class Server:
         elif op == "approve":
             self.parties.set_approve(player, msg.get("on") is True)
             return
+        elif op == "invite":
+            notes = self.parties.invite(player, msg.get("to"))
+            if isinstance(notes, str):
+                await player.send({"t": "party", "op": "invite-failed", "to": msg.get("to"), "code": notes})
+            else:
+                await self.notify(notes)
+            return
+        elif op == "accept":
+            await self.notify(self.parties.accept(player, msg.get("party")))
+            return
         elif op == "lock":
             self.parties.lock(player, msg.get("open") is True)
             return
@@ -588,6 +645,7 @@ class Server:
         while True:
             await asyncio.sleep(TICK)
             await self.flush()
+            await self.tell_update()
             if self.levels.enabled and self.levels.due() and not self.levels_reading:
                 self.levels_reading = True
                 asyncio.create_task(self.read_levels())
@@ -604,6 +662,20 @@ class Server:
                     self.netlogs.prune()
                     self.check_integrity()
                     asyncio.create_task(self.telegram_snapshot())
+
+    async def tell_update(self):
+        """A new update that became required with cabinets online below it:
+        each one hears {"t": "update", "need": N} once (it is not sent away:
+        the Matchmaker updates at once in its menus, or tells it in the game
+        and updates when it comes back from it)."""
+        need = self.levels.required()
+        if need is None:
+            return
+        for p in list(self.hub.players.values()):
+            if getattr(p, "told_update", None) == need or self.levels.refuse(getattr(p, "level", None)) is None:
+                continue
+            p.told_update = need
+            await p.send({"t": "update", "need": need})
 
     async def read_levels(self):
         """The update list again (levels.py), off the event loop."""

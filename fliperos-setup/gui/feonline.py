@@ -224,7 +224,7 @@ class Online:
         self.thread = None
         self.state = {"status": "connecting", "error": None, "me": None, "profile": None, "verified": None,
                       "counts": {}, "rooms": {}, "room_at": {}, "rtt": None, "history": [], "looking": [], "looking_page": None,
-                      "results": []}
+                      "results": [], "update": None}
         self.presence_fields = {"state": "idle"}
         self.watching = None
         self.fav_games = None           # os favoritos do Matchmaker (favourites), de novo a cada conexao
@@ -248,6 +248,11 @@ class Online:
     def snapshot(self):
         with self.lock:
             return json.loads(json.dumps(self.state))
+
+    def update_need(self):
+        """O update que saiu com o gabinete online ({"t": "update"}), ou None."""
+        with self.lock:
+            return self.state.get("update")
 
     def presence(self, **fields):
         with self.lock:
@@ -357,12 +362,16 @@ class Online:
                 duels = msg.get("duels")
                 self._set(results=[d for d in duels if isinstance(d, dict)][:RESULTS_MAX]
                           if isinstance(duels, list) else [])
+            elif kind == "update" and isinstance(msg.get("need"), int):
+                # Saiu um update novo com o gabinete online: o Matchmaker atualiza
+                # nos menus, ou avisa no jogo e atualiza na volta dele (update_due).
+                self._set(update=msg["need"])
             elif kind == "netlog" and msg.get("op") == "kept" and isinstance(msg.get("key"), str):
                 if self.upload is not None and self.upload["key"] == msg["key"]:
                     self.upload = None
                 if msg["key"].isalnum():
                     drop_log(self.netlog_dir, msg["key"])
-            elif kind in ("party", "signal", "turn", "duel", "report", "probe"):
+            elif kind in ("party", "signal", "turn", "duel", "report", "probe", "profile-of"):
                 self.inbox.append(msg)
                 self.changed.set()
         return True

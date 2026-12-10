@@ -9,6 +9,10 @@
 #   favorito. No circulo a estrela, com o aro da conquista; em cima PARTY (ou
 #   DUEL) IN A FAVOURITE e HOLD START TO JOIN, embaixo quem abriu e o jogo; a
 #   linha de baixo enche segurando START (HOLD_SECONDS) e entra.
+# - "update": saiu um update do FliperOS com o Matchmaker num jogo (a espera ou
+#   a partida). No circulo a seta, com o aro laranja; em cima FLIPEROS UPDATE
+#   N IS OUT e AFTER THIS GAME, embaixo que o Matchmaker atualiza na volta.
+#   Some depois de UPDATE_SHOW s.
 #
 # Quem escreve (o Matchmaker, o radar do frontend) deixa o estado num arquivo
 # JSON em $XDG_RUNTIME_DIR/fliperos-osd-online.json; o OSD (root) le e desenha
@@ -22,6 +26,7 @@ import time
 
 STATE = "fliperos-osd-online.json"
 WAIT_SHOW = 10.0            # a barra da espera some do jogo depois disso
+UPDATE_SHOW = 15.0         # o aviso do update some do jogo depois disso
 HOLD_SECONDS = 3.0          # segurando START isso, entra na party do aviso
 RING_PERIOD = 1.1           # uma volta do aro (o da conquista)
 RADAR_PERIOD = 1.5          # uma volta do radar
@@ -252,13 +257,22 @@ def wait_state(game, places, since=None):
             "since": time.time() if since is None else since, "show": WAIT_SHOW}
 
 
-def join_state(notice_id, duel, nick, tag, game, fill=0.0, since=None, held=None):
+def join_state(notice_id, duel, nick, tag, game, fill=0.0, since=None, held=None, head=None):
     """O aviso de party (ou de duelo) num favorito, com a linha de START em
     fill. held: a hora (time.time) em que o START foi apertado: quem desenha
-    enche a linha por ela a cada quadro (lisa, sem esperar o proximo estado)."""
-    return {"kind": "join", "id": notice_id, "head": "DUEL IN A FAVOURITE" if duel else "PARTY IN A FAVOURITE",
+    enche a linha por ela a cada quadro (lisa, sem esperar o proximo estado).
+    head: outro titulo (o chamado de alguem do lobby: WANTS TO PLAY WITH YOU)."""
+    return {"kind": "join", "id": notice_id,
+            "head": head or ("DUEL IN A FAVOURITE" if duel else "PARTY IN A FAVOURITE"),
             "nick": nick, "tag": tag, "game": game, "fill": max(0.0, min(1.0, fill)),
             "since": time.time() if since is None else since, "held": held}
+
+
+def update_state(need, since=None):
+    """O aviso do update N no jogo: o Matchmaker atualiza quando o jogo fechar."""
+    return {"kind": "update", "head": "FLIPEROS UPDATE %d IS OUT" % need, "need": need,
+            "text": "UPDATES WHEN THE GAME CLOSES",
+            "since": time.time() if since is None else since, "show": UPDATE_SHOW}
 
 
 def fill_of(spec, wall=None):
@@ -280,9 +294,10 @@ def shown(spec, now=None):
     """A barra aparece no jogo agora? A espera, so nos primeiros WAIT_SHOW s."""
     if not spec:
         return False
-    if spec.get("kind") == "wait":
+    if spec.get("kind") in ("wait", "update"):
         now = time.time() if now is None else now
-        return now - float(spec.get("since") or 0) < float(spec.get("show") or WAIT_SHOW)
+        default = WAIT_SHOW if spec.get("kind") == "wait" else UPDATE_SHOW
+        return now - float(spec.get("since") or 0) < float(spec.get("show") or default)
     return spec.get("kind") == "join"
 
 
@@ -400,6 +415,7 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
     cx, cy = x0 + rx, y0 + height / 2
     right = x0 + width
     wait = spec.get("kind") == "wait"
+    update = spec.get("kind") == "update"
     bar = pg.Rect(round(cx), y0, right - round(cx), height)
     pg.draw.rect(surface, t.BG_DEEP + (232,), bar)
     pg.draw.rect(surface, t.PURPLE + (255,), bar, 1)
@@ -408,17 +424,21 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
     if wait:
         since = float(spec.get("since") or 0)
         side = clock((time.time() if wall is None else wall) - since) if since else ""
+    elif update:
+        side = "AFTER THIS GAME"
     else:
         fill = fill_of(spec, wall)
         side = "JOINING..." if fill >= 1 else "HOLD START TO JOIN"
     head = str(spec.get("head") or "")
-    accent = t.GREEN if wait else t.YELLOW
+    accent = t.GREEN if wait else t.ORANGE if update else t.YELLOW
     surface.set_clip(pg.Rect(tx, y0 + 1, max(0, aw), height - 2))
     tiny.text(surface, tiny.fit(head, max(0, aw - tiny.width(side) - 8)), accent, tx, y0 + (2 if small else 4))
     tiny.text(surface, side, t.FG, right - 6, y0 + (2 if small else 4), right=True)
     # Embaixo: o jogo e as vagas (a espera) ou quem abriu e o jogo (o aviso).
     if wait:
         parts = [(str(spec.get("game") or ""), t.CYAN), ("  " + str(spec.get("places") or ""), t.GREEN)]
+    elif update:
+        parts = [(str(spec.get("text") or ""), t.FG)]
     else:
         nick = str(spec.get("nick") or "").upper()
         parts = [(nick, t.YELLOW), ("#" + str(spec.get("tag") or ""), _fade(t.YELLOW, t.BG_DEEP, 0.55)),
@@ -442,7 +462,7 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
     # O que nao cabe corre (nunca cortado): parado SCROLL_HOLD s, ate o fim,
     # parado, e volta.
     surface.blit(line, (tx - scroll_offset(line.get_width() - aw, now), y0 + (8 if small else 12)))
-    if not wait:
+    if not wait and not update:
         # A linha de START: enche da esquerda enquanto se segura.
         ly = y0 + height - 3
         surface.fill(t.LINE + (255,), (tx, ly, max(0, aw), 1))
@@ -457,11 +477,26 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
     head_ang = (-90 + 360 * now / RING_PERIOD) % 360
     for px, py, ang in ring:
         behind = (head_ang - ang) % 360
-        color = (t.GREEN if behind < 40 else RADAR[2]) if wait else ring_color(t, behind)
+        if wait:
+            color = t.GREEN if behind < 40 else RADAR[2]
+        elif update:
+            color = t.ORANGE if behind < 40 else _fade(t.ORANGE, t.BG_DEEP, 0.4)
+        else:
+            color = ring_color(t, behind)
         surface.fill(color + (255,), (px, py, 1, 1))
     if wait:
         radar(pg, surface, round(cx), round(cy), 5 if small else 8, now * 2 * math.pi / RADAR_PERIOD)
+    elif update:
+        update_arrow(pg, surface, round(cx), round(cy), 3 if small else 5, t.ORANGE)
     elif star is not None:
         s = star if not small else pg.transform.scale(star, (8, 8))
         surface.blit(s, (round(cx) - s.get_width() // 2, round(cy) - s.get_height() // 2))
     return height
+
+
+def update_arrow(pg, surface, cx, cy, r, color):
+    """A seta para baixo do update, de pixel: a haste e a ponta, numa base."""
+    surface.fill(color + (255,), (cx - 1, cy - r, 2, r))
+    for i in range(r):
+        surface.fill(color + (255,), (cx - r + i, cy + i - 1, 2 * (r - i), 1))
+    surface.fill(color + (255,), (cx - r, cy + r, 2 * r, 1))

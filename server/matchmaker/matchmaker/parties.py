@@ -21,7 +21,8 @@ which each cabinet counts on its marquee. A game without a scoreboard has
 plain parties only.
 
 A party that opens is a notice ("favourite") to every player that has its
-game among its favourites (hub.clean_favourites, at most 200) and could come:
+game among its favourites (hub.clean_favourites, at most 200), or is playing
+that same game on its own (the frontend's radar), and could come:
 not the host, not in a party, not knocking, not playing. A host that hides
 its game (SHOW MY GAME off) sends none.
 """
@@ -55,6 +56,7 @@ class Party:
         self.approve = approve                   # the host lets each one in (its AUTO-ACCEPT off)
         self.knocks = {}                         # id -> player, waiting for the host's answer
         self.ft = ft                             # first to N (the cabinets' versus scoreboard), or None
+        self.invited = set()                     # ids the host called (JOIN in the lobby): they come in, no knock
 
     def addr(self, n):
         return "%s.%d.%d" % (NET, self.net, n)
@@ -137,9 +139,45 @@ class Parties:
                 "host": host.public(), "places": party.places(), "max": party.max, "approve": party.approve,
                 "ft": party.ft}
         return [(p, note) for p in list(self.hub.players.values())
-                if p is not host and party.game in getattr(p, "favourites", ())
+                if p is not host and (party.game in getattr(p, "favourites", ()) or self.alone_in(p, party.game))
                 and self.party_of(p) is None and p.id not in self.knocking
                 and (p.info.get("state") != "playing" or p.info.get("radar"))]
+
+    @staticmethod
+    def alone_in(player, game):
+        """Playing this game on its own (a game of the frontend, on the radar):
+        the lobby shows it there (PLAYING ALONE), so a party of that game is
+        its notice too, a favourite or not."""
+        return (bool(player.info.get("radar")) and player.info.get("state") == "playing"
+                and player.info.get("game") == game)
+
+    def invite(self, host, to):
+        """JOIN on one playing alone (the frontend's game, on the radar): the
+        host's party calls it, and only it. It holds START to accept (its
+        Matchmaker then joins, no knock). [(player, message)], or an error
+        code: "party" (not the host of an open party with a place), "gone"
+        (not online), "busy" (not alone in that game now)."""
+        party = self.party_of(host)
+        if party is None or party.host is not host or not party.open or len(party.members) >= party.max:
+            return "party"
+        target = self.hub.players.get(to) if isinstance(to, int) and not isinstance(to, bool) else None
+        if target is None or target is host:
+            return "gone"
+        if not self.alone_in(target, party.game) or self.party_of(target) is not None or target.id in self.knocking:
+            return "busy"
+        party.invited.add(target.id)
+        note = {"t": "party", "op": "invite", "party": party.id, "game": party.game, "emu": party.emu,
+                "host": host.public(), "places": party.places(), "max": party.max, "approve": False,
+                "ft": party.ft}
+        return [(target, note), (host, {"t": "party", "op": "invited", "to": target.id})]
+
+    def accept(self, player, pid):
+        """The one called held START: its host hears it (and waits for its
+        Matchmaker to open and join). [(player, message)]."""
+        party = self.by_id.get(pid) if isinstance(pid, str) and PARTY_ID.match(pid) else None
+        if party is None or player.id not in party.invited:
+            return []
+        return [(party.host, {"t": "party", "op": "accepted", "who": player.id})]
 
     def join(self, player, pid):
         """Into another cabinet's party. (party, [notes]) or (error code, [notes])."""
@@ -152,7 +190,7 @@ class Parties:
             return "closed", []
         if len(party.members) >= party.max:
             return "full", []
-        if party.approve and player is not party.host:
+        if party.approve and player is not party.host and player.id not in party.invited:
             # The host lets it in: it knocks (the host gets its card) and waits.
             if player.id in party.knocks:
                 return "busy", []
