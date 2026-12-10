@@ -1923,7 +1923,7 @@ class WebVideoSettingsTests(Base):
         self.assertNotIn("marquee_arcadedmd", self.rows())
         row = self.rows()["marquee_show"]
         self.assertEqual(row[2:6], ["During the game", "choice", "title",
-                                    "art=Game art;title=Game name;arcadedmd=Live score (ArcadeDMD)"])
+                                    "art=Game art;title=Game name;arcadedmd=ArcadeDMD"])
         self.assertIn("never in Matchmaker matches", row[6])
         self.assertIn("marquee_arcadedmd=off\n", self.conf())           # (o marquee_show title acima)
         self.env.out("settings_set marquee_show arcadedmd", self.envs)

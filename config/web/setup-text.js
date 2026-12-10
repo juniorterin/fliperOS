@@ -958,7 +958,7 @@ const SETTING_OPTIONS = {
     versus_ft: { 0: "Desligado" },
     marquee_theme: { decode: "Decodificar", wave: "Onda", reel: "Caça-níquel", table: "Tabela Now Playing",
       alphabet: "Tela do recorde", off: "Desligado" },
-    marquee_show: { art: "Arte do jogo", title: "Nome do jogo", arcadedmd: "Placar ao vivo (ArcadeDMD)" },
+    marquee_show: { art: "Arte do jogo", title: "Nome do jogo", arcadedmd: "Placar ArcadeDMD" },
     marquee_mode: { color: "Original", mono: "Monocromático" },
     marquee_fit: { contain: "Arte inteira", cover: "Preencher o marquee" },
     marquee_logo: { off: "Desligada", soft: "Suave", medium: "Média", strong: "Forte", max: "Máxima" },
