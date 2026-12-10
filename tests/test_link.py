@@ -1733,6 +1733,7 @@ class PartyLogTests(unittest.TestCase):
             self.assertEqual((s["rtt_med"], s["rtt_max"], s["delay"], s["mode"], s["resends"]),
                              (42.0, 90.0, 2, "lockstep", 7))
             self.assertIsNone(s["rollbacks"])
+            self.assertIsNone(s["synced"])                                     # (um binario sem a sincronia)
             # Rollback; and a game that fell without the "end" still counts its frames.
             Path(path).write_text(LOCKSTEP_LOG_TEXT.replace("99.0 end", "x") + "13.0 rollback: window 8, check 60, "
                                   "state 100 bytes\n99.1 rollback: 5 times back, 12 frames again (deepest 4), "
@@ -1741,6 +1742,12 @@ class PartyLogTests(unittest.TestCase):
             s = felink.net_summary(path)
             self.assertEqual((s["mode"], s["rollbacks"], s["resim"], s["deepest"], s["resends"], s["frames"]),
                              ("rollback", 5, 12, 4, None, 4))
+            # The time sync: the frames asked so far while the game runs, then the end's count.
+            Path(path).write_text(LOCKSTEP_LOG_TEXT + "50.0 time sync at frame 120: 2 frames back (us -2.0, them +1.0)\n"
+                                  "51.0 time sync at frame 480: 1 frames back (us -1.0, them +1.0)\n")
+            self.assertEqual(felink.net_summary(path)["synced"], 3)
+            Path(path).write_text(LOCKSTEP_LOG_TEXT + "99.2 time sync: 32 frames given back, 16 times, on\n")
+            self.assertEqual(felink.net_summary(path)["synced"], 32)
             self.assertIsNone(felink.net_summary(os.path.join(d, "none.log")))
             Path(path).write_text("")
             self.assertIsNone(felink.net_summary(path))

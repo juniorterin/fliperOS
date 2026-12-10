@@ -986,7 +986,8 @@ def net_summary(path):
     caiu sem o "end") e o fim do patch (resends, rollback). None sem log.
     frames, waits (quadros que esperaram mais de 1 ms), waited_ms, worst_ms,
     hitches (quadros com mais de HITCH_MS), rtt_med/rtt_max (ms, do jogo),
-    delay, mode (lockstep/rollback), resends, rollbacks, resim, deepest."""
+    delay, mode (lockstep/rollback), resends, rollbacks, resim, deepest,
+    synced (quadros devolvidos pela sincronia de tempo; None num binario sem ela)."""
     try:
         with open(path, encoding="ascii", errors="replace") as f:
             text = f.read()
@@ -994,7 +995,7 @@ def net_summary(path):
         return None
     out = {"frames": 0, "waits": 0, "waited_ms": 0.0, "worst_ms": 0.0, "hitches": 0,
            "rtt_med": None, "rtt_max": None, "delay": None, "mode": "lockstep",
-           "resends": None, "rollbacks": None, "resim": None, "deepest": None}
+           "resends": None, "rollbacks": None, "resim": None, "deepest": None, "synced": None}
     rtts = []
     for line in text.splitlines():
         if not line.startswith("f "):
@@ -1026,6 +1027,12 @@ def net_summary(path):
     m = re.search(r"rollback: (\d+) times back, (\d+) frames again \(deepest (\d+)\)", text)
     if m:
         out["rollbacks"], out["resim"], out["deepest"] = (int(g) for g in m.groups())
+    m = re.search(r"time sync: (\d+) frames given back", text)
+    if m:
+        out["synced"] = int(m.group(1))
+    synced = re.findall(r"time sync at frame \d+: (\d+) frames back", text)
+    if synced and out["synced"] is None:
+        out["synced"] = sum(int(n) for n in synced)     # (o jogo ainda roda: os pedidos ate aqui)
     return out if out["frames"] or out["resends"] is not None else None
 
 

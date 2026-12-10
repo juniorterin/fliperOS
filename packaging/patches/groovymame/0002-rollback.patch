@@ -37,10 +37,10 @@ index cf0e07e4..88ed615c 100644
  	// internal helpers
  	void init_port_types();
 diff --git a/src/emu/lockstep.cpp b/src/emu/lockstep.cpp
-index 7c783687..ed20e3cc 100755
+index 7c783687..0facfc9a 100755
 --- a/src/emu/lockstep.cpp
 +++ b/src/emu/lockstep.cpp
-@@ -23,6 +23,25 @@
+@@ -23,16 +23,49 @@
      transport=native:
        me=1, peers=10.0.0.5,10.0.0.6, players=1, delay=1, port=55440, log=FILE
  
@@ -59,6 +59,17 @@ index 7c783687..ed20e3cc 100755
 +    comparing each frame's state with the first time: a driver whose state
 +    differs does not take rollback (its save states miss something).
 +
++    The time sync (as GGPO's): each machine runs at its own screen's rate
++    (one CRT's modeline at 59.6 Hz, another's at 60.0), so one drifts ahead
++    and, in lockstep, waits for the other again and again (the short
++    freezes), or, in rollback, makes the other go back deeper and deeper.
++    Every packet carries the sender's frame advantage over this machine
++    (the peer's newest frame plus half a round trip, minus its own frame);
++    both sides average theirs and the other's over SYNC_WINDOW frames and,
++    every SYNC_EVERY frames, the one further ahead gives back half the
++    difference, one frame at a time SYNC_GAP frames apart (a frame shown
++    twice, never a freeze). sync=0 turns it off (tests).
++
 +    The sums ("frame N sum X", every 60 frames): in lockstep the main CPU's
 +    RAM; in rollback and synctest the save state of a frame once every bit
 +    before it is known (the same on every machine of the party).
@@ -66,15 +77,20 @@ index 7c783687..ed20e3cc 100755
  ***************************************************************************/
  
  #include "emu.h"
-@@ -30,6 +49,7 @@
+ #include "lockstep.h"
  
  #include "emuopts.h"
++#include "screen.h"
  
 +#include <algorithm>
  #include <atomic>
  #include <cstdarg>
  #include <chrono>
-@@ -63,7 +83,8 @@ typedef int sock_t;
++#include <cmath>
+ #include <condition_variable>
+ #include <cstdio>
+ #include <cstring>
+@@ -63,10 +96,19 @@ typedef int sock_t;
  
  namespace {
  
@@ -84,7 +100,18 @@ index 7c783687..ed20e3cc 100755
  constexpr double RESEND_MS = 15.0;       // while waiting, send again
  constexpr double TIMEOUT_MS = 10000.0;   // no frame from a peer: the party is over
  constexpr double START_TIMEOUT_MS = 60000.0;
-@@ -96,6 +117,16 @@ public:
++// the time sync (GGPO's timesync: FRAME_WINDOW_SIZE 40, MIN/MAX_FRAME_ADVANTAGE
++// 3/9). Lockstep gives back from 1 frame: there one frame ahead already means
++// waiting at every late packet.
++constexpr int SYNC_WINDOW = 40;          // frames averaged, each side
++constexpr int SYNC_EVERY = 120;          // frames between two looks
++constexpr int SYNC_START = 120;          // not before (the start is uneven)
++constexpr int SYNC_MIN_LOCKSTEP = 1, SYNC_MIN_ROLLBACK = 2, SYNC_MAX = 9;
++constexpr int SYNC_GAP = 20;             // frames between two frames given back
+ 
+ double now_ms()
+ {
+@@ -96,6 +138,17 @@ public:
  		m_me = std::stoi(conf.count("me") ? conf["me"] : "1");
  		m_delay = std::stoi(conf.count("delay") ? conf["delay"] : "1");
  		m_port = std::stoi(conf.count("port") ? conf["port"] : "55440");
@@ -92,6 +119,7 @@ index 7c783687..ed20e3cc 100755
 +		m_mode = mode == "rollback" ? MODE_ROLLBACK : mode == "synctest" ? MODE_SYNCTEST : MODE_LOCKSTEP;
 +		m_window = std::clamp(std::stoi(conf.count("window") ? conf["window"] : "8"), 1, 30);
 +		m_check = std::max(1, std::stoi(conf.count("check") ? conf["check"] : std::to_string(m_window)));
++		m_sync = !conf.count("sync") || conf["sync"] != "0";
 +		// tests: made-up bits. random=1: every bit at random every frame (the worst case);
 +		// random=2: like a person (a coin and start every 30 s, then moves held a few frames)
 +		m_random = conf.count("random") ? std::atoi(conf["random"].c_str()) : 0;
@@ -101,7 +129,7 @@ index 7c783687..ed20e3cc 100755
  		std::set<int> mine;
  		std::istringstream players(conf.count("players") ? conf["players"] : std::to_string(m_me));
  		for (std::string p; std::getline(players, p, ','); )
-@@ -106,7 +137,7 @@ public:
+@@ -106,7 +159,7 @@ public:
  		// the ports and which bits belong to this machine's players
  		for (auto &port : machine.ioport().ports())
  		{
@@ -110,7 +138,7 @@ index 7c783687..ed20e3cc 100755
  			for (ioport_field &field : port.second->fields())
  			{
  				if (field.is_analog())
-@@ -117,10 +148,17 @@ public:
+@@ -117,10 +170,17 @@ public:
  				mask_all |= field.mask();
  				if (mine.count(p))
  					mask_mine |= field.mask();
@@ -128,7 +156,7 @@ index 7c783687..ed20e3cc 100755
  		}
  
  		// the network: UDP on port + this machine's number
-@@ -167,8 +205,26 @@ public:
+@@ -167,8 +227,26 @@ public:
  			pe.heard = now_ms();
  			m_peers.push_back(pe);
  		}
@@ -155,10 +183,11 @@ index 7c783687..ed20e3cc 100755
  		for (size_t i = 0; i < m_ports.size(); i++)
  			say("port %s: all %08x mine %08x", m_ports[i]->tag(), m_all[i], m_mine[i]);
  
-@@ -185,6 +241,10 @@ public:
+@@ -185,6 +263,11 @@ public:
  		closesocket(m_sock);
  		say("end: %d frames, %d waited over 1 ms, %.0f ms waiting in all, worst %.1f ms, %d resends",
  				m_frames, m_waits, m_waited, m_worst, m_resends);
++		say("time sync: %d frames given back, %d times, %s", m_synced, m_sync_times, m_sync ? "on" : "off");
 +		if (m_mode != MODE_LOCKSTEP)
 +			say("rollback: %d times back, %d frames again (deepest %d), %.2f ms per save (%d), %.0f ms going back in all, "
 +					"%d states missing, synctest: %d frames differed", m_rollbacks, m_resim_frames, m_depth_max,
@@ -166,7 +195,7 @@ index 7c783687..ed20e3cc 100755
  		if (m_log)
  			std::fclose(m_log);
  	}
-@@ -194,9 +254,14 @@ public:
+@@ -194,9 +277,14 @@ public:
  		if (m_over || m_machine.paused())
  			return;
  		attotime const t = m_machine.time();
@@ -182,7 +211,7 @@ index 7c783687..ed20e3cc 100755
  		int const f = ++m_frame;
  		double const tn = now_ms();
  		double const dt = tn - m_t_prev;
-@@ -206,6 +271,8 @@ public:
+@@ -206,6 +294,8 @@ public:
  		std::vector<u32> bits(m_ports.size());
  		for (size_t i = 0; i < m_ports.size(); i++)
  			bits[i] = m_ports[i]->live().digital & m_mine[i];
@@ -191,7 +220,140 @@ index 7c783687..ed20e3cc 100755
  		m_own[f] = bits;
  		while (!m_own.empty() && m_own.begin()->first < f - HISTORY - m_delay)
  			m_own.erase(m_own.begin());
-@@ -331,7 +398,7 @@ private:
+@@ -267,6 +357,8 @@ public:
+ 				rtt = pe.rtt;
+ 			}
+ 		}
++		if (need >= 0)
++			measure(f);                       // (m_lock free again)
+ 		for (size_t i = 0; i < m_ports.size(); i++)
+ 			m_ports[i]->live().digital = all[i] & m_all[i];
+ 
+@@ -287,6 +379,7 @@ public:
+ 				std::fflush(m_log);
+ 			}
+ 		}
++		time_sync(f);
+ 	}
+ 
+ private:
+@@ -298,8 +391,115 @@ private:
+ 		bool bye = false;
+ 		int newest = -1;
+ 		double echo = -1, echo_at = 0, rtt = -1;
++		int adv_theirs = 0;                         // its advantage over us, as it last sent (time sync)
++		bool adv_known = false;
++		std::vector<int> mine_ring, theirs_ring;     // the last SYNC_WINDOW of ours and theirs
++		int ring_at = 0, ring_n = 0;
+ 	};
+ 
++	// ---- the time sync ----
++
++	// this machine's frame advantage over a peer now: how far the peer is
++	// (its newest frame plus what it ran in half a round trip) past frame f.
++	// Positive: we are behind. Under m_lock.
++	bool advantage(peer const &pe, int f, int &adv)
++	{
++		if (pe.newest < 0 || pe.rtt < 0)
++			return false;
++		adv = int(std::lround(pe.newest + pe.rtt / 2.0 * fps() / 1000.0 - f));
++		return true;
++	}
++
++	double fps()
++	{
++		if (m_fps <= 0)
++		{
++			screen_device *screen = screen_device_enumerator(m_machine.root_device()).first();
++			m_fps = screen ? ATTOSECONDS_TO_HZ(screen->frame_period().attoseconds()) : 60.0;
++			if (!(m_fps > 1 && m_fps < 1000))
++				m_fps = 60.0;
++		}
++		return m_fps;
++	}
++
++	// a frame's measure: ours and theirs, into each peer's window
++	void measure(int f)
++	{
++		if (!m_sync)
++			return;
++		std::lock_guard<std::mutex> lock(m_lock);
++		for (peer &pe : m_peers)
++		{
++			int adv;
++			if (!pe.adv_known || !advantage(pe, f, adv))
++				continue;
++			if (pe.mine_ring.empty())
++			{
++				pe.mine_ring.assign(SYNC_WINDOW, 0);
++				pe.theirs_ring.assign(SYNC_WINDOW, 0);
++			}
++			pe.mine_ring[pe.ring_at] = adv;
++			pe.theirs_ring[pe.ring_at] = pe.adv_theirs;
++			pe.ring_at = (pe.ring_at + 1) % SYNC_WINDOW;
++			pe.ring_n = std::min(pe.ring_n + 1, SYNC_WINDOW);
++		}
++	}
++
++	// after a frame: a frame given back when one is owed (sleeping a frame:
++	// this frame shows twice), and every SYNC_EVERY frames the look at both
++	// sides' averages; only the side further ahead gives back (GGPO's
++	// recommend_frame_wait_duration), half of the difference
++	void time_sync(int f)
++	{
++		if (!m_sync || m_over)
++			return;
++		if (m_sync_owed > 0 && f >= m_sync_after)
++		{
++			m_sync_owed--;
++			m_synced++;
++			m_sync_after = f + SYNC_GAP;
++			double const t0 = now_ms();
++			std::this_thread::sleep_for(std::chrono::microseconds(int(1e6 / fps())));
++			lockstep_gave_back(now_ms() - t0);
++		}
++		if (f < SYNC_START || f < m_sync_next)
++			return;
++		m_sync_next = f + SYNC_EVERY;
++		int want = 0;
++		double ours = 0, theirs = 0;
++		{
++			std::lock_guard<std::mutex> lock(m_lock);
++			for (peer &pe : m_peers)
++			{
++				if (pe.ring_n < SYNC_WINDOW)
++					continue;
++				double a = 0, b = 0;
++				for (int i = 0; i < SYNC_WINDOW; i++)
++				{
++					a += pe.mine_ring[i];
++					b += pe.theirs_ring[i];
++				}
++				a /= SYNC_WINDOW;
++				b /= SYNC_WINDOW;
++				if (a >= b)
++					continue;                           // the other is the one ahead (or even)
++				int const frames = int((b - a) / 2 + 0.5);
++				if (frames >= (m_mode == MODE_LOCKSTEP ? SYNC_MIN_LOCKSTEP : SYNC_MIN_ROLLBACK) && frames > want)
++				{
++					want = std::min(frames, SYNC_MAX);
++					ours = a;
++					theirs = b;
++				}
++			}
++		}
++		if (want > m_sync_owed)
++		{
++			m_sync_owed = want;
++			m_sync_times++;
++			say("time sync at frame %d: %d frames back (us %+.1f, them %+.1f)", f, want, ours, theirs);
++		}
++	}
++
+ 	void say(char const *fmt, ...) ATTR_PRINTF(2, 3)
+ 	{
+ 		if (!m_log)
+@@ -331,7 +531,7 @@ private:
  	void send_frames(int f)
  	{
  		std::string frames;
@@ -200,7 +362,47 @@ index 7c783687..ed20e3cc 100755
  		{
  			frames += util::string_format("|%d", it->first);
  			for (size_t i = 0; i < it->second.size(); i++)
-@@ -395,7 +462,7 @@ private:
+@@ -342,12 +542,15 @@ private:
+ 		for (peer &pe : m_peers)
+ 		{
+ 			double echo, hold;
++			int adv = 0;
+ 			{
+ 				std::lock_guard<std::mutex> lock(m_lock);
+ 				echo = pe.echo;
+ 				hold = pe.echo < 0 ? 0 : std::max(0.0, t - pe.echo_at);
++				if (!advantage(pe, m_frame, adv))
++					adv = 0;
+ 			}
+-			std::string const text = util::string_format("LS %d %.3f %.3f %.3f", m_me, t, echo, hold) + frames;
++			std::string const text = util::string_format("LS %d %.3f %.3f %.3f %d", m_me, t, echo, hold, adv) + frames;
+ 			sendto(m_sock, text.data(), int(text.size()), 0, reinterpret_cast<sockaddr *>(&pe.addr), sizeof(pe.addr));
+ 		}
+ 	}
+@@ -375,7 +578,9 @@ private:
+ 				continue;
+ 			}
+ 			double sent, echo, hold;
+-			if (std::sscanf(buf, "LS %d %lf %lf %lf", &who, &sent, &echo, &hold) != 4)
++			int adv = 0;
++			int const fields = std::sscanf(buf, "LS %d %lf %lf %lf %d", &who, &sent, &echo, &hold, &adv);
++			if (fields < 4)
+ 				continue;
+ 			peer *pe = nullptr;
+ 			for (peer &p : m_peers)
+@@ -384,6 +589,11 @@ private:
+ 			if (!pe)
+ 				continue;
+ 			pe->addr = from;         // answer where it comes from (NAT)
++			if (fields == 5)
++			{
++				pe->adv_theirs = adv;    // (a machine without the time sync sends none)
++				pe->adv_known = true;
++			}
+ 			pe->heard = t;
+ 			pe->echo = sent;
+ 			pe->echo_at = t;
+@@ -395,7 +605,7 @@ private:
  				if (std::sscanf(chunk + 1, "%d", &frame) != 1)
  					continue;
  				auto const key = std::make_pair(who, frame);
@@ -209,7 +411,7 @@ index 7c783687..ed20e3cc 100755
  					continue;
  				std::vector<u32> values;
  				char const *s = std::strchr(chunk + 1, ' ');
-@@ -413,6 +480,444 @@ private:
+@@ -413,6 +623,449 @@ private:
  		}
  	}
  
@@ -279,12 +481,15 @@ index 7c783687..ed20e3cc 100755
 +				if (m_over)
 +					return;
 +			}
-+			std::lock_guard<std::mutex> lock(m_lock);
-+			for (peer &pe : m_peers)
 +			{
-+				lead = pe.newest - f;
-+				rtt = pe.rtt;
++				std::lock_guard<std::mutex> lock(m_lock);
++				for (peer &pe : m_peers)
++				{
++					lead = pe.newest - f;
++					rtt = pe.rtt;
++				}
 +			}
++			measure(f);
 +		}
 +		apply(f);
 +		m_rframe = f;
@@ -296,6 +501,8 @@ index 7c783687..ed20e3cc 100755
 +		m_worst = std::max(m_worst, waited);
 +		if (m_log)
 +			std::fprintf(m_log, "f %d %.2f %.2f %d %.2f\n", f, dt, waited, lead, rtt);
++		if (m_mode == MODE_ROLLBACK)
++			time_sync(f);
 +	}
 +
 +	// waits until every peer's bits of input frame g came (the window); the ms waited
@@ -654,7 +861,7 @@ index 7c783687..ed20e3cc 100755
  	// a checksum of the main CPU's RAM, to compare machines
  	u64 checksum()
  	{
-@@ -434,6 +939,25 @@ private:
+@@ -434,6 +1087,25 @@ private:
  
  	running_machine &m_machine;
  	int m_me = 1, m_delay = 1, m_port = 55440;
@@ -680,11 +887,40 @@ index 7c783687..ed20e3cc 100755
  	std::vector<ioport_port *> m_ports;
  	std::vector<u32> m_mine, m_all;
  	std::vector<peer> m_peers;
+@@ -451,11 +1123,28 @@ private:
+ 	double m_t_prev = 0;
+ 	int m_frames = 0, m_waits = 0, m_resends = 0;
+ 	double m_waited = 0, m_worst = 0;
++	bool m_sync = true;                             // the time sync (sync=0: off)
++	double m_fps = 0;
++	int m_sync_owed = 0, m_sync_after = 0, m_sync_next = 0, m_synced = 0, m_sync_times = 0;
+ };
+ 
++std::atomic<double> g_given_back { 0 };
++
+ } // anonymous namespace
+ 
+ 
++void lockstep_gave_back(double ms)
++{
++	double old = g_given_back.load();
++	while (!g_given_back.compare_exchange_weak(old, old + ms)) { }
++}
++
++double lockstep_take_given_back()
++{
++	return g_given_back.exchange(0);
++}
++
++
+ std::unique_ptr<lockstep_manager> lockstep_manager::create(running_machine &machine)
+ {
+ 	std::string dir = machine.options().cfg_directory();
 diff --git a/src/emu/lockstep.h b/src/emu/lockstep.h
-index 6b86b5c1..e9810939 100755
+index 6b86b5c1..46ef0b7e 100755
 --- a/src/emu/lockstep.h
 +++ b/src/emu/lockstep.h
-@@ -26,6 +26,11 @@ public:
+@@ -26,6 +26,16 @@ public:
  	// called once per video frame, after the ports are updated and before
  	// their values go anywhere: every player's bits of frame - delay
  	virtual void frame_update() = 0;
@@ -695,6 +931,11 @@ index 6b86b5c1..e9810939 100755
 +	virtual bool resimulating() const { return false; }
  };
  
++// the time sync: the ms the party slept to give frames back, for the
++// throttle (video.cpp), which takes them once and does not catch them up
++void lockstep_gave_back(double ms);
++double lockstep_take_given_back();
++
  #endif // MAME_EMU_LOCKSTEP_H
 diff --git a/src/emu/machine.cpp b/src/emu/machine.cpp
 index fb65b84d..48d67be9 100644
@@ -727,10 +968,18 @@ index dc52ec1c..d7f408bd 100644
  
  		machine().osd().sound_end_update();
 diff --git a/src/emu/video.cpp b/src/emu/video.cpp
-index ab1c7daa..508f8ec7 100644
+index ab1c7daa..dcac9737 100644
 --- a/src/emu/video.cpp
 +++ b/src/emu/video.cpp
-@@ -218,6 +218,12 @@ void video_manager::frame_update(bool from_debugger)
+@@ -15,6 +15,7 @@
+ #include "emuopts.h"
+ #include "emusync.h"
+ #include "fileio.h"
++#include "lockstep.h"
+ #include "main.h"
+ #include "output.h"
+ #include "screen.h"
+@@ -218,6 +219,12 @@ void video_manager::frame_update(bool from_debugger)
  	// only render sound and video if we're in the running phase
  	machine_phase const phase = machine().phase();
  	bool skipped_it = m_skipping_this_frame;
@@ -743,7 +992,7 @@ index ab1c7daa..508f8ec7 100644
  	bool const update_screens = (phase == machine_phase::RUNNING) && (!machine().paused() || machine().options().update_in_pause());
  	bool anything_changed = update_screens && finish_screen_updates();
  
-@@ -236,22 +242,23 @@ void video_manager::frame_update(bool from_debugger)
+@@ -236,22 +243,31 @@ void video_manager::frame_update(bool from_debugger)
  	else
  		m_empty_skip_count = 0;
  
@@ -751,6 +1000,14 @@ index ab1c7daa..508f8ec7 100644
 +	if (phase > machine_phase::INIT && !resim)
  		machine().sound().update(0, machine().sync().audio_throttle_target());
  
++	// FliperOS: the frames the party's time sync gave back (it slept them):
++	// real time went on without the game, and the throttle must not catch
++	// that up (synced to the refresh, the throttle is not used and the sleep
++	// was a frame shown twice already)
++	double const given_back = lockstep_take_given_back();
++	if (given_back > 0)
++		m_throttle_realtime -= attotime::from_double(given_back / 1000.0);
++
  	// if we're throttling, synchronize before rendering
  	attotime current_time = machine().time();
 -	if (!from_debugger && phase > machine_phase::INIT && !m_low_latency && effective_throttle())
@@ -770,7 +1027,7 @@ index ab1c7daa..508f8ec7 100644
  	{
  		if (phase == machine_phase::RUNNING && (!machine().paused() || machine().options().update_in_pause()))
  		{
-@@ -267,7 +274,7 @@ void video_manager::frame_update(bool from_debugger)
+@@ -267,7 +283,7 @@ void video_manager::frame_update(bool from_debugger)
  	}
  
  	// we synchronize after rendering instead of before, if low latency mode is enabled

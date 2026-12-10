@@ -171,6 +171,8 @@ def match_lines(t, spec):
         worst_wait = live.get("worst_ms") or 0
         row += [("  LONGEST ", t.COMMENT),
                 ("%d MS" % round(worst_wait), t.RED if worst_wait > 100 else t.YELLOW if worst_wait > 20 else t.GREEN)]
+        if live.get("synced"):
+            row += [("  IN STEP ", t.COMMENT), ("+%d" % live["synced"], t.CYAN)]    # (a sincronia de tempo)
         lines.append((1, row, None))
     for w in spec.get("warn") or []:
         lines.append((0, [(str(w).upper(), t.ORANGE)], None))

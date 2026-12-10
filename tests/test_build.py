@@ -2623,6 +2623,11 @@ class GroovyMameTests(unittest.TestCase):
         # again neither shown nor heard, and what felink looks for in the binary.
         rollback = patches[1].read_text()
         self.assertIn('m_ioport.lockstep_tick();', rollback)
+        # The time sync (GGPO's): the advantage in every packet, the frames given back
+        # and the throttle that does not catch them up.
+        self.assertIn('"LS %d %.3f %.3f %.3f %d"', rollback)
+        self.assertIn('constexpr int SYNC_WINDOW = 40;', rollback)
+        self.assertIn('m_throttle_realtime -= attotime::from_double(given_back / 1000.0);', rollback)
         self.assertIn('if (!machine().ioport().lockstep_resim())', rollback)
         self.assertIn('times back, %d frames again', rollback)
         self.assertIn('mode == "rollback"', rollback)
