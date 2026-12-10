@@ -21,7 +21,9 @@
 import fcntl
 import json
 import os
+import shutil
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -39,6 +41,18 @@ RESUME_EVERY = 600         # um pacote parado (servico fora do ar): tenta retoma
 # O plano B dos pacotes parados (config/fliperos-mediapacks kick): o arquivo
 # da vez por HTTP do archive.org quando o torrent nao anda.
 MEDIAPACKS = os.environ.get("FLIPEROS_MEDIAPACKS", "/opt/fliperos/bin/fliperos-mediapacks")
+# Os consoles: o titulo, o ano, o fabricante, o genero, os jogadores, a
+# descricao e a arte do ScreenScraper, pelo Skyscraper (o mesmo do Scraper do
+# Setup, no modo anonimo: sem conta, uma conexao so). Em lotes de SKY_CHUNK
+# jogos de uma pasta, depois dos jogos da volta; o resultado entra pelo
+# fliperos-web skyscraper_import. O jogo que o ScreenScraper nao conhece volta
+# em SKY_MISS_DAYS; a busca que falhou (sem rede, o Skyscraper fora), em
+# FAILED_RETRY; a cota do dia acabou: o resto fica para a proxima volta.
+SKYSCRAPER = os.environ.get("FLIPEROS_SKYSCRAPER") or shutil.which("Skyscraper") or ""
+SKY_PEAS = ("~/.skyscraper/peas.json", "/usr/local/etc/skyscraper/peas.json")
+SKY_CHUNK = 10
+SKY_MISS_DAYS = 7
+SKY_TIMEOUT = 1800
 
 
 # Os pacotes de arte da imagem e os da pessoa (lib/mediapacks.sh): o sistema
@@ -147,7 +161,8 @@ class Harvester:
         self.write(self.status_path, {
             "total": self.total, "left": self.left, "scanned": self.scanned,
             "current": self.fd.short_title(self.current) if self.current else "",
-            "torrent": self.torrent, "packs": self.packs, "pid": os.getpid()})
+            "torrent": self.torrent, "packs": self.packs, "pid": os.getpid(),
+            "lists": self.state.get("lists", 0)})
 
     def follow(self):
         """No frontend com o servico no ar: o andamento dele, e os jogos que
@@ -168,10 +183,26 @@ class Harvester:
             self.packs = {k: tuple(v) for k, v in (data.get("packs") or {}).items()}
             self.current = {"Title": data["current"], "Name": data["current"]} if data.get("current") else None
             self.state = self.load()
-            for key, t in self.state.get("tried", {}).items():
-                if t >= since - 5 and "/" in key:
-                    self.fe.dirty.add(tuple(key.split("/", 1)))
+            for table in ("tried", "sky"):
+                for key, t in self.state.get(table, {}).items():
+                    # "pasta/jogo" (a pasta pode ter barra: retroarch/snes9x)
+                    # e, no que ganhou o nome No-Intro, "|nome".
+                    key = key.split("|", 1)[0]
+                    if t >= since - 5 and "/" in key:
+                        self.fe.dirty.add(tuple(key.rsplit("/", 1)))
+            # O servico gravou dados novos nas listas (skyscraper_import): o
+            # frontend le os jogos de novo.
+            if data.get("lists", 0) != getattr(self, "lists_seen", None):
+                if getattr(self, "lists_seen", None) is not None:
+                    self.lists_changed()
+                self.lists_seen = data.get("lists", 0)
         return True
+
+    def lists_changed(self):
+        """As listas ganharam dados: o frontend le os jogos de novo (a
+        generation nova refaz a tela, guardando o jogo sob o cursor)."""
+        self.lib.forget()
+        self.lib.generation += 1
 
     @staticmethod
     def key(game):
@@ -312,6 +343,147 @@ class Harvester:
             time.sleep(PAUSE)
         self.save()
         self.publish()
+        self.skyscrape()
+
+    # ── Os consoles pelo Skyscraper ──
+    def sky_platforms(self):
+        """As plataformas que o Skyscraper conhece (o peas.json dele)."""
+        if getattr(self, "_peas", None) is None:
+            self._peas = set()
+            for path in SKY_PEAS:
+                try:
+                    with open(os.path.expanduser(path), encoding="utf-8") as f:
+                        self._peas = set(json.load(f))
+                    break
+                except (OSError, ValueError, TypeError):
+                    continue
+        return self._peas
+
+    def sky_needs(self, game):
+        """O jogo de console sem os dados (ano, fabricante, descricao) e que
+        o Skyscraper pode buscar agora."""
+        system = game["_system"]
+        if (self.fd.web.arcade_game(system, game) or system["key"].startswith("custom/")
+                or not game.get("file") or game.get("Year") or game.get("Manufacturer")):
+            return False
+        if self.fd.web.game_platform(system, game) not in self.sky_platforms():
+            return False
+        if time.time() - self.state.get("sky", {}).get(self.key(game), 0) < RETRY_DAYS * 86400:
+            return False
+        try:
+            path = self.fd.web.media_file(system["key"], (game["Name"],), "texto", (".txt",))
+        except (OSError, TypeError, KeyError):
+            path = None
+        return not path
+
+    def sky_mark(self, game, wait):
+        """O jogo volta a ser buscado pelo Skyscraper em wait segundos."""
+        self.state.setdefault("sky", {})[self.key(game)] = int(time.time() - RETRY_DAYS * 86400 + wait)
+
+    def skyscrape(self):
+        """Os jogos de console sem os dados, pelo Skyscraper, em lotes de uma
+        pasta e plataforma."""
+        if not SKYSCRAPER or not os.path.exists(SKYSCRAPER):
+            return
+        groups = {}
+        for system in self.lib.systems:
+            try:
+                rows = self.lib.games(system)
+            except Exception:  # a pasta fora (o disco saiu): fica para depois
+                continue
+            for g in rows:
+                if self.sky_needs(g):
+                    folder = os.path.dirname(os.path.join(system["folder"], g["file"]))
+                    platform = self.fd.web.game_platform(system, g)
+                    groups.setdefault((system["key"], platform, folder), []).append(g)
+        for (key, platform, folder), games in groups.items():
+            for i in range(0, len(games), SKY_CHUNK):
+                while self.paused or self.external:
+                    time.sleep(1)
+                chunk = games[i:i + SKY_CHUNK]
+                lock = self.lock(wait=False)
+                if lock is False:      # o Scraper do Setup esta rodando: na proxima volta
+                    return
+                try:
+                    if not self.sky_chunk(chunk, platform, folder):
+                        return         # sem rede, a cota do dia acabou
+                finally:
+                    self.unlock(lock)
+
+    def sky_chunk(self, games, platform, folder):
+        """Um lote do Skyscraper. False: parar a volta (a busca falhou ou a
+        cota do ScreenScraper acabou)."""
+        system = games[0]["_system"]
+        self.current = games[0]
+        self.publish()
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
+            f.write("".join(os.path.join(system["folder"], g["file"]) + "\n" for g in games))
+            listing = f.name
+        # O Skyscraper procura pelo nome do arquivo e pelo checksum do .zip: o
+        # nome curto do romset de software do MAME (3ninja.zip) nao era achado.
+        # O nome de verdade (o do CRC, fliperos-web name_games) vai no
+        # aliasMap.csv dele so durante o lote: o arquivo vale para todas as
+        # plataformas (o 1942 do NES nao pode virar o nome do arcade 1942).
+        alias_path = os.path.join(self.fd.web.player_home(), ".skyscraper", "aliasMap.csv")
+        try:
+            with open(alias_path, encoding="utf-8") as f:
+                aliases = f.read()
+        except OSError:
+            aliases = None
+        extra = "".join("%s;%s\n" % (os.path.splitext(os.path.basename(g["file"]))[0], g["Title"])
+                        for g in games if g.get("Title") and g["Title"] != g["Name"]
+                        and ";" not in g["Title"] and "\n" not in g["Title"])
+        if extra:
+            try:
+                os.makedirs(os.path.dirname(alias_path), exist_ok=True)
+                with open(alias_path, "w", encoding="utf-8") as f:
+                    f.write((aliases or "").rstrip("\n") + ("\n" if aliases else "") + extra)
+            except OSError:
+                extra = ""
+        try:
+            run = subprocess.run([SKYSCRAPER, "-p", platform, "-s", "screenscraper", "-i", folder,
+                                  "--includefrom", listing, "--flags", "unattend"],
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                 text=True, errors="replace", timeout=SKY_TIMEOUT)
+            out, ok = run.stdout or "", run.returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            out, ok = "", False
+        finally:
+            os.remove(listing)
+            self.current = None
+            if extra:
+                try:
+                    if aliases is None:
+                        os.remove(alias_path)
+                    else:
+                        with open(alias_path, "w", encoding="utf-8") as f:
+                            f.write(aliases)
+                except OSError:
+                    pass
+        quota = "quota" in out.lower() or "too many" in out.lower()
+        if not ok:
+            for g in games:
+                self.sky_mark(g, FAILED_RETRY)
+            self.save()
+            return False
+        try:
+            self.fd.web.skyscraper_import(system, only={g["file"] for g in games})
+        except OSError:
+            pass
+        meta = self.fd.web.read_meta(system)
+        for g in games:
+            if g["file"] in meta:
+                self.sky_mark(g, RETRY_DAYS * 86400)
+            else:
+                # Sem dados: nao conhecido, ou a cota acabou no meio.
+                self.sky_mark(g, FAILED_RETRY if quota else SKY_MISS_DAYS * 86400)
+            self.fe.dirty.add((system["key"], g["Name"]))
+        self.state["lists"] = int(time.time())
+        self.save()
+        self.publish()
+        if not self.publishing:
+            self.lists_changed()
+        return not quota
 
     def torrents(self):
         """Os pacotes em torrent, de TORRENT_EVERY em TORRENT_EVERY. A saida

@@ -1370,8 +1370,8 @@ FBNEO_DATS = {
 FBNEO_PLATFORMS = {
     "nes": "nes", "fds": "fds", "megadrive": "megadrive", "megadriv": "megadrive", "sms": "mastersystem",
     "gamegear": "gamegear", "pce": "pcengine", "tg16": "pcengine", "sgx": "supergrafx", "coleco": "coleco",
-    "msx": "msx", "spectrum": "zxspectrum", "sg1000": "sg1000", "snes": "snes", "gba": "gba",
-    "a2600": "atari2600", "channelf": "channelf", "chf": "channelf", "ngp": "ngpc", "32x": "32x",
+    "msx": "msx", "spectrum": "zxspectrum", "sg1000": "sg-1000", "snes": "snes", "gba": "gba",
+    "a2600": "atari2600", "channelf": "channelf", "chf": "channelf", "ngp": "ngpc", "32x": "sega32x",
     "astrocade": "astrocade",
 }
 
@@ -1595,6 +1595,195 @@ def name_games(system):
     return len(lines), len(files)
 
 
+# ── O que o Scraper do Setup trouxe (o cache do Skyscraper) ───────
+# O Scraper do Setup (o Skyscraper: ScreenScraper, TheGamesDB...) grava o
+# titulo, o ano e a descricao na lista do Attract-Mode, do ES-DE ou do
+# Pegasus, que o frontend do FliperOS nao le: so a arte chegava (~/media).
+# skyscraper_import le o cache do Skyscraper (~/.skyscraper/cache/PLATAFORMA:
+# o quickid.xml liga o arquivo ao id, o db.xml tem os dados de cada id) e
+# grava, de cada jogo da pasta que o cache tem:
+# - lists/<sistema>.meta (JSON {arquivo: {Title, Year, Manufacturer,
+#   Category, Players}}): o games() poe o que o jogo ainda nao tem, e o
+#   titulo so no lugar do nome do arquivo;
+# - a descricao em ~/media/texto/PASTA/NOME.txt e a capa, a tela, o logo, o
+#   marquee e o video em ~/media/<tipo>/PASTA, so o que ainda nao existe.
+# Roda depois do Scraper do Setup, a cada --romlists e no scrape automatico,
+# que tambem busca os consoles pelo Skyscraper (gui/feharvest.py).
+SKYSCRAPER_CACHE = ENV("FLIPEROS_SKYSCRAPER_CACHE", "")
+SKY_MEDIA = (("cover", "box"), ("screenshot", "snap"), ("wheel", "logo"), ("marquee", "marquee"), ("video", "preview"))
+SKY_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+SKY_VIDEO_EXTS = (".mp4", ".mkv", ".avi", ".webm", ".mov", ".flv")
+_sky_cache = {}
+
+
+def skyscraper_dir(platform):
+    return os.path.join(SKYSCRAPER_CACHE or os.path.join(player_home(), ".skyscraper", "cache"), platform)
+
+
+def skyscraper_resources(platform):
+    """{caminho do arquivo: {tipo: valor}} do cache do Skyscraper da
+    plataforma (o do ScreenScraper vence o de outra fonte). Lido de novo
+    quando o db.xml muda."""
+    import xml.etree.ElementTree as ET
+    folder = skyscraper_dir(platform)
+    try:
+        stamp = (os.path.getmtime(os.path.join(folder, "db.xml")),
+                 os.path.getmtime(os.path.join(folder, "quickid.xml")))
+    except OSError:
+        return {}
+    hit = _sky_cache.get(folder)
+    if hit and hit[0] == stamp:
+        return hit[1]
+    out = {}
+    try:
+        quick = ET.parse(os.path.join(folder, "quickid.xml")).getroot()
+        db = ET.parse(os.path.join(folder, "db.xml")).getroot()
+    except (OSError, ET.ParseError):
+        return out
+    resources = {}
+    for r in db.iter("resource"):
+        rid, kind, value = r.get("id"), r.get("type"), (r.text or "").strip()
+        if rid and kind and value:
+            mine = resources.setdefault(rid, {})
+            if kind not in mine or r.get("source") == "screenscraper":
+                mine[kind] = value
+    for q in quick.iter("quickid"):
+        path, rid = q.get("filepath"), q.get("id")
+        if path and rid in resources:
+            out[os.path.normpath(path)] = resources[rid]
+    _sky_cache[folder] = (stamp, out)
+    return out
+
+
+def game_platform(system, entry):
+    """A plataforma do jogo (a do Skyscraper): a da subpasta de console do
+    FBNeo, senao a da pasta."""
+    return entry.get("Platform") or system.get("platform") or ""
+
+
+def sky_fields(res):
+    """Os campos da romlist de um jogo do cache do Skyscraper."""
+    out = {}
+    if res.get("title"):
+        out["Title"] = res["title"]
+    year = re.match(r"\d{4}", res.get("releasedate", ""))
+    if year:
+        out["Year"] = year.group(0)
+    if res.get("developer") or res.get("publisher"):
+        out["Manufacturer"] = res.get("developer") or res.get("publisher")
+    if res.get("tags"):
+        out["Category"] = res["tags"].split(",")[0].strip()
+    players = [int(n) for n in re.findall(r"\d+", res.get("players") or "")]
+    if players:
+        out["Players"] = str(max(players))
+    return out
+
+
+def meta_path(system):
+    return romlist_path(system, ".meta")
+
+
+def read_meta(system):
+    try:
+        with open(meta_path(system), encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def sky_media_ext(path):
+    """A extensao do arquivo do cache (que vem sem): pelos primeiros bytes."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(16)
+    except OSError:
+        return None
+    if head.startswith(b"\x89PNG"):
+        return ".png"
+    if head.startswith(b"\xff\xd8"):
+        return ".jpg"
+    if head[:6] in (b"GIF87a", b"GIF89a"):
+        return ".gif"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return ".webp"
+    if head[4:8] == b"ftyp":
+        return ".mp4"
+    if head.startswith(b"\x1a\x45\xdf\xa3"):
+        return ".mkv"
+    return None
+
+
+def fbneo_platform(system, rel):
+    """A plataforma da subpasta de console do FBNeo do arquivo, ou None."""
+    sub = rel.split("/", 1)
+    if fbneo_system(system) and len(sub) == 2:
+        return FBNEO_PLATFORMS.get(sub[0].lower())
+    return None
+
+
+def skyscraper_import(system, only=None):
+    """Grava o que o cache do Skyscraper tem dos jogos da pasta (so os
+    arquivos de only, se dado). (jogos com dados, arquivos novos)."""
+    files = game_files(system)
+    old = read_meta(system)
+    meta = dict(old)
+    home = player_home()
+    found = made = 0
+    for name, rel in files.items():
+        if only is not None and rel not in only:
+            continue
+        platform = fbneo_platform(system, rel) or system.get("platform") or ""
+        res = skyscraper_resources(platform).get(os.path.normpath(os.path.join(system["folder"], rel))) \
+            if platform else None
+        if not res:
+            continue
+        found += 1
+        fields = sky_fields(res)
+        if fields:
+            meta[rel] = fields
+        text = (res.get("description") or "").strip()
+        if text:
+            path = os.path.join(home, "media", "texto", system["key"], name + ".txt")
+            if not os.path.exists(path):
+                try:
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    with open(path + ".tmp", "w", encoding="utf-8") as f:
+                        f.write(text + "\n")
+                    os.replace(path + ".tmp", path)
+                    made += 1
+                except OSError:
+                    pass
+        for sky, kind in SKY_MEDIA:
+            if not res.get(sky):
+                continue
+            folder = os.path.join(home, "media", kind, system["key"])
+            exts = SKY_VIDEO_EXTS if kind == "preview" else SKY_IMAGE_EXTS
+            if any(os.path.exists(os.path.join(folder, name + e)) for e in exts):
+                continue
+            src = os.path.join(skyscraper_dir(platform), res[sky])
+            ext = sky_media_ext(src)
+            if ext not in exts:
+                continue
+            target = os.path.join(folder, name + ext)
+            try:
+                os.makedirs(folder, exist_ok=True)
+                shutil.copyfile(src, target + ".tmp")
+                os.replace(target + ".tmp", target)
+                made += 1
+            except OSError:
+                pass
+    if meta != old:
+        try:
+            os.makedirs(os.path.dirname(meta_path(system)), exist_ok=True)
+            with open(meta_path(system) + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(meta, f, ensure_ascii=False)
+            os.replace(meta_path(system) + ".tmp", meta_path(system))
+        except OSError:
+            pass
+    return found, made
+
+
 def attract_favourites(system):
     """Os favoritos do Attract-Mode: as linhas "nome;emulador" (ou so o nome,
     o formato antigo) do .tag ao lado da romlist."""
@@ -1796,12 +1985,22 @@ def games(system, favs=frozenset()):
             except OSError:
                 continue
         out.append({"Name": name, "Title": name, "file": file})
-    # Os jogos das subpastas de console do FBNeo: Platform (arcade_game).
-    if fbneo_system(system):
+    # O que o Scraper do Setup trouxe (skyscraper_import): o que o jogo ainda
+    # nao tem; o titulo so no lugar do nome do arquivo.
+    meta = read_meta(system)
+    if meta:
         for entry in out:
-            sub = (entry.get("file") or "").split("/", 1)
-            if len(sub) == 2 and sub[0].lower() in FBNEO_PLATFORMS:
-                entry["Platform"] = FBNEO_PLATFORMS[sub[0].lower()]
+            for field, value in (meta.get(entry.get("file") or "") or {}).items():
+                if field == "Title":
+                    if entry.get("Title", entry["Name"]) == entry["Name"]:
+                        entry["Title"] = value
+                elif field in ROMLIST_FIELDS and not entry.get(field):
+                    entry[field] = value
+    # Os jogos das subpastas de console do FBNeo: Platform (arcade_game).
+    for entry in out:
+        platform = fbneo_platform(system, entry.get("file") or "")
+        if platform:
+            entry["Platform"] = platform
     # O nome de verdade (name_games) onde o titulo ainda e o do arquivo. O do
     # DAT do FBNeo num console segue o No-Intro: acha as imagens tambem.
     names = read_names(system)
@@ -2190,8 +2389,8 @@ THUMB_SYSTEMS = {
     "vectrex": "GCE - Vectrex", "videopac": "Magnavox - Odyssey2", "channelf": "Fairchild - Channel F",
     "msx": "Microsoft - MSX", "amstradcpc": "Amstrad - CPC", "zxspectrum": "Sinclair - ZX Spectrum",
     "x68000": "Sharp - X68000", "pc98": "NEC - PC-98", "pc": "DOS", "3do": "The 3DO Company - 3DO",
-    "cdi": "Philips - CD-i", "scummvm": "ScummVM", "gamegear": "Sega - Game Gear", "sg1000": "Sega - SG-1000",
-    "fds": "Nintendo - Family Computer Disk System", "32x": "Sega - 32X",
+    "cdi": "Philips - CD-i", "scummvm": "ScummVM", "gamegear": "Sega - Game Gear", "sg-1000": "Sega - SG-1000",
+    "fds": "Nintendo - Family Computer Disk System", "sega32x": "Sega - 32X",
     "supergrafx": "NEC - PC Engine SuperGrafx",
 }
 
@@ -7304,8 +7503,10 @@ def main():
     # O nome de verdade dos jogos (name_games) das pastas da entrada, nas
     # linhas do fliperos-setup --systems; imprime "chave<TAB>achados<TAB>total".
     parser.add_argument("--names", action="store_true")
+    # O que o Scraper do Setup trouxe (skyscraper_import), nas mesmas linhas.
+    parser.add_argument("--skyscraper", action="store_true")
     args = parser.parse_args()
-    if args.names:
+    if args.names or args.skyscraper:
         for line in sys.stdin.read().splitlines():
             parts = line.split("|")
             if len(parts) < 7:
@@ -7315,11 +7516,14 @@ def main():
                       "extensions": [e.lower() for e in exts.split(";") if e],
                       "arcade": len(parts) > 7 and parts[7] == "1"}
             try:
-                found, total = name_games(system)
+                if args.skyscraper:
+                    found, made = skyscraper_import(system)
+                    print("skyscraper\t%s\t%d\t%d" % (key, found, made), flush=True)
+                if args.names:
+                    found, total = name_games(system)
+                    print("%s\t%d\t%d" % (key, found, total), flush=True)
             except OSError as e:
                 print("fliperos-web --names: %s: %s" % (key, e), file=sys.stderr)
-                continue
-            print("%s\t%d\t%d" % (key, found, total), flush=True)
         return
     Handler.panel = Panel()
     Handler.cabinets = Redirect.cabinets = Cabinets(args.port)

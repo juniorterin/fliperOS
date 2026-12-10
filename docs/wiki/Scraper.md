@@ -21,10 +21,11 @@ FliperOS's own scraper, the same one the frontend runs by itself. For every game
 - **arcade:** the information, screenshot, flyer, marquee and logo from the [Arcade Database](https://adb.arcadeitalia.net);
 - **consoles:** the cover and screenshot from [libretro-thumbnails](https://github.com/libretro-thumbnails) (its GitHub copy: thumbnails.libretro.com went empty in December 2026), by the No-Intro name the game got from its CRC (see [FliperOS frontend](FliperOS-frontend.md)) or else by the file name;
 - **logos and videos:** from the art packs below, only the files of your games.
+- **the year, maker, genre, players and description of console games:** from ScreenScraper with no account, through Skyscraper, one folder at a time in batches of 10. The real name the game got from its CRC goes in as an alias during the batch (ScreenScraper doesn't know MAME software-list names like `3ninja.zip`). ScreenScraper's anonymous daily quota stops the round when it runs out, and it resumes six hours later. A game ScreenScraper doesn't know is tried again in 7 days.
 
-It runs in the background: any key returns to the menu while it goes on, and opening it again shows the progress. At the end it says how many games still lack something no source has. A game tried once isn't tried again for 30 days.
+It runs in the background: any key returns to the menu while it goes on, and opening it again shows the progress. At the end it says how many games still lack something no source has. A game tried once isn't tried again for 30 days; one whose fetch failed (no network, site down) is tried again in 6 hours.
 
-Logos, videos and descriptions of console games only come from a site: ScreenScraper covers every system.
+What a **Scrape with a site** run fetched also reaches the FliperOS frontend: after each folder, the Setup reads Skyscraper's cache (`~/.skyscraper/cache/<platform>`) and puts the title, year, maker, genre, players and description in `~/.local/share/fliperos/lists/<system>.meta`, the description in `~/media/texto`, and any missing cover, screenshot, logo, marquee or video in `~/media`. A title from a list or from **Rename** still wins.
 
 ## Scrape with a site
 

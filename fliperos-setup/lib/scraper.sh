@@ -1238,6 +1238,9 @@ scraper_run() {
   # O OpenBOR: o titulo, o ano, o fabricante e a descricao do cache do
   # Skyscraper vao para a lista do FliperOS, por cima do que saiu dos paks.
   [[ $key == openbor ]] && frontends_openbor_meta
+  # O titulo, o ano, a descricao e a arte para o frontend do FliperOS, que
+  # nao le a lista acima (lib/frontends.sh).
+  frontends_names "$key"
   # O sistema no ES-DE, com a arte de ~/media (lib/frontends.sh).
   [[ $format == esde ]] && frontends_esde
   ev_step 100 "$platform: done"

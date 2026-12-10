@@ -7515,6 +7515,106 @@ class FrontendDataTests(unittest.TestCase):
         self.assertIn('auto) mediapacks_auto ;;', setup)
         self.assertIn('mediapacks_auto() {', (ROOT / 'fliperos-setup/lib/mediapacks.sh').read_text())
 
+    def test_auto_scrape_brings_console_data_through_skyscraper(self):
+        # O autoscrape so trazia a capa e a tela dos consoles. Agora os jogos de console sem ano, fabricante nem
+        # descricao vao ao Skyscraper (ScreenScraper anonimo) em lotes de uma pasta; o resultado entra nas listas
+        # (skyscraper_import). O que o ScreenScraper nao conhece volta em SKY_MISS_DAYS; a falha, em FAILED_RETRY.
+        import feharvest
+        fd = self.fd
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        roms = tmp / 'roms/snes'
+        roms.mkdir(parents=True)
+        for name in ('smw.zip', 'nada.zip', 'feito.zip'):
+            (roms / name).write_bytes(b'x')
+        (tmp / '.skyscraper').mkdir()
+        (tmp / '.skyscraper/peas.json').write_text('{"snes": {}, "arcade": {}}')
+        calls = tmp / 'calls'
+        fake = tmp / 'Skyscraper'
+        # O Skyscraper falso: grava no cache so o smw, como o de verdade (quickid.xml + db.xml).
+        fake.write_text('#!/usr/bin/env python3\nimport os, sys\nargs = sys.argv[1:]\n'
+                        'open(%r, "a").write(" ".join(args) + "\\n")\n'
+                        'listing = open(args[args.index("--includefrom") + 1]).read().split()\n'
+                        'if os.environ.get("SKY_FAIL"): sys.exit(1)\n'
+                        'alias = os.path.join(os.environ["FLIPEROS_HOME"], ".skyscraper/aliasMap.csv")\n'
+                        'open(%r, "a").write(open(alias).read() if os.path.exists(alias) else "")\n'
+                        'cache = os.path.join(os.environ["FLIPEROS_HOME"], ".skyscraper/cache", args[args.index("-p") + 1])\n'
+                        'os.makedirs(cache, exist_ok=True)\n'
+                        'smw = [p for p in listing if p.endswith("smw.zip")]\n'
+                        'open(os.path.join(cache, "quickid.xml"), "w").write("<quickids>" + "".join('
+                        '\'<quickid filepath="%%s" timestamp="1" id="aa"/>\' %% p for p in smw) + "</quickids>")\n'
+                        'open(os.path.join(cache, "db.xml"), "w").write("<resources>'
+                        '<resource id=\\"aa\\" type=\\"title\\" source=\\"screenscraper\\" timestamp=\\"1\\">Super Mario World'
+                        '</resource><resource id=\\"aa\\" type=\\"releasedate\\" source=\\"screenscraper\\" timestamp=\\"1\\">'
+                        '1990</resource></resources>")\n' % (str(calls), str(tmp / 'aliases')))
+        fake.chmod(0o755)
+        console = {'key': 'snes', 'folder': str(roms), 'platform': 'snes', 'name': 'SNES', 'arcade': False,
+                   'extensions': ['.zip'], 'args': '', 'exe': ''}
+        arcade = {'key': 'mame', 'folder': str(tmp), 'platform': 'arcade', 'name': 'MAME', 'arcade': True,
+                  'extensions': ['.zip'], 'args': '', 'exe': ''}
+
+        class Lib:
+            info = None
+            systems = [console, arcade]
+            generation = 0
+
+            def games(self, system):
+                if system is arcade:
+                    return [{'Name': 'sf2', 'file': 'sf2.zip', '_system': arcade}]
+                rows = {g['Name']: g for g in fd.web.games(system)}
+                rows['feito']['Year'] = '1991'            # ja tem os dados (a romlist do Batocera)
+                rows['smw']['Title'] = 'Super Mario World'  # o nome do CRC (name_games)
+                return [dict(g, _system=system) for g in rows.values()]
+
+            def forget(self, key=None):
+                pass
+
+        fe = type('Fe', (), {})()
+        fe.fd, fe.lib, fe.scraping, fe.dirty = fd, Lib(), None, set()
+        os.environ['FLIPEROS_HOME'] = str(tmp)
+        os.environ['FLIPEROS_LISTS'] = str(tmp / 'lists')
+        old = feharvest.SKYSCRAPER, feharvest.SKY_PEAS
+        try:
+            feharvest.SKYSCRAPER = str(fake)
+            feharvest.SKY_PEAS = (str(tmp / '.skyscraper/peas.json'),)
+            h = feharvest.Harvester(fe)
+            h.lock = lambda wait: None
+            h.unlock = lambda lock: None
+            (tmp / '.skyscraper/aliasMap.csv').write_text('old;Old Name\n')
+            os.environ['SKY_FAIL'] = '1'
+            h.skyscrape()
+            # A busca falhou: ninguem ganhou dados; voltam em FAILED_RETRY.
+            self.assertFalse((tmp / 'lists/SNES.meta').exists())
+            os.environ.pop('SKY_FAIL')
+            self.assertEqual(h.skyscrape(), None)
+            self.assertEqual(calls.read_text().count('\n'), 1)      # antes de FAILED_RETRY nao tenta de novo
+            h.state['sky'] = {}
+            h.skyscrape()
+            call = calls.read_text().splitlines()[-1]
+            self.assertIn('-p snes -s screenscraper -i %s --includefrom' % roms, call)
+            # O nome do CRC foi como apelido so durante o lote; o aliasMap.csv volta como era.
+            self.assertIn('smw;Super Mario World\n', (tmp / 'aliases').read_text())
+            self.assertEqual((tmp / '.skyscraper/aliasMap.csv').read_text(), 'old;Old Name\n')
+            games = {g['Name']: g for g in fd.web.games(console)}
+            self.assertEqual((games['smw']['Title'], games['smw']['Year']), ('Super Mario World', '1990'))
+            sky = h.state['sky']
+            now = time.time()
+            self.assertGreater(sky['snes/smw'], now - 5)                                  # 30 dias
+            self.assertLess(sky['snes/nada'], now - (feharvest.RETRY_DAYS - feharvest.SKY_MISS_DAYS) * 86400 + 5)
+            self.assertNotIn('snes/feito', sky)                    # ja tinha os dados: nao foi
+            self.assertNotIn('mame/sf2', sky)                      # arcade: o Arcade Database
+            self.assertIn(('snes', 'smw'), fe.dirty)
+            self.assertTrue(h.state['lists'])
+            # Na volta seguinte nada e buscado de novo.
+            before = calls.read_text()
+            h.skyscrape()
+            self.assertEqual(calls.read_text(), before)
+        finally:
+            feharvest.SKYSCRAPER, feharvest.SKY_PEAS = old
+            os.environ.pop('FLIPEROS_HOME', None)
+            os.environ.pop('FLIPEROS_LISTS', None)
+            os.environ.pop('SKY_FAIL', None)
+
     def test_logo_and_video_from_art_packs(self):
         # O logo e o video que o Arcade Database nao tem saem dos pacotes do
         # archive.org da lista do Setup, um arquivo so: solto, ou de dentro
@@ -14246,12 +14346,13 @@ class WebPanelTests(unittest.TestCase):
         self.assertEqual(self.request('GET', '/api/gameinfo?system=naomi&game=kofxi', cookie=cookie)[0], 404)
         # Console: as imagens do libretro-thumbnails pelo nome do arquivo.
         thumbs = json.loads(self.request('GET', '/api/gameinfo?system=shell&game=Ikaruga.zip', cookie=cookie)[2])
-        self.assertEqual(thumbs['images'][0], {'kind': 'boxart', 'url': 'https://thumbnails.libretro.com/'
-                                               'Nintendo%20-%20Super%20Nintendo%20Entertainment%20System/'
+        self.assertEqual(thumbs['images'][0], {'kind': 'boxart', 'url': 'https://raw.githubusercontent.com/'
+                                               'libretro-thumbnails/'
+                                               'Nintendo_-_Super_Nintendo_Entertainment_System/master/'
                                                'Named_Boxarts/Ikaruga.png'})
         # A pagina pode mostrar as imagens dessas fontes, e so delas.
         csp = self.last_headers['Content-Security-Policy']
-        self.assertIn("img-src 'self' data: blob: https://adb.arcadeitalia.net https://thumbnails.libretro.com;", csp)
+        self.assertIn("img-src 'self' data: blob: https://adb.arcadeitalia.net https://raw.githubusercontent.com;", csp)
 
     def test_launch_asks_the_tty1_and_closes_what_is_on_screen(self):
         import shutil as sh
@@ -14996,6 +15097,66 @@ class WebPanelTests(unittest.TestCase):
                 mame = dict(fbneo, key='mame', name='MAME')
                 self.assertEqual(web.name_games(mame)[0], 0)
                 self.assertFalse((home / 'lists/MAME.names').exists())
+            finally:
+                os.environ.pop('FLIPEROS_LISTS', None)
+                if old is None:
+                    os.environ.pop('FLIPEROS_HOME', None)
+                else:
+                    os.environ['FLIPEROS_HOME'] = old
+
+    def test_setup_scraper_data_reaches_the_fliperos_lists(self):
+        # O Scraper do Setup (o Skyscraper) gravava o titulo, o ano e a descricao so na lista do Attract-Mode/ES-DE:
+        # o frontend do FliperOS nao via. skyscraper_import le o cache do Skyscraper e grava lists/<sistema>.meta,
+        # a descricao em ~/media/texto e a arte que falta em ~/media.
+        web = SourceFileLoader('fliperos_web_sky', str(ROOT / 'config/fliperos-web')).load_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            roms = home / 'roms/snes'
+            roms.mkdir(parents=True)
+            for name in ('smw.zip', 'zelda.zip', 'other.zip'):
+                (roms / name).write_bytes(b'x')
+            cache = home / '.skyscraper/cache/snes'
+            (cache / 'covers/screenscraper').mkdir(parents=True)
+            (cache / 'covers/screenscraper/aa').write_bytes(b'\x89PNG\r\n\x1a\nimagem')
+            (cache / 'videos/screenscraper').mkdir(parents=True)
+            (cache / 'videos/screenscraper/aa').write_bytes(b'nao e video')
+            (cache / 'quickid.xml').write_text(
+                '<quickids>\n<quickid filepath="%s" timestamp="1" id="aa"/>\n'
+                '<quickid filepath="%s" timestamp="1" id="bb"/>\n</quickids>\n' % (roms / 'smw.zip', roms / 'zelda.zip'))
+            (cache / 'db.xml').write_text(
+                '<resources>\n'
+                '<resource id="aa" type="title" source="thegamesdb" timestamp="1">Mario World</resource>\n'
+                '<resource id="aa" type="title" source="screenscraper" timestamp="1">Super Mario World</resource>\n'
+                '<resource id="aa" type="releasedate" source="screenscraper" timestamp="1">19901121</resource>\n'
+                '<resource id="aa" type="developer" source="screenscraper" timestamp="1">Nintendo EAD</resource>\n'
+                '<resource id="aa" type="tags" source="screenscraper" timestamp="1">Platform, Action</resource>\n'
+                '<resource id="aa" type="players" source="screenscraper" timestamp="1">1-2</resource>\n'
+                '<resource id="aa" type="description" source="screenscraper" timestamp="1">Mario &amp; Luigi.</resource>\n'
+                '<resource id="aa" type="cover" source="screenscraper" timestamp="1">covers/screenscraper/aa</resource>\n'
+                '<resource id="aa" type="video" source="screenscraper" timestamp="1">videos/screenscraper/aa</resource>\n'
+                '<resource id="bb" type="title" source="screenscraper" timestamp="1">Zelda</resource>\n'
+                '</resources>\n')
+            media = home / 'media'
+            (media / 'texto/snes').mkdir(parents=True)
+            (media / 'texto/snes/zelda.txt').write_text('o texto da pessoa\n')
+            old = os.environ.get('FLIPEROS_HOME')
+            os.environ['FLIPEROS_HOME'] = str(home)
+            os.environ['FLIPEROS_LISTS'] = str(home / 'lists')
+            try:
+                snes = {'key': 'snes', 'folder': str(roms), 'platform': 'snes', 'name': 'SNES', 'exe': 'retroarch',
+                        'args': '"[romfilename]"', 'extensions': ['.zip'], 'arcade': False}
+                self.assertEqual(web.skyscraper_import(snes), (2, 2))     # a descricao e a capa do smw
+                self.assertEqual((media / 'texto/snes/smw.txt').read_text(), 'Mario & Luigi.\n')
+                self.assertEqual((media / 'texto/snes/zelda.txt').read_text(), 'o texto da pessoa\n')
+                self.assertTrue((media / 'box/snes/smw.png').exists())
+                self.assertFalse((media / 'preview/snes').exists())         # o "video" nao e video
+                games = {g['Name']: g for g in web.games(snes)}
+                smw = games['smw']
+                self.assertEqual((smw['Title'], smw['Year'], smw['Manufacturer'], smw['Category'], smw['Players']),
+                                 ('Super Mario World', '1990', 'Nintendo EAD', 'Platform', '2'))
+                self.assertEqual((games['zelda']['Title'], games['other']['Title']), ('Zelda', 'other'))
+                # A segunda vez nao grava de novo; a arte da pessoa fica.
+                self.assertEqual(web.skyscraper_import(snes), (2, 0))
             finally:
                 os.environ.pop('FLIPEROS_LISTS', None)
                 if old is None:
