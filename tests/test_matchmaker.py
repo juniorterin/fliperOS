@@ -2342,6 +2342,9 @@ class ProgramTests(unittest.TestCase):
                                   check=lambda: "ok", netplay_core=lambda k: k == "retroarch/fbneo", nick="FLIPEROS")
         self.assertIsNone(mm.pending)
         self.assertNotIn(("send", {"t": "party", "op": "join", "party": "p9"}), slow.sent)
+        # Vindo do frontend: a trilha calada desde o primeiro quadro (nem um trecho).
+        self.assertTrue(mm.music.quiet)
+        self.assertIsNone(mm.music.tick())
         mm.tick_rest(time.monotonic())
         self.assertIsNone(mm.pending)
         slow.state["status"] = "online"

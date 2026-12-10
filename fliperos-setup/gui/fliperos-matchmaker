@@ -402,6 +402,7 @@ class Matchmaker(fefront.Frontend):
         self.versus = None              # o fliperos-versus carregado (versus_module); False se nao ha
         self.entry(args)
         super().__init__(args)
+        self.hush_straight()
         if self.hosted:
             self.harvest.paused = True
         # O guia (ou, na primeira vez, o Frontend controls) espera a conexao.
@@ -498,6 +499,7 @@ class Matchmaker(fefront.Frontend):
         self.cfg = read_json(CONFIG)
         self.entry(args)
         self.step_in()
+        self.hush_straight()
         self.overlay, self.ov = None, {}
         self.after_connect = None
         self.cursor, self.top, self.fresh, self.built = 0, 0, True, None
@@ -506,6 +508,19 @@ class Matchmaker(fefront.Frontend):
         self.groups_open.add(ONLINE)
         self.rebuild()
         self.begin_check()
+
+    def hush_straight(self):
+        """Aberto pelo frontend (o aviso do SONAR, o ONLINE): direto para a
+        party e de volta ao frontend, sem a trilha daqui. Ela comecava ao
+        abrir e so descia na sala (um trecho tocava); agora fica calada desde
+        o primeiro quadro ate ele fechar. Aberto pelo menu, toca como sempre."""
+        music = self.music
+        if self.from_frontend:
+            music.fading, music.dim, music.quiet = None, 0.0, True
+            music.stop()
+        elif music.quiet:
+            music.dim, music.quiet = 1.0, False      # (a entrada de antes era do frontend)
+            music.apply_volume()
 
     def step_in(self):
         super().step_in()
@@ -2122,7 +2137,8 @@ class Matchmaker(fefront.Frontend):
         self.knocks = []
         if self.overlay in ("leave", "knock"):
             self.overlay, self.ov = None, {}
-        self.music.fade(True, MUSIC_IN)
+        if not self.from_frontend:
+            self.music.fade(True, MUSIC_IN)     # (vindo do frontend, calada ate fechar: hush_straight)
         back = self.party_back or ("home", None)
         old = self.last_screen_or_none()
         if self.online is not None:
