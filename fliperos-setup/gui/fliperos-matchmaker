@@ -895,9 +895,16 @@ class Matchmaker(fefront.Frontend):
                 "System": system or (g.get("_system") or {}).get("key") or ""}
 
     def marquee_logo(self, name, before, step):
-        """O marquee recebe o logotipo do sistema da pagina, nao o nome do emulador."""
+        """O marquee recebe o logotipo do sistema da pagina, nao o nome do emulador.
+        O announced fica com o nome da pagina (o pick_category compara com ele:
+        com o logotipo, a tira e a lista mandavam o mesmo duas vezes, duas
+        animacoes ao mesmo tempo no ZeDMD). Com o logotipo no marquee, nenhuma
+        cena esta nele: o marquee_tick nao o manda de novo por cima."""
         logos = {c["name"]: c["logo"] for c in self.cats}
         super().marquee_logo(logos.get(name, name), logos.get(before, before), step)
+        if name and not self.shot:
+            self.announced = name
+            self.mm_sent = None
 
     # ── A lista do inicio ──
     def gid_of(self, g):

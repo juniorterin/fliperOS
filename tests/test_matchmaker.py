@@ -1705,6 +1705,31 @@ class ProgramTests(unittest.TestCase):
             mm.marquee_tick(now + 0.3 + self.prog.MARQUEE_EVERY)
             self.assertEqual(popen.call_args_list[-1].args[0][1:], ["bg", "mm", "update", "20"])
 
+    def test_a_system_switch_sends_one_logo(self):
+        # Paging through systems: the ribbon's logo goes once (the list
+        # switching after it does not send it again), and leaving an idle
+        # scene with that press does not lay the old logo over the slide.
+        from unittest import mock
+        mm = self.make()
+        if len(mm.cats) < 2:
+            self.skipTest("one page only")
+        mm.shot, mm.mm_hello, mm.mm_online = None, None, True
+        now = time.monotonic()
+        with mock.patch.object(self.prog.subprocess, "Popen") as popen:
+            mm.screen, mm.overlay, mm.idle = "home", None, True
+            mm.last_input = now - 1
+            mm.marquee_tick(now)
+            self.assertEqual(popen.call_args_list[-1].args[0][1:3], ["bg", "mm"])
+            popen.reset_mock()
+            mm.idle = False
+            mm.switch_category(1)
+            mm.marquee_tick(now + 0.1)
+            mm.pick_category(now=True)
+            mm.marquee_tick(now + 0.2)
+            logos = [c.args[0] for c in popen.call_args_list if c.args[0][1:3] == ["bg", "logo"]]
+            self.assertEqual(len(logos), 1, logos)
+            self.assertEqual(len(popen.call_args_list), 1)
+
     def test_recent_is_the_last_games_played_online(self):
         # The server's history (the newest first, up to 50): on each page, its
         # games that are here, in that order; another page's and a game this
