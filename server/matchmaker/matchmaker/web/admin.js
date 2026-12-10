@@ -553,6 +553,14 @@ const hw = (rows) => (rows || []).map((r) => ({ ...r, name: String(r.name)
   .replace(/Advanced Micro Devices,? Inc\.? \[AMD\/ATI\]/i, 'AMD').replace(/Advanced Micro Devices,? Inc\.?/i, 'AMD')
   .replace(/NVIDIA Corporation/i, 'NVIDIA').replace(/Intel Corporation/i, 'Intel')
   .replace(/\((R|TM)\)/gi, '').replace(/\s+CPU\s*@.*$/i, '').replace(/\s+/g, ' ').trim() }));
+// "BR" -> "Brasil (BR)"; a code the browser doesn't know stays as it came
+const REGION = (() => { try { return new Intl.DisplayNames(['pt-BR'], { type: 'region' }); } catch { return null; } })();
+const countries = (rows) => (rows || []).map((r) => {
+  const code = String(r.name).toUpperCase();
+  let full = null;
+  try { full = /^[A-Z]{2}$/.test(code) && REGION ? REGION.of(code) : null; } catch { /* unknown code */ }
+  return { ...r, name: full && full !== code ? `${full} (${code})` : String(r.name) };
+});
 const hours = (s) => (s >= 3600 ? (s / 3600).toLocaleString('pt-BR', { maximumFractionDigits: s >= 36000 ? 0 : 1 }) + ' h' : Math.round(s / 60) + ' min');
 function listCard(title, rows, { names, sub, color, top = 12, fmt } = {}) {
   const shown = (rows || []).slice(0, top);
@@ -586,7 +594,7 @@ async function showGabinetes() {
     el('div', { class: 'lists' },
       listCard('Versões', s.versions, { color: C.purple }),
       listCard('Nível do update', s.levels, { color: C.purple }),
-      listCard('Países', s.countries, { color: C.cyan, top: 15 }),
+      listCard('Países', countries(s.countries), { color: C.cyan, top: 15 }),
       listCard('Placas de vídeo', hw(s.gpus), { color: C.green }),
       listCard('Drivers de vídeo', s.drivers, { color: C.green }),
       listCard('Processadores', hw(s.cpus), { color: C.green }),
