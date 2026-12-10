@@ -8,9 +8,11 @@
 #   marquee-fliperos.gif       o logotipo padrao: um coqueiro balancando e FliperOS, o
 #                              OS com o cromado invertido (a previa do painel web sem
 #                              jogo nem sistema)
-#   marquee-menu-ITEM.gif      os 5 itens do menu do FliperOS (fliperos-pixelcade
+#   marquee-menu-ITEM.gif      cada item do menu do FliperOS (fliperos-pixelcade
 #                              menu ITEM): frontend (joystick), setup (engrenagens),
-#                              desktop (monitor), shell (terminal), power (energia)
+#                              desktop (monitor), shell (terminal), power (energia),
+#                              achievements (taca), matchmaker (o radar do SONAR).
+#                              Item novo no menu principal = animacao nova aqui.
 #
 #   python3 tools/marquee-logo-anim.py [PASTA]      (padrao config/web)
 #   PREVIEW=pasta python3 tools/marquee-logo-anim.py   tambem grava uma folha de cada
@@ -358,6 +360,38 @@ def trophy(frame, t):
                     frame[sy + dy, sx + dx] = color
 
 
+def sonar(frame, t):
+    """Start Matchmaker: o radar do SONAR varrendo (uma volta por laco), com um rastro
+    que apaga, e os gabinetes online acendendo quando a varredura passa por eles."""
+    cx, cy, R = 17.0, 15.0, 12.0
+    yy, xx = np.mgrid[0:H, 0:W]
+    dx, dy = xx - cx, yy - cy
+    r = np.hypot(dx, dy)
+    face = r <= R
+    sweep = 2 * math.pi * t / 3.0 - math.pi / 2               # o angulo do ponteiro (comeca em cima)
+    behind = (sweep - np.arctan2(dy, dx)) % (2 * math.pi)      # quanto o ponteiro ja passou
+    trail = np.ceil(np.clip(1 - behind / 1.6, 0, 1) * 4) / 4      # o rastro em 4 degraus (cabe no GIF)
+
+    def paint(y, x):
+        if r[y, x] > R - 1.0:
+            return CYAN                                       # a borda
+        if abs(r[y, x] - R / 2) < 0.5 or x == int(cx) or y == int(cy):
+            base = (40, 70, 110)                              # o anel do meio e a cruz
+        else:
+            base = (10, 14, 34)
+        return mix(base, (40, 200, 150), trail[y, x] * 0.85)
+
+    stamp(frame, face, paint)
+    tip = np.zeros((H, W), bool)                              # o ponteiro
+    line(tip, cx, cy, cx + (R - 1) * math.cos(sweep), cy + (R - 1) * math.sin(sweep))
+    frame[tip] = (170, 255, 210)
+    for n, (bx, by) in enumerate(((22.0, 9.0), (10.0, 19.0), (23.0, 21.0))):
+        k = max(0.0, 1 - ((sweep - math.atan2(by - cy, bx - cx)) % (2 * math.pi)) / 2.4)
+        if k > 0:
+            color = mix((10, 14, 34), (MAGENTA, YELLOW, WHITE)[n], math.ceil(k * 4) / 4)
+            frame[int(by):int(by) + 2, int(bx):int(bx) + 2] = color
+
+
 # A palavra e o desenho de cada animacao.
 ANIMS = {
     "marquee-fliperos": (BRAND, palm, None),
@@ -367,6 +401,7 @@ ANIMS = {
     "marquee-menu-shell": ("SHELL", shell, None),
     "marquee-menu-power": ("POWER", power, None),
     "marquee-menu-achievements": ("CHEEVOS", trophy, None),
+    "marquee-menu-matchmaker": ("ONLINE", sonar, None),
 }
 
 

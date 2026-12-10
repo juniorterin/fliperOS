@@ -14225,7 +14225,7 @@ class WebPanelTests(unittest.TestCase):
         self.assertIn('return "marquee-menu-" + s.item + ".gif";', view)
         self.assertIn('return "/marquee-menu-" + s.item + ".gif?";', obs)
         for name in ['marquee-fliperos'] + ['marquee-menu-' + i for i in ('frontend', 'setup', 'desktop', 'shell', 'power',
-                                                                          'achievements')]:
+                                                                          'achievements', 'matchmaker')]:
             status, _, data = self.request('GET', '/%s.gif' % name)
             self.assertEqual((status, self.last_headers['Content-Type']), (200, 'image/gif'), name)
             self.assertEqual(data, (web / (name + '.gif')).read_bytes(), name)

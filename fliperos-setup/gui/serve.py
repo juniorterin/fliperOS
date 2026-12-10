@@ -31,7 +31,7 @@ FS, RS, GS = "\x1f", "\x1e", "\x1d"
 MENU_TITLE = "FliperOS"
 # Os itens do menu principal que saem do Setup para abrir algo.
 LAUNCH_VALUES = ("frontend", "desktop", "shell")
-MENU_ITEMS = ("frontend", "setup", "desktop", "shell", "power", "achievements")
+MENU_ITEMS = ("frontend", "matchmaker", "setup", "desktop", "shell", "power", "achievements")
 PIXELCADE_TOOL = os.environ.get("FLIPEROS_PIXELCADE", "/opt/fliperos/bin/fliperos-pixelcade")
 # Os itens que voltam um nivel (o "Return" e o "Cancel" dos menus): escolhe-los
 # anima como o Esc, nao como entrar num item.
