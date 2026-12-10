@@ -76,11 +76,33 @@ In the FliperOS menu, the marquee follows the cursor. Each item has its own anim
 
 Entering an item keeps its animation through the submenus.
 
+## The Matchmaker on the marquee
+
+In the [Matchmaker](Matchmaker.md) each screen has its own scene on the ZeDMD. The web panel preview and the OBS marquee show the same animation; the Pixelcade gets a short text, and the game's art for the game you are looking at.
+
+| When | The marquee shows |
+| --- | --- |
+| Connecting | The SONAR radar sweeping, CONNECTING |
+| The update before playing online | UPDATE and its number, a progress bar |
+| No server, banned, refused | OFFLINE and the reason, a cut cable with sparks |
+| Just connected | HI and your nickname |
+| A game's card | The game's art, with how many are in its room |
+| A party in a favourite (or someone wants a duel) | PARTY! (or DUEL?), who opened it, the game, PRESS 1 |
+| The list left alone for 30 s | In turns, 10 s each: how many are playing and how many want a duel; the SONAR map, each cabinet a dot as far from the middle as its ping; the last duels of everyone, score and game |
+| The duel cards | The card flipping over: the owner, the game, the FT and the ping; after your fist bump, the fist pulsing and WAITING FOR |
+| Two fist bumps meet | DUEL!: the gloves touch, the two names, the FT |
+| The party room | The path for 3 s (the padlock open on port 51888, or RELAY), then each place: the nickname, the ping bars, YOU for this cabinet |
+| The last 3 s before the game | 3 2 1 FIGHT! |
+| Copying the game | Both cabinets, arrows moving, the bar and the percentage |
+| During an online duel | The usual score, with the network bars under it (green, yellow or red) |
+| The result | YOU WIN! with fireworks or GG, the final score and the rival; W.O. when the other side left; REMATCH? while a rematch is asked; your wins in a row with flames, every other 10 s |
+
 ## How it works
 
 - Every game goes through `fliperos-kms-run` or `fliperos-x11-run`, which call `fliperos-marquee launch` (it used to be called `fliperos-pixelcade`, and that name still works) in the background, so a game never waits for the marquee; the same helper sends the events to the ZeDMD through `fliperos-dmd`. The frontends' own events come from the Attract-Mode Plus plugin and the ES-DE scripts that FliperOS installs.
 - The system logos are characters of Arcadeflow's logo font, drawn by `fliperos-syslogo` from the font and `data_systems.txt`, which ship in the image (`config/syslogo`, installed in `/usr/local/share/fliperos/syslogo`) with the permission of Arcadeflow's author. `fliperos-syslogo export DIR` writes every logo as a PNG. Systems the font does not have (the Sega Chihiro) use a PNG from `config/syslogo/extra` instead, which the marquee and the frontend find the same way (`fliperos-syslogo find` answers `extra`).
 - The menu animations are made by `tools/marquee-logo-anim.py`; the graphical Setup sends each cursor move (`fliperos-marquee menu ITEM`), the text Setup the item you enter.
+- The Matchmaker scenes are in `fliperos-dmd-mm`, next to `fliperos-dmd`; the Matchmaker sends `fliperos-marquee mm SCENE ...` when the screen changes, and the web panel draws the same GIF with `DMD_GIF=FILE fliperos-dmd mm SCENE ...`. The last duels come from the Matchmaker server.
 - Achievements: `fliperos-cheevos watch` reads each unlock from the emulator's log and calls `fliperos-marquee achievement` ([RetroAchievements](RetroAchievements.md)).
 
 See also: [DIY hardware](DIY-hardware.md#led-display-marquee-dmd), [Scoreboard games](Scoreboard-games.md).

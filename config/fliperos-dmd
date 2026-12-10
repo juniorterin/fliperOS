@@ -28,6 +28,8 @@
 #                                     lados, as vitorias e os pontos ("-" = sem);
 #                                     JOGADOR_ESQ (1 ou 2) da a cor de cada lado, e
 #                                     FT (o first to) aparece no meio, em cima
+#   fliperos-dmd mm CENA [ARGS...]    as telas do Matchmaker (config/fliperos-dmd-mm);
+#                                     NET do versus: good|ok|bad, a rede online
 #   fliperos-dmd win NOME JOGADOR     quem fechou o first to: o nome na cor do
 #                                     jogador, WIN! embaixo e fogos nos cantos
 #   fliperos-dmd title ROM            o nome do jogo nas listas dos frontends
@@ -552,7 +554,7 @@ F57 = {
     '!': (0x00, 0x00, 0x5F, 0x00, 0x00), '/': (0x20, 0x10, 0x08, 0x04, 0x02), "'": (0x00, 0x05, 0x03, 0x00, 0x00),
     '&': (0x36, 0x49, 0x55, 0x22, 0x50), ',': (0x00, 0x50, 0x30, 0x00, 0x00), '?': (0x02, 0x01, 0x51, 0x09, 0x06),
     '+': (0x08, 0x08, 0x3E, 0x08, 0x08), '(': (0x00, 0x1C, 0x22, 0x41, 0x00), ')': (0x00, 0x41, 0x22, 0x1C, 0x00),
-    ' ': (0, 0, 0, 0, 0),
+    '%': (0x23, 0x13, 0x08, 0x64, 0x62), ' ': (0, 0, 0, 0, 0),
 }
 
 
@@ -1210,6 +1212,8 @@ def nap(seconds):
 # varios (GIF, texto rolando) repetem ate o proximo evento. retry: segundos
 # esperando o dmdserver abrir.
 def play(frames, intro=(), retry=0, once=False):
+    if os.environ.get('DMD_GIF'):
+        return save_gif(os.environ['DMD_GIF'], frames, intro, once)
     if not (frames or intro) or not mine():
         return
     sock = connect()
@@ -1261,6 +1265,19 @@ def play(frames, intro=(), retry=0, once=False):
                     return hold()
 
 
+# save_gif: DMD_GIF=ARQUIVO grava os quadros num GIF em vez de manda-los ao
+# painel (o marquee do painel web mostra as cenas do Matchmaker assim, e as
+# previas saem dele). A abertura uma vez; um laco vai duas vezes, e o GIF repete.
+def save_gif(path, frames, intro=(), once=False):
+    shots = list(intro) + list(frames) * (1 if once or len(frames) < 2 else 2)
+    if not shots:
+        return
+    images = [Image.frombytes('RGB', (W, H), data) for data, _ in shots]
+    extra = {} if once else {'loop': 0}
+    images[0].save(path, save_all=True, append_images=images[1:], duration=[max(20, ms) for _, ms in shots],
+                   disposal=1, optimize=False, **extra)
+
+
 # attract: o protetor de tela (o frontend ocioso): a animacao do logo, a mesma
 # da abertura, ate o proximo evento. "attract art": as artes de ~/media (dmd e
 # marquee) em ordem aleatoria, cada uma por ATTRACT_SECONDS; sem nenhuma, o logo.
@@ -1308,8 +1325,18 @@ NAME_STEP_MS = 60
 # num jogo sem vitorias na tabela, so os pontos, maiores. Cada lado na cor do
 # seu jogador (left_player: quem esta a esquerda, "1" ou "2"; o gabinete do
 # jogador 2 o mostra primeiro). ft: o "FT3" do first to, em cima no meio.
-def versus_frame(left, wins_left, wins_right, right, score_left, score_right, left_player='1', ft=''):
+# net: a rede de uma partida online (good, ok ou bad: o ping entre os dois
+# gabinetes, Matchmaker), tres barrinhas embaixo no meio.
+NET_BARS = {'good': (3, (80, 250, 123)), 'ok': (2, (241, 250, 140)), 'bad': (1, (255, 85, 85))}
+
+
+def versus_frame(left, wins_left, wins_right, right, score_left, score_right, left_player='1', ft='', net=''):
     img, draw = canvas()
+    if net in NET_BARS:
+        lit, color = NET_BARS[net]
+        for i in range(3):
+            x = W // 2 - 4 + i * 3
+            draw.rectangle((x, H - 2 - i * 2, x + 1, H - 1), fill=color if i < lit else (40, 44, 70))
     small = font(9)
     colors = (PLAYER['2'], PLAYER['1']) if left_player == '2' else (PLAYER['1'], PLAYER['2'])
     label = 'FT%s' % ft if ft.isdigit() and int(ft) > 0 else ''
@@ -1519,6 +1546,18 @@ def slide_frames(name, old, step):
     return [(fit(img), ms) for img, ms in anim]
 
 
+# mm_frames: uma cena do Matchmaker (config/fliperos-dmd-mm, carregado como o
+# fliperos-syslogo): (abertura, quadros, uma_vez), ou None sem a cena.
+def mm_frames(event, args):
+    path = os.environ.get('DMD_MM', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fliperos-dmd-mm'))
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_loader
+    spec = spec_from_loader('fliperos_dmd_mm', SourceFileLoader('fliperos_dmd_mm', path))
+    scenes = module_from_spec(spec)
+    spec.loader.exec_module(scenes)
+    return scenes.frames(sys.modules[__name__], event, args)
+
+
 def show(kind, system, rom, title):
     color = COLOR.get(kind, COLOR['game'])
     if kind == 'system':
@@ -1549,6 +1588,8 @@ def main(argv):
         return 0 if path else 1
     if Image is None:
         return 0
+    if os.environ.get('DMD_GIF'):
+        return run(argv)                # (um arquivo: o painel nao e tocado)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     claim()
     try:
@@ -1595,8 +1636,14 @@ def run(argv):
             frames = image_frames(argv[2])
         elif len(argv) == 3 and argv[1] == 'text':
             frames = text_frames(argv[2], COLOR['game'])
-        elif 8 <= len(argv) <= 10 and argv[1] == 'versus':
-            frames = versus_frame(*argv[2:10])
+        elif 8 <= len(argv) <= 11 and argv[1] == 'versus':
+            frames = versus_frame(*argv[2:11])
+        elif len(argv) >= 3 and argv[1] == 'mm':
+            # mm CENA [ARGS...]: as telas do Matchmaker (config/fliperos-dmd-mm).
+            scene = mm_frames(argv[2], argv[3:])
+            if scene is None:
+                return 1
+            intro, frames, once = scene
         elif len(argv) == 4 and argv[1] == 'win':
             intro, frames = win_frames(argv[2], argv[3])
         elif argv[1:2] == ['attract'] and argv[2:] in ([], ['art']):
@@ -1615,8 +1662,9 @@ def run(argv):
                              '       fliperos-dmd text TEXT\n'
                              '       fliperos-dmd attract [art] | startup\n'
                              '       fliperos-dmd versus LEFT WINS_LEFT WINS_RIGHT RIGHT SCORE_LEFT SCORE_RIGHT'
-                             ' [LEFT_PLAYER [FT]]\n'
+                             ' [LEFT_PLAYER [FT [NET]]]\n'
                              '       fliperos-dmd win NAME PLAYER\n'
+                             '       fliperos-dmd mm SCENE [ARGS...]\n'
                              '       fliperos-dmd title ROM\n'
                              '       fliperos-dmd art SYSTEM [ROM]\n')
             return 1

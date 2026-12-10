@@ -128,7 +128,7 @@ function mqDrawLogo(box) {
   if (!wrap) return;
   if (s.event === "system" && s.logo) mqLastSys = s.logo;
   const open = typeof cabGame !== "undefined" && cabOnline && !!cabGame;
-  const hold = !open && !!mqLastSys && !["system", "attract", "versus", "win", "menu"].includes(s.event);
+  const hold = !open && !!mqLastSys && !["system", "attract", "versus", "win", "menu", "mm"].includes(s.event);
   const on = (s.event === "system" && !!s.logo) || hold;
   wrap.hidden = !on;
   box.classList.toggle("sys", on);
@@ -157,6 +157,8 @@ function mqDrawLogo(box) {
 function mqAnimation(s) {
   if (s.event === "attract") return "/api/marquee/idle";
   if (s.event === "menu" && /^[a-z]+$/.test(s.item || "")) return "marquee-menu-" + s.item + ".gif";
+  // Uma tela do Matchmaker (o evento mm): o GIF que o fliperos-dmd desenha para o ZeDMD.
+  if (s.event === "mm" && /^[a-z]+$/.test(s.scene || "")) return "/api/marquee/mm";
   return "";
 }
 function mqDrawIdle(box) {

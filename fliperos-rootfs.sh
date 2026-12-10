@@ -304,6 +304,8 @@ ln -sfn /etc/systemd/system/fliperos-doflinx.service \
 # ZeDMD (DMD de LED open source): os mesmos eventos, desenhados pelo
 # fliperos-dmd. O dmdserver (libdmdutil) e o Pillow vem pelo Setup > Games > Extras.
 install -Dm755 "$src/config/fliperos-dmd" "$root/opt/fliperos/bin/fliperos-dmd"
+# As cenas do Matchmaker no ZeDMD (fliperos-dmd mm), carregadas pelo fliperos-dmd.
+install -Dm755 "$src/config/fliperos-dmd-mm" "$root/opt/fliperos/bin/fliperos-dmd-mm"
 # O logotipo escrito de cada sistema no marquee, da fonte do tema Arcadeflow
 # (que o Setup baixa: nada dele vem na imagem).
 install -Dm755 "$src/config/fliperos-syslogo" "$root/opt/fliperos/bin/fliperos-syslogo"

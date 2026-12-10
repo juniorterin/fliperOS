@@ -1,0 +1,800 @@
+#!/usr/bin/env python3
+# As cenas do Matchmaker no ZeDMD (128x32): cada tela do Matchmaker tem a sua
+# no marquee (fliperos-marquee mm EVENTO ...). O config/fliperos-dmd carrega
+# este arquivo (como o fliperos-syslogo) e passa a si mesmo: as fontes, a
+# fonte 5x7, o placar versus, os fogos do WIN! e o tempo do link vem dele.
+#
+#   connect                        conectando: o radar do SONAR varrendo
+#   update PCT [NUMERO]            o update antes de jogar online: a barra
+#   offline [MOTIVO]               sem servidor: o cabo cortado soltando faisca
+#   port open|relay                a porta UDP 51888: o cadeado aberto ou o relay
+#   hello APELIDO                  as boas-vindas: HI e o apelido entrando
+#   online JOGANDO PROCURANDO      o Matchmaker parado: quem joga e quem quer duelo
+#   game SISTEMA ROM [TITULO [N]]  o jogo sob o cursor, com N na sala dele
+#   notice party|duel|fist APELIDO TITULO [FT]   o aviso de party num favorito
+#   radar [PING...]                o mapa do SONAR: os gabinetes pelo ping
+#   ticker A|VA|VB|B|TITULO ...    os ultimos duelos do servidor
+#   card APELIDO TITULO [FT [PING]]   a carta do swipe virando
+#   fist APELIDO                   o punho dado: esperando o dele
+#   duel P1 P2 [FT]                as luvas se tocando e os dois nomes
+#   room APELIDO:PING:ok|wait|free ...   os lugares da sala
+#   countdown [N]                  3 2 1 FIGHT!
+#   transfer PCT [APELIDO]         a copia do jogo de quem abriu a party
+#   result win|lose|draw MEU DELE [RIVAL]   o resultado do duelo
+#   rematch me|them|both           a revanche: os lados trocando
+#   wo APELIDO                     W.O.: o outro saiu (o cabo puxado)
+#   streak N                       N vitorias seguidas: as chamas
+#
+# Toda cena devolve (abertura, quadros, uma_vez). O tempo de cada quadro e o
+# maior entre o da cena e o que o link do ZeDMD leva (dmd.link_ms): uma cena
+# que muda o painel inteiro anda mais devagar, mas nao trava.
+import math
+import random
+
+W, H = 128, 32
+BLACK = (0, 0, 0)
+P1, P2 = (139, 233, 253), (255, 184, 108)
+PINK, GREEN, YELLOW = (255, 121, 198), (80, 250, 123), (241, 250, 140)
+RED, PURPLE, WHITE = (255, 85, 85), (189, 147, 249), (248, 248, 242)
+GOLD, GREY, DIM = (255, 220, 80), (98, 114, 164), (40, 44, 70)
+PING_STEPS = (40, 80, 130)         # as faixas do ping (as do mmview): verde, amarelo, laranja; acima, vermelho
+
+dmd = None                         # o config/fliperos-dmd (frames() o poe aqui)
+
+
+# -- Pecas ---------------------------------------------------------------
+
+def mix(a, b, k):
+    k = max(0.0, min(1.0, k))
+    return tuple(int(round(a[i] + (b[i] - a[i]) * k)) for i in range(3))
+
+
+def canvas():
+    return dmd.canvas()
+
+
+def width(draw, text, f):
+    box = draw.textbbox((0, 0), text, font=f)
+    return box[2] - box[0]
+
+
+def fitting(draw, text, room, sizes=range(16, 7, -1)):
+    """A maior fonte em que text cabe em room pontos (None: nenhuma)."""
+    for size in sizes:
+        f = dmd.font(size)
+        if width(draw, text, f) <= room:
+            return f
+    return None
+
+
+def label(draw, text, room, y, color, x=None, sizes=range(16, 7, -1), right=False):
+    """text na maior fonte que cabe em room; sem nenhuma, na 5x7, cortado."""
+    f = fitting(draw, text, room, sizes)
+    if f is None:
+        while text and dmd.width57(text) > room:
+            text = text[:-1]
+        x = (W - dmd.width57(text)) // 2 if x is None else x - (dmd.width57(text) if right else 0)
+        dmd.text57(draw, text, x, y, color)
+        return
+    if right:
+        x -= width(draw, text, f)
+    dmd.draw_line(draw, text, f, y, color, x=x)
+
+
+def small(draw, text, x, y, color, right=False, center=False):
+    """A fonte 5x7 de pixel: sem o '#' e o '_' (o apelido sai sem a tag)."""
+    text = text.upper()
+    if center:
+        x -= dmd.width57(text) // 2
+    elif right:
+        x -= dmd.width57(text)
+    return dmd.text57(draw, text, x, y, color)
+
+
+def nick(text, most=10):
+    """O apelido como cabe no painel: sem a #tag, em maiusculas."""
+    return (text or '?').split('#', 1)[0].strip().upper()[:most] or '?'
+
+
+def seq(images, ms):
+    """Os quadros com o tempo de cada um: ms, ou o que o link leva, o maior."""
+    out, shown = [], None
+    for img in images:
+        data = img.tobytes()
+        need = dmd.link_ms(dmd.changed_pixels(shown, data)) if shown is not None else ms
+        out.append((data, max(ms, need)))
+        shown = data
+    return out
+
+
+def ping_level(ms):
+    if not isinstance(ms, int) or ms < 0:
+        return len(PING_STEPS) + 1
+    return sum(1 for s in PING_STEPS if ms >= s)
+
+
+def ping_color(ms):
+    level = ping_level(ms)
+    return GREY if level > len(PING_STEPS) else (GREEN, YELLOW, P2, RED)[level]
+
+
+def as_int(text, default=None):
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        return default
+
+
+def ping_bars(draw, x, y, ms):
+    """As 4 barrinhas do ping (8 de altura, 7 de largura): acesas conforme a faixa."""
+    level = ping_level(ms)
+    lit = 0 if level > len(PING_STEPS) else 4 - level
+    color = ping_color(ms)
+    for i in range(4):
+        h = 2 + i * 2
+        draw.rectangle((x + i * 2, y + 8 - h, x + i * 2, y + 7), fill=color if i < lit else DIM)
+
+
+# Os desenhos de pixel: cada letra e uma cor da paleta do desenho ('.' apagado).
+def sprite(draw, rows, x, y, palette, flip=False):
+    for dy, row in enumerate(rows):
+        n = len(row)
+        for dx, ch in enumerate(row):
+            if ch != '.':
+                draw.point((x + (n - 1 - dx if flip else dx), y + dy), fill=palette[ch])
+
+
+GLOVE = (                          # a luva de boxe, o punho para a direita
+    '...ooooo...',
+    '..oOOOOOo..',
+    '.oOOOOOOOo.',
+    'oOOOOOOOOOo',
+    'oOOOOOOOOOo',
+    'oOOOOOOOoOo',
+    'oOOOOOOOOo.',
+    '.oOOOOOOo..',
+    '..wwwwww...',
+    '..wWWWWw...',
+    '..wwwwww...',
+)
+FIST = (                           # o punho fechado, de frente (o punho dado)
+    '.oo.oo.oo..',
+    'oOOoOOoOOo.',
+    'oOOoOOoOOoo',
+    'oOOoOOoOOOo',
+    'oOOOOOOOOOo',
+    'oOOOOOOOOOo',
+    '.oOOOOOOOo.',
+    '..oOOOOOo..',
+    '..wwwwww...',
+    '..wWWWWw...',
+)
+CABINET = (                        # o gabinete (a copia: de um ao outro)
+    '.ooooooo.',
+    'oOOOOOOOo',
+    'oOsssssOo',
+    'oOsssssOo',
+    'oOsssssOo',
+    'oOOOOOOOo',
+    'ooOOOOOoo',
+    'oOObOrOOo',
+    'oOOOOOOOo',
+    'oOOOOOOOo',
+    'ooooooooo',
+)
+PERSON = (
+    '.oo.',
+    'oooo',
+    '.oo.',
+    'oooo',
+    'oooo',
+)
+LOCK_SHUT = (
+    '..ooo..',
+    '.o...o.',
+    '.o...o.',
+    'ooooooo',
+    'ooo.ooo',
+    'ooo.ooo',
+    'ooooooo',
+)
+LOCK_OPEN = (
+    '..ooo....',
+    '.o...o...',
+    '.o...o...',
+    '.....o...',
+    'ooooooo..',
+    'ooo.ooo..',
+    'ooo.ooo..',
+    'ooooooo..',
+)
+
+
+def glove_palette(color):
+    return {'o': mix(color, BLACK, 0.45), 'O': color, 'w': (150, 150, 160), 'W': WHITE}
+
+
+def person(draw, x, y, color):
+    sprite(draw, PERSON, x, y, {'o': color})
+
+
+# -- O radar do SONAR (o desenho do tools/marquee-logo-anim.py, sem o numpy) --
+
+def radar(draw, cx, cy, r, angle, blips=(), trail=1.6):
+    """O radar: a borda, o anel do meio e a cruz, o rastro do ponteiro (4
+    degraus) e os pontos acendendo quando o ponteiro passa por eles. blips:
+    (x, y, cor)."""
+    for y in range(int(cy - r), int(cy + r) + 1):
+        for x in range(int(cx - r), int(cx + r) + 1):
+            d = math.hypot(x - cx, y - cy)
+            if d > r or not (0 <= x < W and 0 <= y < H):
+                continue
+            if d > r - 1.0:
+                color = P1
+            else:
+                base = (40, 70, 110) if abs(d - r / 2) < 0.5 or x == int(cx) or y == int(cy) else (10, 14, 34)
+                behind = (angle - math.atan2(y - cy, x - cx)) % (2 * math.pi)
+                k = math.ceil(max(0.0, 1 - behind / trail) * 4) / 4
+                color = mix(base, (40, 200, 150), k * 0.85)
+            draw.point((x, y), fill=color)
+    tip = (cx + (r - 1) * math.cos(angle), cy + (r - 1) * math.sin(angle))
+    draw.line((cx, cy, tip[0], tip[1]), fill=(170, 255, 210))
+    for bx, by, color in blips:
+        behind = (angle - math.atan2(by - cy, bx - cx)) % (2 * math.pi)
+        k = math.ceil(max(0.0, 1 - behind / 2.4) * 4) / 4
+        if k > 0:
+            draw.rectangle((bx, by, bx + 1, by + 1), fill=mix((10, 14, 34), color, k))
+
+
+# -- A. Entrando / esperando ----------------------------------------------
+
+def connect(args):
+    """O radar girando a esquerda e CONNECTING com os pontinhos andando."""
+    images = []
+    steps = 24
+    for i in range(steps):
+        img, draw = canvas()
+        radar(draw, 15.5, 15.5, 13, 2 * math.pi * i / steps - math.pi / 2,
+              ((20, 8, PINK), (9, 20, YELLOW), (22, 21, WHITE)))
+        label(draw, 'CONNECTING', 90, 7, P1, x=34, sizes=range(11, 7, -1))
+        for n in range(3):
+            on = (i // 4) % 4 > n
+            draw.rectangle((36 + n * 6, 22, 37 + n * 6, 23), fill=GREEN if on else DIM)
+        images.append(img)
+    return (), seq(images, 80), False
+
+
+def bar(draw, x, y, w, h, k, color, shine=None):
+    """A barra de progresso: a moldura, o cheio e um brilho que corre no cheio."""
+    draw.rectangle((x, y, x + w - 1, y + h - 1), outline=GREY)
+    full = int(round((w - 4) * max(0.0, min(1.0, k))))
+    if full > 0:
+        draw.rectangle((x + 2, y + 2, x + 1 + full, y + h - 3), fill=color)
+        if shine is not None and full > 3:
+            sx = x + 2 + shine % (full + 6) - 3
+            for dx in range(3):
+                if x + 2 <= sx + dx <= x + 1 + full:
+                    draw.line((sx + dx, y + 2, sx + dx, y + h - 3), fill=mix(color, WHITE, 0.6 - dx * 0.2))
+
+
+def update(args):
+    pct = max(0, min(100, as_int(args[0] if args else 0, 0)))
+    title = 'UPDATE %s' % args[1] if len(args) > 1 and args[1].isdigit() else 'UPDATING'
+    images = []
+    for i in range(12):
+        img, draw = canvas()
+        label(draw, title, 84, 2, YELLOW, x=2, sizes=range(11, 7, -1))
+        small(draw, '%d%%' % pct, W - 2, 3, WHITE, right=True)
+        bar(draw, 2, 18, W - 4, 11, pct / 100, GREEN, shine=i * 6)
+        images.append(img)
+    return (), seq(images, 70), False
+
+
+def offline(args):
+    """O cabo cortado: as duas pontas e faiscas entre elas, OFFLINE piscando."""
+    reason = ' '.join(args).upper()[:20] or 'NO SERVER'
+    images = []
+    rng = random.Random(7)
+    for i in range(16):
+        img, draw = canvas()
+        # o cabo da esquerda e o plugue da direita, com o vao no meio
+        draw.line((0, 16, 10, 16), fill=GREY)
+        draw.rectangle((11, 13, 15, 19), fill=(150, 150, 160))
+        draw.line((16, 14, 18, 14), fill=WHITE)
+        draw.line((16, 18, 18, 18), fill=WHITE)
+        draw.rectangle((25, 13, 29, 19), fill=(150, 150, 160))
+        draw.line((30, 16, 36, 16), fill=GREY)
+        if i % 4 < 2:
+            for _ in range(5):
+                a = rng.random() * 2 * math.pi
+                d = 1 + rng.random() * 4
+                draw.point((21 + d * math.cos(a), 16 + d * math.sin(a)), fill=rng.choice((GOLD, WHITE, YELLOW)))
+        label(draw, 'OFFLINE', 86, 3, RED if i % 8 < 6 else mix(RED, BLACK, 0.6), x=40, sizes=range(14, 7, -1))
+        small(draw, reason, 40, 22, GREY)
+        images.append(img)
+    return (), seq(images, 90), False
+
+
+def port(args):
+    """O cadeado: aberto em verde (a porta 51888 aberta: direto) ou fechado em
+    ambar (o relay leva o jogo). Abre uma vez e fica."""
+    opened = (args[0] if args else '') == 'open'
+    color = GREEN if opened else P2
+    images = []
+    for i in range(10):
+        img, draw = canvas()
+        shape = LOCK_OPEN if opened and i >= 5 else LOCK_SHUT
+        layer, ldraw = canvas()     # o cadeado em dobro
+        sprite(ldraw, shape, 0, 0, {'o': color})
+        img.paste(layer.crop((0, 0, 9, 8)).resize((18, 16), 0), (6, 8))
+        label(draw, 'PORT 51888', 92, 3, WHITE, x=32, sizes=range(10, 7, -1))
+        word = ('OPEN' if i >= 5 else '....') if opened else 'RELAY'
+        label(draw, word, 92, 17, color, x=32, sizes=range(12, 7, -1))
+        images.append(img)
+    return (), seq(images, 90), True
+
+
+def hello(args):
+    """HI em cima e o apelido entrando da direita, com um brilho que passa."""
+    name = nick(args[0] if args else '', 12)
+    images = []
+    for i in range(18):
+        img, draw = canvas()
+        k = min(1.0, i / 8)
+        f = fitting(draw, name, W - 8, range(16, 8, -1)) or dmd.font(9)
+        nw = width(draw, name, f)
+        x = int(W - (W - (W - nw) // 2) * (1 - (1 - k) ** 3))
+        small(draw, 'HI', W // 2, 1, PINK, center=True)
+        dmd.draw_line(draw, name, f, 12, YELLOW, x=x)
+        if i >= 9:                  # o brilho passando pelo nome
+            sx = (W - nw) // 2 + (i - 9) * nw // 8
+            for y in range(12, 30):
+                for dx in (0, 1):
+                    p = img.getpixel((sx + dx, y)) if 0 <= sx + dx < W else BLACK
+                    if p != BLACK:
+                        img.putpixel((sx + dx, y), WHITE)
+        images.append(img)
+    return (), seq(images, 60), True
+
+
+# -- B. Na lista / no SONAR -----------------------------------------------
+
+def pages(texts, color, hold=1600):
+    """Paginas paradas trocadas pela varredura (o link nao acompanha um texto rolando)."""
+    shots = []
+    for text, c in texts:
+        img, draw = canvas()
+        label(draw, text, W - 4, 8, c or color, sizes=range(16, 8, -1))
+        shots.append(img.tobytes())
+    frames = []
+    for n, shot in enumerate(shots):
+        nxt = shots[(n + 1) % len(shots)]
+        frames.append((shot, hold))
+        if len(shots) > 1:
+            frames += dmd.sweep(shot, nxt, PINK)
+    return frames
+
+
+def online(args):
+    """O Matchmaker parado: quantos jogam (nas salas) e quantos querem duelo,
+    paginas com o bonequinho."""
+    playing, looking = as_int(args[0] if args else 0, 0), as_int(args[1] if len(args) > 1 else 0, 0)
+    shots = []
+    for count, word, color in ((playing, 'PLAYING', GREEN), (looking, 'WANT A DUEL', PINK)):
+        img, draw = canvas()
+        num = str(count)
+        big = dmd.font(20)
+        nw = width(draw, num, big)
+        f = fitting(draw, word, W - nw - 18, range(12, 7, -1)) or dmd.font(8)
+        ww = width(draw, word, f)
+        x = (W - (nw + 6 + ww + 9)) // 2
+        dmd.draw_line(draw, num, big, 6, color, x=x)
+        person(draw, x + nw + 4, 13, color)
+        dmd.draw_line(draw, word, f, 11, WHITE, x=x + nw + 11)
+        shots.append(img.tobytes())
+    frames = []
+    for n, shot in enumerate(shots):
+        frames.append((shot, 2200))
+        frames += dmd.sweep(shot, shots[1 - n], PINK)
+    return (), frames, False
+
+
+def badge(img, count):
+    """O selo da sala no canto de cima: o bonequinho e quantos estao nela."""
+    if count <= 0:
+        return img
+    img = img.copy()
+    from PIL import ImageDraw
+    draw = ImageDraw.Draw(img)
+    text = str(count)
+    w = dmd.width57(text) + 9
+    draw.rectangle((W - w - 2, 0, W - 1, 9), fill=BLACK)
+    draw.rectangle((W - w - 2, 0, W - 1, 9), outline=GREEN)
+    person(draw, W - w, 2, GREEN)
+    small(draw, text, W - 3, 2, GREEN, right=True)
+    return img
+
+
+def game(args):
+    """O jogo sob o cursor: a arte (ou o nome), com o selo da sala no canto."""
+    from PIL import Image
+    system, rom = (args + ['', ''])[:2]
+    title = args[2] if len(args) > 2 else ''
+    count = as_int(args[3] if len(args) > 3 else 0, 0)
+    base = dmd.show('select', system, rom, title)
+    out = []
+    for data, ms in base:
+        img = Image.frombytes('RGB', (W, H), data)
+        out.append((badge(img, count).tobytes(), ms))
+    return (), out, False
+
+
+def notice(args):
+    """O aviso de party num favorito (ou um punho recebido): um lampejo, o
+    titulo grande e quem chamou, PRESS 1 piscando. Fica o NOTICE_TIME."""
+    kind = args[0] if args else 'party'
+    who = nick(args[1] if len(args) > 1 else '')
+    title = dmd.clean(args[2]) if len(args) > 2 else ''
+    ft = as_int(args[3] if len(args) > 3 else None)
+    word, color = {'fist': ('DUEL?', PINK), 'duel': ('DUEL!', PINK)}.get(kind, ('PARTY!', GREEN))
+    from PIL import Image
+    flash = [(Image.new('RGB', (W, H), mix(color, BLACK, level)).tobytes(), 60) for level in (0.4, 0.75)]
+    images = []
+    for i in range(10):
+        img, draw = canvas()
+        f = dmd.font(14)
+        dmd.draw_line(draw, word, f, 0, color, x=2)
+        tag = 'FT%d' % ft if ft else ('FREE' if ft == 0 else '')
+        if tag:
+            small(draw, tag, W - 2, 2, P1, right=True)
+        right = W - 2 - (dmd.width57(tag) + 4 if tag else 0)
+        label(draw, who, right - 2 - width(draw, word, f) - 6, 3, YELLOW, x=right, right=True, sizes=range(10, 7, -1))
+        label(draw, title or '?', W - 4, 16, WHITE, sizes=range(9, 7, -1))
+        if i % 10 < 6:
+            small(draw, 'PRESS 1', W // 2, 25, GREEN, center=True)
+        images.append(img)
+    return flash, seq(images, 100), False
+
+
+def radar_map(args):
+    """O mapa do SONAR: cada gabinete online e um ponto a distancia do seu
+    ping (o mais perto, no meio), na cor da faixa; a direita, quantos estao
+    perto (abaixo de 80 ms)."""
+    pings = [p for p in (as_int(a) for a in args) if p is not None][:12]
+    cx, cy, r = 15.5, 15.5, 14
+    rng = random.Random(len(pings))
+    blips = []
+    for n, ms in enumerate(pings):
+        d = 3 + min(1.0, ms / 200) * (r - 5)
+        a = rng.random() * 2 * math.pi
+        blips.append((int(cx + d * math.cos(a)), int(cy + d * math.sin(a)), ping_color(ms)))
+    near = sum(1 for p in pings if p < PING_STEPS[1])
+    images = []
+    steps = 24
+    for i in range(steps):
+        img, draw = canvas()
+        radar(draw, cx, cy, r, 2 * math.pi * i / steps - math.pi / 2, blips)
+        dmd.draw_line(draw, str(near), dmd.font(18), 3, GREEN, x=36)
+        x = 36 + width(draw, str(near), dmd.font(18)) + 4
+        small(draw, 'NEAR', x, 4, WHITE)
+        small(draw, '%d ONLINE' % len(pings), x, 14, GREY)
+        if pings:
+            small(draw, 'BEST %dMS' % min(pings), 36, 24, ping_color(min(pings)))
+        images.append(img)
+    return (), seq(images, 80), False
+
+
+def ticker(args):
+    """Os ultimos duelos (A|VITORIAS_A|VITORIAS_B|B|TITULO cada um): o placar
+    como num jornal de esportes, uma pagina por duelo, trocadas pela varredura."""
+    shots = []
+    for item in args[:8]:
+        parts = (item.split('|') + [''] * 5)[:5]
+        a, va, vb, b, title = parts
+        img, draw = canvas()
+        f = dmd.font(9)
+        score = '%s x %s' % (va or '0', vb or '0')
+        sw = width(draw, score, f)
+        dmd.draw_line(draw, score, f, 2, WHITE, x=(W - sw) // 2)
+        room = (W - sw) // 2 - 4
+        label(draw, nick(a, 8), room, 3, P1, x=1, sizes=range(9, 7, -1))
+        label(draw, nick(b, 8), room, 3, P2, x=W - 1, right=True, sizes=range(9, 7, -1))
+        draw.line((8, 14, W - 9, 14), fill=DIM)
+        label(draw, dmd.clean(title) or '?', W - 4, 18, YELLOW, sizes=range(10, 7, -1))
+        shots.append(img.tobytes())
+    if not shots:
+        return (), dmd.text_frames('NO DUELS YET', GREY), False
+    frames = []
+    for n, shot in enumerate(shots):
+        frames.append((shot, 2500))
+        if len(shots) > 1:
+            frames += dmd.sweep(shot, shots[(n + 1) % len(shots)], P1)
+    return (), frames, False
+
+
+# -- C. Duelo / party ----------------------------------------------------
+
+def card(args):
+    """A carta do swipe virando (de lado para de frente, uma vez) e parada:
+    o apelido do dono, o jogo, o FT e o ping."""
+    from PIL import Image
+    who = nick(args[0] if args else '')
+    title = dmd.clean(args[1]) if len(args) > 1 else ''
+    ft = as_int(args[2] if len(args) > 2 else None)
+    rtt = as_int(args[3] if len(args) > 3 else None)
+    face, draw = canvas()
+    draw.rectangle((0, 0, W - 1, H - 1), outline=PURPLE)
+    label(draw, who, W - 44, 3, YELLOW, x=4, sizes=range(10, 7, -1))
+    tag = 'FREE' if ft == 0 else 'FT%d' % (ft or 5)
+    small(draw, tag, W - 4, 4, P1, right=True)
+    if rtt is not None:
+        ping_bars(draw, W - 34, 3, rtt)
+    label(draw, title or '?', W - 8, 17, WHITE, sizes=range(10, 7, -1))
+    back, bdraw = canvas()
+    bdraw.rectangle((0, 0, W - 1, H - 1), outline=PURPLE)
+    for x in range(4, W - 4, 6):
+        for y in range(4, H - 4, 6):
+            bdraw.point((x + (y // 6) % 2 * 3, y), fill=mix(PURPLE, BLACK, 0.5))
+    images = []
+    steps = 8
+    for i in range(steps + 1):
+        k = math.cos(math.pi * i / steps)       # 1 (as costas) .. -1 (a frente)
+        src = back if k > 0 else face
+        w = max(1, int(round(W * abs(k))))
+        img = Image.new('RGB', (W, H))
+        img.paste(src.resize((w, H), 0), ((W - w) // 2, 0))
+        images.append(img)
+    return (), seq(images, 45), True
+
+
+def fist(args):
+    """O punho dado: o punho pulsando (2 tamanhos) e WAITING com o apelido do outro."""
+    who = nick(args[0] if args else '')
+    images = []
+    for i in range(12):
+        img, draw = canvas()
+        big = i % 6 < 3
+        layer, ldraw = canvas()
+        sprite(ldraw, FIST, 0, 0, glove_palette(PINK))
+        piece = layer.crop((0, 0, 11, 10))
+        if big:
+            piece = piece.resize((22, 20), 0)
+            img.paste(piece, (4, 6))
+        else:
+            piece = piece.resize((18, 16), 0)
+            img.paste(piece, (6, 8))
+        dots = '.' * (i // 3 % 4)
+        label(draw, 'WAITING' + dots, 92, 4, PINK, x=32, sizes=range(10, 7, -1))
+        small(draw, 'FOR ' + who, 32, 21, YELLOW)
+        images.append(img)
+    return (), seq(images, 110), False
+
+
+def duel(args):
+    """DUEL!: as luvas (em dobro) entram pelos lados e se tocam no meio (um
+    lampejo e faiscas), DUEL! embaixo delas, os nomes nos lados na cor do
+    jogador e o FT embaixo de cada nome. Uma vez e fica."""
+    left, right = nick(args[0] if args else 'P1', 9), nick(args[1] if len(args) > 1 else 'P2', 9)
+    ft = as_int(args[2] if len(args) > 2 else None)
+    tag = 'FREE' if ft == 0 else ('FT%d' % ft if ft else '')
+    gloves = {}
+    for side, color in ((0, P1), (1, P2)):
+        layer, ldraw = canvas()
+        sprite(ldraw, GLOVE, 0, 0, glove_palette(color), flip=side == 1)
+        gloves[side] = layer.crop((0, 0, len(GLOVE[0]), len(GLOVE))).resize((22, 22), 0)
+    room = W // 2 - 24
+    images = []
+    for i in range(18):
+        img, draw = canvas()
+        k = min(1.0, i / 6)
+        k = 1 - (1 - k) ** 2
+        img.paste(gloves[0], (int(-22 + (W // 2 - 22 + 22) * k), 1))
+        img.paste(gloves[1], (int(W - (W - W // 2) * k), 1))
+        if i in (6, 7):                 # o toque: faiscas douradas em volta do meio
+            for a in range(10):
+                ang = a * math.pi / 5
+                for d in ((7, 10) if i == 6 else (11, 13)):
+                    draw.point((W // 2 + d * math.cos(ang), 11 + d * math.sin(ang) * 0.8), fill=GOLD if i == 6 else YELLOW)
+        if i >= 7:
+            label(draw, left, room, 4, P1, x=2, sizes=range(11, 7, -1))
+            label(draw, right, room, 4, P2, x=W - 2, right=True, sizes=range(11, 7, -1))
+            if tag:
+                small(draw, tag, 2, 20, GREY)
+                small(draw, tag, W - 2, 20, GREY, right=True)
+            if i % 4 < 3 or i >= 12:
+                small(draw, 'DUEL!', W // 2, 25, GOLD, center=True)
+        images.append(img)
+    return (), seq(images, 55), True
+
+
+def room(args):
+    """Os lugares da sala, um por linha (ate 4): P1 o apelido na cor do lado,
+    as barrinhas e o ping; um lugar vazio pisca os tracinhos; quem nao esta
+    pronto fica mais apagado."""
+    slots = []
+    for item in args[:4]:
+        name, rtt, state = (item.split(':') + ['', ''])[:3]
+        slots.append((nick(name, 10), rtt if rtt == 'you' else as_int(rtt), state or 'wait'))
+    if not slots:
+        slots = [('?', None, 'wait')]
+    colors = (P1, P2, PINK, GREEN)
+    rows = len(slots)
+    pitch = 32 // max(rows, 2)
+    images = []
+    for i in range(8):
+        img, draw = canvas()
+        for n, (name, rtt, state) in enumerate(slots):
+            y = n * pitch + (pitch - 7) // 2
+            color = colors[n]
+            small(draw, 'P%d' % (n + 1), 1, y, mix(color, BLACK, 0.3))
+            if state == 'free':
+                for d in range(8):
+                    on = (i + d) % 8 < 4
+                    draw.point((16 + d * 4, y + 3), fill=GREY if on else DIM)
+                continue
+            shade = color if state == 'ok' else mix(color, BLACK, 0.45)
+            small(draw, name, 16, y, shade)
+            if rtt == 'you':            # (o lugar deste gabinete: sem ping)
+                small(draw, 'YOU', W - 2, y, PINK, right=True)
+                continue
+            ping_bars(draw, W - 38, y - 1, rtt)
+            small(draw, ('%d' % rtt if rtt is not None else '--') + 'MS', W - 2, y, ping_color(rtt), right=True)
+        images.append(img)
+    return (), seq(images, 140), False
+
+
+def countdown(args):
+    """3 2 1 FIGHT!: cada numero entra grande e encolhe, e FIGHT! acende num
+    lampejo dourado. Uma vez; fica o FIGHT!."""
+    from PIL import Image
+    start = max(1, min(9, as_int(args[0] if args else 3, 3)))
+    images = []
+    for n in range(start, 0, -1):
+        for size in (30, 26, 23, 21, 21, 21, 21, 20):
+            img, draw = canvas()
+            f = dmd.font(size)
+            text = str(n)
+            box = draw.textbbox((0, 0), text, font=f)
+            dmd.draw_line(draw, text, f, (H - (box[3] - box[1])) // 2, P1 if n % 2 else P2)
+            images.append(img)
+    images.append(Image.new('RGB', (W, H), GOLD))
+    images.append(Image.new('RGB', (W, H), mix(GOLD, BLACK, 0.6)))
+    img, draw = canvas()
+    f = dmd.font(22)
+    box = draw.textbbox((0, 0), 'FIGHT!', font=f)
+    dmd.draw_line(draw, 'FIGHT!', f, (H - (box[3] - box[1])) // 2, GOLD)
+    images.append(img)
+    return (), seq(images, 110), True
+
+
+# -- D. Depois do jogo -----------------------------------------------------
+
+def transfer(args):
+    """A copia do jogo: o gabinete de quem abriu, as setas andando ate o
+    deste, a barra e a porcentagem."""
+    pct = max(0, min(100, as_int(args[0] if args else 0, 0)))
+    who = nick(args[1] if len(args) > 1 else '', 8)
+    pal_a = {'o': GREY, 'O': mix(GREY, BLACK, 0.4), 's': P2, 'b': PINK, 'r': P1}
+    pal_b = {'o': GREY, 'O': mix(GREY, BLACK, 0.4), 's': P1, 'b': PINK, 'r': P1}
+    images = []
+    for i in range(12):
+        img, draw = canvas()
+        sprite(draw, CABINET, 2, 1, pal_a)
+        sprite(draw, CABINET, W - 11, 1, pal_b)
+        for a in range(8):
+            x = 18 + a * 12
+            on = (a - i) % 8 < 3
+            draw.polygon([(x, 3), (x + 4, 6), (x, 9)], fill=GREEN if on else DIM)
+        small(draw, who, 2, 15, GREY)
+        small(draw, 'YOU', W - 2, 15, PINK, right=True)
+        small(draw, '%d%%' % pct, W // 2, 15, WHITE, center=True)
+        bar(draw, 2, 24, W - 4, 8, pct / 100, GREEN, shine=i * 8)
+        images.append(img)
+    return (), seq(images, 80), False
+
+
+def result(args):
+    """O resultado: na vitoria, o WIN! do first to com os fogos (dmd.win_frames)
+    e o placar; na derrota, GG cinza e o placar; no empate, DRAW."""
+    verdict = args[0] if args else 'none'
+    mine, theirs = as_int(args[1] if len(args) > 1 else 0, 0), as_int(args[2] if len(args) > 2 else 0, 0)
+    rival = nick(args[3] if len(args) > 3 else '', 10)
+    if verdict == 'win':
+        flash, frames = dmd.win_frames('YOU', '1')
+        score = '%d x %d' % (mine, theirs)
+        img, draw = canvas()
+        f = dmd.font(20)
+        dmd.draw_line(draw, score, f, 2, WHITE)
+        small(draw, 'VS ' + rival, W // 2, 24, P2, center=True)
+        hold = img.tobytes()
+        return flash, frames + [(hold, 2000)] + dmd.sweep(hold, frames[0][0], GOLD), False
+    word, color = ('DRAW', PURPLE) if verdict == 'draw' else ('GG', GREY)
+    images = []
+    for i in range(12):
+        img, draw = canvas()
+        f = dmd.font(22)
+        dmd.draw_line(draw, word, f, 2, color if i < 2 or verdict == 'draw' else mix(color, WHITE, 0.15), x=4)
+        sc = '%d x %d' % (mine, theirs)
+        label(draw, sc, 60, 3, WHITE, x=W - 3, right=True, sizes=range(14, 8, -1))
+        small(draw, 'VS ' + rival, W - 3, 22, P2, right=True)
+        images.append(img)
+    return (), seq(images, 120), False
+
+
+def rematch(args):
+    """REMATCH?: os dois lados trocando de lugar (as setas indo e voltando) e
+    quem ja pediu: me (WAITING), them (THEY WANT IT, piscando) ou both (GO!)."""
+    who = args[0] if args else 'me'
+    images = []
+    for i in range(16):
+        img, draw = canvas()
+        k = (math.sin(i / 16 * 2 * math.pi) + 1) / 2
+        ax = int(4 + k * 18)
+        bx = int(W - 12 - k * 18)
+        draw.rectangle((ax, 3, ax + 7, 10), fill=P1)
+        draw.rectangle((bx, 3, bx + 7, 10), fill=P2)
+        label(draw, 'REMATCH?', 60, 2, WHITE, sizes=range(11, 7, -1))
+        if who == 'both':
+            text, color, blink = 'GO!', GREEN, False
+        elif who == 'them':
+            text, color, blink = 'THEY WANT IT - PRESS 1', PINK, True
+        else:
+            text, color, blink = 'WAITING FOR THEM', GREY, False
+        if not blink or i % 8 < 5:
+            small(draw, text, W // 2, 22, color, center=True)
+        images.append(img)
+    return (), seq(images, 90), False
+
+
+def wo(args):
+    """W.O.: o outro saiu (o cabo puxado). W.O. grande em dourado e quem leva."""
+    who = nick(args[0] if args else '', 12)
+    images = []
+    for i in range(10):
+        img, draw = canvas()
+        f = dmd.font(20)
+        dmd.draw_line(draw, 'W.O.', f, 0, GOLD if i % 10 < 7 else mix(GOLD, BLACK, 0.5), x=3)
+        small(draw, who, W - 3, 5, YELLOW, right=True)
+        small(draw, 'WINS', W - 3, 15, GREEN, right=True)
+        small(draw, 'THE OTHER SIDE LEFT', W // 2, 25, GREY, center=True)
+        images.append(img)
+    return (), seq(images, 120), False
+
+
+def streak(args):
+    """N vitorias seguidas: o numero grande e as chamas subindo embaixo."""
+    n = max(2, as_int(args[0] if args else 2, 2))
+    rng = random.Random(3)
+    fire = [rng.random() for _ in range(W)]
+    images = []
+    for i in range(16):
+        img, draw = canvas()
+        for x in range(W):
+            h = int(4 + 5 * (0.5 + 0.5 * math.sin(i * 0.8 + fire[x] * 6.3)) * (0.6 + 0.4 * fire[(x + i) % W]))
+            for d in range(h):
+                draw.point((x, H - 1 - d), fill=mix(GOLD, RED, d / max(1, h)) if d < h - 1 else mix(RED, BLACK, 0.4))
+        f = dmd.font(18)
+        num = str(n)
+        nw = width(draw, num, f)
+        x0 = (W - (nw + 4 + dmd.width57('WINS IN A ROW'))) // 2
+        dmd.draw_line(draw, num, f, 1, GOLD, x=x0)
+        small(draw, 'WINS', x0 + nw + 4, 2, WHITE)
+        small(draw, 'IN A ROW', x0 + nw + 4, 11, WHITE)
+        images.append(img)
+    return (), seq(images, 70), False
+
+
+SCENES = {
+    'connect': connect, 'update': update, 'offline': offline, 'port': port, 'hello': hello,
+    'online': online, 'game': game, 'notice': notice, 'radar': radar_map, 'ticker': ticker,
+    'card': card, 'fist': fist, 'duel': duel, 'room': room, 'countdown': countdown,
+    'transfer': transfer, 'result': result, 'rematch': rematch, 'wo': wo, 'streak': streak,
+}
+
+
+def frames(module, event, args):
+    """(abertura, quadros, uma_vez) da cena; None se ela nao existe."""
+    global dmd
+    dmd = module
+    scene = SCENES.get(event)
+    return scene(list(args)) if scene else None

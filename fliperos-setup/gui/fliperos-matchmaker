@@ -182,6 +182,12 @@ CHECKS = 64
 REPORT_REASONS = (("cheat", "CHEATING"), ("quit", "LEFT ON PURPOSE"), ("name", "OFFENSIVE NAME"))
 REPORT_ANSWERS = {"sent": "REPORT SENT", "again": "YOU REPORTED THEM TODAY", "limit": "TOO MANY REPORTS TODAY",
                   "stranger": "YOU DID NOT PLAY THEM", "bad": "COULD NOT REPORT"}
+# O marquee no Matchmaker (marquee_tick): uma cena por tela. Cenas curtas
+# (as boas-vindas, o punho dado, a porta) ficam MARQUEE_HOLD s; o parado
+# troca de cena a cada MARQUEE_TURN s; as porcentagens andam de MARQUEE_PCT;
+# a mesma cena com outros numeros vai no maximo a cada MARQUEE_EVERY s; o 3 2
+# 1 FIGHT! entra nos ultimos COUNTDOWN s antes do jogo.
+MARQUEE_HOLD, MARQUEE_TURN, MARQUEE_PCT, MARQUEE_EVERY, COUNTDOWN = 3.0, 10.0, 5, 1.0, 3
 ESC_TWIN = 0.05         # o "esc" que vem colado ao botao 2 e o mesmo aperto do Esc do teclado
 
 
@@ -450,6 +456,10 @@ class Matchmaker(fefront.Frontend):
         self.swipe_down = None          # (o ultimo quadro das cartas, quando) descendo ao voltar a lista
         self.fists_in = {}              # id -> a carta de quem deu o punho neste gabinete (WANTS A DUEL)
         self.fists_out = {}             # card_key -> quando este gabinete deu o punho nela
+        # O marquee (marquee_tick): a ultima cena mandada e quando, o punho dado
+        # (apelido, quando), a hora em que conectou (as boas-vindas) e o caminho da sala.
+        self.mm_sent, self.mm_sent_at = None, 0.0
+        self.mm_fist, self.mm_hello, self.mm_online, self.mm_path = None, None, False, None
         self.cards_next = 0.0           # quando pedir as cartas de novo (nas cartas)
         self.duel = None                # a tela DUEL!: {"since", "p1", "p2", "game", "ft"}
         # Entrou por um aviso ou pelo ONLINE do frontend: nada da sala, a tela
@@ -1397,10 +1407,15 @@ class Matchmaker(fefront.Frontend):
         members = sorted(lob.get("members") or [], key=lambda m: m.get("first", m.get("number", 0)))
         names = [re.sub(r"[^A-Za-z0-9 -]", "", m.get("name") or "")[:12] for m in members] + ["", ""]
         path = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", FT_FILE)
+        # A rede (o pior ping da party): as barrinhas no placar do marquee (versus_net).
+        rtt = p.state().get("rtt")
+        net = "" if not isinstance(rtt, (int, float)) else "good" if rtt < 80 else "ok" if rtt < 130 else "bad"
         try:
             with open(path + ".tmp", "w", encoding="utf-8") as f:
                 f.write("versus_ft=%d\nversus_p1=%s\nversus_p2=%s\nversus_side=%d\nversus_game=%s\n"
                         % (n, names[0], names[1], lob.get("first") or 1, g["Name"]))
+                if net:
+                    f.write("versus_net=%s\n" % net)
             os.replace(path + ".tmp", path)
         except OSError:
             return None
@@ -1546,6 +1561,7 @@ class Matchmaker(fefront.Frontend):
         if self.online is None or not isinstance(card.get("id"), int):
             return
         self.fists_out[card_key(card)] = time.monotonic()
+        self.mm_fist = (self.mm_nick(card), time.monotonic())      # (o marquee: WAITING por ele)
         self.online.send({"t": "duel", "op": "fist", "to": card["id"], "game": card.get("game")})
 
     def swipe_game(self, card):
@@ -2867,6 +2883,7 @@ class Matchmaker(fefront.Frontend):
         if self.quit_at is not None and now >= self.quit_at:
             self.launching = True           # o "go" do laco: act devolve "quit"
         self.tick_rest(now)
+        self.marquee_tick(now)
 
     def take_messages(self, now):
         """O que o servidor mandou: cada mensagem para quem cuida dela."""
@@ -2980,6 +2997,176 @@ class Matchmaker(fefront.Frontend):
         if self.duel is not None:
             # DUEL!: as luvas entram e se tocam, os dois nomes, o jogo e o FT (a sala por baixo).
             self.mmv.draw_duel(self, self.back, now)
+
+    # ── O marquee: a cena de cada tela (fliperos-marquee mm, config/fliperos-dmd-mm) ──
+    def marquee_idle(self, now, active):
+        """O frontend parado: aqui o marquee nao vai ao protetor de tela, ele
+        passa as cenas do Matchmaker parado (marquee_scene)."""
+        if active:
+            self.last_input = now
+        self.idle = bool(fefront.IDLE_SECONDS) and now - self.last_input >= fefront.IDLE_SECONDS
+
+    @staticmethod
+    def mm_nick(p):
+        return str((p or {}).get("nick") or "?")
+
+    @staticmethod
+    def mm_ping(rtt):
+        """O ping arredondado (10 ms): a cena nao volta a cada medida nova."""
+        return str(int(round(rtt / 10.0)) * 10) if isinstance(rtt, (int, float)) and not isinstance(rtt, bool) else ""
+
+    def marquee_scene(self, now):
+        """A cena do marquee para a tela de agora (uma tupla: a cena e os
+        argumentos do fliperos-dmd-mm), ou None: a tela nao tem cena e o
+        marquee fica com o logotipo do sistema, como no frontend."""
+        s = self.screen
+        if s in ("loading", "checking"):
+            return ("connect",)
+        if s in ("updating", "updated"):
+            pct = 100 if s == "updated" else int((self.upd or {}).get("pct") or 0) // MARQUEE_PCT * MARQUEE_PCT
+            need = (self.update_info or {}).get("latest")
+            return ("update", str(pct)) + ((str(need),) if isinstance(need, int) else ())
+        if s == "offline":
+            return ("offline", self.mmv.OFFLINE_TEXT.get(self.offline, self.mmv.OFFLINE_TEXT["server"])[0])
+        if self.duel is not None:
+            d = self.duel
+            return ("duel", self.mm_nick(d["p1"]), self.mm_nick(d["p2"]), str(d.get("ft", DUEL_FT)))
+        if s == "room":
+            return self.room_scene(now)
+        if s == "transfer":
+            tr = self.transfer_view()
+            done, total = tr.get("progress") or (0, 0)
+            pct = int(100 * done / total) // MARQUEE_PCT * MARQUEE_PCT if total else 0
+            return ("transfer", str(pct), self.mm_nick(tr.get("host")))
+        if s == "result" and self.outcome is not None:
+            return self.result_scene(now)
+        if s == "swipe":
+            nick, at = self.mm_fist or (None, -MARQUEE_HOLD)
+            if now - at < MARQUEE_HOLD:
+                return ("fist", nick)
+            cards = self.swipe_cards()
+            if not cards:
+                return None
+            c = cards[0]
+            ft = c.get("ft") if isinstance(c.get("ft"), int) else DUEL_FT
+            return ("card", self.mm_nick(c), self.game_title(c.get("game")) or "", str(ft), self.mm_ping(c.get("rtt")))
+        if s not in ("home", "lobby"):
+            return None
+        if self.fav_notice is not None:
+            m = self.fav_notice["msg"]
+            kind = "fist" if m.get("kind") == "fist" else "duel" if m.get("ft") is not None else "party"
+            ft = m.get("ft")
+            return ("notice", kind, self.mm_nick(m.get("host")), self.game_title(m.get("game")) or "",
+                    str(ft) if isinstance(ft, int) else "")
+        if self.mm_hello is not None and now - self.mm_hello < MARQUEE_HOLD:
+            return ("hello", self.my_nick())
+        if s == "home" and self.card is not None:
+            g = self.card["game"]
+            players = self.counts_of(g).get("players", 0)
+            return ("game", g["_system"]["key"], g.get("Name", ""), self.fd.short_title(g), str(players or 0))
+        if s == "home" and self.idle and self.overlay is None:
+            # O Matchmaker parado: quem joga, o mapa do SONAR e os ultimos duelos, MARQUEE_TURN s cada.
+            turn = int((now - self.last_input) / MARQUEE_TURN) % 3
+            if turn == 0:
+                counts = list((self.snap.get("counts") or {}).values())
+                return ("online", str(sum(c.get("players", 0) for c in counts)),
+                        str(sum(c.get("looking", 0) for c in counts)))
+            if turn == 1:
+                return ("radar",) + tuple(self.mm_ping(r) for r in self.online_pings())
+            return ("ticker",) + tuple(self.ticker_item(d) for d in self.snap.get("results") or [])
+        return None
+
+    def ticker_item(self, d):
+        """Um duelo do ticker (o "results" do servidor): A|VITORIAS_A|VITORIAS_B|B|TITULO."""
+        score = d.get("score") if isinstance(d.get("score"), list) and len(d["score"]) == 2 else [0, 0]
+        return "%s|%s|%s|%s|%s" % (self.mm_nick({"nick": d.get("p1")}), score[0], score[1],
+                                   self.mm_nick({"nick": d.get("p2")}), self.game_title(d.get("game")) or "")
+
+    def online_pings(self):
+        """O ping deste gabinete a cada um que aparece (feping, peer_pings), um por gabinete."""
+        me, seen, out = self.me_id(), set(), []
+        people = [p for players in (self.snap.get("rooms") or {}).values() for p in players or ()]
+        people += [p for p in self.snap.get("looking") or () if isinstance(p, dict)]
+        for p in people:
+            if isinstance(p, dict) and p.get("id") != me and p.get("id") not in seen \
+                    and isinstance(p.get("rtt"), (int, float)) and not isinstance(p.get("rtt"), bool):
+                seen.add(p.get("id"))
+                out.append(p["rtt"])
+        return out
+
+    def room_scene(self, now):
+        """A sala: o caminho (a porta aberta ou o relay) por MARQUEE_HOLD s
+        quando ele se acha, o 3 2 1 FIGHT! nos ultimos COUNTDOWN s e, no resto, os lugares."""
+        view = self.room_view()
+        path = view.get("path")
+        if path is not None and (self.mm_path or (None,))[0] != path:
+            self.mm_path = (path, now)
+        if self.mm_path is not None and now - self.mm_path[1] < MARQUEE_HOLD:
+            return ("port", "open" if self.mm_path[0] == "direct" else "relay")
+        left = view.get("left")
+        if view.get("status") == "starting" and isinstance(left, (int, float)) and left <= COUNTDOWN:
+            return ("countdown", str(COUNTDOWN))
+        slots = []
+        for row in view["rows"]:
+            if row.get("kind") != "slot":
+                continue
+            if row.get("free"):
+                slots.append("::free")
+                continue
+            q = row.get("player") or {}
+            name = self.mm_nick(q).replace(":", "")
+            ping = "you" if row.get("you") else self.mm_ping(q.get("rtt"))
+            slots.append("%s:%s:%s" % (name, ping, "ok" if row.get("ready") else "wait"))
+        return ("room",) + tuple(slots)
+
+    def result_scene(self, now):
+        """O resultado: W.O. quando o outro saiu, a revanche pedida (por um ou
+        pelos dois) e, no resto, a vitoria ou o GG; uma sequencia de vitorias
+        (o matchmaker.json "streak") se alterna com a vitoria."""
+        v = self.outcome_view()
+        o = self.outcome
+        if v["verdict"] in ("win", "lose", "draw") and not o.get("streak_counted"):
+            o["streak_counted"] = True
+            self.cfg["streak"] = (int(self.cfg.get("streak") or 0) + 1) if v["verdict"] == "win" else 0
+            write_json(CONFIG, self.cfg)
+        if v["counted"] == "they_left":
+            return ("wo", self.my_nick())
+        if v["me"] or v["them"]:
+            return ("rematch", "both" if v["me"] and v["them"] else "me" if v["me"] else "them")
+        if v["verdict"] == "none":
+            return None
+        streak = int(self.cfg.get("streak") or 0)
+        if v["verdict"] == "win" and streak >= 2 and int((now - o["since"]) / MARQUEE_TURN) % 2:
+            return ("streak", str(streak))
+        return ("result", v["verdict"], str(v["score"][0]), str(v["score"][1]), self.mm_nick(v.get("rival")))
+
+    def marquee_tick(self, now):
+        """A cena da tela vai ao marquee quando muda (a mesma cena com outros
+        numeros, no maximo a cada MARQUEE_EVERY s); sem cena, o logotipo do
+        sistema de volta."""
+        if self.screen != "home":
+            self.last_input = now           # (o parado so conta na lista)
+        if self.status() == "online" and not self.mm_online:
+            self.mm_online, self.mm_hello = True, now      # (conectou: as boas-vindas)
+        if self.shot:
+            return
+        scene = self.marquee_scene(now)
+        sent = self.mm_sent
+        if scene == sent:
+            return
+        if scene is not None and sent is not None and scene[0] == sent[0] and now - self.mm_sent_at < MARQUEE_EVERY:
+            return
+        self.mm_sent, self.mm_sent_at = scene, now
+        if scene is None:
+            if self.screen in ("home", "lobby"):
+                self.marquee_logo((self.category() or {}).get("name", ""), "", 1)
+            return
+        try:
+            subprocess.Popen([fefront.PIXELCADE_TOOL, "bg", "mm"] + [str(a) for a in scene],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        except OSError:
+            pass
 
     # ── O update antes de jogar online ──
     def update_needed(self):

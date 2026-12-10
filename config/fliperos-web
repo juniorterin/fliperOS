@@ -112,7 +112,8 @@ API (JSON; tudo menos o login pede a sessao, o cookie fliperos_session):
     GET  /overlay/marquee?key=  a pagina do OBS; /api/overlay/state, /art,
                       /logo?name= e /idle (sem login, pela chave); com login,
                       /api/marquee/logo?name= (o logotipo do sistema, PNG) e
-                      /api/marquee/idle (a animacao do ZeDMD parado, GIF)
+                      /api/marquee/idle (a animacao do ZeDMD parado, GIF);
+                      /mm e /api/marquee/mm: a cena do Matchmaker de agora (GIF)
     GET  /overlay/live?key=&fps=  a tela ao vivo para o OBS; POST
                       /api/overlay/offer?key= {"fps", "sdp"} (sem login, pela chave)
     GET  /overlay/input?key=&players=1,2  o controle para o OBS; pela chave:
@@ -3384,6 +3385,39 @@ DMD = ENV("FLIPEROS_DMD", BIN + "/fliperos-dmd")
 SYSLOGO = ENV("FLIPEROS_SYSLOGO", BIN + "/fliperos-syslogo")
 # A animacao que o ZeDMD toca com o frontend parado (config/zedmd-fliperos.gif).
 IDLE_GIF = ENV("FLIPEROS_IDLE_GIF", "/usr/local/share/fliperos/pixelcade/zedmd-fliperos.gif")
+# A cena do Matchmaker no marquee (o evento mm): o GIF que o fliperos-dmd
+# desenharia no ZeDMD (DMD_GIF), feito uma vez por evento.
+MM_GIF_SECONDS = 20
+_mm_gif = {"key": None, "data": None}
+
+
+def mm_animation(state):
+    """O GIF da cena mm do estado do marquee (scene, mm_args separados por
+    tab), ou None. O ultimo fica guardado pela hora do evento."""
+    scene = state.get("scene", "")
+    if state.get("event") != "mm" or not re.fullmatch(r"[a-z]{1,20}", scene):
+        return None
+    key = (state.get("time"), scene, state.get("mm_args", ""))
+    if _mm_gif["key"] == key:
+        return _mm_gif["data"]
+    args = state.get("mm_args", "").split("\t") if state.get("mm_args") else []
+    fd, path = tempfile.mkstemp(prefix="fliperos-mm-", suffix=".gif")
+    os.close(fd)
+    data = None
+    try:
+        subprocess.run([DMD, "mm", scene] + args, env=dict(os.environ, DMD_GIF=path), timeout=MM_GIF_SECONDS,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with open(path, "rb") as f:
+            data = f.read(8 << 20) or None
+    except (OSError, subprocess.SubprocessError):
+        data = None
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    _mm_gif.update(key=key, data=data)
+    return data
 ART_TYPES = {".png": "image/png", ".gif": "image/gif", ".webp": "image/webp", ".jpg": "image/jpeg",
              ".jpeg": "image/jpeg"}
 
@@ -5269,7 +5303,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.lab_login(parse_qs(url.query))
         if not url.path.startswith("/api/"):
             return self.send(404, {"error": "not found"})
-        if url.path in ("/api/overlay/state", "/api/overlay/art", "/api/overlay/logo", "/api/overlay/idle"):
+        if url.path in ("/api/overlay/state", "/api/overlay/art", "/api/overlay/logo", "/api/overlay/idle",
+                        "/api/overlay/mm"):
             return self.overlay_data(url)
         if url.path in ("/api/overlay/input/events", "/api/overlay/input/css"):
             if not overlay_allowed(parse_qs(url.query)):
@@ -5540,6 +5575,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.system_logo((query.get("name") or [""])[0], (query.get("system") or [""])[0] == "1")
         if url.path == "/api/marquee/idle":
             return self.idle_animation()
+        if url.path == "/api/marquee/mm":
+            return self.mm_gif()
         if url.path == "/api/marquee/state":
             # O estado do marquee para a previa do painel (Status), pelo login.
             on = overlay_enabled()
@@ -6305,6 +6342,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, {"error": "no idle animation"})
         return self.send(200, data, "image/gif")
 
+    def mm_gif(self):
+        """A cena do Matchmaker no marquee agora (mm_animation), GIF."""
+        data = mm_animation(marquee_state()) if overlay_enabled() else None
+        if not data:
+            return self.send(404, {"error": "no matchmaker scene"})
+        return self.send(200, data, "image/gif")
+
     def overlay_data(self, url):
         """O marquee para o OBS, pela chave do endereco: o estado (state) e
         a imagem do jogo que esta nele (art; so ela, pelo id)."""
@@ -6315,6 +6359,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.system_logo((query.get("name") or [""])[0])
         if url.path == "/api/overlay/idle":
             return self.idle_animation()
+        if url.path == "/api/overlay/mm":
+            return self.mm_gif()
         state = marquee_state() if overlay_enabled() else {}
         path = None
         if state.get("system") or state.get("rom"):

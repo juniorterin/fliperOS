@@ -1592,7 +1592,9 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(made[0][1]["ft"], 7)
         lobby = {"members": [{"number": 1, "name": "MANGO", "first": 1, "take": 1},
                              {"number": 2, "name": "BIG BLUE", "first": 2, "take": 1}], "first": 2}
-        party = types.SimpleNamespace(game={"ft": 7}, link=types.SimpleNamespace(lobby=lambda: lobby))
+        # (the party's worst ping, 45 ms: the marquee's network bars, versus_net=good)
+        party = types.SimpleNamespace(game={"ft": 7}, link=types.SimpleNamespace(lobby=lambda: lobby),
+                                      state=lambda: {"rtt": 45})
         run = tempfile.mkdtemp()
         old = os.environ.get("XDG_RUNTIME_DIR")
         os.environ["XDG_RUNTIME_DIR"] = run
@@ -1605,9 +1607,10 @@ class ProgramTests(unittest.TestCase):
                 os.environ["XDG_RUNTIME_DIR"] = old
         with open(path, encoding="utf-8") as f:
             self.assertEqual(f.read(), "versus_ft=7\nversus_p1=MANGO\nversus_p2=BIG BLUE\nversus_side=2\n"
-                                       "versus_game=sf2ce\n")
+                                       "versus_game=sf2ce\nversus_net=good\n")
         self.assertIsNone(mm.write_ft(types.SimpleNamespace(game={}, link=None), {"Name": "sf2ce"}))
-        party0 = types.SimpleNamespace(game={"ft": 0}, link=types.SimpleNamespace(lobby=lambda: lobby))
+        party0 = types.SimpleNamespace(game={"ft": 0}, link=types.SimpleNamespace(lobby=lambda: lobby),
+                                       state=lambda: {"rtt": None})
         os.environ["XDG_RUNTIME_DIR"] = run
         try:
             path = mm.write_ft(party0, {"Name": "sf2ce"})               # free play: the marquee counts, no end
@@ -1618,6 +1621,89 @@ class ProgramTests(unittest.TestCase):
                 os.environ["XDG_RUNTIME_DIR"] = old
         with open(path, encoding="utf-8") as f:
             self.assertTrue(f.read().startswith("versus_ft=0\n"))
+
+    # ── The marquee: one scene per screen (fliperos-marquee mm, config/fliperos-dmd-mm) ──
+    def test_each_screen_has_its_marquee_scene(self):
+        mm = self.make()
+        now = time.monotonic()
+        mm.mm_hello = None
+        mm.screen = "checking"
+        self.assertEqual(mm.marquee_scene(now), ("connect",))
+        mm.screen, mm.offline = "offline", "banned"
+        self.assertEqual(mm.marquee_scene(now), ("offline", "BANNED"))
+        mm.screen, mm.upd, mm.update_info = "updating", {"pct": 63}, {"latest": 141}
+        self.assertEqual(mm.marquee_scene(now), ("update", "60", "141"))      # (in steps of 5)
+        mm.screen = "home"
+        mm.idle = False
+        self.assertIsNone(mm.marquee_scene(now))          # the list: the system logo, as in the frontend
+        mm.duel = {"since": now, "p1": {"nick": "MANGO"}, "p2": {"nick": "KIWI"}, "game": "mame:sf2ce", "ft": 7}
+        self.assertEqual(mm.marquee_scene(now), ("duel", "MANGO", "KIWI", "7"))
+        mm.duel = None
+        mm.mm_hello = now
+        self.assertEqual(mm.marquee_scene(now), ("hello", mm.my_nick()))
+        self.assertIsNone(mm.marquee_scene(now + self.prog.MARQUEE_HOLD))
+
+    def test_the_idle_list_turns_through_who_plays_the_sonar_and_the_last_duels(self):
+        mm = self.make()
+        now = time.monotonic()
+        mm.mm_hello, mm.screen, mm.idle = None, "home", True
+        mm.snap["counts"] = {"mame:sf2ce": {"players": 3, "looking": 1}, "mame:xmen": {"players": 2}}
+        mm.snap["rooms"] = {"mame:sf2ce": [{"id": 7, "nick": "A", "rtt": 23}, {"id": 8, "nick": "B", "rtt": 141},
+                                           {"id": 9, "nick": "C", "rtt": None}]}
+        mm.snap["results"] = [{"game": "mame:sf2ce", "p1": "MANGO", "p2": "KIWI", "score": [5, 3]}]
+        turn = self.prog.MARQUEE_TURN
+        mm.last_input = now
+        self.assertEqual(mm.marquee_scene(now), ("online", "5", "1"))
+        self.assertEqual(mm.marquee_scene(now + turn), ("radar", "20", "140"))   # (rounded to 10 ms)
+        scene = mm.marquee_scene(now + 2 * turn)
+        self.assertEqual(scene[0], "ticker")
+        self.assertTrue(scene[1].startswith("MANGO|5|3|KIWI|"), scene)
+        self.assertEqual(mm.marquee_scene(now + 3 * turn)[0], "online")
+
+    def test_the_result_counts_the_streak_and_shows_the_walkover(self):
+        mm = self.make()
+        now = time.monotonic()
+        mm.screen = "result"
+        mm.cfg["streak"] = 1
+        view = {"verdict": "win", "score": (5, 3), "counted": "counted", "me": False, "them": False,
+                "rival": {"nick": "KIWI"}}
+        mm.outcome = {"since": now}
+        mm.outcome_view = lambda: dict(view)
+        self.assertEqual(mm.marquee_scene(now), ("result", "win", "5", "3", "KIWI"))
+        self.assertEqual(mm.cfg["streak"], 2)              # counted once per duel
+        mm.marquee_scene(now)
+        self.assertEqual(self.read(self.prog.CONFIG)["streak"], 2)
+        self.assertEqual(mm.marquee_scene(now + self.prog.MARQUEE_TURN), ("streak", "2"))
+        view["them"] = True
+        self.assertEqual(mm.marquee_scene(now), ("rematch", "them"))
+        view.update(counted="they_left", them=False)
+        self.assertEqual(mm.marquee_scene(now), ("wo", mm.my_nick()))
+        mm.outcome = {"since": now}                         # the next duel, lost: the streak ends
+        view.update(verdict="lose", counted="counted", score=(2, 5))
+        self.assertEqual(mm.marquee_scene(now), ("result", "lose", "2", "5", "KIWI"))
+        self.assertEqual(mm.cfg["streak"], 0)
+
+    def test_the_marquee_gets_each_scene_once_and_the_logo_back(self):
+        from unittest import mock
+        mm = self.make()
+        mm.shot, mm.mm_hello, mm.mm_online = None, None, True      # (online already: no hello)
+        now = time.monotonic()
+        with mock.patch.object(self.prog.subprocess, "Popen") as popen:
+            mm.screen = "checking"
+            mm.marquee_tick(now)
+            mm.marquee_tick(now + 0.1)
+            self.assertEqual([c.args[0][1:] for c in popen.call_args_list], [["bg", "mm", "connect"]])
+            mm.screen, mm.idle = "home", False
+            mm.marquee_tick(now + 0.2)
+            self.assertEqual(popen.call_args_list[-1].args[0][1:3], ["bg", "logo"])
+            # The same scene with other numbers waits MARQUEE_EVERY s.
+            mm.screen, mm.upd, mm.update_info = "updating", {"pct": 10}, None
+            mm.marquee_tick(now + 0.3)
+            mm.upd["pct"] = 20
+            mm.marquee_tick(now + 0.4)
+            self.assertEqual(popen.call_args_list[-1].args[0][1:], ["bg", "mm", "update", "10"])
+            mm.marquee_tick(now + 0.3 + self.prog.MARQUEE_EVERY)
+            self.assertEqual(popen.call_args_list[-1].args[0][1:], ["bg", "mm", "update", "20"])
 
     def test_recent_is_the_last_games_played_online(self):
         # The server's history (the newest first, up to 50): on each page, its

@@ -77,6 +77,9 @@ Server to client:
                            update brings "need": the FliperOS update everyone online is at; the
                            hello's "level" is below it, or missing: levels.py)
     {"t": "counts", "games": {"mame:sf2ce": {"players": 5, "looking": 2}}}
+    {"t": "results", "duels": [{"game", "p1": "MANGO", "p2": "KIWI", "score": [5, 3]}]}
+                          (the last matches that counted, of everyone, the newest first: after
+                           the history, and to everyone online when one more counts)
     {"t": "room", "game": "mame:sf2ce", "players": [...]}
     {"t": "pong", "n": 1}
     {"t": "party", "op": "opened", "party": "p2a", "addr": "10.207.0.1", "net": "10.207.0.0/24", ...}
@@ -219,6 +222,7 @@ class Server:
         self.results = Results(self.hub, self.parties, self.duels, self.store, clock, ledger=self.ledger,
                                after=lambda p: [(p, {"t": "profile", "profile": self.signed_profile(p.id)})],
                                wall=time.time)
+        self.results_sent = self.store.recent_matches(1)[0]    # (flush: a new one goes to everyone)
         self.integrity = None           # the last daily check (check_integrity), for the admin's overview
         self.parties.events = self.party_event
         self.store.close_open_sessions()
@@ -361,6 +365,7 @@ class Server:
         await self.send(ws, {"t": "welcome", "id": cab_id, "nick": nick, "tag": tag})
         await self.send(ws, {"t": "profile", "profile": self.signed_profile(cab_id)})
         await self.send(ws, {"t": "history", "games": self.store.history(cab_id)})
+        await self.send(ws, self.results_msg()[1])
         return player
 
     async def handler(self, ws):
@@ -617,9 +622,20 @@ class Server:
                           sum(bool(p.offering()) or p.info["state"] == "looking" for p in players),
                           len(self.parties.by_id))
 
+    def results_msg(self):
+        """(last match id, the "results" message): the last duels that counted."""
+        last, duels = self.store.recent_matches()
+        return last, {"t": "results", "duels": duels}
+
     async def flush(self):
         for player, msg in self.hub.flush():
             await player.send(msg)
+        last, msg = self.results_msg()
+        if last != self.results_sent:
+            # A duel counted: the ticker of everyone online (the hello brings it to the new ones).
+            self.results_sent = last
+            for player in list(self.hub.players.values()):
+                await player.send(msg)
         await self.notify(self.results.tick())     # the duels whose other cabinet went silent
 
 

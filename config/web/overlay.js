@@ -108,6 +108,7 @@ function showLogo(s, fresh) {
 function animation(s) {
   if (s.event === "attract") return "/api/overlay/idle?key=" + encodeURIComponent(key) + "&";
   if (s.event === "menu" && /^[a-z]+$/.test(s.item || "")) return "/marquee-menu-" + s.item + ".gif?";
+  if (s.event === "mm" && /^[a-z]+$/.test(s.scene || "")) return "/api/overlay/mm?key=" + encodeURIComponent(key) + "&";
   return "";
 }
 let idleKey = "";
@@ -185,7 +186,7 @@ function apply(data) {
   }
   const system = data.enabled && s.event === "system" && !!s.logo;
   showLogo(system ? s : null, lastTime !== null && s.time !== lastTime);
-  const idle = data.enabled && (s.event === "attract" || s.event === "menu");
+  const idle = data.enabled && (s.event === "attract" || s.event === "menu" || s.event === "mm");
   showIdle(idle ? s : null);
   showArt(versus || win || system || idle || !data.enabled ? null : data.art || null);
   render.title();

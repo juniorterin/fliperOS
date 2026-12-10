@@ -59,6 +59,10 @@ In a party or a duel (online, or the [party on the cable](Net-play.md)) no notic
 
 It is the same online identity as the Matchmaker: while the Matchmaker is open the sonar steps out, and comes back after.
 
+## On the marquee
+
+With a ZeDMD, a Pixelcade or the web panel's marquee, every Matchmaker screen has its own scene: the SONAR radar while it connects, the card flipping, DUEL! with the gloves, each place of the room with its ping, 3 2 1 FIGHT!, the network bars on the score, YOU WIN! or GG, and, with the list left alone, who is playing, the SONAR map and the last duels of everyone. The whole list is in [LED displays](LED-displays.md#the-matchmaker-on-the-marquee).
+
 ## The game comes from the other cabinet
 
 A cabinet without the game gets it from one that has it: the ROM, its parent, the BIOS and the devices it needs, and the tracks of a Dreamcast .gdi or .cue. Only the files it lacks are copied, straight from cabinet to cabinet, with the speed on screen. **The server never keeps a ROM.** The copy happens only over a direct connection: over the relay the game shows as NEEDS THE ROM.

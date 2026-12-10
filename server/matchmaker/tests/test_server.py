@@ -241,6 +241,25 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(gone["players"], [])
         await b.close()
 
+    async def test_the_last_duels_come_with_the_hello_and_to_everyone_when_one_counts(self):
+        # The ticker of the cabinets' marquee (fliperos-dmd-mm ticker): the last matches
+        # that counted, of everyone, the newest first.
+        a, _ = await self.open(nick="MANGO")
+        first = await self.next_of(a, "results")
+        self.assertEqual(first["duels"], [])
+        b, _ = await self.open(nick="KIWI")
+        store = self.server.store
+        ids = [row["id"] for row in store.db.execute("SELECT id FROM cabinets ORDER BY id")]
+        store.add_match("mame:sf2ce", ids[0], ids[1], ids[0], 5, 3)
+        news = await self.next_of(a, "results")
+        self.assertEqual(news["duels"], [{"game": "mame:sf2ce", "p1": "MANGO", "p2": "KIWI", "score": [5, 3]}])
+        self.assertEqual((await self.next_of(b, "results"))["duels"], [])     # (its hello, before the match)
+        self.assertEqual(len((await self.next_of(b, "results"))["duels"]), 1)
+        c, _ = await self.open(nick="LIME")
+        self.assertEqual(len((await self.next_of(c, "results"))["duels"]), 1)
+        for ws in (a, b, c):
+            await ws.close()
+
     async def test_the_profile_comes_after_welcome_and_matches_pubkey(self):
         ws, welcome = await self.open(nick="KIWI")
         msg = await self.next_of(ws, "profile")

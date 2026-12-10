@@ -36,6 +36,7 @@ import time
 
 from . import identity
 
+RECENT_MATCHES = 8      # the last matches everyone sees (recent_matches)
 HISTORY_MAX = 50        # the games of a cabinet's history online (the Matchmaker's RECENT)
 DUEL_DAYS = 30          # days a duel stays after its result (the admin's FairPlay, a report of who played it)
 HW_DAYS = 30            # ... and how far back the identities a machine made count (HW_SIGNUPS)
@@ -676,6 +677,16 @@ class Store:
         rows = self.db.execute("SELECT game FROM history WHERE cabinet_id = ? ORDER BY at DESC LIMIT ?",
                                (cab_id, HISTORY_MAX)).fetchall()
         return [r["game"] for r in rows]
+
+    def recent_matches(self, count=RECENT_MATCHES):
+        """The last matches that counted, of everyone, the newest first: the
+        ticker on the cabinets' marquee (fliperos-dmd-mm ticker). (last id, [{game,
+        p1, p2 (nicknames), score}])."""
+        rows = self.db.execute("SELECT m.id, m.game, a.nick AS n1, b.nick AS n2, m.score1, m.score2 FROM matches m "
+                               "JOIN cabinets a ON a.id = m.p1 JOIN cabinets b ON b.id = m.p2 "
+                               "ORDER BY m.id DESC LIMIT ?", (count,)).fetchall()
+        return (rows[0]["id"] if rows else 0,
+                [{"game": r["game"], "p1": r["n1"], "p2": r["n2"], "score": [r["score1"], r["score2"]]} for r in rows])
 
     def last_played(self, cab_id):
         """(game, when) of the last game a cabinet played, or None."""

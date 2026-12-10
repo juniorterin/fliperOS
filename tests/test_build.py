@@ -13236,7 +13236,11 @@ class WebPanelTests(unittest.TestCase):
         cls.art = tmp / 'art/sf2.png'
         cls.art.write_bytes(b'\x89PNG fake')
         dmd = tmp / 'fake-dmd'
-        dmd.write_text('#!/bin/sh\n[ "$1 $2 $3" = "art mame sf2" ] && echo %s && exit 0\nexit 1\n' % cls.art)
+        # (mm: a cena do Matchmaker vai num "GIF" que diz o que pediram, DMD_GIF)
+        dmd.write_text('#!/bin/sh\n[ "$1 $2 $3" = "art mame sf2" ] && echo %s && exit 0\n'
+                       '[ "$1" = mm ] && [ -n "$DMD_GIF" ] && { printf "GIF89a "; printf "%%s|" "$@"; } > "$DMD_GIF"'
+                       ' && exit 0\n'
+                       'exit 1\n' % cls.art)
         dmd.chmod(0o755)
         # O fliperos-syslogo falso: "png Naomi ARQUIVO 96 8BE9FD" escreve o PNG do
         # logotipo; os outros sistemas nao tem.
@@ -14223,8 +14227,8 @@ class WebPanelTests(unittest.TestCase):
         self.assertIn('.title.run span', (web / 'overlay.css').read_text())
         # Sem jogo e sem evento que desenhe (o jogo acabou de fechar), fica o
         # ultimo logotipo de sistema, e nao o nome FliperOS.
-        self.assertIn('const hold = !open && !!mqLastSys && !["system", "attract", "versus", "win", "menu"].includes(s.event);',
-                      view)
+        self.assertIn('const hold = !open && !!mqLastSys && !["system", "attract", "versus", "win", "menu", "mm"]'
+                      '.includes(s.event);', view)
         # O padrao sem jogo (antes o nome FliperOS em texto): o logotipo animado,
         # servido como arquivo do painel (sem login, como o resto da pagina).
         self.assertIn('urls.push({ url: "marquee-fliperos.gif", logo: false })', view)
@@ -14240,9 +14244,35 @@ class WebPanelTests(unittest.TestCase):
             with Image.open(web / (name + '.gif')) as img:
                 self.assertEqual((img.size, img.n_frames > 30), ((128, 32), True), name)
         self.assertIn('/api/overlay/idle?key=', obs)
-        self.assertIn('const idle = data.enabled && (s.event === "attract" || s.event === "menu");', obs)
+        self.assertIn('const idle = data.enabled && (s.event === "attract" || s.event === "menu" || s.event === "mm");',
+                      obs)
         self.assertIn('id="idle"', (web / 'overlay.html').read_text())
         self.assertIn('.mq-led.ani', (web / 'stream.css').read_text())
+
+    def test_matchmaker_scene_for_the_preview_and_the_obs_page(self):
+        # Uma tela do Matchmaker (o evento mm): o painel e a pagina do OBS pedem o
+        # GIF que o fliperos-dmd desenha para o ZeDMD (DMD_GIF), com a cena e os
+        # argumentos do estado (mm_args, separados por tab).
+        cookie = self.login()
+        key = json.loads(self.request('GET', '/api/overlay', cookie=cookie)[2])['path'].split('key=')[1]
+        state = Path(self.tmp.name) / 'run/1000/fliperos-marquee'
+        old = state.read_text()
+        self.addCleanup(state.write_text, old)
+        state.write_text('event=mm\nscene=duel\nmm_args=MANGO\tKIWI BIG\t7\ntime=200\n')
+        status, _, data = self.request('GET', '/api/marquee/mm', cookie=cookie)
+        self.assertEqual((status, data, self.last_headers['Content-Type']),
+                         (200, b'GIF89a mm|duel|MANGO|KIWI BIG|7|', 'image/gif'))
+        self.assertEqual(self.request('GET', '/api/marquee/mm')[0], 401)
+        self.assertEqual(self.request('GET', '/api/overlay/mm?key=' + key)[:3:2], (200, data))
+        self.assertEqual(self.request('GET', '/api/overlay/mm?key=wrong')[0], 403)
+        state.write_text('event=mm\nscene=../x\ntime=201\n')
+        self.assertEqual(self.request('GET', '/api/marquee/mm', cookie=cookie)[0], 404)
+        state.write_text(old)
+        self.assertEqual(self.request('GET', '/api/marquee/mm', cookie=cookie)[0], 404)
+        web = ROOT / 'config/web'
+        self.assertIn('if (s.event === "mm" && /^[a-z]+$/.test(s.scene || "")) return "/api/marquee/mm";',
+                      (web / 'marqueeview.js').read_text())
+        self.assertIn('return "/api/overlay/mm?key=" + encodeURIComponent(key) + "&";', (web / 'overlay.js').read_text())
 
     def test_obs_controls_page_and_its_css(self):
         import http.client
@@ -20209,6 +20239,58 @@ class PixelcadeTests(unittest.TestCase):
         self.assertEqual(self.dmd_calls(10)[7:], ['versus GUILE 4 2 M.BISON - - 1', 'versus P2 2 4 GUILE - - 2',
                                                   'versus KEN 2 4 CHUN LI SO - - 2'])
 
+    def test_matchmaker_scenes_reach_every_marquee(self):
+        # Uma tela do Matchmaker (mm CENA ...): a cena no ZeDMD (fliperos-dmd mm),
+        # o evento mm com a cena e os argumentos (separados por tab) para a
+        # previa e o OBS, um texto no Pixelcade (o jogo sob o cursor, como a
+        # selecao). A mesma cena de novo nao faz nada.
+        self.install()
+        self.install_zedmd()
+        conf = self.tmp / 'fliperos.conf'
+        conf.write_text('marquee_overlay=on\n')
+        self.env['FLIPEROS_CONF'] = str(conf)
+        state = self.tmp / 'run/fliperos-marquee'
+        self.assertEqual(self.run_('mm', 'duel', 'Mango#a1', 'KIWI', '7'),
+                         ['text?t=MANGO%20VS%20KIWI%20-%20DUEL%21&l=99999&event=FEScroll'])
+        lines = state.read_text().splitlines()
+        self.assertEqual(lines[0], 'event=mm')
+        self.assertIn('scene=duel', lines)
+        self.assertIn('mm_args=Mango#a1\tKIWI\t7', lines)
+        self.assertEqual(self.run_('mm', 'duel', 'Mango#a1', 'KIWI', '7'), [])
+        self.assertEqual(self.run_('mm', 'game', 'mame', 'sf2', 'Street Fighter II', '2'),
+                         ['arcade/stream/mame/sf2?event=FEScroll'])
+        self.assertEqual(self.run_('mm', 'ticker', 'MARIA|5|3|PEDRO|KOF98'),
+                         ['text?t=MARIA%205%20x%203%20PEDRO%20KOF98&l=99999&event=FEScroll'])
+        self.assertEqual(self.run_('mm', 'Bad'), [])
+        self.assertEqual(self.run_('mm', '../x'), [])
+        self.assertEqual(self.dmd_calls(3), ['mm duel Mango#a1 KIWI 7', 'mm game mame sf2 Street Fighter II 2',
+                                             'mm ticker MARIA|5|3|PEDRO|KOF98'])
+        # Cada cena do fliperos-dmd-mm tem o texto dela no Pixelcade.
+        names = re.findall(r"'(\w+)': \w+", (ROOT / 'config/fliperos-dmd-mm').read_text().split('SCENES = {')[1]
+                           .split('}')[0])
+        self.assertEqual(len(names), 20)
+        text = self.SCRIPT.read_text().split('mm_text() {')[1].split('\n}\n')[0]
+        for name in names:
+            self.assertIn('    %s)' % name, text)
+
+    def test_the_online_score_shows_the_network(self):
+        # Uma partida online do Matchmaker (versus_net= no arquivo da partida):
+        # as barrinhas da rede no placar do ZeDMD, depois do FT.
+        self.install()
+        self.install_zedmd()
+        conf = self.tmp / 'fliperos.conf'
+        self.env['FLIPEROS_CONF'] = str(conf)
+        self.run_('game', 'mame', 'sf2')
+        (self.tmp / 'run/fliperos-versus.ft').write_text('versus_ft=5\nversus_p1=MANGO\nversus_p2=KIWI\n'
+                                                         'versus_side=1\nversus_net=ok\n')
+        self.run_('versus', '1', '0', '-', '-')
+        (self.tmp / 'run/fliperos-versus.ft').write_text('versus_net=good\n')
+        self.run_('versus', '2', '0', '-', '-')
+        (self.tmp / 'run/fliperos-versus.ft').write_text('versus_net=what\n')
+        self.run_('versus', '3', '0', '-', '-')
+        self.assertEqual(self.dmd_calls(4)[1:], ['versus MANGO 1 0 KIWI - - 1 5 ok', 'versus P1 2 0 P2 - - 1  good',
+                                                 'versus P1 3 0 P2 - - 1'])
+
     def test_first_to_names_and_the_winner(self):
         self.install()
         self.install_zedmd()
@@ -21823,6 +21905,41 @@ class ZeDMDTests(unittest.TestCase):
         columns = [any(pixel(x, y) != b'\x00\x00\x00' for y in range(12, 32)) for x in range(128)]
         self.assertIn(False, columns[40:90])
         self.assertNotIn(b'\xff\xff\xff', lit(0, 128, 0, 32))
+
+    def test_matchmaker_scenes_draw_and_save_as_gif(self):
+        # As telas do Matchmaker (config/fliperos-dmd-mm): cada cena desenha
+        # 128x32 com algo aceso; com DMD_GIF o fliperos-dmd grava um GIF (o do
+        # painel web) e nao toca no painel. Uma cena que nao existe: status 1.
+        from PIL import Image, ImageSequence
+        scenes = {
+            'connect': [], 'update': ['62', '141'], 'offline': ['NO SERVER'], 'port': ['relay'],
+            'hello': ['Mango#a1'], 'online': ['23', '4'], 'game': ['mame', 'sf2', 'Street Fighter II', '2'],
+            'notice': ['party', 'MANGO', 'KOF 98'], 'radar': ['20', '90', '140'],
+            'ticker': ['MANGO|5|3|KIWI|KOF98'], 'card': ['KIWI', 'SF Alpha 3', '7', '34'], 'fist': ['KIWI'],
+            'duel': ['MANGO', 'KIWI', '5'], 'room': ['MANGO:you:ok', 'KIWI:34:wait', '::free'],
+            'countdown': ['3'], 'transfer': ['47', 'KIWI'], 'result': ['lose', '3', '5', 'KIWI'],
+            'rematch': ['them'], 'wo': ['MANGO'], 'streak': ['3']}
+        names = re.findall(r"'(\w+)': \w+", (ROOT / 'config/fliperos-dmd-mm').read_text().split('SCENES = {')[1]
+                           .split('}')[0])
+        self.assertEqual(sorted(names), sorted(scenes))
+        # (ao lado do fliperos-dmd, que o carrega pelo proprio caminho)
+        self.assertIn('install -Dm755 "$src/config/fliperos-dmd-mm" "$root/opt/fliperos/bin/fliperos-dmd-mm"', ROOTFS)
+        for scene, args in scenes.items():
+            out = self.tmp / ('%s.gif' % scene)
+            subprocess.run([sys.executable, str(self.SCRIPT), 'mm', scene, *args], env=dict(self.env, DMD_GIF=str(out)),
+                           check=True, timeout=60)
+            with Image.open(out) as img:
+                self.assertEqual(img.size, (128, 32), scene)
+                lit = any(frame.convert('RGB').getbbox() for frame in ImageSequence.Iterator(img))
+            self.assertTrue(lit, scene)
+        self.assertEqual(self.received, [])          # (nada foi ao painel)
+        bad = subprocess.run([sys.executable, str(self.SCRIPT), 'mm', 'nothing'],
+                             env=dict(self.env, DMD_GIF=str(self.tmp / 'x.gif')), timeout=60)
+        self.assertEqual(bad.returncode, 1)
+        # O placar online: as barrinhas da rede embaixo no meio (3 verdes em good).
+        payload = self.run_('versus', 'YOU', '1', '0', 'RIVAL', '-', '-', '1', '5', 'good')[0][1]
+        at = (31 * 128 + 64) * 3                     # (a barra do meio: x 63 e 64)
+        self.assertEqual(payload[at:at + 3], bytes((80, 250, 123)))
 
     def test_startup_waits_for_the_server_and_shows_the_logo(self):
         logo = ROOT / 'config/pixelcade-fliperos.png'

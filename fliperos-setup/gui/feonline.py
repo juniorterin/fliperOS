@@ -45,6 +45,7 @@ PUBKEY = {"kid": "2cf268e1d202ad3a", "public": "5mRFlFqk05QC2bEHa21ZeVP85xyVxBbl
 PING_EVERY = 10.0
 FAV_MAX = 200           # os favoritos (os do frontend) que o servidor olha (hub.FAVOURITES_MAX)
 HISTORY_MAX = 50        # os ultimos jogos online que o servidor guarda (store.HISTORY_MAX)
+RESULTS_MAX = 8         # os ultimos duelos de todos (store.RECENT_MATCHES): o ticker do marquee
 BACKOFF = (1, 2, 4, 8, 15, 30)
 NETLOG_DIR = os.path.join(os.path.expanduser("~"), ".cache", "fliperos", "netlog-outbox")
 NETLOG_PART = 36000     # bytes do xz numa parte (48000 em base64: netlogs.PART_MAX do servidor)
@@ -222,7 +223,8 @@ class Online:
         self.ws = None
         self.thread = None
         self.state = {"status": "connecting", "error": None, "me": None, "profile": None, "verified": None,
-                      "counts": {}, "rooms": {}, "room_at": {}, "rtt": None, "history": [], "looking": [], "looking_page": None}
+                      "counts": {}, "rooms": {}, "room_at": {}, "rtt": None, "history": [], "looking": [], "looking_page": None,
+                      "results": []}
         self.presence_fields = {"state": "idle"}
         self.watching = None
         self.fav_games = None           # os favoritos do Matchmaker (favourites), de novo a cada conexao
@@ -350,6 +352,11 @@ class Online:
                 games = msg.get("games")
                 self._set(history=[g for g in games if isinstance(g, str)][:HISTORY_MAX]
                           if isinstance(games, list) else [])
+            elif kind == "results":
+                # Os ultimos duelos que contaram, de todos (o ticker do marquee): [{game, p1, p2, score}].
+                duels = msg.get("duels")
+                self._set(results=[d for d in duels if isinstance(d, dict)][:RESULTS_MAX]
+                          if isinstance(duels, list) else [])
             elif kind == "netlog" and msg.get("op") == "kept" and isinstance(msg.get("key"), str):
                 if self.upload is not None and self.upload["key"] == msg["key"]:
                     self.upload = None
