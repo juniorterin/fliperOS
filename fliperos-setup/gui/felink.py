@@ -955,6 +955,78 @@ def mame_fairplay_cfg(keys=MAME_FAIRPLAY_KEYS):
             '        <input>\n%s        </input>\n    </system>\n</mameconfig>\n' % ports)
 
 
+def mame_needed_sets(binary, game, run=None, depth=4):
+    """Os outros sets que o jogo precisa para abrir, pelo -listxml do binario:
+    o pai e a BIOS (o romof, ate o fim: um clone do Neo Geo leva o pai e o
+    neogeo) e os dispositivos com ROM (o qsound do CPS2). Na ordem, sem o
+    proprio jogo. Sem o binario ou sem o jogo nele, vazia."""
+    import subprocess
+    import xml.etree.ElementTree as ET
+    run = run or subprocess.run
+    out, seen, todo = [], {game}, [game]
+    while todo and depth > 0:
+        name, depth = todo.pop(0), depth - 1
+        try:
+            root = ET.fromstring(run([binary, "-listxml", name], capture_output=True, timeout=20).stdout)
+        except (OSError, subprocess.SubprocessError, ET.ParseError):
+            continue
+        for m in root.iter("machine"):
+            dumped = any(r.get("status") != "nodump" for r in m.iter("rom"))
+            mname = m.get("name")
+            if mname == name:
+                parent = m.get("romof")
+                if parent and parent not in seen:
+                    seen.add(parent)
+                    out.append(parent)
+                    todo.append(parent)
+            elif dumped and mname and mname not in seen:
+                seen.add(mname)
+                out.append(mname)
+    return out
+
+
+def mame_needed_files(system_key, folder, game, home, run=None):
+    """No MAME e no HBMAME, os arquivos dos outros sets que o jogo precisa
+    (mame_needed_sets: o pai, a BIOS como o neogeo, os dispositivos como o
+    qsound), onde este gabinete os tem: a pasta do jogo, a das BIOS dela
+    (~/bios/<pasta>) ou a do MAME (~/bios/mame), como no rompath. A party
+    serve todos: quem entra sem eles recebe tudo, e o jogo abre. Outro
+    sistema, ou sem o binario: vazia."""
+    key = (system_key or "").split("/")[0]
+    if key not in MAME_SYSTEMS + HBMAME_SYSTEMS:
+        return []
+    binary = HBGROOVYMAME if key in HBMAME_SYSTEMS else GROOVYMAME
+    if run is None and not os.access(binary, os.X_OK):
+        return []
+    folders = [os.path.join(home, "roms", key), folder, os.path.join(home, "bios", key),
+               os.path.join(home, "bios", "mame")]
+    out = []
+    for name in mame_needed_sets(binary, game, run):
+        for where in folders:
+            path = next((os.path.join(where, name + ext) for ext in (".zip", ".7z")
+                         if where and os.path.isfile(os.path.join(where, name + ext))), None)
+            if path:
+                out.append(path)
+                break
+    return out
+
+
+# O que quem entra numa party aceita gravar: so nas pastas de jogos e de
+# BIOS do proprio home, nunca fora delas (o caminho vem do anfitriao).
+FETCH_ROOTS = ("roms", "bios")
+
+
+def fetch_path_ok(path):
+    """O caminho de um arquivo do manifesto e de jogo: relativo, sem "..",
+    dentro de FETCH_ROOTS."""
+    if not isinstance(path, str) or not path or "\\" in path or "\0" in path:
+        return False
+    norm = os.path.normpath(path)
+    parts = norm.split(os.sep)
+    return (not os.path.isabs(norm) and norm == path and ".." not in parts and len(parts) >= 2
+            and parts[0] in FETCH_ROOTS)
+
+
 FREE_PLAY = re.compile(r"^free ?play$", re.I)
 FREE_PLAY_ON = ("on", "yes")
 
@@ -1778,8 +1850,9 @@ def fetch_files(host_ip, home, wanted=None, port=PORT_FILES, progress=None):
         return False, list(wanted or [])
     if wanted is None:
         wanted = list(manifest)
-    todo = [manifest[p] for p in wanted if p in manifest]
-    missing = [p for p in wanted if p not in manifest]
+    # (o caminho vem do anfitriao: so o que cai nas pastas de jogos e de BIOS daqui)
+    todo = [manifest[p] for p in wanted if p in manifest and fetch_path_ok(p)]
+    missing = [p for p in wanted if p not in manifest or not fetch_path_ok(p)]
     total = sum(m["size"] for m in todo)
     done = 0
     for m in todo:
@@ -2168,10 +2241,10 @@ class Link:
         out = []
         for path in rom_files:
             rel = os.path.relpath(path, self.home)
-            if not rel.startswith("..") and os.path.isfile(path):
+            if not rel.startswith("..") and os.path.isfile(path) and rel not in out:
                 out.append(rel)
         for rel in (self.profile or {}).get("extra", []):
-            if os.path.isfile(os.path.join(self.home, rel)):
+            if os.path.isfile(os.path.join(self.home, rel)) and rel not in out:
                 out.append(rel)
         return out
 

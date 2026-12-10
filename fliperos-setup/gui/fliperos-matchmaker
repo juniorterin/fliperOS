@@ -1809,8 +1809,14 @@ class Matchmaker(fefront.Frontend):
             if os.path.isfile(path):
                 paths.append(path)
         home = os.path.expanduser("~")
-        return [os.path.relpath(p, home) for p in paths
-                if os.path.isfile(p) and not os.path.relpath(p, home).startswith("..")]
+        # O resto do que o jogo precisa (a BIOS, os dispositivos: felink.mame_needed_files).
+        paths += self.fl.mame_needed_files(g["_system"].get("key"), g["_system"]["folder"], g["Name"], home)
+        out = []
+        for p in paths:
+            rel = os.path.relpath(p, home)
+            if os.path.isfile(p) and not rel.startswith("..") and rel not in out:
+                out.append(rel)
+        return out
 
     def host_party(self, row, prof, ft=None):
         """A party deste gabinete; ft: first to N (um versus de dois, contado no marquee)."""

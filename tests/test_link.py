@@ -1558,6 +1558,49 @@ class NetplayTests(unittest.TestCase):
             self.assertEqual(calls[-1], [felink.HBGROOVYMAME, "-listxml", "sfa2"])
             self.assertFalse(Path(home, ".cache", "fliperos", "party-mame", "cfg", "sfa2.cfg").exists())
 
+    def test_the_party_serves_everything_a_mame_game_needs(self):
+        # Quem entra sem o jogo recebe tudo o que ele pede para abrir: o pai e
+        # a BIOS (o romof, ate o fim) e as ROMs dos dispositivos (o qsound),
+        # onde o anfitriao os tem (a pasta do jogo, ~/bios/<pasta>, ~/bios/mame).
+        xml = {
+            "kof98n": b'<mame><machine name="kof98n" cloneof="kof98" romof="kof98"><rom name="a"/></machine>'
+                      b'<machine name="ym2610"><rom name="nodump" status="nodump"/></machine>'
+                      b'<machine name="z80"/></mame>',
+            "kof98": b'<mame><machine name="kof98" romof="neogeo"><rom name="b"/></machine></mame>',
+            "neogeo": b'<mame><machine name="neogeo" isbios="yes"><rom name="c"/></machine></mame>',
+            "sfa3": b'<mame><machine name="sfa3"><rom name="d"/></machine>'
+                    b'<machine name="qsound"><rom name="dl-1425.bin"/></machine></mame>',
+        }
+
+        def run(argv, **kw):
+            return types.SimpleNamespace(stdout=xml.get(argv[-1], b"<mame/>"))
+
+        self.assertEqual(felink.mame_needed_sets("gm", "kof98n", run), ["kof98", "neogeo"])
+        self.assertEqual(felink.mame_needed_sets("gm", "sfa3", run), ["qsound"])
+        self.assertEqual(felink.mame_needed_sets("gm", "nada", run), [])
+        with tempfile.TemporaryDirectory() as home:
+            for rel in ("roms/mame/kof98.zip", "bios/mame/neogeo.zip", "bios/mame/qsound.zip",
+                        "roms/hbmame/qsound.zip"):
+                Path(home, rel).parent.mkdir(parents=True, exist_ok=True)
+                Path(home, rel).write_bytes(b"x")
+            folder = os.path.join(home, "roms", "mame")
+            self.assertEqual([os.path.relpath(p, home) for p in
+                              felink.mame_needed_files("mame", folder, "kof98n", home, run)],
+                             ["roms/mame/kof98.zip", "bios/mame/neogeo.zip"])
+            self.assertEqual([os.path.relpath(p, home) for p in
+                              felink.mame_needed_files("hbmame", os.path.join(home, "roms", "hbmame"), "sfa3", home,
+                                                       run)], ["roms/hbmame/qsound.zip"])
+            self.assertEqual(felink.mame_needed_files("snes", folder, "sfa3", home, run), [])
+
+    def test_a_guest_only_writes_game_files_from_a_party(self):
+        # O caminho do manifesto vem do anfitriao: so o que cai em roms/ ou
+        # bios/ do home de quem entra (nunca ../.zshrc, um caminho absoluto...).
+        for ok in ("roms/mame/sfa3.zip", "bios/mame/qsound.zip", "roms/dreamcast/game/track01.bin"):
+            self.assertTrue(felink.fetch_path_ok(ok), ok)
+        for bad in ("../.zshrc", "roms/../../.zshrc", "/etc/passwd", ".config/x", "roms", "roms/./x.zip",
+                    "bios\\x.zip", "", None, "roms/mame/../../x", "media/x.zip"):
+            self.assertFalse(felink.fetch_path_ok(bad), bad)
+
     def test_the_player_two_of_a_party_plays_with_the_p1_controls(self):
         # Online (and on the cable) a cabinet that is player 2, 3... of the party
         # plays with its own P1 controls: a copy of the panel mapping with the

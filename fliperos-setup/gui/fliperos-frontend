@@ -2542,6 +2542,8 @@ class Frontend:
             path = os.path.join(system["folder"], parent + ext)
             if os.path.isfile(path):
                 paths.append(path)
+        # O resto do que o jogo precisa no MAME/HBMAME (a BIOS, os dispositivos).
+        paths += self.felink.mame_needed_files(system.get("key"), system["folder"], g["Name"], self.link.home)
         return self.link.served(paths)
 
     def link_host(self, take=None):
