@@ -114,7 +114,7 @@ def seq(images, ms, floor=True):
     out, shown = [], None
     for i, img in enumerate(images):
         data = over(img, backdrop(turns * i / len(images), floor)).tobytes()
-        need = dmd.link_ms(dmd.changed_pixels(shown, data)) if shown is not None else ms
+        need = dmd.link_ms(changed(shown, data)) if shown is not None else ms
         out.append((data, max(ms, need)))
         shown = data
     return out
@@ -136,6 +136,21 @@ BG_RIDGE = tuple(random.Random(n).uniform(0, 1) for n in range(32))   # 2 serras
 BG_SUN = (96, 18, 9)                # (centro x, centro y, raio)
 
 
+SUN_POINTS = []
+
+
+def sun_points():
+    """Os pontos do sol (x, y, faixa das listras ou None, cor), uma vez so."""
+    if not SUN_POINTS:
+        cx, cy, r = BG_SUN
+        for y in range(int(cy - r), int(cy) + 1):
+            for x in range(int(cx - r), int(cx + r) + 1):
+                if math.hypot(x - cx, (y - cy) * 1.15) <= r:
+                    band = y - int(cy - r * 0.55) if y > cy - r * 0.55 else None
+                    SUN_POINTS.append((x, y, band, mix(BLACK, mix(YELLOW_SUN, MAGENTA_NEON, (y - (cy - r)) / r), 0.5)))
+    return SUN_POINTS
+
+
 def backdrop(turn, floor=True):
     """O fundo na volta turn (0..1 a primeira; 1 e igual a 0): estrelas
     piscando, o sol listrado, as duas serras e o piso com as linhas vindo."""
@@ -144,13 +159,10 @@ def backdrop(turn, floor=True):
         k = 0.5 + 0.5 * math.sin(2 * math.pi * turn + n * 1.7)
         if k > 0.25:
             draw.point((x, y), fill=mix(BLACK, (200, 200, 255), 0.25 + 0.5 * round(k * 2) / 2))
-    cx, cy, r = BG_SUN
-    for y in range(int(cy - r), int(cy) + 1):
-        for x in range(int(cx - r), int(cx + r) + 1):
-            if math.hypot(x - cx, (y - cy) * 1.15) <= r:
-                if y > cy - r * 0.55 and (y - int(cy - r * 0.55) + int(turn * 4)) % 4 == 0:
-                    continue                    # as listras descendo
-                draw.point((x, y), fill=mix(BLACK, mix(YELLOW_SUN, MAGENTA_NEON, (y - (cy - r)) / r), 0.5))
+    shift = int(turn * 4)
+    for x, y, band, color in sun_points():
+        if band is None or (band + shift) % 4:    # (as listras descendo)
+            draw.point((x, y), fill=color)
     for layer, (step, base, amp, color) in enumerate(((8, 18, 7, BG_RIDGE_BACK), (16, 20, 5, BG_RIDGE_FRONT))):
         shift = turn * step
         points = [(x - shift % 8, base - BG_RIDGE[layer * 16 + (x // 8 + int(shift // 8)) % 16] * amp)
@@ -171,15 +183,27 @@ def backdrop(turn, floor=True):
     return img
 
 
-def over(fg, bg):
+def over(fg, bg, halo=True, dark=0):
     """O desenho da cena (o preto e vazio) na frente do fundo, com um contorno
-    preto de 1 ponto em volta: o texto se le em cima da serra e do piso."""
+    preto de 1 ponto em volta: o texto se le em cima da serra e do piso.
+    dark: o brilho ate onde um ponto ainda e vazio (a borda suavizada de um
+    logotipo, quase preta, tapava o fundo); halo=False: sem o contorno."""
     from PIL import Image, ImageFilter
-    lit = fg.convert('L').point(lambda v: 255 if v else 0)
+    lit = fg.convert('L').point(lambda v: 255 if v > dark else 0)
     out = bg.copy()
-    out.paste(Image.new('RGB', (W, H)), mask=lit.filter(ImageFilter.MaxFilter(3)))
+    if halo:
+        out.paste(Image.new('RGB', (W, H)), mask=lit.filter(ImageFilter.MaxFilter(3)))
     out.paste(fg, mask=lit)
     return out
+
+
+def changed(a, b):
+    """Quantos pontos mudam de a para b (bytes RGB): o mesmo que o
+    dmd.changed_pixels, sem andar ponto a ponto em Python."""
+    from PIL import Image, ImageChops
+    diff = ImageChops.difference(Image.frombytes('RGB', (W, H), a), Image.frombytes('RGB', (W, H), b))
+    r, g, bl = diff.split()
+    return W * H - ImageChops.lighter(ImageChops.lighter(r, g), bl).histogram()[0]
 
 
 def ping_level(ms):
@@ -1319,8 +1343,9 @@ def streak(args):
 
 # -- A troca de sistema no frontend ---------------------------------------------
 
-GLITCH_MS, SYSTEM_MS, SYSTEM_TURNS = 50, 80, 3
-GLITCH_IN = (1.0, 0.85, 0.6, 0.4, 0.0, 0.3, 0.0, 0.0)      # a forca do glitch em cada quadro da entrada
+GLITCH_MS, SYSTEM_MS, SYSTEM_TURNS = 40, 80, 3
+GLITCH_IN = (1.0, 0.6, 0.25, 0.0)                          # a forca do glitch em cada quadro da entrada (rapida)
+SYSTEM_DARK = 48                                           # (a borda suavizada do logotipo, quase preta: vazia)
 GLITCH_LOOP = (0.3, 0.15)                                  # e o curtinho no fim de cada volta
 
 
@@ -1364,8 +1389,8 @@ def system(module, logo):
 
     def add(img, turn, ms, k):
         nonlocal shown
-        data = over(glitched(img, k, rnd), backdrop(turn)).tobytes()
-        need = dmd.link_ms(dmd.changed_pixels(shown, data)) if shown is not None else ms
+        data = over(glitched(img, k, rnd), backdrop(turn), halo=False, dark=SYSTEM_DARK).tobytes()
+        need = dmd.link_ms(changed(shown, data)) if shown is not None else ms
         shown = data
         return data, max(ms, need)
 
