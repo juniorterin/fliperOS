@@ -1,10 +1,10 @@
 {
   "_": "Os textos do botão Compartilhar. Cada texto é uma lista de linhas e tem de ocupar o máximo da rede (de 95% do limite até o limite, scripts/check-share.mjs confere). {url} vira o endereço do site no idioma do texto e {version} a versão atual (FLIPEROS_VERSION). Depois de CADA update novo: reler os textos, pôr a novidade no lugar da antiga e subir o número abaixo (o check compara com updates/index; tools/make-update.sh roda a checagem). Os limites de cada rede estão em src/lib/share.ts.",
-  "update": 149,
+  "update": 150,
   "texts": {
     "en-US": {
       "x": [
-        "FliperOS {version}: free, open-source arcade Linux built for CRT. True 15 kHz on AMD, Switchres, GroovyMAME, RetroArch, Flycast and more, with a web panel for your phone. New: the SONAR and Frontend controls in the HTML themes.",
+        "FliperOS {version}: free, open-source arcade Linux built for CRT. True 15 kHz on AMD, Switchres, GroovyMAME, RetroArch, Flycast and more, with a web panel for your phone. New: HTML themes are now the default frontend (classic on 2 GB).",
         "{url} #retrogaming #CRT #arcade"
       ],
       "instagram": [
@@ -29,7 +29,7 @@
         "New in the latest updates:",
         "⭐ FliperOS Matchmaker (beta): online duels and parties, rollback with GGPO-style time sync",
         "⭐ Neo Geo Launcher: Neo Geo games recompiled to native code, installed on the first game",
-        "⭐ Themes in HTML, CSS and JavaScript (beta) for the frontend and the Matchmaker, now with the SONAR and Frontend controls: drop a .fliperos-theme.zip in ~/themes",
+        "⭐ Themes in HTML, CSS and JavaScript (beta) for the frontend and the Matchmaker, now the default frontend: drop a .fliperos-theme.zip in ~/themes",
         "",
         "Install it from a USB stick, with a setup menu drawn for the tube itself. No games or BIOS inside: the Setup downloads the BIOS your games need.",
         "",
@@ -157,7 +157,7 @@
     },
     "pt-BR": {
       "x": [
-        "FliperOS {version}: Linux arcade gratuito e aberto, feito para CRT. 15 kHz real em AMD, Switchres, GroovyMAME, RetroArch, Flycast e mais, com painel web para o celular. Novo: o SONAR e o Frontend controls nos temas em HTML.",
+        "FliperOS {version}: Linux arcade gratuito e aberto, feito para CRT. 15 kHz real em AMD, Switchres, GroovyMAME, RetroArch, Flycast e mais, com painel web para o celular. Novo: o frontend em HTML é o padrão; o clássico em PCs de 2 GB.",
         "{url} #retrogaming #CRT #arcade"
       ],
       "instagram": [
@@ -182,7 +182,7 @@
         "Novidades dos últimos updates:",
         "⭐ FliperOS Matchmaker (beta): duelos e parties online, rollback com a sincronia de tempo do GGPO",
         "⭐ Neo Geo Launcher: jogos de Neo Geo recompilados em código nativo, instalados no primeiro jogo",
-        "⭐ Temas em HTML, CSS e JavaScript (beta) para o frontend e o Matchmaker, com SONAR: largue um .fliperos-theme.zip em ~/themes",
+        "⭐ Temas em HTML, CSS e JavaScript (beta) para o frontend e o Matchmaker, o padrão: largue um .fliperos-theme.zip em ~/themes",
         "",
         "Instala por pendrive, com um menu de configuração desenhado para o próprio tubo. Não vem com jogos nem BIOS: o Setup baixa as BIOS que os seus jogos pedem.",
         "",
