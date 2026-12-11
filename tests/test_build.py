@@ -3721,7 +3721,7 @@ class ChihiroTests(unittest.TestCase):
         modes = (ROOT / 'config/fliperos-emulator-modes.conf').read_text()
         for name in ('fliperos-chihiro', 'xemu-chihiro'):
             self.assertRegex(modes, r'(?m)^%s +640x480@60 +640x480@60$' % name)
-        self.assertIn('fliperos-chihiro | xemu-chihiro) ;;', (ROOT / 'config/fliperos-x11-run').read_text())
+        self.assertIn('| fliperos-chihiro | xemu-chihiro |', (ROOT / 'config/fliperos-x11-run').read_text())
         self.assertIn('chihiro) label="Sega Chihiro" run=("$x11" fliperos-chihiro', (ROOT / 'config/fliperos-launch').read_text())
 
     def test_the_folders_exist_before_the_program_does(self):
@@ -3737,6 +3737,204 @@ class ChihiroTests(unittest.TestCase):
             subprocess.run(['bash', str(ROOT / 'config/fliperos-roms')], env=env, check=True)
             self.assertIn('xemu is downloaded', (tmp / 'roms/chihiro/_info.txt').read_text())
             for folder in ('bios/chihiro', 'save/chihiro', 'media/snap/chihiro', 'media/logo/chihiro'):
+                self.assertTrue((tmp / folder).is_dir(), folder)
+
+
+def fake_neogeo_appimage(path, version):
+    """Um AppImage de mentira do Neo Geo Launcher: o --appimage-extract cria o squashfs-root com o AppRun (imprime o
+    APPIMAGE e os argumentos) e o usr/bin/neogeo-launcher (o --version)."""
+    tree = path.parent / ('.tree-' + version)
+    (tree / 'usr/bin').mkdir(parents=True, exist_ok=True)
+    (tree / 'AppRun').write_text('#!/bin/sh\necho "APPIMAGE=$APPIMAGE"\nfor a in "$@"; do echo "$a"; done\n')
+    (tree / 'usr/bin/neogeo-launcher').write_text('#!/bin/sh\necho "Neo Geo Launcher %s"\n' % version)
+    for f in (tree / 'AppRun', tree / 'usr/bin/neogeo-launcher'):
+        f.chmod(0o755)
+    path.write_text('#!/bin/sh\n[ "$1" = --appimage-extract ] || exit 3\ncp -r "%s" squashfs-root\n' % tree)
+    path.chmod(0o755)
+    return path
+
+
+class NeoGeoLauncherTests(unittest.TestCase):
+    """Neo Geo Launcher (github.com/vornoff/neogeo-launcher): o pacote opcional traz o AppImage oficial como semente, e o
+    config/fliperos-neogeo-launcher (vem com o sistema) abre uma copia dele na pasta da pessoa, que o atualizador do
+    proprio programa, o comando update e os pacotes novos sobem de versao. Tambem e um frontend."""
+
+    def env(self, tmp, **extra):
+        tmp = Path(tmp)
+        (tmp / 'etc').mkdir(exist_ok=True)
+        (tmp / 'etc/fliperos.conf').write_text('neogeo_launcher_update=0\n')
+        env = dict(os.environ, HOME=str(tmp / 'home'), XDG_DATA_HOME=str(tmp / 'data'),
+                   XDG_CONFIG_HOME=str(tmp / 'config'), FLIPEROS_NGL_SEED=str(tmp / 'seed'),
+                   FLIPEROS_CONF=str(tmp / 'etc/fliperos.conf'), FLIPEROS_NGL_NO_X='1',
+                   FLIPEROS_NGL_API='file://%s' % (tmp / 'no-api.json'))
+        env.pop('DISPLAY', None)
+        env.update(extra)
+        return env
+
+    def seed(self, tmp, version):
+        tmp = Path(tmp)
+        fake_neogeo_appimage(tmp / 'seed/NeoGeoLauncher.AppImage', version)
+        (tmp / 'seed/version').write_text(version + '\n')
+
+    def run_ngl(self, tmp, *args, **extra):
+        return subprocess.run(['bash', str(ROOT / 'config/fliperos-neogeo-launcher'), *args], env=self.env(tmp, **extra),
+                              capture_output=True, text=True, timeout=60)
+
+    def test_a_game_opens_the_users_copy_full_screen_with_the_fliperos_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '0.18')
+            game = tmp / 'home/roms/neogeolauncher/mslug.zip'
+            run = self.run_ngl(tmp, str(game))
+            self.assertEqual(run.returncode, 0, run.stderr)
+            copy = tmp / 'data/fliperos-neogeo-launcher/NeoGeoLauncher.AppImage'
+            # O AppImage que roda e a copia (o atualizador dele a troca no lugar), extraida sem FUSE.
+            self.assertEqual(run.stdout.splitlines(), ['APPIMAGE=%s' % copy, str(game), '--fullscreen'])
+            self.assertTrue(os.access(copy, os.X_OK))
+            # A pasta do FliperOS na biblioteca; tela cheia e esticado (o modo do CRT ja e 4:3) so da primeira vez.
+            ini = tmp / 'config/neogeo-launcher/launcher.ini'
+            self.assertEqual(ini.read_text(), 'rom_dir=%s\nfullscreen=1\naspect=2\n' % game.parent)
+            self.assertTrue(game.parent.is_dir())
+            ini.write_text('fullscreen=0\nrom_dir=/media/other\n')
+            run = self.run_ngl(tmp)
+            self.assertEqual(run.stdout.splitlines(), ['APPIMAGE=%s' % copy])        # a biblioteca: nada a mais
+            self.assertEqual(ini.read_text(), 'fullscreen=0\nrom_dir=/media/other\nrom_dir=%s\n' % game.parent)
+            self.assertEqual(self.run_ngl(tmp).returncode, 0)
+            self.assertEqual(ini.read_text().count('rom_dir=%s\n' % game.parent), 1)
+            # Uma extracao so por versao do AppImage.
+            self.assertEqual(len(list((tmp / 'data/fliperos-neogeo-launcher/run').iterdir())), 1)
+
+    def test_a_newer_package_replaces_the_copy_but_an_older_one_does_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '0.18')
+            self.assertEqual(self.run_ngl(tmp, 'version').stdout.strip(), '0.18')
+            # O atualizador dele trocou a copia (sem avisar): a versao vem do programa.
+            copy = tmp / 'data/fliperos-neogeo-launcher/NeoGeoLauncher.AppImage'
+            fake_neogeo_appimage(copy, '0.20')
+            os.utime(copy, (1, 1))
+            self.assertEqual(self.run_ngl(tmp, 'version').stdout.strip(), '0.20')
+            self.assertEqual(self.run_ngl(tmp, 'version').stdout.strip(), '0.20')
+            # Um pacote com a semente 0.19 nao volta a copia; um com a 0.21, sim.
+            self.seed(tmp, '0.19')
+            self.assertEqual(self.run_ngl(tmp, 'version').stdout.strip(), '0.20')
+            self.seed(tmp, '0.21')
+            self.assertEqual(self.run_ngl(tmp, 'version').stdout.strip(), '0.21')
+
+    def test_update_brings_the_newest_release_checked_against_its_sha256(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '0.18')
+            new = fake_neogeo_appimage(tmp / 'dl/NeoGeoLauncher-0.19-x86_64.AppImage', '0.19')
+            data = new.read_bytes()
+
+            def api(digest):
+                (tmp / 'api.json').write_text(json.dumps({
+                    'tag_name': 'v0.19', 'draft': False, 'prerelease': False,
+                    'assets': [{'name': 'NeoGeoLauncher-0.19-windows-x64.zip', 'digest': 'sha256:' + '0' * 64, 'size': 9,
+                                'browser_download_url': 'file:///nowhere.zip'},
+                               {'name': new.name, 'digest': 'sha256:' + digest, 'size': len(data),
+                                'browser_download_url': 'file://%s' % new}]}))
+            api('f' * 64)
+            api_env = {'FLIPEROS_NGL_API': 'file://%s' % (tmp / 'api.json')}
+            self.assertEqual(self.run_ngl(tmp, 'latest', **api_env).stdout.strip(), '0.19')
+            run = self.run_ngl(tmp, 'update', '--progress', **api_env)
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('@fail Neo Geo Launcher|the download does not match the sha256', run.stdout)
+            self.assertEqual(self.run_ngl(tmp, 'version').stdout.strip(), '0.18')
+            api(hashlib.sha256(data).hexdigest())
+            run = self.run_ngl(tmp, 'update', '--progress', **api_env)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn('@step 100 Neo Geo Launcher 0.19 installed', run.stdout)
+            self.assertEqual(self.run_ngl(tmp, 'version').stdout.strip(), '0.19')
+            run = self.run_ngl(tmp, 'update', **api_env)
+            self.assertIn('Neo Geo Launcher 0.19 is the newest', run.stdout)
+            # Sem rede: diz, e a copia fica.
+            run = self.run_ngl(tmp, 'update', '--progress')
+            self.assertIn('@fail Neo Geo Launcher|could not reach GitHub', run.stdout)
+
+    def test_without_the_package_it_says_where_to_install_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self.run_ngl(tmp, 'mslug')
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('Setup > Games > Emulators & Games', run.stderr)
+
+    def test_the_installer_knows_it_as_a_package_and_reads_the_running_version(self):
+        label = 'Neo Geo Launcher (Neo Geo and Neo Geo CD, recompiled)'
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '0.18')
+            fake = tmp / 'ngl'
+            fake.write_text('#!/bin/sh\n[ "$1" = version ] && echo 0.20\n[ "$1" = latest ] && echo 0.21\nexit 0\n')
+            fake.chmod(0o755)
+            env = dict(os.environ, FLIPEROS_EMULATORS_ROOT=str(tmp / 'root'), FLIPEROS_HOME=str(tmp / 'home'),
+                       FLIPEROS_PACKAGES_LIST_URL='file://%s' % (tmp / 'list'), FLIPEROS_NGL=str(fake),
+                       FLIPEROS_USER=subprocess.run(['id', '-un'], capture_output=True, text=True).stdout.strip())
+            (tmp / 'list').write_text('# a list\n')
+
+            def emulators(*args):
+                return subprocess.run(['bash', str(ROOT / 'config/fliperos-emulators'), *args], capture_output=True,
+                                      text=True, env=env, timeout=60)
+            self.assertIn('neogeo-launcher|0|package|%s' % label, emulators('list').stdout.splitlines())
+            link = tmp / 'root/usr/local/bin/neogeo-launcher'
+            link.parent.mkdir(parents=True)
+            link.symlink_to(fake)
+            self.assertEqual(emulators('installed', 'neogeo-launcher').returncode, 0)
+            # A versao e a da copia que roda (o pacote traz a 0.18); a nova, a do ultimo release do projeto.
+            self.assertIn('neogeo-launcher|0.20', emulators('versions').stdout.splitlines())
+            self.assertEqual(emulators('latest', 'neogeo-launcher').stdout.strip(), '0.20|0.21|new')
+            link.unlink()
+            run = emulators('install', 'neogeo-launcher', '--progress')
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('@fail %s|%s is not published yet' % (label, label), run.stdout)
+
+    def test_the_recipe_and_the_wiring(self):
+        recipe = (ROOT / 'packaging/packages/fliperos-neogeo-launcher.sh').read_text()
+        self.assertRegex(recipe, r'(?m)^PKG_NAME="fliperos-neogeo-launcher"$')
+        self.assertRegex(recipe, r'(?m)^PKG_OPTIONAL=1$')
+        self.assertRegex(recipe, r'(?m)^NGL_VERSION="[0-9]+\.[0-9]+(\.[0-9]+)?"$')
+        self.assertRegex(recipe, r'(?m)^NGL_SHA256="[0-9a-f]{64}"$')
+        self.assertRegex(recipe, r'(?m)^PKG_VERSION="\$NGL_VERSION"$')
+        self.assertIn('sha256sum -c', recipe)
+        self.assertIn('ln -s /usr/local/bin/fliperos-neogeo-launcher "$STAGING/usr/local/bin/neogeo-launcher"', recipe)
+        self.assertIn('emulator-versions.d/neogeo-launcher', recipe)
+        for dep in ('python3', 'gcc', 'libc6-dev'):
+            self.assertIn(dep, re.search(r'(?m)^PKG_RUNTIME_EXTRA="([^"]*)"$', recipe).group(1))
+        # O comando vem com o sistema (tambem em /opt/fliperos/bin, onde o fetch: do frontend o procura).
+        self.assertIn('install -Dm755 "$src/config/fliperos-neogeo-launcher" "$root/usr/local/bin/fliperos-neogeo-launcher"',
+                      ROOTFS)
+        self.assertIn('ln -sfn /usr/local/bin/fliperos-neogeo-launcher "$root/opt/fliperos/bin/fliperos-neogeo-launcher"',
+                      ROOTFS)
+        self.assertIn('\nneogeolauncher|kms|/usr/local/bin/neogeo-launcher|fetch:fliperos-neogeo-launcher|Neo Geo Launcher\n',
+                      (ROOT / 'config/fliperos-sessions.conf').read_text())
+        desktop = (ROOT / 'config/applications/fliperos-neogeo-launcher.desktop').read_text()
+        self.assertIn('TryExec=/usr/local/bin/neogeo-launcher', desktop)
+        self.assertIn('Exec=/opt/fliperos/bin/fliperos-launch neogeolauncher', desktop)
+        frontend = (ROOT / 'fliperos-setup/gui/fliperos-frontend').read_text()
+        self.assertIn('"fliperos-neogeo-launcher": "neogeo-launcher"', frontend)
+        self.assertIn('"neogeo-launcher": "neogeo-launcher"', frontend)
+        modes = (ROOT / 'config/fliperos-emulator-modes.conf').read_text()
+        for name in ('fliperos-neogeo-launcher', 'neogeo-launcher'):
+            self.assertRegex(modes, r'(?m)^%s +320x224@60 +640x480@60$' % name)
+        self.assertIn('| fliperos-neogeo-launcher | neogeo-launcher) ;;', (ROOT / 'config/fliperos-x11-run').read_text())
+        self.assertIn('neogeolauncher) label="Neo Geo Launcher" run=("$x11" fliperos-neogeo-launcher',
+                      (ROOT / 'config/fliperos-launch').read_text())
+        for name in ('neogeolauncher', 'neogeo-launcher'):
+            self.assertTrue((ROOT / ('fliperos-setup/gui/icons/%s.png' % name)).is_file(), name)
+
+    def test_the_folder_exists_before_the_program_does(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            info = tmp / 'info'
+            info.mkdir()
+            env = dict(os.environ, FLIPEROS_ROMS=str(tmp / 'roms'), FLIPEROS_BIOS=str(tmp / 'bios'),
+                       FLIPEROS_MEDIA=str(tmp / 'media'), FLIPEROS_NVRAM=str(tmp / 'nvram'),
+                       FLIPEROS_SAVE=str(tmp / 'save'), FLIPEROS_CORE_INFO=str(info),
+                       FLIPEROS_CONFIG_LINKS=str(tmp / 'config'), FLIPEROS_ETC=str(tmp / 'etc'),
+                       FLIPEROS_SPLASH=str(tmp / 'splash'), HOME=str(tmp))
+            subprocess.run(['bash', str(ROOT / 'config/fliperos-roms')], env=env, check=True)
+            self.assertIn('Neo Geo Launcher is downloaded', (tmp / 'roms/neogeolauncher/_info.txt').read_text())
+            for folder in ('media/snap/neogeolauncher', 'media/logo/neogeolauncher'):
                 self.assertTrue((tmp / folder).is_dir(), folder)
 
 
@@ -9872,7 +10070,8 @@ class SessionTableTests(unittest.TestCase):
         fetched = {r[0]: r for r in self.rows() if r[3].startswith('fetch:')}
         # O ES-DE e o Pegasus tambem: o comando os COMPILA no gabinete
         # (config/fliperos-frontend-build, instalado com o nome de cada pacote).
-        self.assertEqual(sorted(fetched), ['emulationstation', 'fightcade', 'pegasus'])
+        # O Neo Geo Launcher: o comando instala o pacote opcional e traz o ultimo release.
+        self.assertEqual(sorted(fetched), ['emulationstation', 'fightcade', 'neogeolauncher', 'pegasus'])
         for name, row in fetched.items():
             command = row[3][len('fetch:'):]
             source = 'fliperos-frontend-build' if name in ('emulationstation', 'pegasus') else command
@@ -24862,12 +25061,14 @@ class OnDemandFrontendTests(unittest.TestCase):
                'fliperos-keisho', 'fliperos-openbor', 'fliperos-pcsx2', 'fliperos-rahasher', 'fliperos-retroarch',
                'fliperos-sdl2-kms')
         self.assertEqual(self.list_recipes('--list-iso'), list(iso))
-        # O anybor, o hbgroovymame, o odin e o xemu-chihiro sao opcionais: compilados e publicados, fora da ISO e da compilacao no gabinete.
+        # O anybor, o hbgroovymame, o neogeo-launcher, o odin e o xemu-chihiro sao opcionais: compilados (ou baixados)
+        # e publicados, fora da ISO e da compilacao no gabinete.
         self.assertEqual(self.list_recipes('--list-optional'),
-                         ['fliperos-anybor', 'fliperos-hbgroovymame', 'fliperos-odin', 'fliperos-xemu-chihiro'])
+                         ['fliperos-anybor', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher', 'fliperos-odin',
+                          'fliperos-xemu-chihiro'])
         self.assertEqual(sorted(self.list_recipes('--list')),
-                         sorted(iso + self.ON_DEMAND + ('fliperos-anybor', 'fliperos-hbgroovymame', 'fliperos-odin',
-                                                        'fliperos-xemu-chihiro')))
+                         sorted(iso + self.ON_DEMAND + ('fliperos-anybor', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher',
+                                                        'fliperos-odin', 'fliperos-xemu-chihiro')))
         self.assertIn('build-deb.sh --list-iso', (ROOT / '.github/workflows/release.yml').read_text())
 
     def test_the_session_table_fetches_them_instead_of_installing_a_package(self):
@@ -27925,7 +28126,7 @@ class EmulatorsMenuTests(unittest.TestCase):
             rows = [r.split('|') for r in self.run_cmd('fliperos-emulators', 'list', env=env).stdout.splitlines()]
             # Os do menu do desktop (config/applications), na ordem dele, e o KOF.
             self.assertEqual([r[0] for r in rows], ['retroarch', 'groovymame', 'hbgroovymame', 'odin', 'xemu-chihiro',
-                                                    'anybor', 'flycast', 'pcsx2', 'pcsx2x6', 'dolphin', 'openbor',
+                                                    'neogeo-launcher', 'anybor', 'flycast', 'pcsx2', 'pcsx2x6', 'dolphin', 'openbor',
                                                     'keisho', 'fightcade', 'duckstation', 'kof'])
             state = {r[0]: (r[1], r[2]) for r in rows}
             self.assertEqual(state['retroarch'], ('1', 'image'))

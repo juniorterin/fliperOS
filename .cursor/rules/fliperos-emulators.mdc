@@ -94,6 +94,28 @@ alwaysApply: false
   com `SDL_VIDEO_FORCE_EGL=1`).
 - Pasta `~/roms/chihiro` = sistema `chihiro` nos frontends (plataforma `arcade`, jogo = `.bin`).
 
+## Neo Geo Launcher (Neo Geo e Neo Geo CD recompilados)
+- Pacote **opcional** `fliperos-neogeo-launcher` (`PKG_OPTIONAL=1`), mas NAO compila: baixa o AppImage do release
+  oficial (`github.com/vornoff/neogeo-launcher`, MIT; `NGL_VERSION` + `NGL_SHA256` do digest que o GitHub publica) e o
+  instala como SEMENTE em `/usr/local/lib/fliperos-neogeo-launcher` (+ `version`). O Depends e escrito a mao (o ldd do
+  programa e do SDL de dentro do AppImage: X11, Wayland, libdecor, ALSA/Pulse, `libopengl0`) mais `python3, gcc,
+  libc6-dev` (a traducao de cada jogo para C, em segundo plano). `/usr/local/bin/neogeo-launcher` e um link para o comando
+  (o arquivo de "instalado").
+- Comando `config/fliperos-neogeo-launcher` (vem com o sistema, tambem em `/opt/fliperos/bin` pelo `fetch:`): o que roda e
+  uma COPIA em `~/.local/share/fliperos-neogeo-launcher/NeoGeoLauncher.AppImage`, extraida uma vez por versao em `run/`
+  (sem FUSE; o extract-and-run apagaria o tradutor com a traducao em segundo plano rodando) e aberta com `APPIMAGE=` a copia:
+  o "Main menu > Updates" dele troca a copia no lugar. Tambem `update` (ultimo release, sha256 do GitHub; sozinho 1x/dia
+  em segundo plano ao fechar, `neogeo_launcher_update=0` desliga), `version` (do `--version`, guardada com o stamp do
+  arquivo), `latest`, `fetch`. A semente so troca a copia quando e mais nova (`sort -V`).
+- `fliperos-emulators`: `neogeo-launcher` tipo package; a versao e a da copia, o `latest` e o do GitHub, e o `install`
+  instala o pacote e depois roda o `update` como a pessoa.
+- Pasta `~/roms/neogeolauncher` (cartucho .zip/.neo e CD .chd/.cue) = sistema "Neo Geo" nos frontends (arcade, plataforma
+  `neogeo`). Modo 320x224@60 no 15 kHz, 640x480@60 nos outros; o `launcher.ini` ganha a pasta a cada abertura e, so na
+  primeira, `fullscreen=1` e `aspect=2` (esticado: o modo ja e 4:3 no tubo).
+- Frontend: linha `neogeolauncher` do `sessions.conf` (`fetch:fliperos-neogeo-launcher`); sem DISPLAY o comando se abre
+  pelo `fliperos-x11-run`, como o Fightcade. `CAROUSEL_MAX` subiu para 15 por ele.
+- `api.github.com` nao responde do Docker nem do Git Bash neste Windows (responde do WSL): teste o `update` real no WSL.
+
 ## RetroArch
 - Pacote `fliperos-retroarch` (commit fixado, patches em `packaging/patches/retroarch`). Padrões:
   `glcore` + áudio `sdl2`, fallback `gl` em placas GL 2.x; **Vulkan em amdgpu** com o patch

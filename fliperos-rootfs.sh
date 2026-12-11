@@ -183,6 +183,12 @@ install -Dm755 "$src/config/fliperos-chihiro-prepare" "$root/opt/fliperos/bin/fl
 # Os controles dos jogos: as teclas de cada funcao no xemu.toml e o .key do painel
 # (config/fliperos-chihiro-input), que o fliperos-buttons gamekeys aperta.
 install -Dm755 "$src/config/fliperos-chihiro-input" "$root/opt/fliperos/bin/fliperos-chihiro-input"
+# Neo Geo Launcher (pacote opcional fliperos-neogeo-launcher, o AppImage oficial): o
+# comando vem com o sistema, o programa so quando a pessoa o instala. Em
+# /opt/fliperos/bin tambem: a linha do frontend (fetch:fliperos-neogeo-launcher) o
+# procura la para instalar.
+install -Dm755 "$src/config/fliperos-neogeo-launcher" "$root/usr/local/bin/fliperos-neogeo-launcher"
+ln -sfn /usr/local/bin/fliperos-neogeo-launcher "$root/opt/fliperos/bin/fliperos-neogeo-launcher"
 rm -rf "$root/usr/local/share/fliperos/chihiro"
 install -d "$root/usr/local/share/fliperos/chihiro"
 install -m644 "$src"/config/chihiro/* "$root/usr/local/share/fliperos/chihiro/"

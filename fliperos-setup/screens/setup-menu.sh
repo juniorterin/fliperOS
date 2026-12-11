@@ -2422,7 +2422,7 @@ screen_emulators() {
     done < <(emulators_list)
     entries+=("+restore|Restore FliperOS settings" "return|Return")
     choice=$(ui_menu "$title" \
-      "Choose one to install it, or to update it when it is installed. HBMAME, Odin, Fightcade 2, DuckStation and KOF Final Attack don't come in the image and need the network." \
+      "Choose one to install it, or to update it when it is installed. HBMAME, Odin, xemu, Neo Geo Launcher, Fightcade 2, DuckStation and KOF Final Attack don't come in the image and need the network." \
       "$last" "${entries[@]}") || return 0
     last=$choice
     [[ $choice == return ]] && return 0

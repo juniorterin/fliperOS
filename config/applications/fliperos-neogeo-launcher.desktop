@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Neo Geo Launcher
+GenericName=Neo Geo and Neo Geo CD, recompiled to native code
+Comment=Opens on the CRT; the desktop comes back when it closes
+Exec=/opt/fliperos/bin/fliperos-launch neogeolauncher
+TryExec=/usr/local/bin/neogeo-launcher
+Icon=/usr/local/share/pixmaps/neogeo-launcher.png
+Terminal=false
+Categories=Game;Emulator;

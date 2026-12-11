@@ -23,7 +23,7 @@ ROW = 14
 CONTENT_Y = 40
 # Ate quantos itens um menu vai no carrossel de azulejos (mais, na lista): o
 # Setup > Games > Frontend inteiro cabe (os frontends, Add e Edit a custom).
-CAROUSEL_MAX = 14
+CAROUSEL_MAX = 15
 # Os menus principais (o do gabinete e o da midia de instalacao): so eles tem
 # a linha de placar (rede, disco) e o uso da rede. Um titulo que so comeca
 # com "FliperOS" ("FliperOS update") nao: o texto dele ia por cima.

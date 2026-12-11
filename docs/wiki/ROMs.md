@@ -42,6 +42,7 @@ One folder per emulator, and one per **RetroArch core** in `~/roms/retroarch/<co
 | `model3` | MAME sets of Model 3 | Keisho |
 | `odin` | Sega Hikaru and Gaelco 3D MAME sets, `.zip`/`.7z` | Odin, installed when its first game is opened ([More emulators](More-emulators.md#odin-sega-hikaru-and-gaelco-3d)) |
 | `chihiro` | Sega Chihiro: the game disc (`.7z` of a TOSEC dump, `.cue`, `.gdi`, `.chd`), converted when first opened, or a netboot `.bin` | xemu, installed when its first game is opened ([More emulators](More-emulators.md#xemu-sega-chihiro)) |
+| `neogeolauncher` | Neo Geo: MAME/FBNeo `.zip` sets and `.neo` files (cartridge), `.chd` and `.cue` (Neo Geo CD) | Neo Geo Launcher, installed when its first game is opened ([More emulators](More-emulators.md#neo-geo-launcher-neo-geo-and-neo-geo-cd)) |
 | `dreamcast` | `.gdi`, `.cdi`, `.chd` | Flycast |
 | `ps1` | `.cue`, `.chd`, `.pbp`, `.m3u` (they open once DuckStation is installed) | DuckStation |
 | `ps2` | `.iso`, `.chd`, `.cso` | PCSX2 |

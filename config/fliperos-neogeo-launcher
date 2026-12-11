@@ -1,0 +1,259 @@
+#!/usr/bin/env bash
+# Neo Geo Launcher (github.com/vornoff/neogeo-launcher) pelo FliperOS: os jogos de
+# Neo Geo e Neo Geo CD recompilados para codigo nativo. Aberto por um frontend, via
+# fliperos-x11-run (o modo de video do CRT); sem jogo, abre a biblioteca dele, que
+# tambem e um frontend (a linha neogeolauncher do config/fliperos-sessions.conf).
+#
+#   fliperos-neogeo-launcher [jogo] [opcoes dele]   abre (sem jogo: a biblioteca)
+#   fliperos-neogeo-launcher fetch [--progress]     instala o pacote e o ultimo release (como root)
+#   fliperos-neogeo-launcher update [--progress] [--quiet]   traz o ultimo release do GitHub
+#   fliperos-neogeo-launcher version                a versao que roda
+#   fliperos-neogeo-launcher latest                 a do ultimo release (precisa da rede)
+#
+# O programa vem no pacote opcional fliperos-neogeo-launcher: o AppImage oficial, em
+# /usr/local/lib/fliperos-neogeo-launcher, que este comando trata como SEMENTE. O
+# projeto sai com versao nova quase todo dia, entao o que roda e uma copia na pasta da
+# pessoa, que tres caminhos sobem de versao:
+#   - o atualizador dele (Main menu > Updates), que troca o AppImage no lugar: a
+#     variavel APPIMAGE aponta para a copia;
+#   - fliperos-neogeo-launcher update (o Setup > Emulators & Games tambem), e sozinho,
+#     uma vez por dia, em segundo plano, depois que ele fecha (neogeo_launcher_update=0
+#     no fliperos.conf desliga);
+#   - um pacote novo do FliperOS: a semente so troca a copia quando e mais nova.
+# Sem FUSE na imagem, o AppImage e extraido uma vez por versao (run/) e roda de la: o
+# extract-and-run apagaria a pasta ao fechar, com a traducao em segundo plano ainda
+# usando o tradutor e o compilador de dentro dela.
+#
+# As pastas:
+#   ~/roms/neogeolauncher   os jogos: sets .zip do MAME/FBNeo, .neo, e os discos do
+#                           Neo Geo CD (.chd, .cue). A BIOS e opcional: neogeo.zip ao
+#                           lado dos cartuchos, neocd_z.rom ao lado dos discos.
+#   ~/.config/neogeo-launcher        launcher.ini e games/<set>.ini
+#   ~/.local/share/neogeo-launcher   save states, cartoes de memoria, backup das placas
+#   ~/.cache/neogeo-launcher         as traducoes e o launcher.log
+set -uo pipefail
+
+seed_dir=${FLIPEROS_NGL_SEED:-/usr/local/lib/fliperos-neogeo-launcher}
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+app=${FLIPEROS_NGL_APP:-$data/fliperos-neogeo-launcher}
+image=$app/NeoGeoLauncher.AppImage
+roms=${FLIPEROS_NGL_ROMS:-$HOME/roms/neogeolauncher}
+config=${XDG_CONFIG_HOME:-$HOME/.config}/neogeo-launcher
+x11run=${FLIPEROS_X11_RUN:-/opt/fliperos/bin/fliperos-x11-run}
+emulators=${FLIPEROS_EMULATORS:-/opt/fliperos/bin/fliperos-emulators}
+conf=${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}
+api=${FLIPEROS_NGL_API:-https://api.github.com/repos/vornoff/neogeo-launcher/releases/latest}
+# De quanto em quanto tempo ele pergunta sozinho pelo release novo (segundos).
+every=${FLIPEROS_NGL_UPDATE_EVERY:-72000}
+self=$(readlink -f -- "${BASH_SOURCE[0]}")
+
+progress=0 quiet=0
+say() {
+  ((quiet)) && return 0
+  if ((progress)); then printf '@step %s %s\n' "$1" "$2"; else printf '%s\n' "$2"; fi
+}
+fail() {
+  if ((progress)); then printf '@fail Neo Geo Launcher|%s\n' "$1"; else printf 'fliperos-neogeo-launcher: %s\n' "$1" >&2; fi
+  exit 1
+}
+
+# newer A B: status 0 se a versao A e mais nova que B (B vazia: sempre).
+newer() {
+  [[ -n $1 ]] || return 1
+  [[ -z $2 ]] && return 0
+  [[ $1 != "$2" && $(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1) == "$1" ]]
+}
+
+# stamp ARQUIVO: tamanho e data, para saber se o AppImage mudou desde a ultima vez
+# (o atualizador dele o troca sem avisar ninguem).
+stamp() {
+  stat -c '%s-%Y' -- "$1" 2> /dev/null
+}
+
+# extracted: a pasta extraida da copia de agora (extrai se ainda nao ha). As de
+# versoes velhas saem, menos a anterior (uma traducao em segundo plano pode estar
+# usando a dela).
+extracted() {
+  local key dir tmp
+  key=$(stamp "$image") || return 1
+  dir=$app/run/$key
+  if [[ ! -x $dir/AppRun ]]; then
+    tmp=$app/run/.extract.$$
+    rm -rf "$tmp"
+    mkdir -p "$tmp" || return 1
+    (cd "$tmp" && "$image" --appimage-extract > /dev/null 2>&1) && [[ -x $tmp/squashfs-root/AppRun ]] ||
+      { rm -rf "$tmp"; return 1; }
+    rm -rf "$dir"
+    mv "$tmp/squashfs-root" "$dir" && rmdir "$tmp" || return 1
+    # A data de agora (a extracao guarda a dos arquivos do AppImage): a ordem abaixo e
+    # a da extracao.
+    touch "$dir"
+    # shellcheck disable=SC2012 # nomes nossos, sem espaco
+    ls -1dt "$app"/run/*/ 2> /dev/null | tail -n +3 | while IFS= read -r old; do rm -rf "$old"; done
+  fi
+  printf '%s\n' "$dir"
+}
+
+# current_version: a versao da copia (o "Neo Geo Launcher 0.18" do --version), guardada
+# com o stamp do arquivo: so pergunta de novo ao programa quando ele mudou.
+current_version() {
+  local key saved v dir
+  [[ -x $image ]] || return 1
+  key=$(stamp "$image")
+  saved=$(cat "$app/version" 2> /dev/null)
+  if [[ ${saved#* } == "$key" ]]; then
+    printf '%s\n' "${saved%% *}"
+    return 0
+  fi
+  dir=$(extracted) || return 1
+  v=$("$dir/usr/bin/neogeo-launcher" --version 2> /dev/null | sed -n 's/^Neo Geo Launcher \([0-9][0-9.]*\).*/\1/p' | head -n 1)
+  [[ -n $v ]] || return 1
+  printf '%s %s\n' "$v" "$key" > "$app/version"
+  printf '%s\n' "$v"
+}
+
+# sync_seed: a copia da pessoa vem da semente do pacote quando ainda nao ha copia,
+# ou quando a semente e mais nova que ela (um update do FliperOS).
+sync_seed() {
+  local seed=$seed_dir/NeoGeoLauncher.AppImage want have
+  [[ -x $seed ]] || return 0
+  want=$(head -n 1 "$seed_dir/version" 2> /dev/null)
+  if [[ -x $image ]]; then
+    have=$(current_version) || have=""
+    newer "$want" "$have" || return 0
+  fi
+  mkdir -p "$app" || return 1
+  cp -f -- "$seed" "$image.part" && chmod 755 "$image.part" && mv -f -- "$image.part" "$image" || return 1
+  printf '%s %s\n' "$want" "$(stamp "$image")" > "$app/version"
+}
+
+# release: "versao url sha256 tamanho" do ultimo release estavel (o AppImage).
+release() {
+  timeout 30 curl -fsSL -H 'Accept: application/vnd.github+json' -H 'User-Agent: fliperos-neogeo-launcher' "$api" 2> /dev/null |
+    python3 -c '
+import json, re, sys
+r = json.load(sys.stdin)
+tag = r.get("tag_name") or ""
+if r.get("draft") or r.get("prerelease") or not re.fullmatch(r"v[0-9]+(\.[0-9]+){1,2}", tag):
+    sys.exit(1)
+name = "NeoGeoLauncher-%s-x86_64.AppImage" % tag[1:]
+for a in r.get("assets", []):
+    d = a.get("digest") or ""
+    if a.get("name") == name and re.fullmatch(r"sha256:[0-9a-f]{64}", d) and 0 < a.get("size", 0) <= 256 << 20:
+        print(tag[1:], a["browser_download_url"], d[7:], a["size"])
+        sys.exit(0)
+sys.exit(1)' 2> /dev/null
+}
+
+# update: o ultimo release no lugar da copia (com o sha256 que o GitHub publica).
+update() {
+  local version url sum size have part pid got
+  [[ -x $image ]] || sync_seed
+  [[ -x $image ]] || fail "it is not installed: install it in Setup > Games > Emulators & Games"
+  say 5 "Asking GitHub for the newest Neo Geo Launcher"
+  read -r version url sum size < <(release) || true
+  [[ -n ${version:-} ]] || fail "could not reach GitHub (no network?)"
+  mkdir -p "$app" && date +%s > "$app/checked"
+  have=$(current_version) || have=""
+  if ! newer "$version" "$have"; then
+    say 100 "Neo Geo Launcher ${have:-$version} is the newest"
+    return 0
+  fi
+  say 10 "Downloading Neo Geo Launcher $version"
+  part=$app/.download.part
+  rm -f "$part"
+  curl -fsSL -m 900 -H 'User-Agent: fliperos-neogeo-launcher' -o "$part" "$url" &
+  pid=$!
+  while kill -0 "$pid" 2> /dev/null; do
+    sleep 1
+    got=$(stat -c %s "$part" 2> /dev/null || echo 0)
+    say $((10 + got * 80 / size)) "Downloading Neo Geo Launcher $version ($((got / 1048576)) of $((size / 1048576)) MB)"
+  done
+  wait "$pid" || { rm -f "$part"; fail "could not download $url"; }
+  [[ $(sha256sum "$part" | cut -d' ' -f1) == "$sum" ]] || { rm -f "$part"; fail "the download does not match the sha256 GitHub publishes"; }
+  chmod 755 "$part" && mv -f "$part" "$image" || fail "could not replace $image"
+  printf '%s %s\n' "$version" "$(stamp "$image")" > "$app/version"
+  # Ja extraida: a proxima abertura nao espera por isso.
+  extracted > /dev/null || true
+  say 100 "Neo Geo Launcher $version installed"
+}
+
+# auto_update: uma vez por dia, em segundo plano, se ligado (o padrao).
+auto_update() {
+  local last
+  grep -qx 'neogeo_launcher_update=0' "$conf" 2> /dev/null && return 0
+  last=$(cat "$app/checked" 2> /dev/null) || last=0
+  [[ $last =~ ^[0-9]+$ ]] || last=0
+  (($(date +%s) - last >= every)) || return 0
+  setsid "$self" update --quiet < /dev/null > /dev/null 2>&1 &
+}
+
+# setup_ini: a pasta de jogos do FliperOS na biblioteca (a cada abertura) e, so na
+# primeira vez, tela cheia e a imagem esticada no modo: o modo do CRT ja e 4:3 na tela
+# (um 640x240 manteria 4:3 em metade da largura).
+setup_ini() {
+  local ini=$config/launcher.ini
+  mkdir -p "$config" "$roms" 2> /dev/null || true
+  if [[ ! -f $ini ]]; then
+    printf 'rom_dir=%s\nfullscreen=1\naspect=2\n' "$roms" > "$ini"
+  elif ! grep -qxF "rom_dir=$roms" "$ini"; then
+    printf 'rom_dir=%s\n' "$roms" >> "$ini"
+  fi
+}
+
+case ${1:-} in
+  fetch)
+    [[ ${2:-} == --progress ]] && progress=1
+    # O pacote (como root) e, ja como a pessoa, o ultimo release.
+    if ((progress)); then
+      exec "$emulators" install neogeo-launcher --progress
+    else
+      exec "$emulators" install neogeo-launcher
+    fi
+    ;;
+  update)
+    shift
+    for arg in "$@"; do
+      case $arg in
+        --progress) progress=1 ;;
+        --quiet) quiet=1 ;;
+      esac
+    done
+    update
+    exit 0
+    ;;
+  version)
+    sync_seed
+    current_version
+    exit
+    ;;
+  latest)
+    read -r version _ < <(release) || exit 1
+    printf '%s\n' "$version"
+    exit 0
+    ;;
+esac
+
+sync_seed
+if [[ ! -x $image ]]; then
+  echo "Neo Geo Launcher is not installed. Install it in Setup > Games > Emulators & Games." >&2
+  exit 1
+fi
+
+# No console (a linha do frontend: fliperos-session pelo fliperos-kms-run), sobe num
+# Xorg so para ele, no modo da tabela.
+if [[ -z ${DISPLAY:-} && -z ${WAYLAND_DISPLAY:-} && -x $x11run && -z ${FLIPEROS_NGL_NO_X:-} ]]; then
+  exec "$x11run" "$self" "$@"
+fi
+
+dir=$(extracted) || { echo "Could not unpack $image" >&2; exit 1; }
+setup_ini
+args=("$@")
+# Um jogo direto em tela cheia (na biblioteca, vale o launcher.ini).
+[[ $# -gt 0 && ${1:-} != -* ]] && args+=(--fullscreen)
+# APPIMAGE: o arquivo que o atualizador dele troca e reabre (a copia). Se ele se
+# reabrir depois de atualizar, o AppImage roda sem FUSE pelo extract-and-run.
+APPIMAGE=$image APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1 "$dir/AppRun" "${args[@]}"
+rc=$?
+auto_update
+exit "$rc"

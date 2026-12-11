@@ -349,6 +349,7 @@ frontends_system_names() {
       model3) systems="sega model 3" ;;
       odin) systems="sega hikaru|hikaru|arcade" ;;
       chihiro) systems="sega chihiro|chihiro|arcade" ;;
+      neogeolauncher) systems="neo geo|neogeo|arcade" ;;
       naomi2) systems="naomi 2" ;;
       dolphin) systems=gamecube ;;
       retroarch/*)
@@ -957,6 +958,11 @@ frontends_hint() {
     fightcade)
       printf '%s\n' "" "Its ROMs go in $ROMS_DIR/fightcade, one folder per emulator." \
         "It needs a keyboard and a mouse; Ctrl+W closes it."
+      ;;
+    # O Neo Geo Launcher so mostra os jogos de Neo Geo, da pasta dele.
+    neogeolauncher)
+      printf '%s\n' "" "It lists only the Neo Geo games, from $ROMS_DIR/neogeolauncher." \
+        "Start opens its menu; Quit launcher closes it. Main menu > Updates brings a new version."
       ;;
   esac
   return 0

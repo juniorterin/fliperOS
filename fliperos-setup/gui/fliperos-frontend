@@ -258,7 +258,8 @@ def missing_core(argv):
 # config/fliperos-emulators.
 EMULATOR_OF = {"groovymame": "groovymame", "hbgroovymame": "hbgroovymame", "flycast": "flycast", "pcsx2": "pcsx2", "pcsx2x6": "pcsx2x6",
                "dolphin-emu": "dolphin", "openbor": "openbor",
-               "fliperos-model2": "keisho", "fliperos-model3": "keisho", "keisho": "keisho", "fliperos-odin": "odin", "odin": "odin", "fliperos-chihiro": "xemu-chihiro", "xemu-chihiro": "xemu-chihiro", "duckstation": "duckstation", "fightcade": "fightcade",
+               "fliperos-model2": "keisho", "fliperos-model3": "keisho", "keisho": "keisho", "fliperos-odin": "odin", "odin": "odin", "fliperos-chihiro": "xemu-chihiro", "xemu-chihiro": "xemu-chihiro",
+               "fliperos-neogeo-launcher": "neogeo-launcher", "neogeo-launcher": "neogeo-launcher", "duckstation": "duckstation", "fightcade": "fightcade",
                "retroarch": "retroarch"}
 
 
@@ -1665,6 +1666,8 @@ class Frontend:
                 ov["close_t"] = now
             else:
                 self.overlay = None
+        if a in ("up", "down", "b3", "b6") and not animated:
+            ov["prev"] = ov["sel"]     # (no --shot a moldura ja esta na linha: nao desliza)
         return None
 
     def clones_done(self, now):

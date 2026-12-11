@@ -370,6 +370,8 @@ scraper_platform() {
     mame | hbmame | odin) echo arcade ;;
     # A Sega Chihiro: o xemu abre as imagens de netboot (.bin) dos sets do MAME.
     chihiro) echo arcade ;;
+    # O Neo Geo Launcher: os sets do MAME/FBNeo (e os discos do Neo Geo CD).
+    neogeolauncher) echo neogeo ;;
     dreamcast) echo dreamcast ;;
     # Os arcades do Flycast, uma pasta por sistema (MAME ROM Cleaner).
     naomi | naomi2 | atomiswave) echo "$1" ;;
@@ -596,6 +598,11 @@ scraper_attract_emulator() {
     # que o fliperos-chihiro-prepare converte na primeira abertura.
     chihiro)
       echo "Sega Chihiro|$FLIPEROS_BIN/fliperos-x11-run|fliperos-chihiro \"[romfilename]\"|.bin;.7z;.cue;.gdi;.chd" ;;
+    # A pasta neogeolauncher: o Neo Geo Launcher (o Neo Geo recompilado), instalado
+    # quando chega o primeiro jogo (fliperos-emulators, tipo package). Cartuchos
+    # (.zip do MAME/FBNeo, .neo) e discos do Neo Geo CD (.chd, .cue).
+    neogeolauncher)
+      echo "Neo Geo Launcher|$FLIPEROS_BIN/fliperos-x11-run|fliperos-neogeo-launcher \"[romfilename]\"|.zip;.neo;.chd;.cue" ;;
     ps2)
       echo "PCSX2|$FLIPEROS_BIN/fliperos-x11-run|pcsx2 \"[romfilename]\"|.iso;.chd;.cso;.bin;.gz" ;;
     # O jogo e o .acgame (o fork abre o jogo por ele); a pasta e a imagem
@@ -869,7 +876,7 @@ scraper_arcade() {
     declare -F batocera_resolve > /dev/null && key=$(batocera_resolve "$key") && [[ $key != batocera/* ]] || return 1
   fi
   case $key in
-    mame | hbmame | naomi | naomi2 | atomiswave | model2 | model3 | odin) return 0 ;;
+    mame | hbmame | naomi | naomi2 | atomiswave | model2 | model3 | odin | neogeolauncher) return 0 ;;
     retroarch/*) [[ $(scraper_core_info "${key#retroarch/}" systemid) =~ ^(mame|hbmame|fb_alpha)$ ]] ;;
     *) return 1 ;;
   esac

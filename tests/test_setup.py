@@ -12404,6 +12404,17 @@ class RomCleanerTests(Base):
         self.assertIn('chihiro) systems="sega chihiro|chihiro|arcade" ;;',
                       (SETUP / "lib/frontends.sh").read_text(encoding="utf-8"))
 
+    def test_neogeolauncher_folder_opens_its_games_in_the_neo_geo_launcher_command(self):
+        # A pasta neogeolauncher (o pacote opcional fliperos-neogeo-launcher, baixado quando chega o primeiro jogo):
+        # cartuchos (sets do MAME/FBNeo, .neo) e discos do Neo Geo CD, com os nomes dos sets do MAME.
+        self.assertEqual(self.env.out("scraper_platform neogeolauncher; scraper_attract_emulator neogeolauncher; "
+                                      "scraper_arcade neogeolauncher && echo arcade").splitlines(),
+                         ["neogeo", 'Neo Geo Launcher|/opt/fliperos/bin/fliperos-x11-run|fliperos-neogeo-launcher '
+                                    '"[romfilename]"|.zip;.neo;.chd;.cue', "arcade"])
+        self.assertIn('neogeolauncher) systems="neo geo|neogeo|arcade" ;;',
+                      (SETUP / "lib/frontends.sh").read_text(encoding="utf-8"))
+        self.assertIn("Quit launcher closes it", self.env.out("frontends_hint neogeolauncher"))
+
     def test_bios_plan_asks_the_chihiro_board_files_and_names_the_eeprom_with_its_extension(self):
         # O xemu acha as EEPROMs e a flash pelo nome, ao lado da BIOS (chihiro_xbox_bios.bin); o RetroBIOS guarda
         # o ic10_g24lc64 sem o .bin, entao ele e baixado com o nome que o xemu procura.

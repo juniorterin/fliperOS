@@ -322,6 +322,11 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
 <td>xemu</td>
 </tr>
 <tr>
+<td><code>neogeolauncher</code></td>
+<td>Neo Geo: <code>.zip</code> sets and <code>.neo</code> (cartridge), <code>.chd</code> and <code>.cue</code> (Neo Geo CD)</td>
+<td>Neo Geo Launcher</td>
+</tr>
+<tr>
 <td><code>namco2x6</code></td>
 <td>Namco System 246 and 256</td>
 <td>PCSX2x6</td>
@@ -2498,7 +2503,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 </thead>
 <tbody>
 <tr>
-<td><strong>Game name</strong>, <strong>NOW PLAYING 3D intro</strong>, <strong>During the game</strong>, <strong>High scores</strong></td>
+<td><strong>Title effect</strong>, <strong>DMD content</strong>, <strong>High scores</strong></td>
 <td>Always</td>
 <td>How the next game opens on the marquee</td>
 </tr>
@@ -2511,11 +2516,6 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <td><strong>Scoreboard</strong></td>
 <td>In a game the scoreboard can read (a Fightcade detector, Keisho or a line of the table)</td>
 <td>The versus scoreboard and first to (FT). The player names are set in the Setup or the web panel</td>
-</tr>
-<tr>
-<td><strong>Replay the opening</strong></td>
-<td>Always</td>
-<td>The open game's opening again on the marquee, as it is set now</td>
 </tr>
 </tbody>
 </table>
@@ -3366,8 +3366,8 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 </table>
 <p>The App Store downloads no updates by itself and has no welcome screen: disk and network activity in the middle of a game hurts latency.</p>
 <h3 id="Desktop-emulators-in-the-menu">Emulators in the menu</h3>
-<p><strong>Games</strong> has RetroArch, GroovyMAME, HBMAME (HBGroovyMAME), Flycast, PCSX2, PCSX2x6, Dolphin, DuckStation, OpenBOR, Odin, Sega Chihiro (xemu), Model 2, Model 3, KOF Final Attack and, once downloaded through the Setup, Fightcade 2, with the projects' own icons. PortProton (Windows games) and Hook Of The Reaper (light guns) have their own entries.</p>
-<p>HBMAME, Odin and xemu (Sega Chihiro) are optional packages (<a href="#Packages">Packages</a>): they are installed when the first game of their folder opens from a frontend, so open one there first; the desktop entries only run what is already installed.</p>
+<p><strong>Games</strong> has RetroArch, GroovyMAME, HBMAME (HBGroovyMAME), Flycast, PCSX2, PCSX2x6, Dolphin, DuckStation, OpenBOR, Odin, Sega Chihiro (xemu), Neo Geo Launcher, Model 2, Model 3, KOF Final Attack and, once downloaded through the Setup, Fightcade 2, with the projects' own icons. PortProton (Windows games) and Hook Of The Reaper (light guns) have their own entries.</p>
+<p>HBMAME, Odin, xemu (Sega Chihiro) and Neo Geo Launcher are optional packages (<a href="#Packages">Packages</a>): they are installed when the first game of their folder opens from a frontend, so open one there first; the desktop entries only run what is already installed.</p>
 <p>None of them runs inside the desktop: choosing one closes the desktop (asking first if there are open windows), the emulator opens on the CRT in its own video mode, and when it closes <strong>the desktop comes back</strong>.</p>
 <p>Model 2 always shows: the first click downloads and builds it (<a href="#Emulators">Emulators</a>). Steam and Heroic (GOG), once installed through <strong>Setup &gt; Games &gt; Extras</strong>, also live in Games, but open inside the desktop itself.</p>
 <h2 id="Desktop-disks">Disks</h2>
@@ -3585,6 +3585,10 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <td>A random id made by the cabinet (a new one when the disk is cloned or reinstalled: it follows the machine-id), the FliperOS version, update level, the ISO's level and a held version</td>
 </tr>
 <tr>
+<td><strong>Machine</strong></td>
+<td>The sha256 of the factory address of the machine's own network card (built in, wired before Wi-Fi, never a USB one; the board's UUID when there is no card), <strong>never the address itself</strong>. It makes the system installed again on the same machine count as the same cabinet. The server keeps only an HMAC of it</td>
+</tr>
+<tr>
 <td><strong>Hardware</strong></td>
 <td>Video card(s) and driver, CPU, memory</td>
 </tr>
@@ -3714,6 +3718,12 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <td>Downloaded from its site</td>
 <td>—</td>
 <td>Online matches (<a href="#Fightcade-2">Fightcade 2</a>)</td>
+</tr>
+<tr>
+<td><strong>Neo Geo Launcher</strong></td>
+<td>Installed when chosen</td>
+<td>—</td>
+<td>Only the Neo Geo games, recompiled to native code (<a href="#More-emulators-neo-geo-launcher-neo-geo-and-neo-geo-cd">More emulators</a>)</td>
 </tr>
 </tbody>
 </table>
@@ -4029,7 +4039,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <p>The <a href="#FliperOS-frontend">FliperOS frontend</a> can be drawn by a <strong>theme</strong>: a folder with HTML, CSS and JavaScript that the cabinet opens in a small built-in browser (Qt WebEngine, the graphics card draws it, no desktop). Anyone can make one and share it as a <code>NAME.fliperos-theme.zip</code>. This is <strong>beta</strong>. The classic frontend stays, and it opens by itself when a theme does not.</p>
 <p>FliperOS comes with <strong>Esqueleto</strong>, the example theme: it does everything the default theme does (three views, groups, clones, filters, the game menu, transitions, letter mode, attract mode, music) in a 16-bit look of its own, with its own icons, system logos, fonts, sounds and music. It is the starting point for your own theme: it uses every part of the SDK, each explained where it is used, and its <code>README.md</code> is a tour with recipes (a palette, a background, a transition, a view, a Tab option, your own sounds and icons).</p>
 <h2 id="Themes-turning-it-on">Turning it on</h2>
-<p><strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Engine</strong> picks <strong>HTML themes (beta)</strong> or <strong>Classic</strong>. In the <a href="#Web-panel">web panel</a> it is <strong>Setup &gt; Games &gt; Themes</strong>. It counts the next time the frontend opens.</p>
+<p><strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Engine</strong> picks <strong>HTML themes (beta)</strong> or <strong>Classic</strong>. In the <a href="#Web-panel">web panel</a> it is <strong>Setup &gt; Games &gt; Themes</strong>. It counts the next time the frontend or the Matchmaker opens.</p>
 <p>The engine needs the Qt WebEngine packages. They come with the ISO and with the System Update. Without them the item says so.</p>
 <h2 id="Themes-installing-a-theme">Installing a theme</h2>
 <p>Any of these installs it:</p>
@@ -4122,7 +4132,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 </tr>
 <tr>
 <td><code>parts</code></td>
-<td>The page of the theme: <code>frontend</code>. Only the frontend has themes; the Matchmaker and the Setup menu always look the same.</td>
+<td>The pages of the theme: <code>frontend</code> and <code>matchmaker</code> (the <a href="#Themes-the-matchmaker-part">FliperOS Matchmaker</a>). A theme without the <code>matchmaker</code> page opens the default theme's one there. The Setup menu always looks the same.</td>
 </tr>
 <tr>
 <td><code>screen</code></td>
@@ -4609,6 +4619,15 @@ const was = boot.state;   // what the provider returned last time
 <li><code>fliperos.exit()</code> closes the frontend. <code>fliperos.log(text)</code> writes to <code>/opt/fliperos/logs/fliperos-ui.log</code>, where the page's errors go too.</li>
 <li><code>fliperos.call(name, args)</code> is the plain call to the backend that all of the above use; the only one meant for themes directly is <code>"frontend"</code> (see <a href="#Themes-remembering-where-it-was">Remembering where it was</a>). <code>fliperos.api</code> is the SDK version and <code>fliperos.boot</code> the <code>boot</code> object.</li>
 </ul>
+<h3 id="Themes-the-matchmaker-part">The Matchmaker part</h3>
+<p>The <code>matchmaker</code> page draws the <a href="#Matchmaker">FliperOS Matchmaker</a>. Unlike the frontend, the Matchmaker does not run in the page: the classic program runs in FliperOS without a screen (<code>gui/uimm.py</code>), with its controls, sounds, music, network and games, and sends what it would draw. The page only draws it. <code>boot.part</code> is <code>"matchmaker"</code>.</p>
+<ul>
+<li><code>fliperos.on("mm", msg =&gt; ...)</code>: the Matchmaker's state, <code>{set: {field: value}, games: {id: game}, now}</code>. The first event of a page brings every field; the next ones only the fields that changed. A game comes once in <code>games</code> (pygame's fields: <code>Name</code>, <code>Title</code>, <code>Year</code>, <code>Players</code>...) and, inside <code>set</code>, as <code>{"$g": id}</code>. <code>{"$inf": 1}</code> is an endless time (JSON has no infinity). <code>now</code> is FliperOS's clock (seconds) when the event left: count the time of the animations from it. <code>set.bg</code> is the background FliperOS picked (<code>stars</code>, <code>snow</code>, <code>water</code>, <code>fire</code>, <code>smoke</code>).</li>
+<li>The fields are the classic Matchmaker's own (<code>screen</code>: <code>home</code>, <code>checking</code>, <code>offline</code>, <code>lobby</code>, <code>room</code>, <code>transfer</code>, <code>swipe</code>, <code>result</code>, <code>restore</code>, <code>updating</code>, <code>updated</code>; <code>overlay</code>, <code>card</code>, <code>message</code>, <code>duel</code>, <code>rows</code>, <code>cursor</code>...). The default theme's <code>matchmaker/mm.js</code> turns them into the drawing of <code>gui/mmview.py</code> with <code>/sdk/pixel/mmview.js</code>, pixel for pixel: the easy way to a Matchmaker of your own is to copy it and change the drawing.</li>
+<li>The keys go to the Matchmaker straight from the controller, never through the page. In a PC browser (<code>FLIPEROS_UI_DEV</code>), <code>fliperos.input.press(action)</code> also sends the key to the Matchmaker (<code>fliperos.call("matchmaker", {op: "key", action})</code>).</li>
+<li>Call <code>fliperos.ready()</code> after the first frame drawn. When the Matchmaker opens a game the page closes; it opens again when the game ends and gets everything in its first event.</li>
+</ul>
+<p>To try it without other players, <code>tools/matchmaker/bots.py</code> runs a local Matchmaker server and make-believe cabinets that follow a script (rooms with people, open parties, knocks, duel cards, fist bumps, players leaving); point the Matchmaker at it with <code>FLIPEROS_MATCHMAKER_URL=ws://127.0.0.1:8080/ws</code>.</p>
 <h2 id="Themes-everything-a-theme-can-show">Everything a theme can show</h2>
 <p>What the classic frontend shows, and where a theme gets it. Both themes that come with FliperOS do all of it; open their files to see how.</p>
 <table>
@@ -5348,6 +5367,11 @@ launch: /opt/fliperos/bin/fliperos-x11-run myemu-run &quot;{file.path}&quot;
 <td><code>chihiro</code></td>
 <td>Sega Chihiro: the game disc (<code>.7z</code> of a TOSEC dump, <code>.cue</code>, <code>.gdi</code>, <code>.chd</code>), converted when first opened, or a netboot <code>.bin</code></td>
 <td>xemu, installed when its first game is opened (<a href="#More-emulators-xemu-sega-chihiro">More emulators</a>)</td>
+</tr>
+<tr>
+<td><code>neogeolauncher</code></td>
+<td>Neo Geo: MAME/FBNeo <code>.zip</code> sets and <code>.neo</code> files (cartridge), <code>.chd</code> and <code>.cue</code> (Neo Geo CD)</td>
+<td>Neo Geo Launcher, installed when its first game is opened (<a href="#More-emulators-neo-geo-launcher-neo-geo-and-neo-geo-cd">More emulators</a>)</td>
 </tr>
 <tr>
 <td><code>dreamcast</code></td>
@@ -7181,7 +7205,7 @@ launch: /opt/fliperos/bin/fliperos-x11-run myemu-run &quot;{file.path}&quot;
 </tr>
 <tr>
 <td><a href="#More-emulators">More emulators</a></td>
-<td>Dolphin, DuckStation, Hypseus Singe (laserdisc), KOF Final Attack, Odin (Sega Hikaru), xemu (Sega Chihiro)</td>
+<td>Dolphin, DuckStation, Hypseus Singe (laserdisc), KOF Final Attack, Odin (Sega Hikaru), xemu (Sega Chihiro), Neo Geo Launcher</td>
 </tr>
 <tr>
 <td><a href="#Fightcade-2">Fightcade 2</a></td>
@@ -7283,6 +7307,12 @@ launch: /opt/fliperos/bin/fliperos-x11-run myemu-run &quot;{file.path}&quot;
 <td>Sega Chihiro arcades (<code>~/roms/chihiro</code>)</td>
 <td>Downloads itself when you open its first game</td>
 <td>640x480 (interlaced at 15 kHz)</td>
+</tr>
+<tr>
+<td><a href="#More-emulators-neo-geo-launcher-neo-geo-and-neo-geo-cd">Neo Geo Launcher</a></td>
+<td>Neo Geo and Neo Geo CD, recompiled to native code (<code>~/roms/neogeolauncher</code>)</td>
+<td>Downloads itself when you open its first game; updates itself</td>
+<td>320x224</td>
 </tr>
 <tr>
 <td><a href="#More-emulators-kof-final-attack-ikemen-go-43">KOF Final Attack</a></td>
@@ -8183,6 +8213,19 @@ media=DVD
 <li><strong>Updates.</strong> A cabinet that has it gets the new version with the system updates. The version is the fork's <code>perf-experimental</code> commit <code>98fbd75</code> (2026-10-03).</li>
 </ul>
 <p><strong>Check a disc without converting it:</strong> <code>fliperos-chihiro-prepare inspect DISC</code> prints the product number, the MAME set it maps to and which key files are missing. Virtua Cop 3 has been seen running on the cabinet (the INSERT COIN screen, in Vulkan), not yet on a CRT and not at full speed: the i7-870 is near the least xemu asks for.</p>
+<h2 id="More-emulators-neo-geo-launcher-neo-geo-and-neo-geo-cd">Neo Geo Launcher (Neo Geo and Neo Geo CD)</h2>
+<p><a href="https://github.com/vornoff/neogeo-launcher">Neo Geo Launcher</a> (by vornoff, MIT) runs Neo Geo games with their 68000 code <strong>recompiled to native code</strong>; the video and sound chips are still emulated. It plays the cartridge games (home AES and arcade MVS) and the Neo Geo CD. Its games go in <strong><code>~/roms/neogeolauncher</code></strong>: MAME or FBNeo <code>.zip</code> sets (<code>mslug.zip</code>, <code>kof98.zip</code>...) and <code>.neo</code> files for the cartridges, <code>.chd</code> or <code>.cue</code> (with its <code>.bin</code>) for the CDs. FliperOS's other Neo Geo folders (the FBNeo and MAME ones) stay as they are.</p>
+<ul>
+<li><strong>It installs itself.</strong> It does not come in the image. The <code>neogeolauncher</code> folder exists from the installation; when the first game is in it and you open it in the frontend, a bar installs it (the official AppImage, in a FliperOS package) and the game opens. By hand: <strong>Setup &gt; Games &gt; Emulators &amp; Games &gt; Neo Geo Launcher</strong>. It is a system of its own in every frontend (Neo Geo).</li>
+<li><strong>It is also a frontend.</strong> Its library has filters, favourites, play time and ten save slots per game: <strong>Setup &gt; Games &gt; Frontend &gt; Neo Geo Launcher</strong> opens it at boot (it lists only the games of its folder). <strong>Start</strong> opens its menu; <strong>Quit launcher</strong> goes back to the FliperOS menu.</li>
+<li><strong>First run of each game.</strong> The first time a game opens, it plays in the interpreter while the launcher translates it to C and compiles it in the background (python3 and gcc come with the package); the next time it is native. <em>Translate all games</em> in its main menu does them all at once. The translations live in <code>~/.cache/neogeo-launcher</code>.</li>
+<li><strong>Updates.</strong> The project releases a new version almost every day, so what runs is a copy of the AppImage in <code>~/.local/share/fliperos-neogeo-launcher</code>, which three things bring up to date: its own <strong>Main menu &gt; Updates</strong> (it replaces that copy in place), FliperOS once a day in the background after it closes (<code>neogeo_launcher_update=0</code> in <code>/etc/fliperos/fliperos.conf</code> turns that off; <code>fliperos-neogeo-launcher update</code> does it now), and <strong>Setup &gt; Games &gt; Emulators &amp; Games</strong>, which shows the newest release and brings it. A FliperOS update that carries a newer package replaces the copy only when the package is newer than it.</li>
+<li><strong>BIOS (optional).</strong> It never runs BIOS code, only reads the logo and tables from it: <code>neogeo.zip</code> beside the cartridge sets, <code>neocd_z.rom</code> beside the CD images. Without them it uses its own.</li>
+<li><strong>Video.</strong> OpenGL 3.3. It opens in its own Xorg at <strong>320x224</strong> on a 15 kHz tube (the Neo Geo's own size, one pixel per pixel) and 640x480 on 25/31 kHz monitors and LCDs, at 60 Hz with VSync. The first time only, it is set to full screen with the picture stretched to the mode (the mode is already 4:3 on the tube); its CRT shaders stay off.</li>
+<li><strong>Files.</strong> The settings (<code>launcher.ini</code>, one <code>games/&lt;set&gt;.ini</code> per game) are in <code>~/.config/neogeo-launcher</code> (reachable from the <code>config</code> folder); the save states, memory cards and arcade backup data in <code>~/.local/share/neogeo-launcher</code>. The FliperOS folder is added to its library each time it opens; folders you add in its menu stay.</li>
+<li><strong>Controls.</strong> It reads the keyboard and SDL game controllers on its own (A/B/C/D, Start, Select; coin <code>5</code> and <code>6</code>); change them in its <strong>Settings &gt; Controls</strong>, globally or per game.</li>
+</ul>
+<p>Not seen on a CRT or on the cabinet yet.</p>
 <h2 id="More-emulators-how-it-works">How it works</h2>
 <ul>
 <li><strong>DuckStation</strong> is unpacked in <code>/opt/duckstation</code> (<code>config/fliperos-duckstation</code>); a <code>~/roms/duckstation</code> or <code>~/roms/psx</code> from before moves to <code>~/roms/ps1</code>, with its art. Its settings are <code>[Cheevos]</code>, <code>AspectRatio</code> and the BIOS path in its <code>settings.ini</code>, written at each launch by <code>fliperos-x11-run</code>; <code>-batch</code> closes it with the game.</li>
@@ -8923,7 +8966,7 @@ This page used to hold every control. Button mapping is now on <a href="#Button-
 </thead>
 <tbody>
 <tr>
-<td>Game name</td>
+<td>Title effect</td>
 <td>How the name comes in on the ZeDMD when a game opens. Left and right show each one on a drawn LED panel and on the ZeDMD itself. <strong>Decode</strong> (the default): every letter spins in grey and they settle from left to right. <strong>Wave</strong>: the letters spin one after the other, with a cursor under them. <strong>Slot reel</strong>: each letter rolls up and stops on the right one. <strong>Now Playing table</strong>: NOW PLAYING small on top and the name under it. <strong>Name entry</strong>: the A-Z bar of a high score entry, the cursor going to each letter, then END. <strong>Off</strong>: "Now Playing" and the name in pages, as before.</td>
 </tr>
 <tr>
@@ -8931,16 +8974,12 @@ This page used to hold every control. Button mapping is now on <a href="#Button-
 <td>Before the name, a wireframe 3D scene (about 4 s): a coin rolls in on a floor, hops and bursts, the letters of NOW PLAYING come out of it spinning, do a wave and fall back into the floor.</td>
 </tr>
 <tr>
-<td>During the game</td>
-<td>The game's art (its name when it has none), or always its name.</td>
+<td>DMD content</td>
+<td>The game's art (its name when it has none), its name, or <strong>ArcadeDMD</strong>: in the games <a href="#ArcadeDMD">ArcadeDMD</a> knows, the live score, lives and credits after the opening (the others keep the art or the name; never in Matchmaker matches). The default.</td>
 </tr>
 <tr>
 <td>High scores</td>
 <td>The three best scores of an arcade game when it opens.</td>
-</tr>
-<tr>
-<td>Live score: ArcadeDMD</td>
-<td>In the games <a href="#ArcadeDMD">ArcadeDMD</a> knows, the live score, lives and credits after the opening. On by default; never in Matchmaker matches.</td>
 </tr>
 <tr>
 <td>Versus scoreboard</td>
@@ -9214,7 +9253,7 @@ This page used to hold every control. Button mapping is now on <a href="#Button-
 </ul>
 <p>See also: <a href="#LED-displays">LED displays</a>, <a href="#DIY-hardware-led-display-marquee-dmd">DIY hardware</a>.</p>
 <h1 id="ArcadeDMD">ArcadeDMD</h1>
-<p><a href="https://github.com/Byoyoyo/ArcadeDMD">ArcadeDMD</a>, by Byoyoyo, shows the live score, lives and credits of MAME and RetroArch games on the LED display, with an animated scene for each game it knows (Metal Slug, Neo Geo fighters, Capcom CPS1/2/3, Cave, After Burner II, Sonic and more). FliperOS downloads it, keeps it up to date and runs it on the ZeDMD or the Pixelcade. It is on by default: <strong>Setup &gt; Marquee &gt; Live score: ArcadeDMD</strong>.</p>
+<p><a href="https://github.com/Byoyoyo/ArcadeDMD">ArcadeDMD</a>, by Byoyoyo, shows the live score, lives and credits of MAME and RetroArch games on the LED display, with an animated scene for each game it knows (Metal Slug, Neo Geo fighters, Capcom CPS1/2/3, Cave, After Burner II, Sonic and more). FliperOS downloads it, keeps it up to date and runs it on the ZeDMD or the Pixelcade. It is on by default: <strong>Setup &gt; Marquee &gt; DMD content &gt; ArcadeDMD</strong>.</p>
 <h2 id="ArcadeDMD-when-it-shows">When it shows</h2>
 <table>
 <thead>
@@ -9252,7 +9291,7 @@ This page used to hold every control. Button mapping is now on <a href="#Button-
 </table>
 <p>ArcadeDMD reads the game in GroovyMAME through its MAME plugin, and in RetroArch (FinalBurn Neo, Genesis Plus GX) through RetroArch's network commands. Nothing in the games or the emulators changes. Which games it knows, and how well each one is done, is in its <a href="https://github.com/Byoyoyo/ArcadeDMD/blob/main/PROGRESS.md">PROGRESS.md</a>.</p>
 <h2 id="ArcadeDMD-turning-it-on-and-off">Turning it on and off</h2>
-<p><strong>Setup &gt; Marquee &gt; Live score: ArcadeDMD</strong>, also in the web panel (Setup &gt; Games &gt; Marquee) and in the on-screen menu's Marquee page. Off, the engine closes, the MAME plugin isn't loaded and the display goes back to what it showed before.</p>
+<p><strong>Setup &gt; Marquee &gt; DMD content</strong>: <em>ArcadeDMD</em> turns it on; <em>Game art</em> or <em>Game name</em> turn it off. The same choice is in the web panel (Setup &gt; Games &gt; Marquee) and in the on-screen menu's Marquee page. The games ArcadeDMD doesn't know keep the art or the name chosen before. Off, the engine closes, the MAME plugin isn't loaded and the display goes back to what it showed before.</p>
 <p>It only runs with a ZeDMD or a Pixelcade installed (<strong>Setup &gt; Games &gt; Extras</strong>). The first time, it needs the internet to download (about 18 MB).</p>
 <h2 id="ArcadeDMD-updates">Updates</h2>
 <p>ArcadeDMD updates itself: at each boot, and every 6 hours, FliperOS asks GitHub for its newest release and installs it, never during a game. Your own ArcadeDMD files stay (<code>config.json</code>, <code>runtime/</code>, <code>learned/</code>).</p>
@@ -38188,7 +38227,7 @@ tools/publish-changed-packages.sh --run --bump NAME…    # rebuilds the named o
 </ul>
 <p>After the push, an update has to carry the new list to the machines: see <a href="#Publishing-updates">Publishing updates</a> and <a href="#Making-a-release">Making a release</a>.</p>
 <h2 id="Packages-optional-packages">Optional packages</h2>
-<p>A recipe with <code>PKG_OPTIONAL=1</code> (<code>fliperos-hbgroovymame</code>: HBMAME with Switchres, which takes hours to compile; <code>fliperos-odin</code>: the Sega Hikaru and Gaelco 3D emulator; <code>fliperos-xemu-chihiro</code>: xemu with the Sega Chihiro board; <code>fliperos-anybor</code>: the AnyBOR core, which opens OpenBOR paks in RetroArch) is <strong>not in the ISO</strong> and not built on the cabinet: it is compiled and published like the others (<code>tools/publish-changed-packages.sh</code> builds it, and it enters <code>updates/packages.list</code> as <code>installed</code>, so no cabinet gets it by itself), and the cabinet downloads the finished <code>.deb</code>. <code>bash packaging/build-deb.sh --list-optional</code> lists them, and the Release workflow leaves them out of the image's repository.</p>
+<p>A recipe with <code>PKG_OPTIONAL=1</code> (<code>fliperos-hbgroovymame</code>: HBMAME with Switchres, which takes hours to compile; <code>fliperos-odin</code>: the Sega Hikaru and Gaelco 3D emulator; <code>fliperos-xemu-chihiro</code>: xemu with the Sega Chihiro board; <code>fliperos-neogeo-launcher</code>: the official Neo Geo Launcher AppImage, downloaded rather than compiled, which then updates itself from its own releases; <code>fliperos-anybor</code>: the AnyBOR core, which opens OpenBOR paks in RetroArch) is <strong>not in the ISO</strong> and not built on the cabinet: it is compiled and published like the others (<code>tools/publish-changed-packages.sh</code> builds it, and it enters <code>updates/packages.list</code> as <code>installed</code>, so no cabinet gets it by itself), and the cabinet downloads the finished <code>.deb</code>. <code>bash packaging/build-deb.sh --list-optional</code> lists them, and the Release workflow leaves them out of the image's repository.</p>
 <p>The Setup installs it when the person asks: <strong>Setup &gt; Games &gt; Emulators &amp; Games</strong>, or the frontend, when a game of its folder is opened and the program is missing (<code>config/fliperos-emulators install NAME</code>, kind <code>package</code>: it reads the row of the list, downloads the file from the <code>packages</code> release, checks the sha256 and installs it with <code>apt-get</code>). From then on the cabinet has the package, and the updates raise its version like any other.</p>
 <h2 id="Packages-programs-built-on-demand">Programs built on demand</h2>
 <p>A recipe with <code>PKG_ON_DEMAND=1</code> is not in the ISO and not in the list: the Setup builds the program on the cabinet when someone chooses it (<code>config/fliperos-frontend-build</code>). EmulationStation (ES-DE) and Pegasus are like that. Their <code>.deb</code> is still kept on the release as a copy.</p>

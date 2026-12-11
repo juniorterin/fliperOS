@@ -129,6 +129,7 @@ folder "$roms/atomiswave" "Flycast: Sammy Atomiswave (MAME .zip sets). BIOS (awb
 folder "$roms/model3" "Keisho (Sega Model 3): MAME .zip sets."
 folder "$roms/odin" "Odin (Sega Hikaru and the Gaelco 3D arcades): MAME .zip/.7z sets, one per game: airtrix, braveff, pharrier, sgnascar, swracer, von4 (Hikaru); atvtrack, smashdrv, gfootbal, radikalb, footbpow, speedup, surfplnt (Gaelco). The first time you open a game from here, Odin is downloaded and installed. The shared sets hikaru.zip and mie.zip (Hikaru) and tms320c31.zip (some Gaelco games) go in ~/bios/odin, or here."
 folder "$roms/chihiro" "Sega Chihiro (xemu): one file per game, the disc (the .7z of a TOSEC dump, or a .cue, .gdi or .chd) or an already converted netboot .bin (OutRun 2 and 2 SP, The House of the Dead III, Virtua Cop 3, Ghost Squad, Crazy Taxi High Roller, Wangan Midnight Maximum Tune 1 and 2, Ollie King, Gundam). The first time you open a game from here, xemu is downloaded and installed if it is missing, and the disc is converted for it (the converted image stays in the .netboot folder). The conversion needs the game's MAME set file, such as vcop3.zip: it is looked for in ~/roms/mame, and fetched from your ROM set link (Setup > Games > Downloader) when it is not there. The BIOS goes in ~/bios/chihiro."
+folder "$roms/neogeolauncher" "Neo Geo Launcher (Neo Geo games recompiled to native code): cartridge games as MAME or FBNeo .zip sets (mslug.zip, kof98.zip...) or .neo files, and Neo Geo CD discs (.chd, or .cue with its .bin). The first time you open a game from here, Neo Geo Launcher is downloaded and installed; each game is then translated to native code in the background the first time it runs (until then it plays in the interpreter). The BIOS is optional: neogeo.zip here, beside the cartridge sets, and neocd_z.rom beside the CD images. It can also be your frontend: Setup > Games > Frontend > Neo Geo Launcher."
 folder "$roms/dolphin" "Dolphin: GameCube and Wii (.iso .gcm .rvz .wbfs .ciso)."
 # O OpenBOR roda no core AnyBOR do RetroArch (o pacote opcional fliperos-anybor,
 # instalado ao abrir o primeiro jogo): a pasta dele e ~/roms/retroarch/anybor, e
@@ -511,6 +512,7 @@ cfglink hypseus "$HOME/.hypseus"
 cfglink model2 "$HOME/.config/keisho"
 cfglink odin "$data/odin"
 cfglink chihiro "$data/xemu-chihiro"
+cfglink neogeolauncher "$HOME/.config/neogeo-launcher"
 cfglink attractmode "$HOME/.attract"
 cfglink es-de "$HOME/ES-DE"
 cfglink pegasus "$HOME/.config/pegasus-frontend"

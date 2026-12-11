@@ -1124,6 +1124,10 @@ class Backend:
     SYSTEM_EXTRA = {
         "chihiro": {"type": "arcade", "maker": "Sega", "year": 2002, "label": "Chihiro", "short": "CHI", "display": "crt",
                     "resolution": [640, 480], "vertical": False, "media": "rom", "control": "", "controllers": None},
+        # O Neo Geo Launcher: a pasta junta o MVS/AES (cartucho) e o Neo Geo CD.
+        "neogeolauncher": {"type": "arcade", "maker": "SNK", "year": 1990, "label": "Neo Geo", "short": "NEO",
+                           "display": "crt", "resolution": [320, 224], "vertical": False, "media": "rom", "control": "",
+                           "controllers": 2},
     }
 
     def system_facts(self, cat):

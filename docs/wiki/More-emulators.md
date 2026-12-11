@@ -85,6 +85,21 @@ The Sega Chihiro is an arcade board built on the original Xbox hardware. FliperO
 
 **Check a disc without converting it:** `fliperos-chihiro-prepare inspect DISC` prints the product number, the MAME set it maps to and which key files are missing. Virtua Cop 3 has been seen running on the cabinet (the INSERT COIN screen, in Vulkan), not yet on a CRT and not at full speed: the i7-870 is near the least xemu asks for.
 
+## Neo Geo Launcher (Neo Geo and Neo Geo CD)
+
+[Neo Geo Launcher](https://github.com/vornoff/neogeo-launcher) (by vornoff, MIT) runs Neo Geo games with their 68000 code **recompiled to native code**; the video and sound chips are still emulated. It plays the cartridge games (home AES and arcade MVS) and the Neo Geo CD. Its games go in **`~/roms/neogeolauncher`**: MAME or FBNeo `.zip` sets (`mslug.zip`, `kof98.zip`...) and `.neo` files for the cartridges, `.chd` or `.cue` (with its `.bin`) for the CDs. FliperOS's other Neo Geo folders (the FBNeo and MAME ones) stay as they are.
+
+- **It installs itself.** It does not come in the image. The `neogeolauncher` folder exists from the installation; when the first game is in it and you open it in the frontend, a bar installs it (the official AppImage, in a FliperOS package) and the game opens. By hand: **Setup > Games > Emulators & Games > Neo Geo Launcher**. It is a system of its own in every frontend (Neo Geo).
+- **It is also a frontend.** Its library has filters, favourites, play time and ten save slots per game: **Setup > Games > Frontend > Neo Geo Launcher** opens it at boot (it lists only the games of its folder). **Start** opens its menu; **Quit launcher** goes back to the FliperOS menu.
+- **First run of each game.** The first time a game opens, it plays in the interpreter while the launcher translates it to C and compiles it in the background (python3 and gcc come with the package); the next time it is native. *Translate all games* in its main menu does them all at once. The translations live in `~/.cache/neogeo-launcher`.
+- **Updates.** The project releases a new version almost every day, so what runs is a copy of the AppImage in `~/.local/share/fliperos-neogeo-launcher`, which three things bring up to date: its own **Main menu > Updates** (it replaces that copy in place), FliperOS once a day in the background after it closes (`neogeo_launcher_update=0` in `/etc/fliperos/fliperos.conf` turns that off; `fliperos-neogeo-launcher update` does it now), and **Setup > Games > Emulators & Games**, which shows the newest release and brings it. A FliperOS update that carries a newer package replaces the copy only when the package is newer than it.
+- **BIOS (optional).** It never runs BIOS code, only reads the logo and tables from it: `neogeo.zip` beside the cartridge sets, `neocd_z.rom` beside the CD images. Without them it uses its own.
+- **Video.** OpenGL 3.3. It opens in its own Xorg at **320x224** on a 15 kHz tube (the Neo Geo's own size, one pixel per pixel) and 640x480 on 25/31 kHz monitors and LCDs, at 60 Hz with VSync. The first time only, it is set to full screen with the picture stretched to the mode (the mode is already 4:3 on the tube); its CRT shaders stay off.
+- **Files.** The settings (`launcher.ini`, one `games/<set>.ini` per game) are in `~/.config/neogeo-launcher` (reachable from the `config` folder); the save states, memory cards and arcade backup data in `~/.local/share/neogeo-launcher`. The FliperOS folder is added to its library each time it opens; folders you add in its menu stay.
+- **Controls.** It reads the keyboard and SDL game controllers on its own (A/B/C/D, Start, Select; coin `5` and `6`); change them in its **Settings > Controls**, globally or per game.
+
+Not seen on a CRT or on the cabinet yet.
+
 ## How it works
 
 - **DuckStation** is unpacked in `/opt/duckstation` (`config/fliperos-duckstation`); a `~/roms/duckstation` or `~/roms/psx` from before moves to `~/roms/ps1`, with its art. Its settings are `[Cheevos]`, `AspectRatio` and the BIOS path in its `settings.ini`, written at each launch by `fliperos-x11-run`; `-batch` closes it with the game.
