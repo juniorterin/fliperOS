@@ -121,6 +121,20 @@ class Launcher:
     def say(self, text, seconds=1.6):
         self.notice(text)
 
+    # O radar online no jogo (o play os chama com o jogo da lista): o do SONAR
+    # quando ele existe aqui (radar), senao nenhum.
+    radar = None
+
+    def radar_in_game(self, game):
+        return self.radar.radar_in_game(game) if self.radar is not None else None
+
+    def radar_game_tick(self, radar):
+        return self.radar.radar_game_tick(radar) if self.radar is not None else False
+
+    def radar_game_end(self, radar):
+        if self.radar is not None:
+            self.radar.radar_game_end(radar)
+
     def remember(self):
         """O tempo comprado no frontend.json (o resto dele fica como esta)."""
         cfg = self.fefront.load_config()

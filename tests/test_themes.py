@@ -561,6 +561,23 @@ class BackgroundTests(unittest.TestCase):
         self.assertRegex(source, r'self\.harvest\.paused = True\n        self\.flow\.in_game = True\n        try:\n'
                                  r'(            #[^\n]*\n)*            ended = self\.launcher\.play\(argv, game=g\)')
 
+    def test_the_launcher_has_all_that_play_uses(self):
+        # O Launcher empresta o play do classico: cada self.X que o play e os
+        # metodos emprestados usam tem de existir nele (o radar_in_game faltou
+        # e o jogo aberto pela pagina caia com a tela do frontend por cima).
+        classic = (GUI / 'fliperos-frontend').read_text()
+        ui = (GUI / 'fliperos-ui').read_text()
+        launcher = ui[ui.index('class Launcher:'):ui.index('\ndef borrow(fefront):')]
+        borrowed = re.search(r'for name in \(([^)]*)\):\n\s+setattr\(Launcher', ui).group(1)
+        names = set()
+        for method in re.findall(r'"([a-z_]+)"', borrowed):
+            body = re.search(r'\n    def %s\(self.*?(?=\n    def |\nclass |\Z)' % method, classic, re.S).group(0)
+            names |= set(re.findall(r'self\.([a-z_]+)', body))
+        missing = sorted(n for n in names if not re.search(r'(self\.%s\b|\b%s = |def %s\(|"%s")' % (n, n, n, n), launcher)
+                         and n not in re.findall(r'"([a-z_]+)"', borrowed)
+                         and 'self.launcher.%s = ' % n not in ui)
+        self.assertEqual(missing, [])
+
     def test_a_game_from_the_list_goes_as_in_the_classic_one(self):
         # O titulo da lista vai ao marquee (play com game=) e as conquistas da
         # partida ao selo (refresh_game), como no gui/fliperos-frontend.
