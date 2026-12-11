@@ -10,6 +10,7 @@
 #   port open|relay                a porta UDP 51888: o cadeado aberto ou o relay
 #   hello APELIDO                  as boas-vindas: HI e o apelido entrando
 #   online JOGANDO PROCURANDO      o Matchmaker parado: quem joga e quem quer duelo
+#                                  (online, radar e ticker: o jeito e sorteado, pick)
 #   game SISTEMA ROM [TITULO [N]]  o jogo sob o cursor, com N na sala dele
 #   notice party|duel|fist APELIDO TITULO [FT]   o aviso de party num favorito
 #   radar [PING...]                o mapa do SONAR: os gabinetes pelo ping
@@ -32,7 +33,9 @@
 # maior entre o da cena e o que o link do ZeDMD leva (dmd.link_ms): uma cena
 # que muda o painel inteiro anda mais devagar, mas nao trava.
 import math
+import os
 import random
+import time
 
 W, H = 128, 32
 BLACK = (0, 0, 0)
@@ -505,27 +508,111 @@ def pages(texts, color, hold=1600):
     return frames
 
 
+# -- O Matchmaker parado (online, radar, ticker) ----------------------------
+#
+# Cada uma tem varios jeitos, e o jeito e sorteado (pick): o mesmo durante
+# MM_PICK_SECONDS (o Matchmaker manda a cena de novo quando os numeros mudam;
+# ela nao troca de jeito no meio). DMD_MM_PICK=N fixa o jeito N (1, 2...).
+MM_PICK_SECONDS = 10
+
+
+def pick(scene, count):
+    forced = as_int(os.environ.get('DMD_MM_PICK'))
+    if forced:
+        return (forced - 1) % count
+    return random.Random('%s:%d' % (scene, time.time() // MM_PICK_SECONDS)).randrange(count)
+
+
+def ease(x):
+    x = max(0.0, min(1.0, x))
+    return 1 - (1 - x) ** 3
+
+
+def stroke_word(draw, text, cx, cy, s, yaw=0.0, swap=False):
+    """text no traco 3D da abertura (ciano na frente, magenta atras; swap troca),
+    centrado em cx, na escala s, girado yaw."""
+    for lx, segs in dmd.stroke_letters(text):
+        st = dict(yaw=yaw, tip=0.0, s=s, tx=cx - dmd.CX3D + lx * s, ty=cy - dmd.Y3D, tz=0.0)
+        dmd.draw_stroke_letter(draw, segs, st, swap=swap)
+
+
 def online(args):
-    """O Matchmaker parado: quantos jogam (nas salas) e quantos querem duelo,
-    paginas com o bonequinho."""
+    """O Matchmaker parado: quantos jogam (nas salas) e quantos querem duelo."""
     playing, looking = as_int(args[0] if args else 0, 0), as_int(args[1] if len(args) > 1 else 0, 0)
-    shots = []
-    for count, word, color in ((playing, 'PLAYING', GREEN), (looking, 'WANT A DUEL', PINK)):
+    style = (online_split, online_count, online_coin, online_glitch)[pick('online', 4)]
+    return (), style(playing, looking), False
+
+
+def online_split(playing, looking):
+    """O placar dividido: os que jogam a esquerda em ciano, os que querem
+    duelo a direita em magenta, os numeros grandes e a divisoria piscando."""
+    images = []
+    for i in range(40):
         img, draw = canvas()
-        num = str(count)
-        big = dmd.font(20)
-        nw = width(draw, num, big)
-        f = fitting(draw, word, W - nw - 22, range(12, 7, -1)) or dmd.font(8)
-        ww = width(draw, word, f)
-        x = (W - (nw + 15 + ww)) // 2
-        dmd.draw_line(draw, num, big, 6, color, x=x)
-        person(draw, x + nw + 4, 8, color, big=True)
-        dmd.draw_line(draw, word, f, 11, WHITE, x=x + nw + 15)
-        shots.append(img.tobytes())
-    frames = []
-    for shot in shots:
-        frames.append((shot, 2200))
-    return (), frames, False
+        for side, (n, word, color) in enumerate(((playing, 'PLAYING', CYAN_NEON), (looking, 'WANT DUEL', MAGENTA_NEON))):
+            cx = 32 + side * 64
+            f = fitting(draw, str(n), 58, range(18, 7, -1)) or dmd.font(8)
+            dmd.draw_line(draw, str(n), f, 1, color, x=cx - width(draw, str(n), f) // 2)
+            small(draw, word, cx, 21, WHITE, center=True)
+        for y in range(2, 30, 3):
+            draw.point((64, y), fill=YELLOW if i % 10 < 7 else DIM)
+        images.append(img)
+    return seq(images, 100)
+
+
+def online_page(draw, n, shown, word, color, size, person_on):
+    """Uma pagina do numero com o boneco e a palavra: n da a largura, shown e
+    o que aparece (o contador subindo)."""
+    big = dmd.font(size)
+    nw = width(draw, str(n), big)
+    f = fitting(draw, word, W - nw - 22, range(12, 7, -1)) or dmd.font(8)
+    x = (W - (nw + 15 + width(draw, word, f))) // 2
+    dmd.draw_line(draw, str(shown), big, 3, color, x=x + nw - width(draw, str(shown), big))
+    if person_on:
+        person(draw, x + nw + 4, 5, color, big=True)
+    dmd.draw_line(draw, word, f, 8, WHITE, x=x + nw + 15)
+
+
+def online_count(playing, looking):
+    """O contador: em cada pagina o numero sobe de 0 ate o total e o boneco pisca."""
+    out = []
+    for n, word, color in ((playing, 'PLAYING', GREEN), (looking, 'WANT A DUEL', PINK)):
+        images = []
+        for i in range(26):
+            img, draw = canvas()
+            online_page(draw, n, min(n, int(n * ease(i / 10))), word, color, 20, i < 10 or i % 6 < 4)
+            images.append(img)
+        out += seq(images, 90)
+    return out
+
+
+def online_coin(playing, looking):
+    """O numero no traco 3D da abertura, entrando girando como moeda; a frase
+    embaixo. Uma pagina para cada numero."""
+    out = []
+    for n, word, swap in ((playing, 'PLAYING NOW', False), (looking, 'WANT A DUEL', True)):
+        images = []
+        for i in range(30):
+            img, draw = canvas()
+            u = ease(i / 9)
+            stroke_word(draw, str(n), W / 2, 9, 0.15 + 0.75 * u, math.radians(540) * (1 - u), swap)
+            if i >= 8:
+                small(draw, word, W // 2, 22, WHITE, center=True)
+            images.append(img)
+        out += seq(images, 70)
+    return out
+
+
+def online_glitch(playing, looking):
+    """O letreiro: cada pagina entra num glitch (o da troca de sistema) e fica."""
+    out = []
+    rnd = random.Random(3)
+    for n, word, color in ((playing, 'PLAYING', GREEN), (looking, 'WANT A DUEL', PINK)):
+        page, draw = canvas()
+        online_page(draw, n, n, word, color, 18, False)
+        images = [glitched(page, k, rnd) for k in (1.0, 0.8, 0.5, 0.0, 0.3, 0.0)] + [page] * 20
+        out += seq(images, 90)
+    return out
 
 
 def badge(img, count):
@@ -588,57 +675,200 @@ def notice(args):
 
 
 def radar_map(args):
-    """O mapa do SONAR: cada gabinete online e um ponto a distancia do seu
-    ping (o mais perto, no meio), na cor da faixa; a direita, quantos estao
-    perto (abaixo de 80 ms)."""
+    """O mapa do SONAR: os gabinetes online pelo ping (o mais perto, abaixo de
+    80 ms, conta como NEAR), num dos cinco jeitos."""
     pings = [p for p in (as_int(a) for a in args) if p is not None][:12]
+    style = (radar_sweep, radar_globe, radar_floor, radar_bars, radar_waves)[pick('radar', 5)]
+    return (), style(pings), False
+
+
+def near_count(pings):
+    return sum(1 for p in pings if p < PING_STEPS[1])
+
+
+def radar_side(draw, pings, x0):
+    """A direita do desenho: o NEAR grande, quantos online e o melhor ping."""
+    near = str(near_count(pings))
+    dmd.draw_line(draw, near, dmd.font(18), 3, GREEN, x=x0)
+    x = x0 + width(draw, near, dmd.font(18)) + 4
+    small(draw, 'NEAR', x, 4, WHITE)
+    small(draw, '%d ONLINE' % len(pings), x, 14, GREY)
+    if pings:
+        small(draw, 'BEST %dMS' % min(pings), x0, 24, ping_color(min(pings)))
+
+
+def radar_sweep(pings):
+    """O radar varrendo: cada gabinete e um ponto a distancia do seu ping, na
+    cor da faixa, aceso quando o ponteiro passa."""
     cx, cy, r = 15.5, 15.5, 14
     rng = random.Random(len(pings))
     blips = []
-    for n, ms in enumerate(pings):
+    for ms in pings:
         d = 3 + min(1.0, ms / 200) * (r - 5)
         a = rng.random() * 2 * math.pi
         blips.append((int(cx + d * math.cos(a)), int(cy + d * math.sin(a)), ping_color(ms)))
-    near = sum(1 for p in pings if p < PING_STEPS[1])
     images = []
     steps = 24
     for i in range(steps):
         img, draw = canvas()
         radar(draw, cx, cy, r, 2 * math.pi * i / steps - math.pi / 2, blips)
-        dmd.draw_line(draw, str(near), dmd.font(18), 3, GREEN, x=36)
-        x = 36 + width(draw, str(near), dmd.font(18)) + 4
-        small(draw, 'NEAR', x, 4, WHITE)
-        small(draw, '%d ONLINE' % len(pings), x, 14, GREY)
-        if pings:
-            small(draw, 'BEST %dMS' % min(pings), 36, 24, ping_color(min(pings)))
+        radar_side(draw, pings, 36)
         images.append(img)
-    return (), seq(images, 80), False
+    return seq(images, 80)
+
+
+# A Terra (a mesma do item do menu, tools/marquee-logo-anim.py): o mapa em
+# quadrados de 10 graus, 36 colunas de -180 a 180 e 18 linhas de 90N a 90S;
+# (linha, coluna inicial, coluna final) de cada faixa de terra.
+LAND = (
+    (1, 6, 11), (1, 12, 15), (1, 25, 31), (2, 1, 11), (2, 13, 15), (2, 18, 20), (2, 21, 35),
+    (3, 3, 11), (3, 17, 17), (3, 18, 34), (4, 5, 12), (4, 17, 32), (5, 6, 11), (5, 17, 31),
+    (6, 7, 9), (6, 16, 23), (6, 25, 30), (7, 8, 9), (7, 16, 22), (7, 25, 28), (8, 10, 12),
+    (8, 17, 22), (8, 28, 30), (9, 10, 14), (9, 19, 22), (9, 29, 32), (10, 10, 14), (10, 19, 22),
+    (10, 30, 32), (11, 11, 13), (11, 19, 21), (11, 23, 23), (11, 29, 33), (12, 11, 12), (12, 20, 20),
+    (12, 29, 32), (13, 11, 11), (14, 11, 11),
+)
+WORLD = {(row, col) for row, a, b in LAND for col in range(a, b + 1)}
+EARTH_TILT = math.radians(20)
+
+
+def earth(draw, cx, cy, r, spin, blips=()):
+    """A Terra girando (spin), inclinada: os continentes em ciano (branco do
+    lado do sol), o oceano azul, a borda magenta; blips (lat, lon, cor, piscando)
+    acesos so na frente."""
+    ct, sn = math.cos(EARTH_TILT), math.sin(EARTH_TILT)
+    for y in range(int(cy - r) - 1, int(cy + r) + 2):
+        for x in range(int(cx - r) - 1, int(cx + r) + 2):
+            nx, ny = (x - cx) / r, (y - cy) / r
+            q = nx * nx + ny * ny
+            if q > 1.0 or not (0 <= x < W and 0 <= y < H):
+                continue
+            pz = math.sqrt(1 - q)
+            gy, gz = ny * ct + pz * sn, -ny * sn + pz * ct
+            lat = math.asin(max(-1.0, min(1.0, -gy)))
+            lon = (math.atan2(nx, gz) - spin) % (2 * math.pi)
+            cell = (min(17, int((math.pi / 2 - lat) / math.radians(10))), int(lon / math.radians(10)) % 36)
+            light = -nx * 0.6 - ny * 0.5 + pz * 0.6
+            if q > (1 - 1.2 / r) ** 2:
+                color = MAGENTA_NEON
+            elif cell in WORLD:
+                color = WHITE if light > 0.8 else (CYAN_NEON if light > 0.1 else (10, 110, 140))
+            else:
+                color = (14, 40, 90) if light > 0.4 else (6, 16, 46)
+            draw.point((x, y), fill=color)
+    for lat, lon, color, blink in blips:
+        x = math.cos(lat) * math.sin(lon + spin)
+        y0, z = -math.sin(lat), math.cos(lat) * math.cos(lon + spin)
+        if y0 * sn + z * ct > 0.1:
+            px, py = int(cx + r * x), int(cy + r * (y0 * ct - z * sn))
+            draw.rectangle((px, py, px + 1, py + 1), fill=color)
+            if blink:
+                draw.point((px - 1, py - 1), fill=color)
+                draw.point((px + 2, py + 2), fill=color)
+
+
+def radar_globe(pings):
+    """A Terra girando, com os gabinetes acesos nela na cor do ping."""
+    rng = random.Random(4)
+    blips = [(math.radians(rng.uniform(-40, 60)), math.radians(rng.uniform(0, 360)), ping_color(p)) for p in pings]
+    images = []
+    steps = 40
+    for i in range(steps):
+        img, draw = canvas()
+        earth(draw, 16, 15.5, 13.5, 2 * math.pi * i / steps, [(a, b, c, i % 8 < 2) for a, b, c in blips])
+        radar_side(draw, pings, 36)
+        images.append(img)
+    return seq(images, 80)
+
+
+def radar_floor(pings):
+    """Os gabinetes no piso: perto de quem olha (embaixo) o ping baixo, la no
+    horizonte o alto; um anel sai de cada um, um depois do outro."""
+    rng = random.Random(8)
+    spots = []
+    for p in pings:
+        z = min(1.0, p / 220)
+        spots.append((int(64 + rng.uniform(-1, 1) * (60 - z * 40)), int(31 - z * 10), ping_color(p)))
+    images = []
+    for i in range(32):
+        img, draw = canvas()
+        for k, (x, y, color) in enumerate(spots):
+            draw.rectangle((x - 1, y - 1, x + 1, y), fill=color)
+            age = (i - k * 5) % 32
+            if age < 8:
+                r = 2 + age
+                draw.ellipse((x - r * 1.6, y - r * 0.5, x + r * 1.6, y + r * 0.5), outline=mix(color, BLACK, age / 8))
+        small(draw, '%d NEAR / %d' % (near_count(pings), len(pings)), 2, 2, GREEN)
+        if pings:
+            small(draw, 'BEST %dMS' % min(pings), W - 2, 2, ping_color(min(pings)), right=True)
+        images.append(img)
+    return seq(images, 90)
+
+
+def radar_bars(pings):
+    """As barras de ping: uma coluna por gabinete (os 7 melhores), mais alta
+    quanto menor o ping, subindo uma depois da outra, o topo piscando."""
+    best = sorted(pings)[:7]
+    images = []
+    for i in range(36):
+        img, draw = canvas()
+        for k, p in enumerate(best):
+            h = int(int(4 + (1 - min(1.0, p / 250)) * 22) * ease((i - k * 2) / 8))
+            x = 4 + k * 9
+            if h:
+                draw.rectangle((x, 30 - h, x + 5, 30), fill=mix(ping_color(p), BLACK, 0.35))
+                draw.line((x, 30 - h, x + 5, 30 - h), fill=WHITE if (i + k) % 12 < 2 else ping_color(p))
+        x0 = 4 + len(best) * 9 + 4
+        near = str(near_count(pings))
+        dmd.draw_line(draw, near, dmd.font(18), 2, GREEN, x=x0)
+        x1 = x0 + width(draw, near, dmd.font(18)) + 4
+        small(draw, 'NEAR', x1, 3, WHITE)
+        small(draw, '%d ON' % len(pings), x1, 13, GREY)
+        if pings:
+            small(draw, 'BEST %dMS' % min(pings), x0, 24, ping_color(min(pings)))
+        images.append(img)
+    return seq(images, 80)
+
+
+def radar_waves(pings):
+    """As ondas do sonar: aneis largos saindo do meio do painel; cada gabinete
+    acende quando a onda passa por ele; o NEAR no meio."""
+    rng = random.Random(11)
+    spots = []
+    for p in pings:
+        a = rng.uniform(0, 2 * math.pi)
+        dist = 0.25 + min(1.0, p / 220) * 0.75
+        spots.append((int(64 + math.cos(a) * dist * 60), int(16 + math.sin(a) * dist * 14), dist, ping_color(p)))
+    images = []
+    steps = 32
+    for i in range(steps):
+        img, draw = canvas()
+        rings = [((i / steps) + w / 2) % 1.0 for w in range(2)]
+        for r in rings:
+            draw.ellipse((64 - r * 64, 16 - r * 16, 64 + r * 64, 16 + r * 16), outline=mix(CYAN_NEON, BLACK, 0.3 + r * 0.5))
+        for x, y, dist, color in spots:
+            k = max(0.0, 1 - min(abs(r - dist) for r in rings) * 6)
+            draw.rectangle((x, y, x + 1, y + 1), fill=mix((40, 40, 60), color, k))
+        near = str(near_count(pings))
+        f = dmd.font(16)
+        dmd.draw_line(draw, near, f, 5, GREEN, x=64 - width(draw, near, f) // 2)
+        small(draw, 'NEAR', 64, 23, WHITE, center=True)
+        images.append(img)
+    return seq(images, 90)
 
 
 def ticker(args):
-    """Os ultimos duelos (A|VITORIAS_A|VITORIAS_B|B|TITULO cada um): o placar
-    como num jornal de esportes, uma pagina por duelo, trocadas secas. Os
-    apelidos e o nome do jogo na fonte 5x7 (a do NEAR); o que nao cabe anda
-    letra por letra ate o fim, e so entao o proximo placar."""
-    pages = []
+    """Os ultimos duelos (A|VITORIAS_A|VITORIAS_B|B|TITULO cada um), uma pagina
+    por duelo, num dos cinco jeitos. Os apelidos e o jogo na fonte 5x7; o que
+    nao cabe anda letra por letra ate o fim (stepped), e so entao o proximo."""
+    duels = []
     for item in args[:8]:
-        parts = (item.split('|') + [''] * 5)[:5]
-        a, va, vb, b, title = parts
-        img, draw = canvas()
-        f = dmd.font(9)
-        score = '%s x %s' % (va or '0', vb or '0')
-        sw = width(draw, score, f)
-        _, top, _, bottom = draw.textbbox((0, 0), score, font=f)
-        # (a base dos numeros na dos apelidos: 5x7 de y 4 a 10)
-        dmd.draw_line(draw, score, f, 4 + 7 - (bottom - top), WHITE, x=(W - sw) // 2)
-        room = (W - sw) // 2 - 4
-        pages.append(ticker_page(img, [
-            (nick(a, 99), letters57(room), 1, 4, P1, 'left'),
-            (nick(b, 99), letters57(room), W - 1, 4, P2, 'right'),
-            ((dmd.clean(title) or '?').upper(), letters57(W - 4), W // 2, TICKER_Y, YELLOW, 'center')]))
-    if not pages:
+        a, va, vb, b, title = (item.split('|') + [''] * 5)[:5]
+        duels.append((nick(a, 99), as_int(va, 0), as_int(vb, 0), nick(b, 99), (dmd.clean(title) or '?').upper()))
+    if not duels:
         return (), dmd.text_frames('NO DUELS YET', GREY), False
-    return (), [frame for page in pages for frame in page], False
+    style = (ticker_classic, ticker_coin, ticker_stadium, ticker_glitch, ticker_crown)[pick('ticker', 5)]
+    return (), [frame for duel in duels for frame in style(*duel)], False
 
 
 TICKER_HOLD, TICKER_EDGE, TICKER_LETTER_MS, TICKER_Y = 2520, 1020, 300, 20
@@ -652,8 +882,7 @@ def letters57(room):
 
 def ticker_line(draw, t):
     """A linha entre o placar e o jogo, com um brilho que corre por ela da
-    esquerda para a direita (uma volta a cada TICKER_LINE_MS): poucos pontos
-    mudam por quadro, o link do ZeDMD acompanha."""
+    esquerda para a direita (uma volta a cada TICKER_LINE_MS)."""
     left, right = 8, W - 9
     tail = TICKER_LINE_TAIL
     at = left - tail + (t % TICKER_LINE_MS) / TICKER_LINE_MS * (right - left + 2 * tail)
@@ -661,35 +890,150 @@ def ticker_line(draw, t):
         draw.point((x, 14), fill=mix(WHITE, DIM, abs(x - at) / tail))
 
 
-def ticker_page(img, texts):
-    """Uma pagina do ticker com os textos (texto, letras que cabem, x, y, cor,
-    left/right/center) na fonte 5x7. Tudo cabe: parado (TICKER_HOLD). Se
-    nao, o que nao cabe anda uma letra por passo (TICKER_LETTER_MS), juntos,
-    parado TICKER_EDGE no comeco e no fim; o que acaba antes fica no fim. Uma
-    letra inteira por vez: no link do ZeDMD, texto deslizando vira mancha.
-    Por baixo, a linha com o brilho, um quadro a cada TICKER_TICK_MS.
-    [(quadro, ms)]."""
-    from PIL import ImageDraw
-    steps = max(len(text) - n for text, n, *_ in texts)
+def stepped(texts, decor=None, post=None):
+    """Uma pagina com os textos (texto, letras que cabem, x, y, cor,
+    left/right/center) na fonte 5x7. Tudo cabe: parada (TICKER_HOLD). Se nao,
+    o que nao cabe anda uma letra por passo (TICKER_LETTER_MS), juntos, parado
+    TICKER_EDGE no comeco e no fim; o que acaba antes fica no fim. Uma letra
+    inteira por vez: no link do ZeDMD, texto deslizando vira mancha. Um quadro
+    a cada TICKER_TICK_MS: decor(draw, t) desenha o resto (o que anda) antes
+    dos textos, post(img, t) mexe na pagina pronta (o glitch)."""
+    steps = max([len(text) - n for text, n, *_ in texts] + [0])
     if steps <= 0:
         plan = [(0, TICKER_HOLD)]
     else:
         plan = [(0, TICKER_EDGE)] + [(k, TICKER_LETTER_MS) for k in range(1, steps)] + [(steps, TICKER_EDGE)]
-    out, t = [], 0
+    images, t = [], 0
     for k, ms in plan:
-        base = img.copy()
-        draw = ImageDraw.Draw(base)
-        for text, n, x, y, color, align in texts:
-            shown = text[max(0, min(k, len(text) - n)):][:n]
-            if align != 'left':
-                x -= dmd.width57(shown) // (2 if align == 'center' else 1)
-            dmd.text57(draw, shown, x, y, color)
         for _ in range(0, ms, TICKER_TICK_MS):
-            page = base.copy()
-            ticker_line(ImageDraw.Draw(page), t)
-            out.append((page.tobytes(), TICKER_TICK_MS))
+            img, draw = canvas()
+            if decor:
+                decor(draw, t)
+            for text, n, x, y, color, align in texts:
+                shown = text[max(0, min(k, len(text) - n)):][:n]
+                if align != 'left':
+                    x -= dmd.width57(shown) // (2 if align == 'center' else 1)
+                dmd.text57(draw, shown, x, y, color)
+            images.append(post(img, t) if post else img)
             t += TICKER_TICK_MS
-    return out
+    return seq(images, TICKER_TICK_MS)
+
+
+def ticker_classic(a, va, vb, b, title):
+    """O placar como num jornal de esportes: os apelidos nos cantos, o placar
+    no meio (os numeros na base dos apelidos), a linha com o brilho e o jogo."""
+    probe = canvas()[1]
+    f = dmd.font(9)
+    score = '%d x %d' % (va, vb)
+    sw = width(probe, score, f)
+    _, top, _, bottom = probe.textbbox((0, 0), score, font=f)
+
+    def decor(draw, t):
+        dmd.draw_line(draw, score, f, 4 + 7 - (bottom - top), WHITE, x=(W - sw) // 2)
+        ticker_line(draw, t)
+    room = (W - sw) // 2 - 4
+    return stepped([(a, letters57(room), 1, 4, P1, 'left'), (b, letters57(room), W - 1, 4, P2, 'right'),
+                    (title, letters57(W - 4), W // 2, TICKER_Y, YELLOW, 'center')], decor)
+
+
+def ticker_coin(a, va, vb, b, title):
+    """O placar no traco 3D: os dois numeros grandes no arame entrando como
+    moeda (o de quem ganhou em ciano), os apelidos nos cantos, o jogo embaixo."""
+    def decor(draw, t):
+        u = ease(t / 700)
+        yaw = math.radians(360) * (1 - u)
+        stroke_word(draw, str(va), 46, 6, 0.1 + 0.75 * u, yaw, va < vb)
+        stroke_word(draw, str(vb), 82, 6, 0.1 + 0.75 * u, yaw, vb < va)
+        small(draw, 'X', 64, 7, WHITE, center=True)
+    room = letters57(34)
+    return stepped([(a, room, 1, 2, P1, 'left'), (b, room, W - 1, 2, P2, 'right'),
+                    (title, letters57(W - 4), W // 2, 24, YELLOW, 'center')], decor)
+
+
+def ticker_stadium(a, va, vb, b, title):
+    """O placar de estadio: os numeros dourados numa moldura no meio, os
+    apelidos dos lados; o jogo entra letra por letra, como numa maquina de
+    escrever (se cabe; se nao, anda como nos outros)."""
+    probe = canvas()[1]
+    f = dmd.font(16)
+    score = '%d-%d' % (va, vb)
+    sw = width(probe, score, f)
+    n = letters57(W - 4)
+    typed = len(title) <= n
+
+    def decor(draw, t):
+        draw.rectangle(((W - sw) // 2 - 3, 0, (W + sw) // 2 + 3, 17), outline=YELLOW)
+        dmd.draw_line(draw, score, f, 2, GOLD, x=(W - sw) // 2)
+        if typed:
+            shown = title[:max(0, int(t / 90) - 2)]
+            x0 = W // 2 - dmd.width57(title) // 2
+            dmd.text57(draw, shown, x0, 22, WHITE)
+            if len(shown) < len(title) and t // 180 % 2 == 0:
+                cx = x0 + dmd.width57(shown) + 1
+                draw.rectangle((cx, 22, cx + 3, 28), fill=WHITE)
+    room = letters57((W - sw) // 2 - 8)
+    texts = [(a, room, 2, 6, P1, 'left'), (b, room, W - 2, 6, P2, 'right')]
+    if not typed:
+        texts.append((title, n, W // 2, 22, WHITE, 'center'))
+    return stepped(texts, decor)
+
+
+def ticker_glitch(a, va, vb, b, title):
+    """Cada duelo entra num glitch (o da troca de sistema) e fica: os
+    apelidos, o placar grande e o jogo."""
+    probe = canvas()[1]
+    f = dmd.font(12)
+    score = '%d x %d' % (va, vb)
+    sw = width(probe, score, f)
+    rnd = random.Random(9)
+    levels = (1.0, 0.8, 0.5, 0.0, 0.3)
+
+    def decor(draw, t):
+        dmd.draw_line(draw, score, f, 2, WHITE, x=(W - sw) // 2)
+
+    def post(img, t):
+        n = t // TICKER_TICK_MS
+        return glitched(img, levels[n], rnd) if n < len(levels) else img
+    room = letters57((W - sw) // 2 - 4)
+    return stepped([(a, room, 1, 4, P1, 'left'), (b, room, W - 1, 4, P2, 'right'),
+                    (title, letters57(W - 4), W // 2, 21, YELLOW, 'center')], decor, post)
+
+
+CROWN = (
+    'o..o..o',
+    'oo.o.oo',
+    'ooooooo',
+    'ooooooo',
+)
+
+
+def ticker_crown(a, va, vb, b, title):
+    """O campeao: a coroa dourada pulando ao lado do apelido de quem ganhou
+    (grande, na cor do lado), BEAT o outro e o placar, o jogo embaixo. Empate:
+    sem coroa, os dois apelidos."""
+    draw_game = va == vb
+    win, lose, color = (a, b, P1) if va >= vb else (b, a, P2)
+    probe = canvas()[1]
+    big = None if draw_game else fitting(probe, win, W - 24, range(12, 7, -1))
+    def decor(draw, t):
+        if not draw_game:                       # (a coroa em dobro: 2x2 por ponto)
+            hop = 1 if t // 240 % 2 == 0 else 0
+            for dy, row in enumerate(CROWN):
+                for dx, ch in enumerate(row):
+                    if ch != '.':
+                        draw.rectangle((4 + dx * 2, 2 - hop + dy * 2, 5 + dx * 2, 3 - hop + dy * 2), fill=GOLD)
+        if big is not None:
+            dmd.draw_line(draw, win, big, 1, color, x=22)
+    line = ('%s %d-%d' % (lose, max(va, vb), min(va, vb)))
+    texts = [(title, letters57(W - 4), W // 2, 24, YELLOW, 'center')]
+    if draw_game:
+        texts += [('%s VS %s' % (a, b), letters57(W - 4), W // 2, 3, WHITE, 'center'),
+                  ('DRAW %d-%d' % (va, vb), letters57(W - 4), W // 2, 13, PURPLE, 'center')]
+    else:
+        if big is None:
+            texts.append((win, letters57(W - 24), 22, 2, color, 'left'))
+        texts.append(('BEAT ' + line, letters57(W - 24), 22, 14, WHITE, 'left'))
+    return stepped(texts, decor)
 
 
 # -- C. Duelo / party ----------------------------------------------------
@@ -971,6 +1315,69 @@ def streak(args):
         small(draw, 'IN A ROW', x0 + nw + 4, 11, WHITE)
         images.append(img)
     return (), seq(images, 70), False
+
+
+# -- A troca de sistema no frontend ---------------------------------------------
+
+GLITCH_MS, SYSTEM_MS, SYSTEM_TURNS = 50, 80, 3
+GLITCH_IN = (1.0, 0.85, 0.6, 0.4, 0.0, 0.3, 0.0, 0.0)      # a forca do glitch em cada quadro da entrada
+GLITCH_LOOP = (0.3, 0.15)                                  # e o curtinho no fim de cada volta
+
+
+def glitched(img, k, rnd):
+    """img (o preto e vazio) com o glitch de forca k (0 limpo .. 1 forte): a
+    separacao de cor (uma copia ciano a esquerda e uma magenta a direita),
+    fatias deslocadas para os lados e blocos de ruido. Forte (k > 0,8), so as
+    copias de cor: o desenho ainda nao chegou."""
+    from PIL import Image, ImageChops
+    if k <= 0:
+        return img
+    lit = img.convert('L').point(lambda v: 255 if v else 0)
+    d = max(1, round(3 * k))
+    out = Image.new('RGB', (W, H))
+    out.paste(Image.new('RGB', (W, H), CYAN_NEON), mask=ImageChops.offset(lit, -d, 0))
+    out.paste(Image.new('RGB', (W, H), MAGENTA_NEON), mask=ImageChops.offset(lit, d, 0))
+    if k <= 0.8:
+        out.paste(img, mask=lit)
+    for _ in range(1 + round(3 * k)):
+        y, h = rnd.randrange(0, H - 2), rnd.randint(1, 4)
+        band = out.crop((0, y, W, y + h))
+        out.paste(ImageChops.offset(band, rnd.choice((-1, 1)) * rnd.randint(2, 2 + round(8 * k)), 0), (0, y))
+    from PIL import ImageDraw
+    draw = ImageDraw.Draw(out)
+    for _ in range(round(5 * k)):
+        x, y = rnd.randrange(0, W - 6), rnd.randrange(0, H)
+        draw.line((x, y, x + rnd.randint(2, 7), y), fill=rnd.choice((CYAN_NEON, MAGENTA_NEON, WHITE)))
+    return out
+
+
+def system(module, logo):
+    """A troca de sistema no frontend (fliperos-dmd slide): o fundo das serras
+    correndo e, na frente, o logotipo do sistema (logo: a imagem 128x32 no
+    preto) entrando num glitch; depois parado, com um glitch curtinho no fim
+    de cada volta. (abertura, quadros, uma_vez): a abertura e a entrada, os
+    quadros dao SYSTEM_TURNS voltas do fundo e se repetem sem emenda."""
+    global dmd
+    dmd = module
+    rnd = random.Random(5)
+    out, shown = [], None
+
+    def add(img, turn, ms, k):
+        nonlocal shown
+        data = over(glitched(img, k, rnd), backdrop(turn)).tobytes()
+        need = dmd.link_ms(dmd.changed_pixels(shown, data)) if shown is not None else ms
+        shown = data
+        return data, max(ms, need)
+
+    n = len(GLITCH_IN)
+    intro = [add(logo, (i - n) * GLITCH_MS / 1000 / BG_TURN, GLITCH_MS, k) for i, k in enumerate(GLITCH_IN)]
+    count = round(SYSTEM_TURNS * BG_TURN * 1000 / SYSTEM_MS)
+    loop = []
+    for i in range(count):
+        back = count - i
+        k = GLITCH_LOOP[len(GLITCH_LOOP) - back] if back <= len(GLITCH_LOOP) else 0
+        loop.append(add(logo, SYSTEM_TURNS * i / count, SYSTEM_MS, k))
+    return intro, loop, False
 
 
 SCENES = {

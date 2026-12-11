@@ -22406,35 +22406,44 @@ class ZeDMDTests(unittest.TestCase):
         # no link do ZeDMD, vira mancha). Depois, o outro placar. Os numeros na
         # base dos apelidos; a linha entre o placar e o jogo com um brilho que
         # corre (um quadro a cada 60 ms). As telas paradas do Matchmaker nao tem
-        # a linha da varredura.
+        # a linha da varredura. (DMD_MM_PICK=1: o jeito do jornal; o fundo das
+        # serras anda atras, entao so as letras, nas cores delas, contam, e o
+        # tempo de cada passo pode crescer o que o link do ZeDMD leva.)
         out = self.tmp / 'ticker-long.gif'
         subprocess.run([sys.executable, str(self.SCRIPT), 'mm', 'ticker',
                         'RYU-TESTE-LONGO#ab|5|3|KIWI|Street Fighter Alpha 3 Upper Arcade', 'A|1|0|B|KOF98'],
-                       env=dict(self.env, DMD_GIF=str(out)), check=True, timeout=60)
+                       env=dict(self.env, DMD_GIF=str(out), DMD_MM_PICK='1'), check=True, timeout=60)
         with Image.open(out) as img:
             frames = [(f.convert('RGB').tobytes(), f.info['duration']) for f in ImageSequence.Iterator(img)]
         frames = frames[:frames.index(frames[0], 1)] if frames[0] in frames[1:] else frames
 
-        def band(data, y0, x0, x1, h=7):
-            return [data[(y * 128 + x) * 3:(y * 128 + x) * 3 + 3] for y in range(y0, y0 + h) for x in range(x0, x1)]
+        yellow, cyan, white = bytes((241, 250, 140)), bytes((139, 233, 253)), bytes((248, 248, 242))
+
+        def band(data, y0, x0, x1, h=7, keep=None):
+            px = [data[(y * 128 + x) * 3:(y * 128 + x) * 3 + 3] for y in range(y0, y0 + h) for x in range(x0, x1)]
+            return px if keep is None else [p if p == keep else b'\x00\x00\x00' for p in px]
         runs = []                                        # (o nome do jogo e quanto fica)
         for data, ms in frames:
-            if runs and runs[-1][0] == band(data, 20, 0, 128):
+            if runs and runs[-1][0] == band(data, 20, 0, 128, keep=yellow):
                 runs[-1][1] += ms
             else:
-                runs.append([band(data, 20, 0, 128), ms, data])
+                runs.append([band(data, 20, 0, 128, keep=yellow), ms, data])
         # (STREET FIGHTER ALPHA 3 UPPER ARCADE: 35 letras, 20 cabem, 15 passos)
-        self.assertEqual([ms for _, ms, _ in runs], [1020] + [300] * 14 + [1020, 2520])
+        wanted = [1020] + [300] * 14 + [1020, 2520]
+        self.assertEqual(len(runs), len(wanted))
+        for (_, ms, _), want in zip(runs, wanted):
+            self.assertTrue(want <= ms <= want * 1.25, (ms, want))
         for (a, _, _), (b, _, _) in zip(runs[:4], runs[1:5]):
             self.assertEqual([a[y * 128 + x + 6] for y in range(7) for x in range(5, 118)],
                              [b[y * 128 + x] for y in range(7) for x in range(5, 118)])  # (uma letra: 6 pontos)
-        self.assertNotEqual(band(runs[0][2], 4, 0, 40), band(runs[1][2], 4, 0, 40))
-        self.assertEqual(band(runs[12][2], 4, 0, 40), band(runs[13][2], 4, 0, 40))
-        lit = [y for y in range(16) if any(band(frames[0][0], y, 50, 78, 1)[x] != b'\x00\x00\x00' for x in range(28))]
+        self.assertNotEqual(band(runs[0][2], 4, 0, 40, keep=cyan), band(runs[1][2], 4, 0, 40, keep=cyan))
+        self.assertEqual(band(runs[12][2], 4, 0, 40, keep=cyan), band(runs[13][2], 4, 0, 40, keep=cyan))
+        lit = [y for y in range(16) if any(band(frames[0][0], y, 50, 78, 1, keep=white)[x] != b'\x00\x00\x00'
+                                           for x in range(28))]
         self.assertEqual(lit[:7], list(range(4, 11)))   # (os numeros de y 4 a 10, como os apelidos)
         self.assertGreater(len({bytes(b''.join(band(d, 14, 0, 128, 1))) for d, _ in frames}), 10)
         mm = (ROOT / 'config/fliperos-dmd-mm').read_text()
-        for scene in ('def pages(', 'def online(', 'def ticker(', 'def ticker_page('):
+        for scene in ('def pages(', 'def online(', 'def ticker(', 'def stepped('):
             self.assertNotIn('sweep', mm.split(scene)[1].split('\ndef ')[0], scene)
         # O placar online: as barrinhas da rede embaixo no meio (3 verdes em good).
         payload = self.run_('versus', 'YOU', '1', '0', 'RIVAL', '-', '-', '1', '5', 'good')[0][1]
