@@ -518,16 +518,24 @@ def shots(out, art, logos=None):
     mm.refresh()
     mm.card["sel"] = [tl["kind"] for tl in mm.card_tiles()].index("ft")
     save(mm, "34-card-duel")
-    mm.act("b1")
-    assert mm.overlay == "ft", mm.overlay
+    mm.act("up")                                     # the number is the tile's: up and down
+    mm.act("up")
+    save(mm, "34b-card-duel-ft7")
+    for _ in range(7):
+        mm.act("down")
+    assert mm.card["ft"] == 0, mm.card
+    save(mm, "34c-card-party")                       # 0: the party (CREATE ONLINE PARTY)
+    mm.act("b2")                                     # back: no party
+    # The FT of a favourite with a scoreboard (DUEL CARD): the number between the arrows.
+    mm.open_ft(None, None, fav=mm.game())
     mm.act("right")
     mm.act("right")
     save(mm, "35-duel-ft-number")
-    for _ in range(6):
+    for _ in range(9):
         mm.act("left")
     assert mm.ov["n"] == 0, mm.ov
     save(mm, "35b-duel-free-play")
-    mm.act("b2")                                     # back: no party
+    mm.overlay, mm.ov = None, {}
     del mm.ft_cache[("mame", "sf2ce")]               # (the shots after it see the card as before)
     swipe_shots(prog, mm, out, save)
     mm.cursor = online_row(mm, "mame:sf2ce")

@@ -74,29 +74,7 @@ def main():
     sw, sh = T.WIDTH, T.HEIGHT
     stars = [(rnd.randrange(sw), rnd.randrange(sh), rnd.choice([3, 3, 6, 12]),
               rnd.choice(["COMMENT", "COMMENT", "PURPLE", "FG"])) for _ in range(80)]
-    # pygame's rings (circles 2 to 4 wide): its algorithm was not reproduced,
-    # so each one's spans go along ([dy, x0, x1] from the centre).
-    rings = {}
-    for r in range(2, 25):
-        for w in range(2, 5):
-            if w >= r:
-                continue
-            s = pygame.Surface((2 * r + 4, 2 * r + 4))
-            s.fill((0, 0, 0))
-            c = r + 2
-            pygame.draw.circle(s, (255, 255, 255), (c, c), r, w)
-            spans = []
-            for y in range(s.get_height()):
-                x = 0
-                while x < s.get_width():
-                    if s.get_at((x, y))[0]:
-                        x0 = x
-                        while x < s.get_width() and s.get_at((x, y))[0]:
-                            x += 1
-                        spans.append([y - c, x0 - c, x - 1 - c])
-                    x += 1
-            rings["%d,%d" % (r, w)] = spans
-    data = {"font8": font8, "rings": rings, "tiny": tiny.GLYPHS, "colors": colors, "iconColors": icon_colors,
+    data = {"font8": font8, "tiny": tiny.GLYPHS, "colors": colors, "iconColors": icon_colors,
             "icons": icons, "small": small, "stars7": stars, "safe": [T.SAFE_X, T.SAFE_W],
             "screen": [sw, sh]}
     body = ("// Made by tools/themes/export-assets.py from theme.py, tiny.py and\n"

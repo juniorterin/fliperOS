@@ -3307,6 +3307,43 @@ GUIDE_COMPACT_GAP = 12     # entre as dicas compactas, com a linha no meio
 GUIDE_HINT_COMPACT = 30    # a altura da linha das dicas compactas (em pe)
 
 
+def guide_state(fe, where=None):
+    """O guia dos controles como dado, para o tema em HTML (o draw_guide de
+    /sdk/pixel): (dict, o desenho do joypad ou None). FE e um frontend (o
+    de agora: guide_kind, panel_layout, joypad_layout, input, osd_combo) e
+    WHERE a posicao de cada botao no painel de 6 (Buttons layout)."""
+    import feinput
+    import fepads
+    if where is None:
+        try:
+            where = fe.fd.web.button_layout(6)
+        except Exception:
+            where = list(range(1, 7))
+    try:
+        roles = feinput.interface_roles()
+    except Exception:
+        roles = {"accept": "south", "cancel": "east"}
+    kind = getattr(fe, "guide_kind", "arcade")
+    panel = panel_layout(fe)
+    pads = [k for k, _, _ in fepads.PADS]
+    joypad = getattr(fe, "joypad_layout", None)
+    joypad = joypad if joypad in pads else pads[0]
+    binds = {f: {"pad": b.get("pad"), "joy": b.get("joy")} for f, b in fe.input.binds.items()}
+    out = {"kind": kind, "panel": panel, "count": PANEL_COUNT[panel], "binds": binds,
+           "where": list(where), "roles": roles, "joypad": joypad,
+           "joy_names": {r: feinput.joy_name(r) for r in
+                         {"l1", "r1", "l2", "r2", "select", "start", "south", "east", "west", "north"}
+                         | {b["joy"] for b in binds.values() if b.get("joy")}}}
+    out["hints"] = [[[list(p) for p in parts], name, list(color), sub, iw, lw]
+                    for parts, name, color, sub, iw, lw in guide_hints(fe)]
+    surf = None
+    if kind == "joypad":
+        surf = pygame.Surface((180, 180), pygame.SRCALPHA)
+        pos = fepads.draw(surf, joypad, 90, 90)
+        out["pad"] = {"url": "/sys/pad?name=" + joypad, "pos": {k: list(v) for k, v in pos.items()}}
+    return out, surf
+
+
 def guide_hint_subs(hint, compact):
     """As linhas de baixo do nome de uma dica: compacta, a que tem uma barra
     quebra depois dela (FRONTEND / e MATCHMAKER)."""

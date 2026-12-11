@@ -987,9 +987,14 @@ class GuideFootTests(unittest.TestCase):
     (os botoes concavos em 3D, as mesmas contas), menos no modo comercial."""
 
     def test_the_html_guide_has_the_same_foot(self):
+        # O dado do guia e um so (feview.guide_state), para o frontend
+        # (fliperos-ui guide_of) e para o Matchmaker (uimm.GUIDE).
         ui = (GUI / 'fliperos-ui').read_text()
-        self.assertIn('out["hints"] = [', ui)
-        self.assertIn('self.feview.guide_hints(fe)', ui)
+        self.assertIn('self.feview.guide_state(fe, where)', ui)
+        fe = (GUI / 'feview.py').read_text()
+        self.assertIn('out["hints"] = [', fe)
+        self.assertIn('for parts, name, color, sub, iw, lw in guide_hints(fe)]', fe)
+        self.assertIn('feview.guide_state(mm)', (GUI / 'uimm.py').read_text())
         view = (GUI / 'sdk/pixel/view.js').read_text()
         self.assertIn('const hints = fe.commercial ? [] : (g.hints || []);', view)
         for name in ('function bowl_top(', 'function dish(', 'function keycap(', 'function pill(',

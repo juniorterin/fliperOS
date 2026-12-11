@@ -1063,7 +1063,7 @@
     const key = fe.category() ? fe.category().key : null;
     const g = fe.game();
     if (fe.picking) cancelPick();
-    try { fe.cats = (await fliperos.library.categories()).filter(c => c.count !== 0); } catch (_) { /* */ }
+    try { fe.cats = (await fliperos.library.categories()).filter(c => c.count !== 0); T.remember_logos(fe.cats); } catch (_) { /* */ }
     const i = Math.max(0, fe.cats.findIndex(c => c.key === key));
     await openCategory(i, g ? g.Name : null);
     const name = catName(fe.cat);
@@ -1146,6 +1146,9 @@
     fe.filter_by = cfg.filters && typeof cfg.filters === "object" ? Object.assign({}, cfg.filters) : {};
     fe.ctrl_by = cfg.control_filters && typeof cfg.control_filters === "object" ? Object.assign({}, cfg.control_filters) : {};
     fe.cats = (await fliperos.library.categories()).filter(c => c.count !== 0);
+    // The systems' logos: logos/ of the theme (which one: FliperOS says, logo_key).
+    T.remember_logos(fe.cats);
+    await T.load_logos();
     const want = (boot.returned && st.cat) || cfg.category;
     const i = Math.max(0, fe.cats.findIndex(c => c.key === want));
     await openCategory(i, params.get("game") || null);

@@ -533,12 +533,14 @@ class Backend:
                 import feview
                 self.feview = feview
             # icon: o icone do emulador (um de theme.ICONS ou gui/icons/NOME.png,
-            # o do frontend classico); logo: o nome do logotipo escrito (/sys/logo).
+            # o do frontend classico); logo: o nome do logotipo escrito (/sys/logo);
+            # logo_key: o dele em logos/ do tema padrao (logo_key()).
             # system: o que a tabela dos sistemas sabe dele (system_facts).
             return {"generation": self.lib.generation,
                     "items": [{"key": c["key"], "name": c["name"], "arcade": bool(c.get("arcade")),
                                "platform": c.get("platform", ""), "count": counts.get(c["key"]),
                                "icon": self.feview.system_icon(c), "logo": self.feview.cat_logo(c),
+                               "logo_key": self.logo_key(self.feview.cat_logo(c)),
                                "system": self.system_facts(c)}
                               for c in self.lib.categories()]}
         if name == "games":
@@ -1017,34 +1019,29 @@ class Backend:
             where = self.fedata.web.button_layout(6)
         except Exception:
             where = list(range(1, 7))
-        try:
-            roles = feinput.interface_roles()
-        except Exception:
-            roles = {"accept": "south", "cancel": "east"}
-        binds = {f: {"pad": b.get("pad"), "joy": b.get("joy")} for f, b in self.input.binds.items()}
-        out = {"kind": kind, "panel": panel, "count": self.feview.PANEL_COUNT[panel], "binds": binds,
-               "where": list(where), "roles": roles, "joypad": joypad,
-               "joy_names": {r: feinput.joy_name(r) for r in
-                             {"l1", "r1", "l2", "r2", "select", "start", "south", "east", "west", "north"}
-                             | {b["joy"] for b in binds.values() if b.get("joy")}}}
-        # O pe do guia: o atalho do menu na tela (osd_combo) e a tecla do Tab,
-        # do feview (o tema nao mostra no modo comercial).
+        # O pe do guia: o atalho do menu na tela (osd_combo) e a tecla do Tab
+        # (o tema nao mostra no modo comercial).
         try:
             conf = self.fedata.web.conf_values()
         except Exception:
             conf = {}
-        fe = types.SimpleNamespace(pg=self.pg, input=self.input, guide_kind=kind, commercial=False,
+        fe = types.SimpleNamespace(pg=self.pg, input=self.input, guide_kind=kind, panel_layout=panel,
+                                   joypad_layout=joypad, commercial=False,
                                    osd_combo=[c for c in conf.get("osd_combo", "start+down").split("+")
                                               if feinput.combo_item_ok(c)])
-        out["hints"] = [[[list(p) for p in parts], name, list(color), sub, iw, lw]
-                        for parts, name, color, sub, iw, lw in self.feview.guide_hints(fe)]
-        if kind == "joypad":
-            path = os.path.join(RUNTIME, "fliperos-ui-pad-%s.png" % joypad)
-            surf = self.pg.Surface((180, 180), self.pg.SRCALPHA)
-            pos = fepads.draw(surf, joypad, 90, 90)
+        return self.guide_of(fe, where)
+
+    def guide_of(self, fe, where=None):
+        """O guia de um frontend (o daqui ou o Matchmaker, uimm.GUIDE):
+        feview.guide_state, com o desenho do joypad salvo para o /sys/pad."""
+        if self.feview is None:
+            import feview
+            self.feview = feview
+        out, surf = self.feview.guide_state(fe, where)
+        if surf is not None:
+            path = os.path.join(RUNTIME, "fliperos-ui-pad-%s.png" % out["joypad"])
             if not os.path.isfile(path):
                 self.pg.image.save(surf, path)
-            out["pad"] = {"url": "/sys/pad?name=" + joypad, "pos": {k: list(v) for k, v in pos.items()}}
         return out
 
     # ── O que se sabe de cada sistema (para os temas) ──
@@ -1137,6 +1134,35 @@ class Backend:
         for n in names:
             if n and n in table:
                 return table[n]
+        return None
+
+    def logo_key(self, name):
+        """Qual logotipo do tema padrao (logos/index.json, o
+        tools/themes/export-logos.py) e o do sistema `name`: "extra:SLUG" (um
+        PNG extra), o nome na tabela, ou None: o da pessoa para o grupo custom,
+        ou um que so o Arcadeflow instalado tem (a pagina pede o /sys/logo).
+        Na ordem do fliperos-syslogo resolve, com os apelidos que o Setup
+        grava."""
+        if not name:
+            return None
+        if self.feview is None:
+            import feview
+            self.feview = feview
+        if self.feview.group_logo_stamp(name):
+            return None
+        self.system_table()
+        mod = self._syslogo
+        if mod is None:
+            return None
+        try:
+            active, bundled = mod.table(), mod.table(mod.BUNDLED)
+            for key in mod.names_of(name):
+                if mod.extra_logo(key):
+                    return "extra:" + mod.slug(key)
+                if key in active and active[key] > mod.FIRST - 1:
+                    return key if bundled.get(key) == active[key] else None
+        except Exception:
+            return None
         return None
 
     def sys_file(self, kind, q):

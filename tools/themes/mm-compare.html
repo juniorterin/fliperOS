@@ -1,0 +1,56 @@
+<!doctype html>
+<!--
+  The Matchmaker's HTML drawing against pygame's (tools/themes/mm-compare.py):
+  each ?names= state (/refs/NAME.json, from mm-refs.py) drawn by the default
+  theme's matchmaker/mm.js; the PNGs go in <pre id="out">, one per line.
+-->
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<pre id="out"></pre>
+<script src="../../fliperos-setup/gui/sdk/pixel/assets.js"></script>
+<script src="../../fliperos-setup/gui/sdk/pixel/pg.js"></script>
+<script src="../../fliperos-setup/gui/sdk/pixel/theme.js"></script>
+<script src="../../fliperos-setup/gui/sdk/pixel/view.js"></script>
+<script src="../../fliperos-setup/gui/sdk/pixel/mmview.js"></script>
+<script src="../../fliperos-setup/gui/themes/fliperos/matchmaker/mm.js"></script>
+<script>
+// A script that breaks says so in the output (the page would only go quiet).
+const pageError = text => { document.getElementById("out").textContent += "PAGE ERROR " + String(text).replace(/\s+/g, " ") + "\n"; };
+window.addEventListener("error", e => pageError(e.message + " " + e.filename + ":" + e.lineno));
+window.addEventListener("unhandledrejection", e => pageError(e.reason && e.reason.stack || e.reason));
+(async function () {
+  const out = document.getElementById("out");
+  // The default theme's pictures (icons/, logos/), as on the cabinet.
+  T.ROOT = "/fliperos-setup/gui/themes/fliperos/";
+  await T.load_logos();
+  await MMV.preload();
+  const names = (new URLSearchParams(location.search).get("names") || "").split(",").filter(Boolean);
+  for (const name of names) {
+    try {
+      const ref = await (await fetch("/refs/" + name + ".json")).json();
+      // The screen of before (a transition): what the page's last frame would have been.
+      const oldUrl = "/refs/" + name + "-old.png";
+      PG.image(oldUrl);
+      while (!PG.image(oldUrl) && !PG.image.failed(oldUrl)) await new Promise(r => setTimeout(r, 10));
+      const old = PG.image(oldUrl);
+      // Drawn again while pictures are on the way (each one asked by a frame).
+      let mm;
+      for (let i = 0; i < 4; i++) {
+        mm = MM.state({ frozen: true });
+        if (old) { mm.last_frame = old.copy(); }
+        MM.apply(mm, { set: ref.snap, games: ref.games, now: ref.snap.now });
+        MM.draw(mm, ref.snap.now);
+        if (!PG.image.pending()) break;
+        for (let w = 0; w < 300 && PG.image.pending(); w++) await new Promise(r => setTimeout(r, 10));
+      }
+      out.textContent += name + " " + mm.back.canvas.toDataURL("image/png") + "\n";
+    } catch (e) {
+      out.textContent += name + " ERROR " + String(e && e.stack || e).replace(/\s+/g, " ") + "\n";
+    }
+  }
+  out.textContent += "DONE\n";
+})();
+</script>
+</body>
+</html>

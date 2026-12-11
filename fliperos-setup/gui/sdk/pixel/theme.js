@@ -8,11 +8,86 @@
   "use strict";
   const A = root.FLIPEROS_ASSETS;
   const { Surface, draw, transform } = root.PG;
-  PG.raster.rings = A.rings;
   const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 
   // ── theme.py ──
   const T = {};
+  // Python's round (half to even: 10.5 -> 10, 11.5 -> 12); the files here port
+  // Python, and Math.round (half up) moved an icon a pixel.
+  T.pyround = x => { const f = Math.floor(x); return x - f === 0.5 ? (f % 2 === 0 ? f : f + 1) : Math.floor(x + 0.5); };
+  const pyround = T.pyround;
+  // Python's int(x) % n (the blinks: int(now * 2.5) % 2): int cuts towards
+  // zero and % never comes out negative, as Math.floor and JS's % do.
+  T.ipmod = (x, n) => { const a = Math.trunc(x) % n; return a < 0 ? a + n : a; };
+
+  // Python's random.Random(seed) (MT19937 seeded by init_by_array, as CPython).
+  function PyRandom(seed) {
+    const mt = new Uint32Array(624);
+    let mti = 625;
+    const init = s => {
+      mt[0] = s >>> 0;
+      for (mti = 1; mti < 624; mti++) {
+        const p = mt[mti - 1] ^ (mt[mti - 1] >>> 30);
+        mt[mti] = (Math.imul(1812433253, p) + mti) >>> 0;
+      }
+    };
+    // Python seeds an int with init_by_array of its 32-bit pieces.
+    let n = Math.abs(Math.trunc(seed));
+    const key = [];
+    do { key.push(n % 4294967296); n = Math.floor(n / 4294967296); } while (n > 0);
+    init(19650218);
+    let i = 1, j = 0;
+    for (let k = Math.max(624, key.length); k; k--) {
+      const p = mt[i - 1] ^ (mt[i - 1] >>> 30);
+      mt[i] = ((mt[i] ^ Math.imul(p, 1664525)) + key[j] + j) >>> 0;
+      i++; j++;
+      if (i >= 624) { mt[0] = mt[623]; i = 1; }
+      if (j >= key.length) j = 0;
+    }
+    for (let k = 623; k; k--) {
+      const p = mt[i - 1] ^ (mt[i - 1] >>> 30);
+      mt[i] = ((mt[i] ^ Math.imul(p, 1566083941)) - i) >>> 0;
+      i++;
+      if (i >= 624) { mt[0] = mt[623]; i = 1; }
+    }
+    mt[0] = 0x80000000;
+    mti = 624;
+    const genrand = () => {
+      if (mti >= 624) {
+        for (let kk = 0; kk < 624; kk++) {
+          const y = (mt[kk] & 0x80000000) | (mt[(kk + 1) % 624] & 0x7fffffff);
+          mt[kk] = mt[(kk + 397) % 624] ^ (y >>> 1) ^ (y & 1 ? 0x9908b0df : 0);
+        }
+        mti = 0;
+      }
+      let y = mt[mti++];
+      y ^= y >>> 11;
+      y ^= (y << 7) & 0x9d2c5680;
+      y ^= (y << 15) & 0xefc60000;
+      y ^= y >>> 18;
+      return y >>> 0;
+    };
+    const random = () => ((genrand() >>> 5) * 67108864 + (genrand() >>> 6)) / 9007199254740992;
+    // getrandbits, randrange (_randbelow) and randbytes as CPython does them.
+    const getrandbits = k => (k >= 32 ? genrand() : genrand() >>> (32 - k));
+    const randrange = n => {
+      const k = Math.floor(Math.log2(n)) + 1;
+      let r = getrandbits(k);
+      while (r >= n) r = getrandbits(k);
+      return r;
+    };
+    // getrandbits(8 n).to_bytes(n, "little"): 32-bit words from the lowest, the last cut from the top.
+    const randbytes = n => {
+      const out = new Uint8Array(n);
+      for (let i = 0; i < n; i += 4) {
+        const left = Math.min(4, n - i), w = left === 4 ? genrand() : genrand() >>> (32 - 8 * left);
+        for (let b = 0; b < left; b++) out[i + b] = (w >>> (8 * b)) & 255;
+      }
+      return out;
+    };
+    return { random, uniform: (a, b) => a + (b - a) * random(), getrandbits, randrange, randbytes };
+  }
+  T.PyRandom = PyRandom;
   for (const [k, v] of Object.entries(A.colors)) T[k] = hex(v);
   T.WIDTH = A.screen[0]; T.HEIGHT = A.screen[1];
   T.SAFE_X = A.safe[0]; T.SAFE_W = A.safe[1]; T.SAFE_Y = 10;
@@ -44,8 +119,63 @@
   const font = new PG.Font(A.font8);
   T.font = () => font;
 
+  // ── The theme's own pictures (the default theme carries them all: a theme
+  // made from it carries its copy, and can redraw them) ──
+  // T.ROOT: the theme's folder ("/theme/ID/"; a page elsewhere sets it).
+  // icons/PATH: the icons (gui/icons: the programs, metapics/, matchmaker/);
+  // logos/: each system's written logo + index.json (tools/themes/export-logos.py).
+  // What the theme does not have comes from FliperOS (/sys/icon, /sys/logo):
+  // a theme without the folders, the logo a person uploaded for a group.
+  T.ROOT = (location.pathname.match(/^\/theme\/[^/]+\//) || [null])[0];
+  T.icon_url = function (rel) {
+    const own = T.ROOT ? T.ROOT + "icons/" + rel : null;
+    return own && !PG.image.failed(own) ? own : "/sys/icon?path=" + encodeURIComponent(rel);
+  };
+  // {name: key of logos/index.json, or null for FliperOS's} from the
+  // categories (fliperos-ui logo_key: with the Setup's aliases, the group logos).
+  T.LOGO_KEYS = {};
+  T.logos = null;
+  T.load_logos = function () {
+    if (!T.ROOT) return Promise.resolve((T.logos = { names: {}, extra: {} }));
+    return fetch(T.ROOT + "logos/index.json").then(r => (r.ok ? r.json() : null)).catch(() => null)
+      .then(index => (T.logos = index || { names: {}, extra: {} }));
+  };
+  const logo_slug = name => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  // The file in logos/ of a name: the key from FliperOS, or (without it) the
+  // names of fliperos-syslogo names_of without the aliases.
+  function logo_file(name) {
+    const index = T.logos;
+    if (!index) return undefined;
+    let key = T.LOGO_KEYS[name];
+    if (key === undefined) {
+      const low = name.toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+      key = null;
+      for (const n of [low, low.replace(/\s*\(.*$/, "")]) {
+        if (index.extra[logo_slug(n)]) { key = "extra:" + logo_slug(n); break; }
+        if (index.names[n]) { key = n; break; }
+      }
+    }
+    if (key == null) return null;
+    return key.startsWith("extra:") ? index.extra[key.slice(6)] || null : index.names[key] || null;
+  }
+  // The URL of a system's logo; null while logos/index.json loads.
+  T.logo_url = function (name) {
+    const sys = "/sys/logo?name=" + encodeURIComponent(name);
+    if (!T.ROOT) return sys;
+    const file = logo_file(name);
+    if (file === undefined) return null;
+    const own = file ? T.ROOT + "logos/" + file : null;
+    return own && !PG.image.failed(own) ? own : sys;
+  };
+  T.remember_logos = function (cats) {
+    for (const c of cats || []) {
+      const name = c.logo || c.name;
+      if (name && c.logo_key !== undefined) T.LOGO_KEYS[name] = c.logo_key;
+    }
+  };
+
   const iconCache = new Map();
-  // The icons that are pictures (gui/icons/NAME.png, through /sys/icon) and their aliases.
+  // The icons that are pictures (icons/NAME.png of the theme, or /sys/icon) and their aliases.
   T.IMAGES = { mame2010: "groovymame", mame: "groovymame", hbmame: "groovymame", "wine-staging": "wine" };
   T.icon = function (name, scale) {
     if (!name) return null;
@@ -60,12 +190,12 @@
       }));
       img = transform.scale(s, [16 * scale, 16 * scale]);
     } else if (/^[A-Za-z0-9_-]+$/.test(name)) {
-      const url = "/sys/icon?path=" + encodeURIComponent((T.IMAGES[name] || name) + ".png");
+      const url = T.icon_url((T.IMAGES[name] || name) + ".png");
       const src = PG.image(url);
-      if (!src) { if (!PG.image.failed(url)) return null; }
+      if (!src) { if (!PG.image.failed(url) || T.icon_url((T.IMAGES[name] || name) + ".png") !== url) return null; }
       else {
         const size = 16 * scale, k = size / Math.max(src.w, src.h);
-        img = transform.smoothscale(src, [Math.max(1, Math.round(src.w * k)), Math.max(1, Math.round(src.h * k))]);
+        img = transform.smoothscale(src, [Math.max(1, pyround(src.w * k)), Math.max(1, pyround(src.h * k))]);
       }
     }
     iconCache.set(key, img);
@@ -171,6 +301,25 @@
     draw.rect(surf, color, rect);
   };
 
+  // The green check and the red X on the picked (pink) button get a dark
+  // 1-pixel shadow, so the colour does not fight the background.
+  W.SHADOWED = ["ok", "cancel"];
+  // pygame.mask.from_surface(img).to_surface(setcolor=SPACE): every pixel
+  // more than half opaque (alpha > 127) in SPACE, the rest clear.
+  const shadows = new WeakMap();
+  W.mask_shadow = function (img) {
+    let s = shadows.get(img);
+    if (s) return s;
+    s = new Surface(img.w, img.h);
+    const src = img.px(), dst = s.px();
+    for (let i = 0; i < src.length; i += 4) {
+      if (src[i + 3] > 127) { dst[i] = T.SPACE[0]; dst[i + 1] = T.SPACE[1]; dst[i + 2] = T.SPACE[2]; dst[i + 3] = 255; }
+    }
+    s.changed();
+    shadows.set(img, s);
+    return s;
+  };
+
   W.button = function (surf, label, cx, y, selected, w, icon) {
     w = w || 80;
     const x = cx - ((w / 2) | 0);
@@ -180,6 +329,7 @@
     const img = icon ? T.icon(icon, 1) : null;
     if (img) {
       const tx = cx - (((W.width(label) + 20) / 2) | 0);
+      if (selected && W.SHADOWED.includes(icon)) surf.blit(W.mask_shadow(img), [tx + 1, y + 3]);
       surf.blit(img, [tx, y + 2]);
       W.text(surf, label, color, tx + 20, y + 6);
       return;
@@ -187,7 +337,7 @@
     W.text(surf, label, color, cx - ((W.width(label) / 2) | 0), y + 6);
   };
 
-  const dim = (c, k) => c.map((v, i) => Math.round(T.BG_DEEP[i] + (v - T.BG_DEEP[i]) * k));
+  const dim = (c, k) => c.map((v, i) => pyround(T.BG_DEEP[i] + (v - T.BG_DEEP[i]) * k));
   W.GLOW = [[T.PURPLE, 0.10], [T.PURPLE, 0.22], [T.PINK, 0.22], [T.PINK, 0.32], [T.CYAN, 0.24], [T.CYAN, 0.12]]
     .map(([c, k]) => dim(c, k));
   W.glow = function (surf, rect, ctx) {
@@ -525,7 +675,7 @@
     const s = new Surface(T.WIDTH, T.HEIGHT, true);
     for (let y = 0; y < T.HEIGHT; y++) {
       const k = y / (T.HEIGHT - 1);
-      s.fill(top.map((a, i) => Math.round(a + (bottom[i] - a) * k)), [0, y, T.WIDTH, 1]);
+      s.fill(top.map((a, i) => pyround(a + (bottom[i] - a) * k)), [0, y, T.WIDTH, 1]);
     }
     return s;
   }

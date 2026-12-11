@@ -8,6 +8,8 @@
   "use strict";
   const { Surface, draw: D, transform } = root.PG;
   const { T, W, tiny } = root;
+  const pyround = T.pyround;   // Python's round (feview's)
+  const ipmod = T.ipmod;       // Python's int(x) % n
   const V = {};
 
   const SX = () => T.SAFE_X, SW = () => T.SAFE_W, WW = () => T.WIDTH, HH = () => T.HEIGHT;
@@ -33,7 +35,7 @@
     const src = PG.image(url);
     if (!src) return null;
     const k = (how === "cover" ? Math.max : Math.min)(w / src.w, h / src.h);
-    const size = [Math.max(1, Math.round(src.w * k)), Math.max(1, Math.round(src.h * k))];
+    const size = [Math.max(1, pyround(src.w * k)), Math.max(1, pyround(src.h * k))];
     let img = transform.smoothscale(src, size);
     if (how === "cover") {
       const x = ((size[0] - w) / 2) | 0, y = ((size[1] - h) / 2) | 0;
@@ -49,7 +51,7 @@
 
   // Off-air TV snow (a game without a picture): frames of grey noise.
   const STATIC_FRAMES = 10, _static = new Map();
-  const STATIC_GRAYS = Array.from({ length: 256 }, (_, i) => Math.round(16 + 200 * Math.pow(i / 255, 1.4)));
+  const STATIC_GRAYS = Array.from({ length: 256 }, (_, i) => pyround(16 + 200 * Math.pow(i / 255, 1.4)));
   function staticNoise(fe, w, h, salt) {
     if (w <= 0 || h <= 0) return null;
     const key = w + "x" + h;
@@ -57,11 +59,11 @@
     if (!frames) {
       frames = [];
       for (let k = 0; k < STATIC_FRAMES; k++) {
+        // The same noise as pygame: random.Random(seed).randbytes, in the grey palette.
         const s = new Surface(w, h, true), img = s.ctx.createImageData(w, h);
-        let seed = (k * 7919 + w * 31 + h) >>> 0 || 1;
+        const bytes = T.PyRandom(k * 7919 + w * 31 + h).randbytes(w * h);
         for (let i = 0; i < w * h; i++) {
-          seed ^= seed << 13; seed >>>= 0; seed ^= seed >>> 17; seed ^= seed << 5; seed >>>= 0;
-          const g = STATIC_GRAYS[seed & 255];
+          const g = STATIC_GRAYS[bytes[i]];
           img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = g; img.data[i * 4 + 3] = 255;
         }
         s.ctx.putImageData(img, 0, 0);
@@ -72,7 +74,7 @@
     }
     const now = fe.abs_now;
     const tick = fe.shot ? 0 : Math.trunc(now * 30);
-    const img = frames[(tick * 131 + (salt || 0)) % STATIC_FRAMES].copy();
+    const img = frames[T.PyRandom(tick * 131 + (salt || 0)).randrange(STATIC_FRAMES)].copy();
     const band = Math.max(2, (h / 6) | 0);
     const y = fe.shot ? 0 : (Math.trunc(now * h / 2.5) % (h + band)) - band;
     img.ctx.save();
@@ -165,9 +167,9 @@
     let cx, face;
     if (p < 0.3) {
       const k = p / 0.3;
-      cx = Math.round(x - 14 + (sx - x + 14) * (1 - Math.pow(1 - k, 2))); face = 7;
+      cx = pyround(x - 14 + (sx - x + 14) * (1 - Math.pow(1 - k, 2))); face = 7;
     } else if (p < 0.45) {
-      cx = sx; face = Math.round(7 - (p - 0.3) / 0.15 * 7);
+      cx = sx; face = pyround(7 - (p - 0.3) / 0.15 * 7);
     } else return;
     const w = face + thick;
     const coin = new Surface(w, h);
@@ -188,7 +190,7 @@
     ui.fill(color, [cx - 1, cy - 10, 3, 2]);
     D.line(ui, color, [cx, cy], [cx, cy - 4]);
     const a = t * Math.PI / 2;
-    D.line(ui, color, [cx, cy], [cx + Math.round(5 * Math.sin(a)), cy - Math.round(5 * Math.cos(a))]);
+    D.line(ui, color, [cx, cy], [cx + pyround(5 * Math.sin(a)), cy - pyround(5 * Math.cos(a))]);
   }
 
   function time_left(seconds) {
@@ -203,7 +205,7 @@
     let border;
     if (left <= 0) {
       const nag = fe.clock() - (fe.nag_at || 0) < 1.5;
-      const on = Math.trunc(t * (nag ? 6 : 2)) % 2 === 0;
+      const on = ipmod(t * (nag ? 6 : 2), 2) === 0;
       coin_icon(ui, x + COIN_PLATE[0], y + COIN_PLATE[1]);
       if (on) {
         W.text(ui, "INSERT", T.YELLOW, x + COIN_TEXT, y + 6);
@@ -215,7 +217,7 @@
       const color = last ? T.RED : T.GREEN;
       const fresh = fe.clock() - (fe.coin_at || 0) < 2;
       clock_icon(ui, x + 14, y + 16, color, t);
-      if (!(last && Math.trunc(t * 2) % 2) && !(fresh && Math.trunc(t * 6) % 2)) {
+      if (!(last && ipmod(t * 2, 2)) && !(fresh && ipmod(t * 6, 2))) {
         W.text(ui, time_left(left), color, x + COIN_TEXT, y + 6);
       }
       tiny.text(ui, "LEFT", T.COMMENT, x + COIN_TEXT, y + 19);
@@ -227,7 +229,7 @@
   V.coin_box = coin_box;
 
   // ── Arcadeflow's icons (gui/icons/metapics, served by /sys/icon) ──
-  const afUrl = (kind, name) => "/sys/icon?path=" + encodeURIComponent("metapics/" + kind + "/" + name + ".png");
+  const afUrl = (kind, name) => T.icon_url("metapics/" + kind + "/" + name + ".png");
 
   // The icon cropped from its transparent frame (only the solid part, alpha >= 180).
   function af_source(fe, kind, name) {
@@ -235,7 +237,7 @@
     if (fe.media.has(key)) return fe.media.get(key);
     const url = afUrl(kind, name);
     const src = PG.image(url);
-    if (!src) return PG.image.failed(url) ? remember(fe, key, null) : null;
+    if (!src) return PG.image.failed(url) && afUrl(kind, name) === url ? remember(fe, key, null) : null;
     const rect = src.get_bounding_rect(180);
     return remember(fe, key, rect[2] && rect[3] ? src.subsurface(rect) : null);
   }
@@ -245,7 +247,7 @@
     if (fe.media.has(key)) return fe.media.get(key);
     const src = af_source(fe, kind, name);
     if (!src) return null;
-    const w = Math.max(1, Math.round(src.w * h / src.h));
+    const w = Math.max(1, pyround(src.w * h / src.h));
     const small = src.h <= 2 * h;
     const img = (small ? transform.scale : transform.smoothscale)(src, [Math.min(w, 4 * h), h]);
     img.fill(color.concat([255]), null, PG.BLEND_RGBA_MULT);
@@ -258,7 +260,7 @@
     if (fe.media.has(key)) return fe.media.get(key);
     const url = afUrl("category", name);
     const src = PG.image(url);
-    if (!src) return PG.image.failed(url) ? remember(fe, key, null) : null;
+    if (!src) return PG.image.failed(url) && afUrl("category", name) === url ? remember(fe, key, null) : null;
     const out = new Surface(src.w, src.h);
     const d = src.ctx.getImageData(0, 0, src.w, src.h).data;
     const o = out.ctx.createImageData(src.w, src.h);
@@ -279,7 +281,7 @@
     const main = cat.split("/")[0].toLowerCase().replace(/[^a-z0-9]/g, "");
     for (const name of [full, main, main.replace(/s+$/, "")]) {
       let img = name ? af_glyph(fe, name, color) : null;
-      if (img && img.h > h) img = transform.smoothscale(img, [Math.max(1, Math.round(img.w * h / img.h)), h]);
+      if (img && img.h > h) img = transform.smoothscale(img, [Math.max(1, pyround(img.w * h / img.h)), h]);
       if (img) return img;
     }
     return null;
@@ -291,14 +293,14 @@
 
   // Onde comeca o numero de jogadores no boneco: logo depois da cabeca (ela
   // vai ate a coluna 12 de 16 do PLAYER_ICON), com 1 pixel de folga.
-  const players_num_x = img => Math.round(img.w * 12 / PLAYER_ICON[0].length) + 1;
+  const players_num_x = img => pyround(img.w * 12 / PLAYER_ICON[0].length) + 1;
 
   function players_icon(fe, color, h) {
     const key = "players|" + color + "|" + h;
     if (!fe.media.has(key)) {
       let img = new Surface(16, 16);
       PLAYER_ICON.forEach((row, y) => [...row].forEach((c, x) => { if (c === "#") img.set_at([x, y], color.concat([255])); }));
-      if (h && h !== 16) img = transform.smoothscale(img, [Math.round(16 * h / 16), h]);
+      if (h && h !== 16) img = transform.smoothscale(img, [pyround(16 * h / 16), h]);
       remember(fe, key, img);
     }
     return fe.media.get(key);
@@ -309,7 +311,7 @@
     if (!fe.media.has(key)) {
       const k = 8, img = new Surface(64 * k, 40 * k);
       const white = [255, 255, 255, 255], clear = [0, 0, 0, 0];
-      const rect = (x, y, w, hh, r, c) => roundRect(img, c || white, [x * k, y * k, w * k, hh * k], Math.round((r || 0) * k));
+      const rect = (x, y, w, hh, r, c) => roundRect(img, c || white, [x * k, y * k, w * k, hh * k], pyround((r || 0) * k));
       const poly = pts => D.polygon(img, white, pts.map(([x, y]) => [x * k, y * k]));
       rect(22, 8, 20, 22, 8); rect(27, 13, 10, 12, 4, clear);
       poly([[8, 12], [27, 12], [20, 36], [3, 36]]);
@@ -317,11 +319,11 @@
       poly([[30, 15], [33, 15], [32, 22], [30, 22]]);
       // The shadow (BLEND_RGBA_MULT of a gradient): white becomes the row's grey.
       for (let y = 0; y < img.h; y++) {
-        const v = Math.round(255 - 85 * y / img.h);
+        const v = pyround(255 - 85 * y / img.h);
         img.fill([v, v, v, 255], [0, y, img.w, 1], PG.BLEND_RGBA_MULT);
       }
       let out = img.subsurface(img.get_bounding_rect());
-      out = transform.smoothscale(out, [Math.max(1, Math.round(out.w * h / out.h)), h]);
+      out = transform.smoothscale(out, [Math.max(1, pyround(out.w * h / out.h)), h]);
       out.fill(color.concat([255]), null, PG.BLEND_RGBA_MULT);
       remember(fe, key, out);
     }
@@ -415,7 +417,7 @@
     for (h of [16, 13, 10]) {
       items = [];
       for (let [img, text, color] of icon_rows(fe, game, h, true)) {
-        if (sameColor(color, T.YELLOW)) img = buttons_icon(fe, game, Math.round(h * 0.75), T.YELLOW);
+        if (sameColor(color, T.YELLOW)) img = buttons_icon(fe, game, pyround(h * 0.75), T.YELLOW);
         items.push([img, text.toUpperCase(), color]);
         if (sameColor(color, T.CYAN) && /^\d+$/.test(players)) items.push([players_icon(fe, T.GREEN, h - 2), players, T.GREEN]);
       }
@@ -446,7 +448,7 @@
 
   // A band of three diagonals sweeps the 4x4 DMD panel at 10 steps a second, like a
   // scrolling marquee; the other dots stay dark (T.LINE). Two colours, no blending (CRT).
-  const dmd_dot_lit = (i, j, now) => (((i + j - Math.floor(now * 10)) % 7) + 7) % 7 < 3;
+  const dmd_dot_lit = (i, j, now) => (((i + j - Math.trunc(now * 10)) % 7) + 7) % 7 < 3;
   const chip_clock = fe => (fe.shot ? 0 : fe.abs_now || 0);
 
   function play_chips(ui, game, x, y, trophy, now = 0) {
@@ -505,8 +507,8 @@
     if (!fe.media.has(key)) {
       const mask = new Surface(w, h);
       mask.fill([255, 255, 255, 255]);
-      for (let i = 0; i < SYNOPSIS_FADE; i++) mask.fill([255, 255, 255, Math.round(255 * i / SYNOPSIS_FADE)], [0, h - 1 - i, w, 1]);
-      for (let i = 0; i < top; i++) mask.fill([255, 255, 255, Math.round(255 * i / top)], [0, i, w, 1]);
+      for (let i = 0; i < SYNOPSIS_FADE; i++) mask.fill([255, 255, 255, pyround(255 * i / SYNOPSIS_FADE)], [0, h - 1 - i, w, 1]);
+      for (let i = 0; i < top; i++) mask.fill([255, 255, 255, pyround(255 * i / top)], [0, i, w, 1]);
       remember(fe, key, mask);
     }
     return fe.media.get(key);
@@ -555,15 +557,11 @@
   function ticker(ui, img, x, y, w, now, always) {
     if (img.w <= w && !always) { ui.blit(img, [x, y]); return; }
     const period = Math.max(img.w + 40, w);
-    const off = Math.trunc(now * MARQUEE_SPEED) % period;
-    const ctx = ui.ctx;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(x, y - 2, w, img.h + 4);
-    ctx.clip();
+    const off = ipmod(now * MARQUEE_SPEED, period);
+    const old = ui.push_clip([x, y - 2, w, img.h + 4]);
     ui.blit(img, [x - off, y]);
     ui.blit(img, [x - off + period, y]);
-    ctx.restore();
+    ui.pop_clip(old);
   }
   V.ticker = ticker;
 
@@ -600,7 +598,9 @@
     const i = fe.layer_n = (fe.layer_n || 0) + 1;
     let layer = pool[i - 1];
     if (!layer || layer.w !== ui.w || layer.h !== ui.h) layer = pool[i - 1] = new Surface(ui.w, ui.h);
-    layer.ctx.clearRect(0, 0, layer.w, layer.h);
+    layer.clip = null;
+    layer.fill([0, 0, 0, 0]);
+    layer.clip = ui.clip ? ui.clip.slice() : null;
     layer.track = [layer.w, layer.h, 0, 0];
     draw(layer);
     if (p > 0) place(ui, layer, rect => enter(fe.intro.style, fe.intro.side, name, p, rect));
@@ -649,7 +649,7 @@
       const [zx, zy] = ribbon_center();
       return { dx: (zx - cx) * (1 - e), dy: (zy - cy) * (1 - e), sx: Math.max(0.02, e), sy: Math.max(0.02, e), alpha: Math.min(1, e * 2) };
     }
-    if (style === "mosaic") return { pixel: 1 + Math.round((1 - e) * 14), alpha: Math.min(1, e * 1.8) };
+    if (style === "mosaic") return { pixel: 1 + pyround((1 - e) * 14), alpha: Math.min(1, e * 1.8) };
     if (style === "flip") return name === "thumb" ? { sx: Math.max(0.02, e), alpha: Math.min(1, e * 3) } : plain;
     if (style === "fall") return name === "thumb" ? { dy: -(1 - bounce(p)) * (ry + rh + 8) } : plain;
     if (style === "explode") {
@@ -670,8 +670,8 @@
     const rect = layer.tracked();
     if (!rect[2] || !rect[3]) return;
     const m = move(rect);
-    const w = Math.max(1, Math.round(rect[2] * (m.sx == null ? 1 : m.sx)));
-    const h = Math.max(1, Math.round(rect[3] * (m.sy == null ? 1 : m.sy)));
+    const w = Math.max(1, pyround(rect[2] * (m.sx == null ? 1 : m.sx)));
+    const h = Math.max(1, pyround(rect[3] * (m.sy == null ? 1 : m.sy)));
     let piece = layer.subsurface(rect);
     if (w !== rect[2] || h !== rect[3]) piece = transform.smoothscale(piece, [w, h]);
     const block = m.pixel || 1;
@@ -681,17 +681,17 @@
       piece.ctx.fillStyle = "rgba(90,90,90,0.35)"; piece.ctx.fillRect(0, 0, w, h); piece.ctx.restore();
     }
     const alpha = m.alpha == null ? 1 : m.alpha;
-    if (alpha < 1) piece.set_alpha(Math.round(255 * Math.max(0, alpha)));
-    ui.blit(piece, [Math.round(rect[0] + rect[2] / 2 - w / 2 + (m.dx || 0)), Math.round(rect[1] + rect[3] / 2 - h / 2 + (m.dy || 0))]);
+    if (alpha < 1) piece.set_alpha(pyround(255 * Math.max(0, alpha)));
+    ui.blit(piece, [pyround(rect[0] + rect[2] / 2 - w / 2 + (m.dx || 0)), pyround(rect[1] + rect[3] / 2 - h / 2 + (m.dy || 0))]);
   }
 
   function scaled(img, k, center) {
-    const w = Math.max(1, Math.round(WW() * k)), h = Math.max(1, Math.round(HH() * k));
-    return [transform.smoothscale(img, [w, h]), [Math.round(center[0] - w / 2), Math.round(center[1] - h / 2)]];
+    const w = Math.max(1, pyround(WW() * k)), h = Math.max(1, pyround(HH() * k));
+    return [transform.smoothscale(img, [w, h]), [pyround(center[0] - w / 2), pyround(center[1] - h / 2)]];
   }
 
   function curtain_panels(back, k) {
-    const w = Math.round(WW() / 2 * k);
+    const w = pyround(WW() / 2 * k);
     if (w <= 2) return;
     for (const x of [0, WW() - w]) {
       back.fill(T.BG_DEEP, [x, 0, w, HH()]);
@@ -714,19 +714,19 @@
     if (!old || state[2] >= INTRO_EXIT) return;
     const [style, side, t] = state;
     const e = t / INTRO_EXIT, k = e * e;
-    const withAlpha = (img, a) => { const c = img.copy(); c.set_alpha(Math.round(255 * a)); return c; };
-    if (style === "drum") { back.blit(withAlpha(old, 1 - e), [0, Math.round(-k * HH() * 0.7)]); return; }
+    const withAlpha = (img, a) => { const c = img.copy(); c.set_alpha(pyround(255 * a)); return c; };
+    if (style === "drum") { back.blit(withAlpha(old, 1 - e), [0, pyround(-k * HH() * 0.7)]); return; }
     if (style === "blinds") {
       for (let y = 0; y < HH(); y += 14) {
-        const h = Math.round(14 * (1 - k));
+        const h = pyround(14 * (1 - k));
         if (h > 0) back.blit(old, [0, y + ((14 - h) >> 1)], [0, y + ((14 - h) >> 1), WW(), h]);
       }
       return;
     }
     if (style === "doors") {
       const cut = fe.mode === "list" && !T.VERTICAL ? list_geom()[1][0] - 7 : WW() >> 1;
-      back.blit(old, [Math.round(-k * cut), 0], [0, 0, cut, HH()]);
-      back.blit(old, [cut + Math.round(k * (WW() - cut)), 0], [cut, 0, WW() - cut, HH()]);
+      back.blit(old, [pyround(-k * cut), 0], [0, 0, cut, HH()]);
+      back.blit(old, [cut + pyround(k * (WW() - cut)), 0], [cut, 0, WW() - cut, HH()]);
       return;
     }
     if (style === "zoom") {
@@ -736,36 +736,36 @@
       return;
     }
     if (style === "mosaic") {
-      const block = 1 + Math.round(e * 14);
+      const block = 1 + pyround(e * 14);
       const img = transform.scale(transform.scale(old, [(WW() / block) | 0, (HH() / block) | 0]), [WW(), HH()]);
-      img.set_alpha(Math.round(255 * Math.min(1, 2 * (1 - e))));
+      img.set_alpha(pyround(255 * Math.min(1, 2 * (1 - e))));
       back.blit(img, [0, 0]);
       return;
     }
     if (style === "curtain") { back.blit(old, [0, 0]); curtain_panels(back, 1 - Math.pow(1 - e, 2)); return; }
-    if (style === "fall") { back.blit(old, [0, Math.round(k * HH())]); return; }
+    if (style === "fall") { back.blit(old, [0, pyround(k * HH())]); return; }
     if (style === "explode") { const [img, at] = scaled(old, 1 + 0.6 * e, [WW() / 2, HH() / 2]); back.blit(withAlpha(img, 1 - e), at); return; }
     if (style === "pop") { const [img, at] = scaled(old, Math.max(0.02, 1 - k), [WW() / 2, HH() / 2]); back.blit(img, at); return; }
     if (style === "tv") {
       if (e < 0.6) {
-        const h = Math.max(2, Math.round(HH() * (1 - e / 0.6)));
+        const h = Math.max(2, pyround(HH() * (1 - e / 0.6)));
         const img = transform.smoothscale(old, [WW(), h]);
-        const v = Math.round(140 * e);
+        const v = pyround(140 * e);
         img.ctx.save(); img.ctx.globalCompositeOperation = "lighter";
         img.ctx.fillStyle = "rgb(" + v + "," + v + "," + v + ")"; img.ctx.fillRect(0, 0, WW(), h); img.ctx.restore();
         back.blit(img, [0, (HH() - h) >> 1]);
       } else {
-        const w = Math.max(2, Math.round(WW() * (1 - (e - 0.6) / 0.4)));
+        const w = Math.max(2, pyround(WW() * (1 - (e - 0.6) / 0.4)));
         back.fill([230, 230, 240], [(WW() - w) >> 1, (HH() >> 1) - 1, w, 2]);
       }
       return;
     }
     if (style === "flip") {
-      const w = Math.max(1, Math.round(WW() * (1 - k)));
+      const w = Math.max(1, pyround(WW() * (1 - k)));
       back.blit(transform.smoothscale(old, [w, HH()]), [(WW() - w) >> 1, 0]);
       return;
     }
-    back.blit(withAlpha(old, 1 - e), [Math.round(-side * k * WW() * 0.6), 0]);
+    back.blit(withAlpha(old, 1 - e), [pyround(-side * k * WW() * 0.6), 0]);
   }
 
   // ── The title ──
@@ -781,13 +781,13 @@
 
   // The system's written logo (fliperos-syslogo, /sys/logo) inside w x h.
   function system_logo(fe, name, w, h) {
-    const url = "/sys/logo?name=" + encodeURIComponent(name);
-    const src = PG.image(url);
+    const url = T.logo_url(name);
+    const src = url && PG.image(url);
     if (!src) return null;
     const key = "syslogo|" + name + "|" + w + "|" + h;
     if (fe.media.has(key)) return fe.media.get(key);
     const k = Math.min(w / src.w, h / src.h);
-    return remember(fe, key, transform.smoothscale(src, [Math.max(1, Math.round(src.w * k)), Math.max(1, Math.round(src.h * k))]));
+    return remember(fe, key, transform.smoothscale(src, [Math.max(1, pyround(src.w * k)), Math.max(1, pyround(src.h * k))]));
   }
   V.system_logo = system_logo;
 
@@ -816,7 +816,8 @@
   function frame(fe, ui) {
     const cat = fe.category();
     W.frame(ui, {}, (cat && cat.name) || "FliperOS", []);
-    if (cat && cat.name) title_logo(fe, ui, cat.logo || cat.name, null, cat.name);
+    // (fe.title_mark: the icon of a program made on top of the frontend, left of the logo)
+    if (cat && cat.name) title_logo(fe, ui, cat.logo || cat.name, fe.title_mark ? fe.title_mark() : null, cat.name);
     const name = fe.filterName();
     const parts = name && name.toLowerCase() !== "all games" ? ["FILTER: " + name.replace(/©/g, "(C)")] : [];
     if (fe.ctrl) parts.push("CONTROL: " + fe.ctrl);
@@ -907,7 +908,10 @@
     part(fe, ui, "icons", 0, s => {
       const strip = icon_strip(fe, s, game, px, y, SX() + SW());
       y += strip ? strip + 4 : 0;
-      y += link_info(fe, s, game, px, y);
+      // A program made on top of the frontend puts what it knows of the game
+      // here (fe.list_panel, in place of the link's): it gives the height used.
+      if (fe.list_panel) y += fe.list_panel(s, game, px, y, now);
+      else y += link_info(fe, s, game, px, y);
       y += play_chips(s, game, px, y, fe.cheevos(game), chip_clock(fe));
     });
     part(fe, ui, "text", 1, s => {
@@ -1029,13 +1033,20 @@
       label = extra === "main" ? "MAIN SET" : variant(game, extra);
       color = T.CYAN;
     }
+    // A program made on top of the frontend may put something at the row's
+    // right end (before the star): fe.row_side(game, level, extra) gives
+    // [width, draw(ui, right, y, on), the name's colour or null], or null.
+    const side = fe.row_side ? fe.row_side(game, level, extra) : null;
+    if (side && side[2] != null) color = side[2];
     if (on) {
       tile_frame(ui, [x - 4, y, lx + lw - x + 4, 12], true, now);
       D.rect(ui, T.PINK, [x - 4, y, lx + lw - x + 4, 12], 1);
       color = T.FG;
     }
+    if (side) side[1](ui, lx + lw - 12, y, on);
     if (game.Favourite === "1" && level === 0) star(ui, lx + lw - 6, y + 6, T.YELLOW, 4);
     room = lx + lw - x - 12;
+    if (side && side[0]) room -= side[0] + 4;
     if (on) ticker(ui, text_img(label.toUpperCase(), color), x, y + 2, room, now);
     else W.text(ui, fit(label, room), color, x, y + 2);
   }
@@ -1055,7 +1066,7 @@
     }
     if (key === "fav") star(ui, lx + 5, y + 6, opened ? T.PINK : T.COMMENT, 4);
     else expand_mark(ui, lx, y + 1, opened);
-    let name = GROUP_NAMES[key];
+    let name = GROUP_NAMES[key] || (fe.GROUP_NAMES || {})[key];
     if (!name) name = String(key).startsWith("dir:") ? String(key).slice(4).toUpperCase() : String(key).toUpperCase();
     const room = lx + lw - x - 12 - W.width(String(count));
     if (on && W.width(name) > room) ticker(ui, text_img(name, color), x, y + 2, room, now);
@@ -1112,7 +1123,7 @@
     for (const i of shown) {
       if (i >= 0 && i < fe.rows.length) {
         const pic = full_picture(fe, i);
-        if (pic) back.blit(pic, [0, Math.round((i - pos) * HH())]);
+        if (pic) back.blit(pic, [0, pyround((i - pos) * HH())]);
       }
     }
     back.blit(full_shade(fe), [0, 0]);
@@ -1131,11 +1142,11 @@
     if (!geo) {
       const n = T.VERTICAL ? 7 : 5;
       const bw = T.VERTICAL ? Math.min(88, Math.trunc(SW() * 0.38)) : Math.min(108, Math.trunc(SW() * 0.375));
-      geo = { n, half: n >> 1, bw, bh: Math.round(bw * 0.43), cy: HH() >> 1, arc: (n === 7 ? 3.4 : 4.0) * bw / 86.0,
+      geo = { n, half: n >> 1, bw, bh: pyround(bw * 0.43), cy: HH() >> 1, arc: (n === 7 ? 3.4 : 4.0) * bw / 86.0,
         sc: n === 7 ? 0.12 : 0.16, pitch: n === 7 ? 24.0 : 34.0, step: n === 7 ? 32 * HH() / 240.0 : HH() * 0.192 };
       const outer = Math.max(...[-geo.half, geo.half].map(d => wheel_shape(geo, d).x + bw * wheel_shape(geo, d).sc / 2));
       geo.xc = SX() + SW() - outer;
-      geo.left = Math.round(geo.xc) - (bw >> 1) - 6;
+      geo.left = pyround(geo.xc) - (bw >> 1) - 6;
       wheelGeoms.set(key, geo);
     }
     return geo;
@@ -1146,7 +1157,7 @@
     if (!fe.media.has(key)) {
       const band = new Surface(WW(), HH());
       for (let x = 0; x < WW(); x++) {
-        const a = Math.round(155 * clamp01((x - (geo.left - 20)) / 70));
+        const a = pyround(155 * clamp01((x - (geo.left - 20)) / 70));
         if (a) band.fill(T.SPACE.concat([a]), [x, 0, 1, HH()]);
       }
       remember(fe, key, band);
@@ -1169,7 +1180,7 @@
     h = ((h % 1) + 1) % 1;
     const i = Math.floor(h * 6), f = h * 6 - i, p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
     const [r, g, b] = [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][i % 6];
-    return [r, g, b].map(x => Math.round(x * 255));
+    return [r, g, b].map(x => pyround(x * 255));
   }
   function card_colors(key) {
     const digest = crc32(key);
@@ -1199,9 +1210,9 @@
         if (ctx.measureText(trial).width <= innerW || !line) line = trial; else { lines.push(line); line = word; }
       }
       lines.push(line);
-      if (lines.every(t => ctx.measureText(t).width <= innerW) && Math.round(size * 1.17) * lines.length <= innerH) break;
+      if (lines.every(t => ctx.measureText(t).width <= innerW) && pyround(size * 1.17) * lines.length <= innerH) break;
     }
-    const step = Math.round(size * 1.17);
+    const step = pyround(size * 1.17);
     let y = (ch - step * lines.length) >> 1;
     ctx.fillStyle = "#fff"; ctx.textBaseline = "top"; ctx.textAlign = "center";
     for (const l of lines) { ctx.fillText(l, cw / 2, y + 1); y += step; }
@@ -1226,7 +1237,7 @@
     out.ctx.imageSmoothingEnabled = true;
     for (let y = 0; y < h; y += 2) {
       const t = (y + 1) / Math.max(1, h - 1);
-      const wc = Math.max(2, Math.round(w * (1 - k * (tilt > 0 ? t : 1 - t))));
+      const wc = Math.max(2, pyround(w * (1 - k * (tilt > 0 ? t : 1 - t))));
       const bh = Math.min(2, h - y);
       out.ctx.drawImage(base.canvas, 0, y, w, bh, (w - wc) >> 1, y, wc, bh);
     }
@@ -1279,27 +1290,27 @@
     const x = geo.xc + p.x;
     const boxH = geo.bh * (isCard ? 1.4 : 1.0), boxW = isCard ? boxH * 4 / 3 : geo.bw;
     const k = Math.min(boxW * p.sc / src.w, boxH * p.sc / src.h);
-    const w = Math.max(6, Math.round(src.w * k));
-    const tall = pitch => Math.max(6, Math.round(src.h * k * Math.max(0.18, Math.cos(Math.min(Math.abs(pitch), 85) * Math.PI / 180) * 0.7)));
-    if (i === fe.cursor && a < 0.5) fe.sel_rect = [Math.round(x - w / 2), Math.round(p.y - tall(p.pitch) / 2), w, tall(p.pitch)];
+    const w = Math.max(6, pyround(src.w * k));
+    const tall = pitch => Math.max(6, pyround(src.h * k * Math.max(0.18, Math.cos(Math.min(Math.abs(pitch), 85) * Math.PI / 180) * 0.7)));
+    if (i === fe.cursor && a < 0.5) fe.sel_rect = [pyround(x - w / 2), pyround(p.y - tall(p.pitch) / 2), w, tall(p.pitch)];
     const alpha = (1 - Math.pow(hide, 1.5)) * wheel_alpha(a, geo.n);
     if (alpha <= 0.01) return;
     const pitch = p.pitch * (1 - hide) + sign(p.pitch || 1) * 84 * hide;
     const h = tall(pitch);
-    const strength = Math.round(clamp01((a - (geo.half - 0.8)) / 1.0) * 0.8 * 8) / 8;
-    const key = ["pic", game.id, w, h, Math.round(pitch), strength, d < 0, Math.round(p.dark * 20), isCard].join("|");
+    const strength = pyround(clamp01((a - (geo.half - 0.8)) / 1.0) * 0.8 * 8) / 8;
+    const key = ["pic", game.id, w, h, pyround(pitch), strength, d < 0, pyround(p.dark * 20), isCard].join("|");
     let pic = fe.media.get(key);
     if (!pic) {
       pic = wheel_warp(src, w, h, pitch);
       wheel_fade(pic, d < 0, strength);
       if (p.dark < 0.995) {
-        const s = Math.round(255 * p.dark);
+        const s = pyround(255 * p.dark);
         pic.fill([s, s, s, 255], null, PG.BLEND_RGBA_MULT);
       }
       remember(fe, key, pic);
     }
-    pic.set_alpha(Math.round(255 * clamp01(alpha)));
-    const left = Math.round(x - w / 2), top = Math.round(p.y - h / 2);
+    pic.set_alpha(pyround(255 * clamp01(alpha)));
+    const left = pyround(x - w / 2), top = pyround(p.y - h / 2);
     ui.blit(pic, [left, top]);
     if (a < 1.5 && hide < 0.05) stack_badge(ui, fe.rows[i][2], left + w, top + h);
   }
@@ -1323,7 +1334,7 @@
     if (!st.game || st.alpha <= 0) return;
     const logo = image(fe, V.media(fe, st.game, "logo"), Math.min(200, right - SX()), 44, "fit");
     if (!logo) return;
-    logo.set_alpha(Math.round(255 * st.alpha));
+    logo.set_alpha(pyround(255 * st.alpha));
     ui.blit(logo, [SX(), HH() - 62 - logo.h]);
     logo.set_alpha(255);
   }
@@ -1350,13 +1361,13 @@
   const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
   const stick_pos = () => [SX() + SW() - STICK_SIZE[0] + 3, HH() - 20 - STICK_FOOT];
   const _ellipse = (s, c, cx, cy, rx, ry, w) =>
-    D.ellipse(s, c, [Math.round(cx - rx), Math.round(cy - ry), Math.max(1, Math.round(2 * rx)), Math.max(1, Math.round(2 * ry))], w || 0);
-  const _line = (s, c, a, b, w) => D.line(s, c, [Math.round(a[0]), Math.round(a[1])], [Math.round(b[0]), Math.round(b[1])], w || 1);
+    D.ellipse(s, c, [pyround(cx - rx), pyround(cy - ry), Math.max(1, pyround(2 * rx)), Math.max(1, pyround(2 * ry))], w || 0);
+  const _line = (s, c, a, b, w) => D.line(s, c, [pyround(a[0]), pyround(a[1])], [pyround(b[0]), pyround(b[1])], w || 1);
 
   function stick_draw(lean) {
     const surf = new Surface(STICK_SIZE[0], STICK_SIZE[1]);
     const cx = STICK_SIZE[0] >> 1, by = 33, baseRx = 15;
-    const ry = Math.max(3, Math.round(baseRx * 0.36));
+    const ry = Math.max(3, pyround(baseRx * 0.36));
     const [face, rim, edge] = STICK_PLATE;
     _ellipse(surf, STICK_INK, cx, by + 4, baseRx + 1, ry + 1);
     _ellipse(surf, edge, cx, by + 3, baseRx, ry);
@@ -1372,8 +1383,8 @@
     const r = 8 * scale;
     _ellipse(surf, edge, cx + sx * 0.5 + 2, by + 1 + ry * 0.3, Math.max(3, r * 0.8), Math.max(1, ry * 0.45));
     const bootTop = [cx + sx * 0.28, by - 4], bw = 7;
-    D.polygon(surf, [24, 24, 36], [[cx - bw, by + 2], [cx + bw, by + 2], [Math.round(bootTop[0] + 2), Math.round(bootTop[1])],
-      [Math.round(bootTop[0] - 2), Math.round(bootTop[1])]]);
+    D.polygon(surf, [24, 24, 36], [[cx - bw, by + 2], [cx + bw, by + 2], [pyround(bootTop[0] + 2), pyround(bootTop[1])],
+      [pyround(bootTop[0] - 2), pyround(bootTop[1])]]);
     _ellipse(surf, [24, 24, 36], cx, by + 2, bw, 3);
     _ellipse(surf, [62, 62, 88], cx - 1, by + 1, 4, 1, 1);
     const [body, hi, lo] = STICK_SHAFT;
@@ -1384,7 +1395,7 @@
     _line(surf, lo, bootTop, tip, 3);
     _line(surf, body, [bootTop[0] - 1, bootTop[1]], [tip[0] - 1, tip[1]], 2);
     _line(surf, hi, [bootTop[0] - 1, bootTop[1]], [tip[0] - 1, tip[1]], 1);
-    const bx = Math.round(center[0]), bz = Math.round(center[1]), rr = Math.max(3, Math.round(r));
+    const bx = pyround(center[0]), bz = pyround(center[1]), rr = Math.max(3, pyround(r));
     D.circle(surf, STICK_INK, [bx, bz], rr + 1);
     D.circle(surf, STICK_BALL[0], [bx, bz], rr);
     D.circle(surf, STICK_BALL[1], [bx - 1, bz - 1], Math.max(2, rr - 2));
@@ -1415,7 +1426,7 @@
   }
 
   function stick_dissolve(fe, surf, shown) {
-    const step = Math.round(clamp01(shown) * 4);
+    const step = pyround(clamp01(shown) * 4);
     if (step >= 4) return surf;
     const out = surf.copy();
     const cut = step * 4;
@@ -1436,9 +1447,9 @@
     if (shown <= 0) { if (hide < 0.5) { st.t0 = null; st.schedule = []; } return; }
     if (st.t0 == null) st.t0 = now;
     const lean = stick_lean(st, now);
-    const key = "stick|" + Math.round(lean * 24);
+    const key = "stick|" + pyround(lean * 24);
     let sprite = fe.media.get(key);
-    if (!sprite) sprite = remember(fe, key, stick_draw(Math.round(lean * 24) / 24));
+    if (!sprite) sprite = remember(fe, key, stick_draw(pyround(lean * 24) / 24));
     ui.blit(stick_dissolve(fe, sprite, shown), stick_pos());
   }
 
@@ -1461,7 +1472,7 @@
     const hide = wheel_hide(fe, abs);
     if (hide < 0.999) {
       let shade = wheel_shade(fe, geo);
-      if (hide > 0.001) { shade = shade.copy(); shade.set_alpha(Math.round(255 * (1 - hide))); }
+      if (hide > 0.001) { shade = shade.copy(); shade.set_alpha(pyround(255 * (1 - hide))); }
       part(fe, ui, "chrome", 0, s => s.blit(shade, [0, 0]));
       const half = geo.half, first = Math.floor(pos) - half - 2;
       const items = [];
@@ -1573,21 +1584,19 @@
     const frow = ease(fe, "flow_row", row, abs);
     const fcol = ease(fe, "flow_col", fe.cursor % cols, abs);
     const gw = cols * tw + (cols - 1) * gap;
-    const ctx = ui.ctx;
-    ctx.save();
-    ctx.beginPath(); ctx.rect(x0 - 3, y0 - 3, gw + 6, rowsShown * stepY + 2); ctx.clip();
+    const gridClip = ui.push_clip([x0 - 3, y0 - 3, gw + 6, rowsShown * stepY + 2]);
     let sel = null;
     const firstRow = Math.floor(ftop);
     for (let i = firstRow * cols; i < Math.min(fe.rows.length, (firstRow + rowsShown + 1) * cols); i++) {
       const r = Math.floor(i / cols), c = i % cols;
-      const x = x0 + c * (tw + gap), y = Math.round(y0 + (r - ftop) * stepY);
+      const x = x0 + c * (tw + gap), y = pyround(y0 + (r - ftop) * stepY);
       if (i === fe.cursor) sel = fe.rows[i][0];
       part(fe, ui, "thumb", r - firstRow + c, s => flow_thumb(fe, s, i, x, y, tw, th));
     }
-    const fx = Math.round(x0 + fcol * (tw + gap)), fy = Math.round(y0 + (frow - ftop) * stepY);
+    const fx = pyround(x0 + fcol * (tw + gap)), fy = pyround(y0 + (frow - ftop) * stepY);
     part(fe, ui, "chrome", 0, s => D.rect(s, T.PINK, [fx - 2, fy - 2, tw + 4, th + 4], 2));
     fe.sel_rect = [fx, fy, tw, th];
-    ctx.restore();
+    ui.pop_clip(gridClip);
     part(fe, ui, "chrome", 0, s => {
       const bx_ = SX() + SW() - 2, by_ = y0 + 7, bh_ = rowsShown * stepY - 22;
       W.scrollbar(s, bx_, by_, bh_, topRow, rowsShown, Math.max(rowsShown, totalRows));
@@ -1653,17 +1662,23 @@
   const TV_HOLD = 0.07, TV_LINE = 0.21;
   V.pop_time = kind => (kind in POP_ACT ? POP_ACT[kind] : POP_OUT);
   const TAU = 2 * Math.PI;
-  const lerp_color = (a, b, k) => { k = clamp01(k); return [0, 1, 2].map(i => Math.round(a[i] + (b[i] - a[i]) * k)); };
+  const lerp_color = (a, b, k) => { k = clamp01(k); return [0, 1, 2].map(i => pyround(a[i] + (b[i] - a[i]) * k)); };
 
   function dim(back, alpha) {
     if (alpha === undefined) alpha = 170;
     if (alpha <= 0) return;
-    const ctx = back.ctx;
-    ctx.save();
-    ctx.fillStyle = PG.css(T.SPACE.concat([alpha]));
-    ctx.fillRect(0, 0, back.w, back.h);
-    ctx.restore();
+    // feview: a WW x HH surface with alpha, filled, blitted (pygame's blending).
+    const key = WW() + "x" + HH() + "|" + alpha;
+    let d = DIMS.get(key);
+    if (!d) {
+      d = new Surface(WW(), HH());
+      d.fill(T.SPACE.concat([alpha]));
+      if (DIMS.size > 16) DIMS.clear();
+      DIMS.set(key, d);
+    }
+    back.blit(d, [0, 0]);
   }
+  const DIMS = new Map();
   V.dim = dim;
 
   function card(ui, rect) {
@@ -1682,8 +1697,8 @@
 
   function play_icon(surf, cx, cy, c, s) {
     s = s || 1;
-    D.polygon(surf, c, [[cx - Math.round(7 * s), cy - Math.round(10 * s)], [cx - Math.round(7 * s), cy + Math.round(10 * s)],
-      [cx + Math.round(10 * s), cy]]);
+    D.polygon(surf, c, [[cx - pyround(7 * s), cy - pyround(10 * s)], [cx - pyround(7 * s), cy + pyround(10 * s)],
+      [cx + pyround(10 * s), cy]]);
   }
 
   function plus_icon(surf, cx, cy, c, ang) {
@@ -1722,7 +1737,7 @@
     if (kind === "play") {
       let dx = 0, color = on ? T.GREEN : T.COMMENT, s = 1.0;
       if (act && act[0] === "play") {
-        dx = Math.round(6 * out_cubic(act[1] / 0.2));
+        dx = pyround(6 * out_cubic(act[1] / 0.2));
         if (play_flash(act[1])) color = T.SPACE;
       } else if (on && now != null) [s, color] = play_pulse(now);
       play_icon(ui, cx + dx, cy, color, s);
@@ -1738,7 +1753,7 @@
       }
       star(ui, cx, cy, color, r, false, rot);
       if (on && now != null && !act && (now % 1.6) < 0.3) {
-        const g = Math.round(4 * Math.sin(Math.PI * (now % 1.6) / 0.3));
+        const g = pyround(4 * Math.sin(Math.PI * (now % 1.6) / 0.3));
         D.line(ui, T.FG, [cx + 9 - g, cy - 9], [cx + 9 + g, cy - 9]);
         D.line(ui, T.FG, [cx + 9, cy - 9 - g], [cx + 9, cy - 9 + g]);
       }
@@ -1777,8 +1792,8 @@
     }
     popup_icon(cell, tile.kind, pad + (size >> 1), pad + (size >> 1), on, !!tile.lit, !!tile.net, idle, act);
     const cx = x + (size >> 1), cy = y + (size >> 1);
-    if (Math.abs(k - 1) >= 0.01) cell = transform.smoothscale(cell, [Math.round(cell.w * k), Math.round(cell.h * k)]);
-    if (alpha < 1) cell.set_alpha(Math.round(255 * clamp01(alpha)));
+    if (Math.abs(k - 1) >= 0.01) cell = transform.smoothscale(cell, [pyround(cell.w * k), pyround(cell.h * k)]);
+    if (alpha < 1) cell.set_alpha(pyround(255 * clamp01(alpha)));
     ui.blit(cell, [cx - (cell.w >> 1), cy - (cell.h >> 1)]);
     if (act) popup_spark(spark, tile.kind, cx, cy, size, act);
   }
@@ -1792,15 +1807,15 @@
         const d = 8 + 24 * out_cubic(p), s = p < 0.5 ? 3 : 2;
         for (let j = 0; j < 8; j++) {
           const ang = j * Math.PI / 4 + 0.4;
-          layer.fill(T.YELLOW.concat([Math.round(255 * (1 - p))]),
-            [Math.round(cx + d * Math.cos(ang)) - (s >> 1), Math.round(cy + d * Math.sin(ang)) - (s >> 1), s, s]);
+          layer.fill(T.YELLOW.concat([pyround(255 * (1 - p))]),
+            [pyround(cx + d * Math.cos(ang)) - (s >> 1), pyround(cy + d * Math.sin(ang)) - (s >> 1), s, s]);
         }
       }
       return;
     }
     const p = clamp01(age / POP_ACT[kind]);
-    D.circle(layer, T.CYAN.concat([Math.round(210 * (1 - p))]), [cx, cy], Math.round(14 + 34 * out_cubic(p)),
-      Math.max(1, Math.round(4 * (1 - p))));
+    D.circle(layer, T.CYAN.concat([pyround(210 * (1 - p))]), [cx, cy], pyround(14 + 34 * out_cubic(p)),
+      Math.max(1, pyround(4 * (1 - p))));
   }
 
   function draw_popup(fe, ui, now) {
@@ -1854,7 +1869,7 @@
     ui.blit(spark, [0, 0]);
     const label = tiles[sel].label;
     ui.blit(W.big(label, 1, W.LABEL), [px + ((pw - W.width(label)) >> 1), ty + size + 10 + drop]);
-    const blink = Math.trunc(now * 2.5) % 2 === 0;
+    const blink = ipmod(now * 2.5, 2) === 0;
     if (pick && !row && blink) arrow(ui, tx0 + sel * (size + gap) + (size >> 1), ty + size + 9, [0, 1], T.PINK, 4);
     if (LINK_KINDS.includes(kind)) {
       const tile = tiles[sel], party = tile.party;
@@ -1909,8 +1924,8 @@
     const x0 = Math.max(0, x), y0 = Math.max(0, y);
     w = Math.min(top.w, x + w) - x0; h = Math.min(top.h, y + h) - y0;
     let crop = top.subsurface([x0, y0, w, h]);
-    if (Math.abs(scale - 1) >= 0.004) crop = transform.smoothscale(crop, [Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))]);
-    if (alpha < 1) crop.set_alpha(Math.round(255 * clamp01(alpha)));
+    if (Math.abs(scale - 1) >= 0.004) crop = transform.smoothscale(crop, [Math.max(1, pyround(w * scale)), Math.max(1, pyround(h * scale))]);
+    if (alpha < 1) crop.set_alpha(pyround(255 * clamp01(alpha)));
     const out = new Surface(top.w, top.h);
     out.blit(crop, [x0 + (w >> 1) - (crop.w >> 1), y0 + (h >> 1) - (crop.h >> 1)]);
     return out;
@@ -1930,16 +1945,16 @@
     back.fill(T.SPACE);
     if (age < TV_LINE) {
       const p = (age - TV_HOLD) / (TV_LINE - TV_HOLD);
-      const rows = Math.max(3, Math.round(h * (1 - p * p)));
+      const rows = Math.max(3, pyround(h * (1 - p * p)));
       const squashed = transform.scale(frame, [w, rows]);
-      const v = Math.round(200 * Math.pow(p, 3));
+      const v = pyround(200 * Math.pow(p, 3));
       squashed.ctx.save(); squashed.ctx.globalCompositeOperation = "lighter";
       squashed.ctx.fillStyle = "rgb(" + v + "," + v + "," + v + ")"; squashed.ctx.fillRect(0, 0, w, rows);
       squashed.ctx.restore();
       back.blit(squashed, [0, (h - rows) >> 1]);
     } else {
       const q = (age - TV_LINE) / (POP_ACT.play - TV_LINE);
-      const length = Math.max(4, Math.round(w * (1 - q * q)));
+      const length = Math.max(4, pyround(w * (1 - q * q)));
       back.fill([255, 255, 255], [(w - length) >> 1, (h >> 1) - 1, length, 3]);
     }
   }
@@ -1995,12 +2010,12 @@
     if (age < MUSIC_ENTER) { sweep = ease_out(age / 0.2); grow = ease_out((age - 0.15) / 0.3); }
     else if (age >= seconds) { const back = (age - seconds) / MUSIC_LEAVE; grow = 1 - ease_out(back / 0.6); sweep = 1 - ease_out((back - 0.5) / 0.5); }
     else sweep = grow = 1;
-    const right = Math.round(cx + (rightFull - cx) * grow);
+    const right = pyround(cx + (rightFull - cx) * grow);
     if (right - cx > 2) {
       const bar = [cx, y, right - cx, h];
       ui.fill(T.BG_DEEP, bar);
       D.rect(ui, T.PURPLE, bar, 1);
-      ui.ctx.save(); ui.ctx.beginPath(); ui.ctx.rect(tx, y + 1, Math.max(0, Math.min(aw, right - 2 - tx)), h - 2); ui.ctx.clip();
+      const clip1 = ui.push_clip([tx, y + 1, Math.max(0, Math.min(aw, right - 2 - tx)), h - 2]);
       tiny.text(ui, "NOW PLAYING", T.PINK, tx, y + 4);
       const img = text_img(title.toUpperCase(), T.FG);
       const travel = img.w - aw;
@@ -2009,11 +2024,11 @@
         const room = seconds - MUSIC_ENTER - MUSIC_HOLD_START - MUSIC_HOLD_END;
         offset = Math.min(travel, Math.max(0, age - MUSIC_ENTER - MUSIC_HOLD_START) * Math.max(MUSIC_SPEED, travel / room));
       }
-      ui.blit(img, [tx - Math.round(offset), y + 11]);
+      ui.blit(img, [tx - pyround(offset), y + 11]);
       const left = Math.max(0, seconds - age);
       ui.fill(T.LINE, [tx, y + h - 3, Math.max(0, aw), 1]);
-      ui.fill(T.GREEN, [tx, y + h - 3, Math.max(0, Math.round(aw * left / seconds)), 1]);
-      ui.ctx.restore();
+      ui.fill(T.GREEN, [tx, y + h - 3, Math.max(0, pyround(aw * left / seconds)), 1]);
+      ui.pop_clip(clip1);
     }
     if (sweep <= 0) return;
     D.circle(ui, T.BG_DEEP, [cx, cy], r);
@@ -2057,26 +2072,25 @@
   }
   V.spring = spring;
 
-  const logoUrl = name => "/sys/logo?name=" + encodeURIComponent(name);
-  const logo_source = name => PG.image(logoUrl(name));
+  const logo_source = name => { const url = T.logo_url(name); return url ? PG.image(url) : null; };
 
   function ribbon_icon(fe, cat, name, size) {
-    const px = Math.min(56, Math.round(size));
+    const px = Math.min(56, pyround(size));
     const key = "ricon|" + (name || cat.name.slice(0, 1).toUpperCase()) + "|" + px;
     if (fe.media.has(key)) return fe.media.get(key);
     let img = name ? T.icon(name, 2) : null;
-    if (name && !img && !PG.image.failed("/sys/icon?path=" + encodeURIComponent((T.IMAGES[name] || name) + ".png")) && !T.ICONS[name]) return null;
+    if (name && !img && !PG.image.failed(T.icon_url((T.IMAGES[name] || name) + ".png")) && !T.ICONS[name]) return null;
     if (!img) img = W.big(cat.name.slice(0, 1).toUpperCase(), 3, W.MARQUEE);
     if (px < 56) {
       const k = px / 56;
-      img = transform.smoothscale(img, [Math.max(1, Math.round(img.w * k)), Math.max(1, Math.round(img.h * k))]);
+      img = transform.smoothscale(img, [Math.max(1, pyround(img.w * k)), Math.max(1, pyround(img.h * k))]);
     }
     return remember(fe, key, img);
   }
 
   function draw_ribbon(fe, ui, now) {
     const bandY = 70, bandH = 104;
-    const boxH = fe.devices && fe.devices.length ? V.STRIP_Y + V.STRIP_H - bandY : bandH;
+    const boxH = (fe.devices && fe.devices.length) || fe.STRIP_ROW ? V.STRIP_Y + V.STRIP_H - bandY : bandH;
     W.block(ui, [0, bandY, WW(), boxH], T.BG_DEEP, null);
     D.line(ui, T.PINK, [0, bandY], [WW(), bandY]);
     D.line(ui, T.PINK, [0, bandY + boxH - 1], [WW(), bandY + boxH - 1]);
@@ -2090,7 +2104,7 @@
     for (let k = -3; k < 5; k++) {
       const d = base + k - pos;
       if (Math.abs(d) > 2.6 || (n < 2 && Math.abs(d) > 0.5)) continue;
-      tiles.push([Math.abs(d), d, (((fe.cat + pick + Math.round(base + k - catPos)) % n) + n) % n]);
+      tiles.push([Math.abs(d), d, (((fe.cat + pick + pyround(base + k - catPos)) % n) + n) % n]);
     }
     const badges = [];
     tiles.sort((a, b) => b[0] - a[0] || b[1] - a[1]);
@@ -2102,29 +2116,29 @@
       let wf = sf;
       if (src) wf = Math.max(sf, Math.min(RIBBON_WIDE * sf, 0.45 * sf * src.w / src.h / 0.8));
       const cx = WW() / 2 + d * RIBBON_STEP, cy = bandY + 48;
-      const x = Math.round(cx - wf / 2), y = Math.round(cy - sf / 2);
-      const w = Math.round(cx + wf / 2) - x, size = Math.round(cy + sf / 2) - y;
+      const x = pyround(cx - wf / 2), y = pyround(cy - sf / 2);
+      const w = pyround(cx + wf / 2) - x, size = pyround(cy + sf / 2) - y;
       tile_frame(ui, [x, y, w, size], on, now);
       const lit = Math.max(0, 1 - dist);
       D.rect(ui, lerp_color(T.LINE, T.PINK, lit), [x, y, w, size], on ? 2 : 1);
       const name = c.icon;
-      const alpha = dist > 0.05 ? Math.round(255 - 145 * Math.min(1, dist)) : null;
-      const logo = src ? system_logo(fe, c.logo || c.name, Math.round(wf * 0.8), Math.round(sf * 0.8)) : null;
+      const alpha = dist > 0.05 ? pyround(255 - 145 * Math.min(1, dist)) : null;
+      const logo = src ? system_logo(fe, c.logo || c.name, pyround(wf * 0.8), pyround(sf * 0.8)) : null;
       if (logo) {
         let l = logo;
         if (alpha != null) { l = logo.copy(); l.set_alpha(alpha); }
-        ui.blit(l, [Math.round(cx - l.w / 2), Math.round(cy - l.h / 2)]);
+        ui.blit(l, [pyround(cx - l.w / 2), pyround(cy - l.h / 2)]);
         let badge = name ? T.icon(name, 1) : null;
         if (badge) {
           if (alpha != null) { badge = badge.copy(); badge.set_alpha(Math.max(alpha, 200)); }
-          badges.push([badge, [x + w - Math.round(badge.w * 0.65), y + size - Math.round(badge.h * 0.65)]]);
+          badges.push([badge, [x + w - pyround(badge.w * 0.65), y + size - pyround(badge.h * 0.65)]]);
         }
         continue;
       }
       let icon = ribbon_icon(fe, c, name, sf);
       if (!icon) continue;
       if (alpha != null) { icon = icon.copy(); icon.set_alpha(alpha); }
-      ui.blit(icon, [Math.round(cx - icon.w / 2), Math.round(cy - icon.h / 2)]);
+      ui.blit(icon, [pyround(cx - icon.w / 2), pyround(cy - icon.h / 2)]);
     }
     for (const [badge, at] of badges) ui.blit(badge, at);
     const c = fe.cats[(((fe.cat + pick) % n) + n) % n];
@@ -2154,9 +2168,9 @@
     const t = now % (2 * MARQUEE_HOLD + run);
     if (t < MARQUEE_HOLD) { W.text(ui, fit(s, w - W.width("...")) + "...", color, x, y); return; }
     const offset = Math.min(travel, (t - MARQUEE_HOLD) * MARQUEE_SPEED);
-    ui.ctx.save(); ui.ctx.beginPath(); ui.ctx.rect(x, y - 2, w, 12); ui.ctx.clip();
-    W.text(ui, s, color, x - Math.round(offset), y);
-    ui.ctx.restore();
+    const clip2 = ui.push_clip([x, y - 2, w, 12]);
+    W.text(ui, s, color, x - pyround(offset), y);
+    ui.pop_clip(clip2);
   }
 
   function more_rows(ui, rows, x, y, right, lw, now, small, fx) {
@@ -2173,9 +2187,9 @@
         if (reveal >= 1) marquee(ui, String(value), T.FG, x + lw, y, span, now);
         else if (reveal > 0) {
           const shown = Math.min(span, Math.ceil(reveal * Math.min(W.width(String(value).toUpperCase()), span) / 4) * 4);
-          ui.ctx.save(); ui.ctx.beginPath(); ui.ctx.rect(x + lw, y - 2, shown, 14); ui.ctx.clip();
+          const clip3 = ui.push_clip([x + lw, y - 2, shown, 14]);
           marquee(ui, String(value), T.FG, x + lw, y, span, now);
-          ui.ctx.restore();
+          ui.pop_clip(clip3);
           ui.fill(T.FG, [x + lw + shown, y, 4, 8]);
         }
       }
@@ -2191,13 +2205,13 @@
     const iw = img.w, ih = img.h, cx = x + (w >> 1), cy = y + (h >> 1);
     if (p < 0.22) surf.fill([255, 255, 255], [cx - 1, cy - 1, 3, 3]);
     else if (p < 0.52) {
-      const length = Math.max(4, Math.round(iw * out_cubic((p - 0.22) / 0.30) / 4) * 4);
+      const length = Math.max(4, pyround(iw * out_cubic((p - 0.22) / 0.30) / 4) * 4);
       surf.fill([255, 255, 255], [cx - (length >> 1), cy - 1, length, 3]);
     } else {
       const q = out_cubic((p - 0.52) / 0.48);
-      const rows = Math.max(3, Math.round(ih * q));
+      const rows = Math.max(3, pyround(ih * q));
       const squashed = transform.scale(img, [iw, rows]);
-      const v = Math.round(190 * Math.pow(1 - q, 2));
+      const v = pyround(190 * Math.pow(1 - q, 2));
       squashed.ctx.save(); squashed.ctx.globalCompositeOperation = "lighter";
       squashed.ctx.fillStyle = "rgb(" + v + "," + v + "," + v + ")"; squashed.ctx.fillRect(0, 0, iw, rows); squashed.ctx.restore();
       surf.blit(squashed, [cx - (iw >> 1), cy - (rows >> 1)]);
@@ -2214,8 +2228,6 @@
   V.shade = shade;
   const ellipse = (ui, color, cx, cy, rx, ry, width) => D.ellipse(ui, color, [cx - rx, cy - ry, 2 * rx, 2 * ry], width || 0);
 
-  // Python's round (half to even), for the sums that must match feview.py.
-  const pyround = x => { const f = Math.floor(x); return x - f === 0.5 ? (f % 2 === 0 ? f : f + 1) : Math.round(x); };
 
   // The concave top of an arcade button, in a 3D simulation (feview.py's
   // bowl_top): a bowl seen by the guide's camera, the drawing flat on it.
@@ -2305,7 +2317,7 @@
 
   function button3d(ui, cx, cy, r, color, lift, concave, art) {
     lift = lift == null ? LIFT : lift;
-    const ry = Math.round(r * FLAT);
+    const ry = pyround(r * FLAT);
     ellipse(ui, [0x10, 0x10, 0x16], cx, cy + lift + 1, r + 4, ry + 3);
     ellipse(ui, T.LINE, cx, cy + lift + 1, r + 4, ry + 3, 1);
     ellipse(ui, shade(color, 0.35), cx, cy + lift, r, ry);
@@ -2330,7 +2342,7 @@
   }
 
   function draw_button_panel(ui, cells, x, y, w, fx) {
-    const r = 8, step = 21, ry = Math.round(r * FLAT);
+    const r = 8, step = 21, ry = pyround(r * FLAT);
     const bx0 = x + ((w - 2 * step) >> 1), by0 = y + 22;
     const order = cells.filter(Boolean).map(c => c.button).sort((a, b) => a - b);
     cells.forEach((cell, i) => {
@@ -2357,9 +2369,9 @@
       const reveal = clamp01((age - 0.09) / 0.16);
       if (reveal >= 1) tiny.text(ui, text, T.FG, tx, ty);
       else {
-        ui.ctx.save(); ui.ctx.beginPath(); ui.ctx.rect(tx, ty - 1, Math.min(tw + 1, Math.ceil(reveal * tw / 3) * 3), 9); ui.ctx.clip();
+        const clip4 = ui.push_clip([tx, ty - 1, Math.min(tw + 1, Math.ceil(reveal * tw / 3) * 3), 9]);
         tiny.text(ui, text, T.FG, tx, ty);
-        ui.ctx.restore();
+        ui.pop_clip(clip4);
       }
       D.line(ui, T.COMMENT, [cx, y0], [cx, y1 - d[1] * 2]);
       arrow(ui, cx, y1, d, T.COMMENT, 2);
@@ -2409,7 +2421,7 @@
   }
 
   function page_arrow(ui, now, side) {
-    if (Math.trunc(now * 2.5) % 2 === 0) return;
+    if (ipmod(now * 2.5, 2) === 0) return;
     arrow(ui, side > 0 ? WW() - 5 : 5, HH() >> 1, [side, 0], T.PINK, 5);
   }
 
@@ -2492,14 +2504,14 @@
     more_page(fe, old, now, src, null, srcScroll, false);
     more_page(fe, neu, now, dst, fx, undefined, false);
     const p = (clock - t0) / PAGE_SLIDE;
-    const d = Math.round(WW() * out_cubic(p) / 8) * 8;
+    const d = pyround(WW() * out_cubic(p) / 8) * 8;
     const sg = dst > src ? 1 : -1;
     ui.blit(neu, [0, 0], [0, 0, WW(), 31]);
-    ui.ctx.save(); ui.ctx.beginPath(); ui.ctx.rect(0, 31, WW(), HH() - 31); ui.ctx.clip();
+    const clip5 = ui.push_clip([0, 31, WW(), HH() - 31]);
     ui.blit(old, [-sg * d, 0]);
     ui.blit(neu, [sg * (WW() - d), 0]);
-    ui.ctx.restore();
-    const nudge = Math.round(3 * (1 - clamp01(p / 0.6)));
+    ui.pop_clip(clip5);
+    const nudge = pyround(3 * (1 - clamp01(p / 0.6)));
     arrow(ui, src < dst ? WW() - 5 + nudge : 5 - nudge, HH() >> 1, [src < dst ? 1 : -1, 0], T.PINK, 5);
   }
 
@@ -2538,7 +2550,7 @@
       } else if (layout === "2v") slots[b] = [0, (n - 1) * row, 0, n > 1 ? "down" : "up", 0];
       else {
         const count = PANEL_COUNT[layout], i = n - 1;
-        slots[b] = [Math.round((i - (count - 1) / 2) * step), 16, i > 0 && i < count - 1 ? 3 : 0, i % 2 ? "down" : "up", 0];
+        slots[b] = [pyround((i - (count - 1) / 2) * step), 16, i > 0 && i < count - 1 ? 3 : 0, i % 2 ? "down" : "up", 0];
       }
     }
     return slots;
@@ -2561,7 +2573,7 @@
 
   function button_parts(layout, where, pad, buttons, step, r, row) {
     step = step || 30; r = r || 12;
-    const ry = Math.round(r * FLAT);
+    const ry = pyround(r * FLAT);
     const slots = panel_slots(layout, where, buttons, step, row);
     const middle = {};
     for (const b in slots) { const [, dy, , , align] = slots[b]; if (layout === "6" && align === 0) middle[dy] = tiny.width(b.slice(1) + " " + FUNCTION_NAMES[pad[b]]); }
@@ -2642,11 +2654,11 @@
     const labels = [];
     for (const [text, color, w, bx, by, r, level] of above) {
       const ty = top - 8 - 7 * level;
-      labels.push([text, color, bx - (w >> 1), ty, [bx, by - Math.round(r * FLAT) - 2], [bx, ty + 6]]);
+      labels.push([text, color, bx - (w >> 1), ty, [bx, by - pyround(r * FLAT) - 2], [bx, ty + 6]]);
     }
     for (const [text, color, w, bx, by, r, level] of below) {
       const ty = bottom + 3 + 7 * level;
-      labels.push([text, color, bx - (w >> 1), ty, [bx, by + Math.round(r * FLAT) + LIFT + 2], [bx, ty - 1]]);
+      labels.push([text, color, bx - (w >> 1), ty, [bx, by + pyround(r * FLAT) + LIFT + 2], [bx, ty - 1]]);
     }
     for (const side of ["-1", 1]) {
       const sg = +side;
@@ -2975,7 +2987,7 @@
       });
       bparts = [];
     }
-    const r = 12, ry = Math.round(r * FLAT);
+    const r = 12, ry = pyround(r * FLAT);
     for (const [, f, dx, dy, text, tx, ty, side] of bparts) {
       const [color, draw_icon] = FUNCTION_STYLE[f];
       const cx = mx + dx, cy = by0 + dy;
@@ -3086,15 +3098,24 @@
   V.KEYS = ["1234567890", "QWERTYUIOP", "ASDFGHJKL-", "ZXCVBNM.:/"];
 
   function draw_rename(fe, ui, now) {
-    W.frame(ui, {}, "Rename", []);
-    const g = fe.ov.game, value = fe.ov.value;
+    // A request with "title" and "note" (the Matchmaker's nickname) says its
+    // title and the help line in place of the game's original name.
+    W.frame(ui, {}, fe.ov.title || "Rename", []);
+    const g = fe.ov.game || {}, value = fe.ov.value;
     W.block(ui, [SX(), 36, SW(), 22], T.BG_DEEP, T.PURPLE);
     D.rect(ui, T.PINK, [SX(), 36, SW(), 22], 2);
     let shown = value.toUpperCase();
     while (W.width(shown) > SW() - 24) shown = shown.slice(1);
     const w = W.text(ui, shown, T.FG, SX() + 8, 43);
     D.rect(ui, T.PINK, [SX() + 9 + w, 42, 7, 10]);
-    tiny.text(ui, tiny.fit("ORIGINAL: " + (g.Title || g.Name), SW()), T.COMMENT, SX(), 62);
+    const note = fe.ov.note;
+    if (note != null) {
+      tiny.text(ui, tiny.fit(note, SW()), T.COMMENT, SX(), 62);
+      if (fe.ov.max) {
+        const count = value.length + "/" + fe.ov.max;
+        tiny.text(ui, count, value.length >= fe.ov.max ? T.PINK : T.COMMENT, SX() + SW(), 62, true);
+      }
+    } else tiny.text(ui, tiny.fit("ORIGINAL: " + (g.Title || g.Name), SW()), T.COMMENT, SX(), 62);
     const kw = Math.min(28, Math.floor((SW() + 4) / 10)), kh = 22, kx0 = (WW() - 10 * kw) >> 1;
     const [r0, c0] = fe.ov.key;
     V.KEYS.forEach((row, r) => [...row].forEach((ch, c) => {
@@ -3104,7 +3125,7 @@
       W.text(ui, ch, on ? T.FG : T.COMMENT, x + ((kw - 3 - W.width(ch)) >> 1) + 1, y + 7);
     }));
     const y = 74 + 4 * (kh + 3), k = kw / 28;
-    [["SPACE", Math.round(92 * k), 0], ["DELETE", Math.round(72 * k), Math.round(98 * k)], ["SAVE", Math.round(72 * k), Math.round(176 * k)]]
+    [["SPACE", pyround(92 * k), 0], ["DELETE", pyround(72 * k), pyround(98 * k)], ["SAVE", pyround(72 * k), pyround(176 * k)]]
       .forEach(([label, wd, xo], i) => {
         const x = kx0 + xo, on = r0 === 4 && c0 === i;
         tile_frame(ui, [x, y, wd, kh], on, now);
@@ -3112,6 +3133,132 @@
         W.text(ui, label, on ? T.FG : (label === "SAVE" ? T.GREEN : T.COMMENT), x + ((wd - W.width(label)) >> 1), y + 7);
       });
   }
+
+  // ── Tab > Frontend options > Frontend controls ──
+  // Each function with its panel control, joypad role and key (a dash: none),
+  // the game shortcuts (EXIT GAME, EMULATOR MENU, OSD MENU), the guide and
+  // its layout, and RESET/SAVE; the picked cell lit, blinking while it waits.
+  // The names come written (fe.controls_view: uimm.controls_view, feinput's).
+  const BUTTONS_GAP = 3;
+  function exit_icon(s, cx, cy, c) {
+    D.line(s, c, [cx - 4, cy - 4], [cx + 4, cy + 4], 3);
+    D.line(s, c, [cx - 4, cy + 4], [cx + 4, cy - 4], 3);
+  }
+  function reset_icon(s, cx, cy, c) {
+    D.circle(s, c, [cx, cy], 5, 2);
+    D.polygon(s, c, [[cx + 2, cy - 7], [cx + 6, cy - 4], [cx + 2, cy - 2]]);
+  }
+  function save_icon(s, cx, cy, c) { D.lines(s, c, false, [[cx - 5, cy], [cx - 1, cy + 4], [cx + 5, cy - 4]], 3); }
+  function osd_icon(s, cx, cy, c) {
+    D.rect(s, c, [cx - 6, cy - 5, 13, 11], 2);
+    s.fill(c, [cx - 4, cy + 1, 9, 3]);
+  }
+  const CONTROL_TIPS = {
+    pad: ["PRESS A PANEL CONTROL - THE SAME ONE AGAIN: NONE", "ESC: CANCEL"],
+    joy: ["PRESS A JOYPAD BUTTON - THE SAME ONE AGAIN: NONE", "ESC: CANCEL"],
+    key: ["PRESS A KEY - THE SAME KEY OR DELETE: NONE", "BACK ON THE PANEL: CANCEL"] };
+
+  function draw_controls(fe, ui, now) {
+    W.frame(ui, {}, "Controls", []);
+    const v = fe.controls_view;
+    if (!v) return;
+    const ov = fe.ov, sel = ov.sel, col = ov.col, wait = ov.wait;
+    const funcs = v.funcs;
+    const guide_row = 0, layout_row = 1, first = 2;
+    const exit_row = first + funcs.length, menu_row = exit_row + 1, osd_row = exit_row + 2, reset_row = osd_row + 1;
+    const joypad = v.joypad;
+    const [pw, jw, kw] = T.VERTICAL != null ? [34, 38, 48] : [40, 46, 60];
+    const kx = SX() + SW() - kw, jx = kx - 3 - jw, padx = jx - 3 - pw;
+    const columns = [[padx, pw], [jx, jw], [kx, kw]];
+    const y0 = 40;
+    const rh = Math.max(9, Math.min(11, Math.floor((HH() - y0 - BUTTONS_GAP - 19) / (reset_row + 1))));
+    ["PANEL", "JOYPAD", "KEYBOARD"].forEach((title, c) =>
+      tiny.centered(ui, title, col === c ? T.CYAN : T.COMMENT, columns[c][0] + (columns[c][1] >> 1), 32));
+    const blink = ipmod(now * 3, 2);
+    const label = (i, text, draw_icon, color) => {
+      const y = y0 + i * rh;
+      if (i === sel) tile_frame(ui, [SX(), y, SW(), rh - 1], true, now);
+      const icon = new Surface(14, 14);
+      draw_icon(icon, 7, 7, color);
+      ui.blit(transform.smoothscale(icon, [9, 9]), [SX() + 4, y + 1]);
+      W.text(ui, fit(text, padx - SX() - 22), i === sel ? T.FG : T.COMMENT, SX() + 17, y + 1);
+      return y;
+    };
+    const cells = (i, y, values, dimmed, span) => {
+      dimmed = dimmed || [false, false, false];
+      columns.forEach(([cx, cw], c) => {
+        if (span && c === 1) return;
+        if (span && c === 0) cw = jx + jw - padx;
+        const value = values[c], lit = i === sel && (c === col || (span && c === 0 && col < 2));
+        const rect = [cx, y, cw, rh - 1];
+        if (lit && wait) {
+          W.block(ui, rect, blink ? T.PINK : T.PURPLE, null);
+          tiny.centered(ui, "?", T.SPACE, cx + (cw >> 1), y + 2);
+          return;
+        }
+        W.block(ui, rect, lit ? T.PINK : T.BG_DEEP, null);
+        D.rect(ui, lit ? T.PINK : T.LINE, rect, 1);
+        const shown = value ? tiny.fit(value, cw - 6) : "-";
+        tiny.centered(ui, shown, lit ? T.SPACE : (value && !dimmed[c] ? T.FG : T.LINE), cx + (cw >> 1), y + 2);
+      });
+    };
+    const wide = (i, y, text, arrows) => {
+      const on = i === sel, rect = [padx, y, kx + kw - padx, rh - 1];
+      W.block(ui, rect, on ? T.PINK : T.BG_DEEP, null);
+      D.rect(ui, on ? T.PINK : T.LINE, rect, 1);
+      tiny.centered(ui, text, on ? T.SPACE : T.FG, padx + (rect[2] >> 1), y + 2);
+      if (on && arrows) {
+        arrow(ui, padx + 6, y + 4, [-1, 0], T.SPACE, 3);
+        arrow(ui, kx + kw - 7, y + 4, [1, 0], T.SPACE, 3);
+      }
+    };
+    funcs.forEach(([f, pad, joy, key, missing], n) => {
+      const i = first + n;
+      const y = label(i, FUNCTION_NAMES[f], FUNCTION_STYLE[f][1], FUNCTION_STYLE[f][0]);
+      cells(i, y, [pad, joy, key], [missing, false, false]);
+    });
+    let y = label(exit_row, "EXIT GAME", exit_icon, T.RED);
+    cells(exit_row, y, [v.exit[0], null, v.exit[1]], null, true);
+    y = label(menu_row, "EMULATOR MENU", options_icon, T.PURPLE);
+    cells(menu_row, y, [v.menu[0], null, v.menu[1]], null, true);
+    y = label(osd_row, "OSD MENU", osd_icon, T.CYAN);
+    cells(osd_row, y, [v.osd[0], null, v.osd[1]], null, true);
+    y = label(guide_row, "GUIDE", view_icon, T.CYAN);
+    wide(guide_row, y, v.mode === "auto" ? "AUTO: FOLLOWS PLAYER 1" : joypad ? "JOYPAD" : "ARCADE PANEL", true);
+    y = label(layout_row, joypad ? "JOYPAD LAYOUT" : "PANEL LAYOUT", view_icon, T.YELLOW);
+    wide(layout_row, y, v.layout, !v.follow);
+    y = y0 + reset_row * rh + BUTTONS_GAP;
+    const gap = Math.max(8, Math.floor(SW() / 14)), half = (SW() - 3 * gap) >> 1, bh = rh + 2;
+    [["RESET", reset_icon, T.ORANGE], ["SAVE", save_icon, T.GREEN]].forEach(([text, draw_icon, color], c) => {
+      const lit = sel === reset_row && c === Math.min(col, 1);
+      const rect = [SX() + gap + c * (half + gap), y, half, bh];
+      W.block(ui, rect, lit ? T.PINK : T.BG_DEEP, null);
+      D.rect(ui, lit ? T.PINK : (c ? color : T.LINE), rect, lit ? 2 : 1);
+      const icon = new Surface(14, 14);
+      draw_icon(icon, 7, 7, lit ? T.SPACE : color);
+      const tx = rect[0] + ((half - W.width(text) - 14) >> 1);
+      ui.blit(transform.smoothscale(icon, [9, 9]), [tx, y + 2]);
+      W.text(ui, text, lit ? T.SPACE : T.FG, tx + 14, y + 2);
+    });
+    const SHORTCUT = "SELECT: HOLD THE BUTTONS / PRESS THE KEY   DELETE: OFF";
+    let tips;
+    if (CONTROL_TIPS[wait]) tips = CONTROL_TIPS[wait];
+    else if (sel === exit_row) tips = [SHORTCUT, "IN A GAME THEY CLOSE IT (THE BUTTONS HELD 1 S)"];
+    else if (sel === menu_row) tips = [SHORTCUT, "IN A GAME THEY OPEN THE EMULATOR'S MENU (HELD 1 S)"];
+    else if (sel === osd_row) tips = [SHORTCUT, "IN A GAME THEY OPEN THE FliperOS OSD MENU (HELD 1 S)"];
+    else if (sel === guide_row) tips = ["LEFT/RIGHT: AUTO, THE ARCADE PANEL OR A JOYPAD",
+      v.mode === "auto" ? "AUTO: THE GUIDE FOLLOWS THE PLAYER 1 CONTROLLER" : "THE GUIDE DRAWS ITS BUTTONS"];
+    else if (sel === layout_row && v.follow) tips = ["THE LAYOUT OF THE PLAYER 1 CONTROLLER", "CHANGE IT IN SETUP > JOYSTICKS > CONTROLLERS"];
+    else if (sel === layout_row && joypad) tips = ["LEFT/RIGHT: THE VIDEOGAME OF THE JOYPAD", "THE GUIDE DRAWS ITS BUTTONS"];
+    else if (sel === layout_row) tips = ["LEFT/RIGHT: THE SHAPE OF THE PANEL", "THE GUIDE DRAWS ONLY THE BUTTONS IT HAS"];
+    else if (sel === reset_row && col === 1) tips = ["SELECT: SAVE AND LEAVE", "EACH CHANGE ALREADY WORKS   LEFT: RESET"];
+    else if (sel === reset_row) tips = ["SELECT: THE FUNCTIONS GO BACK TO THE DEFAULTS", "THE GAME SHORTCUTS AND THE LAYOUT STAY"];
+    else tips = ["SELECT: CHANGE   DELETE: NONE   LEFT/RIGHT: COLUMN", "A BUTTON IN USE SWAPS WITH THE OLD ONE   BACK: DONE"];
+    y = y0 + (reset_row + 1) * rh + BUTTONS_GAP + 2;
+    tiny.centered(ui, tips[0], wait ? T.YELLOW : T.COMMENT, WW() >> 1, y + 3);
+    tiny.centered(ui, tips[1], T.COMMENT, WW() >> 1, y + 10);
+  }
+  V.draw_controls = draw_controls;
 
   // ── Tab > Hidden games ──
   function draw_hidden(fe, ui, now) {
@@ -3221,7 +3368,7 @@
     const ov = fe.ov;
     if (fe.shot || !ov) return 160;
     const [u, closing] = clones_progress(fe, ov);
-    return closing && ov.pick_t ? 160 : Math.round(160 * clamp01(u * 1.4));
+    return closing && ov.pick_t ? 160 : pyround(160 * clamp01(u * 1.4));
   }
 
   function clones_layer(fe, ov, ui, t) {
@@ -3237,7 +3384,7 @@
     ov.top = top;
     let lit = false;
     if (ov.pick_t && !fe.shot) { const age = fe.abs_now - ov.pick_t; lit = age < 0.035 || age >= 0.07; }
-    const frameY = ry + CLONES_HEAD + Math.round((V.clones_pos(ov, fe.abs_now) - top) * CLONES_ROW);
+    const frameY = ry + CLONES_HEAD + pyround((V.clones_pos(ov, fe.abs_now) - top) * CLONES_ROW);
     const fr = [rx + 6, frameY, rw - 12, 12];
     if (lit) { ui.fill(T.PINK, fr); D.rect(ui, [255, 255, 255], fr, 1); }
     else { tile_frame(ui, fr, true, t); D.rect(ui, T.PINK, fr, 1); }
@@ -3263,8 +3410,8 @@
     const rect = clones_geom(fe, ov)[0];
     const origin = ov.origin || [rect[0] + rect[2] / 2 - 20, rect[1] + rect[3] / 2 - 15, 40, 30];
     const q = Math.max(1, Math.ceil(u * 5 - 1e-6)) / 5;
-    card(ui, [Math.round(origin[0] + (rect[0] - origin[0]) * q), Math.round(origin[1] + (rect[1] - origin[1]) * q),
-      Math.round(origin[2] + (rect[2] - origin[2]) * q), Math.round(origin[3] + (rect[3] - origin[3]) * q)]);
+    card(ui, [pyround(origin[0] + (rect[0] - origin[0]) * q), pyround(origin[1] + (rect[1] - origin[1]) * q),
+      pyround(origin[2] + (rect[2] - origin[2]) * q), pyround(origin[3] + (rect[3] - origin[3]) * q)]);
   }
 
   // ── The Tab menu ──
@@ -3362,6 +3509,7 @@
   const hint_text = h => (h && typeof h === "object" ? h.en || "" : h || "");
 
   function option_hint(fe, sel) {
+    if (Array.isArray(sel)) return fe.tab_hint ? fe.tab_hint(sel[1]) : "";
     if (typeof sel === "string") return hint_text(((fe.theme_items || [])[Number(sel.slice(1))] || {}).hint);
     if (typeof sel !== "number") return "";
     if (sel >= 0 && sel < 5) return GAME_HINTS[sel];
@@ -3498,6 +3646,9 @@
     const pw = Math.min(236, WW() - 4), ph = 200;
     const px = (WW() - pw) >> 1, py = Math.max(8, (HH() - ph) >> 1);
     const sel = fe.ov.sel;
+    // (a section row of a program made on top of the frontend is ["row", key]:
+    // the same row when the key is the same)
+    const same = (a, b) => a === b || (Array.isArray(a) && Array.isArray(b) && a[0] === b[0] && a[1] === b[1]);
     card(ui, [px, py, pw, ph]);
     const lines = [];
     let y = 0;
@@ -3505,24 +3656,37 @@
     // The chosen row grows: what it does goes under its label (grey, small).
     const label_x = what => (typeof what === "number" && what < 5 ? 28 : 8);   // (the game's have the icon first)
     const hint_w = what => vw - 8 - label_x(what) - 6;
-    const row_h = what => (what !== sel ? 17 : 17 + HINT_ROW * hint_rows(option_hint(fe, what), hint_w(what)));
+    const row_h = what => (!same(what, sel) ? 17 : 17 + HINT_ROW * hint_rows(option_hint(fe, what), hint_w(what)));
     const row = what => { const h = row_h(what); lines.push([y, h, what]); y += h; };
     lines.push([y, g ? 22 : 14, "game-title"]); y += g ? 22 : 14;
     for (let i = 0; i < 5; i++) row(i);
+    // The sections of a program made on top of the frontend, between the game's
+    // and the frontend's: fe.tab_sections() gives [[title, [key...]]], each row
+    // is ["row", key], drawn by fe.draw_tab_row.
+    const firsts = [];
+    for (const [title, keys] of (fe.tab_sections ? fe.tab_sections() : [])) {
+      y += 4;
+      lines.push([y, 14, ["title", title]]); y += 14;
+      keys.forEach((key, n) => { if (n === 0) firsts.push(["row", key]); row(["row", key]); });
+    }
     y += 4;
     lines.push([y, 14, "fe-title"]); y += 14;
-    const shownOpts = V.fe_options(fe);
+    const shownOpts = fe.fe_options ? fe.fe_options() : V.fe_options(fe);
     for (const opt of shownOpts) row(opt);
-    y += 4;
-    lines.push([y, 14, "theme-title"]); y += 14;
-    const themeOpts = V.theme_options(fe);
-    for (const opt of themeOpts) row(opt);
-    const firsts = [shownOpts[0], themeOpts[0]].filter(v => v != null);
+    // (no THEME OPTIONS in a program whose menu is FliperOS's own: fe.no_theme_options)
+    const themeOpts = fe.no_theme_options ? [] : V.theme_options(fe);
+    if (!fe.no_theme_options) {
+      y += 4;
+      lines.push([y, 14, "theme-title"]); y += 14;
+      for (const opt of themeOpts) row(opt);
+    }
+    firsts.push(...[shownOpts[0], themeOpts[0]].filter(v => v != null));
     const total = y;
     // The boxes at the bottom: the automatic scrape's (where it always was) and,
     // above it, the BIOS downloader's. One that has finished leaves the menu, and
     // the list takes its place.
-    const st = fe.status || {};
+    // (fe.status_boxes: where a part keeps them under another name, the Matchmaker.)
+    const st = (fe.status_boxes ? fe.status_boxes() : fe.status) || {};
     const harvest = st.harvest, bios = st.bios;
     const hy = py + ph - 44;
     const by = harvest ? hy - 34 : hy;
@@ -3530,10 +3694,10 @@
     const vx = px + 8, vy = py + 8, vh = top0 - 4 - vy;
     let scroll = fe.ov.scroll || 0;
     for (const [ly, lh, what] of lines) {
-      if (what === sel) {
+      if (same(what, sel)) {
         let top = ly;
         if (sel === 0) top = 0;
-        else if (firsts.includes(sel)) top = ly - 14;
+        else if (firsts.some(f => same(f, sel))) top = ly - 14;
         scroll = Math.min(scroll, top);
         scroll = Math.max(scroll, ly + lh - vh);
       }
@@ -3544,9 +3708,7 @@
     const fits = lines.filter(([ly, lh]) => ly + lh <= scroll + vh).map(([ly, lh]) => ly + lh);
     const shown = (fits.length ? Math.max(...fits) : vh) - scroll;
     const right = vx + vw - 14;
-    const ctx = ui.ctx;
-    ctx.save();
-    ctx.beginPath(); ctx.rect(vx - 2, vy, vw + 4, shown); ctx.clip();
+    const optClip = ui.push_clip([vx - 2, vy, vw + 4, shown]);
     for (const [ly, lh, what] of lines) {
       const sy = vy + ly - scroll;
       if (sy + lh < vy || sy > vy + vh) continue;
@@ -3559,11 +3721,13 @@
         const name = tiny.upper(fe.theme_name || "");
         tiny.text(ui, tiny.fit(name, vw - W.width("THEME OPTIONS") - 24), T.COMMENT, right, sy + 4, true);
       } else if (what === "fe-title") ui.blit(W.big("FRONTEND OPTIONS", 1, W.LABEL), [px + 10, sy + 2]);
+      else if (Array.isArray(what) && what[0] === "title") ui.blit(W.big(what[1], 1, W.LABEL), [px + 10, sy + 2]);
+      else if (Array.isArray(what)) fe.draw_tab_row(ui, what[1], [vx, sy, vw - 8, lh - 1], same(what, sel), right, now);
       else if (typeof what === "number" && what < 5) game_option(ui, what, [vx, sy, vw - 8, lh - 1], what === sel, now);
       else draw_option(fe, ui, what, [vx, sy, vw - 8, lh - 1], what === sel, right, now);
-      if (what === sel && lh > 17) draw_hint(ui, option_hint(fe, what), vx + label_x(what), sy + 15, hint_w(what), now);
+      if (same(what, sel) && lh > 17) draw_hint(ui, option_hint(fe, what), vx + label_x(what), sy + 15, hint_w(what), now);
     }
-    ctx.restore();
+    ui.pop_clip(optClip);
     if (total > vh) W.scrollbar(ui, px + pw - 7, vy, vh, scroll, vh, total);
     if (harvest) draw_harvest(ui, px + 8, hy, pw - 16, harvest);
     if (bios) draw_bios(ui, px + 8, by, pw - 16, bios);
@@ -3578,7 +3742,7 @@
     const bx = x + 8, by = y + 13, bw = w - 16;
     if (box.pct != null) {
       W.block(ui, [bx, by, bw, 6], T.BG_DEEP, null);
-      if (box.pct) ui.fill(T.PINK, [bx, by, Math.round(bw * box.pct / 100), 6]);
+      if (box.pct) ui.fill(T.PINK, [bx, by, pyround(bw * box.pct / 100), 6]);
       D.rect(ui, T.LINE, [bx, by, bw, 6], 1);
     }
     tiny.text(ui, tiny.fit(String(box.info).toUpperCase(), bw), T.COMMENT, bx, y + 22);
@@ -3597,7 +3761,7 @@
     tiny.text(ui, text, h.left ? T.CYAN : T.GREEN, x + w - 8, y + 5, true);
     const bx = x + 8, by = y + 13, bw = w - 16;
     W.block(ui, [bx, by, bw, 6], T.BG_DEEP, null);
-    const fill = h.total ? Math.round(bw * done / h.total) : bw;
+    const fill = h.total ? pyround(bw * done / h.total) : bw;
     if (fill) ui.fill(h.left ? T.PINK : T.GREEN, [bx, by, fill, 6]);
     D.rect(ui, T.LINE, [bx, by, bw, 6], 1);
     let info = done + " OF " + h.total + " HAVE THEIR DATA";
@@ -3622,7 +3786,7 @@
 
   function volume_bar(ui, x, y, w, vol, on) {
     ui.fill(T.LINE, [x, y + 5, w, 4]);
-    ui.fill(on ? T.GREEN : T.PURPLE, [x, y + 5, Math.round(w * vol / 100), 4]);
+    ui.fill(on ? T.GREEN : T.PURPLE, [x, y + 5, pyround(w * vol / 100), 4]);
   }
 
   // Small text on a surface (for the ticker).
@@ -3733,36 +3897,37 @@
     const o = fe.overlay === "menu" || fe.overlay === "launch" ? null : fe.overlay;
     if (fe.letter && now < fe.letter[1] && fe.letter[0]) {
       const top = fe.top_layer;
-      top.ctx.clearRect(0, 0, top.w, top.h);
+      top.fill([0, 0, 0, 0]);
       draw_letter(top, fe.letter[0]);
       back.blit(top, [0, 0]);
     }
     if (!o && now < fe.ribbon_until && fe.cats.length) {
       // Once the system is picked, the ribbon fades away (RIBBON_FADE) and the new list comes in.
       const k = Math.min(1, (fe.ribbon_until - now) / V.RIBBON_FADE);
-      dim(back, Math.round(120 * k));
+      dim(back, pyround(120 * k));
       const top = fe.top_layer;
-      top.ctx.clearRect(0, 0, top.w, top.h);
+      top.fill([0, 0, 0, 0]);
       draw_ribbon(fe, top, t);
       draw_media_strip(fe, top, t);
-      top.set_alpha(k < 1 ? Math.round(255 * k) : 255);
+      top.set_alpha(k < 1 ? pyround(255 * k) : 255);
       back.blit(top, [0, 0]);
       top.set_alpha(255);
     }
-    if (o === "more" || o === "cheevos" || o === "classify" || o === "rename") {
+    if (o === "more" || o === "cheevos" || o === "classify" || o === "rename" || o === "controls") {
       // A full page swaps the list for the background (only darkened, the lines got mixed up).
-      fe.bg.draw(back, fe.shot ? 0 : t);
+      fe.bg.draw(back, t);
       const top = fe.top_layer;
-      top.ctx.clearRect(0, 0, top.w, top.h);
+      top.fill([0, 0, 0, 0]);
       if (o === "more") draw_more(fe, top, t);
       else if (o === "cheevos") draw_cheevos(fe, top, t);
       else if (o === "classify") draw_classify(fe, top, t);
+      else if (o === "controls") draw_controls(fe, top, t);
       else draw_rename(fe, top, t);
       back.blit(top, [0, 0]);
     } else if (o) {
-      dim(back, o === "popup" ? Math.round(160 * popup_motion(fe, now)[2]) : o === "clones" ? clones_dim(fe, now) : o === "guide" ? 175 : 160);
+      dim(back, o === "popup" ? pyround(160 * popup_motion(fe, now)[2]) : o === "clones" ? clones_dim(fe, now) : o === "guide" ? 175 : 160);
       let top = fe.top_layer;
-      top.ctx.clearRect(0, 0, top.w, top.h);
+      top.fill([0, 0, 0, 0]);
       if (o === "popup" && fe.rows.length) top = popup_fx(fe, top, draw_popup(fe, top, t), now);
       else if (o === "options") draw_options(fe, top, t);
       else if (o === "clones") draw_clones(fe, top, t);
@@ -3779,17 +3944,19 @@
     if (fe.flow) draw_flow_screen(fe, back, now, t);
     if (fe.toast && now < fe.toast[1]) {
       const top = fe.top_layer;
-      top.ctx.clearRect(0, 0, top.w, top.h);
+      top.fill([0, 0, 0, 0]);
       draw_toast(top, fe.toast[0]);
       back.blit(top, [0, 0]);
     }
     // With the guide or any dialog on screen the bar waits: it shows (and
     // starts counting) only once they are all closed.
-    const playing = fe.nowplaying && (fe.nowplaying[1] != null || !(o || fe.flow)) ? fe.nowplaying : null;
+    // (the Matchmaker on its big screens, DUEL! and the 3 2 1: no bar, not even the one already showing)
+    const quiet = fe.music_bar_quiet && fe.music_bar_quiet();
+    const playing = !quiet && fe.nowplaying && (fe.nowplaying[1] != null || !(o || fe.flow)) ? fe.nowplaying : null;
     if (playing && playing[1] == null) playing[1] = now;   // counts from the first frame that shows it
     if (playing && now - playing[1] < V.music_seconds(playing[0]) + MUSIC_LEAVE) {
       const top = fe.top_layer;
-      top.ctx.clearRect(0, 0, top.w, top.h);
+      top.fill([0, 0, 0, 0]);
       draw_music_bar(top, playing[0], Math.max(0, now - playing[1]), HH() - 50);
       back.blit(top, [0, 0]);
     }
@@ -3804,7 +3971,7 @@
     fe.video_used = false;
     fe.video_ok = !["more", "classify", "rename", "controls"].includes(fe.overlay);
     fe.layer_n = 0;
-    fe.bg.draw(back, fe.shot ? 0 : t);
+    fe.bg.draw(back, t);
     // Switching romlists: the old screen stays still until the ribbon closes;
     // then it leaves (leave, underneath) and the new one comes in piece by piece
     // (part), or, in the "slide" style, the whole screen slides to one side.
@@ -3816,7 +3983,7 @@
       else if (intro.style !== "slide" && now - intro.start < INTRO) leave(back, fe);
     }
     const ui = fe.ui;
-    ui.ctx.clearRect(0, 0, ui.w, ui.h);
+    ui.fill([0, 0, 0, 0]);
     if (!fe.rows.length) empty(fe, ui);
     else if (fe.mode === "list") draw_list(fe, ui, t);
     else if (fe.mode === "full") draw_full(fe, ui, back, t);
@@ -3825,8 +3992,8 @@
     else if (intro && intro.style === "slide" && !fe.shot && now - intro.start < SLIDE) {
       let p = (now - intro.start) / SLIDE;
       p = 1 - Math.pow(1 - p, 3);
-      back.blit(intro.oldUi, [Math.round(-intro.side * p * WW()), 0]);
-      back.blit(ui, [Math.round(intro.side * (1 - p) * WW()), 0]);
+      back.blit(intro.oldUi, [pyround(-intro.side * p * WW()), 0]);
+      back.blit(ui, [pyround(intro.side * (1 - p) * WW()), 0]);
     } else {
       back.blit(ui, [0, 0]);
       curtain_open(back, fe);
@@ -3842,10 +4009,8 @@
   const SLIDE = 0.3;
 
   function copyInto(dest, src) {
-    if (!dest || dest.w !== src.w || dest.h !== src.h) dest = new Surface(src.w, src.h);
-    dest.ctx.clearRect(0, 0, dest.w, dest.h);
-    dest.ctx.drawImage(src.canvas, 0, 0);
-    return dest;
+    if (!dest || dest.w !== src.w || dest.h !== src.h || dest.opaque !== src.opaque) dest = new Surface(src.w, src.h, src.opaque);
+    return dest.copy_from(src);
   }
 
 
@@ -3919,7 +4084,7 @@
     NODES.forEach(([lon, lat], i) => {
       const a = lon + ang;
       if (Math.cos(a) < 0) return;
-      const px = Math.round(cx + R * Math.cos(lat) * Math.sin(a)), py = Math.round(cy - R * Math.sin(lat));
+      const px = pyround(cx + R * Math.cos(lat) * Math.sin(a)), py = pyround(cy - R * Math.sin(lat));
       if (big.has(i)) ui.fill([255, 255, 255], [px - 1, py - 1, 3, 3]);
       else ui.fill(color, [px, py, 2, 2]);
     });
@@ -3941,9 +4106,9 @@
     globe_spin(ui, cx, cy, 10, c, lit, ang);
     if (lit && !dark) {
       let big;
-      if (kind === "closed") big = new Set(Math.trunc(now / 0.9) % 2 === 0 ? [0, 1, 2] : []);
+      if (kind === "closed") big = new Set(ipmod(now / 0.9, 2) === 0 ? [0, 1, 2] : []);
       else if (act) big = new Set([0, 1, 2]);
-      else big = new Set([Math.trunc(now / 0.4) % 3]);
+      else big = new Set([ipmod(now / 0.4, 3)]);
       globe_nodes(ui, cx, cy, ang, big, c);
     }
   }
@@ -3962,8 +4127,8 @@
     pad_icon(ui, cx - 17, cy - 3, c);
     pad_icon(ui, cx + 4, cy - 11, c);
     D.lines(ui, wire, false, [[cx - 4, cy + 1], [cx, cy + 1], [cx, cy - 7], [cx + 4, cy - 7]]);
-    const n = act || kind === "closed" ? 4 : Math.trunc(now / 0.45) % 5;
-    const dimmed = kind === "closed" && !act && Math.trunc(now / 0.9) % 2 === 1;
+    const n = act || kind === "closed" ? 4 : ipmod(now / 0.45, 5);
+    const dimmed = kind === "closed" && !act && ipmod(now / 0.9, 2) === 1;
     for (let i = 0; i < 4; i++) {
       const x = cx - 14 + i * 8;
       const full = dimmed ? lerp_color(T.GREEN, T.LINE, 0.5) : T.GREEN;
@@ -4082,7 +4247,7 @@
     const x = (WW() - w) >> 1, y = HH() - h - 22;
     W.block(ui, [x, y, w, h], T.BG_DEEP, T.PURPLE);
     D.rect(ui, T.YELLOW, [x, y, w, h], 1);
-    const swing = [0, 1, 0, -1][Math.trunc(now * 6) % 4];
+    const swing = [0, 1, 0, -1][ipmod(now * 6, 4)];
     bell_icon(ui, x + 12 + swing, y + 9, T.YELLOW);
     W.text(ui, line, T.FG, x + 24, y + 5);
     if (title) tiny.text(ui, tiny.fit(title, WW() - 44), T.COMMENT, x + 24, y + 16);
@@ -4104,7 +4269,7 @@
       button3d(ui, cx, cy, r, color);
       let icon = new Surface(24, 24);
       draw_icon(icon, 12, 12, shade(color, 0.3));
-      icon = transform.smoothscale(icon, [14, Math.round(14 * FLAT)]);
+      icon = transform.smoothscale(icon, [14, pyround(14 * FLAT)]);
       ui.blit(icon, [cx - 7, cy - (icon.h >> 1)]);
       W.text(ui, label, T.FG, cx + r + 7, y + 7);
       x += w + 6;
@@ -4173,12 +4338,12 @@
     cabinet_icon(ui, px + pw - 42, py + 26, 18, 26, false);
     D.rect(ui, T.PINK, [px + pw - 45, py + 23, 24, 32], 1);
     for (let i = 0; i < 5; i++) {
-      const on = Math.trunc(now * 4) % 6 === i;
+      const on = ipmod(now * 4, 6) === i;
       const x = px + 62 + i * 16;
       D.polygon(ui, on ? T.GREEN : GREEN_DIM, [[x, py + 32], [x, py + 46], [x + 9, py + 39]]);
     }
     progress_bar(ui, [px + 12, py + 64, pw - 24, 12], s.progress || 0);
-    const pct = Math.round((s.progress || 0) * 100) + "%";
+    const pct = pyround((s.progress || 0) * 100) + "%";
     W.text(ui, pct, T.FG, px + ((pw - W.width(pct)) >> 1), py + 82);
     if (s.file) W.text(ui, fit(s.file, pw - 16), T.COMMENT, px + 8, py + 96);
     button_hint(ui, px + 8, py + ph - HINT_H - 6, hints(s.buttons));
@@ -4186,7 +4351,7 @@
 
   function progress_bar(ui, bar, p) {
     D.rect(ui, T.LINE, bar, 1);
-    ui.fill(T.GREEN, [bar[0] + 2, bar[1] + 2, Math.round((bar[2] - 4) * Math.min(1, p)), bar[3] - 4]);
+    ui.fill(T.GREEN, [bar[0] + 2, bar[1] + 2, pyround((bar[2] - 4) * Math.min(1, p)), bar[3] - 4]);
   }
 
   // What is missing to open a game (a Namco game to extract, a core or an
@@ -4197,7 +4362,7 @@
     ui.blit(W.big(s.title || "EXTRACTING", 1, W.LABEL), [px + 10, py + 8]);
     if (s.name) tiny.text(ui, tiny.fit(s.name, pw - 20), T.COMMENT, px + 10, py + 20);
     progress_bar(ui, [px + 12, py + 36, pw - 24, 12], s.progress || 0);
-    const label = Math.round((s.progress || 0) * 100) + "%";
+    const label = pyround((s.progress || 0) * 100) + "%";
     W.text(ui, label, T.FG, px + ((pw - W.width(label)) >> 1), py + 52);
     if (s.file) tiny.text(ui, tiny.fit(String(s.file).toUpperCase(), pw - 20), T.COMMENT, px + 10, py + 66);
     button_hint(ui, px + 8, py + ph - HINT_H - 6, hints(s.buttons));
@@ -4219,16 +4384,16 @@
         D.arc(ui, on ? color : T.LINE, rect, a, a + 0.55, Math.max(1, Math.trunc(r / 4)));
       });
     }
-    D.circle(ui, T.LINE, [cx, cy], Math.max(2, Math.round(r * 0.36)));
-    D.circle(ui, T.BG_DEEP, [cx, cy], Math.max(1, Math.round(r * 0.18)));
+    D.circle(ui, T.LINE, [cx, cy], Math.max(2, pyround(r * 0.36)));
+    D.circle(ui, T.BG_DEEP, [cx, cy], Math.max(1, pyround(r * 0.18)));
     D.circle(ui, T.LINE, [cx, cy], r, 1);
   }
 
   function drive_icon(ui, cx, cy, s, on, hasDisc) {
-    const w = Math.round(s * 0.95), h = Math.round(s * 0.3), r = Math.round(s * 0.36);
-    if (hasDisc) disc(ui, cx, cy - Math.round(s * 0.08), r, on);
-    else D.circle(ui, T.LINE, [cx, cy - Math.round(s * 0.08)], r, 1);
-    const body = [cx - (w >> 1), cy + Math.round(s * 0.18), w, h];
+    const w = pyround(s * 0.95), h = pyround(s * 0.3), r = pyround(s * 0.36);
+    if (hasDisc) disc(ui, cx, cy - pyround(s * 0.08), r, on);
+    else D.circle(ui, T.LINE, [cx, cy - pyround(s * 0.08)], r, 1);
+    const body = [cx - (w >> 1), cy + pyround(s * 0.18), w, h];
     W.block(ui, body, T.BG, null);
     D.rect(ui, on ? T.FG : T.COMMENT, body, 1);
     D.line(ui, T.COMMENT, [body[0] + 3, body[1] + (h >> 1)], [body[0] + w - 9, body[1] + (h >> 1)]);
@@ -4236,23 +4401,23 @@
   }
 
   function cart(ui, cx, cy, s, color, label) {
-    const w = Math.round(s * 0.7), h = Math.round(s * 0.8);
+    const w = pyround(s * 0.7), h = pyround(s * 0.8);
     const x = cx - (w >> 1), y = cy - (h >> 1);
     D.polygon(ui, color, [[x, y + 3], [x + 3, y], [x + w - 3, y], [x + w, y + 3], [x + w, y + h], [x, y + h]]);
     D.rect(ui, T.BG_DEEP, [x, y, w, h], 1);
-    ui.fill(label || T.FG, [x + 3, y + 4, w - 6, Math.round(h * 0.45)]);
+    ui.fill(label || T.FG, [x + 3, y + 4, w - 6, pyround(h * 0.45)]);
     for (let i = 0; i < 3; i++) D.line(ui, shade(color, 0.6), [x + 3, y + h - 4 - i * 3], [x + w - 4, y + h - 4 - i * 3]);
   }
 
   function oscr_icon(ui, cx, cy, s, on, now) {
-    cart(ui, cx, cy - Math.round(s * 0.2), Math.round(s * 0.55), on ? T.PURPLE : T.COMMENT, on ? T.FG : T.LINE);
-    const w = Math.round(s * 0.95), h = Math.round(s * 0.32);
-    const body = [cx - (w >> 1), cy + Math.round(s * 0.12), w, h];
+    cart(ui, cx, cy - pyround(s * 0.2), pyround(s * 0.55), on ? T.PURPLE : T.COMMENT, on ? T.FG : T.LINE);
+    const w = pyround(s * 0.95), h = pyround(s * 0.32);
+    const body = [cx - (w >> 1), cy + pyround(s * 0.12), w, h];
     W.block(ui, body, on ? [0x1F, 0x5F, 0x3F] : T.BG, null);
     D.rect(ui, on ? T.FG : T.COMMENT, body, 1);
-    ui.fill(on ? T.CYAN : T.LINE, [body[0] + 3, body[1] + 3, Math.round(w * 0.4), h - 6]);
+    ui.fill(on ? T.CYAN : T.LINE, [body[0] + 3, body[1] + 3, pyround(w * 0.4), h - 6]);
     D.circle(ui, on ? T.FG : T.COMMENT, [body[0] + w - 7, body[1] + (h >> 1)], Math.max(2, Math.trunc(h / 3)));
-    if (on && Math.trunc((now || 0) * 3) % 2) ui.fill(T.RED, [body[0] + w - 14, body[1] + 2, 2, 2]);
+    if (on && ipmod((now || 0) * 3, 2)) ui.fill(T.RED, [body[0] + w - 14, body[1] + 2, 2, 2]);
   }
 
   function rip_icon(ui, cx, cy, on, oscr) {
@@ -4284,12 +4449,14 @@
   // The PHYSICAL MEDIA row under the systems ribbon (fe.devices, fe.strip:
   // the tile picked, null with the focus on the ribbon).
   function draw_media_strip(fe, ui, now) {
+    // A program with a row of its own there (fe.draw_strip_row: the Matchmaker's DUEL) draws it instead.
+    if (fe.draw_strip_row) return fe.draw_strip_row(ui, now);
     const devices = fe.devices || [];
     if (!devices.length) return;
     const bandY = 70, bandH = 104;
     const focus = fe.strip, media = focus != null;
     if (media) ui.fill(T.SPACE.concat([130]), [0, bandY + 1, WW(), bandH - 2]);
-    const blink = Math.trunc(now * 2.5) % 2 === 0;
+    const blink = ipmod(now * 2.5, 2) === 0;
     if (!media && blink) arrow(ui, WW() >> 1, bandY + bandH - 7, [0, 1], T.PINK, 4);
     const y0 = STRIP_Y;
     tiny.centered(ui, "PHYSICAL MEDIA", media ? T.CYAN : T.COMMENT, WW() >> 1, y0 + 3);
@@ -4317,13 +4484,13 @@
     card(ui, [px, py, pw, ph]);
     if (s.oscr) oscr_icon(ui, px + 32, py + 42, 40, true, now);
     else disc(ui, px + 32, py + 40, 20, true, now * 7);
-    W.text(ui, "READING" + ".".repeat(Math.trunc(now * 3) % 4), T.FG, px + 62, py + 18);
+    W.text(ui, "READING" + ".".repeat(ipmod(now * 3, 4)), T.FG, px + 62, py + 18);
     tiny.text(ui, tiny.fit(s.where || "", pw - 70), T.COMMENT, px + 62, py + 32);
     tiny.text(ui, tiny.fit(s.step || "WHICH CONSOLE IS IT?", pw - 70), T.CYAN, px + 62, py + 44);
     const bx = px + 62, bw = pw - 74, seg = 28;
     D.rect(ui, T.LINE, [bx, py + 58, bw, 6], 1);
     const k = (now * 0.9) % 1;
-    const sx = bx + 1 + Math.round((bw - seg - 2) * (0.5 - 0.5 * Math.cos(k * 2 * Math.PI)));
+    const sx = bx + 1 + pyround((bw - seg - 2) * (0.5 - 0.5 * Math.cos(k * 2 * Math.PI)));
     ui.fill(T.GREEN, [sx, py + 60, seg, 2]);
   }
 
@@ -4403,7 +4570,7 @@
     if (s.oscr) oscr_icon(ui, px + pw - 24, py + 18, 26, true, now);
     else disc(ui, px + pw - 22, py + 16, 10, true, now * 9);
     progress_bar(ui, [px + 12, py + 34, pw - 24, 12], s.progress || 0);
-    const label = Math.round((s.progress || 0) * 100) + "%";
+    const label = pyround((s.progress || 0) * 100) + "%";
     W.text(ui, label, T.FG, px + ((pw - W.width(label)) >> 1), py + 50);
     tiny.text(ui, tiny.fit(s.step || "", pw - 20), T.COMMENT, px + 10, py + 64);
     tiny.text(ui, tiny.fit(s.dest || "", pw - 20), T.CYAN, px + 10, py + 72);
@@ -4414,16 +4581,16 @@
   const ease_io = p => { p = Math.max(0, Math.min(1, p)); return p * p * (3 - 2 * p); };
 
   function disc_outline(ui, cx, cy, w, color) {
-    const h = Math.max(4, Math.round(w * DISC_TILT));
-    const rect = [Math.round(cx - w / 2), Math.round(cy - h / 2), Math.round(w), h];
+    const h = Math.max(4, pyround(w * DISC_TILT));
+    const rect = [pyround(cx - w / 2), pyround(cy - h / 2), pyround(w), h];
     D.ellipse(ui, T.BG_DEEP, rect);
     D.ellipse(ui, color, rect, 2);
-    const hw = Math.round(w * 0.3), hh = Math.max(2, Math.round(h * 0.3));
+    const hw = pyround(w * 0.3), hh = Math.max(2, pyround(h * 0.3));
     D.ellipse(ui, shade(color, 0.55), [rect[0] + ((rect[2] - hw) >> 1), rect[1] + ((rect[3] - hh) >> 1), hw, hh], 1);
   }
 
   function cart_outline(ui, cx, top, w, h, color) {
-    const x = Math.round(cx - w / 2);
+    const x = pyround(cx - w / 2);
     const pts = [[x, top + 4], [x + 4, top], [x + w - 4, top], [x + w, top + 4], [x + w, top + h], [x, top + h]];
     D.polygon(ui, T.BG_DEEP, pts);
     D.polygon(ui, color, pts, 2);
@@ -4431,8 +4598,8 @@
   }
 
   function clipped(ui, rect, fn) {
-    ui.ctx.save(); ui.ctx.beginPath(); ui.ctx.rect(rect[0], rect[1], rect[2], rect[3]); ui.ctx.clip();
-    try { fn(); } finally { ui.ctx.restore(); }
+    const clip6 = ui.push_clip([rect[0], rect[1], rect[2], rect[3]]);
+    try { fn(); } finally { ui.pop_clip(clip6); }
   }
 
   // The boot from media without a disc: the drive, the disc asking to go in,
@@ -4452,7 +4619,7 @@
     const done = inserted != null && e >= INSERT_TIME;
     D.rect(ui, T.COMMENT, body, 1);
     D.line(ui, inserted != null ? T.GREEN : T.FG, [cx - 44, slot], [cx + 44, slot], 2);
-    const led = done && Math.trunc(now * 6) % 2 ? T.GREEN : (done ? T.LINE : T.COMMENT);
+    const led = done && ipmod(now * 6, 2) ? T.GREEN : (done ? T.LINE : T.COMMENT);
     ui.fill(led, [body[0] + dw - 12, body[1] + 6, 4, 2]);
     const rest = 140, w = 76;
     if (inserted == null) {
@@ -4478,12 +4645,12 @@
     const e = inserted != null ? now - inserted : 0;
     const done = inserted != null && e >= INSERT_TIME;
     D.rect(ui, T.COMMENT, body, 1);
-    const led = done && Math.trunc(now * 6) % 2 ? T.GREEN : (done ? T.LINE : T.COMMENT);
+    const led = done && ipmod(now * 6, 2) ? T.GREEN : (done ? T.LINE : T.COMMENT);
     ui.fill(led, [body[0] + body[2] - 12, body[1] + body[3] - 8, 4, 2]);
     const rest = slot - ch - 22, seated = slot - (6 + (ch >> 1) - 2) - 4;
     if (inserted != null) {
       const y = rest + (seated - rest) * ease_io(e / INSERT_TIME);
-      clipped(ui, [0, 0, WW(), slot], () => cart_outline(ui, cx, Math.round(y), cw, ch, T.CYAN));
+      clipped(ui, [0, 0, WW(), slot], () => cart_outline(ui, cx, pyround(y), cw, ch, T.CYAN));
       D.line(ui, T.GREEN, [cx - 30, slot], [cx + 30, slot], 2);
       if (done) W.centered(ui, "READING THE CARTRIDGE", T.GREEN, 172);
       return;
@@ -4491,7 +4658,7 @@
     D.line(ui, T.FG, [cx - 30, slot], [cx + 30, slot], 2);
     const k = 0.5 - 0.5 * Math.cos((now - since) / FLOAT_PERIOD * 2 * Math.PI);
     D.lines(ui, lerp_color(T.LINE, T.PINK, k), false, [[cx - 6, slot - 14], [cx, slot - 8], [cx + 6, slot - 14]], 2);
-    cart_outline(ui, cx, Math.round(rest + 8 * k), cw, ch, T.CYAN);
+    cart_outline(ui, cx, pyround(rest + 8 * k), cw, ch, T.CYAN);
     const msg = s.msg || "NO CARTRIDGE";
     ui.blit(W.big(msg, 2, W.MARQUEE), [(WW() - W.width(msg) * 2) >> 1, 172]);
     tiny.centered(ui, tiny.fit(s.sub || "", WW() - 16), T.FG, WW() >> 1, 194);
@@ -4505,7 +4672,7 @@
     card(ui, [px, py, pw, ph]);
     const titleColor = s.stage === "done" ? (s.ok ? T.GREEN : T.RED) : s.stage === "ask" ? T.YELLOW : T.FG;
     if (s.batocera && (s.stage === "ask" || (s.stage === "done" && s.ok))) emu_icon(ui, cx - (W.width(s.title) >> 1) - 14, py + 14, "batocera");
-    W.centered(ui, s.stage === "work" ? "SETTING UP" + ".".repeat(Math.trunc(now * 3) % 4) : s.title, titleColor, py + (s.stage === "work" ? 38 : 10));
+    W.centered(ui, s.stage === "work" ? "SETTING UP" + ".".repeat(ipmod(now * 3, 4)) : s.title, titleColor, py + (s.stage === "work" ? 38 : 10));
     let y = py + (s.stage === "work" ? 58 : 26);
     (s.lines || []).forEach((line, i) => {
       for (const part of wrap_tiny(line, pw - 16)) {
@@ -4528,14 +4695,14 @@
     if (s.kind === "medianone") { draw_media_none(fe, back, now, s); return; }
     dim(back, 160);
     const top = fe.top_layer;
-    top.ctx.clearRect(0, 0, top.w, top.h);
+    top.fill([0, 0, 0, 0]);
     if (s.kind.startsWith("media") && fe.strip != null) {
       // The card over the row it came from (the ribbon dimmed behind).
       draw_ribbon(fe, top, t);
       draw_media_strip(fe, top, t);
       back.blit(top, [0, 0]);
       dim(back, 120);
-      top.ctx.clearRect(0, 0, top.w, top.h);
+      top.fill([0, 0, 0, 0]);
     }
     const draw = { lobby: draw_lobby, transfer: draw_transfer, unpack: draw_unpack, mediaload: draw_media_load,
       mediacard: draw_media_card, medialist: draw_media_list, mediacarts: draw_media_carts, mediarip: draw_media_rip,
@@ -4544,6 +4711,9 @@
     back.blit(top, [0, 0]);
   }
   V.draw_flow_screen = draw_flow_screen;
+
+  // (what the Matchmaker's screens use: sdk/pixel/mmview.js)
+  Object.assign(V, { blit_center, cabinet_icon, chip, draw_hint, draw_top, expand_mark, fit, leave, option_row, part, person_icon, picture, play_icon, plus_mark, slots_row, tile_frame, title_logo, draw_list, list_row, draw_options, back_icon, GREEN_DIM, POP_ACT });
 
   root.V = V;
 })(this);
