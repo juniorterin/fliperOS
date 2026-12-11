@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZeDMD emulado</title>
+<style>
+  html, body { margin: 0; background: #0b0b0c; color: #b8b8b8; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; }
+  main { max-width: 1400px; margin: 0 auto; padding: 24px; }
+  .bezel { background: #000; padding: 18px; border-radius: 6px; box-shadow: 0 0 0 2px #1d1d1f, 0 8px 40px #000; }
+  canvas { display: block; width: 100%; image-rendering: auto; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 14px; }
+  .k { color: #666; } .v { color: #e0e0e0; } .warn { color: #ffb020; } .bad { color: #ff5050; } .ok { color: #50d070; }
+  label { cursor: pointer; user-select: none; }
+  h1 { font-size: 14px; font-weight: normal; color: #888; margin: 0 0 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ZeDMD emulado &middot; <span id="dev">conectando...</span></h1>
+  <div class="bezel"><canvas id="c"></canvas></div>
+  <div class="row" id="stats"></div>
+  <div class="row">
+    <label><input type="checkbox" id="glow" checked> brilho em volta dos LEDs</label>
+    <label><input type="checkbox" id="raw"> sem a curva CIE do painel (cores do quadro)</label>
+  </div>
+</main>
+<script>
+const W = 128, H = 32;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const src = document.createElement('canvas'); src.width = W; src.height = H;
+const sctx = src.getContext('2d'); const img = sctx.createImageData(W, H);
+let fb = new Uint8Array(W * H * 3), rgbMode = 0, pitch = 8, mask = null;
+
+// A tabela CIE 1931 da ESP32-HUB75-MatrixPanel-DMA (8 bits): a luz que o LED
+// emite (PWM linear) para cada valor. A tela do PC mostra em sRGB.
+const cie = new Uint8Array(256), toScreen = new Uint8Array(256);
+for (let i = 0; i < 256; i++) {
+  const L = i / 255 * 100;
+  const Y = L <= 8 ? L / 902.3 : Math.pow((L + 16) / 116, 3);
+  cie[i] = Math.round(Y * 255);
+}
+for (let i = 0; i < 256; i++) {
+  const lin = cie[i] / 255;
+  const s = lin <= 0.0031308 ? 12.92 * lin : 1.055 * Math.pow(lin, 1 / 2.4) - 0.055;
+  toScreen[i] = Math.round(s * 255);
+}
+// rgbOrder do firmware: qual pino fisico recebe cada cor.
+const ORDER = [[0,1,2],[2,0,1],[1,2,0],[0,2,1],[1,0,2],[2,1,0]];
+
+function layout() {
+  const w = cv.parentElement.clientWidth - 36;
+  pitch = Math.max(3, Math.floor(w / W));
+  cv.width = W * pitch; cv.height = H * pitch;
+  cv.style.width = cv.width + 'px'; cv.style.height = cv.height + 'px';
+  // Mascara de uma celula: o LED redondo transparente no meio, o resto preto.
+  const m = document.createElement('canvas'); m.width = pitch; m.height = pitch;
+  const mc = m.getContext('2d');
+  mc.fillStyle = '#000'; mc.fillRect(0, 0, pitch, pitch);
+  mc.globalCompositeOperation = 'destination-out';
+  mc.beginPath(); mc.arc(pitch / 2, pitch / 2, pitch * 0.40, 0, Math.PI * 2); mc.fill();
+  mask = ctx.createPattern(m, 'repeat');
+  draw();
+}
+
+function draw() {
+  const raw = document.getElementById('raw').checked;
+  const ord = ORDER[rgbMode] || ORDER[0];
+  const d = img.data;
+  for (let i = 0, j = 0; i < W * H; i++, j += 3) {
+    const c = [fb[j], fb[j + 1], fb[j + 2]], o = [0, 0, 0];
+    for (let k = 0; k < 3; k++) o[ord[k]] = c[k];
+    for (let k = 0; k < 3; k++) d[i * 4 + k] = raw ? o[k] : toScreen[o[k]];
+    d[i * 4 + 3] = 255;
+  }
+  sctx.putImageData(img, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
+  // LED apagado: o encapsulamento escuro aparece de leve.
+  ctx.fillStyle = '#151517'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.drawImage(src, 0, 0, cv.width, cv.height);
+  ctx.fillStyle = mask; ctx.fillRect(0, 0, cv.width, cv.height);
+  if (document.getElementById('glow').checked) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.45;
+    ctx.filter = 'blur(' + (pitch * 0.7) + 'px)';
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(src, 0, 0, cv.width, cv.height);
+    ctx.filter = 'none'; ctx.globalAlpha = 1;
+  }
+}
+
+let frames = 0, fps = 0, lastT = performance.now();
+function fmt(k, v, cls) { return '<span><span class="k">' + k + '</span> <span class="' + (cls || 'v') + '">' + v + '</span></span>'; }
+function stats(s) {
+  document.getElementById('dev').textContent = 'firmware ' + s.firmware + ' ' + s.width + 'x' + s.height + ' em ' + s.device;
+  rgbMode = s.rgb_mode;
+  const t = s.total || {};
+  const st = s.settings || {};
+  document.getElementById('stats').innerHTML = [
+    fmt('link', s.active ? 'ativo' : 'sem dados (protetor de tela)', s.active ? 'ok' : 'warn'),
+    fmt('painel', fps + ' atualizacoes/s'),
+    fmt('quadros', s.rate.render_frames + '/s (' + (t.render_frames || 0) + ')'),
+    fmt('pacotes 32 B', s.rate.packages + '/s'),
+    fmt('zonas', s.rate.zones + '/s'),
+    fmt('serial ocupada', Math.round(s.link_busy * 100) + '%', s.link_busy > 0.9 ? 'warn' : 'v'),
+    fmt('fila no ESP32', s.queued + '/12', s.queued > 8 ? 'warn' : 'v'),
+    fmt('NACK', t.nacks || 0, t.nacks ? 'bad' : 'v'),
+    fmt('RX perdido', (t.rx_overflow || 0) + ' B', t.rx_overflow ? 'warn' : 'v'),
+    fmt('handshakes', t.handshakes || 0),
+    fmt('brilho', s.brightness + '/15 (PWM ' + s.lumval + '/255)'),
+    fmt('RGB', s.rgb_mode),
+    fmt('pacote USB', st.usb_package + ' B'),
+    fmt('refresh min.', st.min_refresh + ' Hz'),
+  ].join('');
+}
+
+function connect() {
+  const es = new EventSource('/stream');
+  es.addEventListener('fb', e => {
+    const b = atob(e.data);
+    for (let i = 0; i < b.length; i++) fb[i] = b.charCodeAt(i);
+    frames++; draw();
+  });
+  es.addEventListener('stats', e => stats(JSON.parse(e.data)));
+  es.onerror = () => { document.getElementById('dev').textContent = 'sem conexao com o emulador...'; };
+}
+setInterval(() => { const n = performance.now(); fps = Math.round(frames * 1000 / (n - lastT)); frames = 0; lastT = n; }, 1000);
+document.getElementById('glow').onchange = draw;
+document.getElementById('raw').onchange = draw;
+addEventListener('resize', layout);
+layout(); connect();
+</script>
+</body>
+</html>
