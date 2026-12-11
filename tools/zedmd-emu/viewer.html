@@ -117,7 +117,8 @@ function stats(s) {
 }
 
 function connect() {
-  const es = new EventSource('/stream');
+  // /stream no emulador, /zedmd/stream pelo painel web (fliperos.local/zedmd).
+  const es = new EventSource(location.pathname.replace(/\/?$/, '/') + 'stream');
   es.addEventListener('fb', e => {
     const b = atob(e.data);
     for (let i = 0; i < b.length; i++) fb[i] = b.charCodeAt(i);

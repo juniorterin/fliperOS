@@ -209,6 +209,12 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 # limpar o cache). A midia dos jogos o navegador confere a cada vez (ETag):
 # a arte nova de um scrape aparece, e a que nao mudou nao desce de novo.
 NO_STORE = "no-store"
+# O emulador do ZeDMD (tools/zedmd-emu), visto em /zedmd.
+ZEDMD_EMU_PORT = int(os.environ.get("ZEDMD_EMU_PORT", "8789"))
+ZEDMD_EMU_OFF = """<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>ZeDMD emulado</title>
+<style>body{background:#0b0b0c;color:#b8b8b8;font:14px/1.5 ui-monospace,Consolas,monospace;padding:32px}
+code{color:#e0e0e0}</style></head><body><p>O emulador do ZeDMD nao esta aberto.</p>
+<p>No gabinete, com a placa desligada: <code>python3 ~/zedmd-emu/zedmd-emu.py</code></p></body></html>"""
 MEDIA_CACHE = "private, no-cache"
 # A interface grafica do Setup: o painel usa os icones dos programas e a
 # fonte de pixel dela (/gui/icons/NOME.png, /gui/fonts/NOME.ttf).
@@ -5392,6 +5398,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_inline(full, ctype, NO_STORE, frame="SAMEORIGIN", extra=SIM_HEADERS)
         if url.path == "/lab":
             return self.lab_login(parse_qs(url.query))
+        if url.path in ("/zedmd", "/zedmd/", "/zedmd/stream"):
+            return self.zedmd_emu(url.path)
         if not url.path.startswith("/api/"):
             return self.send(404, {"error": "not found"})
         if url.path in ("/api/overlay/state", "/api/overlay/art", "/api/overlay/logo", "/api/overlay/idle",
@@ -6028,6 +6036,45 @@ class Handler(BaseHTTPRequestHandler):
         token = self.panel.sessions.create(LAB_USER, lab=key)
         cookie = "fliperos_session=%s; HttpOnly; SameSite=Lax; Path=/; Max-Age=%d" % (token, SESSION_HOURS * 3600)
         return self.send(302, b"", "text/plain", headers={"Location": "/#status", "Set-Cookie": cookie})
+
+    def zedmd_emu(self, path):
+        """fliperos.local/zedmd: a pagina do emulador do ZeDMD
+        (tools/zedmd-emu, na porta ZEDMD_EMU_PORT) pelo painel, com o login
+        dele. /zedmd/stream repassa os quadros (Server-Sent Events) enquanto a
+        pagina estiver aberta."""
+        if not self.panel.sessions.user(self.token()):
+            return self.send(302, b"", "text/plain", headers={"Location": "/"})
+        base = "http://127.0.0.1:%d" % ZEDMD_EMU_PORT
+        if not path.endswith("/stream"):
+            try:
+                with urllib.request.urlopen(base + "/", timeout=3) as res:
+                    page = res.read()
+            except OSError:
+                page = ZEDMD_EMU_OFF.encode()
+            return self.send(200, page, "text/html; charset=utf-8", headers={
+                "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                                           "style-src 'self' 'unsafe-inline'; connect-src 'self'"})
+        try:
+            res = urllib.request.urlopen(base + "/stream", timeout=10)
+        except OSError:
+            return self.send(503, {"error": "the ZeDMD emulator is not running"})
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.guard_headers("DENY")
+        self.end_headers()
+        try:
+            with res:
+                while True:
+                    chunk = res.read1(65536)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+        except OSError:
+            pass
+        return None
 
     def open_trackball(self):
         # Desligado por enquanto: so com FLIPEROS_WEB_TRACKBALL=1 (nenhum
