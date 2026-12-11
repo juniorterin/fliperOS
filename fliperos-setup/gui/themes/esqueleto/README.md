@@ -9,6 +9,11 @@ The theme API is in the FliperOS wiki, on the **Themes** page
 (`docs/wiki/Themes.md` in the FliperOS repository). This file is the tour of
 Esqueleto.
 
+Esqueleto is big. If this is your first theme, start with the **Theme
+tutorial** page of the wiki (`docs/wiki/Theme-tutorial.md`): it builds a small
+handheld-style theme from an empty folder in ten short steps, then come back
+here for the rest.
+
 ## What it has
 
 - **Three views** (Start, or Tab > Theme options > VIEW): **LIST** (the list and

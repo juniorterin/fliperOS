@@ -54,6 +54,7 @@ The Setup is **`fliperos-setup`**, written in Bash: a graphical carousel on the 
 | [Frontends](Frontends.md) | Which frontend, choosing the one that opens at boot, where FliperOS keeps your lists and favourites |
 | [FliperOS frontend](FliperOS-frontend.md) | The default game list: the system strip, three views, clones, RECENT and FAVOURITES, switch animations, the game menu, filters, the Tab menu, attract and commercial modes, the vertical monitor |
 | [Themes](Themes.md) | The frontend drawn by an HTML theme (beta): installing a `.fliperos-theme.zip`, the Esqueleto theme, making your own, the SDK |
+| [Theme tutorial](Theme-tutorial.md) | Making a theme step by step: a handheld-style home of systems with a settings gear, the games in a row, the Tab menu, coming back from a game, FliperOS's screens |
 | [Frontend controls](Frontend-controls.md) | The buttons, the controls guide, coin + Start to quit, coin + button 1 for the emulator menu, changing them, joypad guides |
 | [Physical media](Physical-media.md) | CDs, DVDs and cartridges (OSCR) in the frontend: play, rip to the folder, boot from media, the reader's firmware |
 | [Attract-Mode Plus](Attract-Mode-Plus.md) | The Arcadeflow theme, real game names, the romlists and their cleanup, the art lines, an emulator by hand |

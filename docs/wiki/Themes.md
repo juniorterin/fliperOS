@@ -33,6 +33,8 @@ To uninstall, delete the theme's folder in `themes`, or use **Delete a theme** i
 
 ## Making a theme
 
+**New to themes?** The [Theme tutorial](Theme-tutorial.md) builds a handheld-style theme from an empty folder, step by step: a home screen of systems with a SETTINGS gear, and the games in a row of pictures.
+
 The quickest start: **Setup > Games > Frontend > Themes > Copy a theme to make your own**, pick Esqueleto and give it a name. The copy goes to `themes/<your-name>/`, and you can edit it over the network with any text editor. Choose it in the same menu.
 
 While your theme is on screen, **saving a file reloads it** on the cabinet in a few seconds, at the same place in the list.
@@ -129,6 +131,16 @@ To share it, zip the folder. The zip may have `theme.json` at the top or everyth
 - **Up to 300 MB and 4000 files.**
 - **The browser is Chromium 87** (Qt 5.15). Modern JavaScript works (modules, async, classes). These CSS features do **not**: `:has()`, `aspect-ratio`, container queries and nested CSS.
 - **Call `fliperos.ready()` within 8 seconds** of opening. Without it FliperOS thinks the theme is broken and opens the next one: your choice, then the default, then the classic frontend.
+
+### Your screens, your way
+
+The theme decides what screens there are and what each button does on each of them. FliperOS gives the data, the buttons and the actions, never a layout. A handheld-style home with icons, a system page and a list of ROMs; a carousel; the systems down the side and the games across: all of them are the same lists drawn another way.
+
+- **The directions are yours.** `fliperos.input.on` gives `up`, `down`, `left`, `right` and the buttons; the theme moves through whatever it shows. It can let the person choose too, with a line of its own in Theme options (ROW or COLUMN, say), kept with `fliperos.settings`.
+- **A settings icon is the Tab menu.** An icon or a row that calls `fliperos.menu.open()` opens the same menu as Tab. Without a game under the cursor, pass `game: null` (see [The Tab menu](#the-tab-menu)).
+- **These stay the same in every theme**, and the theme only opens or shows them: the Tab menu, the game menu, [FliperOS's screens](#link-party-and-physical-media) (the link's waiting room, a disc) and the 3-second Esc that always leaves. The system settings (video, sound, network) stay in the Setup, outside the theme; `fliperos.exit()` closes the frontend and goes back to FliperOS's menu.
+
+The [Theme tutorial](Theme-tutorial.md) does all of this, with systems in a column and the games in a row.
 
 ## The SDK
 
@@ -274,6 +286,8 @@ const r = await fliperos.menu.open({
 });
 // r: {action, changed, frontend, refresh, keep, say}
 ```
+
+With `game: null` (a home screen, a settings icon, a system without games) the menu opens on Frontend options. The Game options lines are still listed at the top, but do nothing, as in the classic frontend in a system without games. FliperOS puts **Theme sounds** after your lines.
 
 `fliperos.menu.controls()` opens **Frontend controls** by itself (the same screen as the menu's FRONTEND CONTROLS): what each panel control, joypad button and key does, the game shortcuts (EXIT GAME, EMULATOR MENU, OSD MENU) and the guide's layout. While it is open, FliperOS reads the controls and the keyboard (the next one pressed is the one picked) and the menu draws what it sends in the `controls` event `{screen}` (`{overlay, ov, view}`; on leaving, `screen: null` and `leave`: `"options"` or `"guide"`). When it closes, `r.controls` is `true` and `r.guide` says to show the guide now (the first time). Read `fliperos.controls()` again afterwards: the guide may have changed.
 
