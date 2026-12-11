@@ -169,10 +169,19 @@ def frame(fe, now=None):
     draws): drawn again while a draw asks for one it did not have."""
     import feview
     # (the "+" page's arcade info comes in a thread: the page waits for its fetch too)
-    for _ in range(500):
+    for _ in range(3000):          # (up to 60 s: the Arcade Database online is slow)
         if not (isinstance(fe.ov, dict) and fe.ov.get("loading")):
             break
         time.sleep(0.02)
+    # (the trophy's list comes in a thread too: the page waits for it, and the
+    # list opens on the frame it came, as the classic one's cheevos_tick)
+    wait = getattr(fe, "cheevos_wait", None)
+    if wait is not None:
+        for _ in range(3000):
+            if not wait.get("loading"):
+                break
+            time.sleep(0.02)
+        fe.cheevos_tick()
     # (and the achievements badge: the draw asks fecheevos for a hash or a list
     # in a thread, the page waits for its fetch: drawn again once it is known)
     cheevos = getattr(fe, "cheevos", None)
@@ -339,7 +348,12 @@ def send_tree(host):
                         % (copy, rel, copy) for rel, copy in FROZEN.items()).format(REMOTE)
               # (without the saved lists: both read the frozen disk, not a list another
               # process saved; one came ungrouped from the tube's frontend)
-              + " && rm -rf {0}/cache-fliperos/lists".format(REMOTE), check=True)
+              + " && rm -rf {0}/cache-fliperos/lists".format(REMOTE)
+              # (and without the Setup's last answer of the systems and filters: the
+              # page's backend asks again at once, the classic one only later; a
+              # system added in between was on one side only)
+              + " && rm -f {0}/cache-fliperos/frontend-systems {0}/cache-fliperos/frontend-filters".format(REMOTE),
+        check=True)
 
 
 def fetch_refs(host, out):
