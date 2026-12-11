@@ -149,3 +149,4 @@
 146	7da3bde42c0c5ced5894f19f5c98f82e46d41449	323dd07c9f39b2c129186a4eae968219e6c8b914614741cad78cd9c3f4744fde	no	The Matchmaker in HTML themes, and server refusals no longer lost
 147	431a440baf549a824806fe652d580fe1a2492f34	ca8e4d9c598a594cb2d555c9872c226e104bf716cd33dc1be17b43414a965a38	no	Retrowave LED marquee, SNES parties, and a party that drops mid-game
 148	f542792e91dae3b50e3c7bd263148426e4f7c9cc	4f121e42b743fbc87ec91057424f52369280bbdc06eee9fca85cea2dd130a85e	no	Neo Geo Launcher, the first recomp, and games in an empty folder show up
+149	f797ead7e4552fde3e571918f992e87de67bd458	f0964323ceec1cb634df7757185c1d4c2bef50999de4e6f0fb10c1a340222036	no	PowerVR flicker filter, and the SONAR and Frontend controls in HTML themes
