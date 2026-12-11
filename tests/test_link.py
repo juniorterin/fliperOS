@@ -1307,6 +1307,15 @@ class NetplayTests(unittest.TestCase):
         self.assertIsNone(felink.netplay_profile("retroarch/mame2010", "xmen", "4", 2))
         # Fora do FBNeo nao ha lista de sets: o nome nao importa.
         self.assertIsNotNone(felink.netplay_profile("retroarch/snes9x", "gaiaone", "4", 2, self.SETS))
+        # Um console sem o numero de jogadores na lista (a softlist do SNES:
+        # 1877 de 1880 no gabinete): dois, como no Dreamcast. Online (um
+        # controle por gabinete) ha party; no cabo, com dois controles, cabe aqui.
+        prof = felink.netplay_profile("retroarch/snes9x", "sbombman", None, 1)
+        self.assertEqual((prof["max"], prof["players"], prof["late"]), (2, 2, True))
+        self.assertIsNotNone(felink.netplay_profile("retroarch/snes9x", "sbombman", "", 1))
+        self.assertIsNone(felink.netplay_profile("retroarch/snes9x", "sbombman", None, 2))
+        # Nos cores de arcade o set traz o numero: sem ele, nada.
+        self.assertIsNone(felink.netplay_profile("retroarch/fbneo", "xmen", None, 1, self.SETS))
 
     def test_naomi_and_atomiswave_get_flycast_ggpo_one_player_per_cabinet(self):
         for system in ("naomi", "naomi2", "atomiswave"):

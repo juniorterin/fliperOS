@@ -63,6 +63,11 @@ PORT_NETPLAY = 55435
 PORT_GGPO = 19713
 GGPO_SYSTEMS = ("naomi", "naomi2", "atomiswave", "dreamcast")
 DC_PLAYERS = 2          # um jogo do Dreamcast sem o numero de jogadores na lista: dois
+# Um console do RetroArch sem o numero de jogadores na lista (quase todos: os
+# nomes da softlist do SNES nao trazem): dois, como no Dreamcast; sem isso nao
+# havia party. Nos cores de arcade (os sets trazem o numero) continua nenhuma.
+CONSOLE_PLAYERS = 2
+ARCADE_CORES = ("fbneo", "fbalpha", "mame", "hbmame", "ume")
 DC_PARTY_CONFIG = ("config:PerGameVmu=no,config:Dreamcast.Region=1,config:Dreamcast.Broadcast=0,"
                    "config:Dreamcast.Language=1,network:ISPUsername=flycast1")
 # Os aparelhos das portas tambem entram na conferencia (os dados de cada VMU
@@ -1504,9 +1509,13 @@ def netplay_profile(system_key, name, players, local, sets=None):
     try:
         n = int(players)
     except (TypeError, ValueError):
-        if (system_key or "").split("/")[0] != "dreamcast":
+        top, _, core = (system_key or "").partition("/")
+        if top == "dreamcast":
+            n = DC_PLAYERS
+        elif top == "retroarch" and core and not core.startswith(ARCADE_CORES):
+            n = CONSOLE_PLAYERS
+        else:
             return None
-        n = DC_PLAYERS
     if (system_key or "").split("/")[0] in GGPO_SYSTEMS:
         if n < 2:
             return None
