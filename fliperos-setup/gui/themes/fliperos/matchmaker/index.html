@@ -1,0 +1,63 @@
+<!doctype html>
+<!--
+  The FliperOS Matchmaker in the default theme. The Matchmaker itself runs in
+  FliperOS (gui/uimm.py, the classic program without a screen): it sends its
+  state in the "mm" event and this page draws it with the classic drawings
+  (view.js and mmview.js), pixel for pixel. The controls, the sounds, the
+  music and the network are FliperOS's. docs/wiki/Themes.md, "The Matchmaker part".
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FliperOS Matchmaker</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #0b0b12; overflow: hidden; }
+  canvas { display: block; image-rendering: pixelated; }
+  @font-face { font-family: FliperOSCard; src: url("/fonts/DejaVuSans-Bold.ttf"); font-weight: bold; }
+</style>
+</head>
+<body>
+<canvas id="screen" width="320" height="240"></canvas>
+<script src="/sdk/fliperos.js"></script>
+<script src="/sdk/pixel/assets.js"></script>
+<script src="/sdk/pixel/pg.js"></script>
+<script src="/sdk/pixel/theme.js"></script>
+<script src="/sdk/pixel/view.js"></script>
+<script src="/sdk/pixel/mmview.js"></script>
+<script src="mm.js"></script>
+<script>
+(async function () {
+  "use strict";
+  const canvas = document.getElementById("screen");
+  const boot = await fliperos.start();
+  if (boot.screen && boot.screen.vertical) {
+    T.set_orientation(boot.screen.orientation);
+    canvas.width = T.WIDTH; canvas.height = T.HEIGHT;
+  }
+  const back = new PG.Surface(T.WIDTH, T.HEIGHT, true);
+  back.canvas = canvas;
+  back.ctx = canvas.getContext("2d", { alpha: false });
+  back.ctx.imageSmoothingEnabled = false;
+  const mm = MM.state({ back });
+  mm.vertical = !!(boot.screen && boot.screen.vertical);
+  window.mm = mm;          // (the state, for a look in the browser's console)
+  // The state: the first event brings all of it, the next ones what changed.
+  let got = false;
+  fliperos.on("mm", msg => { MM.apply(mm, msg); got = true; });
+  // A PC browser (fliperos.input.press): the key goes to the Matchmaker.
+  fliperos.input.on(ev => { if (ev.type === "press") fliperos.call("matchmaker", { op: "key", action: ev.action }).catch(() => {}); });
+  await T.load_logos();
+  await MMV.preload();
+  let readySent = false;
+  function frame() {
+    if (got) {
+      MM.draw(mm, mm.clock());
+      if (!readySent) { readySent = true; fliperos.ready(); }
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})().catch(e => fliperos.log("matchmaker: " + (e && e.stack || e)));
+</script>
+</body>
+</html>

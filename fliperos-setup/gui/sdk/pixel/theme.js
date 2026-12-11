@@ -692,7 +692,9 @@
     if (name === "stars7") return new Stars(null, true);
     const names = Object.keys(BG.KINDS).filter(n => n !== exclude);
     const chosen = BG.KINDS[name] ? name : names[Math.floor(Math.random() * names.length)];
-    return new BG.KINDS[chosen](random(Math.floor(Math.random() * 2 ** 30)));
+    const bg = new BG.KINDS[chosen](random(Math.floor(Math.random() * 2 ** 30)));
+    bg.name = chosen;
+    return bg;
   };
 
   Object.assign(root, { T, W, tiny, BG });

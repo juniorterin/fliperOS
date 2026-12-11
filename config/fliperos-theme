@@ -61,9 +61,9 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 SUFFIX = ".fliperos-theme.zip"
 ERROR_SUFFIX = ".erro.txt"
 API = 1                     # a versao da API (o SDK fliperos.js) que este sistema fala
-# So o frontend tem tema: o Matchmaker e o menu do Setup sao sempre os do
-# FliperOS. O "parts" do theme.json fica (um tema diz a pagina dele).
-PARTS = ("frontend",)
+# As partes com tema: o frontend e o FliperOS Matchmaker (o menu do Setup e
+# sempre o do FliperOS). Um tema sem a parte usa a do tema padrao (DEFAULT).
+PARTS = ("frontend", "matchmaker")
 DEFAULT = "fliperos"        # o tema padrao: a reserva de todas as partes
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 SCREENS = ("320x240", "native")

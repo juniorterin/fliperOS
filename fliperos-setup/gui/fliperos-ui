@@ -9,7 +9,7 @@ ativo, mostrada pela casca (gui/fliperos-ui-shell, um Qt WebEngine no KMS),
 que este processo abre e fecha: fecha antes de um jogo e abre de novo depois.
 A pagina fala com ele pelo servidor do gui/uiserver.py (127.0.0.1, so ela).
 
-  fliperos-ui [frontend] [--headless] [--theme ID]
+  fliperos-ui [frontend|matchmaker] [--headless] [--theme ID] [--join|--game|--host|--ft ...]
 
 O tema de cada parte e o do ~/.config/fliperos/themes.json (config/fliperos-theme);
 um tema que nao abre (sem fliperos.ready() em READY_WAIT) da lugar ao padrao e
@@ -28,6 +28,7 @@ import importlib.util
 import json
 import os
 import queue
+import re
 import signal
 import subprocess
 import sys
@@ -40,7 +41,8 @@ sys.path.insert(0, HERE)
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import fedmd  # noqa: E402  (o selo DMD dos jogos com cena do ArcadeDMD)
 
-PARTS = ("frontend",)          # so o frontend tem tema (o Matchmaker e o menu do Setup nao)
+# As partes com tema: o frontend e o FliperOS Matchmaker (o menu do Setup nao).
+PARTS = ("frontend", "matchmaker")
 FPS = 60
 READY_WAIT = float(os.environ.get("FLIPEROS_UI_READY_WAIT", "8"))
 EXIT_FALLBACK = 75             # o fliperos-session abre o frontend em pygame
@@ -156,6 +158,10 @@ class ThemeSounds:
 
 # ── O backend ───────────────────────────────────────────────────────
 
+class Stop(Exception):
+    """O backend parou (o SIGTERM, o tema que nao abre): o laco do Matchmaker sai."""
+
+
 class Backend:
     def __init__(self, args):
         self.args = args
@@ -183,8 +189,16 @@ class Backend:
             orientation = ""
         self.orientation = os.environ.get("FLIPEROS_FE_ORIENTATION", orientation)
         self.vertical = self.orientation in ("vertical-cw", "vertical-ccw")
-        self.input = feinput.Input(pygame, feinput.load_binds(pygame, cfg.get("controls")))
-        self.lib = fedata.Library()
+        # O Matchmaker (gui/uimm.py): a classe dele roda aqui sem tela, com os
+        # controles, a biblioteca, os sons e a musica dele; o backend so serve
+        # a pagina (o retrato no evento "mm", a cada quadro, em tick).
+        self.mm = None
+        if self.part == "matchmaker":
+            self.mm = self.matchmaker()
+            self.input, self.lib = self.mm.input, self.mm.lib
+        else:
+            self.input = feinput.Input(pygame, feinput.load_binds(pygame, cfg.get("controls")))
+            self.lib = fedata.Library()
         self.media_index = fedata.web.MediaIndex()
         self.feview = None         # o desenho do frontend classico (os logotipos dos sistemas: sys_file)
         self.scraping = None       # o id do jogo que o scrape busca agora
@@ -301,6 +315,8 @@ class Backend:
             return True
 
     def open_sound(self):
+        if self.mm is not None:
+            return                  # os sons e a musica sao os do Matchmaker
         files = {}
         music_dir = ""
         if self.theme:
@@ -1253,9 +1269,19 @@ class Backend:
         if call == "flow" and a.get("op") == "act" and not os.environ.get("FLIPEROS_UI_DEV"):
             # As teclas das telas do FliperOS vem do backend; da pagina, so num PC.
             raise PermissionError("flow: the keys of FliperOS's screens come from the controller")
+        if call == "matchmaker" and not (os.environ.get("FLIPEROS_UI_DEV") or self.headless):
+            # As teclas do Matchmaker vem do controle dele; da pagina, so num PC.
+            raise PermissionError("matchmaker: the keys come from the controller")
 
     def dispatch(self, call, a):
         self.guard(call, a)
+        if call == "matchmaker":
+            # {op: "key", action}: uma tecla da pagina num PC (fliperos.input.press).
+            action = a.get("action")
+            if self.mm is None or a.get("op") != "key" or not isinstance(action, str)                     or not re.fullmatch(r"[a-z0-9_:]{1,24}", action):
+                raise ValueError("matchmaker")
+            self.mm_keys.append(action)
+            return True
         if call == "ready":
             if not self.ready:
                 log("theme %s ready in %.2f s" % (self.theme["id"], time.monotonic() - self.shell_started))
@@ -1679,7 +1705,80 @@ class Backend:
             out["bios"] = {"right": right, "color": color, "pct": pct, "info": info}
         return out
 
+    # ── O Matchmaker (a parte matchmaker) ──
+    def matchmaker(self):
+        """A classe do Matchmaker sem tela (uimm.headless), com os argumentos
+        dele (--join, --game, --host, --ft)."""
+        import uimm
+        self.uimm = uimm
+        prog = self.fefront.matchmaker_module()
+        mm = uimm.headless(prog, self)(prog.parser().parse_args(self.args.mm_args))
+        uimm.LOGO_KEY = self.logo_key
+        uimm.GUIDE = self.guide_of
+        self.mm_diff = uimm.Diff()
+        self.mm_ws = None
+        self.mm_keys = []
+        # As teclas da pagina num PC (FLIPEROS_UI_DEV, o --headless): as acoes
+        # entram no laco do Matchmaker como as do controle.
+        poll = mm.input.poll
+
+        def polled():
+            acts = poll()
+            if self.mm_keys:
+                acts, self.mm_keys = list(acts) + self.mm_keys, []
+            return acts
+        mm.input.poll = polled
+        return mm
+
+    def tick(self):
+        """Um quadro do Matchmaker: as chamadas da pagina, o retrato que mudou
+        (inteiro para uma pagina nova) e a casca. Sem o backend rodando (o
+        SIGTERM, o tema que nao abre), o Matchmaker para (Stop)."""
+        now = time.monotonic()
+        while True:
+            try:
+                ws, msg = self.calls.get_nowait()
+            except queue.Empty:
+                break
+            self.handle(ws, msg)
+        with self.ws_lock:
+            ws = self.ws
+        if ws is not None:
+            full = ws is not self.mm_ws
+            if full:
+                self.mm_ws = ws
+                self.mm_diff = self.uimm.Diff()
+            try:
+                msg = self.uimm.frame(self.mm, self.mm_diff, full=full)
+            except Exception as e:
+                log("matchmaker snapshot:", "%s: %s" % (type(e).__name__, e))
+                msg = None
+            if msg:
+                self.event("mm", **msg)
+        self.check_shell(now)
+        if self.reload_wanted:
+            how, self.reload_wanted = self.reload_wanted, None
+            self.reload_theme(how)
+        if not self.running:
+            raise Stop()
+
+    def run_matchmaker(self):
+        self.scan_themes()
+        mm = self.mm
+        mm.web_ready = True
+        self.open_shell()
+        rc = 0
+        try:
+            rc = mm.run() or 0
+        except Stop:
+            pass
+        finally:
+            self.close()
+        return self.rc or rc
+
     def run(self):
+        if self.mm is not None:
+            return self.run_matchmaker()
         clock = self.pg.time.Clock()
         self.scan_themes()
         self.start_background()
@@ -1762,7 +1861,10 @@ def main():
     ap.add_argument("--theme", default="", help="este tema (sem mudar o escolhido)")
     ap.add_argument("--media", action="store_true",
                     help="o boot pela midia (o launcher physical): a tela que pede o disco")
-    args = ap.parse_args()
+    # Os do Matchmaker (fliperos-matchmaker --help) passam para ele.
+    args, args.mm_args = ap.parse_known_args()
+    if args.mm_args and args.part != "matchmaker":
+        ap.error("unrecognized arguments: %s" % " ".join(args.mm_args))
     if not args.headless and not os.path.exists(SHELL):
         return EXIT_FALLBACK
     try:

@@ -5,12 +5,13 @@
   "author": "FliperOS",
   "api": 1,
   "parts": {
-    "frontend": "frontend/index.html"
+    "frontend": "frontend/index.html",
+    "matchmaker": "matchmaker/index.html"
   },
   "screen": "320x240",
   "vertical": true,
   "description": {
-    "en": "The FliperOS frontend as it always was, drawn by the graphics card: the same screens, pixel for pixel.",
-    "pt": "O frontend do FliperOS de sempre, desenhado pela placa de video: as mesmas telas, pixel a pixel."
+    "en": "The FliperOS frontend and Matchmaker as they always were, drawn by the graphics card: the same screens, pixel for pixel.",
+    "pt": "O frontend e o Matchmaker do FliperOS de sempre, desenhados pela placa de video: as mesmas telas, pixel a pixel."
   }
 }

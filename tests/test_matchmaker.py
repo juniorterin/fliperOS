@@ -680,6 +680,49 @@ class ProgramTests(unittest.TestCase):
         mm.tick(time.monotonic())
         self.assertEqual((mm.screen, mm.offline), ("offline", "refused"))
 
+    def test_a_refusal_before_the_list_is_not_lost(self):
+        # The refusal came while CONNECTING (or the guide) was on the screen:
+        # the warning comes when the list does, not never (the person stayed on
+        # the list without the online and without knowing why).
+        mm = self.make()
+        mm.screen, mm.offline = "offline", "server"
+        self.online.state["status"] = "refused"
+        self.online.changed.set()
+        mm.tick(time.monotonic())
+        self.assertEqual(mm.offline, "server")
+        mm.screen = "home"
+        mm.tick(time.monotonic())
+        self.assertEqual((mm.screen, mm.offline), ("offline", "refused"))
+
+    def test_a_late_hello_is_tried_again(self):
+        # {"t": "error", "code": "hello"}: the server did not get the hello in
+        # time (it was restarting): a fall like any other, not a refusal for good.
+        import feonline
+        import fews
+
+        class Ws:
+            def __init__(self, answer):
+                self.answer = answer
+
+            def send(self, text):
+                pass
+
+            def recv(self, timeout=None):
+                return json.dumps(self.answer)
+
+            def close(self):
+                pass
+        for code, refused in (("hello", False), ("banned", True)):
+            o = feonline.Online("KIWI", url="ws://x/ws", secret="0" * 64,
+                                connect=lambda u, c=code: Ws({"t": "error", "code": c}))
+            if refused:
+                self.assertFalse(o._session())
+                self.assertEqual(o.snapshot()["status"], "refused")
+            else:
+                with self.assertRaises(fews.Closed):
+                    o._session()
+                self.assertEqual(o.snapshot()["status"], "connecting")
+
     # ── Everyone online on the newest update ──
     def make_updating(self, need, run=None):
         """The Matchmaker on a cabinet that lacks an update (need: what the

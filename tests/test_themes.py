@@ -981,6 +981,44 @@ class MenuTests(unittest.TestCase):
         self.assertIn('PG.image.prune(keep);', app)
 
 
+class MatchmakerPartTests(unittest.TestCase):
+    """O FliperOS Matchmaker num tema (a parte matchmaker): a classe dele roda
+    sem tela no fliperos-ui (gui/uimm.py) e a pagina so desenha o retrato."""
+
+    def test_the_part_is_offered_everywhere(self):
+        ui = (GUI / 'fliperos-ui').read_text()
+        self.assertIn('PARTS = ("frontend", "matchmaker")', ui)
+        self.assertIn('PARTS = ("frontend", "matchmaker")', (ROOT / 'config/fliperos-theme').read_text())
+        man = json.loads((SYSTEM_THEMES / 'fliperos/theme.json').read_text())
+        self.assertEqual(man['parts']['matchmaker'], 'matchmaker/index.html')
+        page = (SYSTEM_THEMES / 'fliperos/matchmaker/index.html').read_text()
+        for src in ('/sdk/fliperos.js', '/sdk/pixel/view.js', '/sdk/pixel/mmview.js', 'mm.js'):
+            self.assertIn('<script src="%s"></script>' % src, page)
+        self.assertIn('fliperos.on("mm", msg => { MM.apply(mm, msg); got = true; });', page)
+        session = (ROOT / 'config/fliperos-session').read_text()
+        self.assertIn('[[ $_name == matchmaker ]] && ui=(matchmaker)', session)
+
+    def test_the_backend_runs_the_matchmaker_loop(self):
+        ui = (GUI / 'fliperos-ui').read_text()
+        # Os controles, a biblioteca, os sons: os do Matchmaker, nao outros.
+        self.assertIn('self.input, self.lib = self.mm.input, self.mm.lib', ui)
+        self.assertIn('return                  # os sons e a musica sao os do Matchmaker', ui)
+        # Cada quadro (present) manda o que mudou; uma pagina nova, tudo.
+        self.assertIn('msg = self.uimm.frame(self.mm, self.mm_diff, full=full)', ui)
+        self.assertIn('args, args.mm_args = ap.parse_known_args()', ui)
+        mm = (GUI / 'uimm.py').read_text()
+        self.assertIn('backend.tick()', mm)
+        self.assertIn('backend.close_shell()', mm)
+        # As teclas da pagina so num PC (FLIPEROS_UI_DEV ou --headless).
+        self.assertIn('if call == "matchmaker" and not (os.environ.get("FLIPEROS_UI_DEV") or self.headless):', ui)
+
+    def test_the_snapshot_carries_the_background(self):
+        self.assertIn('out["bg"] = getattr(getattr(mm, "bg", None), "name", None)', (GUI / 'uimm.py').read_text())
+        js = (SYSTEM_THEMES / 'fliperos/matchmaker/mm.js').read_text()
+        self.assertIn('if (value && !mm.frozen && (!mm.bg || mm.bg.name !== value)) mm.bg = BG.pick(value);', js)
+        self.assertIn('if (!mm.early && mm.screen !== "home" && !MMV.SCREENS[mm.screen]) return;', js)
+
+
 class GuideFootTests(unittest.TestCase):
     """O pe do guia dos controles (o atalho do menu na tela e a tecla do Tab)
     no HTML: o fliperos-ui manda as dicas do feview, e o view.js as desenha

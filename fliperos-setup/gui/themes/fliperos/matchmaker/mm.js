@@ -151,6 +151,10 @@
       mm.raw[k] = v;
       const value = decode(mm, v);
       if (SETS.includes(k)) mm[k] = new Set(value || []);
+      else if (k === "bg") {
+        // Python's background (stars, snow...): the same kind here (the screenshots keep theirs).
+        if (value && !mm.frozen && (!mm.bg || mm.bg.name !== value)) mm.bg = BG.pick(value);
+      }
       else if (k === "intro") {
         // The romlist switch: the screen before is the last one drawn here.
         if (value && (!mm.intro || mm.intro.start !== value.start)) {
@@ -165,6 +169,9 @@
   // ── A frame: fliperos-matchmaker's Matchmaker.draw ──
   MM.draw = function (mm, now) {
     const back = mm.back;
+    // A screen with no drawing (the Matchmaker closing: no screen any more):
+    // the last frame stays.
+    if (!mm.early && mm.screen !== "home" && !MMV.SCREENS[mm.screen]) return;
     const t = now - mm.start;
     if (mm.early) {
       mm.abs_now = now;

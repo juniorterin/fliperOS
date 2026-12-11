@@ -304,6 +304,10 @@ class Online:
         ws.send(json.dumps({"t": "hello", "v": PROTOCOL, "secret": self.secret, "nick": self.nick,
                             "conn": conn_type(), "level": update_level()}))
         first = json.loads(ws.recv(timeout=10) or "{}")
+        if first.get("t") == "error" and first.get("code") == "hello":
+            # O cumprimento nao chegou a tempo (o servidor reiniciando, a rede
+            # lenta): passa, e a conexao tenta de novo como numa queda.
+            raise fews.Closed("hello")
         if first.get("t") == "error":
             # update: o servidor so deixa entrar quem esta no update mais novo
             # ("need"); o Matchmaker atualiza o gabinete e volta.

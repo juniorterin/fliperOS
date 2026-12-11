@@ -4,7 +4,7 @@ FliperOS comes with **Esqueleto**, the example theme: it does everything the def
 
 ## Turning it on
 
-**Setup > Games > Frontend > Themes > Engine** picks **HTML themes (beta)** or **Classic**. In the [web panel](Web-panel.md) it is **Setup > Games > Themes**. It counts the next time the frontend opens.
+**Setup > Games > Frontend > Themes > Engine** picks **HTML themes (beta)** or **Classic**. In the [web panel](Web-panel.md) it is **Setup > Games > Themes**. It counts the next time the frontend or the Matchmaker opens.
 
 The engine needs the Qt WebEngine packages. They come with the ISO and with the System Update. Without them the item says so.
 
@@ -107,7 +107,7 @@ To share it, zip the folder. The zip may have `theme.json` at the top or everyth
 | `id` | The folder name on the cabinet: lowercase letters, digits and `-`, up to 40. Not `fliperos` (the default theme). A theme with the `id` of one that comes with FliperOS takes its place. |
 | `name`, `version`, `author` | Shown in the Setup and the web panel. |
 | `api` | The SDK version the theme was written for. Today it is `1`. A newer number is refused until the cabinet is updated. |
-| `parts` | The page of the theme: `frontend`. Only the frontend has themes; the Matchmaker and the Setup menu always look the same. |
+| `parts` | The pages of the theme: `frontend` and `matchmaker` (the [FliperOS Matchmaker](#the-matchmaker-part)). A theme without the `matchmaker` page opens the default theme's one there. The Setup menu always looks the same. |
 | `screen` | `320x240` (default): the page is 320x240 and the cabinet scales it to the tube with sharp pixels. `native`: the page is the size of the screen mode. |
 | `vertical` | `true` if the theme also works on a [vertical monitor](Monitors.md), where the page is 240x320. Without it, a vertical cabinet opens a theme that does (Esqueleto). |
 | `sounds` | Your sounds for the events `move`, `enter`, `back`, `open`, `close` and `alert`. With the theme's **Theme sounds** option on (the default) they play instead of the frontend sounds, at the volume set in Frontend sounds. |
@@ -350,6 +350,17 @@ Every screen also has `boot` (`true` in the boot from media). `fliperos.flow.act
 - `fliperos.library.scrape(id, auto)` looks the game's art up on the internet, through FliperOS. With `auto`, only what is missing, and not again for 30 days: the default theme does it for a game left under the cursor. The `scraped` event says when it ends.
 - `fliperos.exit()` closes the frontend. `fliperos.log(text)` writes to `/opt/fliperos/logs/fliperos-ui.log`, where the page's errors go too.
 - `fliperos.call(name, args)` is the plain call to the backend that all of the above use; the only one meant for themes directly is `"frontend"` (see [Remembering where it was](#remembering-where-it-was)). `fliperos.api` is the SDK version and `fliperos.boot` the `boot` object.
+
+### The Matchmaker part
+
+The `matchmaker` page draws the [FliperOS Matchmaker](Matchmaker.md). Unlike the frontend, the Matchmaker does not run in the page: the classic program runs in FliperOS without a screen (`gui/uimm.py`), with its controls, sounds, music, network and games, and sends what it would draw. The page only draws it. `boot.part` is `"matchmaker"`.
+
+- `fliperos.on("mm", msg => ...)`: the Matchmaker's state, `{set: {field: value}, games: {id: game}, now}`. The first event of a page brings every field; the next ones only the fields that changed. A game comes once in `games` (pygame's fields: `Name`, `Title`, `Year`, `Players`...) and, inside `set`, as `{"$g": id}`. `{"$inf": 1}` is an endless time (JSON has no infinity). `now` is FliperOS's clock (seconds) when the event left: count the time of the animations from it. `set.bg` is the background FliperOS picked (`stars`, `snow`, `water`, `fire`, `smoke`).
+- The fields are the classic Matchmaker's own (`screen`: `home`, `checking`, `offline`, `lobby`, `room`, `transfer`, `swipe`, `result`, `restore`, `updating`, `updated`; `overlay`, `card`, `message`, `duel`, `rows`, `cursor`...). The default theme's `matchmaker/mm.js` turns them into the drawing of `gui/mmview.py` with `/sdk/pixel/mmview.js`, pixel for pixel: the easy way to a Matchmaker of your own is to copy it and change the drawing.
+- The keys go to the Matchmaker straight from the controller, never through the page. In a PC browser (`FLIPEROS_UI_DEV`), `fliperos.input.press(action)` also sends the key to the Matchmaker (`fliperos.call("matchmaker", {op: "key", action})`).
+- Call `fliperos.ready()` after the first frame drawn. When the Matchmaker opens a game the page closes; it opens again when the game ends and gets everything in its first event.
+
+To try it without other players, `tools/matchmaker/bots.py` runs a local Matchmaker server and make-believe cabinets that follow a script (rooms with people, open parties, knocks, duel cards, fist bumps, players leaving); point the Matchmaker at it with `FLIPEROS_MATCHMAKER_URL=ws://127.0.0.1:8080/ws`.
 
 ## Everything a theme can show
 

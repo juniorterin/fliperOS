@@ -1568,6 +1568,7 @@
     result: draw_result, restore: draw_restore };
   const OVERLAYS = { leave: draw_leave, knock: draw_knock, ft: draw_ft, report: draw_report, player: draw_player };
   MMV.OVERLAYS = OVERLAYS;
+  MMV.SCREENS = SCREENS;
 
   // A frame of the screens from here (mmview.draw): the background, the
   // screen, what the frontend puts on top (draw_top), the questions and the 3 2 1.

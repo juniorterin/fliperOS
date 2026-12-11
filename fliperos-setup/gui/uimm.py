@@ -225,6 +225,9 @@ def snapshot(mm, now, encode=None):
         lib = getattr(mm, "lib", None)
         hidden = len(call(lib.hidden, default=())) if lib is not None and hasattr(lib, "hidden") else None
     out["hidden_count"] = hidden
+    # O fundo sorteado (stars, snow...): a pagina desenha o mesmo, e de novo
+    # quando ele troca (uma pagina nova, a volta de um jogo, nao sorteia outro).
+    out["bg"] = getattr(getattr(mm, "bg", None), "name", None)
     out["controls_view"] = call(controls_view, mm) if getattr(mm, "overlay", None) == "controls" else None
     out["room"] = enc(call(mm.room, default=[]))
     out["music_quiet"] = bool(call(mm.music_bar_quiet, default=False))
@@ -320,29 +323,49 @@ class Diff:
 
 
 def headless(prog, backend):
-    """A classe do Matchmaker sem tela: a casca do HTML no lugar da janela."""
+    """A classe do Matchmaker sem tela: a casca do HTML no lugar da janela.
+    backend: o do gui/fliperos-ui (open_shell, close_shell, video_init e
+    tick, chamado a cada quadro no lugar do present)."""
 
     class Headless(prog.Matchmaker):
         HEADLESS = True
+        web_ready = False          # o backend liga quando o servidor e o tema estao prontos
 
         def open(self):
             # A janela e a casca do HTML: ela abre (ou volta depois do jogo).
+            # O video do SDL e so o dos controles (o driver evdev do backend);
+            # o jogo o fechou (close), ele abre de novo.
             self.window = None
-            if backend is not None and getattr(self, "web_ready", False):
+            if backend is None:
+                return
+            if not self.pg.display.get_init():
+                backend.video_init()
+            if self.web_ready:
                 backend.open_shell()
 
         def close(self):
-            if backend is not None:
-                backend.close_shell()
+            # O jogo vai abrir: a casca fecha e o teclado do console fica para ele.
+            if backend is None:
+                return
+            backend.close_shell()
+            try:
+                self.pg.display.quit()
+            except self.pg.error:
+                pass
 
         def present(self):
-            pass
+            # Um quadro pronto: o retrato vai para a pagina, e o backend atende
+            # as chamadas dela e confere a casca.
+            if backend is not None:
+                backend.tick()
 
         def splash(self):
             self.pg.event.pump()
+            if backend is not None and self.web_ready:
+                backend.tick()
 
         def draw(self, now):
-            # Nada a desenhar: o backend tira o retrato (uimm.snapshot) depois do quadro.
+            # Nada a desenhar: o backend tira o retrato (uimm.snapshot) no present.
             self.abs_now = now
 
     return Headless

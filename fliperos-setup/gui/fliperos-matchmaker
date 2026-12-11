@@ -1119,6 +1119,10 @@ class Matchmaker(fefront.Frontend):
             self.offline, self.offline_choice = result if result in self.mmv.OFFLINE_TEXT else "server", 0
             self.screen = "offline"
             return
+        if self.online is not None and not self.online_given and self.status() == "refused":
+            # TRY AGAIN depois de uma recusa: a conexao recusada ja parou; uma nova.
+            self.online.stop()
+            self.online = None
         if self.online is None and not getattr(self, "restore_skip", False) and self.ident.pending_restore():
             # Um gabinete reinstalado: a identidade online veio no backup (selada com o PIN).
             self.screen, self.restore_sel = "restore", 0
@@ -3148,20 +3152,30 @@ class Matchmaker(fefront.Frontend):
             self.mm_cursor = max(0, min(self.mm_cursor, len(self.mm_rows) - 1))
             self.sonar_tick(now, view["status"])
         changed = getattr(self.online, "changed", None)
+        renamed = False
         if changed is not None and changed.is_set():
             changed.clear()
             self.refresh()
             if self.status() == "refused" and self.renaming is not None:
                 self.nick_refused()             # o apelido novo nao passou: o de antes
-            elif self.status() == "refused" and self.screen in ("home", "lobby") and self.snap.get("error") == "update":
-                self.refused_update(self.snap.get("need"))
-            elif self.status() == "refused" and self.screen in ("home", "lobby"):
-                code = self.snap.get("error") if self.snap.get("error") in ("nick", "banned") else "refused"
-                self.offline, self.offline_choice, self.screen = code, 0, "offline"
+                renamed = True                  # (e reconecta com ele: nada de aviso)
+            elif self.status() == "refused":
+                pass                            # (o aviso: logo abaixo)
             elif self.screen == "home":
                 self.rebuild()
             elif self.screen == "lobby":
                 self.rebuild_mm()
+        # Recusado pelo servidor: o aviso na primeira vez que a lista ou o lobby
+        # estao na tela. A recusa que chega antes (no CONNECTING, com o guia
+        # aberto) nao fica perdida: a pessoa ficava na lista, sem o online e sem
+        # saber por que.
+        if self.status() == "refused" and not renamed and self.renaming is None \
+                and self.screen in ("home", "lobby"):
+            if self.snap.get("error") == "update":
+                self.refused_update(self.snap.get("need"))
+            else:
+                code = self.snap.get("error") if self.snap.get("error") in ("nick", "banned") else "refused"
+                self.offline, self.offline_choice, self.screen = code, 0, "offline"
         if self.overlay or (self.screen == "home" and self.card is None):
             super().tick(now)               # a rolagem, o modo letra, a tira, os menus
             return

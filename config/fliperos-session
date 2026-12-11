@@ -165,10 +165,12 @@ case $backend in
         # docs/wiki/Themes.md): o backend gui/fliperos-ui, que abre a casca do Qt
         # WebEngine. Sem o Qt WebEngine, ou com ela sem abrir (status 75), o
         # frontend em pygame abre logo depois, como sempre. O boot pela midia
-        # (physical) tambem: a tela que pede o disco e do tema (--media).
+        # (physical) tambem: a tela que pede o disco e do tema (--media). O
+        # Matchmaker tambem: a parte matchmaker do tema (gui/uimm.py).
         rc=75
         ui=(frontend)
         [[ $_name == physical ]] && ui+=(--media)
+        [[ $_name == matchmaker ]] && ui=(matchmaker)
         if grep -qx 'ui_engine=web' "${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}" 2> /dev/null &&
           [[ -e ${FLIPEROS_QTWEBENGINE:-/usr/lib/python3/dist-packages/PyQt5/QtWebEngine.abi3.so} ]]; then
           FLIPEROS_POWERKEY="games:${XDG_RUNTIME_DIR:-/tmp}/fliperos-frontend.game" \
