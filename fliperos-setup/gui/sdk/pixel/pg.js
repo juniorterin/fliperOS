@@ -1002,10 +1002,31 @@
   // A file pygame loads as an 8-bit surface (SDL_image: a PNG with a palette or
   // in grey, a GIF): its smoothscale refuses it, and the classic one scales it
   // plainly (feview.load). From the file's first bytes.
-  function indexed(head) {
-    const png = head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4E && head[3] === 0x47;
-    if (png) return head.length > 25 && (head[25] === 3 || head[25] === 0);
-    return head[0] === 0x47 && head[1] === 0x49 && head[2] === 0x46;     // GIF
+  // A picture pygame keeps in 8 bits (its smoothscale refuses it: scaled
+  // plainly): a GIF, a grey PNG and a palette PNG, unless its tRNS has a
+  // partial alpha or more than one clear colour (SDL_image makes those RGBA;
+  // one clear colour is a colorkey and stays 8 bits).
+  function indexed(b) {
+    const png = b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47;
+    if (!png) return b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46;     // GIF
+    if (b.length <= 25) return false;
+    if (b[25] === 0) return true;
+    if (b[25] !== 3) return false;
+    for (let i = 8; i + 8 <= b.length;) {
+      const len = ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+      const type = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]);
+      if (type === "IDAT" || type === "IEND") break;
+      if (type === "tRNS") {
+        let clear = 0, partial = 0;
+        for (let j = i + 8; j < i + 8 + len && j < b.length; j++) {
+          if (b[j] === 0) clear++;
+          else if (b[j] !== 255) partial++;
+        }
+        return !(partial || clear > 1);
+      }
+      i += 12 + len;
+    }
+    return true;
   }
   function decode(e, src, done) {
     const img = new Image();
@@ -1031,8 +1052,8 @@
       // The bytes once (to know the kind of file), decoded from them; where they
       // cannot be read (another site), the picture as before.
       fetch(url).then(r => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
-        .then(blob => blob.slice(0, 32).arrayBuffer().then(head => {
-          e.indexed = indexed(new Uint8Array(head));
+        .then(blob => blob.arrayBuffer().then(head => {
+          e.indexed = indexed(new Uint8Array(head));     // (the chunks before the picture: PLTE, tRNS)
           const local = URL.createObjectURL(blob);
           decode(e, local, () => URL.revokeObjectURL(local));
         }))
