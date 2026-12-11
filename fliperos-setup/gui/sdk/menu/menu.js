@@ -24,7 +24,7 @@
   const REPEATS = ["classify", "rename", "sndpick"];   // the screens where up/down repeat (the classic one's tick)
   const FIRST = 0.4;
   const COIN_MINUTES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 45, 50, 60];
-  const OPT = { clones: 7, folders: 8, hidden: 9, controls: 10, sounds: 11, power: 12, commercial: 13, coin: 14, tsounds: 15, theme: 16 };
+  const OPT = { clones: 7, folders: 8, hidden: 9, controls: 10, sounds: 11, power: 12, commercial: 13, coin: 14, tsounds: 15, theme: 16, radar: 17 };
   const EVENTS = ["move", "enter", "back", "open", "close", "alert"];
 
   let sdk = null, m = null, canvas = null, back = null, bg = null, done = null, repeat = {}, heard = null;
@@ -69,6 +69,9 @@
       theme_sounds_on: !(boot.sounds && boot.sounds.theme_sounds_on === false),
       show_clones: fr.clones !== false, group_folders: !!fr.folders, power_exit: fr.power_exit !== false,
       commercial: !!boot.commercial, coin_minutes: COIN_MINUTES.includes(fr.coin_minutes) ? fr.coin_minutes : 5,
+      // The SONAR (Tab > SONAR, and the game menu's ONLINE tile): FliperOS's online radar.
+      radar_available: !!(boot.radar && boot.radar.available), radar_on: !!(boot.radar && boot.radar.on),
+      online_tile: null,
       hidden_count: null, status: null, status_at: -9,
       result: { action: null, changed: {}, frontend: {}, refresh: false, keep: null, say: null },
       // The game menu (fliperos.menu.game): what the popup drawing reads.
@@ -81,6 +84,8 @@
       popup_tiles() {
         const g = this.game();
         const tiles = [{ kind: "play", label: "PLAY" }];
+        // (the SONAR on, a game that plays online: ONLINE, the Matchmaker)
+        if (this.online_tile) tiles.push(Object.assign({ kind: "online" }, this.online_tile));
         const pick = this.overlay === "popup" && this.ov ? this.ov.take : null;
         for (const t of this.link_tiles) {
           const most = t.most || 1;
@@ -100,6 +105,9 @@
       sdk.library.cheevos(g.id).then(c => { if (m && c && c.have != null) m.cheevos_ = c; }).catch(() => {});
       // Another cabinet on the network: the game's link tiles come in after PLAY.
       sdk.link.options(g.id).then(list => { if (m && Array.isArray(list)) m.link_tiles = list; }).catch(() => {});
+      if (m.radar_available && m.radar_on) {
+        sdk.call("radar", { op: "tile", id: g.id }).then(t => { if (m && t && t.gid) m.online_tile = t; }).catch(() => {});
+      }
     } else if (opts.kind === "controls") {
       // (the first time the frontend opens: Frontend controls before the guide)
       m.overlay = "controls";
@@ -190,6 +198,7 @@
     else if (o === "rename") V.draw_rename(m, top, t);
     else if (o === "delete") V.draw_delete(m, top);
     else if (o === "controls") V.draw_controls(m, top, t);
+    else if (o === "onlinepick") V.draw_onlinepick(m, top, t);
     else if (o === "exitkey" || o === "exitpad") V.draw_capture(m, top, t);
     if (m.toast && now < m.toast[1]) V.draw_toast(top, m.toast[0]);
     back.blit(top, [0, 0]);
@@ -244,6 +253,7 @@
     else if (o === "popup") popupAct(a);
     else if (o === "more") moreAct(a);
     else if (o === "cheevos") cheevosAct(a);
+    else if (o === "onlinepick") onlinepickAct(a);
     // (Frontend controls: its keys come to FliperOS from the controller; one
     // pressed on the page itself, a PC's fliperos.input.press, goes there too)
     else if (o === "controls" || o === "exitkey" || o === "exitpad") sdk.call("controls", { op: "act", action: a }).catch(() => {});
@@ -296,7 +306,7 @@
       else if (tile.kind === "fav") toggleFav().then(on => { if (m) ov.act = ["fav", clock(), !!on]; });
       else if (tile.kind === "more") ov.act = ["more", now];
       else if (tile.kind === "cheevos") openCheevos();
-      else if (["link", "new", "join", "closed"].includes(tile.kind)) { ov.act = [tile.kind, now]; ov.act_tile = tile; }
+      else if (["link", "new", "join", "closed", "online"].includes(tile.kind)) { ov.act = [tile.kind, now]; ov.act_tile = tile; }
       else m.say(tile.label);
     }
   }
@@ -309,7 +319,39 @@
     if (!m.shot && now - start < V.pop_time(kind)) return;
     if (kind === "more") openMore();
     else if (["link", "new", "join", "closed"].includes(kind)) linkEffect(kind);
+    else if (kind === "online") onlineEffect();
     else close();
+  }
+
+  // ONLINE (the SONAR): on a game with a versus scoreboard, PARTY or DUEL in
+  // FT (onlinepick); without one, the party at once. The Matchmaker opens
+  // already playing, waiting for someone, and the frontend comes back after it.
+  function onlineEffect() {
+    const tile = m.ov.act_tile;
+    m.ov.act = null; m.ov.act_tile = null;
+    if (!tile) return;
+    if (tile.ft) {
+      m.overlay = "onlinepick";
+      m.ov = { sel: 0, gid: tile.gid, n: tile.n, steps: tile.steps || V.FT_STEPS };
+      return;
+    }
+    playOnline(tile.gid, null);
+  }
+
+  function playOnline(gid, ft) {
+    m.result.action = "online";
+    close();
+    sdk.state.flush().catch(() => {}).then(() => sdk.call("radar", { op: "play", gid, ft })).catch(() => {});
+  }
+
+  function onlinepickAct(a) {
+    const ov = m.ov, steps = ov.steps;
+    if (a === "left" || a === "right") ov.sel ^= 1;
+    else if ((a === "up" || a === "down") && ov.sel === 1) {
+      const at = Math.max(0, steps.indexOf(ov.n));
+      ov.n = steps[Math.max(0, Math.min(steps.length - 1, at + (a === "up" ? 1 : -1)))];
+    } else if (a === "b1") playOnline(ov.gid, ov.sel === 1 ? ov.n : null);
+    else if (a === "b2" || a === "esc") close();
   }
 
   // A link tile's effect: open the party (LINK PLAY, NEW) or join one (JOIN):
@@ -475,6 +517,13 @@
       m.commercial = !m.commercial;
       saveFrontend({ commercial: m.commercial });
       m.say(m.commercial ? "COMMERCIAL MODE ON" : "COMMERCIAL MODE OFF");
+    } else if (sel === OPT.radar && toggle) {
+      // (FliperOS says SONAR ON or OFF, as in the classic one)
+      m.radar_on = !m.radar_on;
+      sdk.call("radar", { op: "answer", on: m.radar_on }).then(st => {
+        if (st && sdk.boot) sdk.boot.radar = st;
+        if (m && st) m.radar_on = !!st.on;
+      }).catch(() => {});
     } else if (sel === OPT.coin && (a === "left" || a === "right")) {
       const i = COIN_MINUTES.indexOf(m.coin_minutes) + (a === "right" ? 1 : -1);
       m.coin_minutes = COIN_MINUTES[Math.max(0, Math.min(COIN_MINUTES.length - 1, i))];

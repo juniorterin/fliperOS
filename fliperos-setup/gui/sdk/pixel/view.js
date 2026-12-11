@@ -1695,8 +1695,8 @@
   const GLINT = [210, 255, 225];
   const LINK_KINDS = ["link", "join", "new", "closed"];
   const POP_IN = 0.24, POP_OUT = 0.12, STAGGER = 0.035, TILE_PAD = 12;
-  const POP_ACT = { play: 0.30, more: 0.26, fav: 0.55, link: 0.30, new: 0.30, join: 0.30, closed: 0.30 };
-  const PRESS_FLASH = ["play", "link", "new", "join"];
+  const POP_ACT = { play: 0.30, more: 0.26, fav: 0.55, link: 0.30, new: 0.30, join: 0.30, closed: 0.30, online: 0.30 };
+  const PRESS_FLASH = ["play", "link", "new", "join", "online"];
   const TV_HOLD = 0.07, TV_LINE = 0.21;
   V.pop_time = kind => (kind in POP_ACT ? POP_ACT[kind] : POP_OUT);
   const TAU = 2 * Math.PI;
@@ -1779,6 +1779,13 @@
         if (play_flash(act[1])) color = T.SPACE;
       } else if (on && now != null) [s, color] = play_pulse(now);
       play_icon(ui, cx + dx, cy, color, s);
+    } else if (kind === "online") {
+      // The gloves (the Matchmaker): off as the other icons; in focus, in
+      // colour and bumping; pressed, dark on the tile's green.
+      const dark = !!(act && act[0] === "online" && play_flash(act[1]));
+      if (dark) gloves_icon(ui, cx, cy, "dark");
+      else if (on && now != null) gloves_bump(ui, cx, cy, now, act && act[0] === "online" ? act[1] : null);
+      else gloves_icon(ui, cx, cy, on ? "on" : "off");
     } else if (kind === "fav") {
       let r = 11.0, rot = 0.0, color = on ? T.YELLOW : T.COMMENT;
       if (act && act[0] === "fav") {
@@ -3365,6 +3372,345 @@
   }
   V.draw_capture = draw_capture;
 
+  // ── The SONAR (the online radar, gui/feradar.py): its question, the ONLINE
+  // pick (PARTY or DUEL in FT), the Matchmaker's gloves and the notice bar
+  // (gui/onlinebar.py, the OSD's in a game), with feview's and onlinebar's sums ──
+  const pymodf = (x, m) => ((x % m) + m) % m;
+  const glove_url = () => T.icon_url("matchmaker/gloves_tile.png");
+  // The gloves (icons/matchmaker/gloves_tile) centred on (cx, cy): "on" in
+  // their colours, "off" in one colour with the drawing's dark cut out, "dark"
+  // in the pressed tile's green.
+  const GLOVE_CUT = 0.45;
+  const GLOVES = {};
+  function gloves_icon(ui, cx, cy, mode) {
+    mode = mode || "on";
+    let img = GLOVES[mode];
+    if (!img) {
+      const base = root.PG.image(glove_url());
+      if (!base) return;
+      img = base.subsurface(base.get_bounding_rect());
+      if (mode !== "on") {
+        const color = mode === "dark" ? T.SPACE : T.COMMENT;
+        for (let y = 0; y < img.h; y++) {
+          for (let x = 0; x < img.w; x++) {
+            const [r, g, b, a] = img.get_at([x, y]);
+            if (a) img.set_at([x, y], Math.max(r, g, b) / 255 < GLOVE_CUT ? [0, 0, 0, 0] : [color[0], color[1], color[2], 255]);
+          }
+        }
+      }
+      GLOVES[mode] = img;
+    }
+    ui.blit(img, [cx - (img.w >> 1), cy - (img.h >> 1)]);
+  }
+
+  // The gloves of a tile in focus, on the beat of the Matchmaker's 3 2 1.
+  const GLOVE_IN = [5, 3, 1], GLOVE_STEP = 0.06, GLOVE_CYCLE = 1.0, GLOVE_FLASH = 0.08, GLOVE_MARKS = 0.45;
+  const GLOVE_RECOIL = [0.62, 0.68];
+  const GLOVE_TICKS = [[0, -7], [0, -6], [0, -5], [-3, -5], [-3, -4], [-2, -4], [-2, -3], [3, -5], [2, -4]];
+  let gloveParts;
+  function glove_parts() {
+    if (gloveParts !== undefined) return gloveParts;
+    const img = root.PG.image(glove_url());
+    if (!img) {
+      if (root.PG.image.failed(glove_url())) gloveParts = null;
+      return null;
+    }
+    const w = img.w, h = img.h, alpha = (x, y) => img.get_at([x, y])[3];
+    const rows = [];
+    for (let y = 0; y < h; y++) {
+      let n = 0;
+      for (let x = 0; x < w; x++) if (alpha(x, y)) n++;
+      if (n >= 6) rows.push(y);
+    }
+    gloveParts = null;
+    if (!rows.length) return null;
+    const top = rows[0], bottom = rows[rows.length - 1];
+    const cols = [];
+    for (let x = 0; x < w; x++) {
+      for (let y = top; y <= bottom; y++) if (alpha(x, y)) { cols.push(x); break; }
+    }
+    const gap = [];
+    for (let x = cols[0]; x < cols[cols.length - 1]; x++) if (!cols.includes(x)) gap.push(x);
+    if (!gap.length) return null;
+    const lo = gap[0], hi = gap[gap.length - 1];
+    gloveParts = [img.subsurface([cols[0], top, lo - cols[0], bottom - top + 1]),
+      img.subsurface([hi + 1, top, cols[cols.length - 1] - hi, bottom - top + 1])];
+    return gloveParts;
+  }
+
+  function gloves_bump(ui, cx, cy, now, pressed) {
+    const parts = glove_parts();
+    if (!parts) { gloves_icon(ui, cx, cy, "on"); return; }
+    const [left, right] = parts;
+    const touch = GLOVE_IN.length * GLOVE_STEP;
+    let away = 0, marks = null;
+    if (pressed != null) marks = pressed < GLOVE_FLASH ? T.FG : T.YELLOW;
+    else {
+      const t = pymodf(now, GLOVE_CYCLE);
+      if (t < touch) away = GLOVE_IN[Math.trunc(t / GLOVE_STEP)];
+      else if (t < touch + GLOVE_FLASH) marks = T.FG;
+      else if (t < touch + GLOVE_MARKS) marks = T.YELLOW;
+      else if (GLOVE_RECOIL[0] <= t && t < GLOVE_RECOIL[1]) away = 1;
+      else if (t >= GLOVE_CYCLE - touch) {
+        away = GLOVE_IN[Math.min(GLOVE_IN.length - 1, GLOVE_IN.length - 1 - Math.trunc((t - GLOVE_CYCLE + touch) / GLOVE_STEP))];
+      }
+    }
+    const y = cy - Math.floor(left.h / 2) + 2;
+    ui.blit(left, [cx - left.w - away, y]);
+    ui.blit(right, [cx + away, y]);
+    if (marks) for (const [dx, dy] of GLOVE_TICKS) ui.fill(marks, [cx + dx, y + dy, 1, 1]);
+  }
+  Object.assign(V, { gloves_icon, gloves_bump });
+
+  // onlinebar.radar: the pixel radar, the sweep with its trail and the blips.
+  const RADAR_PERIOD = 1.5, RING_PERIOD = 1.1, HOLD_SECONDS = 3.0;
+  const RADAR_COLORS = [[0x0E, 0x2A, 0x1A], [0x1E, 0x5A, 0x34], [0x2E, 0x8C, 0x4E], [0x50, 0xFA, 0x7B], [0xD8, 0xFF, 0xE0]];
+  const BLIPS = [[0.7, 1.1], [0.45, 3.9]];
+  function radar(ui, cx, cy, r, angle, rings) {
+    const [dark, mid, ring, lit, white] = RADAR_COLORS;
+    D.circle(ui, dark, [cx, cy], r);
+    if (rings) {
+      D.circle(ui, mid, [cx, cy], r, 1);
+      if (r >= 9) D.circle(ui, mid, [cx, cy], Math.floor(r * 5 / 9), 1);
+      D.line(ui, mid, [cx - r + 1, cy], [cx + r - 1, cy]);
+      D.line(ui, mid, [cx, cy - r + 1], [cx, cy + r - 1]);
+    }
+    const trail = [[0.0, lit], [0.12, ring], [0.24, ring], [0.36, mid], [0.5, mid]];
+    for (const [back, color] of trail.slice().reverse()) {
+      const a = angle - back;
+      for (const k of [0.0, 0.06]) {
+        D.line(ui, color, [cx, cy], [cx + pyround(Math.cos(a - k) * (r - 1)), cy + pyround(Math.sin(a - k) * (r - 1))]);
+      }
+    }
+    const size = r < 10 ? 2 : 3;
+    for (const [dist, at] of BLIPS) {
+      const since = pymodf(angle - at, 2 * Math.PI);
+      if (since < 2.2) {
+        const color = since < 0.3 ? white : since < 1.0 ? lit : ring;
+        const bx = cx + pyround(Math.cos(at) * r * dist), by = cy + pyround(Math.sin(at) * r * dist);
+        D.rect(ui, color, [bx - 1, by - 1, size, size]);
+      }
+    }
+    D.circle(ui, ring, [cx, cy], r, 1);
+    ui.set_at([cx, cy], white);
+  }
+  V.radar = radar;
+
+  // The SONAR question (after the controls guide, with a network): whole
+  // sentences in the small font; \x01 the favourites' little star, \x02 the
+  // Matchmaker's gloves, \x03START\x03 a button's name drawn as a key.
+  const TINY_STAR = ["..Y..", "YYYYY", ".YYY.", ".Y.Y.", "Y...Y"];
+  const TINY_GLOVES = ["..RRR...BBB..", "FRRRRR.BBBBBF", "FRRRRR.BBBBBF", "FRRRRR.BBBBBF", "..RRR...BBB.."];
+  const RADAR_TITLE = "TURN ON THE SONAR?";
+  const RADAR_ASK = ["THE SONAR IS YOUR BRIDGE TO THE MATCHMAKER: A QUICK,",
+    "CASUAL MATCH ONLINE WITHOUT LEAVING THE FRONTEND.",
+    "WHILE YOU PLAY, THE \x02MATCHMAKER SHOWS WHICH GAME",
+    "YOU ARE IN, AND OTHER PLAYERS CAN ASK TO JOIN YOU.",
+    "",
+    "WHEN SOMEONE OPENS A MATCH IN ONE OF YOUR \x01FAVOURITE",
+    "GAMES (THE SAME AS THE MATCHMAKER'S), A NOTICE POPS",
+    "UP: HOLD \x03START\x03 FOR 3 SECONDS AND THE MATCHMAKER",
+    "TAKES YOU INTO IT.",
+    "",
+    "WANT MORE? DUELS WITH A SCOREBOARD, OPEN PARTIES AND",
+    "THE LOBBY ARE IN THE MATCHMAKER ITSELF.",
+    "",
+    "TURN IT OFF ANYTIME: TAB > SONAR, OR THE OSD MENU."];
+
+  function tiny_key(ui, label, x, y) {
+    const w = tiny.width(label) + 6, top = y - 2, h = 9;
+    ui.fill(T.FG, [x + 1, top, w - 2, h - 1]);
+    ui.fill(T.FG, [x, top + 1, w, h - 3]);
+    ui.fill(T.COMMENT, [x + 1, top + h - 1, w - 2, 1]);
+    ui.fill(T.COMMENT, [x, top + h - 2, 1, 1]);
+    ui.fill(T.COMMENT, [x + w - 1, top + h - 2, 1, 1]);
+    tiny.text(ui, label, T.BG_DEEP, x + 3, y);
+    return w;
+  }
+
+  function tiny_line(ui, line, color, x, y) {
+    for (const part of line.split(/(\x01|\x02|\x03[^\x03]*\x03)/)) {
+      if (part.startsWith("\x03")) x += tiny_key(ui, part.replace(/\x03/g, ""), x + 1, y) + 3;
+      else if (part === "\x01" || part === "\x02") {
+        const art = part === "\x01" ? TINY_STAR : TINY_GLOVES;
+        art.forEach((row, r) => [...row].forEach((ch, c) => { if (ch !== ".") ui.fill(T.ICON_COLORS[ch], [x + c, y + r, 1, 1]); }));
+        x += art[0].length + 3;
+      } else if (part) x += tiny.text(ui, part, color, x, y) + 1;
+    }
+  }
+
+  function draw_radarask(fe, ui, now) {
+    const pw = 236, ph = 32 + 9 * RADAR_ASK.length + 34;
+    const px = (WW() - pw) >> 1, py = (HH() - ph) >> 1;
+    card(ui, [px, py, pw, ph]);
+    radar(ui, px + 18, py + 17, 9, (now - fe.start) * 2 * 3.14159 / RADAR_PERIOD);
+    W.text(ui, RADAR_TITLE, T.FG, px + 32, py + 12);
+    RADAR_ASK.forEach((line, i) => tiny_line(ui, line, T.COMMENT, px + 12, py + 32 + 9 * i));
+    const sel = (fe.ov && fe.ov.sel) || 0;
+    W.button(ui, "YES", (WW() >> 1) - 50, py + ph - 24, sel === 0, 88, "ok");
+    W.button(ui, "NO", (WW() >> 1) + 50, py + ph - 24, sel === 1, 88, "cancel");
+  }
+
+  // ONLINE on a game with a versus scoreboard: PARTY (anyone who comes) or
+  // DUEL (the FT on up and down; 0 is free play). ov: {sel, n, steps}.
+  const FT_STEPS = [0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+  function draw_onlinepick(fe, ui, now) {
+    const ov = fe.ov || {};
+    const sel = ov.sel || 0, n = ov.n != null ? ov.n : 5, steps = ov.steps || FT_STEPS;
+    const pw = 236, ph = 132, px = (WW() - pw) >> 1, py = (HH() - ph) >> 1;
+    card(ui, [px, py, pw, ph]);
+    W.centered(ui, "PLAY ONLINE", T.FG, py + 8);
+    const size = 64, gap = 20, x0 = (WW() >> 1) - size - (gap >> 1), ty = py + 32;
+    for (const i of [0, 1]) {
+      const x = x0 + i * (size + gap), on = sel === i;
+      tile_frame(ui, [x, ty, size, size], on, now);
+      D.rect(ui, on ? T.PINK : T.LINE, [x, ty, size, size], on ? 2 : 1);
+      const cx = x + (size >> 1);
+      if (i === 0) {
+        popup_icon(ui, "link", cx, ty + 22, on, false, true, on ? now : null);
+        W.text(ui, "PARTY", on ? T.FG : T.COMMENT, cx - (W.width("PARTY") >> 1), ty + size - 18);
+        continue;
+      }
+      if (on) {
+        ui.set_clip([x + 2, ty + 2, size - 4, 26]);
+        gloves_bump(ui, cx, ty + 15, now);
+        ui.set_clip(null);
+      } else gloves_icon(ui, cx, ty + 15, "off");
+      const label = n === 0 ? "FREE" : "FT" + n;
+      W.text(ui, label, on ? T.YELLOW : T.COMMENT, cx - (W.width(label) >> 1), ty + 30);
+      if (on) {
+        const up = n < steps[steps.length - 1], down = n > steps[0];
+        for (let k = 0; k < 6; k++) {
+          D.line(ui, up ? T.PINK : T.LINE, [cx - k, ty - 9 + k], [cx + k, ty - 9 + k]);
+          D.line(ui, down ? T.PINK : T.LINE, [cx - k, ty + size + 8 - k], [cx + k, ty + size + 8 - k]);
+        }
+      }
+      W.text(ui, "DUEL", on ? T.FG : T.COMMENT, cx - (W.width("DUEL") >> 1), ty + size - 18);
+    }
+    const hint = sel === 0 ? "ANYONE CAN JOIN. YOU PLAY WHILE YOU WAIT"
+      : n === 0 ? "FREE PLAY, NO END. UP AND DOWN: FT" : "FIRST TO " + n + " WINS. UP AND DOWN: FT";
+    tiny.centered(ui, tiny.fit(hint, pw - 12), T.COMMENT, WW() >> 1, py + ph - 12);
+  }
+  Object.assign(V, { draw_radarask, draw_onlinepick, FT_STEPS });
+
+  // onlinebar.draw: the bar of a notice (join: a party in a favourite, START
+  // held fills its line; wait; update) on a transparent surface; wall: the
+  // clock's time now (the spec's since and held are FliperOS's time.time()).
+  const SCROLL_HOLD = 1.0, SCROLL_SPEED = 28.0;
+  function scroll_offset(travel, now) {
+    if (travel <= 0) return 0;
+    const run = travel / SCROLL_SPEED, t = pymodf(now, 2 * (SCROLL_HOLD + run));
+    if (t < SCROLL_HOLD) return 0;
+    if (t < SCROLL_HOLD + run) return pyround((t - SCROLL_HOLD) * SCROLL_SPEED);
+    if (t < 2 * SCROLL_HOLD + run) return travel;
+    return pyround(travel - (t - 2 * SCROLL_HOLD - run) * SCROLL_SPEED);
+  }
+  const bar_fade = (c, bg, k) => [0, 1, 2].map(i => pyround(bg[i] + (c[i] - bg[i]) * k));
+  function bar_ring(behind) {
+    if (behind < 15) return lerp_color(T.FG, T.PINK, behind / 15);
+    if (behind < 110) return lerp_color(T.PINK, T.PURPLE, (behind - 15) / 95);
+    if (behind < 230) return lerp_color(T.PURPLE, T.COMMENT, (behind - 110) / 120);
+    return T.COMMENT;
+  }
+  const circles = new Map();
+  function circle_pixels(cx, cy, rx, outer, par, small) {
+    const key = [cx, cy, rx, outer, par, small].join(",");
+    if (circles.has(key)) return circles.get(key);
+    const inner = outer - (small ? 2 : 2.5), disc = [], ring = [];
+    for (let py = Math.floor(cy - outer); py < Math.ceil(cy + outer); py++) {
+      for (let px = Math.floor(cx - rx); px < Math.ceil(cx + rx); px++) {
+        const dx = (px + 0.5 - cx) * par, dy = py + 0.5 - cy, d = Math.hypot(dx, dy);
+        if (d >= outer) continue;
+        if (d < inner) disc.push([px, py]);
+        else ring.push([px, py, Math.atan2(dy, dx) * 180 / Math.PI]);
+      }
+    }
+    if (circles.size > 16) circles.clear();
+    circles.set(key, [disc, ring]);
+    return [disc, ring];
+  }
+  function bar_fill(spec, wall) {
+    let fill = Number(spec.fill) || 0;
+    const held = spec.held;
+    if (typeof held === "number") fill = Math.max(fill, (wall - held) / HOLD_SECONDS);
+    return clamp01(fill);
+  }
+  const bar_clock = s => { s = Math.max(0, Math.trunc(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+  const rgba = (c, a) => [c[0], c[1], c[2], a];
+
+  function onlinebar(ui, spec, now, star, wall) {
+    const Wd = ui.w, Hd = ui.h, small = Wd < 200 || Hd < 200;
+    const safe_x = Math.min(T.SAFE_X, Math.floor(Wd / 20)), safe_y = Math.min(T.SAFE_Y, Math.floor(Hd / 24));
+    const height = small ? 16 : 24, rx = height / 2;
+    const x0 = safe_x, width = Wd - 2 * safe_x, y0 = Hd - safe_y - height;
+    const cx = x0 + rx, cy = y0 + height / 2, right = x0 + width;
+    const wait = spec.kind === "wait", update = spec.kind === "update";
+    const bar = [pyround(cx), y0, right - pyround(cx), height];
+    D.rect(ui, rgba(T.BG_DEEP, 232), bar);
+    D.rect(ui, rgba(T.PURPLE, 255), bar, 1);
+    const tx = pyround(cx + rx) + (small ? 4 : 6), aw = right - 6 - tx;
+    let side, fill = 0;
+    if (wait) side = spec.since ? bar_clock(wall - Number(spec.since)) : "";
+    else if (update) side = "AFTER THIS GAME";
+    else { fill = bar_fill(spec, wall); side = fill >= 1 ? "JOINING..." : "HOLD START TO JOIN"; }
+    const head = String(spec.head || ""), accent = wait ? T.GREEN : update ? T.ORANGE : T.YELLOW;
+    ui.set_clip([tx, y0 + 1, Math.max(0, aw), height - 2]);
+    tiny.text(ui, tiny.fit(head, Math.max(0, aw - tiny.width(side) - 8)), accent, tx, y0 + (small ? 2 : 4));
+    tiny.text(ui, side, T.FG, right - 6, y0 + (small ? 2 : 4), true);
+    let parts;
+    if (wait) parts = [[String(spec.game || ""), T.CYAN], ["  " + String(spec.places || ""), T.GREEN]];
+    else if (update) parts = [[String(spec.text || ""), T.FG]];
+    else parts = [[String(spec.nick || "").toUpperCase(), T.YELLOW], ["#" + String(spec.tag || ""), bar_fade(T.YELLOW, T.BG_DEEP, 0.55)],
+      ["  " + String(spec.game || ""), T.CYAN]];
+    const imgs = [];
+    for (const [text, color] of parts) {
+      if (!text.trim()) continue;
+      if (small) {
+        const img = new Surface(tiny.width(text.toUpperCase()) + 1, 6);
+        tiny.text(img, text.toUpperCase(), color, 0, 0);
+        imgs.push(img);
+      } else imgs.push(T.font().render(text, color));
+    }
+    const line = new Surface(Math.max(1, imgs.reduce((s, i) => s + i.w, 0)), Math.max(1, ...imgs.map(i => i.h)));
+    let x = 0;
+    for (const img of imgs) { line.blit(img, [x, 0]); x += img.w; }
+    ui.blit(line, [tx - scroll_offset(line.w - aw, now), y0 + (small ? 8 : 12)]);
+    if (!wait && !update) {
+      const ly = y0 + height - 3;
+      ui.fill(rgba(T.LINE, 255), [tx, ly, Math.max(0, aw), 1]);
+      if (fill > 0) ui.fill(rgba(T.GREEN, 255), [tx, ly - 1, pyround(aw * Math.min(1, fill)), 2]);
+    }
+    ui.set_clip(null);
+    const [disc, ring] = circle_pixels(cx, cy, rx, height / 2, 1.0, small);
+    for (const [px, py] of disc) ui.fill(rgba(T.BG_DEEP, 240), [px, py, 1, 1]);
+    const head_ang = pymodf(-90 + 360 * now / RING_PERIOD, 360);
+    for (const [px, py, ang] of ring) {
+      const behind = pymodf(head_ang - ang, 360);
+      let color;
+      if (wait) color = behind < 40 ? T.GREEN : RADAR_COLORS[2];
+      else if (update) color = behind < 40 ? T.ORANGE : bar_fade(T.ORANGE, T.BG_DEEP, 0.4);
+      else color = bar_ring(behind);
+      ui.fill(rgba(color, 255), [px, py, 1, 1]);
+    }
+    if (wait) radar(ui, pyround(cx), pyround(cy), small ? 5 : 8, now * 2 * Math.PI / RADAR_PERIOD);
+    else if (update) {
+      const r = small ? 3 : 5, c = rgba(T.ORANGE, 255), ax = pyround(cx), ay = pyround(cy);
+      ui.fill(c, [ax - 1, ay - r, 2, r]);
+      for (let i = 0; i < r; i++) ui.fill(c, [ax - r + i, ay + i - 1, 2 * (r - i), 1]);
+      ui.fill(c, [ax - r, ay + r, 2 * r, 1]);
+    } else if (star) {
+      const s = small ? transform.scale(star, [8, 8]) : star;
+      ui.blit(s, [pyround(cx) - (s.w >> 1), pyround(cy) - (s.h >> 1)]);
+    }
+    return height;
+  }
+
+  // The SONAR's notice in the frontend: the OSD's bar (with the Matchmaker's star).
+  function draw_radar_notice(fe, ui, spec, now) {
+    onlinebar(ui, spec, now, root.PG.image(T.icon_url("matchmaker/fav_12.png")), Date.now() / 1000);
+  }
+  Object.assign(V, { onlinebar, draw_radar_notice });
+
   // ── Tab > Hidden games ──
   function draw_hidden(fe, ui, now) {
     const pw = Math.min(236, WW() - 4), ph = 224, px = (WW() - pw) >> 1, py = Math.max(8, (HH() - ph) >> 1);
@@ -3663,14 +4009,16 @@
 
   V.FE_OPTIONS = [["mode", "VIEW"], ["transition", "TRANSITION"], ["clones", "SHOW CLONES"], ["folders", "GROUP BY FOLDER"],
     ["hidden", "HIDDEN GAMES"], ["controls", "FRONTEND CONTROLS"], ["sounds", "FRONTEND SOUNDS"], ["power", "POWER CLOSES GAME"],
-    ["commercial", "COMMERCIAL MODE"], ["coin", "MINUTES PER COIN"], ["tsounds", "THEME SOUNDS"], ["theme", "THEME"]];
+    ["commercial", "COMMERCIAL MODE"], ["coin", "MINUTES PER COIN"], ["tsounds", "THEME SOUNDS"], ["theme", "THEME"],
+    ["radar", "SONAR"]];
   // The frontend's (FRONTEND OPTIONS) and the theme's (THEME OPTIONS: its
   // view, animation and sounds, kept in the theme's settings); minutes per
   // coin only with commercial mode on.
   // THEME OPTIONS are the items the theme declares (fe.theme_items: "t0",
   // "t1"...) and THEME SOUNDS (15), which is FliperOS's and holds in every theme.
   V.theme_options = fe => (fe.theme_items || []).map((_, i) => "t" + i).concat([15]);
-  V.fe_options = fe => [16, 7, 8, 9, 10, 11, 12, 13].concat(fe.commercial ? [14] : []);
+  // (SONAR, 17, after POWER CLOSES GAME as in the classic one, where FliperOS has it: fe.radar_available)
+  V.fe_options = fe => [16, 7, 8, 9, 10, 11, 12].concat(fe.radar_available ? [17] : [], [13], fe.commercial ? [14] : []);
 
   function chip(ui, right, y, text, lit, on) {
     const w = tiny.width(text) + 8;
@@ -3726,6 +4074,7 @@
     else if (what === "hidden") tiny.text(ui, (fe.hidden_count == null ? "" : fe.hidden_count) + "  >", on ? T.PINK : T.COMMENT, right, y + 6, true);
     else if (what === "controls" || what === "sounds") tiny.text(ui, ">", on ? T.PINK : T.COMMENT, right, y + 6, true);
     else if (what === "power") onoff(fe.power_exit);
+    else if (what === "radar") onoff(fe.radar_on === true);
     else if (what === "commercial") onoff(fe.commercial);
     else if (what === "theme") {
       // The theme picked with left/right (1 switches); lit, the current one.
@@ -4045,17 +4394,26 @@
       else if (o === "exit") draw_exit(fe, top, t);
       else if (o === "sounds") draw_sounds(fe, top, t);
       else if (o === "sndpick") draw_sndpick(fe, top, t);
+      else if (o === "radarask") draw_radarask(fe, top, t);
+      else if (o === "onlinepick") draw_onlinepick(fe, top, t);
       else if (fe.drawOverlay) fe.drawOverlay(o, top, t, now);
       back.blit(top, [0, 0]);
     }
     if (fe.flow) draw_flow_screen(fe, back, now, t);
     // (with the SDK's menu open, the menu draws the notice over itself: its over option)
     if (fe.overlay !== "menu") toast_over(fe, back, now);
+    // The SONAR's notice (a party in a favourite: START held joins it), with the list free.
+    const radar_spec = !covered && !fe.flow && fe.radar_notice ? fe.radar_notice : null;
+    if (radar_spec) {
+      const top = new Surface(WW(), HH());
+      draw_radar_notice(fe, top, radar_spec, now);
+      back.blit(top, [0, 0]);
+    }
     // With the guide or any dialog on screen the bar waits: it shows (and
     // starts counting) only once they are all closed.
     // (the Matchmaker on its big screens, DUEL! and the 3 2 1: no bar, not even the one already showing)
     const quiet = fe.music_bar_quiet && fe.music_bar_quiet();
-    const playing = !quiet && fe.nowplaying && (fe.nowplaying[1] != null || !(covered || fe.flow)) ? fe.nowplaying : null;
+    const playing = !quiet && fe.nowplaying && (fe.nowplaying[1] != null || !(covered || fe.flow || radar_spec)) ? fe.nowplaying : null;
     if (playing && playing[1] == null) playing[1] = now;   // counts from the first frame that shows it
     if (playing && now - playing[1] < V.music_seconds(playing[0]) + MUSIC_LEAVE) {
       const top = fe.top_layer;

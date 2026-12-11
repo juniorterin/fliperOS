@@ -683,6 +683,86 @@ class ControlsTests(unittest.TestCase):
         self.assertIn('if (boot.controls_first && boot.first && !SHOT && !boot.returned) firstControls();', app)
 
 
+class SonarTests(unittest.TestCase):
+    """O SONAR num tema em HTML (gui/uiradar.py): o radar online do classico, o
+    Tab > SONAR, a pergunta, o azulejo ONLINE e o aviso."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fe = load('fliperos_frontend_sonar', GUI / 'fliperos-frontend')
+        import uiradar
+        uiradar.borrow(cls.fe)
+        cls.ur = uiradar
+
+    def setUp(self):
+        import types
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        conf = mock.patch.object(self.fe, 'CONFIG', str(Path(self.tmp.name) / 'frontend.json'))
+        conf.start()
+        self.addCleanup(conf.stop)
+        self.events, self.notices = [], []
+        self.be = types.SimpleNamespace(
+            pg=None, cfg={}, part='frontend', headless=False, fedata=types.SimpleNamespace(), sfx=None,
+            lib=types.SimpleNamespace(systems=[{'key': 'mame'}]), input=None,
+            flow=types.SimpleNamespace(link_game=None, overlay=None),
+            event=lambda name, **d: self.events.append((name, d)),
+            notice=lambda text, seconds=None: self.notices.append(text))
+        self.sonar = self.ur.Sonar(self.be, self.fe)
+
+    def test_off_until_answered(self):
+        st = self.sonar.state()
+        self.assertEqual((st['available'], st['on'], st['lit'], st['notice']), (True, False, [], None))
+        self.assertIsNone(self.sonar.radar)
+
+    def test_the_answer_is_kept_and_starts_it(self):
+        started = []
+        with mock.patch.object(self.ur.Sonar, 'radar_start', lambda s: started.append(1)):
+            self.sonar.radar_answer(True)
+        self.assertEqual((started, self.fe.load_config()['radar'], self.notices[-1]), ([1], True, 'SONAR ON'))
+        self.sonar.radar_answer(False)
+        self.assertEqual((self.fe.load_config()['radar'], self.notices[-1]), (False, 'SONAR OFF'))
+
+    def test_asked_once_and_never_in_the_walks(self):
+        with mock.patch('feradar.has_network', lambda: True):
+            self.assertTrue(self.sonar.ask())
+            self.assertFalse(self.sonar.ask())
+            self.be.headless = True
+            self.assertFalse(self.ur.Sonar(self.be, self.fe).ask())
+
+    def test_no_sonar_in_the_matchmaker(self):
+        self.be.part = 'matchmaker'
+        self.assertFalse(self.ur.Sonar(self.be, self.fe).state()['available'])
+
+    def test_the_drawing_is_the_classic_ones(self):
+        # A pergunta, os FT e as luvas: os mesmos textos e numeros do feview/feradar.
+        view = (GUI / 'sdk/pixel/view.js').read_text()
+        import feview
+        import feradar
+        import onlinebar
+        js = re.search(r'const RADAR_ASK = \[(.*?)\];', view, re.S).group(1)
+        lines = [json.loads(x.replace('\\x0', '\\u000')) for x in re.findall(r'"(?:[^"\\]|\\.)*"', js)]
+        self.assertEqual(lines, list(feview.RADAR_ASK))
+        self.assertIn('const RADAR_TITLE = %s;' % json.dumps(feview.RADAR_TITLE), view)
+        self.assertIn('const FT_STEPS = %s;' % json.dumps(list(feradar.FT_STEPS)), view)
+        self.assertIn('const GLOVE_TICKS = %s;' % json.dumps([list(t) for t in feview.GLOVE_TICKS]), view)
+        self.assertIn('RADAR_PERIOD = %s, RING_PERIOD = %s, HOLD_SECONDS = %s;' % (onlinebar.RADAR_PERIOD, onlinebar.RING_PERIOD, onlinebar.HOLD_SECONDS), view)
+
+    def test_the_page_and_the_backend_are_wired(self):
+        ui = (GUI / 'fliperos-ui').read_text()
+        self.assertIn('self.launcher.radar = self.sonar', ui)
+        self.assertRegex(ui, r'elif a == "start" and self\.sonar\.radar_spec\(\) is not None:')
+        self.assertIn('self.sonar.tick(now)', ui)
+        self.assertIn('"radar": ("answer", "play")', ui)
+        menu = (GUI / 'sdk/menu/menu.js').read_text()
+        self.assertIn('radar: 17 }', menu)
+        self.assertIn('else if (o === "onlinepick") V.draw_onlinepick(m, top, t);', menu)
+        self.assertIn('sdk.call("radar", { op: "play", gid, ft })', menu)
+        app = (GUI / 'themes/fliperos/frontend/app.js').read_text()
+        self.assertIn('fe.overlay = null; fe.ov = null; afterGuide();', app)
+        self.assertIn('fliperos.on("radar", setRadar);', app)
+
+
 class FlowTests(unittest.TestCase):
     """O link, a party, a midia fisica e as barras (gui/uiflow.py): a logica do
     frontend classico, com o estado em JSON para o tema desenhar."""

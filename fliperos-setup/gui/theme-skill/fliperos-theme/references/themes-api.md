@@ -163,6 +163,7 @@ fliperos.input.on(ev => {
 | `state` | What the theme saved before the last game (see below) |
 | `returned` | The id of the game that just closed, or `null` |
 | `first` | `true` on the first page of this frontend session, `false` when coming back from a game: the default theme shows the controls guide only then |
+| `radar` | The SONAR, FliperOS's online radar (the frontend's bridge to the Matchmaker): `available`, `on`, `lit` (the online ids of the games someone is playing online now) and `notice` (a party opened in one of the person's favourites, or `null`); the `radar` event brings it again when it changes. The default theme draws the gloves on the games that play online and the notice bar; FliperOS reads START held on the notice and opens the Matchmaker in that party |
 | `controls_first` | `true` until the person has gone through **Frontend controls** once: the default theme opens it (`fliperos.menu.controls()`) before the guide, the first time, as the classic frontend does |
 | `frontend` | What the classic frontend keeps in `frontend.json`, so a theme can open where it was and follow the Frontend options: `mode` (the view), `category` and `game` (where the cursor was), `positions` (the cursor in each system), `filters` and `control_filters` (each system's filter and control type), `clones` (show clones), `folders` (group by folder), `transitions`, `power_exit`, `coin_minutes` |
 | `commercial`, `credit` | Commercial mode is on, and the seconds of credit left (`null` when it is off) |
@@ -269,6 +270,8 @@ const r = await fliperos.menu.open({
 ```
 
 `fliperos.menu.controls()` opens **Frontend controls** by itself (the same screen as the menu's FRONTEND CONTROLS): what each panel control, joypad button and key does, the game shortcuts (EXIT GAME, EMULATOR MENU, OSD MENU) and the guide's layout. While it is open, FliperOS reads the controls and the keyboard (the next one pressed is the one picked) and the menu draws what it sends in the `controls` event `{screen}` (`{overlay, ov, view}`; on leaving, `screen: null` and `leave`: `"options"` or `"guide"`). When it closes, `r.controls` is `true` and `r.guide` says to show the guide now (the first time). Read `fliperos.controls()` again afterwards: the guide may have changed.
+
+With the SONAR on, the game menu has an **ONLINE** tile after PLAY on the games that play online: PARTY, or a DUEL first to N on the games with a versus scoreboard; the Matchmaker opens already playing, waiting for someone, and your page comes back when it closes. The menu's **SONAR** row (FRONTEND OPTIONS) turns it on and off.
 
 `fliperos.menu.game({game})` is the game menu, for button 1 on a game: the same in every theme (PLAY, FAVOURITE, ACHIEVEMENTS and MORE, with the game's page and its achievements list). When it closes, `r.action` is `"play"` if the game was chosen, and `r.frame` a picture of the menu at that moment: the animation of opening the game is yours (the default theme turns the TV off over its screen and the menu; Esqueleto grows into the picture and goes dark), and then you call `fliperos.launch(id)`. `r.favourite` says the star changed.
 

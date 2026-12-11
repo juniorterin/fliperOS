@@ -265,6 +265,13 @@ class Backend:
         import uicontrols
         uicontrols.borrow(self.fefront)
         self.controls = uicontrols.Controls(self, self.fefront)
+        # O SONAR (gui/uiradar.py): o radar online do classico; no jogo, o
+        # play pergunta a ele (Launcher.radar_in_game).
+        import uiradar
+        uiradar.borrow(self.fefront)
+        self.sonar = uiradar.Sonar(self, self.fefront)
+        self.launcher.radar = self.sonar
+        self.pending_online = None
         # Os sons: os do Setup/frontend, com os do tema onde ficou o padrao.
         self.snd = fesound.Frontend(cfg.get("sounds"))
         self.sound_ok = not self.headless and fesound.audio_opens(pygame)
@@ -718,7 +725,7 @@ class Backend:
                 "flow": self.flow.snapshot(), "media": self.flow.devices_state(), "link": self.flow.link_state(),
                 # (a primeira vez que o frontend abre: o Frontend controls antes do guia)
                 "controls_first": self.part != "matchmaker" and not self.controls.controls_seen,
-                "controls": self.controls.snapshot()}
+                "controls": self.controls.snapshot(), "radar": self.sonar.state()}
 
     # ── Tab > Frontend options > Frontend sounds (o do frontend classico) ──
     SOUND_KEYS = ("move", "enter", "back", "open", "close", "alert", "music", "music_volume", "music_pause",
@@ -1294,7 +1301,7 @@ class Backend:
     STORE_MAX = 64 << 10           # settings e state, em JSON
     LOG_PER_MINUTE = 120
     NEED_PRESS = {"launch", "edit", "hide", "frontend", "theme", "exit"}
-    NEED_PRESS_OPS = {"link": ("host", "join"), "media": ("open",), "sounds": ("apply", "pick", "play_file", "reset", "volume")}
+    NEED_PRESS_OPS = {"link": ("host", "join"), "radar": ("answer", "play"), "media": ("open",), "sounds": ("apply", "pick", "play_file", "reset", "volume")}
     # Onde o cursor esta e os filtros de cada sistema: o tema guarda sozinho.
     FRONTEND_FREE = {"category", "game", "positions", "filters", "control_filters", "mode"}
 
@@ -1529,6 +1536,32 @@ class Backend:
                 self.controls.act(action)
                 self.controls.push()
             return self.controls.snapshot()
+        if call == "radar":
+            # O SONAR (gui/uiradar.py): state; ask (o guia fechou: perguntar?);
+            # answer {on} (a pergunta e o Tab > SONAR); ids {key, names} (as
+            # luvas); tile {id} (o azulejo ONLINE); play {gid, ft} (o Matchmaker
+            # abre a party, ou o duelo em FT ft, ja jogando).
+            op = a.get("op")
+            if op == "ask":
+                return self.sonar.ask()
+            if op == "answer":
+                self.sonar.radar_answer(bool(a.get("on")))
+                self.sonar.push(force=True)
+            elif op == "ids":
+                names = a.get("names") if isinstance(a.get("names"), list) else []
+                return self.sonar.ids(str(a.get("key", "")), names)
+            elif op == "tile":
+                g = self.find(str(a.get("id", "")))
+                return self.sonar.tile(g)
+            elif op == "play":
+                ft = a.get("ft")
+                ft = ft if isinstance(ft, int) and not isinstance(ft, bool) and 0 <= ft <= 99 else None
+                gid = str(a.get("gid", ""))
+                if not re.fullmatch(r"[a-z0-9_]{1,24}:[a-z0-9_]{1,40}", gid):
+                    raise ValueError("radar: gid")
+                self.pending_online = (gid, ft)
+                return True
+            return self.sonar.state()
         if call == "flow":
             # A tela do FliperOS aberta (fliperos.flow): o estado e uma tecla.
             if a.get("op") == "act":
@@ -1645,6 +1678,42 @@ class Backend:
             self.notice(ended)
         self.open_shell()
 
+    def run_matchmaker(self, argv):
+        """O Matchmaker (o ONLINE, o aviso do SONAR): a parte matchmaker deste
+        programa, com os argumentos dele (--host, --ft, --join), no lugar da
+        pagina; ao sair dele, o frontend volta (o run_matchmaker do classico)."""
+        pg = self.pg
+        self.sfx.play_outside("open")
+        self.music.stop()
+        self.close_shell()
+        self.input.close()
+        try:
+            pg.mixer.quit()
+        except pg.error:
+            pass
+        pg.display.quit()
+        if self.harvest:
+            self.harvest.paused = True
+        try:
+            rc = subprocess.call([sys.executable, os.path.abspath(__file__), "matchmaker"] + list(argv),
+                                 stdin=subprocess.DEVNULL)
+            if rc not in (0, 143):
+                log("matchmaker:", rc)
+        except OSError as e:
+            log("matchmaker:", e)
+            self.notice("THE MATCHMAKER CLOSED WITH AN ERROR", 3)
+        finally:
+            if self.harvest:
+                self.harvest.paused = False
+                self.harvest.wake.set()
+        self.video_init()
+        self.input.open()
+        self.held.clear()
+        pg.event.clear()
+        self.sfx.reload()
+        self.returned = None
+        self.open_shell()
+
     def alert(self, text):
         if self.sfx:
             self.sfx.play("alert")
@@ -1736,6 +1805,8 @@ class Backend:
                 # teclas sao dela; a pagina so desenha.
                 self.flow.act(a)
                 self.flow.push()
+            elif a == "start" and self.sonar.radar_spec() is not None:
+                pass                # o START e do aviso do SONAR (segurar: o Matchmaker entra na party)
             elif a in ACTIONS or a in ("esc", "delete", "backspace") or a.startswith("char:"):
                 if a == "coin" and self.launcher.commercial:
                     # O modo comercial: a ficha soma o tempo dela (o frontend.json).
@@ -1896,6 +1967,11 @@ class Backend:
             self.background_tick(now)
             self.flow.tick(now)
             self.controls.tick(now)
+            self.sonar.tick(now)
+            if self.pending_online:
+                (gid, ft), self.pending_online = self.pending_online, None
+                self.sonar.play_online(gid, ft)
+                continue
             self.check_shell(now)
             if self.reload_wanted:
                 how, self.reload_wanted = self.reload_wanted, None

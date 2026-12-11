@@ -950,7 +950,16 @@
   function overlayAct(a) {
     if (fe.overlay === "guide") {
       // The controls guide: the directions do nothing; any other button closes it.
-      if (!["up", "down", "left", "right"].includes(a)) { fe.overlay = null; fe.ov = null; }
+      if (!["up", "down", "left", "right"].includes(a)) { fe.overlay = null; fe.ov = null; afterGuide(); }
+      return;
+    }
+    if (fe.overlay === "radarask") {
+      if (["left", "right", "up", "down"].includes(a)) fe.ov.sel ^= 1;
+      else if (a === "b1" || a === "b2") {
+        const on = a === "b1" && fe.ov.sel === 0;
+        fe.overlay = null; fe.ov = null;
+        fliperos.call("radar", { op: "answer", on }).then(setRadar).catch(() => {});
+      }
       return;
     }
     if (fe.overlay === "clones") { clonesAct(a); return; }
@@ -1086,6 +1095,62 @@
     if (fe.flow.inserted && !(was && was.inserted)) fe.flow_inserted = fe.clock();
   }
   fliperos.on("flow", ev => setFlow(ev.screen));
+
+  // ── The SONAR (FliperOS's online radar): its question after the guide, the
+  // gloves on the games that play online (lit: someone in it) and the notice
+  // of a party in a favourite (FliperOS reads START held on it) ──
+  function setRadar(st) {
+    if (!st) return;
+    fe.radar_available = !!st.available;
+    fe.radar_on = !!st.on;
+    fe.radar_lit = new Set(st.lit || []);
+    fe.radar_notice = SHOT ? null : st.notice || null;
+    if (fliperos.boot) fliperos.boot.radar = st;
+  }
+  fliperos.on("radar", setRadar);
+  fe.online_ids = new Map();       // the list's id -> the online id (null: not online)
+  let idsAsked = new Map();
+  function afterGuide() {
+    if (SHOT) return;
+    fliperos.call("radar", { op: "ask" }).then(yes => {
+      if (yes && !fe.overlay) { fe.overlay = "radarask"; fe.ov = { sel: 0 }; fliperos.sound("alert"); }
+    }).catch(() => {});
+  }
+  function askIds() {
+    for (const [key, names] of idsAsked) {
+      fliperos.call("radar", { op: "ids", key, names }).then(ids => {
+        for (const n of names) fe.online_ids.set(key + ":" + n, (ids || {})[n] || null);
+      }).catch(() => {});
+    }
+    idsAsked = new Map();
+  }
+  let gloves = null;
+  fe.row_side = function (game, level) {
+    if (!fe.radar_on || level !== 0 || SHOT || !game || !game.id) return null;
+    if (!fe.online_ids.has(game.id)) {
+      const i = game.id.indexOf(":"), key = game.id.slice(0, i);
+      if (!idsAsked.size) setTimeout(askIds, 0);
+      if (!idsAsked.has(key)) idsAsked.set(key, []);
+      idsAsked.get(key).push(game.id.slice(i + 1));
+      fe.online_ids.set(game.id, undefined);
+      return null;
+    }
+    const gid = fe.online_ids.get(game.id);
+    if (!gid) return null;
+    if (!gloves) {
+      // (the classic one's glove_icon: gloves_10, and the grey one of a game nobody is in)
+      const img = PG.image(T.icon_url("matchmaker/gloves_10.png"));
+      if (!img) return null;
+      const grey = img.copy();
+      const tint = new PG.Surface(img.w, img.h);
+      tint.fill([T.COMMENT[0], T.COMMENT[1], T.COMMENT[2], 255]);
+      grey.blit(tint, [0, 0], null, PG.BLEND_RGBA_MULT);
+      gloves = { true: img, false: grey };
+    }
+    const img = gloves[fe.radar_lit.has(gid)];
+    const w = img.w;
+    return [w, (ui, right, y) => ui.blit(img, [right - w + 1, y + 6 - (img.h >> 1)]), null];
+  };
   // (in shot, as the classic one's --shot: the drives not read, no PHYSICAL MEDIA row)
   fliperos.on("media", ev => {
     if (SHOT) return;
@@ -1192,6 +1257,7 @@
     fe.link_state = boot.link || null;
     fe.devices = SHOT ? [] : boot.media || [];
     setFlow(boot.flow);
+    setRadar(boot.radar);
     fe.filters = await fliperos.library.filters();
     if (!fe.filters.some(n => n.toLowerCase() === "all games")) fe.filters.unshift("All games");
     fe.filter_by = cfg.filters && typeof cfg.filters === "object" ? Object.assign({}, cfg.filters) : {};
