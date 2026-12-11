@@ -233,6 +233,9 @@
   // their parent (open or not); in full screen and the grid, grouped in it.
   function rebuild(keep) {
     const games = fe.games;
+    // (the ribbon's number of games read again after a favourite: as the classic one's
+    // filtered(), at the rebuild)
+    if (fe.recount) { fe.recount.count = tree(games).length; fe.recount = null; }
     const old = fe.rows[fe.cursor] ? fe.rows[fe.cursor][2] : null;
     let rows = [];
     // Grouped by folder (list only): {folder: [rows, n]}; a clone stays in its
@@ -379,6 +382,7 @@
     if (ticket !== fe.loading) return;
     fe.games = (data.items || []).map(g => gameOf(g, cat));
     cat.count = tree(fe.games).length;     // (the ribbon's number, as the classic one's filtered(): the parents)
+    fe.recount = null;
     fe.recent = data.recent || [];
     fe.cursor = 0;            // (the top stays, as in the classic one: draw_list clamps it to the new list)
     rebuild(keep != null ? keep : fe.positions[cat.key]);   // ("": no game to keep)
@@ -603,11 +607,14 @@
     }
     // (in shot, as the classic one's --shot: the frame is already on the row, no slide)
     if (fe.shot && ["up", "down", "b3", "b6"].includes(a)) ov.prev = ov.sel;
+    // (in shot the clock stands still: as the classic one's --shot, no flash, the dialog goes at once)
     if (a === "b1") {
       fe.version = ov.rows[ov.sel][1];
-      ov.pick_t = now;
+      if (fe.shot) openGameMenu(fe.game(), true);
+      else ov.pick_t = now;
     } else if (a === "b2" || a === "esc") {
-      ov.close_t = now;
+      if (fe.shot) { fe.overlay = null; fe.ov = null; }
+      else ov.close_t = now;
     }
   }
 
@@ -803,7 +810,7 @@
   function openGameMenu(g, keepDim) {
     fe.overlay = "menu"; fe.ov = {};
     // (the favourite at once, with the menu still open: the list behind it, as in the classic one)
-    const fav = on => { g.Favourite = on ? "1" : ""; g._sdk.favourite = !!on; rebuild(g.Name); };
+    const fav = on => { g.Favourite = on ? "1" : ""; g._sdk.favourite = !!on; favChanged(g); };
     fliperos.menu.game({ game: g._sdk, keep_dim: keepDim, background: (surf, t) => fe.bg.draw(surf, t), under: () => fe.back.canvas, over: overMenu, say: (text, seconds) => fe.say(text, seconds), onFavourite: fav }).then(r => {
       fe.overlay = null; fe.ov = null;
       if (!r) return;
@@ -832,9 +839,24 @@
     return fliperos.favourite(g.id, g.Favourite !== "1").then(on => {
       g.Favourite = on ? "1" : ""; g._sdk.favourite = !!on;
       fe.say(on ? "ADDED TO FAVOURITES" : "REMOVED FROM FAVOURITES");
-      rebuild(g.Name);
+      favChanged(g);
       return on;
     });
+  }
+
+  // A favourite changed. The classic one filters again at each rebuild
+  // (filtered()): with a filter on (Favourites, or one with a Favourite rule)
+  // the games are read again, the list follows at once and the other modes at
+  // their next rebuild, as there (toggle_fav rebuilds only the list).
+  async function favChanged(g) {
+    const flt = fe.filterName();
+    if (flt.toLowerCase() === "all games") { rebuild(g.Name); return; }
+    const cat = fe.cats[fe.cat], ticket = fe.loading;
+    const data = await fliperos.library.games(cat.key, flt, fe.ctrl || "");
+    if (ticket !== fe.loading) return;
+    fe.games = (data.items || []).map(x => gameOf(x, cat));
+    fe.recount = cat;
+    if (fe.mode === "list") rebuild(g.Name);
   }
 
   function launchNow() {
