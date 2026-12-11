@@ -1302,7 +1302,14 @@ class Menu:
             self.dirty = True
 
     def profile_label(self, kind):
-        return kind + ".cfg"
+        """O nome do perfil, com o que ele e de verdade: default.cfg,
+        640x480i.cfg, retroarch.cfg, fbneo.cfg, sf2.cfg (o jogo sem o
+        emulador/core na frente). Sem o escopo, o tipo."""
+        scope = self.scopes.get(kind, "")
+        name = scope.split(":", 1)[1] if ":" in scope else kind
+        if kind == "game":
+            name = name.split("/", 1)[-1]
+        return (name or kind) + ".cfg"
 
     # ── A espera ──
     def run_slow(self, action):

@@ -31270,7 +31270,7 @@ class OsdTests(unittest.TestCase):
 
     def test_profiles_keep_each_setting_where_it_was_made(self):
         # Save profile as, no alto da Configuration: default.cfg (tudo), a
-        # resolucao, o emulador, o core ou o jogo. O Save (na base, ao lado do
+        # resolucao, o emulador, o core ou o jogo, cada um com o nome dele. O Save (na base, ao lado do
         # Close) grava o que mudou no perfil escolhido; fora do default, o
         # default guarda o valor de antes. Close sem Save devolve o de antes.
         osd = self.osd
@@ -31284,9 +31284,9 @@ class OsdTests(unittest.TestCase):
         self.assertEqual(self.labels(menu)[-1], 'Save|Back')
         profile = menu.page['rows'][0]
         self.assertEqual([label for _, label in profile.options],
-                         ['default.cfg', 'resolution.cfg', 'emulator.cfg', 'core.cfg', 'game.cfg'])
+                         ['default.cfg', '640x480i.cfg', 'retroarch.cfg', 'fbneo.cfg', 'sf2.cfg'])
         for _ in range(4):
-            menu.key(osd.KEY_RIGHT)                 # game.cfg
+            menu.key(osd.KEY_RIGHT)                 # sf2.cfg (o jogo)
         self.assertEqual(menu.profile, 'game')
         filter_row = self.labels(menu).index('Interlaced filter')
         menu.page['cursor'] = filter_row
@@ -31298,7 +31298,7 @@ class OsdTests(unittest.TestCase):
         menu.page['cursor'] = len(menu.page['rows']) - 1
         self.assertEqual(menu.page['rows'][-1].value, 'save')
         menu.key(osd.KEY_ENTER)
-        self.assertEqual(menu.status, 'SAVED GAME.CFG')
+        self.assertEqual(menu.status, 'SAVED SF2.CFG')
         saved = osd.Profiles()
         self.assertEqual(saved.data, {'default': {'level.pcsx2': 'medium'}, 'game:fbneo/sf2': {'level.pcsx2': 'light'}})
         self.assertEqual(saved.effective(scopes), {'level.pcsx2': 'light'})
@@ -31341,22 +31341,22 @@ class OsdTests(unittest.TestCase):
         labels = self.labels(menu)
         self.assertEqual(labels[0:2], ['Save profile as', 'Delete profile'])
         row = menu.page['rows'][1]
-        self.assertEqual(row.text(), 'game.cfg')
+        self.assertEqual(row.text(), 'sf2.cfg')
         menu.page['cursor'] = 1
         menu.key(osd.KEY_ENTER)
-        self.assertEqual(menu.status, 'ENTER AGAIN: DELETE GAME.CFG')
+        self.assertEqual(menu.status, 'ENTER AGAIN: DELETE SF2.CFG')
         self.assertIn('game:fbneo/sf2', osd.Profiles().data)
         menu.key(osd.KEY_ENTER)
         worker.wait()
-        self.assertEqual(menu.status, 'DELETED GAME.CFG')
+        self.assertEqual(menu.status, 'DELETED SF2.CFG')
         self.assertNotIn('game:fbneo/sf2', osd.Profiles().data)
         self.assertEqual(self.calls[-1], [osd.SETUP, '--setting', 'color.gamma', '100'])
         # O perfil escolhido acima muda o que se apaga; um vazio nao pede nada.
         menu.page['rows'][0].value = 'core'
         menu.set_profile('core')
-        self.assertEqual(row.text(), 'core.cfg')
+        self.assertEqual(row.text(), 'fbneo.cfg')
         menu.key(osd.KEY_ENTER)
-        self.assertEqual(menu.status, 'NO CORE.CFG')
+        self.assertEqual(menu.status, 'NO FBNEO.CFG')
         # O default e o padrao de tudo: nao se apaga.
         osd.Profiles().set('default', 'color.gamma', '100')
         menu.profiles = osd.Profiles()
