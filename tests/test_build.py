@@ -29767,6 +29767,35 @@ class ButtonMappingTests(unittest.TestCase):
         low = fields(rc.layout_order({3: [4, 5, 6]}, 3))
         self.assertEqual([low[k] for k in 'abxy'], ['b3', 'b4', 'b5', 'b0'])
 
+    def test_neogeo_launcher_pads(self):
+        # Neo Geo Launcher: pN.pad do launcher.ini, o A B C D do jogo nas
+        # posicoes do Buttons layout de 4 botoes (o painel e o fight stick do
+        # SDL: X Y RB em cima, A B RT embaixo); o joypad fica no padrao dele.
+        rc = self.rc
+        base = rc.ngl_targets({1: self.PANEL}, {}, {})
+        # Sem layout: A B C em cima, D embaixo a esquerda; o A+B (o 3, RB) caia
+        # no C e sai; o C+D vai no 6 (RT, 101).
+        self.assertEqual(base[1], '11,12,13,14,2,3,10,0,6,4,-1,101,-1,-1,-1,-1')
+        self.assertEqual(base[2], rc.NGL_DEFAULT)
+        # AB em cima, CD embaixo (1 2 4 5), A+B e C+D na coluna da direita.
+        self.assertEqual(rc.ngl_targets({1: self.PANEL}, {}, {4: [1, 2, 4, 5]})[1],
+                         '11,12,13,14,2,3,0,1,6,4,10,101,-1,-1,-1,-1')
+        # O botao 6 (RT) e um gatilho: 101.
+        self.assertEqual(rc.ngl_targets({1: self.PANEL}, {}, {4: [6, 5, 4, 3]})[1].split(',')[4:8],
+                         ['101', '1', '0', '10'])
+        self.assertEqual(rc.ngl_targets({1: self.PANEL}, {1: 'pad'}, {})[1], rc.NGL_DEFAULT)
+        # O ini: o padrao e o que o FliperOS gravou mudam; o que a pessoa mudou
+        # no menu dele fica; quem falta entra no fim.
+        text = 'rom_dir=/r\np1.pad=%s\np2.pad=1,2,3\n' % rc.NGL_DEFAULT
+        targets = {1: base[1], 2: base[1], 3: base[1]}
+        new, written = rc.ngl_apply(text, targets, {})
+        self.assertEqual(new, 'rom_dir=/r\np1.pad=%s\np2.pad=1,2,3\np3.pad=%s\n' % (base[1], base[1]))
+        self.assertEqual(sorted(written), [1, 3])
+        again, _ = rc.ngl_apply(new, {1: rc.NGL_DEFAULT, 3: rc.NGL_DEFAULT}, written)
+        self.assertIn('p1.pad=%s\n' % rc.NGL_DEFAULT, again)
+        self.assertIn('p3.pad=%s\n' % rc.NGL_DEFAULT, again)
+        self.assertIn('"$buttons" neogeo "$ini"', (ROOT / 'config/fliperos-neogeo-launcher').read_text())
+
     def test_save_with_a_buttons_layout(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)

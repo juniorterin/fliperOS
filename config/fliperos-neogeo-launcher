@@ -41,6 +41,7 @@ roms=${FLIPEROS_NGL_ROMS:-$HOME/roms/neogeolauncher}
 config=${XDG_CONFIG_HOME:-$HOME/.config}/neogeo-launcher
 x11run=${FLIPEROS_X11_RUN:-/opt/fliperos/bin/fliperos-x11-run}
 emulators=${FLIPEROS_EMULATORS:-/opt/fliperos/bin/fliperos-emulators}
+buttons=${FLIPEROS_BUTTONS:-/opt/fliperos/bin/fliperos-buttons}
 conf=${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}
 api=${FLIPEROS_NGL_API:-https://api.github.com/repos/vornoff/neogeo-launcher/releases/latest}
 # De quanto em quanto tempo ele pergunta sozinho pelo release novo (segundos).
@@ -201,6 +202,10 @@ setup_ini() {
   elif ! grep -qxF "rom_dir=$roms" "$ini"; then
     printf 'rom_dir=%s\n' "$roms" >> "$ini"
   fi
+  # Os botoes do Setup > Joysticks > Button mapping e do Buttons layout de 4
+  # botoes (o A B C D do jogo nas posicoes do painel, como no MAME). Uma linha
+  # mudada no menu Controls dele fica.
+  [[ ! -x $buttons ]] || "$buttons" neogeo "$ini" > /dev/null 2>&1 || true
 }
 
 case ${1:-} in

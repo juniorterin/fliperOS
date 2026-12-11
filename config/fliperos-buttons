@@ -1915,6 +1915,110 @@ def cmd_save(args):
             write(keep, f.read())
 
 
+# ── Neo Geo Launcher ────────────────────────────────────────────
+
+# O launcher.ini dele guarda os botoes do controle de cada jogador numa linha
+# "pN.pad=" de 16 numeros (src/input.h: cima, baixo, esquerda, direita, A, B,
+# C, D, Start, Select, A+B, C+D, B+C, A+B+C, ficha, A+B+C+D), cada um o botao
+# do game controller do SDL (SDL_GameControllerButton), 100 e 101 os gatilhos
+# LT e RT, -1 nenhum. O padrao dele (A no X, B no A, C no Y, D no B, A+B no
+# RB, C+D no LB) e o de um joypad; no painel, que o FliperOS da ao SDL como
+# fight stick (SDL_SLOTS), dava A C e A+B em cima, B D embaixo, e o botao 6
+# (o RT) sem nada. Para o painel, o A B C D do jogo vai nas posicoes do
+# Buttons layout de 4 botoes, como no MAME, e as combinacoes na coluna da
+# direita: A+B no 3 (RB), C+D no 6 (RT), quando o layout deixa o botao livre.
+NGL_INI = os.path.expanduser('~/.config/neogeo-launcher/launcher.ini')
+NGL_PLAYERS = 4
+NGL_DEFAULT = '11,12,13,14,2,0,3,1,6,4,10,9,-1,-1,-1,-1'
+NGL_SDL = {'dpup': 11, 'dpdown': 12, 'dpleft': 13, 'dpright': 14, 'a': 0, 'b': 1, 'x': 2, 'y': 3,
+           'back': 4, 'start': 6, 'leftshoulder': 9, 'rightshoulder': 10, 'lefttrigger': 100, 'righttrigger': 101}
+NGL_BUTTONS = 4
+
+
+def ngl_pad(binds, order):
+    """A linha pN.pad de um jogador de painel: o botao N do jogo (A, B, C, D)
+    na posicao do painel do layout; A+B e C+D no 3 e no 6, se livres."""
+    def code(control):
+        return NGL_SDL[SDL_SLOTS[control]] if control in binds else -1
+    values = [int(v) for v in NGL_DEFAULT.split(',')]
+    for n, control in enumerate(('up', 'down', 'left', 'right')):
+        values[n] = code(control)
+    for n, position in enumerate(order[:NGL_BUTTONS]):
+        values[4 + n] = code('b%d' % position)
+    values[8], values[9] = code('start'), code('coin')
+    values[10], values[11] = code('b3'), code('b6')
+    used = set(values[:10]) - {-1}
+    for n in range(10, len(values)):
+        if values[n] in used:
+            values[n] = -1
+    return ','.join(str(v) for v in values)
+
+
+def ngl_targets(players, kinds, layouts):
+    """{jogador: linha pN.pad} dos 4 jogadores do launcher: a do painel para
+    um jogador arcade do mapa, o padrao dele para o joypad e para quem nao
+    esta no mapa."""
+    order = layout_order(layouts, NGL_BUTTONS)
+    out = {}
+    for player in range(1, NGL_PLAYERS + 1):
+        binds = players.get(player)
+        if binds and player_kind(kinds, player) == 'arcade':
+            out[player] = ngl_pad(binds, order)
+        else:
+            out[player] = NGL_DEFAULT
+    return out
+
+
+def ngl_apply(text, targets, last):
+    """O launcher.ini com as linhas pN.pad de targets, e o que foi gravado.
+    Uma linha que a pessoa mudou no menu Controls dele (nem o padrao, nem o
+    que o FliperOS gravou da ultima vez, last) fica como esta."""
+    lines = text.splitlines()
+    have = {}
+    for i, line in enumerate(lines):
+        m = re.fullmatch(r'p([1-9])\.pad=(.*)', line.strip())
+        if m:
+            have[int(m.group(1))] = (i, m.group(2).strip())
+    written = {}
+    for player, value in sorted(targets.items()):
+        if player in have:
+            i, current = have[player]
+            if current not in (NGL_DEFAULT, last.get(player)):
+                continue
+            lines[i] = 'p%d.pad=%s' % (player, value)
+        else:
+            lines.append('p%d.pad=%s' % (player, value))
+        written[player] = value
+    return ''.join(line + '\n' for line in lines), written
+
+
+def cmd_neogeo(args):
+    """As linhas pN.pad do launcher.ini do Neo Geo Launcher (o
+    fliperos-neogeo-launcher chama a cada abertura). O que gravou fica em
+    launcher.ini.fliperos, para saber depois se a pessoa mudou."""
+    try:
+        players, _ = read_map(args.map)
+    except OSError:
+        players = {}
+    targets = ngl_targets(players, read_kinds(args.map), read_layouts(BUTTONS_LAYOUT))
+    side = args.ini + '.fliperos'
+    last = {}
+    try:
+        with open(side, encoding='utf-8') as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) == 2 and parts[0].isdigit():
+                    last[int(parts[0])] = parts[1]
+    except OSError:
+        pass
+    text = read_text(args.ini) or ''
+    new, written = ngl_apply(text, targets, last)
+    if new != text:
+        write(args.ini, new)
+    last.update(written)
+    write(side, ''.join('%d %s\n' % item for item in sorted(last.items())))
+
+
 def cmd_pcsx2x6(args):
     """So a secao [JVS] do PCSX2.ini do PCSX2x6 (o fliperos-x11-run a chama na
     primeira abertura, quando o ini acabou de nascer). Sai 1 sem o que gravar."""
@@ -3490,6 +3594,10 @@ def main():
     p.add_argument('ini', nargs='?', default=PCSX2X6_INI)
     p.add_argument('--map', default=os.environ.get('FLIPEROS_BUTTONS_MAP', '/etc/fliperos/buttons.map'))
     p.set_defaults(func=cmd_pcsx2x6)
+    p = sub.add_parser('neogeo')
+    p.add_argument('ini', nargs='?', default=NGL_INI)
+    p.add_argument('--map', default=os.environ.get('FLIPEROS_BUTTONS_MAP', '/etc/fliperos/buttons.map'))
+    p.set_defaults(func=cmd_neogeo)
     p = sub.add_parser('odin')
     p.add_argument('map', nargs='?', default=os.environ.get('FLIPEROS_BUTTONS_MAP', '/etc/fliperos/buttons.map'))
     p.set_defaults(func=cmd_odin)
