@@ -17,7 +17,7 @@
 #                                     nome no tema do Setup > Marquee, os recordes e a arte
 #   fliperos-dmd preview [TEMA [TITULO [on|off [COR]]]]   a previa do Setup > Marquee (on|off: a abertura 3D;
 #                                     COR: modo:cor:nivel:metodo, a cor do painel sob o cursor)
-#   fliperos-dmd slide SISTEMA [ANTERIOR [PASSO]]   a varredura que troca o logotipo do sistema de antes pelo novo
+#   fliperos-dmd slide SISTEMA [ANTERIOR [PASSO]]   o logotipo do sistema entrando num glitch, na frente das serras
 #   fliperos-dmd image ARQUIVO
 #   fliperos-dmd text TEXTO
 #   fliperos-dmd attract [art]        o protetor de tela: a animacao do logo (com "art",
@@ -1572,13 +1572,13 @@ def startup_frames():
 
 
 # slide_frames: a troca de sistema na lista do frontend. O logotipo (o do
-# Arcadeflow, desenhado por config/fliperos-syslogo) entra numa varredura que
-# troca o de old, o sistema de antes; step e o sentido em que a lista andou
-# (-1 ou 1). Cada quadro leva o que o painel aguenta pela USB (link_ms do
-# syslogo): um slide ou um fade, que mexem no logotipo inteiro a cada quadro,
-# chegavam ao ZeDMD a ~5 quadros por segundo. Sem o logotipo (o tema nao esta
-# instalado, ou o sistema nao esta nele), o nome em texto. Os quadros vao
-# direto ao dmdserver: nao ha GIF nem arquivo.
+# Arcadeflow, desenhado por config/fliperos-syslogo) ou, sem ele (o tema nao
+# esta instalado, ou o sistema nao esta nele), o nome em texto, entra num
+# glitch na frente do fundo das serras do Matchmaker (system() do
+# config/fliperos-dmd-mm) e fica, o fundo correndo. old e step (o sistema de
+# antes e o sentido da lista) ficam para a varredura antiga, que volta se a
+# cena faltar. Os quadros vao direto ao dmdserver: nao ha GIF nem arquivo.
+# (abertura, quadros, uma_vez).
 def slide_frames(name, old, step):
     path = os.environ.get('SYSLOGO', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fliperos-syslogo'))
     try:
@@ -1587,24 +1587,49 @@ def slide_frames(name, old, step):
         spec = spec_from_loader('fliperos_syslogo', SourceFileLoader('fliperos_syslogo', path))
         syslogo = module_from_spec(spec)
         spec.loader.exec_module(syslogo)
-        anim = syslogo.frames(name, old, step, (W, H), COLOR['system'])
+        anim = syslogo.frames(name, None, step, (W, H), COLOR['system'])
     except (ImportError, OSError, SyntaxError, AttributeError):
         anim = []
+    # (o logotipo no tamanho de sempre, o painel inteiro: o fundo aparece em volta)
+    logo = Image.frombytes('RGB', (W, H), fit(anim[-1][0])) if anim else name_image(name.upper(), COLOR['system'])
+    if logo is not None:
+        try:
+            return mm_module().system(sys.modules[__name__], logo)
+        except (ImportError, OSError, SyntaxError, AttributeError):
+            pass
     if not anim:
-        return text_frames(name.upper(), COLOR['system'])
-    return [(fit(img), ms) for img, ms in anim]
+        return (), text_frames(name.upper(), COLOR['system']), False
+    frames = [(fit(img), ms) for img, ms in anim]
+    return (), frames, len(frames) > 1
+
+
+def name_image(text, color):
+    """O nome numa linha so, na maior letra que cabe (as do text_frames); None: nao cabe."""
+    probe = ImageDraw.Draw(Image.new('RGB', (1, 1)))
+    for size in range(22, 11, -1):
+        f = font(size)
+        left, top, right, bottom = probe.textbbox((0, 0), text, font=f)
+        if right - left <= W - 4 and bottom - top <= H:
+            img, draw = canvas()
+            draw_line(draw, text, f, (H - (bottom - top)) // 2, color)
+            return img
+    return None
 
 
 # mm_frames: uma cena do Matchmaker (config/fliperos-dmd-mm, carregado como o
 # fliperos-syslogo): (abertura, quadros, uma_vez), ou None sem a cena.
-def mm_frames(event, args):
+def mm_module():
     path = os.environ.get('DMD_MM', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fliperos-dmd-mm'))
     from importlib.machinery import SourceFileLoader
     from importlib.util import module_from_spec, spec_from_loader
     spec = spec_from_loader('fliperos_dmd_mm', SourceFileLoader('fliperos_dmd_mm', path))
     scenes = module_from_spec(spec)
     spec.loader.exec_module(scenes)
-    return scenes.frames(sys.modules[__name__], event, args)
+    return scenes
+
+
+def mm_frames(event, args):
+    return mm_module().frames(sys.modules[__name__], event, args)
 
 
 def show(kind, system, rom, title):
@@ -1679,8 +1704,8 @@ def run(argv):
                 frames = title_frames(title, COLOR['game'])
                 intro = game_intro(title, '', theme, argv[4] == 'on' if len(argv) > 4 else None)
         elif len(argv) in (3, 4, 5) and argv[1] == 'slide':
-            frames = slide_frames(argv[2], argv[3] if len(argv) > 3 else '', -1 if len(argv) > 4 and argv[4] == '-1' else 1)
-            once = len(frames) > 1
+            intro, frames, once = slide_frames(argv[2], argv[3] if len(argv) > 3 else '',
+                                               -1 if len(argv) > 4 and argv[4] == '-1' else 1)
         elif len(argv) == 3 and argv[1] == 'image':
             frames = image_frames(argv[2])
         elif len(argv) == 3 and argv[1] == 'text':
