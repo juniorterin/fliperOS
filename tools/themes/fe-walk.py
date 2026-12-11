@@ -52,7 +52,10 @@ T0 = 1000.0                     # the instant both draw at (the chosen tile's pl
 FPS = 32                        # the animations' frames a second (T0 + n / FPS, x 1000, exact in both)
 
 # The scripted walks: (system key or None = the one frontend.json has, keys).
-# Each starts on the cabinet's frontend.json game, in the list.
+# Each starts on the cabinet's frontend.json game, in the list. A key "a/b" is
+# a in pygame and b on the page ("-": nothing), where the two differ on
+# purpose (the Tab: the classic one's VIEW and TRANSITION rows, the page's
+# THEME and its THEME OPTIONS).
 WALKS = {
     # the list: rows, pages, the ends, the systems both ways
     "list": (None, "down down down down b6 b6 b6 b3 up up b3 b3 b3 up up up right left left right down"),
@@ -71,7 +74,7 @@ WALKS = {
     # the Tab menu: only looking (its rows change games and files)
     "tab": (None, "tab down down down up b2"),
     # Tab > Frontend controls: the rows and columns, and back (no pick: it writes)
-    "controls": (None, "tab" + " down" * 9 + " b1 down down down right right left down up up up b2 b2"),
+    "controls": (None, "tab" + " down" * 9 + " down/- b1 down down down right right left down up up up b2 b2"),
 }
 # The animations: keys and ~S (S seconds of frames, the clock moving).
 ANIMS = {
@@ -266,7 +269,7 @@ def cabinet_one(base, spec):
         if k == "+":
             ticks += 1
             clock[0] = T0 + ticks / FPS
-        elif fe.act(k) == "quit":
+        elif k.split("/")[0] != "-" and fe.act(k.split("/")[0]) == "quit":
             pressed.append("(quit)")
             break
         if anim:
@@ -599,8 +602,8 @@ def run_page(host, ws, out, name, system, keys, anim=False):
             if i and keys[i - 1] == "+":
                 ticks += 1
                 ws.js("__walkClock(%r); true" % (T0 + ticks / FPS))
-            elif i:
-                ws.js("fliperos.input.press(%s); true" % json.dumps(keys[i - 1]))
+            elif i and keys[i - 1].split("/")[-1] != "-":
+                ws.js("fliperos.input.press(%s); true" % json.dumps(keys[i - 1].split("/")[-1]))
             ws.js("__walk.settle()")
             ref = os.path.join(out, "ref", "%s-%d.png" % (name, i))
             if not os.path.exists(ref):
