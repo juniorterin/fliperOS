@@ -559,7 +559,16 @@ class BackgroundTests(unittest.TestCase):
     def test_a_game_pauses_the_auto_scrape(self):
         source = (GUI / 'fliperos-ui').read_text()
         self.assertRegex(source, r'self\.harvest\.paused = True\n        self\.flow\.in_game = True\n        try:\n'
-                                 r'            ended = self\.launcher\.play\(argv\)')
+                                 r'(            #[^\n]*\n)*            ended = self\.launcher\.play\(argv, game=g\)')
+
+    def test_a_game_from_the_list_goes_as_in_the_classic_one(self):
+        # O titulo da lista vai ao marquee (play com game=) e as conquistas da
+        # partida ao selo (refresh_game), como no gui/fliperos-frontend.
+        source = (GUI / 'fliperos-ui').read_text()
+        self.assertIn('self.launcher.fd = fedata', source)
+        self.assertIn('self.launcher.play(argv, game=g)', source)
+        self.assertRegex(source, r'self\.lib\.played\(g, played\)\n\s+if self\.cheevos is not None:\n'
+                                 r'\s+self\.cheevos\.refresh_game\(g\)')
 
 
 class FlowTests(unittest.TestCase):

@@ -233,6 +233,7 @@ class Backend:
         self.index = {}            # chave do sistema -> (lista, {nome: jogo})
         self.notices = []          # avisos para a pagina (os de antes dela abrir ficam aqui)
         self.launcher = Launcher(self.fefront, cfg, self.notice)
+        self.launcher.fd = fedata          # (play: the list's title of the game, for the marquee)
         # O link, a party, a midia fisica, a barra do que falta para abrir um jogo
         # e a pergunta do disco novo (gui/uiflow.py): a logica do frontend
         # classico, e o tema desenha o estado (o evento "flow").
@@ -1585,7 +1586,8 @@ class Backend:
             self.harvest.paused = True
         self.flow.in_game = True
         try:
-            ended = self.launcher.play(argv)
+            # (with the game: its title from the list goes to the marquee, as in the classic one)
+            ended = self.launcher.play(argv, game=g)
         finally:
             self.flow.in_game = False
             if self.harvest:
@@ -1594,6 +1596,8 @@ class Backend:
         played = time.monotonic() - started
         if played > 10 and g:
             self.lib.played(g, played)
+            if self.cheevos is not None:
+                self.cheevos.refresh_game(g)      # this play's achievements on the badge, as the classic one
         self.video_init()
         self.input.open()
         self.held.clear()
