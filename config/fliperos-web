@@ -4452,6 +4452,17 @@ THEME_MAX_ZIP = 300 << 20
 THEME_PREVIEW_TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif",
                        "webp": "image/webp"}
 QTWEBENGINE = ENV("FLIPEROS_QTWEBENGINE", "/usr/lib/python3/dist-packages/PyQt5/QtWebEngine.abi3.so")
+UI_ENGINE_TOOL = ENV("FLIPEROS_UI_ENGINE_TOOL", BIN + "/fliperos-ui-engine")
+
+
+def ui_engine():
+    """O motor do frontend em uso: o ui_engine do fliperos.conf ou o padrao
+    (config/fliperos-ui-engine: HTML; o classico ate 2 GB de memoria)."""
+    try:
+        out = subprocess.run([UI_ENGINE_TOOL], capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        out = conf_values().get("ui_engine", "pygame")
+    return "web" if out == "web" else "pygame"
 _theme_module = None
 
 
@@ -4510,8 +4521,7 @@ def themes_state():
         blocks = text.split("\n\n") if text.count("\n\n") >= 2 else ["", ""]
         pt, en = (b.split("\n", 1)[-1].strip() if "\n" in b else "" for b in blocks[:2])
         broken.append({"zip": name, "text": en or ("" if text else "waiting"), "text_pt": pt})
-    engine = conf_values().get("ui_engine", "pygame")
-    return {"engine": engine if engine == "web" else "pygame", "engine_ok": os.path.exists(QTWEBENGINE),
+    return {"engine": ui_engine(), "engine_ok": os.path.exists(QTWEBENGINE),
             "parts": list(mod.PARTS), "themes": rows, "broken": broken}
 
 

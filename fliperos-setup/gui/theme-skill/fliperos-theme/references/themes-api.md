@@ -4,7 +4,7 @@ FliperOS comes with **Esqueleto**, the example theme: it does everything the def
 
 ## Turning it on
 
-**Setup > Games > Frontend > Themes > Engine** picks **HTML themes (beta)** or **Classic**. In the [web panel](Web-panel.md) it is **Setup > Games > Themes**. It counts the next time the frontend or the Matchmaker opens.
+The HTML themes are the default. A machine with 2 GB of memory or less opens the classic frontend instead, as the Qt WebEngine is too heavy there. **Setup > Games > Frontend > Themes > Engine** picks either one, **HTML themes (beta)** or **Classic**, on any machine. In the [web panel](Web-panel.md) it is **Setup > Games > Themes**. It counts the next time the frontend or the Matchmaker opens.
 
 The engine needs the Qt WebEngine packages. They come with the ISO and with the System Update. Without them the item says so.
 
@@ -425,8 +425,6 @@ What the classic frontend shows, and where a theme gets it. Both themes that com
 | A vertical monitor | `boot.screen`, `"vertical": true` in theme.json |
 | Choosing another theme | `themes.list()`, `themes.use()` (also in the Tab menu) |
 | Leaving the frontend | `exit()` (button 2 at the top, unless in commercial mode) |
-
-**Still in the classic frontend.** Only one screen: capturing the keys of **Frontend controls** (which button does what). It opens from the Tab menu in the classic frontend; switch the engine to Classic for a moment to change it.
 
 ## Security
 

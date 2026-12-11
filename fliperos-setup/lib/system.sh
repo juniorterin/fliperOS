@@ -194,6 +194,14 @@ settings_opts() {
 
 # O Qt WebEngine do motor das telas em HTML (gui/fliperos-ui-shell).
 UI_ENGINE_LIB=${FLIPEROS_QTWEBENGINE:-/usr/lib/python3/dist-packages/PyQt5/QtWebEngine.abi3.so}
+# O motor em uso: o ui_engine ou o padrao (HTML; o classico ate 2 GB de memoria).
+UI_ENGINE_TOOL=${FLIPEROS_UI_ENGINE_TOOL:-/opt/fliperos/bin/fliperos-ui-engine}
+ui_engine_current() {
+  local value
+  value=$("$UI_ENGINE_TOOL" 2> /dev/null) || value=pygame
+  [[ $value == web ]] || value=pygame
+  echo "$value"
+}
 
 # settings_list_marquee: as linhas do Setup > Marquee e do placar versus, as
 # mesmas do settings_list. Sozinhas (fliperos-setup --settings marquee), na
@@ -385,8 +393,7 @@ settings_list() {
   # O motor do frontend do FliperOS (Setup > Games > Frontend > Themes): o
   # classico ou as telas em HTML, so com o Qt WebEngine instalado.
   if [[ -e ${THEME_ENGINE:-$UI_ENGINE_LIB} ]]; then
-    value=$(conf_get ui_engine 2> /dev/null) || value=pygame
-    [[ $value == web ]] || value=pygame
+    value=$(ui_engine_current)
     printf 'ui_engine|System|FliperOS frontend engine|choice|%s|pygame=Classic;web=HTML themes (beta)|The FliperOS frontend drawn by the classic engine or by an HTML theme (the graphics card draws it; the themes are in Themes). If a theme does not open, the classic one opens. Counts the next time the frontend opens.\n' \
       "$value"
   fi

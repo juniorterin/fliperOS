@@ -1,0 +1,24 @@
+#!/bin/bash
+# O motor do frontend do FliperOS: imprime "web" (as telas em HTML, gui/fliperos-ui)
+# ou "pygame" (o classico). O ui_engine do fliperos.conf, quando a pessoa escolheu
+# (Setup > Games > Frontend > Themes, o painel web); sem ele, o padrao: o HTML, e o
+# classico numa maquina de ate 2 GB de memoria, onde o Qt WebEngine pesa demais.
+# Sem o Qt WebEngine, sempre o classico. O config/fliperos-session, o Setup e o
+# painel perguntam aqui, para o padrao ser o mesmo nos tres.
+conf=${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}
+lib=${FLIPEROS_QTWEBENGINE:-/usr/lib/python3/dist-packages/PyQt5/QtWebEngine.abi3.so}
+meminfo=${FLIPEROS_MEMINFO:-/proc/meminfo}
+# Ate 2 GB: o MemTotal de uma maquina de 2 GB fica abaixo de 2 GiB (o kernel e a
+# memoria da placa de video integrada saem dele); a folga ate 2,5 GiB pega todas.
+SMALL_KB=2621440
+
+value=$(awk -F= '!/^#/ && $1 == "ui_engine" { print substr($0, index($0, "=") + 1); exit }' "$conf" 2> /dev/null)
+case $value in
+  web | pygame) ;;
+  *)
+    kb=$(awk '/^MemTotal:/ { print $2; exit }' "$meminfo" 2> /dev/null)
+    if ((${kb:-0} > SMALL_KB)); then value=web; else value=pygame; fi
+    ;;
+esac
+[[ $value == web && ! -e $lib ]] && value=pygame
+echo "$value"

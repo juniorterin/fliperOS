@@ -13,6 +13,7 @@ import json
 import os
 import re
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -1655,9 +1656,35 @@ class ShellTests(unittest.TestCase):
         self.assertIn('layer.enabled: true', qml)
         self.assertIn('layer.smooth: smoothLayer', qml)
 
+    def test_the_default_engine_is_html_but_classic_up_to_2_gb(self):
+        tool = ROOT / 'config/fliperos-ui-engine'
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            lib = d / 'QtWebEngine.so'
+            lib.write_text('')
+            conf, mem = d / 'fliperos.conf', d / 'meminfo'
+
+            def engine(kb, line=None, qt=True):
+                conf.write_text('launcher=fliperos\n' + (line + '\n' if line else ''))
+                mem.write_text('MemTotal:       %d kB\nMemFree:  1 kB\n' % kb)
+                env = dict(os.environ, FLIPEROS_CONF=str(conf), FLIPEROS_MEMINFO=str(mem),
+                           FLIPEROS_QTWEBENGINE=str(lib if qt else d / 'none'))
+                return subprocess.run(['bash', str(tool)], env=env, capture_output=True, text=True).stdout.strip()
+
+            self.assertEqual(engine(3900000), 'web')               # 4 GB: the HTML themes
+            self.assertEqual(engine(1950000), 'pygame')            # 2 GB: the classic one
+            self.assertEqual(engine(1000000), 'pygame')
+            self.assertEqual(engine(1950000, 'ui_engine=web'), 'web')       # the person's choice counts
+            self.assertEqual(engine(3900000, 'ui_engine=pygame'), 'pygame')
+            self.assertEqual(engine(3900000, qt=False), 'pygame')  # no Qt WebEngine: the classic one
+        rootfs = (ROOT / 'fliperos-rootfs.sh').read_text()
+        self.assertIn('config/fliperos-ui-engine', rootfs)
+        for rel in ('fliperos-setup/lib/system.sh', 'fliperos-setup/screens/setup-menu.sh'):
+            self.assertNotIn('conf_get ui_engine', (ROOT / rel).read_text(), rel)
+
     def test_the_session_falls_back_to_the_classic_frontend(self):
         session = (ROOT / 'config/fliperos-session').read_text()
-        self.assertIn("grep -qx 'ui_engine=web'", session)
+        self.assertIn('fliperos-ui-engine" 2> /dev/null) == web ]]', session)
         self.assertIn('rc=75', session)
         backend = (GUI / 'fliperos-ui').read_text()
         self.assertIn('EXIT_FALLBACK = 75', backend)

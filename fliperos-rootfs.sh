@@ -262,6 +262,8 @@ install -Dm755 "$src/config/fliperos-customgame" "$root/opt/fliperos/bin/flipero
 # Os temas das telas em HTML (docs/wiki/Themes.md): o instalador e o vigia de
 # ~/themes (um NOME.fliperos-theme.zip largado ali se instala sozinho).
 install -Dm755 "$src/config/fliperos-theme" "$root/opt/fliperos/bin/fliperos-theme"
+# O motor do frontend (o ui_engine ou o padrao: HTML, o classico ate 2 GB de memoria).
+install -Dm755 "$src/config/fliperos-ui-engine" "$root/opt/fliperos/bin/fliperos-ui-engine"
 install -Dm644 "$src/config/fliperos-themes.path" "$root/etc/systemd/system/fliperos-themes.path"
 install -Dm644 "$src/config/fliperos-themes.service" "$root/etc/systemd/system/fliperos-themes.service"
 mkdir -p "$root/etc/systemd/system/multi-user.target.wants"

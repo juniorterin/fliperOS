@@ -869,8 +869,7 @@ screen_frontend_themes() {
   local title="Frontend themes" engine choice id name version origin parts active error mark note
   local -a entries
   while true; do
-    engine=$(conf_get ui_engine) || engine=pygame
-    [[ $engine == web ]] || engine=pygame
+    engine=$(ui_engine_current)
     entries=("engine|Engine: $([[ $engine == web ]] && echo "HTML themes (beta)" || echo "Classic")")
     while IFS=$'\t' read -r id name version origin parts active error; do
       [[ -n $id ]] || continue
@@ -934,8 +933,7 @@ screen_theme_install() {
 # screen_frontend_engine: o classico (pygame) ou as telas em HTML.
 screen_frontend_engine() {
   local title="Frontend engine" current choice
-  current=$(conf_get ui_engine) || current=pygame
-  [[ $current == web ]] || current=pygame
+  current=$(ui_engine_current)
   choice=$(ui_radio "$title" "HTML themes draw the frontend with the graphics card from a theme (HTML+CSS+JS); the classic one is the frontend as it always was. If a theme does not open, the classic one opens." \
     "$current" "pygame|Classic" "web|HTML themes (beta)") || return 0
   if [[ $choice == web && ! -e $THEME_ENGINE ]]; then
