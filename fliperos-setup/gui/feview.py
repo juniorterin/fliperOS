@@ -5302,7 +5302,7 @@ GAME_HINTS = ["GENRE, PLAYERS, BUTTONS, CONTROL, YEAR, MAKER: THE FILTERS USE TH
 FE_HINTS = {"mode": "HOW THE GAMES SHOW: A LIST, FULL SCREEN ART OR A GRID",
             "transition": "THE ANIMATION WHEN LEFT AND RIGHT CHANGE THE SYSTEM",
             "clones": "THE OTHER VERSIONS OF A GAME (REGIONS, SETS, BOOTLEGS) UNDER IT",
-            "folders": "GAMES IN SUBFOLDERS SHOW AS FOLDERS THAT B1 OPENS",
+            "folders": "GAMES IN SUBFOLDERS SHOW AS FOLDERS THAT THE GREEN BUTTON OPENS",
             "hidden": "THE GAMES YOU HID: PICK ONE TO BRING IT BACK",
             "controls": "WHICH BUTTON DOES WHAT IN THE FRONTEND",
             "sounds": "THE SOUNDS, THE MUSIC AND THE PREVIEW VOLUME",
@@ -5660,8 +5660,8 @@ def draw_sounds(fe, ui, now):
         y += 15
     hint = SOUND_HINTS[SOUND_ROWS[sel][0]]
     ticker(ui, text_img(hint, T.YELLOW), px + 12, py + 21 + 15 * len(SOUND_ROWS) + 4, pw - 24, now)
-    tiny.centered(ui, "LEFT/RIGHT VOLUME   B1 CHOOSE FILE", T.COMMENT, px + pw // 2, py + ph - 22)
-    tiny.centered(ui, "B4 PLAY   B5 DEFAULT   B2 BACK", T.COMMENT, px + pw // 2, py + ph - 14)
+    tiny.centered(ui, "LEFT/RIGHT VOLUME   GREEN CHOOSE FILE", T.COMMENT, px + pw // 2, py + ph - 22)
+    tiny.centered(ui, "B4 PLAY   B5 DEFAULT   RED BACK", T.COMMENT, px + pw // 2, py + ph - 14)
 
 
 def tiny_img(s, color):
@@ -5709,7 +5709,7 @@ def draw_sndpick(fe, ui, now):
             W.text(ui, fit(name, room), color if kind != "file" else T.COMMENT, px + 30, y + 3)
     if len(entries) > shown:
         W.scrollbar(ui, px + pw - 6, py + 32, shown * 15 - 1, top, shown, len(entries))
-    tiny.centered(ui, "B1 OPEN/CHOOSE   B4 PLAY   B2 CANCEL" if not music else "B1 OPEN/CHOOSE   B2 CANCEL",
+    tiny.centered(ui, "GREEN OPEN/CHOOSE   B4 PLAY   RED CANCEL" if not music else "GREEN OPEN/CHOOSE   RED CANCEL",
                   T.COMMENT, px + pw // 2, py + ph - 10)
 
 

@@ -3914,7 +3914,7 @@
   const FE_HINTS = { mode: "HOW THE GAMES SHOW: A LIST, FULL SCREEN ART OR A GRID",
     transition: "THE ANIMATION WHEN LEFT AND RIGHT CHANGE THE SYSTEM",
     clones: "THE OTHER VERSIONS OF A GAME (REGIONS, SETS, BOOTLEGS) UNDER IT",
-    folders: "GAMES IN SUBFOLDERS SHOW AS FOLDERS THAT B1 OPENS",
+    folders: "GAMES IN SUBFOLDERS SHOW AS FOLDERS THAT THE GREEN BUTTON OPENS",
     hidden: "THE GAMES YOU HID: PICK ONE TO BRING IT BACK",
     controls: "WHICH BUTTON DOES WHAT IN THE FRONTEND",
     sounds: "THE SOUNDS, THE MUSIC AND THE PREVIEW VOLUME",
@@ -3923,7 +3923,7 @@
     commercial: "GAMES NEED A COIN: EACH COIN BUYS MINUTES OF PLAY",
     coin: "HOW MANY MINUTES OF PLAY EACH COIN BUYS",
     tsounds: "ON: THE THEME'S OWN SOUNDS AND MUSIC TAKE THE FRONTEND'S PLACE",
-    theme: "THE LOOK OF THE FRONTEND: LEFT AND RIGHT PICK ONE, B1 SWITCHES" };
+    theme: "THE LOOK OF THE FRONTEND: LEFT AND RIGHT PICK ONE, THE GREEN BUTTON SWITCHES" };
   Object.assign(V, { GAME_HINTS, FE_HINTS });
   const HINT_ROW = 7;       // each row of the text under the label (the small font and the gap)
 
@@ -4296,8 +4296,8 @@
     const selRow = st.rows[V.SOUND_ROWS[sel][0]] || [];
     const hint = selRow[2] ? "REPLACED BY THE THEME SOUND - TAB > THEME OPTIONS" : SOUND_HINTS[V.SOUND_ROWS[sel][0]];
     ticker(ui, text_img(hint, T.YELLOW), px + 12, py + 21 + 15 * V.SOUND_ROWS.length + 4, pw - 24, now);
-    tiny.centered(ui, "LEFT/RIGHT VOLUME   B1 CHOOSE FILE", T.COMMENT, px + (pw >> 1), py + ph - 22);
-    tiny.centered(ui, "B4 PLAY   B5 DEFAULT   B2 BACK", T.COMMENT, px + (pw >> 1), py + ph - 14);
+    tiny.centered(ui, "LEFT/RIGHT VOLUME   GREEN CHOOSE FILE", T.COMMENT, px + (pw >> 1), py + ph - 22);
+    tiny.centered(ui, "B4 PLAY   B5 DEFAULT   RED BACK", T.COMMENT, px + (pw >> 1), py + ph - 14);
   }
 
   // The file picker: the default and mute at the top, then the folders and
@@ -4334,7 +4334,7 @@
       else W.text(ui, fit(name, room), kind !== "file" ? color : T.COMMENT, px + 30, y + 3);
     }
     if (entries.length > shown) W.scrollbar(ui, px + pw - 6, py + 32, shown * 15 - 1, top, shown, entries.length);
-    tiny.centered(ui, music ? "B1 OPEN/CHOOSE   B2 CANCEL" : "B1 OPEN/CHOOSE   B4 PLAY   B2 CANCEL",
+    tiny.centered(ui, music ? "GREEN OPEN/CHOOSE   RED CANCEL" : "GREEN OPEN/CHOOSE   B4 PLAY   RED CANCEL",
       T.COMMENT, px + (pw >> 1), py + ph - 10);
   }
 

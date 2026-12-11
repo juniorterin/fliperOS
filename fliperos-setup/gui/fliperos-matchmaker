@@ -724,7 +724,7 @@ class Matchmaker(fefront.Frontend):
 
     # A descricao de cada linha do MATCHMAKER OPTIONS (feview.draw_options: o
     # texto pequeno embaixo da escolhida).
-    TAB_HINTS = {"player": "YOUR ONLINE NAME. B1 OPENS THE KEYBOARD",
+    TAB_HINTS = {"player": "YOUR ONLINE NAME. THE GREEN BUTTON OPENS THE KEYBOARD",
                  "pin": "6 NUMBERS THAT BRING THIS PLAYER BACK ON A NEW CABINET",
                  "connection": "CABLE OR WI-FI, AND THE PING TO THE MATCHMAKER SERVER",
                  "show": "ON: THE LOBBY SEES WHICH GAME YOU ARE PLAYING",
