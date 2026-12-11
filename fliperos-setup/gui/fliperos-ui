@@ -246,6 +246,11 @@ class Backend:
             except OSError:
                 boot_media = "sr0"
         self.flow = uiflow.Flow(self, self.fefront, boot_media=boot_media)
+        # Tab > Frontend controls (gui/uicontrols.py): a logica do classico; com
+        # a tela aberta as teclas sao dela (a proxima apertada e a escolhida).
+        import uicontrols
+        uicontrols.borrow(self.fefront)
+        self.controls = uicontrols.Controls(self, self.fefront)
         # Os sons: os do Setup/frontend, com os do tema onde ficou o padrao.
         self.snd = fesound.Frontend(cfg.get("sounds"))
         self.sound_ok = not self.headless and fesound.audio_opens(pygame)
@@ -696,7 +701,10 @@ class Backend:
                 "commercial": self.launcher.commercial,
                 "credit": max(0, int(self.launcher.left())) if self.launcher.commercial else None,
                 "sounds": self.sounds_state(),
-                "flow": self.flow.snapshot(), "media": self.flow.devices_state(), "link": self.flow.link_state()}
+                "flow": self.flow.snapshot(), "media": self.flow.devices_state(), "link": self.flow.link_state(),
+                # (a primeira vez que o frontend abre: o Frontend controls antes do guia)
+                "controls_first": self.part != "matchmaker" and not self.controls.controls_seen,
+                "controls": self.controls.snapshot()}
 
     # ── Tab > Frontend options > Frontend sounds (o do frontend classico) ──
     SOUND_KEYS = ("move", "enter", "back", "open", "close", "alert", "music", "music_volume", "music_pause",
@@ -1304,6 +1312,9 @@ class Backend:
         if call == "flow" and a.get("op") == "act" and not os.environ.get("FLIPEROS_UI_DEV"):
             # As teclas das telas do FliperOS vem do backend; da pagina, so num PC.
             raise PermissionError("flow: the keys of FliperOS's screens come from the controller")
+        if call == "controls" and a.get("op") == "act" and not (os.environ.get("FLIPEROS_UI_DEV") or self.headless):
+            # As teclas do Frontend controls vem do controle; da pagina, so num PC.
+            raise PermissionError("controls: the keys come from the controller")
         if call == "matchmaker" and not (os.environ.get("FLIPEROS_UI_DEV") or self.headless):
             # As teclas do Matchmaker vem do controle dele; da pagina, so num PC.
             raise PermissionError("matchmaker: the keys come from the controller")
@@ -1493,6 +1504,17 @@ class Backend:
                 self.flow.push()
                 return ok
             raise ValueError("op")
+        if call == "controls":
+            # Tab > Frontend controls (fliperos.menu): abre a tela; as teclas
+            # dela vem do controle e do teclado, pelo backend (input_tick).
+            if a.get("op") == "open" and self.part != "matchmaker":
+                return self.controls.open()
+            action = a.get("action")
+            if a.get("op") == "act" and self.controls.active() and isinstance(action, str) \
+                    and re.fullmatch(r"[a-z0-9_:]{1,24}", action):
+                self.controls.act(action)
+                self.controls.push()
+            return self.controls.snapshot()
         if call == "flow":
             # A tela do FliperOS aberta (fliperos.flow): o estado e uma tecla.
             if a.get("op") == "act":
@@ -1691,6 +1713,10 @@ class Backend:
             self.pressed[a] = time.monotonic()
             if a == "quit":
                 self.running = False
+            elif self.controls.active():
+                # Frontend controls: a tecla ou o comando apertado e o escolhido.
+                self.controls.act(a)
+                self.controls.push()
             elif self.flow.active() and a != "coin":
                 # Uma tela do FliperOS aberta (o link, a midia, a barra): as
                 # teclas sao dela; a pagina so desenha.
@@ -1855,6 +1881,7 @@ class Backend:
                         self.sounds_save()
             self.background_tick(now)
             self.flow.tick(now)
+            self.controls.tick(now)
             self.check_shell(now)
             if self.reload_wanted:
                 how, self.reload_wanted = self.reload_wanted, None

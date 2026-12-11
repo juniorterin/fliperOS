@@ -571,6 +571,101 @@ class BackgroundTests(unittest.TestCase):
                                  r'\s+self\.cheevos\.refresh_game\(g\)')
 
 
+class ControlsTests(unittest.TestCase):
+    """Tab > Frontend controls num tema em HTML (gui/uicontrols.py): a logica do
+    frontend classico, as teclas pelo backend e o estado em JSON."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fe = load('fliperos_frontend_controls', GUI / 'fliperos-frontend')
+        import uicontrols
+        uicontrols.borrow(cls.fe)
+        cls.uc = uicontrols
+
+    def setUp(self):
+        import types
+        import pygame
+        import feinput
+        self.pg, self.fi = pygame, feinput
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        conf = mock.patch.object(self.fe, 'CONFIG', str(Path(self.tmp.name) / 'frontend.json'))
+        conf.start()
+        self.addCleanup(conf.stop)
+        mapping = mock.patch.dict(os.environ, {'FLIPEROS_BUTTONS_MAP': str(Path(self.tmp.name) / 'none.map')})
+        mapping.start()
+        self.addCleanup(mapping.stop)
+        self.events, self.notices = [], []
+        launcher = types.SimpleNamespace(commercial=False, exit_key=None, exit_combo=['coin', 'start'],
+                                         menu_key=None, menu_combo=['coin', 'b1'])
+        self.be = types.SimpleNamespace(
+            pg=pygame, cfg={}, input=feinput.Input(pygame, feinput.load_binds(pygame, None)), launcher=launcher,
+            fedata=types.SimpleNamespace(web=types.SimpleNamespace(conf_values=lambda: {})), sfx=None,
+            event=lambda name, **d: self.events.append((name, d)),
+            notice=lambda text, seconds=None: self.notices.append(text))
+        self.c = self.uc.Controls(self.be, self.fe)
+
+    def saved(self):
+        return self.fe.load_config()
+
+    def test_opens_on_the_first_function(self):
+        self.assertFalse(self.c.active())
+        snap = self.c.open()
+        self.assertEqual((snap['overlay'], snap['ov']['sel'], snap['ov']['col']), ('controls', 2, 0))
+        self.assertEqual([f[0] for f in snap['view']['funcs']], list(self.fi.FUNCTIONS))
+        self.assertEqual(snap['view']['exit'][0], 'COIN+START')
+        self.assertEqual(self.events[-1][0], 'controls')
+
+    def test_a_key_for_a_function_is_kept(self):
+        self.c.open()
+        self.c.act('right')
+        self.c.act('right')
+        self.c.act('b1')
+        self.assertEqual(self.c.ov['wait'], 'key')
+        self.assertTrue(self.be.input.capture)
+        self.c.act('key:%d' % self.pg.K_q)
+        self.assertIsNone(self.c.ov['wait'])
+        self.assertFalse(self.be.input.capture)
+        first = self.fi.FUNCTIONS[0]
+        self.assertEqual(self.be.input.binds[first]['key'], self.pg.K_q)
+        self.assertEqual(self.saved()['controls'][first]['key'], self.pg.K_q)
+
+    def test_the_exit_key_goes_to_the_launcher(self):
+        self.c.open()
+        self.c.ov['sel'] = self.fe.CONTROLS_FIRST + len(self.fi.FUNCTIONS)
+        self.c.ov['col'] = 2
+        self.c.act('b1')
+        snap = self.c.snapshot()
+        self.assertEqual((snap['overlay'], snap['ov']['which'], snap['ov']['left']), ('exitkey', 'exit', 8))
+        self.c.act('key:%d' % self.pg.K_F5)
+        self.assertEqual(self.be.launcher.exit_key, ['F5', 63])
+        self.assertEqual(self.saved()['exit_key'], ['F5', 63])
+        self.assertEqual((self.c.overlay, self.c.ov['col']), ('controls', 2))
+        self.assertIn('EXIT KEY: F5', self.notices)
+
+    def test_leaving_the_first_time_goes_to_the_guide(self):
+        self.c.open()
+        self.c.act('b2')
+        self.assertFalse(self.c.active())
+        self.assertEqual(self.events[-1], ('controls', {'screen': None, 'leave': 'guide'}))
+        self.assertIs(self.saved()['controls_seen'], True)
+        self.c.open()
+        self.c.act('esc')
+        self.assertEqual(self.events[-1], ('controls', {'screen': None, 'leave': 'options'}))
+
+    def test_the_page_and_the_backend_are_wired(self):
+        ui = (GUI / 'fliperos-ui').read_text()
+        self.assertRegex(ui, r'elif self\.controls\.active\(\):\n(\s+#[^\n]*\n)*\s+self\.controls\.act\(a\)')
+        self.assertIn('self.controls.tick(now)', ui)
+        self.assertIn('"controls_first": self.part != "matchmaker" and not self.controls.controls_seen', ui)
+        menu = (GUI / 'sdk/menu/menu.js').read_text()
+        self.assertNotIn('OPEN THE CLASSIC FRONTEND FOR THIS', menu)
+        self.assertIn('V.draw_capture(m, top, t)', menu)
+        self.assertIn('V.draw_capture = draw_capture;', (GUI / 'sdk/pixel/view.js').read_text())
+        app = (GUI / 'themes/fliperos/frontend/app.js').read_text()
+        self.assertIn('if (boot.controls_first && boot.first && !SHOT && !boot.returned) firstControls();', app)
+
+
 class FlowTests(unittest.TestCase):
     """O link, a party, a midia fisica e as barras (gui/uiflow.py): a logica do
     frontend classico, com o estado em JSON para o tema desenhar."""

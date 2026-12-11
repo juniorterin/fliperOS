@@ -70,6 +70,8 @@ WALKS = {
     "exit": (None, "b2 down up b2"),
     # the Tab menu: only looking (its rows change games and files)
     "tab": (None, "tab down down down up b2"),
+    # Tab > Frontend controls: the rows and columns, and back (no pick: it writes)
+    "controls": (None, "tab" + " down" * 9 + " b1 down down down right right left down up up up b2 b2"),
 }
 # The animations: keys and ~S (S seconds of frames, the clock moving).
 ANIMS = {

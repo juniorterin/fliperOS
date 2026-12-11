@@ -701,9 +701,30 @@
       fe.sounds = fliperos.boot.sounds || fe.sounds;
       if (fe.sounds) fe.theme_sounds_on = fe.sounds.theme_sounds_on !== false;
       if (r.deleted) { stopVideo(); fe.media.clear(); }
+      if (r.controls) refreshGuide();
       if (r.refresh) openCategory(fe.cat, r.keep || (cur && !r.deleted ? cur.Name : null));
       else if (again) rebuild(cur ? (cur.CloneOf && !fe.show_clones ? cur.CloneOf : cur.Name) : null);
       if (r.say) fe.say(r.say[0], r.say[1]);
+    }).catch(() => { fe.overlay = null; fe.ov = null; });
+  }
+
+  // The guide again (Frontend controls changed the functions or its layout).
+  function refreshGuide() {
+    fliperos.controls().then(gd => { fe.guide = gd; }).catch(() => {});
+  }
+
+  // The first time the frontend opens, as in the classic one: Frontend
+  // controls, for the user to say what each button does, then the guide.
+  function firstControls() {
+    fe.overlay = "menu"; fe.ov = {};
+    fliperos.menu.controls({ background: (surf, t) => fe.bg.draw(surf, t), under: () => fe.back.canvas,
+      over: overMenu, say: (text, seconds) => fe.say(text, seconds) }).then(r => {
+      fe.overlay = null; fe.ov = null;
+      if (!r || !r.controls) return;
+      fliperos.controls().then(gd => {
+        fe.guide = gd;
+        if (r.guide && gd && !fe.overlay) { fe.overlay = "guide"; fe.ov = {}; }
+      }).catch(() => {});
     }).catch(() => { fe.overlay = null; fe.ov = null; });
   }
 
@@ -1190,7 +1211,8 @@
     // The controls guide when the frontend opens (not when returning from a game).
     try { fe.guide = await fliperos.controls(); } catch (e) { fe.guide = null; }
     // (not in the comparison screenshots, as the classic --shot: only with ?guide=1)
-    if (fe.guide && ((boot.first && !SHOT) || params.get("guide") === "1") && !boot.returned) { fe.overlay = "guide"; fe.ov = {}; }
+    if (boot.controls_first && boot.first && !SHOT && !boot.returned) firstControls();
+    else if (fe.guide && ((boot.first && !SHOT) || params.get("guide") === "1") && !boot.returned) { fe.overlay = "guide"; fe.ov = {}; }
     requestAnimationFrame(frame);
     fliperos.ready();
   }

@@ -26,9 +26,8 @@
   const COIN_MINUTES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 45, 50, 60];
   const OPT = { clones: 7, folders: 8, hidden: 9, controls: 10, sounds: 11, power: 12, commercial: 13, coin: 14, tsounds: 15, theme: 16 };
   const EVENTS = ["move", "enter", "back", "open", "close", "alert"];
-  const CLASSIC_ONLY = "OPEN THE CLASSIC FRONTEND FOR THIS";
 
-  let sdk = null, m = null, canvas = null, back = null, bg = null, done = null, repeat = {};
+  let sdk = null, m = null, canvas = null, back = null, bg = null, done = null, repeat = {}, heard = null;
 
   // The comparison screenshots with pygame (the page's ?shot=1, the classic
   // --shot): no animation and the clock stopped, at ?t0= when given (the
@@ -101,10 +100,17 @@
       sdk.library.cheevos(g.id).then(c => { if (m && c && c.have != null) m.cheevos_ = c; }).catch(() => {});
       // Another cabinet on the network: the game's link tiles come in after PLAY.
       sdk.link.options(g.id).then(list => { if (m && Array.isArray(list)) m.link_tiles = list; }).catch(() => {});
+    } else if (opts.kind === "controls") {
+      // (the first time the frontend opens: Frontend controls before the guide)
+      m.overlay = "controls";
+      m.ov = { sel: 2, col: 0, wait: null };
+      openControls();
     } else {
       const rows = optionRows();
       m.ov = { sel: m.game_ ? 0 : rows[5] };
     }
+    heard = ev => controlsHeard(ev);
+    sdk.on("controls", heard);
     canvas = document.createElement("canvas");
     canvas.width = T.WIDTH; canvas.height = T.HEIGHT;
     canvas.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;image-rendering:pixelated;z-index:2147483647";
@@ -131,6 +137,8 @@
     const r = m.result;
     if (m.toast && clock() < m.toast[1]) r.say = [m.toast[0], m.toast[1] - clock()];
     sdk._menuInput = null;
+    if (heard) sdk.off("controls", heard);
+    heard = null;
     if (m.overlay === "rename") sdk.input.text(false);
     canvas.remove();
     m = null;
@@ -167,7 +175,7 @@
     const o = m.overlay;
     m.abs_now = now;
     if (o === "popup") { popupFrame(now, t); requestAnimationFrame(frame); return; }
-    if (o === "classify" || o === "rename" || o === "more" || o === "cheevos") {
+    if (o === "classify" || o === "rename" || o === "more" || o === "cheevos" || o === "controls") {
       if (m.opts.background) m.opts.background(back, t);
       else bg.draw(back, t);
     } else V.dim(back, 160);
@@ -181,6 +189,8 @@
     else if (o === "classify") V.draw_classify(m, top, t);
     else if (o === "rename") V.draw_rename(m, top, t);
     else if (o === "delete") V.draw_delete(m, top);
+    else if (o === "controls") V.draw_controls(m, top, t);
+    else if (o === "exitkey" || o === "exitpad") V.draw_capture(m, top, t);
     if (m.toast && now < m.toast[1]) V.draw_toast(top, m.toast[0]);
     back.blit(top, [0, 0]);
     over();
@@ -234,6 +244,9 @@
     else if (o === "popup") popupAct(a);
     else if (o === "more") moreAct(a);
     else if (o === "cheevos") cheevosAct(a);
+    // (Frontend controls: its keys come to FliperOS from the controller; one
+    // pressed on the page itself, a PC's fliperos.input.press, goes there too)
+    else if (o === "controls" || o === "exitkey" || o === "exitpad") sdk.call("controls", { op: "act", action: a }).catch(() => {});
   }
 
   // ── The game menu (the popup): the tiles animate before the effect ──
@@ -471,7 +484,7 @@
     } else if (a === "b1" && sel === OPT.sounds) {
       m.overlay = "sounds"; m.ov = { sel: 0 };
     } else if (a === "b1" && sel === OPT.controls) {
-      m.say(CLASSIC_ONLY, 2.2);
+      openControls();
     } else if (a === "b1" && sel === 3 && g) {
       sdk.call("hide", { id: g.id, on: true }).then(() => {
         m.result.refresh = true;
@@ -490,6 +503,36 @@
       m.say("SCRAPING...", 60);
       sdk.call("scrape", { id: g.id, auto: false }).catch(() => {});
       close();
+    }
+  }
+
+  // ── Frontend controls: FliperOS's (gui/uicontrols.py, the classic one's
+  // logic). While it is open the keys go to FliperOS, not to the page (the
+  // next key or control pressed is the one picked); the "controls" event
+  // brings what to draw and, on leaving, where to go (the Tab, or the guide
+  // the first time). ──
+  function openControls() {
+    sdk.call("controls", { op: "open" }).then(snap => { if (m && snap) showControls(snap); }).catch(() => {
+      if (m && m.opts.kind === "controls") close();
+    });
+  }
+
+  function showControls(snap) {
+    m.overlay = snap.overlay;
+    m.ov = snap.ov;
+    m.controls_view = snap.view;
+  }
+
+  function controlsHeard(ev) {
+    if (!m) return;
+    if (ev.screen) { showControls(ev.screen); return; }
+    if (m.overlay !== "controls" && m.overlay !== "exitkey" && m.overlay !== "exitpad") return;
+    m.result.controls = true;
+    if (m.opts.kind === "controls" || ev.leave === "guide") {
+      m.result.guide = ev.leave === "guide";
+      close();
+    } else {
+      m.overlay = "options"; m.ov = { sel: OPT.controls };
     }
   }
 
@@ -649,6 +692,7 @@
   root.FliperOSMenu = {
     open,
     game(fliperos, opts) { return open(fliperos, Object.assign({}, opts, { kind: "game" })); },
+    controls(fliperos, opts) { return open(fliperos, Object.assign({}, opts, { kind: "controls" })); },
     close,
     get active() { return !!m; },
   };

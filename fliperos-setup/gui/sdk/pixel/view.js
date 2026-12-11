@@ -3330,6 +3330,41 @@
   }
   V.draw_controls = draw_controls;
 
+  // The pick of the shortcut that closes the game, opens the emulator's menu
+  // or the OSD's (ov.which): the key (the next one pressed) or the controls
+  // held together, with the time left. The counting comes done (ov.held: the
+  // names held, ov.fill: how much of the 1 s, ov.left: the seconds left).
+  function draw_capture(fe, ui, now) {
+    const ov = fe.ov || {};
+    const pw = Math.min(250, WW() - 6), ph = 110, px = (WW() - pw) >> 1, py = (HH() - ph) >> 1;
+    card(ui, [px, py, pw, ph]);
+    const does = { menu: "OPENS THE EMULATOR'S MENU", osd: "OPENS THE OSD MENU" }[ov.which] || "CLOSES THE GAME";
+    if (fe.overlay === "exitkey") {
+      W.centered(ui, "PRESS THE KEY", T.FG, py + 10);
+      tiny.centered(ui, "ON THE KEYBOARD THAT " + does, T.COMMENT, WW() >> 1, py + 24);
+      // A key drawn, blinking.
+      const kx = (WW() >> 1) - 16, ky = py + 36;
+      W.block(ui, [kx, ky, 32, 28], T.BG_DEEP, null);
+      D.rect(ui, ipmod(now * 2, 2) ? T.PINK : T.PURPLE, [kx, ky, 32, 28], 2);
+      D.rect(ui, T.LINE, [kx + 3, ky + 3, 26, 18], 1);
+      W.text(ui, "?", T.YELLOW, kx + 12, ky + 8);
+      tiny.centered(ui, "BACK ON THE PANEL: CANCEL", T.COMMENT, WW() >> 1, py + 72);
+    } else {
+      W.centered(ui, "HOLD THE BUTTONS", T.FG, py + 10);
+      tiny.centered(ui, "2 OR MORE TOGETHER FOR 1 S - ANY PLAYERS", T.COMMENT, WW() >> 1, py + 24);
+      const names = ov.held || "";
+      W.centered(ui, names ? fit(names, pw - 12) : "...", T.YELLOW, py + 40);
+      // The bar of how much was held.
+      const bx = px + 30, bw = pw - 60;
+      W.block(ui, [bx, py + 56, bw, 8], T.BG_DEEP, null);
+      if (names) ui.fill(T.GREEN, [bx, py + 56, pyround(bw * (ov.fill || 0)), 8]);
+      D.rect(ui, T.LINE, [bx, py + 56, bw, 8], 1);
+      tiny.centered(ui, "HELD 1 SECOND IN A GAME, THEY " + does.replace("S ", " "), T.COMMENT, WW() >> 1, py + 72);
+    }
+    tiny.centered(ui, "NOTHING PRESSED: KEEPS AS IT WAS IN " + (ov.left != null ? ov.left : 8) + " S", T.ORANGE, WW() >> 1, py + 90);
+  }
+  V.draw_capture = draw_capture;
+
   // ── Tab > Hidden games ──
   function draw_hidden(fe, ui, now) {
     const pw = Math.min(236, WW() - 4), ph = 224, px = (WW() - pw) >> 1, py = Math.max(8, (HH() - ph) >> 1);

@@ -521,6 +521,21 @@
         }
         return window.FliperOSMenu.game(fliperos, opts || {});
       },
+      /* Frontend controls by itself (what the Tab's FRONTEND CONTROLS opens), for
+       * the first time the frontend opens (boot.controls_first): the
+       * functions of each control, the game shortcuts and the guide, before
+       * the guide. controls({background, under, over, say}) gives, on
+       * closing, {controls: true, guide (show the guide now)}. */
+      async controls(opts) {
+        if (!fliperos._menuInput) fliperos._menuInput = () => {};
+        try {
+          await loadMenu();
+        } catch (e) {
+          fliperos._menuInput = null;
+          throw e;
+        }
+        return window.FliperOSMenu.controls(fliperos, opts || {});
+      },
       /* The game menu's items, FliperOS's own in the same order and with the
        * same rules, for a theme that draws its own: [{kind, label}] with play,
        * fav (FAVOURITE or UNFAVOURITE), cheevos (only on a game with
