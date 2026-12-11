@@ -11,7 +11,7 @@
 #   marquee-menu-ITEM.gif      cada item do menu do FliperOS (fliperos-marquee
 #                              menu ITEM): frontend (joystick), setup (engrenagens),
 #                              desktop (monitor), shell (terminal), power (energia),
-#                              achievements (taca), matchmaker (o radar do SONAR).
+#                              achievements (taca), matchmaker (a Terra girando).
 #                              Item novo no menu principal = animacao nova aqui.
 #
 #   python3 tools/marquee-logo-anim.py [PASTA]      (padrao config/web)
@@ -103,10 +103,12 @@ GLYPHS = {
     'W': [[(0, 0), (2.5, 14), (5.5, 5), (8.5, 14), (11, 0)]],
     'C': [[(9, 2), (7, 0), (2, 0), (0, 2), (0, 12), (2, 14), (7, 14), (9, 12)]],
     'V': [[(0, 0), (4.5, 14), (9, 0)]],
+    'M': [[(0, 14), (0, 0), (5.5, 8), (11, 0), (11, 14)]],
+    'A': [[(0, 14), (0, 4), (4, 0), (5, 0), (9, 4), (9, 14)], [(0, 8), (9, 8)]],
 }
 WIDTH = {'F': 8, 'L': 8, 'I': 6, 'P': 9, 'E': 8, 'R': 9, 'O': 9, 'S': 9,
          'l': 3, 'i': 3, 'p': 8, 'e': 8, 'r': 6,
-         'N': 9, 'T': 9, 'D': 9, 'U': 9, 'K': 9, 'H': 9, 'W': 11, 'C': 9, 'V': 9}
+         'N': 9, 'T': 9, 'D': 9, 'U': 9, 'K': 9, 'H': 9, 'W': 11, 'C': 9, 'V': 9, 'M': 11, 'A': 9}
 GAP = 4
 AREA = (38, 126)                          # onde a palavra cabe (a esquerda e do desenho)
 BRAND = 'FliperOS'                        # o nome: o OS tem outra cor (cromado invertido)
@@ -114,7 +116,9 @@ BRAND = 'FliperOS'                        # o nome: o OS tem outra cor (cromado 
 # de varredura desce) e rows (onde os glitches cortam). O nome vai maior que as palavras do
 # menu: com traco de 2 pixels as minusculas (altura de x 9) so se leem a partir daqui.
 STYLE = {None: dict(scale=0.8, y=9, scan=18, rows=12),
-         BRAND: dict(scale=1.0, y=8, scan=21, rows=15)}
+         BRAND: dict(scale=1.0, y=8, scan=21, rows=15),
+         # (10 letras: menores e mais juntas, comecando logo depois do globo)
+         'MATCHMAKER': dict(scale=0.6, y=11, scan=14, rows=9, gap=3, area=(34, 127))}
 
 
 def style(word):
@@ -122,7 +126,8 @@ def style(word):
 
 
 def word_width(word):
-    return sum(WIDTH[ch] for ch in word) * style(word)['scale'] + GAP * (len(word) - 1) + 1
+    st = style(word)
+    return sum(WIDTH[ch] for ch in word) * st['scale'] + st.get('gap', GAP) * (len(word) - 1) + 1
 
 
 def word_mask(word, x0):
@@ -134,7 +139,7 @@ def word_mask(word, x0):
             for (ax, ay), (bx, by) in zip(path, path[1:]):
                 line(mask, x + ax * st['scale'], st['y'] + ay * st['scale'],
                      x + bx * st['scale'], st['y'] + by * st['scale'], brush=2)
-        x += WIDTH[ch] * st['scale'] + GAP
+        x += WIDTH[ch] * st['scale'] + st.get('gap', GAP)
     return mask
 
 
@@ -392,6 +397,79 @@ def sonar(frame, t):
             frame[int(by):int(by) + 2, int(bx):int(bx) + 2] = color
 
 
+# O mapa do mundo em quadrados de 10 graus (36 colunas de -180 a 180, 18 linhas
+# de 90N a 90S): (linha, coluna inicial, coluna final) de cada faixa de terra.
+LAND = (
+    (1, 6, 11), (1, 12, 15), (1, 25, 31),
+    (2, 1, 11), (2, 13, 15), (2, 18, 20), (2, 21, 35),
+    (3, 3, 11), (3, 17, 17), (3, 18, 34),
+    (4, 5, 12), (4, 17, 32),
+    (5, 6, 11), (5, 17, 31),
+    (6, 7, 9), (6, 16, 23), (6, 25, 30),
+    (7, 8, 9), (7, 16, 22), (7, 25, 28),
+    (8, 10, 12), (8, 17, 22), (8, 28, 30),
+    (9, 10, 14), (9, 19, 22), (9, 29, 32),
+    (10, 10, 14), (10, 19, 22), (10, 30, 32),
+    (11, 11, 13), (11, 19, 21), (11, 23, 23), (11, 29, 33),
+    (12, 11, 12), (12, 20, 20), (12, 29, 32),
+    (13, 11, 11), (14, 11, 11),
+)
+WORLD = np.zeros((18, 36), bool)
+for _row, _a, _b in LAND:
+    WORLD[_row, _a:_b + 1] = True
+
+
+def globe(frame, t):
+    """Start Matchmaker: a Terra girando (uma volta por laco), inclinada, os
+    continentes em ciano com a borda do lado do sol mais clara, o oceano azul
+    escuro, a borda magenta, e um anel de orbita com o satelite passando na
+    frente e por tras (os gabinetes ligados)."""
+    cx, cy, R = 17.0, 15.0, 11.5
+    spin = 2 * math.pi * t / 3.0
+    tilt = math.radians(20)
+    ring_tilt = math.radians(-18)
+
+    def orbit(k):                         # o ponto k (0..1) do anel: (x, y, na frente?)
+        a = 2 * math.pi * k
+        x, z = math.cos(a) * (R + 4.5), math.sin(a) * (R + 4.5)
+        y = z * math.sin(ring_tilt) * 0.55
+        return cx + x, cy + y + math.cos(a) * 1.2, z > 0
+
+    def draw_orbit(front):
+        for k in range(160):
+            x, y, near = orbit(k / 160)
+            if near == front and 0 <= int(y) < H and 0 <= int(x) < W:
+                frame[int(y), int(x)] = (120, 40, 110) if front else (60, 22, 70)
+
+    draw_orbit(False)
+    sat = (t / 3.0 * 2) % 1.0              # duas voltas do satelite por laco
+    sx, sy, sat_front = orbit(sat)
+    if not sat_front:
+        frame[int(sy), int(sx)] = (90, 70, 40)
+    stamp(frame, disc(cx, cy, R + 0.4), (6, 16, 46))
+    yy, xx = np.mgrid[0:H, 0:W]
+    nx, ny = (xx - cx) / R, (yy - cy) / R
+    inside = nx * nx + ny * ny <= 1.0
+    for y, x in zip(*np.nonzero(inside)):
+        px, py = nx[y, x], ny[y, x]
+        pz = math.sqrt(max(0.0, 1 - px * px - py * py))
+        gy = py * math.cos(tilt) + pz * math.sin(tilt)
+        gz = -py * math.sin(tilt) + pz * math.cos(tilt)
+        lat = math.asin(max(-1.0, min(1.0, -gy)))
+        lon = (math.atan2(px, gz) - spin) % (2 * math.pi)
+        row = min(17, int((math.pi / 2 - lat) / math.radians(10)))
+        col = int(lon / math.radians(10)) % 36
+        light = -px * 0.6 - py * 0.5 + pz * 0.6          # o sol vem da esquerda de cima
+        if WORLD[row, col]:
+            frame[y, x] = WHITE if light > 0.75 else (CYAN if light > 0.1 else (10, 110, 140))
+        else:
+            frame[y, x] = (14, 40, 90) if light > 0.4 else (6, 16, 46)
+    frame[disc(cx, cy, R + 0.4) & ~disc(cx, cy, R - 0.6)] = MAGENTA   # a borda
+    draw_orbit(True)
+    if sat_front:
+        frame[int(sy) - 1:int(sy) + 1, int(sx) - 1:int(sx) + 1] = YELLOW
+
+
 # A palavra e o desenho de cada animacao.
 ANIMS = {
     "marquee-fliperos": (BRAND, palm, None),
@@ -401,7 +479,7 @@ ANIMS = {
     "marquee-menu-shell": ("SHELL", shell, None),
     "marquee-menu-power": ("POWER", power, None),
     "marquee-menu-achievements": ("CHEEVOS", trophy, None),
-    "marquee-menu-matchmaker": ("ONLINE", sonar, None),
+    "marquee-menu-matchmaker": ("MATCHMAKER", globe, None),
 }
 
 
@@ -487,7 +565,8 @@ def led_sim(a, scale=6):
 def render(name):
     word, painter, x0 = ANIMS[name]
     if x0 is None:                        # a palavra no meio da area dela
-        x0 = int(AREA[0] + (AREA[1] - AREA[0] - word_width(word)) // 2)
+        left, right = style(word).get('area', AREA)
+        x0 = int(left + (right - left - word_width(word)) // 2)
     mask = word_mask(word, x0)
     os_x = os_start(word, x0)
     return [frame_at(i, mask, x0, painter, style(word), os_x) for i in range(N)]

@@ -25,6 +25,9 @@
 #   wo APELIDO                     W.O.: o outro saiu (o cabo puxado)
 #   streak N                       N vitorias seguidas: as chamas
 #
+# Atras de tudo, o fundo retrowave (backdrop): as serras de arame correndo
+# para o lado, um sol listrado pequeno, estrelas e o piso de grade, apagados
+# para o texto se ler; o desenho da cena ganha um contorno preto por cima.
 # Toda cena devolve (abertura, quadros, uma_vez). O tempo de cada quadro e o
 # maior entre o da cena e o que o link do ZeDMD leva (dmd.link_ms): uma cena
 # que muda o painel inteiro anda mais devagar, mas nao trava.
@@ -37,6 +40,7 @@ P1, P2 = (139, 233, 253), (255, 184, 108)
 PINK, GREEN, YELLOW = (255, 121, 198), (80, 250, 123), (241, 250, 140)
 RED, PURPLE, WHITE = (255, 85, 85), (189, 147, 249), (248, 248, 242)
 GOLD, GREY, DIM = (255, 220, 80), (98, 114, 164), (40, 44, 70)
+YELLOW_SUN = (255, 220, 90)
 PING_STEPS = (40, 80, 130)         # as faixas do ping (as do mmview): verde, amarelo, laranja; acima, vermelho
 
 dmd = None                         # o config/fliperos-dmd (frames() o poe aqui)
@@ -96,14 +100,82 @@ def nick(text, most=10):
     return (text or '?').split('#', 1)[0].strip().upper()[:most] or '?'
 
 
-def seq(images, ms):
-    """Os quadros com o tempo de cada um: ms, ou o que o link leva, o maior."""
+def seq(images, ms, floor=True):
+    """Os quadros com o tempo de cada um: ms, ou o que o link leva, o maior.
+    Cada um vai na frente do fundo retrowave (floor=False: sem o piso, nas
+    cenas que ja tem o piso de arame delas). O fundo anda pelo quadro (ms
+    cada) e da um numero inteiro de voltas na cena: quando ela recomeca, ele
+    emenda, sem pulo."""
+    images = list(images)
+    turns = max(1, round(len(images) * ms / 1000 / BG_TURN))
     out, shown = [], None
-    for img in images:
-        data = img.tobytes()
+    for i, img in enumerate(images):
+        data = over(img, backdrop(turns * i / len(images), floor)).tobytes()
         need = dmd.link_ms(dmd.changed_pixels(shown, data)) if shown is not None else ms
         out.append((data, max(ms, need)))
         shown = data
+    return out
+
+
+# -- O fundo retrowave -------------------------------------------------------
+#
+# As cores do FliperOS apagadas (o fundo nao briga com o texto): o ciano e o
+# magenta do logotipo e o roxo do horizonte. Tudo e periodico numa volta
+# (BG_TURN s): a serra de tras anda 8 pontos, a da frente 16, o piso uma
+# linha, as listras do sol uma. As serras tem a largura do painel e se
+# repetem. Poucos pontos mudam por quadro: o link do ZeDMD acompanha.
+CYAN_NEON, MAGENTA_NEON = (25, 227, 255), (255, 62, 181)
+BG_RIDGE_BACK, BG_RIDGE_FRONT = (82, 38, 126), (127, 31, 90)
+BG_FLOOR, BG_HORIZON = (7, 68, 76), (191, 46, 135)
+BG_HORIZON_Y, BG_FLOOR_LINES, BG_TURN = 20, 4, 1.6
+BG_STARS = tuple((random.Random(n).randrange(W), random.Random(n + 99).randrange(0, 10), n) for n in range(22))
+BG_RIDGE = tuple(random.Random(n).uniform(0, 1) for n in range(32))   # 2 serras de 16 pontas (8 em 8: 128)
+BG_SUN = (96, 18, 9)                # (centro x, centro y, raio)
+
+
+def backdrop(turn, floor=True):
+    """O fundo na volta turn (0..1 a primeira; 1 e igual a 0): estrelas
+    piscando, o sol listrado, as duas serras e o piso com as linhas vindo."""
+    img, draw = canvas()
+    for x, y, n in BG_STARS:
+        k = 0.5 + 0.5 * math.sin(2 * math.pi * turn + n * 1.7)
+        if k > 0.25:
+            draw.point((x, y), fill=mix(BLACK, (200, 200, 255), 0.25 + 0.5 * round(k * 2) / 2))
+    cx, cy, r = BG_SUN
+    for y in range(int(cy - r), int(cy) + 1):
+        for x in range(int(cx - r), int(cx + r) + 1):
+            if math.hypot(x - cx, (y - cy) * 1.15) <= r:
+                if y > cy - r * 0.55 and (y - int(cy - r * 0.55) + int(turn * 4)) % 4 == 0:
+                    continue                    # as listras descendo
+                draw.point((x, y), fill=mix(BLACK, mix(YELLOW_SUN, MAGENTA_NEON, (y - (cy - r)) / r), 0.5))
+    for layer, (step, base, amp, color) in enumerate(((8, 18, 7, BG_RIDGE_BACK), (16, 20, 5, BG_RIDGE_FRONT))):
+        shift = turn * step
+        points = [(x - shift % 8, base - BG_RIDGE[layer * 16 + (x // 8 + int(shift // 8)) % 16] * amp)
+                  for x in range(-8, W + 9, 8)]
+        for a, b in zip(points, points[1:]):
+            draw.line((round(a[0]), round(a[1]), round(b[0]), round(b[1])), fill=color)
+    if floor:
+        draw.rectangle((0, BG_HORIZON_Y + 1, W - 1, H - 1), fill=BLACK)
+        draw.line((0, BG_HORIZON_Y, W - 1, BG_HORIZON_Y), fill=BG_HORIZON)
+        depth = H - 1 - BG_HORIZON_Y
+        for i in range(-9, 10):
+            draw.line((round(W / 2 + i * 3), BG_HORIZON_Y + 1, round(W / 2 + i * 26), H - 1), fill=BG_FLOOR)
+        for n in range(BG_FLOOR_LINES):
+            z = (n + 1 - turn % 1.0) / BG_FLOOR_LINES
+            y = BG_HORIZON_Y + 1 + int(depth * (1 - z) ** 2.2)
+            if BG_HORIZON_Y < y < H:
+                draw.line((0, y, W - 1, y), fill=BG_FLOOR)
+    return img
+
+
+def over(fg, bg):
+    """O desenho da cena (o preto e vazio) na frente do fundo, com um contorno
+    preto de 1 ponto em volta: o texto se le em cima da serra e do piso."""
+    from PIL import Image, ImageFilter
+    lit = fg.convert('L').point(lambda v: 255 if v else 0)
+    out = bg.copy()
+    out.paste(Image.new('RGB', (W, H)), mask=lit.filter(ImageFilter.MaxFilter(3)))
+    out.paste(fg, mask=lit)
     return out
 
 
@@ -156,18 +228,6 @@ GLOVE = (                          # a luva de boxe, o punho para a direita
     '..wwwwww...',
     '..wWWWWw...',
     '..wwwwww...',
-)
-FIST = (                           # o punho fechado, de frente (o punho dado)
-    '.oo.oo.oo..',
-    'oOOoOOoOOo.',
-    'oOOoOOoOOoo',
-    'oOOoOOoOOOo',
-    'oOOOOOOOOOo',
-    'oOOOOOOOOOo',
-    '.oOOOOOOOo.',
-    '..oOOOOOo..',
-    '..wwwwww...',
-    '..wWWWWw...',
 )
 CABINET = (                        # o gabinete (a copia: de um ao outro)
     '.ooooooo.',
@@ -427,7 +487,7 @@ def hello(args):
             dmd.draw_stroke_letter(d, segs, st, swap=not near)
         images.append(img)
         t += HELLO_MS / 1000
-    return (), seq(images, HELLO_MS), True
+    return (), seq(images, HELLO_MS, floor=False), True
 
 
 # -- B. Na lista / no SONAR -----------------------------------------------
@@ -675,14 +735,12 @@ def fist(args):
         img, draw = canvas()
         big = i % 6 < 3
         layer, ldraw = canvas()
-        sprite(ldraw, FIST, 0, 0, glove_palette(PINK))
-        piece = layer.crop((0, 0, 11, 10))
+        sprite(ldraw, GLOVE, 0, 0, glove_palette(PINK))      # (a luva do DUEL!)
+        piece = layer.crop((0, 0, len(GLOVE[0]), len(GLOVE)))
         if big:
-            piece = piece.resize((22, 20), 0)
-            img.paste(piece, (4, 6))
+            img.paste(piece.resize((22, 22), 0), (4, 5))
         else:
-            piece = piece.resize((18, 16), 0)
-            img.paste(piece, (6, 8))
+            img.paste(piece.resize((18, 18), 0), (6, 7))
         dots = '.' * (i // 3 % 4)
         label(draw, 'WAITING' + dots, 92, 4, PINK, x=32, sizes=range(10, 7, -1))
         small(draw, 'FOR ' + who, 32, 21, YELLOW)
@@ -795,7 +853,7 @@ def countdown(args):
         frames.append(img)
         t += COUNT_MS / 1000
     frames.append(canvas()[0])
-    return (), seq(frames, COUNT_MS), True
+    return (), seq(frames, COUNT_MS, floor=False), True
 
 
 # -- D. Depois do jogo -----------------------------------------------------

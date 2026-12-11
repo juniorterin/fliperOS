@@ -22390,7 +22390,10 @@ class ZeDMDTests(unittest.TestCase):
                            check=True, timeout=60)
             with Image.open(out) as img:
                 last = [f.convert('RGB') for f in ImageSequence.Iterator(img)][-1]
-            left, top, right, bottom = last.getbbox()
+            # (so as letras, no ciano e no magenta do traco: o fundo acende o resto)
+            letters = Image.new('L', last.size)
+            letters.putdata([255 if p in ((25, 227, 255), (255, 62, 181)) else 0 for p in last.getdata()])
+            left, top, right, bottom = letters.getbbox()
             self.assertGreaterEqual(left, 2, name)
             self.assertLessEqual(right, 126, name)
             self.assertGreaterEqual(bottom - top, 9, name)
