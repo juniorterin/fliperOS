@@ -1029,6 +1029,23 @@ class MatchmakerPartTests(unittest.TestCase):
         # As teclas da pagina so num PC (FLIPEROS_UI_DEV ou --headless).
         self.assertIn('if call == "matchmaker" and not (os.environ.get("FLIPEROS_UI_DEV") or self.headless):', ui)
 
+    @unittest.skipUnless(importlib.util.find_spec("pygame"), "needs pygame (fliperos-guitest)")
+    def test_the_strip_has_each_pages_game_count(self):
+        # The number under each tile of the strip is the one noted the last
+        # time the list was read (fedata.COUNTS), as in pygame: without it the
+        # page counted the rows already read and the FBNeo tile said
+        # "0 GAMES" while its list loaded (seen on the cabinet).
+        import types
+        import uimm
+        mm = types.SimpleNamespace(cats=[{'key': '@mm/fbneo', 'page': 'fbneo', 'name': 'FBNEO', 'parts': []},
+                                         {'key': '@mm/snes9x', 'page': 'snes9x', 'name': 'SNES9X', 'parts': []}],
+                                   lib=types.SimpleNamespace(counts={'@mm/fbneo': 6982}))
+        cats = uimm.strip_cats(mm, uimm.Encoder(lambda g: None))
+        self.assertIn('out["cats"] = strip_cats(mm, enc)', (GUI / 'uimm.py').read_text())
+        self.assertEqual([(c['key'], c['count']) for c in cats], [('@mm/fbneo', 6982), ('@mm/snes9x', None)])
+        view = (GUI / 'sdk/pixel/view.js').read_text()
+        self.assertIn('let shown = c.count;', view)
+
     def test_the_snapshot_carries_the_background(self):
         self.assertIn('out["bg"] = getattr(getattr(mm, "bg", None), "name", None)', (GUI / 'uimm.py').read_text())
         js = (SYSTEM_THEMES / 'fliperos/matchmaker/mm.js').read_text()

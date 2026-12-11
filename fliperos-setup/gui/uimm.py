@@ -155,6 +155,28 @@ def status_boxes(mm):
     return out
 
 
+def strip_cats(mm, enc):
+    """As paginas da tira dos sistemas."""
+    import feview
+    # O numero de jogos de cada pagina: o anotado da ultima leitura
+    # (fedata.COUNTS), como no pygame; sem ele, a tira contava as linhas ja
+    # lidas e mostrava 0 GAMES enquanto a lista carregava.
+    counts = getattr(getattr(mm, "lib", None), "counts", None) or {}
+    cats = []
+    for c in getattr(mm, "cats", []) or []:
+        one = {k: enc(c.get(k)) for k in ("key", "page", "name", "logo", "arcade")}
+        one["count"] = counts.get(c.get("key"))
+        one["parts"] = [s.get("key") for s in c.get("parts") or [] if isinstance(s, dict)]
+        # O icone do emulador (o selo no canto do azulejo da tira): o exe
+        # nao vai a pagina, entao vai o nome, como no /api/categories.
+        one["icon"] = feview.system_icon(c)
+        if LOGO_KEY is not None:
+            # O logotipo dele em logos/ do tema padrao (fliperos-ui logo_key).
+            one["logo_key"] = LOGO_KEY(c.get("logo") or c.get("name") or "")
+        cats.append(one)
+    return cats
+
+
 def snapshot(mm, now, encode=None):
     """O estado do Matchmaker para a pagina: (dict, a tabela dos jogos)."""
     enc = encode or Encoder(mm.gid_of)
@@ -169,19 +191,7 @@ def snapshot(mm, now, encode=None):
         filters = getattr(getattr(mm, "lib", None), "filters", None) or []
         out["ov"]["items"] = [filters[i].get("name", "") if isinstance(i, int) and 0 <= i < len(filters) else str(i)
                               for i in out["ov"].get("items") or []]
-    cats = []
-    import feview
-    for c in getattr(mm, "cats", []) or []:
-        one = {k: enc(c.get(k)) for k in ("key", "page", "name", "logo", "arcade")}
-        one["parts"] = [s.get("key") for s in c.get("parts") or [] if isinstance(s, dict)]
-        # O icone do emulador (o selo no canto do azulejo da tira): o exe
-        # nao vai a pagina, entao vai o nome, como no /api/categories.
-        one["icon"] = feview.system_icon(c)
-        if LOGO_KEY is not None:
-            # O logotipo dele em logos/ do tema padrao (fliperos-ui logo_key).
-            one["logo_key"] = LOGO_KEY(c.get("logo") or c.get("name") or "")
-        cats.append(one)
-    out["cats"] = cats
+    out["cats"] = strip_cats(mm, enc)
     out["opened"] = enc(getattr(mm, "opened", set()))
     out["groups_open"] = enc(getattr(mm, "groups_open", set()))
     out["parties_open"] = enc(getattr(mm, "parties_open", set()))

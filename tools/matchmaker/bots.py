@@ -24,6 +24,7 @@ start; # comments):
     3  KIWI rematch                         after a duel: again
     4  KIWI play                            presence "playing" (the party's game opened)
     5  KIWI leave                           out of the party
+    6  KIWI profile 4 mame:sf2ce            the duel card of player 4 (its record), as the lobby's PROFILE
     6  KIWI quit                            offline
 A bot can also take part in the party for real (it needs root for the tunnel:
 run each bot in its own network namespace, "ip netns exec"):
@@ -43,7 +44,7 @@ profile's emulator) and BOT_NICK, BOT_NUMBER, BOT_FT, BOT_HOME in the
 environment; PROGRAM's last line, JSON {"fights", "check", "build", "quit"},
 is the duel's report the bot sends (a duel: a party with a FT). It is stopped
 (SIGTERM) when the party ends. A fist bump to a bot that answers "yes" is
-given back (the duel starts).
+given back (the duel starts), and so is a rematch.
 Lines added to SCRIPT afterwards run as they come (their SECONDS: a wait
 first), to play a situation live. Every message a bot gets is printed ("<NICK msg"), with what it does (">NICK").
 """
@@ -102,7 +103,8 @@ class Bot:
             self.online.changed.wait(0.5)
             self.online.changed.clear()
             for msg in self.online.take():
-                say("<%s" % self.nick, json.dumps(msg)[:300])
+                text = json.dumps(msg)
+                say("<%s" % self.nick, text if msg.get("t") == "profile-of" else text[:300])
                 self.react(msg)
 
     def react(self, msg):
@@ -114,6 +116,7 @@ class Bot:
             self.online.presence(state="party", game=self.game, pct=None)
             if self.real and msg.get("addr"):
                 self.real_party(msg)
+            self.last_party = self.party
         elif t == "party" and op == "knock" and self.answer in ("yes", "no"):
             who = msg.get("who") or {}
             time.sleep(1.5)                       # (a person takes a moment)
@@ -128,6 +131,9 @@ class Bot:
             self.invited = msg.get("party")
         elif t == "duel" and op == "start":
             self.game = msg.get("game") or self.game
+        elif t == "duel" and op == "rematch" and self.answer == "yes" and msg.get("party"):
+            time.sleep(1.0)                       # the other one wants a rematch: yes
+            self.send({"t": "duel", "op": "rematch", "party": msg["party"]})
         elif t == "duel" and op == "fist" and self.answer == "yes" and (msg.get("from") or {}).get("id"):
             time.sleep(1.0)
             self.send({"t": "duel", "op": "fist", "to": msg["from"]["id"], "game": msg.get("game")})
@@ -312,8 +318,9 @@ class Bot:
             if self.invited:
                 self.send({"t": "party", "op": "accept", "party": self.invited})
         elif action == "rematch":
-            if self.party:
-                self.send({"t": "duel", "op": "rematch", "party": self.party})
+            party = self.party or getattr(self, "last_party", None)     # (after the game: the duel's party)
+            if party:
+                self.send({"t": "duel", "op": "rematch", "party": party})
         elif action == "play":
             o.presence(state="playing", pct=None)
         elif action == "real":
@@ -340,6 +347,8 @@ class Bot:
             self.send({"t": "party", "op": "leave"})
             self.party = None
             o.presence(state="idle", pct=None)
+        elif action == "profile":
+            self.send({"t": "profile-of", "id": int(args[0]), "game": args[1] if len(args) > 1 else None})
         elif action == "quit":
             o.stop()
         else:
