@@ -423,7 +423,7 @@ def demo(tmp):
           "    for p in RetroArch:240p Flycast:filter Dolphin:filter PCSX2:pure GroovyMAME:240p SM2-Emu:240p Supermodel:240p"
           " DuckStation:240p PPSSPP:240p; do k=${p%%%%:*}; v=${p#*:};"
           " echo \"mode480.$k|Interlaced hacks|$k|choice|$v|240p=640x240;filter=Interlaced filter;pure=Interlaced pure|How $k draws.\";"
-          " echo \"deflicker.$k|Interlaced hacks|$k: filter level|choice|medium|light=Light;medium=Medium;strong=Strong|The level.\"; done\n"
+          " echo \"deflicker.$k|Interlaced hacks|$k: filter level|choice|medium|light=Light;powervr=Naomi anti-flicker;medium=Medium;strong=Strong|The level.\"; done\n"
           "    echo 'menu_sounds|Audio|Menu sounds|choice|on|on=On;off=Off|The WAV files in sounds/menu.'\n"
           "    echo 'gun_flash|GunCon 2|Screen flash|choice|pulse|pulse=Pulse (two light frames on each shot);hold=Hold;off=Off|The flash.'\n"
           "    echo 'gun.flash_level|GunCon 2|Flash brightness (%%)|number|100|10..100:10|Lower is calmer.'\n"

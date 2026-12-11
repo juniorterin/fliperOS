@@ -51,6 +51,7 @@ settings() {
   case $level in
     off) deflick=0 w="0.00, 1.00, 0.00" ;;
     light) w="0.15, 0.70, 0.15" ;;
+    powervr) w="0.25, 0.50, 0.25" ;;
     strong) w="0.33, 0.34, 0.33" ;;
     *) w="0.50, 0.50, 0.00" ;;
   esac

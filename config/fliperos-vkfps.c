@@ -621,6 +621,9 @@ static void read_level(void)
         level_off = 1;
     } else if (!strcmp(value, "light")) {
         weights[0] = 0.15f, weights[1] = 0.70f, weights[2] = 0.15f;
+    } else if (!strcmp(value, "powervr")) {
+        /* O anti-flicker do PowerVR2 (Naomi, Dreamcast): 1/4, 1/2, 1/4, simetrico, a imagem nao desce. */
+        weights[0] = 0.25f, weights[1] = 0.50f, weights[2] = 0.25f;
     } else if (!strcmp(value, "strong")) {
         weights[0] = 0.33f, weights[1] = 0.34f, weights[2] = 0.33f;
     }

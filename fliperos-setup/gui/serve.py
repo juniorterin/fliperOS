@@ -480,14 +480,17 @@ class Server:
             # cada).
             columns = [tuple(c.split("|", 1)) for c in plain(a[2]).split(GS) if "|" in c]
             opts = dict(o.split("=", 1) for o in plain(a[3]).split(";") if "=" in o)
-            rows = [tuple((plain(r).split(GS) + [""] * 4)[:5]) for r in a[4:]]
+            rows = [tuple((plain(r).split(GS) + [""] * 5)[:6]) for r in a[4:]]
             if not columns or not rows:
                 return 1, ""
             grid = W.Grid(plain(a[0]), plain(a[1]), columns, rows, ask=opts.get("ask", ""),
-                          cursor=opts.get("cursor", ""), live=opts.get("live", "0") == "1")
+                          cursor=opts.get("cursor", ""), live=opts.get("live", "0") == "1",
+                          levels=opts.get("levels", ""), enter=opts.get("enter", ""))
             action, value = self.ask(grid, cmd)
             if action == "ask":
                 return 2, value
+            if action == "enter":
+                return 3, value
             return (0, value) if action == "select" else (1, "")
         if cmd == "yesno":
             screen = W.YesNo(plain(a[0]), self.lines(a[4:]), a[1], plain(a[2]).upper(), plain(a[3]).upper())

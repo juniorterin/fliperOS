@@ -29,9 +29,9 @@ How 640x240 works for programs that ask for a bigger window: [Emulators](KMS-and
 
 The default of each row is what that program already did. Changes are saved as you make them, with no Save step, and count from the next game.
 
-Marking **Interlaced filter** on a row asks for that program's level and offers **Preview on the screen**: a test screen at 640x480i made to flicker, with one-pixel stripes, a checkerboard, small text, a grid and a scrolling marquee. The arrows change the level while you look at the tube, and Enter keeps it.
+The **Interlaced filter** column shows the level of each row. Left and right run along the row through 640x240, Light, PowerVR, Medium, Strong and Interlaced pure, and each step is saved.
 
-To choose another level for a row already on the filter, mark pure and then the filter again.
+Enter on a row with the filter opens **Preview**: a test screen at 640x480i made to flicker, with one-pixel stripes, a checkerboard, small text, a grid and a scrolling marquee. The arrows change the level while you look at the tube, and Enter keeps it.
 
 ### The flicker filter
 
@@ -40,6 +40,7 @@ In an interlaced mode, a line one pixel tall exists in only one of the two field
 | Level | What it does |
 | --- | --- |
 | **Light** | 15/70/15: keeps more detail |
+| **PowerVR** | 25/50/25, the anti-flicker of Sega's Naomi and the Dreamcast: as little flicker as Medium, and the picture does not move half a line down |
 | **Medium** (default) | Each line averaged with the next one, like RePlayOS's "Interlaced Flicker Reduction" |
 | **Strong** | A third each from the line above, the line and the line below: hides the most |
 | **Off** | Sharp, with the flicker |
@@ -95,7 +96,7 @@ A change counts at once, even with a game open. The scanlines turn off by themse
 The choices are saved in `fliperos.conf`:
 
 - `mode480_PROGRAM=240p|filter|pure`, which `fliperos-x11-run` and `fliperos-fightcade` read;
-- `deflicker_PROGRAM=light|medium|strong|off`, which the filter reads;
+- `deflicker_PROGRAM=light|powervr|medium|strong|off`, which the filter reads;
 - `deflicker=` for the Other programs row.
 
 PROGRAM is the command name in `emulator-modes.conf`, or the RetroArch core without `_libretro.so`.
@@ -126,7 +127,7 @@ The level comes from the first of these that is set:
 - **Wine:** most Windows programs are 32-bit. Installing Wine from the Extras also builds both layers for 32 bits (`/usr/local/lib/fliperos/i386/`), and `fliperos-x11-client` puts both in `LD_PRELOAD` for a `wine` or `.exe` command; the loader skips the one of the wrong kind. Programs that still can't take a layer (the Fightcade lobby, which is Electron, or Wine without the 32-bit layer) get picom over their whole Xorg, without the on-screen menu.
 - **PortProton:** its container (pressure-vessel) replaces `LD_PRELOAD`, so no layer ever reaches a game it opens. For a custom Windows game whose `.cfg` has no `runner=` (PortProton is the default) or `runner=portproton`, `fliperos-x11-client` starts picom instead, with the game's own `deflicker_custom_...=` level. Games on the system Wine or Wine Staging keep the layers.
 
-For testing: `FLIPEROS_DEFLICKER=off|light|medium|strong` overrides the level, `FLIPEROS_DEFLICKER_FORCE=1` filters in any mode, `FLIPEROS_DEFLICKER_DEBUG=1` prints what it picked, and `tools/deflicker-test.sh` checks the result on a software Xvfb.
+For testing: `FLIPEROS_DEFLICKER=off|light|powervr|medium|strong` overrides the level, `FLIPEROS_DEFLICKER_FORCE=1` filters in any mode, `FLIPEROS_DEFLICKER_DEBUG=1` prints what it picked, and `tools/deflicker-test.sh` checks the result on a software Xvfb.
 
 ### Colour
 

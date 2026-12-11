@@ -479,12 +479,13 @@ screen_mm_changed() {
 # do kernel e oferece reiniciar.
 # screen_mode480: o metodo de cada aplicacao para os jogos entrelacados
 # (lib/video.sh, mode480_*), na tabela com uma marca por linha, como a dos
-# servicos. Cada mudanca e gravada na hora (UI_GRID_LIVE), sem Enter: marcar
-# "Interlaced filter" abre antes o nivel do filtro daquela aplicacao
-# (screen_deflicker_level), com o preview, e cancelar deixa a linha como
-# estava. A tabela volta na mesma linha; Esc sai.
+# servicos. Cada mudanca e gravada na hora (UI_GRID_LIVE), sem Enter. A
+# coluna "Interlaced filter" tem os niveis (UI_GRID_LEVELS): as setas correm
+# 640x240, Light, PowerVR, Medium, Strong e Interlaced pure na mesma linha.
+# Enter numa linha com o filtro abre o preview no monitor (UI_GRID_ENTER).
+# A tabela volta na mesma linha; Esc sai.
 screen_mode480() {
-  local title="Interlaced hacks" text result key state level
+  local title="Interlaced hacks" text result key state level rc
   local -a rows
   text="How each program shows interlaced games. Changes save at once."
   [[ $(conf_get frequency 2> /dev/null) == 15* ]] ||
@@ -492,17 +493,19 @@ screen_mode480() {
   key=""
   while true; do
     mapfile -t rows < <(mode480_rows)
-    result=$(UI_GRID_LIVE=1 UI_GRID_CURSOR=$key ui_grid "$title" "$text" \
-      "240p|640x240;filter|Interlaced filter;pure|Interlaced pure" "${rows[@]}")
-    (($? == 2)) || return 0
-    key=${result%%$'\n'*}
-    state=$(tr ',' '\n' <<< "${result#*$'\n'}" | sed -n "s/^$key=//p")
-    level=""
-    if [[ $state == filter ]]; then
-      level=$(screen_deflicker_level "$key" "$(mode480_level "$key")") || continue
-      if [[ $level == off ]]; then
-        state=pure level=""
-      fi
+    rc=0
+    result=$(UI_GRID_LIVE=1 UI_GRID_CURSOR=$key UI_GRID_ENTER=filter UI_GRID_LEVELS=$MODE480_LEVELS ui_grid "$title" "$text" \
+      "240p|640x240;filter|Interlaced filter;pure|Interlaced pure" "${rows[@]}") || rc=$?
+    if ((rc == 3)); then
+      key=$result
+      level=$(screen_deflicker_preview "$(mode480_field "$key" 2)" "$(mode480_level "$key")") || continue
+      [[ $level == off ]] && state=pure level="" || state=filter
+    else
+      ((rc == 2)) || return 0
+      key=${result%%$'\n'*}
+      state=$(tr ',' '\n' <<< "${result#*$'\n'}" | sed -n "s/^$key=//p")
+      level=""
+      [[ $state == filter:* ]] && level=${state#filter:} state=filter
     fi
     mode480_set "$key" "$state" "$level" ||
       ui_msg "$title" "$(ui_bad "Could not save (see /var/log/fliperos-setup.log).")"
@@ -713,31 +716,6 @@ screen_scanline_values() {
       "$(scanline_field "$choice" 7) From $(scanline_field "$choice" 3) to $(scanline_field "$choice" 4)." \
       "$(scanline_get "$choice")") || continue
     scanline_set "$choice" "$value" || ui_msg "Scanline settings" "Not a number: $value"
-  done
-}
-
-# screen_deflicker_level CHAVE NIVEL: o nivel do filtro de uma aplicacao.
-# Imprime light, medium, strong ou off (o preview com o filtro desligado);
-# status 1 = cancelado.
-screen_deflicker_level() {
-  local key=$1 level=$2 label choice
-  label=$(mode480_field "$key" 2)
-  while true; do
-    choice=$(ui_radio "Flicker filter: $label" \
-      "Interlaced, a thin line exists in one field only and flickers. The filter blends each line with its neighbour: no flicker, a little softer." \
-      "$level" \
-      "preview|Preview on the screen (arrows change the level)" \
-      "light|Light (sharpest)" \
-      "medium|Medium (two lines averaged, like RePlayOS)" \
-      "strong|Strong (no flicker at all)") || return 1
-    if [[ $choice != preview ]]; then
-      printf '%s\n' "$choice"
-      return 0
-    fi
-    if choice=$(screen_deflicker_preview "$label" "$level"); then
-      printf '%s\n' "$choice"
-      return 0
-    fi
   done
 }
 

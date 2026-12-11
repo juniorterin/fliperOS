@@ -241,7 +241,7 @@ settings_list_marquee() {
 }
 
 settings_list() {
-  local name desc key label state allowed help opts min max step entry monitor res value
+  local name desc key label state allowed help opts min max step entry monitor res value level
   # ── Video (Setup > Video Setup) ──
   # O monitor: o preset ou, com o custom do Geometry ativo, o custom (escolher
   # um preset o desfaz, como no Monitor Type).
@@ -308,14 +308,14 @@ settings_list() {
     printf 'scanline.reset|Scanlines|Back to the defaults|action|||Darkness, thickness, line height and boost back to the default.\n'
   fi
   # Video Setup > Interlaced hacks.
-  while IFS='|' read -r key label state help allowed; do
+  while IFS='|' read -r key label state help allowed level; do
     opts=""
     [[ ,$allowed, == *,240p,* ]] && opts+="240p=640x240;"
     [[ ,$allowed, == *,filter,* ]] && opts+="filter=Interlaced filter;"
     [[ ,$allowed, == *,pure,* ]] && opts+="pure=Interlaced pure;"
     printf 'mode480.%s|Interlaced hacks|%s|choice|%s|%s|%s\n' "$key" "$label" "$state" "${opts%;}" "$help"
-    printf 'deflicker.%s|Interlaced hacks|%s: filter level|choice|%s|light=Light;medium=Medium;strong=Strong|The flicker filter level when Interlaced filter is marked.\n' \
-      "$key" "$label" "$(mode480_level "$key")"
+    printf 'deflicker.%s|Interlaced hacks|%s: filter level|choice|%s|light=Light;powervr=Naomi anti-flicker;medium=Medium;strong=Strong|The flicker filter level when Interlaced filter is marked.\n' \
+      "$key" "$label" "$level"
   done < <(mode480_rows)
   # ── Audio (Setup > Audio Setup; o volume fica no Frontend) ──
   opts=$(audio_devices | while IFS='|' read -r name desc; do printf '%s|%s\n' "${name/,/_}" "$desc"; done | settings_opts)
@@ -696,7 +696,7 @@ settings_set() {
       mode480_set "${key#mode480.}" "$value" || return 2
       ;;
     deflicker.*)
-      [[ -n $(mode480_field "${key#deflicker.}" 1) && " light medium strong " == *" $value "* ]] || return 2
+      [[ -n $(mode480_field "${key#deflicker.}" 1) && " light powervr medium strong " == *" $value "* ]] || return 2
       mode480_set "${key#deflicker.}" "$(mode480_state "${key#deflicker.}")" "$value"
       ;;
     level.*)

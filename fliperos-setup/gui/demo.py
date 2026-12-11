@@ -2,7 +2,7 @@
 # interface sem um FliperOS instalado (--demo NOME). Os rotulos e as dicas
 # sao os de fliperos-setup/screens/.
 
-from widgets import (Capture, ConfirmCapture, Download, FilterBoard, GunResult, GunTarget, Input, LayoutEdit,
+from widgets import (Capture, ConfirmCapture, Download, FilterBoard, Grid, GunResult, GunTarget, Input, LayoutEdit,
                      Menu, Message, PadCapture, Progress, Stepper, ToggleGrid, YesNo, control_art,
                      layout_tile, panel_tile)
 
@@ -370,6 +370,21 @@ def filterbuttons():
     ], "4", "dots")
 
 
+def mode480():
+    # Video Setup > Interlaced hacks: o nivel do filtro na propria linha.
+    return Grid("Interlaced hacks", "How each program shows interlaced games. Changes save at once.", [
+        ("240p", "640x240"), ("filter", "Interlaced filter"), ("pure", "Interlaced pure"),
+    ], [
+        ("flycast", "Flycast", "filter", "Naomi, Atomiswave and Dreamcast. Now: interlaced, filter PowerVR.", "", "powervr"),
+        ("pcsx2", "PCSX2", "filter", "PlayStation 2. Now: interlaced, filter Strong.", "", "strong"),
+        ("dolphin", "Dolphin", "240p", "GameCube and Wii. Now: 640x240.", "", "medium"),
+        ("groovymame", "GroovyMAME", "filter", "Arcade. Now: interlaced, filter Light.", "", "light"),
+        ("psx", "PlayStation", "pure", "RetroArch, swanstation. Now: interlaced, no filter.", "", "medium"),
+        ("desktop", "Desktop", "filter", "The LXDE desktop. Now: interlaced, filter Medium.", "filter,pure", "medium"),
+    ], cursor="flycast", live=True, levels="filter=light/Light,powervr/PowerVR,medium/Medium,strong/Strong",
+        enter="filter")
+
+
 def filtercontrols():
     return ToggleGrid("Controls", "Mark what the panel has. Button-only games always pass.", [
         ("joy8", "8-way joystick", ""), ("joy4", "4-way joystick", ""), ("joy2", "2-way joystick", ""),
@@ -595,7 +610,7 @@ SCREENS = {
     "download": download, "extras": extras, "romfilter": romfilter, "romfilter2": romfilter2,
     "customgames": customgames, "customgroup": customgroup,
     "filterplayers": filterplayers, "filterbuttons": filterbuttons,
-    "filtercontrols": filtercontrols, "filteryears": filteryears,
+    "filtercontrols": filtercontrols, "filteryears": filteryears, "mode480": mode480,
 }
 # A escolha de um menu que abre outra tela de demonstracao.
 LINKS = {"games": "emulators", "network": "wifi", "shutdown": "power",

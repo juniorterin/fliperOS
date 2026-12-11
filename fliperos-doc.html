@@ -2466,7 +2466,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <tr>
 <td><strong>Interlaced filter</strong></td>
 <td>In an interlaced mode (480i, 448i, 576i…)</td>
-<td>Off, light, medium or strong for this program; it counts on the next frame</td>
+<td>Off, light, PowerVR, medium or strong for this program; it counts on the next frame</td>
 </tr>
 <tr>
 <td><strong>Scanlines</strong></td>
@@ -2721,8 +2721,8 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 </tbody>
 </table>
 <p>The default of each row is what that program already did. Changes are saved as you make them, with no Save step, and count from the next game.</p>
-<p>Marking <strong>Interlaced filter</strong> on a row asks for that program's level and offers <strong>Preview on the screen</strong>: a test screen at 640x480i made to flicker, with one-pixel stripes, a checkerboard, small text, a grid and a scrolling marquee. The arrows change the level while you look at the tube, and Enter keeps it.</p>
-<p>To choose another level for a row already on the filter, mark pure and then the filter again.</p>
+<p>The <strong>Interlaced filter</strong> column shows the level of each row. Left and right run along the row through 640x240, Light, PowerVR, Medium, Strong and Interlaced pure, and each step is saved.</p>
+<p>Enter on a row with the filter opens <strong>Preview</strong>: a test screen at 640x480i made to flicker, with one-pixel stripes, a checkerboard, small text, a grid and a scrolling marquee. The arrows change the level while you look at the tube, and Enter keeps it.</p>
 <h3 id="Picture-filters-the-flicker-filter">The flicker filter</h3>
 <p>In an interlaced mode, a line one pixel tall exists in only one of the two fields, so it is drawn 30 times a second and flickers. The filter blends each line with its neighbour before the frame goes out, so every detail is in both fields: the flicker goes away and the picture gets a little softer.</p>
 <table>
@@ -2736,6 +2736,10 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <tr>
 <td><strong>Light</strong></td>
 <td>15/70/15: keeps more detail</td>
+</tr>
+<tr>
+<td><strong>PowerVR</strong></td>
+<td>25/50/25, the anti-flicker of Sega's Naomi and the Dreamcast: as little flicker as Medium, and the picture does not move half a line down</td>
 </tr>
 <tr>
 <td><strong>Medium</strong> (default)</td>
@@ -2852,7 +2856,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <p>The choices are saved in <code>fliperos.conf</code>:</p>
 <ul>
 <li><code>mode480_PROGRAM=240p|filter|pure</code>, which <code>fliperos-x11-run</code> and <code>fliperos-fightcade</code> read;</li>
-<li><code>deflicker_PROGRAM=light|medium|strong|off</code>, which the filter reads;</li>
+<li><code>deflicker_PROGRAM=light|powervr|medium|strong|off</code>, which the filter reads;</li>
 <li><code>deflicker=</code> for the Other programs row.</li>
 </ul>
 <p>PROGRAM is the command name in <code>emulator-modes.conf</code>, or the RetroArch core without <code>_libretro.so</code>.</p>
@@ -2911,7 +2915,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <li><strong>Wine:</strong> most Windows programs are 32-bit. Installing Wine from the Extras also builds both layers for 32 bits (<code>/usr/local/lib/fliperos/i386/</code>), and <code>fliperos-x11-client</code> puts both in <code>LD_PRELOAD</code> for a <code>wine</code> or <code>.exe</code> command; the loader skips the one of the wrong kind. Programs that still can't take a layer (the Fightcade lobby, which is Electron, or Wine without the 32-bit layer) get picom over their whole Xorg, without the on-screen menu.</li>
 <li><strong>PortProton:</strong> its container (pressure-vessel) replaces <code>LD_PRELOAD</code>, so no layer ever reaches a game it opens. For a custom Windows game whose <code>.cfg</code> has no <code>runner=</code> (PortProton is the default) or <code>runner=portproton</code>, <code>fliperos-x11-client</code> starts picom instead, with the game's own <code>deflicker_custom_...=</code> level. Games on the system Wine or Wine Staging keep the layers.</li>
 </ol>
-<p>For testing: <code>FLIPEROS_DEFLICKER=off|light|medium|strong</code> overrides the level, <code>FLIPEROS_DEFLICKER_FORCE=1</code> filters in any mode, <code>FLIPEROS_DEFLICKER_DEBUG=1</code> prints what it picked, and <code>tools/deflicker-test.sh</code> checks the result on a software Xvfb.</p>
+<p>For testing: <code>FLIPEROS_DEFLICKER=off|light|powervr|medium|strong</code> overrides the level, <code>FLIPEROS_DEFLICKER_FORCE=1</code> filters in any mode, <code>FLIPEROS_DEFLICKER_DEBUG=1</code> prints what it picked, and <code>tools/deflicker-test.sh</code> checks the result on a software Xvfb.</p>
 <h3 id="Picture-filters-colour">Colour</h3>
 <p>The settings are <code>color_NAME=</code> in <code>fliperos.conf</code>.</p>
 <table>
@@ -38896,7 +38900,7 @@ docker run --rm -v &quot;${PWD}:/w&quot; -w /w fliperos-tests python3 tests/test
 <tbody>
 <tr>
 <td><code>FLIPEROS_DEFLICKER</code></td>
-<td><code>off</code>, <code>light</code>, <code>medium</code> or <code>strong</code>: overrides the interlaced filter level</td>
+<td><code>off</code>, <code>light</code>, <code>powervr</code>, <code>medium</code> or <code>strong</code>: overrides the interlaced filter level</td>
 </tr>
 <tr>
 <td><code>FLIPEROS_DEFLICKER_FORCE</code></td>

@@ -20,11 +20,12 @@ import pygame  # noqa: E402
 
 import theme as T  # noqa: E402
 
-LEVELS = ["off", "light", "medium", "strong"]
-NAMES = {"off": "OFF", "light": "LIGHT", "medium": "MEDIUM", "strong": "STRONG"}
+LEVELS = ["off", "light", "powervr", "medium", "strong"]
+NAMES = {"off": "OFF", "light": "LIGHT", "powervr": "POWERVR", "medium": "MEDIUM", "strong": "STRONG"}
 ABOUT = {
     "off": "No filter: sharpest, thin lines flicker.",
     "light": "A little of each neighbour: sharp, less flicker.",
+    "powervr": "Like the Naomi and Dreamcast (PowerVR): 1/4, 1/2, 1/4. Nothing moves.",
     "medium": "Two lines averaged, like RePlayOS.",
     "strong": "A third of each of three lines: no flicker.",
 }

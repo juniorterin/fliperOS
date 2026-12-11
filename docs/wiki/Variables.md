@@ -105,7 +105,7 @@ These are read by the preloaded libraries and the commands that draw over a game
 
 | Variable | What it is |
 | --- | --- |
-| `FLIPEROS_DEFLICKER` | `off`, `light`, `medium` or `strong`: overrides the interlaced filter level |
+| `FLIPEROS_DEFLICKER` | `off`, `light`, `powervr`, `medium` or `strong`: overrides the interlaced filter level |
 | `FLIPEROS_DEFLICKER_FORCE` | `1` filters in any video mode, not only interlaced |
 | `FLIPEROS_DEFLICKER_DEBUG`, `FLIPEROS_DEFLICKER_QUIET` | Print what the filter does, or keep it silent |
 | `FLIPEROS_DEFLICKER_APP` | The program's name (the one in the `fliperos-x11-run` table), so each program has its own setting |

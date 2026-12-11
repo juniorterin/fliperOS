@@ -2753,41 +2753,75 @@ class Grid:
     colunas que a linha aceita; Enter grava tudo. ask: marcar essa coluna
     numa linha devolve ("ask", chave e marcas, uma linha cada) na hora.
     live: toda mudanca devolve assim (quem chamou grava na hora), e Enter so
-    sai."""
+    sai.
+    levels: "COLUNA=valor/Rotulo,valor/Rotulo..." da a essa coluna niveis
+    (Interlaced hacks: o filtro em Light, PowerVR, Medium, Strong): as setas
+    correm por eles dentro da coluna, que mostra "< NIVEL >"; o nivel de cada
+    linha vem no 6o campo e a marca sai "chave=COLUNA:nivel". enter: Enter
+    numa linha marcada nessa coluna devolve ("enter", chave)."""
 
     PITCH = 12
 
-    def __init__(self, title, text, columns, rows, ask="", cursor="", live=False):
+    def __init__(self, title, text, columns, rows, ask="", cursor="", live=False, levels="", enter=""):
         self.live = live
         self.title = title
         self.text = text
         self.columns = columns
         values = [c[0] for c in columns]
         everything = list(range(len(values)))
+        column, _, spec = levels.partition("=")
+        self.lcol = values.index(column) if column in values and spec else -1
+        self.levels = [tuple(item.split("/", 1)) for item in spec.split(",") if "/" in item]
+        level_values = [lv[0] for lv in self.levels]
+        self.enter = values.index(enter) if enter in values else -1
         self.rows = [(row[0], row[1], row[3]) for row in rows]
         self.allowed = []
         self.state = []
+        self.level = []
         for row in rows:
             allowed = [values.index(v) for v in (row[4] if len(row) > 4 else "").split(",") if v in values]
             allowed = allowed or everything
             self.allowed.append(allowed)
             state = values.index(row[2]) if row[2] in values else allowed[0]
             self.state.append(state if state in allowed else allowed[0])
+            sub = row[5] if len(row) > 5 else ""
+            self.level.append(level_values.index(sub) if sub in level_values else 0)
         keys = [row[0] for row in rows]
         self.cursor = keys.index(cursor) if cursor in keys else 0
         self.ask = values.index(ask) if ask in values else -1
         self.top = 0
 
+    def mark(self, r):
+        value = self.columns[self.state[r]][0]
+        if self.state[r] == self.lcol:
+            value += ":" + self.levels[self.level[r]][0]
+        return value
+
     def marks(self):
-        return ",".join("%s=%s" % (row[0], self.columns[s][0]) for row, s in zip(self.rows, self.state))
+        return ",".join("%s=%s" % (row[0], self.mark(r)) for r, row in enumerate(self.rows))
+
+    def track(self, r):
+        """As paradas da linha, da esquerda para a direita: cada coluna que
+        ela aceita e, na coluna com niveis, cada nivel."""
+        stops = []
+        for c in self.allowed[r]:
+            if c == self.lcol:
+                stops += [(c, i) for i in range(len(self.levels))]
+            else:
+                stops.append((c, None))
+        return stops
 
     def move(self, step):
-        allowed = self.allowed[self.cursor]
-        i = allowed.index(self.state[self.cursor])
-        before = self.state[self.cursor]
-        self.state[self.cursor] = allowed[(i + step) % len(allowed)]
-        if self.live and self.state[self.cursor] != before or self.state[self.cursor] == self.ask:
-            return ("ask", self.rows[self.cursor][0] + "\n" + self.marks())
+        r = self.cursor
+        stops = self.track(r)
+        here = (self.state[r], self.level[r] if self.state[r] == self.lcol else None)
+        before = self.mark(r)
+        c, level = stops[(stops.index(here) + step) % len(stops)]
+        self.state[r] = c
+        if level is not None:
+            self.level[r] = level
+        if self.live and self.mark(r) != before or self.state[r] == self.ask:
+            return ("ask", self.rows[r][0] + "\n" + self.marks())
         return None
 
     def key(self, k):
@@ -2802,17 +2836,30 @@ class Grid:
         elif k == "esc":
             return ("back", None)
         elif k == "enter":
+            if self.enter >= 0 and self.state[self.cursor] == self.enter:
+                return ("enter", self.rows[self.cursor][0])
             return ("back", None) if self.live else ("select", self.marks())
         return None
 
+    def col_width(self, c):
+        # A coluna com niveis e mais larga: cabe o "< POWERVR >"; com ela, as
+        # outras cabem o "640X240" numa linha.
+        if self.lcol < 0:
+            return 52
+        return 78 if c == self.lcol else 58
+
     @landscape
     def draw(self, surf, ctx):
-        if self.live:
+        if self.live and self.enter >= 0 and self.state[self.cursor] == self.enter:
+            frame(surf, ctx, self.title, [("< >", "MARK, SAVED"), ("ENTER", "PREVIEW"), ("ESC", "BACK")])
+        elif self.live:
             frame(surf, ctx, self.title, [("< >", "MARK, SAVED"), ("ESC", "BACK")])
         else:
             frame(surf, ctx, self.title, [("< >", "MARK"), ("ENTER", "SAVE"), ("ESC", "BACK")])
         # A coluna dos nomes e, a direita, uma coluna por estado.
-        col_w = 52
+        lefts = [0]
+        for c in range(len(self.columns)):
+            lefts.append(lefts[-1] + self.col_width(c))
         y = CONTENT_Y
         if self.text:
             for line in wrap(self.text, T.SAFE_W)[:2]:
@@ -2826,11 +2873,11 @@ class Grid:
         # dentro da margem: as linhas encolhem para dar lugar a ela.
         scrolls = pitch < self.PITCH
         right = T.SAFE_X + T.SAFE_W - (12 if scrolls else 0)
-        x0 = right - col_w * len(self.columns)
-        heads = [hyphenate(label.upper(), col_w - 4)[:3] for _, label in self.columns]
+        x0 = right - lefts[-1]
+        heads = [hyphenate(label.upper(), self.col_width(i) - (0 if self.lcol >= 0 else 4))[:3] for i, (_, label) in enumerate(self.columns)]
         for i, parts in enumerate(heads):
             for j, part in enumerate(parts):
-                cx = x0 + i * col_w + col_w // 2
+                cx = x0 + lefts[i] + self.col_width(i) // 2
                 text(surf, part, T.CYAN, cx - width(part) // 2, y + j * 9)
         y += 4 + 9 * max(2, max(len(parts) for parts in heads))
         if scrolls:
@@ -2853,9 +2900,16 @@ class Grid:
                 name = name[:-1]
             text(surf, name, T.FG if on else T.COMMENT, T.SAFE_X, y + 1)
             for c in range(len(self.columns)):
-                cx = x0 + c * col_w + col_w // 2
+                cx = x0 + lefts[c] + self.col_width(c) // 2
                 box = (cx - 5, y, 10, 10)
-                if c not in self.allowed[r]:
+                if c == self.lcol and self.state[r] == c:
+                    # O nivel no lugar da marca; na linha do cursor, com as setas.
+                    name = self.levels[self.level[r]][1].upper()
+                    text(surf, name, T.GREEN, cx - width(name) // 2, y + 1)
+                    if on:
+                        text(surf, "<", T.PINK, x0 + lefts[c] + 2, y + 1)
+                        text(surf, ">", T.PINK, x0 + lefts[c + 1] - 2, y + 1, right=True)
+                elif c not in self.allowed[r]:
                     # A coluna que a linha nao tem.
                     pygame.draw.line(surf, T.LINE, (cx - 3, y + 5), (cx + 2, y + 5))
                 elif self.state[r] == c:

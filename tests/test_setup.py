@@ -1615,8 +1615,8 @@ class DeflickerTests(Base):
         self.assertEqual(allowed["desktop"], "filter,pure")
         self.assertEqual(allowed["fightcade"], "240p,filter,pure")
         self.assertEqual(allowed["other"], "filter,pure")
-        self.assertTrue(all(r[3].endswith(("Now: 640x240. Not installed.", "Now: interlaced, filter medium.",
-                                           "Now: 640x240.", "Now: interlaced, filter medium. Not installed."))
+        self.assertTrue(all(r[3].endswith(("Now: 640x240. Not installed.", "Now: interlaced, filter Medium.",
+                                           "Now: 640x240.", "Now: interlaced, filter Medium. Not installed."))
                             for r in rows), rows)
 
     def test_method_and_level_per_program(self):
@@ -1722,9 +1722,18 @@ class DeflickerTests(Base):
         body = screen.split("screen_mode480()")[1]
         self.assertIn("UI_GRID_LIVE=1", body)
         self.assertIn('"240p|640x240;filter|Interlaced filter;pure|Interlaced pure"', body)
-        dialog = screen.split("screen_deflicker_level()")[1]
-        for level in ("preview", "light", "medium", "strong"):
-            self.assertIn('"%s|' % level, dialog)
+        # O nivel na propria linha (UI_GRID_LEVELS), Enter abre o preview.
+        self.assertIn("UI_GRID_LEVELS=$MODE480_LEVELS", body)
+        self.assertIn("UI_GRID_ENTER=filter", body)
+        self.assertIn("screen_deflicker_preview", body)
+        self.assertNotIn("screen_deflicker_level", screen)
+        rows = {r.split("|")[0]: r.split("|") for r in self.env.out("mode480_rows").splitlines()}
+        self.assertEqual(rows["flycast"][5], "medium")
+        self.env.out("mode480_set flycast filter powervr")
+        rows = {r.split("|")[0]: r.split("|") for r in self.env.out("mode480_rows").splitlines()}
+        self.assertEqual(rows["flycast"][5], "powervr")
+        self.assertIn("Now: interlaced, filter PowerVR.", rows["flycast"][3])
+        self.assertIn("deflicker_flycast=powervr\n", self.conf())
         preview = screen.split("screen_deflicker_preview()")[1]
         self.assertIn('--mode 640x480@60 python3 "$SETUP_DIR/gui/flicker-preview.py"', preview)
         self.assertIn("FLIPEROS_DEFLICKER_FILE=", preview)

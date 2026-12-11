@@ -36,7 +36,7 @@ Only video settings: picture, geometry, colour, scanlines and the profile they a
 | --- | --- | --- |
 | **Save profile as** | Always | Where **Save** writes the changes (below) |
 | **Delete profile** | Always | Erases the chosen profile |
-| **Interlaced filter** | In an interlaced mode (480i, 448i, 576i…) | Off, light, medium or strong for this program; it counts on the next frame |
+| **Interlaced filter** | In an interlaced mode (480i, 448i, 576i…) | Off, light, PowerVR, medium or strong for this program; it counts on the next frame |
 | **Scanlines** | With a 31 kHz monitor | Opens the Scanlines page |
 | **Geometry** | Not on an LCD | Opens the Geometry page |
 | **Colour** | Always | Opens the Colour page |

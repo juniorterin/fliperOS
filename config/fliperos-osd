@@ -255,8 +255,8 @@ V_SHIFT = (-20, 20, 1)
 # A GunCon 2 (USB 0b9a:016a): com ela ligada, a pagina dela.
 SYS_INPUT = os.environ.get("FLIPEROS_SYS_INPUT", "/sys/class/input")
 GUNCON2 = ("0b9a", "016a")
-FILTER_LEVELS = ("off", "light", "medium", "strong")
-LABELS = {"off": "Off", "light": "Light", "medium": "Medium", "strong": "Strong"}
+FILTER_LEVELS = ("off", "light", "powervr", "medium", "strong")
+LABELS = {"off": "Off", "light": "Light", "powervr": "PowerVR", "medium": "Medium", "strong": "Strong"}
 
 
 # A pagina principal: a Configuration (os ajustes e o Save)

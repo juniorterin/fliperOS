@@ -1522,7 +1522,7 @@ video_preset_range() {
 # que tem mais de 240 linhas (480, 448, 384...), numa tabela de tres colunas:
 #   240p    o hack de 640x240 progressivo (sem flicker, metade das linhas)
 #   filter  entrelacado com o filtro de flicker (config/fliperos-deflicker.c),
-#           no nivel da aplicacao (light, medium, strong)
+#           no nivel da aplicacao (light, powervr, medium, strong)
 #   pure    entrelacado sem o filtro (nitido, com o flicker)
 # O filtro liga em qualquer modo entrelacado (o flag do modo no DRM ou no
 # xrandr), de qualquer altura, nao so no 640x480i.
@@ -1535,7 +1535,9 @@ video_preset_range() {
 # a sua linha, so com o filtro (o modo e o da entrada): deflicker_custom_...,
 # que vale ao abrir pelo --app do fliperos-x11-run. A linha "other" e o
 # deflicker= de todo o resto (programas fora da tabela).
-DEFLICKER_LEVELS="off light medium strong"
+DEFLICKER_LEVELS="off light powervr medium strong"
+# Os niveis da coluna do filtro na tabela (ui_grid, UI_GRID_LEVELS).
+MODE480_LEVELS="filter=light/Light,powervr/PowerVR,medium/Medium,strong/Strong"
 MODE480_VALUES="240p filter pure"
 RA_CORES=${RA_CORES:-/opt/fliperos/retroarch/cores}
 RA_HOME=${RA_HOME:-/home/$FLIPEROS_USER/.config/retroarch}
@@ -1636,8 +1638,8 @@ mode480_state() {
   printf '%s\n' "$state"
 }
 
-# mode480_level CHAVE: o nivel do filtro da aplicacao (light, medium ou
-# strong): o ultimo escolhido, mesmo com ela em 240p ou pure.
+# mode480_level CHAVE: o nivel do filtro da aplicacao (light, powervr,
+# medium ou strong): o ultimo escolhido, mesmo com ela em 240p ou pure.
 mode480_level() {
   local prog level
   read -r prog _ <<< "$(mode480_field "$1" 3)"
@@ -1648,7 +1650,7 @@ mode480_level() {
   else
     level=$(conf_get "deflicker_level_$prog" 2> /dev/null) || level=""
   fi
-  [[ -n $level && " light medium strong " == *" $level "* ]] || level=medium
+  [[ -n $level && " light powervr medium strong " == *" $level "* ]] || level=medium
   printf '%s\n' "$level"
 }
 
@@ -1659,11 +1661,14 @@ mode480_rows() {
     state=$(mode480_state "$key")
     case $state in
       240p) now="Now: 640x240." ;;
-      filter) now="Now: interlaced, filter $(mode480_level "$key")." ;;
+      filter)
+        now=$(mode480_level "$key")
+        now=${MODE480_LEVELS#*"$now"/} now="Now: interlaced, filter ${now%%,*}."
+        ;;
       *) now="Now: interlaced, no filter." ;;
     esac
     mode480_installed "$key" || now+=" Not installed."
-    printf '%s|%s|%s|%s|%s\n' "$key" "$label" "$state" "$help $now" "$allowed"
+    printf '%s|%s|%s|%s|%s|%s\n' "$key" "$label" "$state" "$help $now" "$allowed" "$(mode480_level "$key")"
   done < <(mode480_table)
 }
 
@@ -1674,7 +1679,7 @@ mode480_set() {
   kind=$(mode480_field "$key" 6)
   [[ -n $kind && " $MODE480_VALUES " == *" $state "* && ,$(mode480_field "$key" 4), == *,"$state",* ]] || return 1
   [[ -n $level ]] || level=$(mode480_level "$key")
-  [[ " light medium strong " == *" $level "* ]] || return 1
+  [[ " light powervr medium strong " == *" $level "* ]] || return 1
   value=$level
   [[ $state == pure ]] && value=off
   for prog in $(mode480_field "$key" 3); do
@@ -1737,7 +1742,7 @@ deflicker_level() {
   fi
 }
 
-# deflicker_set off|light|medium|strong: o nivel de todo o resto (a linha
+# deflicker_set off|light|powervr|medium|strong: o nivel de todo o resto (a linha
 # "other" da tabela); vale no proximo jogo aberto.
 deflicker_set() {
   [[ " $DEFLICKER_LEVELS " == *" $1 "* ]] || return 1

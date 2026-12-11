@@ -24576,6 +24576,40 @@ class GuiGridHeaderTests(unittest.TestCase):
         self.assertIn('"240p|640x240;filter|Interlaced filter;pure|Interlaced pure"',
                       (ROOT / 'fliperos-setup/screens/video-setup.sh').read_text())
 
+    @unittest.skipUnless(importlib.util.find_spec("pygame"), "sem o pygame")
+    def test_the_filter_column_runs_through_its_levels(self):
+        # Interlaced hacks: as setas correm 640x240, Light, PowerVR, Medium,
+        # Strong e pure na mesma linha; cada passo grava ("ask") com o nivel.
+        os.environ["SDL_VIDEODRIVER"] = "dummy"
+        os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
+        # O desenho importa outros modulos da pasta: ela fica no caminho ate o fim.
+        sys.path.insert(0, str(self.GUI))
+        self.addCleanup(sys.path.remove, str(self.GUI))
+        import pygame
+        import widgets
+        pygame.init()
+        columns = [("240p", "640x240"), ("filter", "Interlaced filter"), ("pure", "Interlaced pure")]
+        rows = [("flycast", "Flycast", "filter", "", "", "powervr"),
+                ("desktop", "Desktop", "pure", "", "filter,pure", "medium")]
+        grid = widgets.Grid("Interlaced hacks", "", columns, rows, live=True, enter="filter",
+                            levels="filter=light/Light,powervr/PowerVR,medium/Medium,strong/Strong")
+        self.assertEqual(grid.marks(), "flycast=filter:powervr,desktop=pure")
+        seen = [grid.key("right")[1].split("\n")[1].split(",")[0] for _ in range(4)]
+        self.assertEqual(seen, ["flycast=filter:medium", "flycast=filter:strong", "flycast=pure", "flycast=240p"])
+        self.assertEqual(grid.key("right")[1].split("\n")[1].split(",")[0], "flycast=filter:light")
+        self.assertEqual(grid.key("enter"), ("enter", "flycast"))
+        self.assertEqual(grid.key("left")[1].split("\n")[1].split(",")[0], "flycast=240p")
+        self.assertEqual(grid.key("enter"), ("back", None))
+        # Sem 640x240 na linha, a trilha so tem os niveis e o pure.
+        grid.key("down")
+        self.assertEqual(grid.key("left")[1].split("\n")[1].split(",")[1], "desktop=filter:strong")
+        surf = pygame.Surface((320, 240), pygame.SRCALPHA)
+        grid.draw(surf, {})
+        # Sem niveis, a tabela de sempre (os servicos): tres colunas de 52.
+        plain = widgets.Grid("Services", "", columns, rows)
+        self.assertEqual(plain.marks(), "flycast=filter,desktop=pure")
+        self.assertEqual(plain.col_width(1), 52)
+
 
 class GuiPickerTests(unittest.TestCase):
     """O seletor visual < desenho > (Visual layout e Buttons layout) e a linha separadora
@@ -30955,7 +30989,10 @@ class OsdTests(unittest.TestCase):
         menu, worker = self.config({'program': 'retroarch', 'core': 'pcsx_rearmed'})
         menu.key(keys.KEY_DOWN)
         menu.key(keys.KEY_DOWN)
-        menu.key(keys.KEY_LEFT)
+        menu.key(keys.KEY_LEFT)     # medium -> powervr
+        worker.wait()
+        self.assertIn([self.osd.SETUP, '--setting', 'level.pcsx_rearmed', 'powervr'], self.calls)
+        menu.key(keys.KEY_LEFT)     # powervr -> light
         worker.wait()
         self.assertIn([self.osd.SETUP, '--setting', 'level.pcsx_rearmed', 'light'], self.calls)
 
@@ -31319,7 +31356,8 @@ class OsdTests(unittest.TestCase):
         self.assertEqual(menu.profile, 'game')
         filter_row = self.labels(menu).index('Interlaced filter')
         menu.page['cursor'] = filter_row
-        menu.key(osd.KEY_LEFT)                      # o filtro: medium -> light, na hora
+        menu.key(osd.KEY_LEFT)                      # o filtro: medium -> powervr, na hora
+        menu.key(osd.KEY_LEFT)                      # powervr -> light
         worker.wait()
         self.assertIn([osd.SETUP, '--setting', 'level.pcsx2', 'light'], self.calls)
         self.assertEqual(osd.Profiles().data, {})   # ainda sem o Save

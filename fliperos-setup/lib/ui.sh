@@ -783,29 +783,56 @@ ui_checklist() {
 # com UI_GRID_CURSOR=chave para voltar a mesma linha). Com UI_GRID_LIVE=1,
 # toda mudanca volta assim (quem chamou grava na hora): sem Save, e Enter
 # ou Esc saem.
+# Com UI_GRID_LEVELS="COLUNA=valor/Rotulo,valor/Rotulo...", essa coluna tem
+# niveis (Interlaced hacks: o filtro em Light, PowerVR...): as setas correm
+# por eles dentro da coluna, a linha leva o nivel no 6o campo e a marca sai
+# "chave=COLUNA:nivel". Com UI_GRID_ENTER=COLUNA, Enter numa linha marcada
+# nela volta com status 3 e imprime a chave (o preview do nivel).
 ui_grid() {
-  local title=$1 text=$2 cols=$3 row key label state help allowed choice i c n line last="" out=""
+  local title=$1 text=$2 cols=$3 row key label state help allowed sub choice i c n line last="" out=""
+  local lcol="" level levels=() lnames=()
   local -a values=() names=() keys=() labels=() states=() helps=() allows=() rows=() entries=()
   shift 3
   IFS=';' read -ra entries <<< "$cols"
+  if [[ -n ${UI_GRID_LEVELS:-} ]]; then
+    lcol=${UI_GRID_LEVELS%%=*}
+    IFS=',' read -ra levels <<< "${UI_GRID_LEVELS#*=}"
+  fi
   for c in "${entries[@]}"; do
+    # No texto, cada nivel da coluna com niveis vira uma coluna dela.
+    if [[ -n $lcol && ${c%%|*} == "$lcol" ]]; then
+      for level in "${levels[@]}"; do
+        values+=("$lcol:${level%%/*}")
+        names+=("${c#*|} ${level#*/}")
+      done
+      continue
+    fi
     values+=("${c%%|*}")
     names+=("${c#*|}")
   done
   for row in "$@"; do
-    IFS='|' read -r key label state help allowed <<< "$row"
+    IFS='|' read -r key label state help allowed sub <<< "$row"
+    rows+=("$key"$'\x1d'"$label"$'\x1d'"$state"$'\x1d'"$help"$'\x1d'"$allowed"$'\x1d'"$sub")
+    if [[ -n $lcol ]]; then
+      [[ -n $allowed ]] || allowed=$(IFS=,; echo "${values[*]}")
+      allowed=,$allowed,
+      allowed=${allowed//,$lcol,/,$(IFS=,; for level in "${levels[@]}"; do printf '%s:%s,' "$lcol" "${level%%/*}"; done)}
+      allowed=${allowed#,} allowed=${allowed%,}
+      [[ $state == "$lcol" ]] && state=$lcol:${sub:-${levels[0]%%/*}}
+    fi
     [[ -n $allowed ]] || allowed=$(IFS=,; echo "${values[*]}")
     [[ ,$allowed, == *,"$state",* ]] || state=${allowed%%,*}
     keys+=("$key") labels+=("$label") states+=("$state") helps+=("$help") allows+=("$allowed")
-    rows+=("$key"$'\x1d'"$label"$'\x1d'"$state"$'\x1d'"$help"$'\x1d'"$allowed")
     [[ $key == "${UI_GRID_CURSOR:-}" ]] && last=$((${#keys[@]} - 1))
   done
   if ui_gui_alive; then
     ui_gui_call grid "$title" "$text" "${cols//;/$'\x1d'}" \
-      "ask=${UI_GRID_ASK:-};cursor=${UI_GRID_CURSOR:-};live=${UI_GRID_LIVE:-0}" "${rows[@]}"
+      "ask=${UI_GRID_ASK:-};cursor=${UI_GRID_CURSOR:-};live=${UI_GRID_LIVE:-0};levels=${UI_GRID_LEVELS:-};enter=${UI_GRID_ENTER:-}" \
+      "${rows[@]}"
     case $? in
       0) printf '%s\n' "$UI_GUI_REPLY" ;;
       2) printf '%s\n' "$UI_GUI_REPLY"; return 2 ;;
+      3) printf '%s\n' "$UI_GUI_REPLY"; return 3 ;;
       *) return 1 ;;
     esac
     return 0
