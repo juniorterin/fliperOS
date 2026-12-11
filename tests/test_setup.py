@@ -4173,6 +4173,62 @@ class NamcoPackTests(unittest.TestCase):
             if path.suffix == ".py" or text.startswith("#!/usr/bin/env python") or text.startswith("#!/usr/bin/python"):
                 ast.parse(text, filename=str(path))
 
+    def test_a_module_imported_inside_functions_is_imported_where_it_is_used(self):
+        # O frontend importa o fedata dentro do __init__ (self.fd); o open_more
+        # usou fedata.web solto e o "+" do menu do jogo derrubava o frontend
+        # (NameError, update 146). Achado pelo tools/themes/fe-walk.py.
+        import ast
+        import builtins
+        for path in sorted((SETUP / "gui").iterdir()):
+            if path.is_dir() or path.name.endswith((".pyc", ".png", ".svg", ".json", ".bak")):
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if not (path.suffix == ".py" or text.startswith("#!/usr/bin/env python") or text.startswith("#!/usr/bin/python")):
+                continue
+            tree = ast.parse(text, filename=str(path))
+            # Tudo o que o modulo define no nivel de cima (imports, funcoes, classes, variaveis).
+            top = set(dir(builtins))
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Import, ast.ImportFrom)) and node in tree.body:
+                    top |= {n.asname or n.name.split(".")[0] for n in node.names}
+            for node in tree.body:
+                for sub in ast.walk(node):
+                    if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and sub is node:
+                        top.add(sub.name)
+                    elif isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store):
+                        top.add(sub.id)
+                    elif isinstance(sub, (ast.Import, ast.ImportFrom)) and not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                        top |= {n.asname or n.name.split(".")[0] for n in sub.names}
+                    elif isinstance(sub, ast.Global):
+                        top |= set(sub.names)
+            # Os modulos importados so dentro de alguma funcao: cada funcao que os usa importa.
+            lazy = {n.asname or n.name.split(".")[0]
+                    for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))
+                    for n in node.names} - top
+            bad = []
+
+            def visit(fn, outer):
+                # (uma funcao dentro de outra ve os imports da de fora: closure)
+                local = set(outer)
+                local |= {n.asname or n.name.split(".")[0] for x in ast.walk(fn)
+                          if isinstance(x, (ast.Import, ast.ImportFrom)) for n in x.names}
+                local |= {a.arg for a in ast.walk(fn) if isinstance(a, ast.arg)}
+                local |= {x.id for x in ast.walk(fn) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store)}
+                for x in ast.walk(fn):
+                    if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Load) and x.id in lazy and x.id not in local:
+                        bad.append("%s:%d %s em %s()" % (path.name, x.lineno, x.id, fn.name))
+                return local
+
+            def scan(node, outer):
+                for child in ast.iter_child_nodes(node):
+                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        scan(child, visit(child, outer))
+                    else:
+                        scan(child, outer)
+
+            scan(tree, set())
+            self.assertEqual(sorted(set(bad)), [], "\n".join(sorted(set(bad))))
+
     def test_proverb_offline_is_an_error_not_a_half_game(self):
         self.fn.PROVERB = (self.tmp / "missing.zip").as_uri()
         with self.assertRaises(OSError):
