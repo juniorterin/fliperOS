@@ -1,10 +1,10 @@
 {
   "_": "Os textos do botão Compartilhar. Cada texto é uma lista de linhas e tem de ocupar o máximo da rede (de 95% do limite até o limite, scripts/check-share.mjs confere). {url} vira o endereço do site no idioma do texto e {version} a versão atual (FLIPEROS_VERSION). Depois de CADA update novo: reler os textos, pôr a novidade no lugar da antiga e subir o número abaixo (o check compara com updates/index; tools/make-update.sh roda a checagem). Os limites de cada rede estão em src/lib/share.ts.",
-  "update": 145,
+  "update": 146,
   "texts": {
     "en-US": {
       "x": [
-        "FliperOS {version}: free, open-source arcade Linux built for CRT. True 15 kHz on AMD, Switchres, GroovyMAME, RetroArch, Flycast and more, with a web panel for your phone. New: the live score on the LED marquee with ArcadeDMD.",
+        "FliperOS {version}: free, open-source arcade Linux built for CRT. True 15 kHz on AMD, Switchres, GroovyMAME, RetroArch, Flycast and more, with a web panel for your phone. New: HTML themes now draw the online Matchmaker too.",
         "{url} #retrogaming #CRT #arcade"
       ],
       "instagram": [
@@ -29,7 +29,7 @@
         "New in the latest updates:",
         "⭐ FliperOS Matchmaker (beta): online duels and parties, rollback with GGPO-style time sync",
         "⭐ ArcadeDMD: the score, lives and credits live on the ZeDMD or Pixelcade",
-        "⭐ Frontend themes in HTML, CSS and JavaScript (beta): drop a .fliperos-theme.zip in ~/themes and it installs itself",
+        "⭐ Themes in HTML, CSS and JavaScript (beta) for the frontend and the Matchmaker: drop a .fliperos-theme.zip in ~/themes",
         "",
         "Install it from a USB stick, with a setup menu drawn for the tube itself. No games or BIOS inside: the Setup downloads the BIOS your games need.",
         "",
@@ -148,7 +148,7 @@
         "• Rollback + GGPO time sync in GroovyMAME and HBGroovyMAME online: no waiting",
         "• Console games: the real name, year, maker and description",
         "• ArcadeDMD: live score, lives and credits on the LED marquee",
-        "• Frontend themes in HTML (beta): drop the zip in ~/themes",
+        "• HTML themes (beta) for the frontend and the Matchmaker",
         "",
         "It ships no games and no BIOS: the Setup downloads the BIOS your games need. Updates arrive over the network, in order, from the cabinet itself.",
         "",
@@ -157,7 +157,7 @@
     },
     "pt-BR": {
       "x": [
-        "FliperOS {version}: Linux arcade gratuito e aberto, feito para CRT. 15 kHz real em AMD, Switchres, GroovyMAME, RetroArch, Flycast e mais, com painel web para o celular. Novo: o placar ao vivo no letreiro de LED com o ArcadeDMD.",
+        "FliperOS {version}: Linux arcade gratuito e aberto, feito para CRT. 15 kHz real em AMD, Switchres, GroovyMAME, RetroArch, Flycast e mais, com painel web para o celular. Novo: os temas em HTML agora desenham o Matchmaker online.",
         "{url} #retrogaming #CRT #arcade"
       ],
       "instagram": [
@@ -182,7 +182,7 @@
         "Novidades dos últimos updates:",
         "⭐ FliperOS Matchmaker (beta): duelos e parties online, rollback com a sincronia de tempo do GGPO",
         "⭐ ArcadeDMD: a pontuação, as vidas e os créditos ao vivo no ZeDMD ou no Pixelcade",
-        "⭐ Temas do frontend em HTML, CSS e JavaScript (beta): largue um .fliperos-theme.zip em ~/themes e ele se instala",
+        "⭐ Temas em HTML, CSS e JavaScript (beta) para o frontend e o Matchmaker: largue um .fliperos-theme.zip em ~/themes",
         "",
         "Instala por pendrive, com um menu de configuração desenhado para o próprio tubo. Não vem com jogos nem BIOS: o Setup baixa as BIOS que os seus jogos pedem.",
         "",
@@ -301,7 +301,7 @@
         "• Rollback + sincronia do GGPO no GroovyMAME e no HBGroovyMAME online: sem esperas",
         "• Jogos de console: o nome de verdade, ano, fabricante e descrição",
         "• ArcadeDMD: placar, vidas e créditos ao vivo no letreiro de LED",
-        "• Temas do frontend em HTML (beta): largue o zip em ~/themes",
+        "• Temas em HTML (beta) no frontend e no Matchmaker",
         "",
         "Não vem com jogos nem BIOS: o Setup baixa as BIOS que os seus jogos pedem. Os updates chegam pela rede, em ordem, no próprio gabinete.",
         "",
