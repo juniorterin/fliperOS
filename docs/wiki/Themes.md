@@ -52,17 +52,23 @@ The changes are kept in that browser until **Save on the cabinet** writes them t
 The copy comes with a **Claude skill** for making themes, in the hidden folder `.claude/skills/fliperos-theme/` of your theme. It teaches Claude this page, the rules of the tube (320x240, crisp motion, no internet, memory) and a checklist, so you can just say what you want ("a list on the left like a VHS menu, green on black") and look at the result on the cabinet.
 
 - **Claude Code**: open your theme's folder (the `themes` share, `\\fliperos\themes\<your-name>`) and ask. The skill is found by itself.
-- **Claude Code, from the internet**: the skill is also in the FliperOS repository. Paste this to install it and start:
+- **Claude Code, from the internet**: the skill is also in the FliperOS repository. Open Claude Code in the folder where you want the theme (your theme's folder in the `themes` share, or an empty folder on your PC) and paste this. It installs the skill and starts it at once; change the last two lines to the theme you want:
 
   ```
-  Install the FliperOS theme skill: download
-  https://raw.githubusercontent.com/juniorterin/fliperOS/main/fliperos-setup/gui/theme-skill/fliperos-theme/SKILL.md
-  to ~/.claude/skills/fliperos-theme/SKILL.md and
-  https://raw.githubusercontent.com/juniorterin/fliperOS/main/fliperos-setup/gui/theme-skill/fliperos-theme/references/themes-api.md
-  to ~/.claude/skills/fliperos-theme/references/themes-api.md.
-  Then use it to make me a FliperOS theme in this folder: a list on the left
-  like a VHS menu, green on black, with the game's picture on the right.
+  Install the fliperos-theme skill from GitHub and run it:
+  1. Download
+     https://raw.githubusercontent.com/juniorterin/fliperOS/main/fliperos-setup/gui/theme-skill/fliperos-theme/SKILL.md
+     to ~/.claude/skills/fliperos-theme/SKILL.md
+  2. Download
+     https://raw.githubusercontent.com/juniorterin/fliperOS/main/fliperos-setup/gui/theme-skill/fliperos-theme/references/themes-api.md
+     to ~/.claude/skills/fliperos-theme/references/themes-api.md
+  3. Run the /fliperos-theme skill now. If it is not listed yet, read the
+     SKILL.md you just saved and follow it from Step 0.
+  4. With it, make me a FliperOS theme in this folder: a list on the left
+     like a VHS menu, green on black, with the game's picture on the right.
   ```
+
+  The skill stays installed: next time, type `/fliperos-theme` followed by what you want, or just ask for a FliperOS theme.
 - **claude.ai** or the Claude app: zip the `fliperos-theme` folder from `.claude/skills/` and add it in **Settings > Capabilities > Skills**; then upload or paste your theme's files.
 - A theme that did not come from a copy gets it with `/opt/fliperos/bin/fliperos-theme skill ~/themes/<id>`.
 
