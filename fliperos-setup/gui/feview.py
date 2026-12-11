@@ -4939,6 +4939,23 @@ RIBBON_WIDE = 2.2        # o azulejo com logotipo vai ate 2,2 vezes a altura
 RIBBON_STEP = 112        # entre os centros (o do meio, largo, mais um vao)
 
 
+# Os sistemas que rodam jogos recompilados (o codigo do processador traduzido
+# para nativo, nao emulado): o azulejo da fileira leva a etiqueta RECOMP.
+RECOMP_SYSTEMS = {"neogeolauncher"}
+
+
+def recomp_tag(alpha=None):
+    """A etiqueta RECOMP: laranja, o texto escuro, 9 px de altura."""
+    label = "RECOMP"
+    tag = pygame.Surface((tiny.width(label) + 4, 9), pygame.SRCALPHA)
+    tag.fill(T.ORANGE)
+    pygame.draw.rect(tag, T.BG_DEEP, tag.get_rect(), 1)
+    tiny.text(tag, label, T.BG_DEEP, 2, 2)
+    if alpha is not None:
+        tag.set_alpha(max(alpha, 200))
+    return tag
+
+
 def draw_ribbon(fe, ui, now):
     band_y, band_h = 70, 104
     # Com drives de midia fisica, o mesmo recipiente leva as duas fileiras (a
@@ -4998,19 +5015,28 @@ def draw_ribbon(fe, ui, now):
                 logo.set_alpha(alpha)
             ui.blit(logo, (round(cx - logo.get_width() / 2), round(cy - logo.get_height() / 2)))
             badge = T.icon(name, 1) if name else None
+            right = x + w - 2
             if badge is not None:
                 # Por cima de todos os azulejos (um vizinho nao o cobre).
                 if alpha is not None:
                     badge = badge.copy()
                     badge.set_alpha(max(alpha, 200))
-                badges.append((badge, (x + w - round(badge.get_width() * 0.65),
-                                       y + size - round(badge.get_height() * 0.65))))
+                bx = x + w - round(badge.get_width() * 0.65)
+                badges.append((badge, (bx, y + size - round(badge.get_height() * 0.65))))
+                right = bx - 1
+            if c.get("key") in RECOMP_SYSTEMS:
+                # A etiqueta no mesmo canto, a esquerda do icone do emulador, sobre a borda de baixo.
+                tag = recomp_tag(alpha)
+                badges.append((tag, (right - tag.get_width(), y + size - 5)))
             continue
         icon = ribbon_icon(c, name, sf)
         if alpha is not None:
             icon = icon.copy()
             icon.set_alpha(alpha)
         ui.blit(icon, (round(cx - icon.get_width() / 2), round(cy - icon.get_height() / 2)))
+        if c.get("key") in RECOMP_SYSTEMS:
+            tag = recomp_tag(alpha)
+            badges.append((tag, (x + w - 2 - tag.get_width(), y + size - 5)))
     for badge, at in badges:
         ui.blit(badge, at)
     # O nome do sistema ja esta no logotipo do azulejo; so sem logotipo ele vem escrito.

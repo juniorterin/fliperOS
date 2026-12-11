@@ -45,6 +45,7 @@ const SECTIONS: Record<PageSlug, ReactNode> = {
   frontends: null,
   'web-panel': <WebPanel />,
   emulators: <Emulators />,
+  recomp: null,
   link: null,
   matchmaker: null,
   hardware: (

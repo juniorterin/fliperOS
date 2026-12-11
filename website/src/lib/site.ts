@@ -70,7 +70,7 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://fliperos.j
 
 // As páginas de detalhe, na ordem do menu e do "Próxima"; o slug é o mesmo
 // nos dois idiomas (/en/frontend, /pt/frontend).
-export const PAGE_SLUGS = ['frontend', 'setup', 'games', 'media', 'video', 'frontends', 'web-panel', 'emulators', 'link', 'matchmaker', 'hardware', 'install', 'controls', 'cards'] as const;
+export const PAGE_SLUGS = ['frontend', 'setup', 'games', 'media', 'video', 'frontends', 'web-panel', 'emulators', 'recomp', 'link', 'matchmaker', 'hardware', 'install', 'controls', 'cards'] as const;
 export type PageSlug = (typeof PAGE_SLUGS)[number];
 
 export function isPageSlug(value: string): value is PageSlug {
@@ -87,12 +87,20 @@ export const PAGE_WIKI: Record<PageSlug, string> = {
   frontends: 'Themes',
   'web-panel': 'Web-panel',
   emulators: 'Emulators',
+  recomp: 'More-emulators#neo-geo-launcher-neo-geo-and-neo-geo-cd',
   link: 'Linked-cabinets',
   matchmaker: 'Matchmaker',
   hardware: 'DIY-hardware',
   install: 'Install',
   controls: 'Controls',
   cards: 'Video-cards',
+};
+
+// O logotipo do assunto no topo da página (opcional); o texto alternativo
+// fica em pages.<slug>.logoAlt no src/i18n.
+export const PAGE_LOGO: Partial<Record<PageSlug, { src: string; width: number; height: number }>> = {
+  // O ícone do Neo Geo Launcher (vornoff, MIT): o projeto não tem outro logo.
+  recomp: { src: '/art/neogeo-launcher.png', width: 256, height: 256 },
 };
 
 // Os episódios da série no YouTube que mostram o frontend (o player só carrega
@@ -140,10 +148,19 @@ export const HOME_STEPS: { page: PageSlug; shot: string }[] = [
 // do painel web têm um por idioma). Sem arquivo, o tile fica só com o texto.
 // O primeiro, o Matchmaker, é o destaque largo no alto da grade (HIGHLIGHT_WIDE);
 // beta põe o selo BETA ao lado do "Novo na".
-export type HighlightId = 'web' | 'multi' | 'gun' | 'live' | 'coin' | 'link' | 'media' | 'matchmaker';
+export type HighlightId =
+  | 'web' | 'multi' | 'gun' | 'live' | 'coin' | 'link' | 'media' | 'matchmaker'
+  | 'rollback' | 'recomp' | 'themes' | 'nas' | 'onecable' | 'packages';
 export const HIGHLIGHT_WIDE: HighlightId[] = ['matchmaker'];
 export const HOME_HIGHLIGHTS: { id: HighlightId; page: PageSlug; shot: string; extra?: string; since?: string; beta?: boolean }[] = [
   { id: 'matchmaker', page: 'matchmaker', shot: 'anim/matchmaker-tour', since: '0.31', beta: true },
+  // Os mais novos primeiro, depois dos que já estavam.
+  { id: 'recomp', page: 'recomp', shot: 'recomp/neogeo-launcher' },
+  { id: 'rollback', page: 'matchmaker', shot: 'anim/matchmaker-duel', since: '0.31' },
+  { id: 'onecable', page: 'video', shot: '', since: '0.31' },
+  { id: 'themes', page: 'frontends', shot: 'anim/themes-esqueleto', beta: true },
+  { id: 'nas', page: 'games', shot: '', since: '0.30' },
+  { id: 'packages', page: 'games', shot: '', since: '0.30' },
   { id: 'media', page: 'media', shot: 'anim/media-disc', since: '0.23' },
   { id: 'web', page: 'web-panel', shot: 'web/phone-{lang}', extra: 'web/frontend-{lang}' },
   { id: 'multi', page: 'video', shot: 'multi/darius-1' },
@@ -275,10 +292,12 @@ export const PAGE_SHOTS: Record<PageSlug, string[]> = {
     'gui/guncon-result',
   ],
   cards: [],
+  recomp: [],
 };
 
 // Telas usadas só nos blocos das páginas de detalhe.
 const ROW_ONLY_SHOTS = [
+  'recomp/neogeo-launcher',
   'anim/frontend-systems',
   'anim/setup-colour',
   'anim/setup-latency',

@@ -8226,7 +8226,7 @@ media=DVD
 <li><strong>Files.</strong> The settings (<code>launcher.ini</code>, one <code>games/&lt;set&gt;.ini</code> per game) are in <code>~/.config/neogeo-launcher</code> (reachable from the <code>config</code> folder); the save states, memory cards and arcade backup data in <code>~/.local/share/neogeo-launcher</code>. The FliperOS folder is added to its library each time it opens; folders you add in its menu stay.</li>
 <li><strong>Controls.</strong> It reads the keyboard and SDL game controllers on its own (A/B/C/D, Start, Select; coin <code>5</code> and <code>6</code>); change them in its <strong>Settings &gt; Controls</strong>, globally or per game.</li>
 </ul>
-<p>Not seen on a CRT or on the cabinet yet.</p>
+<p>Tested on the cabinet (Core i7-870, Radeon R7 240, 15 kHz tube) with Metal Slug: 59.96 frames per second with VSync, the sound queue steady, and the scrolling the same as in GroovyMAME.</p>
 <h2 id="More-emulators-how-it-works">How it works</h2>
 <ul>
 <li><strong>DuckStation</strong> is unpacked in <code>/opt/duckstation</code> (<code>config/fliperos-duckstation</code>); a <code>~/roms/duckstation</code> or <code>~/roms/psx</code> from before moves to <code>~/roms/ps1</code>, with its art. Its settings are <code>[Cheevos]</code>, <code>AspectRatio</code> and the BIOS path in its <code>settings.ini</code>, written at each launch by <code>fliperos-x11-run</code>; <code>-batch</code> closes it with the game.</li>

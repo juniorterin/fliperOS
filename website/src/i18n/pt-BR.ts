@@ -94,6 +94,7 @@ const ptBR: Messages = {
       frontends: 'Frontends e temas',
       'web-panel': 'Painel web',
       emulators: 'Emuladores',
+      recomp: 'Recomp',
       link: 'Gabinetes em link',
       matchmaker: 'Matchmaker (online)',
       hardware: 'Hardware',
@@ -150,6 +151,7 @@ const ptBR: Messages = {
     },
   },
   shots: {
+    'recomp/neogeo-launcher': { title: 'Neo Geo Launcher', caption: 'A biblioteca de jogos dele, no FliperOS.' },
     'anim/themes-esqueleto': { title: 'O Esqueleto no tubo', caption: 'Lista, mosaico e vitrine, e a troca de sistema, num gabinete de 15 kHz.' },
     'anim/themes-link': { title: 'JOIN no menu do jogo', caption: 'O tema HTML padrão com outros dois gabinetes jogando Daytona USA.' },
     'themes/default-list': { title: 'O tema HTML padrão', caption: 'O frontend clássico redesenhado por um tema em HTML, no tubo.' },
@@ -359,6 +361,30 @@ const ptBR: Messages = {
       matchmaker: {
         title: 'FliperOS Matchmaker: jogue online',
         text: 'Duelos e parties com gabinetes de qualquer lugar, num frontend feito para isso. Passe as cartas de quem procura briga: esquerda passa, direita manda um punho, e dois punhos que se encontram começam um duelo first to. O GroovyMAME e o HBGroovyMAME jogam com rollback, o Flycast com GGPO (Dreamcast também), e o jogo vem do outro gabinete quando você não tem. Ainda em beta: conte como foi.',
+      },
+      recomp: {
+        title: 'Recomp: Neo Geo em código nativo',
+        text: 'O Neo Geo Launcher traduz cada jogo de Neo Geo e Neo Geo CD para código nativo. Ele se instala sozinho no primeiro jogo, se atualiza quase todo dia e pode ser o frontend do boot. A primeira partida de cada jogo engasga enquanto ele é traduzido; depois roda liso. Mais recomps vêm aí.',
+      },
+      rollback: {
+        title: 'Rollback netcode',
+        text: 'Online sem atraso nos comandos: o GroovyMAME e o HBGroovyMAME jogam com rollback, e o Flycast com GGPO (Naomi, Atomiswave e Dreamcast). O jogo prevê o comando do outro jogador e corrige quando ele chega.',
+      },
+      onecable: {
+        title: 'Tubo ou monitor, um cabo só',
+        text: 'Ligue um monitor de 31 kHz onde estava o tubo de 15 kHz: o FliperOS lê o cabo, percebe e troca a imagem, jogos customizados incluídos.',
+      },
+      themes: {
+        title: 'Temas em HTML',
+        text: 'Faça o seu frontend em HTML, CSS e JavaScript: copie o tema Esqueleto, edite do seu PC e o gabinete o recarrega cada vez que você salva.',
+      },
+      nas: {
+        title: 'Jogos num NAS',
+        text: 'Jogue os jogos de um NAS, de um RetroNAS ou de um PC da rede onde eles estão, sem copiar; cada console do Batocera vira um sistema.',
+      },
+      packages: {
+        title: 'Pacotes de jogos',
+        text: 'Pacotes de ROMs que trazem a BIOS, a arte e os saves num arquivo só, e pacotes de mais de 2 GB em partes.',
       },
       web: {
         title: 'Painel web: o gabinete na sua mão',
@@ -614,6 +640,33 @@ const ptBR: Messages = {
       intro: 'Arcade, consoles e placas da Sega, configurados para o monitor que você escolheu, com o frontend que você preferir.',
       rows: [
         { shot: 'gui/checklist', title: 'Instale e atualize pelo Setup', text: 'Os updates chegam pela rede no boot e mostram o que mudam antes de perguntar. Cada emulador em Setup > Emulators & Games mostra a sua versão e o que o update dele traz, e os que ficam fora da imagem, como o DuckStation, são instalados pela mesma lista.', points: [] },
+      ],
+    },
+    recomp: {
+      meta: {
+        title: 'Recomp no FliperOS: Neo Geo Launcher, Neo Geo em código nativo',
+        description: 'O Neo Geo Launcher no FliperOS: jogos de Neo Geo e Neo Geo CD recompilados em código nativo, instalado no primeiro jogo, atualizado sozinho e que pode ser o frontend do boot. Mais recomps estão chegando.',
+      },
+      logoAlt: 'O ícone do Neo Geo Launcher: um controle arcade preto com alavanca de bola e quatro botões, em pixel art.',
+      kicker: 'Recomp',
+      title: 'Neo Geo Launcher.',
+      intro: 'Jogos de Neo Geo e Neo Geo CD com o código do processador recompilado em código nativo, não emulado. É o primeiro recomp do FliperOS, e outros estão a caminho.',
+      rows: [
+        {
+          shot: 'recomp/neogeo-launcher',
+          title: 'Como funciona no FliperOS',
+          text: 'Ponha os jogos em ~/roms/neogeolauncher e abra um no frontend.',
+          points: [],
+          list: [
+            'Se instala sozinho no primeiro jogo que você abre, ou em Setup > Games > Emulators & Games.',
+            'Roda os cartuchos (MVS e AES) em sets .zip do MAME ou do FBNeo e arquivos .neo, e o Neo Geo CD em .chd ou .cue.',
+            'Na primeira vez que um jogo abre, ele engasga por alguns minutos enquanto é traduzido para código nativo; depois roda liso. O Translate all games, no menu dele, traduz todos de uma vez.',
+            'No tubo: 320x224 a 60 Hz com VSync, um pixel por pixel. Num monitor de 31 kHz: 640x480.',
+            'Se atualiza sozinho: o projeto lança versão quase todo dia, e o FliperOS procura uma vez por dia.',
+            'Arte como a do MAME: o Arcade Database e os pacotes de vídeos e logos do MAME.',
+            'Pode ser o frontend do boot: Setup > Games > Frontend > Neo Geo Launcher.',
+          ],
+        },
       ],
     },
     link: {

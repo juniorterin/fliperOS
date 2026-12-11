@@ -13,7 +13,7 @@ import type { PageSlug } from '@/lib/site';
 export function FeatureRows({ page, media }: { page: PageSlug; media: MediaMap }) {
   const { t } = useI18n();
   const [open, setOpen] = useState<number | null>(null);
-  const rows: { shot: string; title: string; text: string; points: string[] }[] = t.pages[page].rows;
+  const rows: { shot: string; title: string; text: string; points: string[]; list?: string[] }[] = t.pages[page].rows;
   if (!rows.length) return null;
   const shown: Media[] = rows.flatMap((r) => (media[r.shot] ? [media[r.shot]] : []));
   let side = 0;
@@ -26,6 +26,16 @@ export function FeatureRows({ page, media }: { page: PageSlug; media: MediaMap }
             <div>
               <h2 className="text-2xl font-semibold tracking-tight text-fg sm:text-3xl">{row.title}</h2>
               <p className="mt-4 text-lg leading-relaxed text-pretty text-muted">{row.text}</p>
+              {row.list?.length ? (
+                <ul className="mt-5 grid gap-2.5">
+                  {row.list.map((item) => (
+                    <li key={item} className="flex gap-3 leading-relaxed text-pretty text-muted">
+                      <span aria-hidden="true" className="mt-2.5 size-1.5 shrink-0 rounded-full bg-cyan" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               {row.points.length ? (
                 <ul className="mt-5 flex flex-wrap gap-2">
                   {row.points.map((p) => (

@@ -1,14 +1,16 @@
 'use client';
 
 import { ChevronRight, Download, FlaskConical } from 'lucide-react';
+import Image from 'next/image';
 import { localePath } from '@/i18n';
 import { useI18n } from '@/i18n/I18nProvider';
-import type { PageSlug } from '@/lib/site';
+import { PAGE_LOGO, type PageSlug } from '@/lib/site';
 
 // O topo de uma página de detalhe: o caminho desde a home, o título e o download.
 export function PageHero({ page, downloadUrl }: { page: PageSlug; downloadUrl: string }) {
   const { t, locale } = useI18n();
   const p = t.pages[page];
+  const logo = PAGE_LOGO[page];
   return (
     <section id="top" aria-labelledby="page-title" className="relative overflow-hidden pt-28 pb-12 sm:pt-36 lg:pt-20 lg:pb-16">
       <div aria-hidden="true" className="bg-grid pointer-events-none absolute inset-0" />
@@ -29,6 +31,16 @@ export function PageHero({ page, downloadUrl }: { page: PageSlug; downloadUrl: s
             </li>
           </ol>
         </nav>
+        {logo && 'logoAlt' in p ? (
+          <Image
+            src={logo.src}
+            alt={p.logoAlt}
+            width={logo.width}
+            height={logo.height}
+            unoptimized
+            className="mt-8 size-24 [image-rendering:pixelated] sm:size-28"
+          />
+        ) : null}
         <p className="mt-8 font-mono text-sm tracking-wide text-green">
           <span aria-hidden="true" className="text-comment">
             ${' '}

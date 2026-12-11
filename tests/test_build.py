@@ -3892,9 +3892,10 @@ class NeoGeoLauncherTests(unittest.TestCase):
         recipe = (ROOT / 'packaging/packages/fliperos-neogeo-launcher.sh').read_text()
         self.assertRegex(recipe, r'(?m)^PKG_NAME="fliperos-neogeo-launcher"$')
         self.assertRegex(recipe, r'(?m)^PKG_OPTIONAL=1$')
-        self.assertRegex(recipe, r'(?m)^NGL_VERSION="[0-9]+\.[0-9]+(\.[0-9]+)?"$')
+        # O numero literal no PKG_VERSION: a updates/packages.list e conferida contra ele.
+        self.assertRegex(recipe, r'(?m)^PKG_VERSION="[0-9]+\.[0-9]+(\.[0-9]+)?"$')
         self.assertRegex(recipe, r'(?m)^NGL_SHA256="[0-9a-f]{64}"$')
-        self.assertRegex(recipe, r'(?m)^PKG_VERSION="\$NGL_VERSION"$')
+        self.assertRegex(recipe, r'(?m)^NGL_VERSION="\$PKG_VERSION"$')
         self.assertIn('sha256sum -c', recipe)
         self.assertIn('ln -s /usr/local/bin/fliperos-neogeo-launcher "$STAGING/usr/local/bin/neogeo-launcher"', recipe)
         self.assertIn('emulator-versions.d/neogeo-launcher', recipe)

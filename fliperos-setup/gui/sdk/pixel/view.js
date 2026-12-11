@@ -2135,6 +2135,19 @@
     return remember(fe, key, img);
   }
 
+  // The systems whose games are recompiled (feview.RECOMP_SYSTEMS): their tile gets the RECOMP tag.
+  const RECOMP_SYSTEMS = new Set(["neogeolauncher"]);
+
+  function recomp_tag(alpha) {
+    const label = "RECOMP";
+    const tag = new Surface(tiny.width(label) + 4, 9);
+    tag.fill(T.ORANGE);
+    D.rect(tag, T.BG_DEEP, [0, 0, tag.w, tag.h], 1);
+    tiny.text(tag, label, T.BG_DEEP, 2, 2);
+    if (alpha != null) tag.set_alpha(Math.max(alpha, 200));
+    return tag;
+  }
+
   function draw_ribbon(fe, ui, now) {
     const bandY = 70, bandH = 104;
     const boxH = (fe.devices && fe.devices.length) || fe.STRIP_ROW ? V.STRIP_Y + V.STRIP_H - bandY : bandH;
@@ -2176,9 +2189,16 @@
         if (alpha != null) { l = logo.copy(); l.set_alpha(alpha); }
         ui.blit(l, [pyround(cx - l.w / 2), pyround(cy - l.h / 2)]);
         let badge = name ? T.icon(name, 1) : null;
+        let right = x + w - 2;
         if (badge) {
           if (alpha != null) { badge = badge.copy(); badge.set_alpha(Math.max(alpha, 200)); }
-          badges.push([badge, [x + w - pyround(badge.w * 0.65), y + size - pyround(badge.h * 0.65)]]);
+          const bx = x + w - pyround(badge.w * 0.65);
+          badges.push([badge, [bx, y + size - pyround(badge.h * 0.65)]]);
+          right = bx - 1;
+        }
+        if (RECOMP_SYSTEMS.has(c.key)) {
+          const tag = recomp_tag(alpha);
+          badges.push([tag, [right - tag.w, y + size - 5]]);
         }
         continue;
       }
@@ -2186,6 +2206,10 @@
       if (!icon) continue;
       if (alpha != null) { icon = icon.copy(); icon.set_alpha(alpha); }
       ui.blit(icon, [pyround(cx - icon.w / 2), pyround(cy - icon.h / 2)]);
+      if (RECOMP_SYSTEMS.has(c.key)) {
+        const tag = recomp_tag(alpha);
+        badges.push([tag, [x + w - 2 - tag.w, y + size - 5]]);
+      }
     }
     for (const [badge, at] of badges) ui.blit(badge, at);
     const c = fe.cats[(((fe.cat + pick) % n) + n) % n];

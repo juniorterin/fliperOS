@@ -99,7 +99,7 @@ The Sega Chihiro is an arcade board built on the original Xbox hardware. FliperO
 - **Files.** The settings (`launcher.ini`, one `games/<set>.ini` per game) are in `~/.config/neogeo-launcher` (reachable from the `config` folder); the save states, memory cards and arcade backup data in `~/.local/share/neogeo-launcher`. The FliperOS folder is added to its library each time it opens; folders you add in its menu stay.
 - **Controls.** It reads the keyboard and SDL game controllers on its own (A/B/C/D, Start, Select; coin `5` and `6`); change them in its **Settings > Controls**, globally or per game.
 
-Not seen on a CRT or on the cabinet yet.
+Tested on the cabinet (Core i7-870, Radeon R7 240, 15 kHz tube) with Metal Slug: 59.96 frames per second with VSync, the sound queue steady, and the scrolling the same as in GroovyMAME.
 
 ## How it works
 

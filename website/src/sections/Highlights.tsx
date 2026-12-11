@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRight, Coins, Columns3, Crosshair, Disc3, Globe, Network, Radio, Smartphone, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Cable, Coins, Columns3, Cpu, Crosshair, Disc3, Globe, Network, Package, Palette, Radio, Rewind, Server, Smartphone, type LucideIcon } from 'lucide-react';
 import Image from 'next/image';
 import { Reveal } from '@/components/Reveal';
 import { SectionHeading } from '@/components/SectionHeading';
@@ -22,6 +22,12 @@ const ICON: Record<HighlightId, LucideIcon> = {
   link: Network,
   media: Disc3,
   matchmaker: Globe,
+  rollback: Rewind,
+  recomp: Cpu,
+  themes: Palette,
+  nas: Server,
+  onecable: Cable,
+  packages: Package,
 };
 
 // Os selos do canto: "Novo na X" e, num recurso ainda em teste, BETA.
@@ -99,6 +105,12 @@ export function Highlights({ items }: { items: Highlight[] }) {
     coin: 'md:col-span-2',
     link: 'md:col-span-2',
     media: 'md:col-span-2',
+    rollback: 'md:col-span-2',
+    recomp: 'md:col-span-2',
+    themes: 'md:col-span-2',
+    nas: 'md:col-span-2',
+    onecable: 'md:col-span-2',
+    packages: 'md:col-span-2',
   };
   return (
     <section id="highlights" aria-labelledby="highlights-title" className="relative py-16 sm:py-24">

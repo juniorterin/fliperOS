@@ -28,9 +28,9 @@
 # la o jogo roda no interpretador). OpenGL 3.3.
 
 PKG_NAME="fliperos-neogeo-launcher"
-NGL_VERSION="0.18"
+PKG_VERSION="0.18"
+NGL_VERSION="$PKG_VERSION"
 NGL_SHA256="7dcc08bf55243ce1ce449356f685a9be7dd1a3d1aafe8a6c3e1257dee86125ed"
-PKG_VERSION="$NGL_VERSION"
 PKG_REVISION="1fliperos1"
 PKG_OPTIONAL=1
 PKG_SECTION="games"
