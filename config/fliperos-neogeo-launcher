@@ -190,12 +190,14 @@ auto_update() {
 
 # setup_ini: a pasta de jogos do FliperOS na biblioteca (a cada abertura) e, so na
 # primeira vez, tela cheia e a imagem esticada no modo: o modo do CRT ja e 4:3 na tela
-# (um 640x240 manteria 4:3 em metade da largura).
+# (um 640x240 manteria 4:3 em metade da largura), e o ritmo em 60 HZ (VSYNC): o padrao
+# dele, ORIGINAL (VRR), anda a 59,19 Hz sem esperar o vsync e, num modo de 60 Hz sem VRR
+# (o CRT, quase todo LCD), pula quadros e engasga o som.
 setup_ini() {
   local ini=$config/launcher.ini
   mkdir -p "$config" "$roms" 2> /dev/null || true
   if [[ ! -f $ini ]]; then
-    printf 'rom_dir=%s\nfullscreen=1\naspect=2\n' "$roms" > "$ini"
+    printf 'rom_dir=%s\nfullscreen=1\naspect=2\nframe_rate=1\n' "$roms" > "$ini"
   elif ! grep -qxF "rom_dir=$roms" "$ini"; then
     printf 'rom_dir=%s\n' "$roms" >> "$ini"
   fi

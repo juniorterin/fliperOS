@@ -732,6 +732,22 @@ class Library:
                 out[s["key"]] = os.stat(s["folder"]).st_mtime
             except OSError:
                 out[s["key"]] = None
+        # As pastas ainda sem jogos (o --systems so traz as com jogos): as
+        # mesmas que o scraper_detect olha. Jogos copiados numa pasta vazia
+        # (ou uma pasta nova) refazem as listas sem reabrir o frontend.
+        roms = os.path.join(web.player_home(), "roms")
+        for parent in (roms, os.path.join(roms, "retroarch")):
+            try:
+                with os.scandir(parent) as entries:
+                    for e in entries:
+                        if e.is_dir():
+                            out["dir:" + e.path] = e.stat().st_mtime
+            except OSError:
+                continue
+        try:
+            out["dir:" + os.path.join(roms, "openbor", "Paks")] = os.stat(os.path.join(roms, "openbor", "Paks")).st_mtime
+        except OSError:
+            pass
         return out
 
     def changed(self):

@@ -3793,7 +3793,7 @@ class NeoGeoLauncherTests(unittest.TestCase):
             self.assertTrue(os.access(copy, os.X_OK))
             # A pasta do FliperOS na biblioteca; tela cheia e esticado (o modo do CRT ja e 4:3) so da primeira vez.
             ini = tmp / 'config/neogeo-launcher/launcher.ini'
-            self.assertEqual(ini.read_text(), 'rom_dir=%s\nfullscreen=1\naspect=2\n' % game.parent)
+            self.assertEqual(ini.read_text(), 'rom_dir=%s\nfullscreen=1\naspect=2\nframe_rate=1\n' % game.parent)
             self.assertTrue(game.parent.is_dir())
             ini.write_text('fullscreen=0\nrom_dir=/media/other\n')
             run = self.run_ngl(tmp)
@@ -6410,6 +6410,10 @@ class MediaPacksTests(unittest.TestCase):
             self.assertIn(kind, mp.EXTS)
             self.assertRegex(link, r'^https://archive\.org/download/[^/]+/[^/]+_archive\.torrent$')
             self.assertTrue(folders and label)
+        # A pasta do Neo Geo Launcher tem os sets do MAME: os logos e os videos do MAME valem para ela.
+        for pack, _, folders, _, _ in rows:
+            if pack in ('arcade-wheels', 'mame-videos-snaps'):
+                self.assertIn('neogeolauncher', folders.split(','))
         # Os de uma letra so os dela; os outros, sempre que falta algo.
         self.assertTrue(mp.may_have('S', {'sf2'}))
         self.assertFalse(mp.may_have('Q', {'sf2'}))
@@ -8069,6 +8073,28 @@ class FrontendDataTests(unittest.TestCase):
                 (folder / 'dir.png').mkdir()
                 os.utime(folder, (time.time() + 9, time.time() + 9))
                 self.assertIsNone(web.media_file('mame', ['dir'], 'snap', ('.png',)))
+            finally:
+                web.player_home = old
+
+    def test_games_copied_into_an_empty_folder_refresh_the_lists(self):
+        # O --systems so traz as pastas com jogos: a neogeolauncher vazia ao abrir o frontend, depois de copiar
+        # os jogos, nao aparecia ate reabrir. As pastas vazias de ~/roms (e de ~/roms/retroarch) tambem contam.
+        web = self.fd.web
+        with tempfile.TemporaryDirectory() as tmp:
+            old = web.player_home
+            web.player_home = lambda: tmp
+            try:
+                for d in ('roms/neogeolauncher', 'roms/retroarch/fbneo'):
+                    (Path(tmp) / d).mkdir(parents=True)
+                lib = self.fd.Library.__new__(self.fd.Library)
+                lib.systems = []
+                lib.stamps = lib.folder_stamps()
+                self.assertEqual(lib.changed(), [])
+                for d, game in (('roms/neogeolauncher', 'mslug.zip'), ('roms/retroarch/fbneo', 'kof98.zip')):
+                    (Path(tmp) / d / game).write_bytes(b'x')
+                    os.utime(Path(tmp) / d, (time.time() + 5, time.time() + 5))
+                    self.assertEqual(lib.changed(), ['dir:' + str(Path(tmp) / d)])
+                    self.assertEqual(lib.changed(), [])
             finally:
                 web.player_home = old
 
