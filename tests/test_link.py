@@ -463,6 +463,14 @@ class FilesTests(unittest.TestCase):
         self.srv.start()
         self.addCleanup(self.srv.stop)
 
+    def test_the_file_server_never_asks_the_dns_for_its_own_name(self):
+        # http.server's server_bind does socket.getfqdn (the reverse DNS of
+        # the IP): with no answer, the host's room opened 10 s later online.
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("reverse DNS")):
+            srv = felink.FileServer(LOOP, self.host_home, [], port=free_port())
+        srv.httpd.server_close()
+        self.assertEqual(srv.httpd.server_name, "127.0.0.1")
+
     def test_fetch_copies_what_is_missing_and_checks_it(self):
         seen = []
         ok, missing = felink.fetch_files("127.0.0.1", self.guest_home, ["roms/model2/daytona.zip"], port=self.port,

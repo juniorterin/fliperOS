@@ -26,6 +26,7 @@ import lzma
 import os
 import re
 import socket
+import socketserver
 import struct
 import threading
 import time
@@ -1767,6 +1768,18 @@ def game_files(roots, relpaths):
     return out
 
 
+class QuickHTTPServer(ThreadingHTTPServer):
+    """O ThreadingHTTPServer sem o nome do proprio endereco: o server_bind do
+    Python chama socket.getfqdn(), o DNS reverso do IP (o do cabo, o do tunel
+    10.207.x.x), e sem resposta espera o tempo do resolvedor (10 s numa party
+    online: a sala do anfitriao so abria depois)."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name, self.server_port = host, port
+
+
 class FileServer:
     """Serve os arquivos do jogo a quem entra na festa sem eles, so na
     interface cabeada: /manifest (o que o jogo pede e o que ha) e /file/CAMINHO
@@ -1826,7 +1839,7 @@ class FileServer:
                     return
                 self.send_error(404)
 
-        self.httpd = ThreadingHTTPServer((wire.ip, port), Handler)
+        self.httpd = QuickHTTPServer((wire.ip, port), Handler)
 
     def start(self):
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()

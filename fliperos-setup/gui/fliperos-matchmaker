@@ -2247,6 +2247,10 @@ class Matchmaker(fefront.Frontend):
 
         def poll():
             now = time.monotonic()
+            # O servidor no jogo tambem: a party fechada do outro lado (o
+            # anfitriao caiu ou saiu) fecha o jogo daqui, que ficaria parado
+            # esperando o controle dele.
+            self.take_messages(now)
             self.update_in_game()
             if now - shown["at"] >= MATCH_EVERY:
                 shown["at"] = now
@@ -2267,7 +2271,8 @@ class Matchmaker(fefront.Frontend):
         lob = p.link.lobby() if p.link is not None else None
         self.send_netstats(p, started)
         self.played = True
-        self.leave_party()
+        # A party que acabou do outro lado no meio do jogo: o porque na volta.
+        self.leave_party(p.message if p.stage in ("closed", "failed") else None)
         if tally is not None:
             self.show_outcome(p, g, fights, lob)
 
@@ -2335,6 +2340,10 @@ class Matchmaker(fefront.Frontend):
             return False
         if self.invite is not None:
             return False                    # (chamando alguem: ele chega logo, nada de jogo da espera)
+        if ((getattr(p, "game", None) or {}).get("profile") or {}).get("late"):
+            # O RetroArch: o jogo da party abre na hora e os outros entram com
+            # ele andando. O da espera abria antes e fechava logo (o jogo abria duas vezes).
+            return False
         g = (self.party_row or {}).get("game")
         return g is not None and not g.get("_missing") and self.room_view()["count"] == 1
 
@@ -2781,7 +2790,10 @@ class Matchmaker(fefront.Frontend):
         elif a == "b1" and self.party is not None and self.party.link is not None:
             lob = self.party.link.lobby()
             if lob and lob["role"] == "host" and not lob["plan"] and not self.party.link.start_now():
-                self.warn("WAITING FOR MORE CABINETS")
+                # A espera do ping de quem acabou de chegar: o START vale e a
+                # party comeca sozinha logo (mmparty.OnlineLink.tick).
+                waiting = getattr(self.party.link, "asked", False)
+                self.warn("STARTING IN A MOMENT..." if waiting else "WAITING FOR MORE CABINETS")
         elif a in ("up", "down"):
             self.mm_move(-1 if a == "up" else 1)
 

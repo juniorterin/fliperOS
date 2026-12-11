@@ -6,7 +6,7 @@ the cabinet's Matchmaker pointed at it (FLIPEROS_MATCHMAKER_URL), every
 situation can be played by hand: rooms with people, open parties, knocks,
 duel cards, fist bumps, players leaving halfway.
 
-    python3 bots.py --server 8080              # a local server only (needs websockets)
+    python3 bots.py --server 8080 [HOST]       # a local server only (needs websockets; HOST 127.0.0.1)
     python3 bots.py ws://127.0.0.1:8080/ws SCRIPT
 
 SCRIPT: one step per line, "SECONDS NICK ACTION ARGS..." (SECONDS from the
@@ -25,6 +25,25 @@ start; # comments):
     4  KIWI play                            presence "playing" (the party's game opened)
     5  KIWI leave                           out of the party
     6  KIWI quit                            offline
+A bot can also take part in the party for real (it needs root for the tunnel:
+run each bot in its own network namespace, "ip netns exec"):
+    1  KIWI real mame 88games 4             the party's game (system key, set, players):
+                                            the tunnel (wg-fliperos), the felink room, the plan
+    1  KIWI real mame 88games 4 nohave      a guest without the game: it copies the files from the host
+    1  KIWI real mame 88games 4 files=roms/mame/88games.zip   the files a host serves (from its home,
+                                            /tmp/bothome/NICK)
+    5  KIWI start                           the host's START (the plan, the countdown)
+    5  KIWI playtime 30                     how long its "game" lasts after the launch
+    5  KIWI crash                           the process dies on the spot (kill -9)
+BOT_PUBLIC=IP: the public address the bots say they have (they have no
+internet), the same as the cabinet's, so the tunnels try the LAN address first.
+BOT_RUN=PROGRAM: the party's game for real. At the launch the bot runs
+PROGRAM with the game's command (felink's, for the base "EMULATOR SET": the
+profile's emulator) and BOT_NICK, BOT_NUMBER, BOT_FT, BOT_HOME in the
+environment; PROGRAM's last line, JSON {"fights", "check", "build", "quit"},
+is the duel's report the bot sends (a duel: a party with a FT). It is stopped
+(SIGTERM) when the party ends. A fist bump to a bot that answers "yes" is
+given back (the duel starts).
 Lines added to SCRIPT afterwards run as they come (their SECONDS: a wait
 first), to play a situation live. Every message a bot gets is printed ("<NICK msg"), with what it does (">NICK").
 """
@@ -45,7 +64,7 @@ def say(*a):
     print("[%6.1f]" % (time.monotonic() - T0), *a, flush=True)
 
 
-def serve(port):
+def serve(port, host="127.0.0.1"):
     """The real server (server/matchmaker), in memory, without the update levels."""
     import asyncio
     sys.path.insert(0, os.path.join(REPO, "server", "matchmaker"))
@@ -53,7 +72,7 @@ def serve(port):
 
     async def main():
         ready = asyncio.get_running_loop().create_future()
-        task = asyncio.create_task(app.run("127.0.0.1", port, ":memory:", ready))
+        task = asyncio.create_task(app.run(host, port, ":memory:", ready))
         await ready
         say("server ready on", port)
         await task
@@ -73,6 +92,9 @@ class Bot:
         self.invited = None
         self.party = None
         self.game = None
+        self.real = None                  # (system key, set, players): the party for real
+        self.op = None                    # the mmparty.OnlineParty of the real party
+        self.playtime = 30.0
         threading.Thread(target=self.listen, daemon=True).start()
 
     def listen(self):
@@ -85,9 +107,13 @@ class Bot:
 
     def react(self, msg):
         t, op = msg.get("t"), msg.get("op")
+        if self.op is not None and t in ("party", "signal", "turn", "session"):
+            self.op.handle(msg)
         if t == "party" and op in ("opened", "joined"):
             self.party = msg.get("party")
             self.online.presence(state="party", game=self.game, pct=None)
+            if self.real and msg.get("addr"):
+                self.real_party(msg)
         elif t == "party" and op == "knock" and self.answer in ("yes", "no"):
             who = msg.get("who") or {}
             time.sleep(1.5)                       # (a person takes a moment)
@@ -102,10 +128,111 @@ class Bot:
             self.invited = msg.get("party")
         elif t == "duel" and op == "start":
             self.game = msg.get("game") or self.game
+        elif t == "duel" and op == "fist" and self.answer == "yes" and (msg.get("from") or {}).get("id"):
+            time.sleep(1.0)
+            self.send({"t": "duel", "op": "fist", "to": msg["from"]["id"], "game": msg.get("game")})
 
     def send(self, msg):
         say(">%s" % self.nick, json.dumps(msg))
         self.online.send(msg)
+
+    # -- the party for real: what the Matchmaker does with an OnlineParty
+    def real_party(self, msg):
+        import felink
+        import fenat
+        import fetunnel
+        import mmparty
+        system, name, players = self.real
+        prof = felink.netplay_profile(system, name, players, mmparty.ONLINE_PLAYERS)
+        if not prof:
+            say("!%s" % self.nick, "no online profile for", system, name)
+            return
+        ft = msg.get("ft") if isinstance(msg.get("ft"), int) else None
+        if ft is not None:
+            prof = dict(prof, max=2, players=2)          # a duel: two (the Matchmaker's start_duel)
+        home = os.path.join("/tmp", "bothome", self.nick)
+        os.makedirs(home, exist_ok=True)
+        game = {"system": system, "name": name, "profile": dict(prof), "files": getattr(self, "real_files", []),
+                "rom": None, "have": getattr(self, "real_have", True), "ft": ft}
+        helper = fetunnel.Helper([sys.executable, "-I", os.path.join(REPO, "config", "fliperos-online-tunnel")])
+        public = os.environ.get("BOT_PUBLIC")
+
+        def tunnel(addr):
+            return fetunnel.Tunnel(addr, self.online.send, helper=helper,
+                                   stun=(lambda port: (public, port)) if public else fenat.public_port)
+        if self.op is not None:
+            self.op.leave()
+        self.op = mmparty.OnlineParty(self.online, msg, game, home, self.nick, tunnel_factory=tunnel)
+        self.op.start()
+        threading.Thread(target=self.real_loop, args=(self.op,), daemon=True).start()
+
+    def real_game(self, p):
+        """BOT_RUN with the game's command; a duel's report from its last line."""
+        import signal
+        import subprocess
+        emulator = p.game["profile"].get("emulator") or "groovymame"
+        argv = p.command([emulator, p.game["name"]])
+        env = dict(os.environ, BOT_NICK=self.nick, BOT_NUMBER=str(p.link.number),
+                   BOT_FT=str(p.game.get("ft") or ""), BOT_HOME=p.home)
+        say("~%s" % self.nick, "RUN", " ".join(argv)[:300])
+        proc = subprocess.Popen([os.environ["BOT_RUN"]] + argv, env=env, stdout=subprocess.PIPE, text=True,
+                                start_new_session=True)
+        out = []
+        threading.Thread(target=lambda: out.extend(proc.stdout), daemon=True).start()
+        while proc.poll() is None:
+            if p.stage in ("closed", "failed"):
+                os.killpg(proc.pid, signal.SIGTERM)
+                proc.wait(20)
+                break
+            time.sleep(0.3)
+        time.sleep(0.5)
+        report = None
+        for line in reversed(out):
+            try:
+                report = json.loads(line)
+                break
+            except ValueError:
+                continue
+        say("~%s" % self.nick, "game report", json.dumps(report)[:300])
+        if report is not None and p.game.get("ft") is not None:
+            self.send({"t": "duel", "op": "result", "party": p.party_id, "fights": report.get("fights") or [],
+                       "check": report.get("check") or [], "build": report.get("build"),
+                       "quit": report.get("quit")})
+
+    def real_loop(self, p):
+        last = None
+        while self.op is p:
+            got = p.tick()
+            st = p.state()
+            lob = st["lobby"] or {}
+            now = (st["stage"], st["tunnel"]["status"], len(lob.get("members") or []), bool(lob.get("plan")),
+                   st["message"], tuple((x["nick"], x["path"]) for x in st["tunnel"]["peers"]))
+            if now != last:
+                say("~%s" % self.nick, "stage=%s tunnel=%s room=%d plan=%s msg=%s peers=%s" % now)
+                if st["stage"] == "lobby" and p.files:
+                    say("~%s" % self.nick, "copied", st["progress"], p.files)
+                last = now
+            if got == "launch":
+                say("~%s" % self.nick, "LAUNCH as player", p.link.number, "delay", (p.link.plan or {}).get("delays"))
+                self.online.presence(state="playing", pct=None)
+                if os.environ.get("BOT_RUN"):
+                    self.real_game(p)
+                else:
+                    end = time.monotonic() + self.playtime
+                    while time.monotonic() < end and p.stage not in ("closed", "failed"):
+                        time.sleep(0.2)
+                say("~%s" % self.nick, "the game closed", p.stage, p.message)
+                p.leave()
+                self.op = None
+                self.party = None
+                self.online.presence(state="idle", pct=None)
+                return
+            if st["stage"] in ("closed", "failed"):
+                p.leave()
+                if self.op is p:
+                    self.op = None
+                return
+            time.sleep(0.1)
 
     def player(self, nick, game=None):
         """A player by nick, from the rooms this bot sees (it watches the game)."""
@@ -189,6 +316,26 @@ class Bot:
                 self.send({"t": "duel", "op": "rematch", "party": self.party})
         elif action == "play":
             o.presence(state="playing", pct=None)
+        elif action == "real":
+            self.real = (args[0], args[1], int(args[2]) if len(args) > 2 else 2)
+            self.real_have = "nohave" not in args
+            self.real_files = next((a[6:].split(",") for a in args if a.startswith("files=")), [])
+        elif action == "start":
+            if self.op is not None and self.op.link is not None:
+                end = time.monotonic() + 8           # (the host waits the tunnel's ping, RTT_WAIT)
+                while not self.op.link.start_now() and time.monotonic() < end:
+                    time.sleep(0.3)
+                say("=%s" % self.nick, "plan", bool(self.op.link.plan))
+        elif action == "playtime":
+            self.playtime = float(args[0])
+        elif action == "crash":
+            say("!%s" % self.nick, "crash")
+            os._exit(9)
+        elif action == "leave" and self.op is not None:
+            p, self.op = self.op, None
+            p.leave()
+            self.party = None
+            o.presence(state="idle", pct=None)
         elif action == "leave":
             self.send({"t": "party", "op": "leave"})
             self.party = None
@@ -238,7 +385,7 @@ def run(url, script):
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--server"]:
-        serve(int(sys.argv[2]) if len(sys.argv) > 2 else 8080)
+        serve(int(sys.argv[2]) if len(sys.argv) > 2 else 8080, *sys.argv[3:4])
     elif len(sys.argv) == 3:
         run(sys.argv[1], sys.argv[2])
     else:

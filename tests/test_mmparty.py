@@ -312,6 +312,18 @@ class OnlinePartyTests(unittest.TestCase):
         p.handle({"t": "signal", "from": 7, "data": {}})
         self.assertEqual(self.tunnel.handled, [{"t": "signal", "from": 7, "data": {}}])
 
+    def test_a_server_drop_in_the_game_does_not_end_the_party(self):
+        # In the game the tunnel goes on without the server: only the party
+        # closed ends it (before the game, the drop ends it).
+        p = self.party({"op": "joined", "party": "p1", "addr": "10.207.0.2", "members": [],
+                        "host": {"id": 7, "addr": "10.207.0.1"}},
+                       {"system": "mame", "name": "sf2ce", "profile": dict(LOCKSTEP), "have": True})
+        p.stage = "playing"
+        p.handle({"t": "session", "op": "lost"})
+        self.assertEqual(p.state()["stage"], "playing")
+        p.handle({"t": "party", "op": "closed", "party": "p1"})
+        self.assertEqual(p.state()["stage"], "closed")
+
     def test_the_full_room_closes_the_party_on_the_server_already_in_the_countdown(self):
         # Who came in the 3 s of the countdown got THE PARTY ALREADY STARTED:
         # the server now hears "no more cabinets" as soon as the plan is made.
@@ -371,13 +383,62 @@ class OnlineLinkTests(unittest.TestCase):
         link.role, link.profile = "host", dict(LOCKSTEP)
         tunnel.peers.append({"id": 3, "addr": "10.207.0.3", "path": "direct", "rtt": None})
         started = []
-        link.party = type("P", (), {"start": lambda self: started.append(1) or None})()
+        members = [{"ip": "10.207.0.1"}, {"ip": "10.207.0.2"}, {"ip": "10.207.0.3"}]
+        link.party = type("P", (), {"start": lambda self: started.append(1) or None,
+                                    "snapshot": lambda self: {"members": members}})()
         self.assertFalse(link.start_now())                  # the newcomer's ping is on its way
         clock[0] += mmparty.RTT_WAIT - 0.5
         self.assertFalse(link.start_now())
         tunnel.peers[1]["rtt"], tunnel.rtt = 4, 4
         link.start_now()                                    # measured: the delay from the real ping
         self.assertEqual((link.profile["input_delay"], link.rtt_since, started), (1, None, [1]))
+
+    def test_start_waits_for_who_is_in_the_tunnel_but_not_in_the_room_yet(self):
+        # START right after someone joined: his tunnel is up (and pinged) but
+        # he is not in the felink room yet. The host waits for him (up to
+        # RTT_WAIT s), or he was left out with THE PARTY ALREADY STARTED.
+        tunnel = FakeTunnel("10.207.0.1", rtt=3)
+        tunnel.peers = [{"id": 2, "addr": "10.207.0.2", "path": "direct", "rtt": 3},
+                        {"id": 3, "addr": "10.207.0.3", "path": None, "rtt": None},
+                        {"id": 4, "addr": "10.207.0.4", "path": "failed", "rtt": None}]
+        clock = [0.0]
+        link = mmparty.OnlineLink(tempfile.mkdtemp(), tunnel, "MANGO", ident="abc", local_players=1,
+                                  clock=lambda: clock[0])
+        link.role, link.profile = "host", dict(LOCKSTEP)
+        started = []
+        members = [{"ip": "10.207.0.1"}, {"ip": "10.207.0.2"}]
+        link.party = type("P", (), {"start": lambda self: started.append(1) or None, "state": "lobby",
+                                    "full": lambda self: False, "ready": lambda self: False,
+                                    "snapshot": lambda self: {"members": members}})()
+        self.assertEqual([p["id"] for p in link.arriving()], [3])      # (the failed one is not waited)
+        link.start_now()
+        self.assertEqual(started, [])
+        self.assertTrue(link.asked)                                     # START pressed once: it counts
+        members.append({"ip": "10.207.0.3"})                            # he is in
+        link.tick()                                                     # it starts by itself
+        self.assertEqual((started, link.asked), ([1], False))
+        # One who never makes it holds the START only RTT_WAIT s.
+        started.clear()
+        members.pop()
+        link.rtt_since = None
+        link.start_now()
+        clock[0] += mmparty.RTT_WAIT + 0.1
+        link.start_now()
+        self.assertEqual(started, [1])
+
+
+    def test_alone_the_host_does_not_wait_for_a_ping(self):
+        # The RetroArch party opens the host's game at once (late): with nobody
+        # in the tunnel there is no ping to wait for (it waited RTT_WAIT s).
+        tunnel = FakeTunnel("10.207.0.1", rtt=None)
+        link = mmparty.OnlineLink(tempfile.mkdtemp(), tunnel, "MANGO", ident="abc", local_players=1,
+                                  clock=lambda: 0.0)
+        link.role, link.profile = "host", dict(LOCKSTEP, late=True)
+        started = []
+        link.party = type("P", (), {"start": lambda self: started.append(1) or None,
+                                    "snapshot": lambda self: {"members": [{"ip": "10.207.0.1"}]}})()
+        link.start_now()
+        self.assertEqual((started, link.asked, link.rtt_since), ([1], False, None))
 
 
 if __name__ == "__main__":

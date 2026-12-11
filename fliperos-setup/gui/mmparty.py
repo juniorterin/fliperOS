@@ -88,6 +88,7 @@ class OnlineLink(felink.Link):
         self.tunnel = tunnel
         self.presence = TunnelPresence()
         self.rtt_since = None                 # desde quando se espera o ping de alguem (start_now)
+        self.asked = False                    # o START apertado na espera (start_now)
         self.file_allow = tunnel.direct       # a ROM so vai a quem chega direto
 
     def poll(self, now):
@@ -106,25 +107,41 @@ class OnlineLink(felink.Link):
         return [p for p in self.tunnel.snapshot()["peers"]
                 if p.get("path") in ("direct", "relay") and p.get("rtt") is None]
 
+    def arriving(self):
+        """Os pares do tunel (ja na party do servidor) que ainda nao chegaram a
+        sala do felink: o tunel deles ainda liga, ou a entrada vem a caminho."""
+        inside = {m.get("ip") for m in self.party.snapshot()["members"]} if self.party else set()
+        return [p for p in self.tunnel.snapshot()["peers"]
+                if p.get("path") != "failed" and p.get("addr") not in inside]
+
     def start_now(self):
         if self.role == "host":
             # O atraso sai do ping de todos: quem acabou de entrar ainda nao tem
             # o dele. Espera ate RTT_WAIT s, contados de quando a espera comecou
             # (nao de quando a sala abriu: ela pode ter ficado aberta minutos).
+            # Quem ja esta no tunel e ainda nao chegou a sala tambem e esperado
+            # (o START logo depois de alguem entrar o deixava de fora, com o
+            # aviso THE PARTY ALREADY STARTED).
+            # Sozinho (a party do RetroArch abre o jogo na hora) nao ha ping a esperar.
             now = self.clock()
-            if self.tunnel.worst_rtt() is None or self.unmeasured():
+            alone = not self.tunnel.snapshot()["peers"]
+            if not alone and (self.tunnel.worst_rtt() is None or self.unmeasured() or self.arriving()):
                 if self.rtt_since is None:
                     self.rtt_since = now
                 if now - self.rtt_since < RTT_WAIT:
+                    self.asked = True         # o START apertado vale: tick() tenta de novo
                     return False
             else:
                 self.rtt_since = None
+            self.asked = False
             self.tune()
         return super().start_now()
 
     def tick(self, now=None):
         if self.role == "host" and not self.plan:
             self.tune()
+            if self.asked:
+                self.start_now()              # o START da espera: comeca quando todos chegam (ou RTT_WAIT s)
         return super().tick(now)
 
 
@@ -164,6 +181,8 @@ class OnlineParty:
     def handle(self, msg):
         """Uma mensagem do servidor (do online.take()): o tunel e o fim da party."""
         kind, op = msg.get("t"), msg.get("op")
+        if kind == "session" and self.stage == "playing":
+            return          # no jogo, o tunel segue sem o servidor: so a party fechada o fecha
         if kind == "party" and op == "closed" or kind == "session":
             self.finish("closed", "THE PARTY IS OVER" if kind == "party" else "THE CONNECTION DROPPED")
             return

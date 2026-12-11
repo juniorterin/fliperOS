@@ -2429,6 +2429,10 @@ class ProgramTests(unittest.TestCase):
                                         role="host")
         mm.solo_on = True
         self.assertTrue(mm.solo_ready())
+        # A RetroArch party (late) opens its own game at once: no waiting game first.
+        mm.party.game["profile"]["late"] = True
+        self.assertFalse(mm.solo_ready())
+        del mm.party.game["profile"]["late"]
         polls, states = [], []
 
         def outside(argv, should_stop=None):
@@ -2455,6 +2459,34 @@ class ProgramTests(unittest.TestCase):
         mm.quit_at = time.monotonic() - 1
         mm.tick(time.monotonic())
         self.assertEqual(mm.act("go"), "quit")
+
+    def test_the_party_game_closes_when_the_party_ends_on_the_other_side(self):
+        # In the party's game the server is still read: the host dropping (the
+        # party closed) closes the game here, and the reason shows on the way back.
+        mm = self.with_parties(self.make())
+        mm.party_row = {"id": "mame:sf2ce", "game": mm.page_ids()["mame:sf2ce"], "have": True}
+        p = self.shots.FakeParty("10.207.3.2", [], self.shots.lobby_of(["10.207.3.1", "10.207.3.2"]),
+                                 stage="playing")
+
+        def handle(msg):
+            if msg.get("op") == "closed":
+                p.stage, p.message = "closed", "THE PARTY IS OVER"
+        p.handle = handle
+        p.command = lambda base: list(base)
+        mm.party = p
+        polls, warned = [], []
+        mm.warn = lambda text, *a: warned.append(text)
+
+        def outside(argv, should_stop=None):
+            polls.append(should_stop())
+            self.online.inbox = [{"t": "party", "op": "closed", "party": "p1"}]
+            polls.append(should_stop())
+        mm.run_outside = outside
+        mm.launch_party()
+        self.assertEqual(polls, [False, True])
+        self.assertTrue(p.left)
+        self.assertIsNone(mm.party)
+        self.assertEqual(warned, ["THE PARTY IS OVER"])
 
     def test_a_favourites_party_shows_in_the_waiting_game_and_start_switches(self):
         # In the waiting game, a party in a favourite comes on the OSD instead

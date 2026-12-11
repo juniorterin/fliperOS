@@ -985,6 +985,23 @@ class MatchmakerPartTests(unittest.TestCase):
     """O FliperOS Matchmaker num tema (a parte matchmaker): a classe dele roda
     sem tela no fliperos-ui (gui/uimm.py) e a pagina so desenha o retrato."""
 
+    def test_an_event_before_the_page_listens_is_kept_for_it(self):
+        # The whole state goes as soon as the connection opens, before the
+        # page's "await fliperos.start()": the SDK keeps an event nobody
+        # listens to yet and on() gets it, in order (lost, the page stayed
+        # black: seen on the cabinet on the FBNeo page).
+        sdk = (GUI / 'sdk/fliperos.js').read_text()
+        emit = sdk[sdk.index('function emit(name, data)'):]
+        emit = emit[:emit.index('\n  }\n')]
+        self.assertIn('if (!fns.length)', emit)
+        self.assertIn('q.push(data)', emit)
+        on = sdk[sdk.index('    on(name, fn) {'):]
+        on = on[:on.index('\n    },\n')]
+        self.assertIn('unheard[name]', on)
+        self.assertIn('forEach(data =>', on)
+        page = (SYSTEM_THEMES / 'fliperos/matchmaker/index.html').read_text()
+        self.assertLess(page.index('await fliperos.start()'), page.index('fliperos.on("mm"'))
+
     def test_the_part_is_offered_everywhere(self):
         ui = (GUI / 'fliperos-ui').read_text()
         self.assertIn('PARTS = ("frontend", "matchmaker")', ui)

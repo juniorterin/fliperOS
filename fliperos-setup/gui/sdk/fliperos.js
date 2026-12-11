@@ -51,8 +51,21 @@
   let SIM = null;
   const simLoad = SIM_MODE ? loadScript(BASE + "sim/cabinet.js").then(() => { SIM = window.FliperOSSim; }) : null;
 
+  // An event that comes before the page listens to it (the Matchmaker's
+  // whole state is sent as soon as the connection opens, before the page's
+  // "await fliperos.start()" is over) waits here and goes, in order, to the
+  // first on(): lost, the page stayed without its state (a black screen).
+  const unheard = {};
+  const UNHEARD_MAX = 1000;
   function emit(name, data) {
-    (eventHandlers[name] || []).slice().forEach(fn => {
+    const fns = eventHandlers[name] || [];
+    if (!fns.length) {
+      const q = unheard[name] = unheard[name] || [];
+      q.push(data);
+      if (q.length > UNHEARD_MAX) q.shift();
+      return;
+    }
+    fns.slice().forEach(fn => {
       try { fn(data); } catch (e) { console.error(e); }
     });
   }
@@ -586,7 +599,13 @@
      * changed: read them again), "music" {title} (a track started), "art"
      * {items [ids]} (the automatic scrape brought new art for these games),
      * "scraped" {id, files, more, auto} (a game's scrape finished). */
-    on(name, fn) { (eventHandlers[name] = eventHandlers[name] || []).push(fn); return fn; },
+    on(name, fn) {
+      (eventHandlers[name] = eventHandlers[name] || []).push(fn);
+      const waiting = unheard[name];
+      delete unheard[name];
+      (waiting || []).forEach(data => { try { fn(data); } catch (e) { console.error(e); } });
+      return fn;
+    },
     off(name, fn) { const l = eventHandlers[name] || []; const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1); },
 
     /* Closes the frontend (back to FliperOS's session menu). */
