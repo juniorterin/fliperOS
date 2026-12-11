@@ -1,10 +1,10 @@
 {
   "_": "Os textos do botão Compartilhar. Cada texto é uma lista de linhas e tem de ocupar o máximo da rede (de 95% do limite até o limite, scripts/check-share.mjs confere). {url} vira o endereço do site no idioma do texto e {version} a versão atual (FLIPEROS_VERSION). Depois de CADA update novo: reler os textos, pôr a novidade no lugar da antiga e subir o número abaixo (o check compara com updates/index; tools/make-update.sh roda a checagem). Os limites de cada rede estão em src/lib/share.ts.",
-  "update": 146,
+  "update": 147,
   "texts": {
     "en-US": {
       "x": [
-        "FliperOS {version}: free, open-source arcade Linux built for CRT. True 15 kHz on AMD, Switchres, GroovyMAME, RetroArch, Flycast and more, with a web panel for your phone. New: HTML themes now draw the online Matchmaker too.",
+        "FliperOS {version}: free, open-source arcade Linux built for CRT. True 15 kHz on AMD, Switchres, GroovyMAME, RetroArch, Flycast and more, with a web panel for your phone. New: online parties on the SNES and other RetroArch consoles.",
         "{url} #retrogaming #CRT #arcade"
       ],
       "instagram": [
@@ -157,7 +157,7 @@
     },
     "pt-BR": {
       "x": [
-        "FliperOS {version}: Linux arcade gratuito e aberto, feito para CRT. 15 kHz real em AMD, Switchres, GroovyMAME, RetroArch, Flycast e mais, com painel web para o celular. Novo: os temas em HTML agora desenham o Matchmaker online.",
+        "FliperOS {version}: Linux arcade gratuito e aberto, feito para CRT. 15 kHz real em AMD, Switchres, GroovyMAME, RetroArch, Flycast e mais, com painel web para o celular. Novo: parties online no SNES e nos consoles do RetroArch.",
         "{url} #retrogaming #CRT #arcade"
       ],
       "instagram": [
