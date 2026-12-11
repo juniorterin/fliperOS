@@ -208,9 +208,11 @@
     else R.circleThick(out, x0, y0, radius, width);
   };
 
-  // pygame 2's draw_fillpoly: spans per row between the intersections in
-  // pairs (each one cut towards zero, as C's (int): left of the screen it
-  // moves the other way from floor), and the horizontal edges at the end.
+  // pygame 2.5's draw_fillpoly (the python3-pygame of Ubuntu 24.04, the one
+  // FliperOS ships): the points cut to integers, spans per row between the
+  // intersections in pairs, each one x1 plus C's integer division (cut
+  // towards zero, so towards x1: pygame 2.6 cuts the whole sum, in doubles),
+  // and the horizontal edges at the end.
   R.polygonFilled = function (out, points) {
     const n = points.length;
     const px = points.map(p => Math.trunc(p[0])), py = points.map(p => Math.trunc(p[1]));
@@ -228,7 +230,7 @@
         if (y1 < y2) { x1 = px[ip]; x2 = px[i]; }
         else if (y1 > y2) { y2 = py[ip]; y1 = py[i]; x2 = px[ip]; x1 = px[i]; }
         else continue;
-        if ((y >= y1 && y < y2) || (y === maxy && y2 === maxy)) xs.push(Math.trunc((y - y1) * (x2 - x1) / (y2 - y1) + x1));
+        if ((y >= y1 && y < y2) || (y === maxy && y2 === maxy)) xs.push(x1 + Math.trunc((y - y1) * (x2 - x1) / (y2 - y1)));
       }
       xs.sort((a, b) => a - b);
       for (let i = 0; i + 1 < xs.length; i += 2) R.hline(out, xs[i], xs[i + 1], y);
@@ -535,7 +537,11 @@
     }
 
     fill(color, rect, flags) {
-      const [rx, ry, rw, rh] = rect ? rectOf(rect) : [0, 0, this._w, this._h];
+      let [rx, ry, rw, rh] = rect ? rectOf(rect) : [0, 0, this._w, this._h];
+      // pygame 2's fill: a rect that starts left of or above the surface goes
+      // to 0 with its whole size (not cut), when any of it was inside.
+      if (rx < 0) { if (rx + rw <= 0) return this; rx = 0; }
+      if (ry < 0) { if (ry + rh <= 0) return this; ry = 0; }
       const box = this.clipped(rx, ry, rw, rh);
       if (!box) return this;
       if (flags) { blendFill(this, color, box, flags); return this; }
@@ -642,11 +648,14 @@
     }
 
     // The smallest rectangle with pixels (alpha >= min_alpha), like get_bounding_rect.
-    get_bounding_rect(minAlpha) {
+    // area: only look inside it (what was drawn on: Surface.tracked()).
+    get_bounding_rect(minAlpha, area) {
       const d = this.px(), W = this._w, H = this._h, m = minAlpha || 1;
+      const [ax, ay, aw, ah] = area || [0, 0, W, H];
+      const xa = Math.max(0, ax), ya = Math.max(0, ay), xb = Math.min(W, ax + aw), yb = Math.min(H, ay + ah);
       let x0 = W, y0 = H, x1 = -1, y1 = -1;
-      for (let y = 0; y < H; y++) {
-        for (let x = 0, i = y * W * 4 + 3; x < W; x++, i += 4) {
+      for (let y = ya; y < yb; y++) {
+        for (let x = xa, i = (y * W + xa) * 4 + 3; x < xb; x++, i += 4) {
           if (d[i] >= m) {
             if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
           }
@@ -795,6 +804,43 @@
     return dst;
   }
 
+  // pygame's rotate for an angle that is not a quarter turn (transform.c
+  // rotate): nearest pixel in 16.16 fixed point, the size truncated, and
+  // outside the picture its top-left colour (transparent on a surface with
+  // alpha). Checked against pygame.transform.rotate, every pixel.
+  function rotateAny(src, angle) {
+    const rad = angle * 0.01745329251994329;
+    const sangle = Math.sin(rad), cangle = Math.cos(rad);
+    const sw = src.w, sh = src.h;
+    const cx = cangle * sw, cy = cangle * sh, sx = sangle * sw, sy = sangle * sh;
+    const w = Math.trunc(Math.max(Math.abs(cx + sy), Math.abs(cx - sy), Math.abs(-cx + sy), Math.abs(-cx - sy)));
+    const h = Math.trunc(Math.max(Math.abs(sx + cy), Math.abs(sx - cy), Math.abs(-sx + cy), Math.abs(-sx - cy)));
+    const s = new Surface(w, h, src.opaque);
+    const S = src.px(), D = s.data;
+    const bg = [S[0], S[1], S[2], src.opaque ? 255 : 0];
+    const mid = h >> 1;
+    const xd = (sw - w) * 32768, yd = (sh - h) * 32768;
+    const isin = Math.trunc(sangle * 65536), icos = Math.trunc(cangle * 65536);
+    const ax = w * 32768 - Math.trunc(cangle * ((w - 1) * 32768));
+    const ay = h * 32768 - Math.trunc(sangle * ((w - 1) * 32768));
+    const xmax = sw * 65536 - 1, ymax = sh * 65536 - 1;
+    for (let y = 0; y < h; y++) {
+      let dx = ax + isin * (mid - y) + xd, dy = ay - icos * (mid - y) + yd;
+      for (let x = 0; x < w; x++) {
+        const di = (y * w + x) * 4;
+        if (dx < 0 || dy < 0 || dx > xmax || dy > ymax) {
+          D[di] = bg[0]; D[di + 1] = bg[1]; D[di + 2] = bg[2]; D[di + 3] = bg[3];
+        } else {
+          const si = (Math.floor(dy / 65536) * sw + Math.floor(dx / 65536)) * 4;
+          D[di] = S[si]; D[di + 1] = S[si + 1]; D[di + 2] = S[si + 2]; D[di + 3] = S[si + 3];
+        }
+        dx += icos;
+        dy += isin;
+      }
+    }
+    return s;
+  }
+
   const transform = {
     // pygame's stretch (transform.c): the error steps pick the source pixel.
     scale(src, size) {
@@ -834,33 +880,23 @@
     },
     // Rotates in degrees anticlockwise, as pygame does (the picture grows).
     rotate(src, angle) {
-      const a = ((angle % 360) + 360) % 360, rad = -a * Math.PI / 180;
-      const right = a % 90 === 0;
-      const cos = Math.abs(Math.cos(rad)), sin = Math.abs(Math.sin(rad));
-      const w = right ? (a % 180 ? src.h : src.w) : Math.ceil(src.w * cos + src.h * sin);
-      const h = right ? (a % 180 ? src.w : src.h) : Math.ceil(src.w * sin + src.h * cos);
-      const s = new Surface(w, h, src.opaque && right);
-      if (right) {
-        // A quarter turn: each pixel moves, nothing is invented.
-        const S = src.px(), D = s.data, sw = src.w, sh = src.h, q = a / 90;
-        for (let y = 0; y < sh; y++) {
-          for (let x = 0; x < sw; x++) {
-            let nx = x, ny = y;
-            if (q === 1) { nx = y; ny = sw - 1 - x; }
-            else if (q === 2) { nx = sw - 1 - x; ny = sh - 1 - y; }
-            else if (q === 3) { nx = sh - 1 - y; ny = x; }
-            const si = (y * sw + x) * 4, di = (ny * w + nx) * 4;
-            D[di] = S[si]; D[di + 1] = S[si + 1]; D[di + 2] = S[si + 2]; D[di + 3] = S[si + 3];
-          }
+      if (angle % 90 !== 0) return rotateAny(src, angle);
+      const a = ((angle % 360) + 360) % 360;
+      const w = a % 180 ? src.h : src.w;
+      const h = a % 180 ? src.w : src.h;
+      const s = new Surface(w, h, src.opaque);
+      // A quarter turn: each pixel moves, nothing is invented.
+      const S = src.px(), D = s.data, sw = src.w, sh = src.h, q = a / 90;
+      for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < sw; x++) {
+          let nx = x, ny = y;
+          if (q === 1) { nx = y; ny = sw - 1 - x; }
+          else if (q === 2) { nx = sw - 1 - x; ny = sh - 1 - y; }
+          else if (q === 3) { nx = sh - 1 - y; ny = x; }
+          const si = (y * sw + x) * 4, di = (ny * w + nx) * 4;
+          D[di] = S[si]; D[di + 1] = S[si + 1]; D[di + 2] = S[si + 2]; D[di + 3] = S[si + 3];
         }
-        return s;
       }
-      const ctx = s.ctx;
-      ctx.imageSmoothingEnabled = true;
-      ctx.translate(w / 2, h / 2);
-      ctx.rotate(rad);
-      ctx.drawImage(src.canvas, -src.w / 2, -src.h / 2);
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
       return s;
     },
     flip(src, fx, fy) {
@@ -883,10 +919,20 @@
       this.data = data;
       this.cache = new Map();
     }
-    glyph(ch) { return this.data.glyphs[ch] || this.data.notdef; }
+    glyph(ch) { return (ch.length > 1 && this.data.ligatures[ch]) || this.data.glyphs[ch] || this.data.notdef; }
+    // The letters as pygame's shaping draws them: a pair with a ligature in
+    // the font (fi, fl) is one letter, from left to right.
+    letters(text) {
+      const chars = [...text], lig = this.data.ligatures || {}, out = [];
+      for (let i = 0; i < chars.length; i++) {
+        const two = chars[i] + (chars[i + 1] || "");
+        if (i + 1 < chars.length && lig[two]) { out.push(two); i++; } else out.push(chars[i]);
+      }
+      return out;
+    }
     size(text) {
       let w = 0;
-      for (const ch of text) w += this.glyph(ch)[0];
+      for (const ch of this.letters(text)) w += this.glyph(ch)[0];
       return [w, this.data.height];
     }
     // The text on a transparent surface in the colour; cached (the frontend
@@ -900,7 +946,7 @@
       if (w > 0) {
         const d = s.data;
         let x = 0;
-        for (const ch of text) {
+        for (const ch of this.letters(text)) {
           const g = this.glyph(ch), gw = g[0];
           for (let row = 0; row < g.length - 1 && row < h; row++) {
             const bits = g[row + 1];
@@ -953,23 +999,44 @@
   // A picture from disk (the games' media, the icons): the surface once it
   // arrives; until then, null.
   const images = new Map();
+  // A file pygame loads as an 8-bit surface (SDL_image: a PNG with a palette or
+  // in grey, a GIF): its smoothscale refuses it, and the classic one scales it
+  // plainly (feview.load). From the file's first bytes.
+  function indexed(head) {
+    const png = head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4E && head[3] === 0x47;
+    if (png) return head.length > 25 && (head[25] === 3 || head[25] === 0);
+    return head[0] === 0x47 && head[1] === 0x49 && head[2] === 0x46;     // GIF
+  }
+  function decode(e, src, done) {
+    const img = new Image();
+    img.onload = () => {
+      const s = new Surface(img.naturalWidth, img.naturalHeight);
+      const raw = rawPixels(img);
+      if (raw && raw.length === s.data.length) s.data.set(raw);
+      else s.ctx.drawImage(img, 0, 0);
+      s.indexed = !!e.indexed;
+      e.surf = s;
+      if (done) done();
+    };
+    img.onerror = () => { e.failed = true; if (done) done(); };
+    img.src = src;
+  }
   function image(url) {
     if (!url) return null;
     let e = images.get(url);
     if (!e) {
-      e = { surf: null, failed: false, img: new Image() };
-      e.img.onload = () => {
-        const s = new Surface(e.img.naturalWidth, e.img.naturalHeight);
-        const raw = rawPixels(e.img);
-        if (raw && raw.length === s.data.length) s.data.set(raw);
-        else s.ctx.drawImage(e.img, 0, 0);
-        e.surf = s;
-        e.img = null;              // the pixels are already in the surface
-      };
-      e.img.onerror = () => { e.failed = true; };
-      e.img.src = url;
+      e = { surf: null, failed: false, indexed: false };
       images.set(url, e);
       if (images.size > 600) images.delete(images.keys().next().value);
+      // The bytes once (to know the kind of file), decoded from them; where they
+      // cannot be read (another site), the picture as before.
+      fetch(url).then(r => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+        .then(blob => blob.slice(0, 32).arrayBuffer().then(head => {
+          e.indexed = indexed(new Uint8Array(head));
+          const local = URL.createObjectURL(blob);
+          decode(e, local, () => URL.revokeObjectURL(local));
+        }))
+        .catch(() => decode(e, url));
     }
     return e.surf;
   }

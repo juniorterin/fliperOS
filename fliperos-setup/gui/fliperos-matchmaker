@@ -1364,7 +1364,7 @@ class Matchmaker(fefront.Frontend):
                               "slots": (1, prof["max"], (1, 1))})
             else:
                 tiles.append({"kind": "ft", "n": n, "label": "DUEL FT%d" % n, "profile": prof,
-                              "hint": "ONE AGAINST ONE: THE FIRST TO %d WINS. DOWN TO 0: A PARTY" % n,
+                              "hint": "A DUEL: THE FIRST TO %d WINS. DOWN TO 0: A PARTY" % n,
                               "slots": (1, 2, (1, 1))})
         elif prof:
             tiles.append({"kind": "party", "label": "CREATE ONLINE PARTY", "profile": prof,

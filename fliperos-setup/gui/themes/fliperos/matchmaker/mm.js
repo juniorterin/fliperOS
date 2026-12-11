@@ -51,6 +51,11 @@
       link_state: null, flow: null, toast: null, nowplaying: null, guide: null, status: {},
       // The Matchmaker's own drawing pieces (fliperos-matchmaker: STRIP_ROW, GROUP_NAMES).
       STRIP_ROW: true, GROUP_NAMES: { online: "ONLINE NOW" }, no_theme_options: true,
+      // The screen without what goes on top (the strip, the menus, the card),
+      // every frame, as pygame's last_screen: the doors, the romlist switch and
+      // the duel cards start from it.
+      keep_screen_always: true,
+      keep_screen(back) { return (this.last_screen = V.copyInto(this.last_screen, back)); },
       // Python's clock: the "now" of the last event and how long ago it came.
       py_now: 0, got_at: 0,
       clock() { return this.frozen ? this.py_now : this.py_now + (performance.now() / 1000 - this.got_at); },
@@ -146,10 +151,28 @@
       else mm.games.set(id, game);
     }
     if (set.cats) mm.games.forEach((g, id) => Object.assign(g, makeGame(mm, Object.assign({}, g, { system: g.system && g.system.key }))));
+    // The same ov as before (ov_id): what the drawing put in it (the Tab's
+    // scroll) stays, as in pygame, whose drawing writes in Python's ov.
+    const sameOv = !("ov_id" in set) || set.ov_id === mm.ov_id;
     for (const [k, v] of Object.entries(set)) {
-      if (k === "cats") continue;
+      if (k === "cats" || k === "again") continue;
+      const before = mm.raw[k];
       mm.raw[k] = v;
       const value = decode(mm, v);
+      if (k === "ov") {
+        const old = mm.ov;
+        if (sameOv && old && value && typeof old === "object" && typeof value === "object")
+          for (const key of Object.keys(old))
+            if (!(key in value) && !(before && typeof before === "object" && key in before)) value[key] = old[key];
+        mm.ov = value;
+        continue;
+      }
+      if (k === "anim") {
+        // An animation Python's logic started (feview.spring's (x, v, when)):
+        // here only if this page's drawing has none yet (Python's setdefault).
+        for (const [key, val] of Object.entries(value || {})) if (!(key in mm.anim)) mm.anim[key] = val;
+        continue;
+      }
       if (SETS.includes(k)) mm[k] = new Set(value || []);
       else if (k === "bg") {
         // Python's background (stars, snow...): the same kind here (the screenshots keep theirs).
@@ -158,9 +181,19 @@
       else if (k === "intro") {
         // The romlist switch: the screen before is the last one drawn here.
         if (value && (!mm.intro || mm.intro.start !== value.start)) {
-          mm.intro = Object.assign(value, { old: mm.last_frame ? mm.last_frame.copy() : null, oldUi: mm.last_ui });
+          mm.intro = Object.assign(value, { old: mm.last_screen ? mm.last_screen.copy() : null, oldUi: mm.last_ui });
         } else if (!value) mm.intro = null;
       } else mm[RENAMED[k] || k] = value;
+    }
+    // Written again by Python with the same value (the list's top back to 0
+    // after the drawing here moved it): applied again.
+    if (set.again) {
+      const seen = mm.again_seen || {};
+      for (const [k, n] of Object.entries(set.again)) {
+        if (seen[k] !== undefined && seen[k] !== n && !(k in set) && k in mm.raw) mm[k] = decode(mm, mm.raw[k]);
+        seen[k] = n;
+      }
+      mm.again_seen = seen;
     }
     if (msg.now != null) { mm.py_now = msg.now; mm.got_at = performance.now() / 1000; }
     if ("start" in set) mm.start = set.start;
@@ -184,7 +217,7 @@
       return;
     }
     if (mm.screen !== "home") {
-      if (mm.screen === "swipe" && mm.swipe && !mm.swipe_under) mm.swipe_under = mm.last_frame ? mm.last_frame.copy() : null;
+      if (mm.screen === "swipe" && mm.swipe && !mm.swipe_under) mm.swipe_under = mm.last_screen ? mm.last_screen.copy() : null;
       MMV.draw(mm, now);
     } else {
       V.draw(mm, now);
@@ -216,7 +249,7 @@
     // The frame drawn (the screen before the next romlist switch, the list under the cards).
     mm.last_frame = mm.last_frame && mm.last_frame.w === back.w ? mm.last_frame : new PG.Surface(back.w, back.h);
     mm.last_frame.copy_from(back);
-    if (mm.screen === "swipe") mm.swipe_frame = mm.last_frame.copy();
+    if (mm.screen === "swipe" && mm.last_screen) mm.swipe_frame = mm.last_screen.copy();
   };
 
   root.MM = MM;

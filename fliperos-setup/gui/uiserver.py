@@ -8,6 +8,7 @@
 #   /media/TIPO?id=JOGO     a arte e o video de um jogo (pelo id, nunca um caminho)
 #   /sys/logo?name=SISTEMA  o logotipo escrito de um sistema (o do frontend classico)
 #   /sys/icon?path=ARQUIVO  um PNG de gui/icons (os programas, os icones do Arcadeflow)
+#   /sys/card?title=&key=   o cartao do jogo sem logo (o do frontend classico)
 #   /api/NOME              os dados (JSON), pelo backend (api)
 #   /ws                     o WebSocket: os eventos e as chamadas da pagina
 #

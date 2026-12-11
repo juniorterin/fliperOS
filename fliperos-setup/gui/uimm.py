@@ -185,6 +185,13 @@ def snapshot(mm, now, encode=None):
         out[name] = enc(getattr(mm, name, None))
     out["rows"] = enc(getattr(mm, "rows", []))
     out["ov"] = enc(getattr(mm, "ov", None))
+    # Qual dict e o ov: no mesmo, a pagina guarda o que o desenho dela pos nele
+    # (a rolagem do Tab), como o desenho do pygame guarda no dele.
+    out["ov_id"] = id(mm.ov) if isinstance(getattr(mm, "ov", None), dict) else None
+    out["again"] = dict(getattr(mm, "_again", None) or {})
+    # As animacoes que a logica comeca (a tira anda de onde estava:
+    # switch_category semeia anim["ribbon"]); o desenho da pagina segue com elas.
+    out["anim"] = enc(getattr(mm, "anim", None) or {})
     if getattr(mm, "overlay", None) == "filter" and isinstance(out["ov"], dict):
         # Os filtros: no Python, indices em lib.filters; a pagina recebe os
         # nomes (o draw_filter de /sdk/pixel e o do frontend em HTML).
@@ -216,6 +223,8 @@ def snapshot(mm, now, encode=None):
     out["filter_name"] = filters[flt % len(filters)].get("name", "") if filters and isinstance(flt, int) else ""
     out["fe_options"] = enc(call(mm.fe_options, default=[]))
     out["tab_hints"] = dict(getattr(mm, "TAB_HINTS", {}) or {})
+    # A pergunta de sair (feview.draw_exit): a do Matchmaker, nao a do frontend.
+    out["EXIT_QUESTION"] = getattr(mm, "EXIT_QUESTION", None)
     out["hosting"] = bool(call(mm.hosting, default=False))
     out["early"] = bool(call(mm.early, default=False))
     out["early_status"] = call(mm.early_status, default="") if out["early"] else ""
@@ -227,7 +236,11 @@ def snapshot(mm, now, encode=None):
         sync = getattr(mm, "sync_guide", None)
         if sync:
             sync()
-        guide = GUIDE(mm) if GUIDE is not None else feview.guide_state(mm)[0]
+        if GUIDE is not None:
+            guide = GUIDE(mm)
+        else:
+            import feview
+            guide = feview.guide_state(mm)[0]
     out["guide"] = guide
     # Os jogos escondidos (o numero do HIDDEN GAMES nas opcoes do frontend).
     hidden = None
@@ -375,10 +388,39 @@ def headless(prog, backend):
                 backend.tick()
 
         def draw(self, now):
-            # Nada a desenhar: o backend tira o retrato (uimm.snapshot) no present.
+            # Nada a desenhar: o backend tira o retrato (uimm.snapshot) no
+            # present. O que o desenho do pygame deixa para a logica: o quadro
+            # de antes (as portas, a troca de sistema, as cartas que descem
+            # so acontecem com ele; a pagina usa o ultimo quadro dela).
             self.abs_now = now
+            self.last_screen = self.last_ui = PAGE_FRAME
+
+        def __setattr__(self, name, value):
+            # Um valor que a logica escreve de novo igual (o top volta a 0
+            # depois que o desenho da pagina o mudou): o retrato conta as
+            # escritas (again) e a pagina o aplica de novo.
+            if name in AGAIN:
+                again = self.__dict__.setdefault("_again", {})
+                again[name] = again.get(name, 0) + 1
+            super().__setattr__(name, value)
 
     return Headless
+
+
+class PageFrame:
+    """O quadro de antes no Matchmaker sem tela: so existe (a pagina tem o dela)."""
+
+    def copy(self):
+        return self
+
+    def __bool__(self):
+        return True
+
+
+PAGE_FRAME = PageFrame()
+# O que o desenho tambem escreve e a logica escreve de novo com o mesmo valor
+# (a rolagem da lista: o desenho a acompanha, a logica a zera).
+AGAIN = ("top",)
 
 
 def frame(mm, diff, now=None, full=False):

@@ -36,7 +36,8 @@
     if (!src) return null;
     const k = (how === "cover" ? Math.max : Math.min)(w / src.w, h / src.h);
     const size = [Math.max(1, pyround(src.w * k)), Math.max(1, pyround(src.h * k))];
-    let img = transform.smoothscale(src, size);
+    // (a file of 8 bits, as pygame loads it, is scaled plainly: its smoothscale refuses it)
+    let img = src.indexed ? transform.scale(src, size) : transform.smoothscale(src, size);
     if (how === "cover") {
       const x = ((size[0] - w) / 2) | 0, y = ((size[1] - h) / 2) | 0;
       img = img.subsurface([Math.max(0, x), Math.max(0, y), Math.min(w, size[0]), Math.min(h, size[1])]);
@@ -77,11 +78,14 @@
     const img = frames[T.PyRandom(tick * 131 + (salt || 0)).randrange(STATIC_FRAMES)].copy();
     const band = Math.max(2, (h / 6) | 0);
     const y = fe.shot ? 0 : (Math.trunc(now * h / 2.5) % (h + band)) - band;
-    img.ctx.save();
-    img.ctx.globalCompositeOperation = "lighter";
-    img.ctx.fillStyle = "rgb(22,22,22)";
-    img.ctx.fillRect(0, y, w, band);
-    img.ctx.restore();
+    // (pygame's fill: the band above the top goes to 0 whole, as PG.Surface.fill)
+    if (y + band > 0) {
+      img.ctx.save();
+      img.ctx.globalCompositeOperation = "lighter";
+      img.ctx.fillStyle = "rgb(22,22,22)";
+      img.ctx.fillRect(0, Math.max(0, y), w, band);
+      img.ctx.restore();
+    }
     return img;
   }
 
@@ -110,7 +114,10 @@
 
   function fit(s, w) {
     s = String(s).toUpperCase();
-    while (s && W.width(s) > w) s = s.slice(0, -1);
+    // (by characters, as Python's s[:-1]: an emoji is one, not two halves)
+    const chars = [...s];
+    while (chars.length && W.width(chars.join("")) > w) chars.pop();
+    s = chars.join("");
     return s;
   }
 
@@ -330,15 +337,9 @@
     return fe.media.get(key);
   }
 
+  // (pygame.draw.rect with border_radius, pixel for pixel: prect; the canvas's roundRect is smoothed)
   function roundRect(surf, color, rect, r) {
-    const [x, y, w, h] = rect, ctx = surf.ctx;
-    ctx.save();
-    if (color[3] === 0) ctx.globalCompositeOperation = "destination-out";
-    ctx.fillStyle = PG.css(color[3] === 0 ? [0, 0, 0, 255] : color);
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
-    ctx.fill();
-    ctx.restore();
+    prect(surf, color, rect.map(Math.trunc), r);
   }
 
   function control_icon(fe, game, h, color) {
@@ -620,7 +621,7 @@
   function enter(style, side, name, p, rect) {
     const e = 1 - Math.pow(1 - p, 3);
     const [rx, ry, rw, rh] = rect;
-    const cx = rx + rw / 2, cy = ry + rh / 2;
+    const cx = rx + Math.floor(rw / 2), cy = ry + Math.floor(rh / 2);     // (pygame's Rect.center: whole pixels)
     const plain = { dy: (1 - e) * (name === "title" ? -10 : 10), alpha: e };
     if (style === "cascade") {
       if (name === "title") return { dy: -(1 - e) * 24, alpha: e };
@@ -667,7 +668,11 @@
   }
 
   function place(ui, layer, move) {
-    const rect = layer.tracked();
+    // pygame's get_bounding_rect: the pixels really drawn (only inside what
+    // was drawn on, so it stays cheap).
+    const drawn = layer.tracked();
+    if (!drawn[2] || !drawn[3]) return;
+    const rect = layer.get_bounding_rect(1, drawn);
     if (!rect[2] || !rect[3]) return;
     const m = move(rect);
     const w = Math.max(1, pyround(rect[2] * (m.sx == null ? 1 : m.sx)));
@@ -682,7 +687,7 @@
     }
     const alpha = m.alpha == null ? 1 : m.alpha;
     if (alpha < 1) piece.set_alpha(pyround(255 * Math.max(0, alpha)));
-    ui.blit(piece, [pyround(rect[0] + rect[2] / 2 - w / 2 + (m.dx || 0)), pyround(rect[1] + rect[3] / 2 - h / 2 + (m.dy || 0))]);
+    ui.blit(piece, [pyround(rect[0] + Math.floor(rect[2] / 2) - w / 2 + (m.dx || 0)), pyround(rect[1] + Math.floor(rect[3] / 2) - h / 2 + (m.dy || 0))]);
   }
 
   function scaled(img, k, center) {
@@ -843,6 +848,19 @@
 
   const isGroupHead = extra => Array.isArray(extra) && extra[0] === "group";
   const isGroupItem = extra => Array.isArray(extra) && extra[0] === "in";
+  // The folder ("dir:FOLDER", the header's key) of a row inside an open folder
+  // (Group by folder): the game, the clone or the MAIN SET of a parent with a
+  // Folder; otherwise null (fliperos-frontend in_folder).
+  function in_folder(fe, row) {
+    const [game, level, extra] = row;
+    if (!game || !(fe.group_folders && fe.mode === "list")) return null;
+    let owner;
+    if (level) owner = extra === "main" ? game : extra;
+    else if (Array.isArray(extra) && !isGroupHead(extra) && !isGroupItem(extra) && extra[0] !== "party") owner = game;
+    else return null;
+    return owner && owner.Folder ? "dir:" + owner.Folder : null;
+  }
+  V.in_folder = in_folder;
 
   function draw_list(fe, ui, now) {
     part(fe, ui, "title", 0, s => frame(fe, s));
@@ -963,6 +981,15 @@
     const [game, level, extra] = fe.rows[i];
     const on = i === fe.cursor;
     if (!game) { group_header(fe, ui, [lx, y, lw, 12], extra, on, now); return; }
+    const folder = in_folder(fe, fe.rows[i]);
+    if (folder) {
+      // Inside an open folder (Group by folder): the whole row indented, with
+      // the folder's rail going down from the header's [+].
+      const next = i + 1 < fe.rows.length ? fe.rows[i + 1] : null;
+      const last = !next || in_folder(fe, next) !== folder;
+      D.line(ui, T.LINE, [lx + 4, y - 1], [lx + 4, y + (last ? 6 : 13)]);
+      lx += 10; lw -= 10;
+    }
     const clones = Array.isArray(extra) && !isGroupItem(extra) && !isGroupHead(extra) && extra[0] !== "party" ? extra : null;
     // "elsewhere" (a game another cabinet plays now, at the top of the list)
     // and ["party", id] (one of its parties, with its [+] open).
@@ -1044,10 +1071,11 @@
       color = T.FG;
     }
     if (side) side[1](ui, lx + lw - 12, y, on);
-    if (game.Favourite === "1" && level === 0) star(ui, lx + lw - 6, y + 6, T.YELLOW, 4);
-    room = lx + lw - x - 12;
+    if (game.Favourite === "1" && level === 0 && !inParty) star(ui, lx + lw - 6, y + 6, T.YELLOW, 4);
+    if (room == null) room = lx + lw - x - 12;
     if (side && side[0]) room -= side[0] + 4;
-    if (on) ticker(ui, text_img(label.toUpperCase(), color), x, y + 2, room, now);
+    // The chosen one whole: what does not fit runs; a party's cabinet name always runs.
+    if (on) ticker(ui, text_img(label.toUpperCase(), color), x, y + 2, room, now, inParty);
     else W.text(ui, fit(label, room), color, x, y + 2);
   }
 
@@ -1184,20 +1212,24 @@
   }
   function card_colors(key) {
     const digest = crc32(key);
-    let seed = digest || 1;
-    const rnd = () => { seed ^= seed << 13; seed >>>= 0; seed ^= seed >>> 17; seed ^= seed << 5; seed >>>= 0; return seed / 4294967296; };
-    const uni = (a, b) => a + (b - a) * rnd();
+    // (Python's random.Random(digest), as the classic one: the same name, the same colours)
+    const uni = T.PyRandom(digest).uniform;
     const hue = (digest % 360) / 360, s = uni(0.62, 0.92), v = uni(0.62, 0.90);
     return [hsv(hue, s, v), hsv(hue + uni(0.05, 0.14), s, v * 0.50), hsv(hue + 0.5, uni(0.30, 0.55), 1.0)];
   }
   function text_card(title, key) {
     const cw = 128, ch = 96;
     const [top, bottom, accent] = card_colors(key);
-    const card = new Surface(cw, ch), ctx = card.ctx;
-    const grad = ctx.createLinearGradient(0, 0, 0, ch);
-    grad.addColorStop(0, PG.css(top)); grad.addColorStop(1, PG.css(bottom));
-    ctx.fillStyle = grad;
-    ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(0, 0, cw, ch, 10); else ctx.rect(0, 0, cw, ch); ctx.fill();
+    // (the gradient row by row and the rounded corners by a mask, as the classic one: pixel for pixel)
+    const card = new Surface(cw, ch);
+    for (let y = 0; y < ch; y++) {
+      const k = y / (ch - 1);
+      card.fill(top.map((a, i) => pyround(a + (bottom[i] - a) * k)), [0, y, cw, 1]);
+    }
+    const mask = new Surface(cw, ch);
+    prect(mask, [255, 255, 255, 255], [0, 0, cw, ch], 10);
+    card.blit(mask, [0, 0], null, PG.BLEND_RGBA_MULT);
+    const ctx = card.ctx;
     ctx.strokeStyle = PG.css(accent); ctx.lineWidth = 3;
     ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(3.5, 3.5, cw - 7, ch - 7, 8); else ctx.rect(3.5, 3.5, cw - 7, ch - 7); ctx.stroke();
     const innerW = cw - 18, innerH = ch - 16;
@@ -1225,37 +1257,43 @@
     if (img) return [img, false];
     if (url && fe.artPending(game, "logo")) return [null, false];
     const key = "card|" + game.id;
-    if (!fe.media.has(key)) remember(fe, key, text_card(short_title(game), game.Name));
+    if (!fe.media.has(key)) {
+      // The classic one's card, made by FliperOS (/sys/card: its TTF font, pixel
+      // for pixel); drawn here only where that is not there (a page out of FliperOS).
+      const title = short_title(game);
+      const card = "/sys/card?title=" + encodeURIComponent(title) + "&key=" + encodeURIComponent(game.Name);
+      const made = PG.image(card);
+      if (made) remember(fe, key, made);
+      else if (!PG.image.failed(card)) return [null, false];
+      else remember(fe, key, text_card(title, game.Name));
+    }
     return [fe.media.get(key), true];
   }
 
   function wheel_warp(img, w, h, tilt) {
     const base = transform.smoothscale(img, [w, h]);
     if (Math.abs(tilt) < 1) return base;
-    const k = 0.30 * Math.sin(Math.min(Math.abs(tilt), 60) * Math.PI / 180);
+    const k = 0.30 * Math.sin(Math.min(Math.abs(tilt), 60) * (Math.PI / 180));
     const out = new Surface(w, h);
-    out.ctx.imageSmoothingEnabled = true;
+    // (each band through pygame's smoothscale, as the classic one: the canvas's own smoothing is not it)
     for (let y = 0; y < h; y += 2) {
       const t = (y + 1) / Math.max(1, h - 1);
       const wc = Math.max(2, pyround(w * (1 - k * (tilt > 0 ? t : 1 - t))));
-      const bh = Math.min(2, h - y);
-      out.ctx.drawImage(base.canvas, 0, y, w, bh, (w - wc) >> 1, y, wc, bh);
+      const band = base.subsurface([0, y, w, Math.min(2, h - y)]);
+      out.blit(transform.smoothscale(band, [wc, band.h]), [(w - wc) >> 1, y]);
     }
     return out;
   }
 
   function wheel_fade(surf, outerTop, strength) {
     if (strength <= 0.01) return;
-    const ctx = surf.ctx, h = surf.h;
-    ctx.save();
-    ctx.globalCompositeOperation = "destination-in";
+    // (row by row, pygame's BLEND_RGBA_MULT: the canvas's destination-in premultiplies)
+    const h = surf.h;
     for (let i = 0; i < h; i++) {
       let u = i / Math.max(1, h - 1);
       u = outerTop ? u : 1 - u;
-      ctx.fillStyle = "rgba(255,255,255," + (1 - strength * Math.pow(1 - u, 1.3)) + ")";
-      ctx.fillRect(0, i, surf.w, 1);
+      surf.fill([255, 255, 255, pyround(255 * (1 - strength * Math.pow(1 - u, 1.3)))], [0, i, surf.w, 1], PG.BLEND_RGBA_MULT);
     }
-    ctx.restore();
   }
 
   function wheel_alpha(a, n) {
@@ -1291,7 +1329,7 @@
     const boxH = geo.bh * (isCard ? 1.4 : 1.0), boxW = isCard ? boxH * 4 / 3 : geo.bw;
     const k = Math.min(boxW * p.sc / src.w, boxH * p.sc / src.h);
     const w = Math.max(6, pyround(src.w * k));
-    const tall = pitch => Math.max(6, pyround(src.h * k * Math.max(0.18, Math.cos(Math.min(Math.abs(pitch), 85) * Math.PI / 180) * 0.7)));
+    const tall = pitch => Math.max(6, pyround(src.h * k * Math.max(0.18, Math.cos(Math.min(Math.abs(pitch), 85) * (Math.PI / 180) * 0.7))));
     if (i === fe.cursor && a < 0.5) fe.sel_rect = [pyround(x - w / 2), pyround(p.y - tall(p.pitch) / 2), w, tall(p.pitch)];
     const alpha = (1 - Math.pow(hide, 1.5)) * wheel_alpha(a, geo.n);
     if (alpha <= 0.01) return;
@@ -1357,7 +1395,7 @@
   const STICK_BALL = [[90, 50, 140], [189, 147, 249], [222, 190, 255], [250, 236, 255]];
   const STICK_SHAFT = [[139, 233, 253], [230, 250, 255], [50, 120, 140]];
   const STICK_INK = [22, 22, 34];
-  const STICK_CAM = [40 * Math.PI / 180, 8 * Math.PI / 180];
+  const STICK_CAM = [40 * (Math.PI / 180), 8 * (Math.PI / 180)];
   const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
   const stick_pos = () => [SX() + SW() - STICK_SIZE[0] + 3, HH() - 20 - STICK_FOOT];
   const _ellipse = (s, c, cx, cy, rx, ry, w) =>
@@ -1375,7 +1413,7 @@
     _ellipse(surf, rim, cx, by, baseRx, ry, 1);
     for (const sx of [-10, 10]) { surf.fill(STICK_INK, [cx + sx - 1, by - 1, 3, 2]); surf.fill([235, 238, 250], [cx + sx, by - 1, 1, 1]); }
     const [elev, yaw] = STICK_CAM;
-    const phi = -lean * STICK_TILT * Math.PI / 180, length = 16;
+    const phi = -lean * STICK_TILT * (Math.PI / 180), length = 16;
     const sx = length * Math.sin(phi) * Math.sin(yaw);
     const sy = length * (Math.cos(phi) * Math.cos(elev) + Math.sin(phi) * Math.cos(yaw) * Math.sin(elev));
     const scale = 1 - 0.22 * Math.sin(phi) * Math.cos(yaw);
@@ -1472,7 +1510,7 @@
     const hide = wheel_hide(fe, abs);
     if (hide < 0.999) {
       let shade = wheel_shade(fe, geo);
-      if (hide > 0.001) { shade = shade.copy(); shade.set_alpha(pyround(255 * (1 - hide))); }
+      if (hide > 0.001) { shade = shade.copy(); shade.fill([255, 255, 255, pyround(255 * (1 - hide))], null, PG.BLEND_RGBA_MULT); }
       part(fe, ui, "chrome", 0, s => s.blit(shade, [0, 0]));
       const half = geo.half, first = Math.floor(pos) - half - 2;
       const items = [];
@@ -1488,8 +1526,8 @@
     const facts = facts_line(game);
     part(fe, ui, "text", 0, s => {
       const title = clone ? (game.Title || game.Name) : short_title(game);
-      ticker(s, text_img(title.toUpperCase(), T.YELLOW, true), SX(), y, right - SX(), now);
-      if (facts) ticker(s, text_img(facts.toUpperCase(), T.CYAN), SX(), y + 12, right - SX(), now);
+      ticker(s, text_img(title.toUpperCase(), T.YELLOW, true), SX(), y, right - SX(), abs);   // (pygame's draw_full: now = fe.abs_now from the wheel on)
+      if (facts) ticker(s, text_img(facts.toUpperCase(), T.CYAN), SX(), y + 12, right - SX(), abs);
     });
     const iy = facts ? y + 24 : y + 13;
     part(fe, ui, "icons", 0, s => {
@@ -1983,7 +2021,7 @@
       const ring = [], inner = r - 2.5;
       for (let py = -r; py < r; py++) for (let px = -r; px < r; px++) {
         const d = Math.hypot(px + 0.5, py + 0.5);
-        if (d >= inner && d < r) ring.push([px, py, Math.atan2(py + 0.5, px + 0.5) * 180 / Math.PI]);
+        if (d >= inner && d < r) ring.push([px, py, Math.atan2(py + 0.5, px + 0.5) * (180 / Math.PI)]);
       }
       ringCache.set(r, ring);
     }
@@ -2042,6 +2080,15 @@
     MUSIC_NOTE.forEach((line, j) => [...line].forEach((c, i) => {
       if (c !== ".") ui.fill(Math.abs((i + j) / 2 - glint) < 1.2 ? T.FG : T.PINK, [cx - 8 + i, cy - 8 + j, 1, 1]);
     }));
+  }
+
+  // The notice on top of everything drawn so far (as the classic one, after its overlays).
+  function toast_over(fe, back, now) {
+    if (!(fe.toast && now < fe.toast[1])) return;
+    const top = fe.top_layer;
+    top.fill([0, 0, 0, 0]);
+    draw_toast(top, fe.toast[0]);
+    back.blit(top, [0, 0]);
   }
 
   function draw_toast(ui, text) {
@@ -2602,9 +2649,7 @@
     D.circle(ui, [0x30, 0x32, 0x3A], [cx, cy], 5);
   }
   function roundFill(ui, color, rect, r) {
-    const ctx = ui.ctx;
-    ctx.fillStyle = PG.css(color);
-    ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(rect[0], rect[1], rect[2], rect[3], r); else ctx.rect(rect[0], rect[1], rect[2], rect[3]); ctx.fill();
+    prect(ui, color, rect.map(Math.trunc), r);
   }
 
   // The joypad (the fepads drawing, made by the backend) with each function's name beside it.
@@ -3051,7 +3096,8 @@
   function draw_exit(fe, ui) {
     const pw = 220, ph = 74, px = (WW() - pw) >> 1, py = (HH() - ph) >> 1;
     card(ui, [px, py, pw, ph]);
-    W.centered(ui, "BACK TO THE FliperOS MENU?", T.FG, py + 12);
+    // (a program made on the frontend says its own question: EXIT_QUESTION)
+    W.centered(ui, fe.EXIT_QUESTION || "BACK TO THE FliperOS MENU?", T.FG, py + 12);
     W.button(ui, "YES", (WW() >> 1) - 50, py + 40, fe.ov.sel === 0, 88, "ok");
     W.button(ui, "NO", (WW() >> 1) + 50, py + 40, fe.ov.sel === 1, 88, "cancel");
   }
@@ -3101,7 +3147,7 @@
     // A request with "title" and "note" (the Matchmaker's nickname) says its
     // title and the help line in place of the game's original name.
     W.frame(ui, {}, fe.ov.title || "Rename", []);
-    const g = fe.ov.game || {}, value = fe.ov.value;
+    const g = fe.ov.game || (fe.game && fe.game()) || {}, value = fe.ov.value;   // (the Matchmaker's state: the game under the cursor, as pygame)
     W.block(ui, [SX(), 36, SW(), 22], T.BG_DEEP, T.PURPLE);
     D.rect(ui, T.PINK, [SX(), 36, SW(), 22], 2);
     let shown = value.toUpperCase();
@@ -3408,7 +3454,7 @@
     if (u <= 0) return;
     if (u >= 1) { clones_layer(fe, ov, ui, t); return; }
     const rect = clones_geom(fe, ov)[0];
-    const origin = ov.origin || [rect[0] + rect[2] / 2 - 20, rect[1] + rect[3] / 2 - 15, 40, 30];
+    const origin = ov.origin || [rect[0] + Math.floor(rect[2] / 2) - 20, rect[1] + Math.floor(rect[3] / 2) - 15, 40, 30];
     const q = Math.max(1, Math.ceil(u * 5 - 1e-6)) / 5;
     card(ui, [pyround(origin[0] + (rect[0] - origin[0]) * q), pyround(origin[1] + (rect[1] - origin[1]) * q),
       pyround(origin[2] + (rect[2] - origin[2]) * q), pyround(origin[3] + (rect[3] - origin[3]) * q)]);
@@ -3886,7 +3932,7 @@
 
   // The Tab menu (/sdk/menu/menu.js) draws with these: the same menu in every theme.
   Object.assign(V, { draw_options, draw_sounds, draw_sndpick, draw_hidden, draw_classify, draw_rename,
-    draw_delete, draw_toast, tile_frame, chip });
+    draw_delete, draw_toast, toast_over, tile_frame, chip });
   // The game menu (B1's popup) is /sdk/menu's too: the same in every theme.
   Object.assign(V, { draw_popup, popup_motion, popup_fx, draw_more, draw_cheevos,
     TV: { hold: TV_HOLD, line: TV_LINE, end: POP_ACT.play } });
@@ -3895,13 +3941,15 @@
   function draw_top(fe, back, now, t) {
     // (the Tab menu, fliperos.menu, draws itself on a canvas of its own on top)
     const o = fe.overlay === "menu" || fe.overlay === "launch" ? null : fe.overlay;
+    // (still an overlay for what hides under one, as in the classic one: the ribbon, the music bar)
+    const covered = o || fe.overlay === "menu";
     if (fe.letter && now < fe.letter[1] && fe.letter[0]) {
       const top = fe.top_layer;
       top.fill([0, 0, 0, 0]);
       draw_letter(top, fe.letter[0]);
       back.blit(top, [0, 0]);
     }
-    if (!o && now < fe.ribbon_until && fe.cats.length) {
+    if (!covered && now < fe.ribbon_until && fe.cats.length) {
       // Once the system is picked, the ribbon fades away (RIBBON_FADE) and the new list comes in.
       const k = Math.min(1, (fe.ribbon_until - now) / V.RIBBON_FADE);
       dim(back, pyround(120 * k));
@@ -3942,17 +3990,13 @@
       back.blit(top, [0, 0]);
     }
     if (fe.flow) draw_flow_screen(fe, back, now, t);
-    if (fe.toast && now < fe.toast[1]) {
-      const top = fe.top_layer;
-      top.fill([0, 0, 0, 0]);
-      draw_toast(top, fe.toast[0]);
-      back.blit(top, [0, 0]);
-    }
+    // (with the SDK's menu open, the menu draws the notice over itself: its over option)
+    if (fe.overlay !== "menu") toast_over(fe, back, now);
     // With the guide or any dialog on screen the bar waits: it shows (and
     // starts counting) only once they are all closed.
     // (the Matchmaker on its big screens, DUEL! and the 3 2 1: no bar, not even the one already showing)
     const quiet = fe.music_bar_quiet && fe.music_bar_quiet();
-    const playing = !quiet && fe.nowplaying && (fe.nowplaying[1] != null || !(o || fe.flow)) ? fe.nowplaying : null;
+    const playing = !quiet && fe.nowplaying && (fe.nowplaying[1] != null || !(covered || fe.flow)) ? fe.nowplaying : null;
     if (playing && playing[1] == null) playing[1] = now;   // counts from the first frame that shows it
     if (playing && now - playing[1] < V.music_seconds(playing[0]) + MUSIC_LEAVE) {
       const top = fe.top_layer;
@@ -3999,8 +4043,10 @@
       curtain_open(back, fe);
       if (intro && (fe.shot || now - intro.start >= (intro.style === "slide" ? SLIDE : INTRO))) fe.intro = null;
     }
-    // The screen as it was (without the ribbon on top): the one before the next switch.
-    if (fe.picking || now < fe.ribbon_until) {
+    // The screen as it was (without the ribbon on top): the one before the next
+    // switch (keep_screen_always: every frame, as pygame; the Matchmaker's doors
+    // and duel cards come from it).
+    if (fe.keep_screen_always || fe.picking || now < fe.ribbon_until) {
       fe.last_ui = copyInto(fe.last_ui, ui);
       fe.last_screen = copyInto(fe.last_screen, back);
     }
@@ -4008,6 +4054,7 @@
   };
   const SLIDE = 0.3;
 
+  V.copyInto = copyInto;
   function copyInto(dest, src) {
     if (!dest || dest.w !== src.w || dest.h !== src.h || dest.opaque !== src.opaque) dest = new Surface(src.w, src.h, src.opaque);
     return dest.copy_from(src);

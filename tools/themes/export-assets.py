@@ -2,7 +2,7 @@
 """The pygame frontend's drawings for the default theme in HTML
 (fliperos-setup/gui/sdk/pixel/assets.js, the drawing library of the default
 theme and the menu): the 8-pixel Press Start 2P without antialiasing (one
-bitmap per letter, as pygame draws it), tiny.py's 3x5 font, theme.py's
+bitmap per letter, as pygame draws it, and its fi/fl ligatures), tiny.py's 3x5 font, theme.py's
 16x16 and 8x8 icons, the colours, and the screenshots' star sky
 (background.Stars with seed 7). The theme draws with them pixel for pixel,
 the same as pygame.
@@ -30,10 +30,10 @@ pygame.init()
 import theme as T  # noqa: E402
 import tiny  # noqa: E402
 
-# The letters of the games list: Latin-1 and the typographic punctuation
-# common in names (curly quotes, dashes, ellipsis). The rest comes out as
+# The letters: ASCII, Latin-1 and every other one the font draws (Latin
+# Extended, Greek, Cyrillic, the typographic punctuation, arrows, ★ ♥ ♪...:
+# a name with one of them is drawn as pygame draws it). The rest comes out as
 # the missing letter (NOTDEF, the square pygame draws).
-EXTRA = "‘’“”–—…•€™ŒœŠšŸŽž"
 NOTDEF = "一"
 
 
@@ -57,13 +57,26 @@ def glyph(font, ch):
 
 def main():
     font = pygame.font.Font(T.FONT_FILE, 8)
-    chars = [chr(c) for c in range(32, 127)] + [chr(c) for c in range(160, 256)] + list(EXTRA)
+    missing = glyph(font, NOTDEF)
+    chars = [chr(c) for c in range(32, 127)] + [chr(c) for c in range(160, 256)]
+    chars += [chr(c) for c in range(0x100, 0x10000) if not 0xD800 <= c < 0xE000 and glyph(font, chr(c)) != missing]
     glyphs = {}
     for ch in chars:
         w, rows = glyph(font, ch)
         glyphs[ch] = [w] + rows
     notdef = glyph(font, NOTDEF)
-    font8 = {"height": font.get_height(), "glyphs": glyphs, "notdef": [notdef[0]] + notdef[1]}
+    # The font's ligatures that pygame's text shaping applies (fi and fl: one
+    # 8-pixel letter for the two): every pair of the ASCII and Latin-1 letters
+    # that pygame draws narrower than the two apart, with its bitmap.
+    base = chars[:190]
+    ligatures = {}
+    for a in base:
+        for b in base:
+            if font.size(a + b)[0] != glyphs[a][0] + glyphs[b][0]:
+                w, rows = glyph(font, a + b)
+                ligatures[a + b] = [w] + rows
+    font8 = {"height": font.get_height(), "glyphs": glyphs, "notdef": [notdef[0]] + notdef[1],
+             "ligatures": ligatures}
     colors = {name: "#%02x%02x%02x" % getattr(T, name)
               for name in ("BG", "RED", "GREEN", "YELLOW", "PURPLE", "PINK", "CYAN", "FG", "COMMENT", "ORANGE",
                            "GRAY", "BG_DEEP", "LINE", "SPACE", "BLUETOOTH")}

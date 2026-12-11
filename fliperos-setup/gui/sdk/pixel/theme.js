@@ -14,7 +14,8 @@
   const T = {};
   // Python's round (half to even: 10.5 -> 10, 11.5 -> 12); the files here port
   // Python, and Math.round (half up) moved an icon a pixel.
-  T.pyround = x => { const f = Math.floor(x); return x - f === 0.5 ? (f % 2 === 0 ? f : f + 1) : Math.floor(x + 0.5); };
+  // Python's round(): half to even. (x - floor(x) is exact; floor(x + 0.5) was not: 0.49999999999999994 + 0.5 is 1.0)
+  T.pyround = x => { const f = Math.floor(x), d = x - f; return d > 0.5 ? f + 1 : d < 0.5 ? f : (f % 2 === 0 ? f : f + 1); };
   const pyround = T.pyround;
   // Python's int(x) % n (the blinks: int(now * 2.5) % 2): int cuts towards
   // zero and % never comes out negative, as Math.floor and JS's % do.
@@ -250,12 +251,15 @@
     const lines = [];
     let line = "";
     for (let word of String(s).split(/\s+/).filter(Boolean)) {
-      while (word.length > 1 && W.width(word) > w) {
-        let cut = word.length - 1;
-        while (cut > 1 && W.width(word.slice(0, cut)) > w) cut--;
+      // (cut by characters, as Python's word[:cut]: an emoji is one, not two halves)
+      let chars = [...word];
+      while (chars.length > 1 && W.width(word) > w) {
+        let cut = chars.length - 1;
+        while (cut > 1 && W.width(chars.slice(0, cut).join("")) > w) cut--;
         if (line) { lines.push(line); line = ""; }
-        lines.push(word.slice(0, cut));
-        word = word.slice(cut);
+        lines.push(chars.slice(0, cut).join(""));
+        chars = chars.slice(cut);
+        word = chars.join("");
       }
       const trial = line ? line + " " + word : word;
       if (line && W.width(trial) > w) { lines.push(line); line = word; } else line = trial;
@@ -463,8 +467,9 @@
   tiny.fit = function (s, w) {
     s = tiny.upper(s);
     if (tiny.width(s) <= w) return s;
-    while (s && tiny.width(s + "..") > w) s = s.slice(0, -1);
-    return s + "..";
+    const chars = [...s];      // (by characters, as Python's s[:-1])
+    while (chars.length && tiny.width(chars.join("") + "..") > w) chars.pop();
+    return chars.join("") + "..";
   };
 
   // ── background.py: the backgrounds (the stars; the others after) ──

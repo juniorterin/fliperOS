@@ -957,7 +957,7 @@ class MenuTests(unittest.TestCase):
         for text in list(tables['GAME_HINTS']) + list(tables['FE_HINTS'].values()):
             self.assertIn('"%s"' % text, view)
         card = re.findall(r'"hint": "([^"]+)"', mm)
-        self.assertEqual(len(card), 4)
+        self.assertEqual(len(card), 6)
         for text in card:
             self.assertLessEqual(width(text), 200, text)
         self.assertIn('draw_hint(ui, option_hint(fe, what), vx + label_x(what), sy + 15', view)
@@ -1051,6 +1051,114 @@ class MatchmakerPartTests(unittest.TestCase):
         js = (SYSTEM_THEMES / 'fliperos/matchmaker/mm.js').read_text()
         self.assertIn('if (value && !mm.frozen && (!mm.bg || mm.bg.name !== value)) mm.bg = BG.pick(value);', js)
         self.assertIn('if (!mm.early && mm.screen !== "home" && !MMV.SCREENS[mm.screen]) return;', js)
+
+
+@unittest.skipUnless(importlib.util.find_spec("pygame"), "the Matchmaker program needs pygame (fliperos-guitest)")
+class MatchmakerDrawStateTests(unittest.TestCase):
+    """O que o desenho do pygame le e escreve no Matchmaker, com o programa
+    andando (o roteiro e um passeio do tools/themes/mm-walk.py): tudo o que
+    ele le precisa chegar a pagina, e o que ele escreve e a logica usa
+    precisa estar tratado na ponte (gui/uimm.py, mm.js). O Matchmaker sem
+    tela nunca desenha: o que so o desenho faz, la nao acontece. Foi assim
+    que o HTML ficou sem as portas, a troca de sistema e as cartas descendo,
+    com a rolagem do Tab errada e com a pergunta de sair do frontend."""
+
+    # O que o desenho le e nao vai a pagina como dado, e por que.
+    NOT_DATA = {
+        # os modulos e objetos do Python: a pagina tem os desenhos (view.js,
+        # mmview.js, theme.js) e o resultado deles vem em outros campos
+        "T", "pg", "mmv", "view", "md", "fl", "fd", "fo", "lib", "input", "back", "player", "grid",
+        "KEYS", "SWITCHES", "option_count",
+        "bios", "harvest",                  # -> boxes
+        "ident",                            # -> pin
+        "cfg",                              # -> options
+        "nick",                             # -> my_nick
+        "party",                            # -> room_view, hosting (lido dentro deles)
+        "TAB_HINTS",                        # -> tab_hints
+        "guide_kind", "guide_stamp", "osd_combo", "panel_layout", "sync_guide",   # -> guide, controls_view
+        "radar", "radar_spec",              # (o Matchmaker nao tem o radar)
+        "in_folder",                        # -> view.js in_folder (group_folders, mode, rows)
+        "version",                          # (a versao da dialog dos clones: o Matchmaker abre o cartao)
+        # as contas do Matchmaker cujo resultado o retrato manda pronto
+        "counts_of", "deck_order", "duel_cards", "fav_id", "fav_meta", "favs", "fists_in", "fists_out",
+        "game_meta", "rank", "seen", "system_of", "netplay_core", "ids",
+        # o que so o desenho escreve (o da pagina e dela)
+        "video_ok", "video_used", "slide",
+    }
+    # O que o desenho escreve e a ponte trata: o quadro de antes (uimm
+    # PAGE_FRAME), a rolagem (AGAIN), o relogio, a troca e as cartas.
+    DRAW_WRITES = {"abs_now", "last_screen", "last_ui", "intro", "slide", "top", "swipe_down",
+                   "video_ok", "video_used"}
+
+    @classmethod
+    def setUpClass(cls):
+        walk = load('mm_walk', ROOT / 'tools/themes/mm-walk.py')
+        cls.home = tempfile.mkdtemp()
+        prog, uimm, clock, undo = walk.prepare(os.path.join(cls.home, 'home'))
+        reads, writes, logic_reads = set(), set(), set()
+        state = {'draw': False}
+        Base = prog.Matchmaker
+
+        class Spy(Base):
+            def __getattribute__(self, k):
+                if state['draw']:
+                    reads.add(k)
+                elif k in writes:
+                    logic_reads.add(k)
+                return object.__getattribute__(self, k)
+
+            def __setattr__(self, k, v):
+                if state['draw']:
+                    writes.add(k)
+                object.__setattr__(self, k, v)
+
+            def draw(self, now):
+                state['draw'] = True
+                try:
+                    return Base.draw(self, now)
+                finally:
+                    state['draw'] = False
+        try:
+            w = walk.Walk(prog, uimm, clock, None, 'test', classic=Spy)
+            walk.tour(w)
+            for seed in (1, 2):
+                w.done = None
+                walk.random_walk(w, seed, 250)
+            cls.snapshot_keys = set(uimm.snapshot(w.hd, clock.t)[0])
+        finally:
+            undo()
+        cls.reads, cls.writes, cls.logic_reads = reads, writes, logic_reads
+
+    @classmethod
+    def tearDownClass(cls):
+        import shutil
+        shutil.rmtree(cls.home, ignore_errors=True)
+
+    def page_state_keys(self):
+        js = (SYSTEM_THEMES / 'fliperos/matchmaker/mm.js').read_text()
+        start = js.index('MM.state = function')
+        block = js[start:js.index('return mm;', start)]
+        keys = set(re.findall(r'^\s{6}([A-Za-z_]\w*)\s*[(:]', block, re.M))
+        keys |= set(re.findall(r'[,{]\s*([A-Za-z_]\w*)\s*:', block))
+        keys |= set(re.findall(r'(\w+): "\w+_"', js))          # (RENAMED: answered by a method of the same name)
+        return keys
+
+    def test_what_the_classic_drawing_reads_reaches_the_page(self):
+        given = self.snapshot_keys | self.page_state_keys() | self.NOT_DATA
+        missing = sorted(self.reads - given)
+        self.assertEqual(missing, [], 'o desenho do pygame le isto e a pagina nao recebe: %s '
+                                      '(mande no uimm.snapshot, ou explique em NOT_DATA)' % missing)
+        self.assertIn('EXIT_QUESTION', self.snapshot_keys)
+
+    def test_what_only_the_drawing_writes_is_handled_by_the_bridge(self):
+        self.assertEqual(sorted(self.writes - self.DRAW_WRITES), [],
+                         'o desenho do pygame escreve isto e o Matchmaker sem tela nunca o tera')
+        # A logica le last_screen/last_ui (as portas, a troca, as cartas): o
+        # sem tela tem o quadro de antes (PAGE_FRAME).
+        self.assertTrue({'last_screen', 'last_ui'} <= self.logic_reads, self.logic_reads)
+        src = (GUI / 'uimm.py').read_text()
+        self.assertIn('self.last_screen = self.last_ui = PAGE_FRAME', src)
+        self.assertIn('AGAIN = ("top",)', src)
 
 
 class GuideFootTests(unittest.TestCase):

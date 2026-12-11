@@ -1,0 +1,61 @@
+<!doctype html>
+<!--
+  The Matchmaker's HTML drawing in use (tools/themes/mm-walk.py): the "mm"
+  events of a run (/refs/RUN.json, as fliperos-ui sends them: only what
+  changed) applied IN ORDER to one state of the default theme's mm.js, a
+  frame drawn after each. Each frame's PNG goes to the test's server
+  (POST /put/NAME, the next frame drawn once it is kept).
+  Before, the whole run is drawn once on a state of its own, so every
+  picture it asks for is loaded (on the cabinet a picture missing in one
+  frame comes in the next; here a frame is compared once).
+-->
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<pre id="out"></pre>
+<script src="../../fliperos-setup/gui/sdk/pixel/assets.js"></script>
+<script src="../../fliperos-setup/gui/sdk/pixel/pg.js"></script>
+<script src="../../fliperos-setup/gui/sdk/pixel/theme.js"></script>
+<script src="../../fliperos-setup/gui/sdk/pixel/view.js"></script>
+<script src="../../fliperos-setup/gui/sdk/pixel/mmview.js"></script>
+<script src="../../fliperos-setup/gui/themes/fliperos/matchmaker/mm.js"></script>
+<script>
+const pageError = text => { document.getElementById("out").textContent += "PAGE ERROR " + String(text).replace(/\s+/g, " ") + "\n"; };
+window.addEventListener("error", e => pageError(e.message + " " + e.filename + ":" + e.lineno));
+window.addEventListener("unhandledrejection", e => pageError(e.reason && e.reason.stack || e.reason));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+(async function () {
+  const out = document.getElementById("out");
+  T.ROOT = "/fliperos-setup/gui/themes/fliperos/";
+  await T.load_logos();
+  await MMV.preload();
+  const run = new URLSearchParams(location.search).get("run");
+  const frames = await (await fetch("/refs/" + run + ".json")).json();
+  const play = async (each) => {
+    const mm = MM.state({ frozen: true });
+    for (let i = 0; i < frames.length; i++) {
+      const f = frames[i];
+      MM.apply(mm, JSON.parse(JSON.stringify(f.msg)));
+      MM.draw(mm, f.msg.now);
+      if (each) await each(i, f, mm);
+    }
+  };
+  // The pictures: a pass, then wait for them (a picture can ask for another: twice).
+  for (let pass = 0; pass < 3; pass++) {
+    try { await play(); } catch (e) { pageError("pass " + (e && e.stack || e)); break; }
+    if (!PG.image.pending()) break;
+    for (let w = 0; w < 1000 && PG.image.pending(); w++) await sleep(10);
+  }
+  try {
+    await play(async (i, f, mm) => {
+      const r = await fetch("/put/" + f.name, { method: "POST", body: mm.back.canvas.toDataURL("image/png") });
+      if (!r.ok) pageError("put " + f.name + " " + r.status);
+    });
+  } catch (e) {
+    pageError(e && e.stack || e);
+  }
+  out.textContent += "DONE\n";
+})();
+</script>
+</body>
+</html>

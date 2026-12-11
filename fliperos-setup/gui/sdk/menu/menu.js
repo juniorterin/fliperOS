@@ -30,7 +30,14 @@
 
   let sdk = null, m = null, canvas = null, back = null, bg = null, done = null, repeat = {};
 
-  const clock = () => performance.now() / 1000;
+  // The comparison screenshots with pygame (the page's ?shot=1, the classic
+  // --shot): no animation and the clock stopped, at ?t0= when given (the
+  // instant the classic one draws at: the plasma of the chosen tile follows
+  // it). With &anim=1 the animations run (on performance.now).
+  const QUERY = new URLSearchParams(location.search);
+  const SHOT = QUERY.get("shot") === "1" && QUERY.get("anim") !== "1";
+  const SHOT_T0 = SHOT && QUERY.get("t0") ? Number(QUERY.get("t0")) : null;
+  const clock = () => (SHOT_T0 != null ? SHOT_T0 : performance.now() / 1000);
 
   // ── Opening and closing ──
   function open(fliperos, opts) {
@@ -49,7 +56,12 @@
         Manufacturer: g.manufacturer || "", Rotation: g.rotation || "", Series: g.series || "" }, g) : null,
       game() { return this.game_; },
       clock,
-      say(text, seconds) { this.toast = [text, clock() + (seconds || 1.6)]; },
+      // (with the theme's notice, opts.say, one notice at a time as the classic
+      // one: the menu's goes there and the last one said replaces the other)
+      say(text, seconds) {
+        if (this.opts.say) { this.toast = null; this.opts.say(text, seconds || 1.6); return; }
+        this.toast = [text, clock() + (seconds || 1.6)];
+      },
       toast: null,
       theme_items: opts.options || [],      // the theme's, not copied (it may change one in onOption)
       theme_name: (boot.theme && boot.theme.name) || "",
@@ -61,7 +73,7 @@
       hidden_count: null, status: null, status_at: -9,
       result: { action: null, changed: {}, frontend: {}, refresh: false, keep: null, say: null },
       // The game menu (fliperos.menu.game): what the popup drawing reads.
-      shot: false, abs_now: clock(), media: new Map(), cheevos_: null,
+      shot: SHOT, abs_now: clock(), media: new Map(), cheevos_: null,
       mediaUrl(game, kind) { return sdk.library.media(game, kind); },
       cheevos(g) { return this.cheevos_ && this.cheevos_.total ? this.cheevos_ : null; },
       // The link tiles (fliperos.link.options: JOIN, STARTED/FULL, NEW, LINK
@@ -128,10 +140,30 @@
   }
 
   // ── The drawing: the page's background darkened (the full pages with the animated background) ──
+  // The bottom of each frame: the theme's canvas under the menu (opts.under: a
+  // canvas, or a function giving it), copied as it is, so the darkening and the
+  // menu blend with it in pygame's arithmetic, as in the classic one, where they
+  // are drawn on the same screen (the browser's own mixing of two layers is
+  // not it). Without it (a theme not made on a canvas), the menu's layer is
+  // transparent and the browser mixes.
+  function base() {
+    const ctx = back.ctx;
+    ctx.clearRect(0, 0, back.w, back.h);
+    let under = m.opts.under;
+    if (typeof under === "function") under = under();
+    if (under && under.width === back.w && under.height === back.h) ctx.drawImage(under, 0, 0);
+  }
+
+  // The top of each frame: what the theme draws over the menu (opts.over(surface):
+  // its notices, as the classic one draws them after its overlays).
+  function over() {
+    if (m && m.opts.over) m.opts.over(back);
+  }
+
   function frame() {
     if (!m) return;
     const now = clock(), t = now - m.start;
-    back.ctx.clearRect(0, 0, back.w, back.h);
+    base();
     const o = m.overlay;
     m.abs_now = now;
     if (o === "popup") { popupFrame(now, t); requestAnimationFrame(frame); return; }
@@ -151,9 +183,12 @@
     else if (o === "delete") V.draw_delete(m, top);
     if (m.toast && now < m.toast[1]) V.draw_toast(top, m.toast[0]);
     back.blit(top, [0, 0]);
+    over();
     if (o === "options" && now - m.status_at > 1) {
       m.status_at = now;
-      sdk.status().then(st => { if (m) m.status = st; }).catch(() => {});
+      // (in shot, as the classic one's --shot: the scrape not started, still counting)
+      if (m.shot) m.status = { harvest: { scanned: false } };
+      else sdk.status().then(st => { if (m) m.status = st; }).catch(() => {});
     }
     repeatTick(now);
     if (o !== m.last_overlay) {
@@ -215,6 +250,7 @@
     if (m.cheevos_wait) V.hourglass(top, now - m.cheevos_wait.t0);
     if (m.toast && now < m.toast[1]) V.draw_toast(top, m.toast[0]);
     back.blit(top, [0, 0]);
+    over();
   }
 
   // PLAY (in the popup, on the "+" page or in the achievements): the menu
@@ -241,7 +277,7 @@
     else if ((a === "left" || a === "right") && ov.row) ov.take = Math.max(1, Math.min(tile.most, tile.take + (a === "right" ? 1 : -1)));
     else if (a === "left" || a === "right") ov.sel = (ov.sel + (a === "right" ? 1 : -1) + n) % n;
     else if (a === "b2" || a === "esc") ov.act = ["back", now];
-    else if (a === "b4") toggleFav().then(on => { if (m) ov.burst = [clock(), !!on]; });
+    else if (a === "b4") toggleFav().then(on => { if (m && !m.shot) ov.burst = [clock(), !!on]; });
     else if (a === "b1") {
       if (tile.kind === "play") play();
       else if (tile.kind === "fav") toggleFav().then(on => { if (m) ov.act = ["fav", clock(), !!on]; });
@@ -256,7 +292,8 @@
     const ov = m.ov;
     if (!ov || !ov.act) return;
     const [kind, start] = ov.act;
-    if (now - start < V.pop_time(kind)) return;
+    // (in shot, as in the classic one: the effect at once, no tile animation)
+    if (!m.shot && now - start < V.pop_time(kind)) return;
     if (kind === "more") openMore();
     else if (["link", "new", "join", "closed"].includes(kind)) linkEffect(kind);
     else close();
@@ -283,6 +320,7 @@
     return sdk.favourite(g.id, g.Favourite !== "1").then(on => {
       g.Favourite = on ? "1" : ""; g.favourite = !!on;
       m.result.favourite = !!on;
+      if (m.opts.onFavourite) { try { m.opts.onFavourite(!!on); } catch (e) { console.error(e); } }
       m.say(on ? "ADDED TO FAVOURITES" : "REMOVED FROM FAVOURITES");
       return on;
     });
@@ -512,13 +550,13 @@
     const ov = m.ov;
     let [r, c] = ov.key;
     if (a.startsWith("char:")) ov.value += a.slice(5);
-    else if (a === "backspace") ov.value = ov.value.slice(0, -1);
+    else if (a === "backspace") ov.value = [...ov.value].slice(0, -1).join("");
     else if (a === "up" || a === "down") r = (r + (a === "down" ? 1 : -1) + 5) % 5;
     else if (a === "left" || a === "right") c = (c + (a === "right" ? 1 : -1) + (r < 4 ? 10 : 3)) % (r < 4 ? 10 : 3);
     else if (a === "b1") {
       if (r < 4) ov.value += V.KEYS[r][c];
       else if (c === 0) ov.value += " ";
-      else if (c === 1) ov.value = ov.value.slice(0, -1);
+      else if (c === 1) ov.value = [...ov.value].slice(0, -1).join("");
       else {
         const title = ov.value.trim(), g = ov.game;
         sdk.input.text(false);

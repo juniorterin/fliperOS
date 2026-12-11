@@ -5,13 +5,16 @@
  * opens on the list and game the classic frontend was on (boot.frontend).
  *
  * ?shot=1 in the address: the comparison screenshots with pygame (its
- * --shot): the star sky of seed 7, the clock stopped, no video.
+ * --shot): the star sky of seed 7, the clock stopped (at ?t0= when given),
+ * no video. With &anim=1 the animations run, on performance.now (the
+ * comparison of animations, frame by frame, moves that clock itself).
  */
 (function () {
   "use strict";
   const { T, V, BG, tiny } = window;
   const params = new URLSearchParams(location.search);
   const SHOT = params.get("shot") === "1";
+  const STILL = SHOT && params.get("anim") !== "1";     // (no animation, the clock stopped)
   const ROWS_PAGE = 13;
   const MODES = ["list", "full", "flow"];
   const MODE_NAMES = { list: "LIST", full: "FULL SCREEN", flow: "GRID" };
@@ -36,14 +39,16 @@
   }
 
   const fe = {
-    shot: SHOT, back, ui: new PG.Surface(T.WIDTH, T.HEIGHT), media: new Map(), anim: {},
-    start: performance.now() / 1000, abs_now: 0, bg: null,
+    shot: STILL, back, ui: new PG.Surface(T.WIDTH, T.HEIGHT), media: new Map(), anim: {},
+    // (?t0=: the instant of the comparison screenshots, the one the classic --shot draws at)
+    start: SHOT && params.get("t0") ? Number(params.get("t0")) : performance.now() / 1000, abs_now: 0, bg: null,
     cats: [], cat: 0, games: [], rows: [], cursor: 0, top: 0, mode: "list",
     opened: new Set(), groups_open: new Set(), positions: {}, recent: [], show_clones: true,
     commercial: false, credit_until: 0, nag_at: 0, coin_at: 0, ctrl: null, filters: [""], flt: 0,
     descriptions: new Map(), loading: 0,
 
-    clock: () => performance.now() / 1000,
+    // (the comparison screenshots: stopped, as the classic --shot has no loop between keys)
+    clock: () => (STILL ? fe.start : performance.now() / 1000),
     left() { return Math.max(0, this.credit_until - Date.now() / 1000); },
     category() { return this.cats[this.cat] || null; },
     // Each system's filter and control type (frontend.json filters and control_filters).
@@ -51,7 +56,9 @@
     filterName() {
       const cat = this.category();
       const name = cat ? this.filter_by[cat.key] : null;
-      return name && this.filters.includes(name) ? name : "All games";
+      if (name && this.filters.includes(name)) return name;
+      // The default, as the classic one's default_filter: "all games" in any case, or the first.
+      return this.filters.find(n => n.toLowerCase() === "all games") || this.filters[0] || "All games";
     },
     // The game under the cursor; with a version picked in the clones dialog, that one.
     game() {
@@ -86,8 +93,10 @@
     cheevos(game) {
       const c = this.cheevosSeen.get(game.id);
       const now = this.clock();
-      if (!c || (c.value === null && now - c.at > 2 && !c.busy)) {
-        const e = { value: c ? c.value : null, at: now, busy: true };
+      // (in a capture, still or animated, the clock is the test's: asked again at once, a few times, instead of every 2 s)
+      const again = c && (SHOT ? (c.tries || 0) < 20 : now - c.at > 2);
+      if (!c || (c.value === null && again && !c.busy)) {
+        const e = { value: c ? c.value : null, at: now, busy: true, tries: c ? (c.tries || 0) + 1 : 1 };
         this.cheevosSeen.set(game.id, e);
         fliperos.library.cheevos(game.id).then(r => {
           e.value = r && r.have != null ? [r.have, r.total] : null;
@@ -369,9 +378,10 @@
     const data = await fliperos.library.games(cat.key, flt.toLowerCase() === "all games" ? "" : flt, fe.ctrl || "");
     if (ticket !== fe.loading) return;
     fe.games = (data.items || []).map(g => gameOf(g, cat));
+    cat.count = tree(fe.games).length;     // (the ribbon's number, as the classic one's filtered(): the parents)
     fe.recent = data.recent || [];
-    fe.cursor = 0; fe.top = 0;
-    rebuild(keep || fe.positions[cat.key]);
+    fe.cursor = 0;            // (the top stays, as in the classic one: draw_list clamps it to the new list)
+    rebuild(keep != null ? keep : fe.positions[cat.key]);   // ("": no game to keep)
     refreshMarks();
   }
 
@@ -470,7 +480,7 @@
       if (kind) fe.ctrl_by[cat.key] = kind; else delete fe.ctrl_by[cat.key];
       fe.overlay = null; fe.ov = null;
       saveFrontend({ filters: fe.filter_by, control_filters: fe.ctrl_by });
-      openCategory(fe.cat, g ? g.Name : null);
+      openCategory(fe.cat, g ? g.Name : "");   // (on a header: the top, as the classic one; not the remembered game)
     } else if (a === "b5" || a === "b2" || a === "esc") {
       fe.overlay = null; fe.ov = null;
     }
@@ -590,7 +600,10 @@
     } else if (a === "b3" || a === "b6") {
       ov.prev = V.clones_pos(ov, now); ov.sel_t = now;
       ov.sel = Math.max(0, Math.min(n - 1, ov.sel + (a === "b3" ? -5 : 5)));
-    } else if (a === "b1") {
+    }
+    // (in shot, as the classic one's --shot: the frame is already on the row, no slide)
+    if (fe.shot && ["up", "down", "b3", "b6"].includes(a)) ov.prev = ov.sel;
+    if (a === "b1") {
       fe.version = ov.rows[ov.sel][1];
       ov.pick_t = now;
     } else if (a === "b2" || a === "esc") {
@@ -659,6 +672,7 @@
       game: g ? g._sdk : null,
       options: items,
       background: (surf, t) => fe.bg.draw(surf, t),
+      under: () => fe.back.canvas, over: overMenu, say: (text, seconds) => fe.say(text, seconds),      // (the menu blends over the list as the classic one: pygame's arithmetic)
       onLeave: remember,
       onOption(key, value) {
         if (key === "mode") {
@@ -719,8 +733,10 @@
     if (!row) return false;
     const [game, level, extra] = row;
     if (!game && Array.isArray(extra) && extra[0] === "group") {
+      // (the classic one: the header opens or closes; open, the cursor goes to its first game)
       if (fe.groups_open.has(extra[1])) fe.groups_open.delete(extra[1]); else fe.groups_open.add(extra[1]);
       rebuild();
+      if (fe.groups_open.has(extra[1])) fe.cursor += 1;
       return true;
     }
     if (game && extra === "elsewhere" && V.link_parties(fe, game).length > 1) {
@@ -729,9 +745,12 @@
       if (fe.parties_open.has(game.id)) fe.cursor += 1;
       return true;
     }
-    if (fe.mode === "list" && game && level === 0 && Array.isArray(extra) && extra[0] !== "in" && extra[0] !== "party" && extra.length && !fe.opened.has(game.Name)) {
-      fe.opened.add(game.Name);
-      rebuild(game.Name);
+    // A game with clones in the list: the [+] opens or closes them (open, the
+    // cursor goes to MAIN SET), as in the classic one.
+    if (fe.mode === "list" && game && level === 0 && Array.isArray(extra) && extra[0] !== "in" && extra[0] !== "party" && extra.length) {
+      if (fe.opened.has(game.Name)) fe.opened.delete(game.Name); else fe.opened.add(game.Name);
+      rebuild();
+      if (fe.opened.has(game.Name)) fe.cursor += 1;
       return true;
     }
     return false;
@@ -762,10 +781,11 @@
   // the screen with the menu as it was at PLAY.
   function openGameMenu(g, keepDim) {
     fe.overlay = "menu"; fe.ov = {};
-    fliperos.menu.game({ game: g._sdk, keep_dim: keepDim, background: (surf, t) => fe.bg.draw(surf, t) }).then(r => {
+    // (the favourite at once, with the menu still open: the list behind it, as in the classic one)
+    const fav = on => { g.Favourite = on ? "1" : ""; g._sdk.favourite = !!on; rebuild(g.Name); };
+    fliperos.menu.game({ game: g._sdk, keep_dim: keepDim, background: (surf, t) => fe.bg.draw(surf, t), under: () => fe.back.canvas, over: overMenu, say: (text, seconds) => fe.say(text, seconds), onFavourite: fav }).then(r => {
       fe.overlay = null; fe.ov = null;
       if (!r) return;
-      if ("favourite" in r) { g.Favourite = r.favourite ? "1" : ""; g._sdk.favourite = !!r.favourite; rebuild(g.Name); }
       if (r.say) fe.say(r.say[0], r.say[1]);
       if (r.action === "play") { fe.overlay = "launch"; fe.launch_anim = { start: performance.now() / 1000, frame: r.frame, done: false }; }
     }).catch(() => { fe.overlay = null; fe.ov = null; });
@@ -937,8 +957,12 @@
       if (a === "down" && fe.devices.length) { fe.strip = 0; return; }
       if (a === "left" || a === "right") { switchCategory(a === "right" ? 1 : -1); return; }
       if (a === "b2") { cancelPick(); return; }
-      pickCategory(a === "b1");
+      const picked = pickCategory(a === "b1");
       if (a === "b1") { return; }
+      // (the key acts on the new system's list, as in the classic one, where the pick is
+      // synchronous: here the list comes later, and the key would move the old one)
+      picked.then(() => listAct(a));
+      return;
     }
     const nowc = fe.clock();
     if (fe.ribbon_until > nowc + RIBBON_FADE && fe.ribbon_until !== Infinity) {
@@ -1041,7 +1065,9 @@
     if (fe.flow.inserted && !(was && was.inserted)) fe.flow_inserted = fe.clock();
   }
   fliperos.on("flow", ev => setFlow(ev.screen));
+  // (in shot, as the classic one's --shot: the drives not read, no PHYSICAL MEDIA row)
   fliperos.on("media", ev => {
+    if (SHOT) return;
     fe.devices = ev.devices || [];
     if (fe.strip != null && fe.strip >= fe.devices.length) fe.strip = fe.devices.length ? fe.devices.length - 1 : null;
   });
@@ -1063,7 +1089,8 @@
     const key = fe.category() ? fe.category().key : null;
     const g = fe.game();
     if (fe.picking) cancelPick();
-    try { fe.cats = (await fliperos.library.categories()).filter(c => c.count !== 0); T.remember_logos(fe.cats); } catch (_) { /* */ }
+    // (every system, as the classic one: a count of 0 is only what the last filter left)
+    try { fe.cats = await fliperos.library.categories(); T.remember_logos(fe.cats); } catch (_) { /* */ }
     const i = Math.max(0, fe.cats.findIndex(c => c.key === key));
     await openCategory(i, g ? g.Name : null);
     const name = catName(fe.cat);
@@ -1080,8 +1107,11 @@
   };
 
   // ── The loop ──
+  // The notices over the SDK's menu (the classic one draws them after its overlays).
+  function overMenu(surf) { V.toast_over(fe, surf, fe.clock()); }
+
   function frame() {
-    const now = SHOT ? fe.start : performance.now() / 1000;
+    const now = STILL ? fe.start : performance.now() / 1000;
     if (fe.overlay === "clones") clonesTick(performance.now() / 1000);
     if (fe.version && !fe.overlay) fe.version = null;   // nothing uses the picked version any more
     if (fe.picking && fe.strip == null && fe.clock() - fe.pick_at >= PICK_WAIT) pickCategory(false);
@@ -1139,13 +1169,15 @@
     fe.commercial = !!boot.commercial;
     fe.credit_until = Date.now() / 1000 + (boot.credit || 0);
     fe.link_state = boot.link || null;
-    fe.devices = boot.media || [];
+    fe.devices = SHOT ? [] : boot.media || [];
     setFlow(boot.flow);
     fe.filters = await fliperos.library.filters();
     if (!fe.filters.some(n => n.toLowerCase() === "all games")) fe.filters.unshift("All games");
     fe.filter_by = cfg.filters && typeof cfg.filters === "object" ? Object.assign({}, cfg.filters) : {};
     fe.ctrl_by = cfg.control_filters && typeof cfg.control_filters === "object" ? Object.assign({}, cfg.control_filters) : {};
-    fe.cats = (await fliperos.library.categories()).filter(c => c.count !== 0);
+    // (every system, as the classic one: a count of 0 is only what the last filter
+    // left, and hiding it lost the system from the ribbon)
+    fe.cats = await fliperos.library.categories();
     // The systems' logos: logos/ of the theme (which one: FliperOS says, logo_key).
     T.remember_logos(fe.cats);
     await T.load_logos();
@@ -1157,7 +1189,8 @@
     marqueeLogo(catName(fe.cat), "", 1);
     // The controls guide when the frontend opens (not when returning from a game).
     try { fe.guide = await fliperos.controls(); } catch (e) { fe.guide = null; }
-    if (fe.guide && (boot.first || params.get("guide") === "1") && !boot.returned) { fe.overlay = "guide"; fe.ov = {}; }
+    // (not in the comparison screenshots, as the classic --shot: only with ?guide=1)
+    if (fe.guide && ((boot.first && !SHOT) || params.get("guide") === "1") && !boot.returned) { fe.overlay = "guide"; fe.ov = {}; }
     requestAnimationFrame(frame);
     fliperos.ready();
   }

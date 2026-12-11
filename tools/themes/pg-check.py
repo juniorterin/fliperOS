@@ -5,6 +5,10 @@ polygons (filled and outlined, corners off the surface), each drawn by
 pygame and by pg.js under node, pixel for pixel. Nothing may differ.
 
     python3 tools/themes/pg-check.py        (pygame and node)
+
+The pygame to match is FliperOS's: python3-pygame 2.5.2 of Ubuntu 24.04
+(2.6 fills polygons another way). Elsewhere: a venv with pip install
+pygame==2.5.2, and its python.
 """
 import json
 import os
@@ -18,6 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 PG_JS = os.path.join(ROOT, "fliperos-setup", "gui", "sdk", "pixel", "pg.js")
 SIZE = 130
+PYGAME = "2.5.2"                # the python3-pygame FliperOS ships (Ubuntu 24.04)
 
 JS = r"""
 const PG = require(process.argv[2]);
@@ -67,12 +72,36 @@ def cases():
     for _ in range(60):
         pts = [(rnd.uniform(-80, 210), rnd.uniform(-80, 210)) for _ in range(rnd.choice([3, 3, 4, 5]))]
         out.append(["poly", pts, rnd.choice([0, 0, 1, 2]), rnd.choice([None, (20, 20, 60, 50)])])
+    # The small stars (feview.star: the favourite mark is r=4), points in floats.
+    import math
+    for r in (4, 5, 7):
+        for rot in (0.0, 0.3, 1.1):
+            for cx, cy in ((64, 64), (63.5, 20), (100, 101)):
+                pts = []
+                for i in range(10):
+                    a = -math.pi / 2 + rot + i * math.pi / 5
+                    rr = r if i % 2 == 0 else r * 0.45
+                    pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+                out.append(["poly", pts, 0, None])
+    # ... and the favourite's at every place of the list (integer centres:
+    # x + rr * cos lands on a .5 or a whole number differently from (64, 64)).
+    for cx in range(100, 128):
+        for cy in range(96, 126, 3):
+            pts = []
+            for i in range(10):
+                a = -math.pi / 2 + i * math.pi / 5
+                rr = 4 if i % 2 == 0 else 4 * 0.45
+                pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+            out.append(["poly", pts, 0, None])
     return out
 
 
 def main():
     os.environ["SDL_VIDEODRIVER"] = "dummy"
     import pygame
+    if pygame.version.ver != PYGAME:
+        print("pg-check: pygame %s here; FliperOS has %s (see above)" % (pygame.version.ver, PYGAME))
+        return 2
     data = []
     for c in cases():
         s = pygame.Surface((SIZE, SIZE))

@@ -962,7 +962,9 @@ class Backend:
             recent = ["%s:%s" % (g["_system"]["key"], g["Name"]) for g in self.lib.recent(games)]
         except OSError:
             recent = []
-        self.lib.set_count(key, len(rows))
+        # O numero da tira: os pais, como o frontend classico (count_of); o
+        # cache e o mesmo dos dois, e contar os clones aqui trocava o numero.
+        self.lib.set_count(key, len(self.fedata.tree(games)))
         return {"key": key, "generation": self.lib.generation, "items": rows, "recent": recent}
 
     def game_detail(self, g):
@@ -1207,7 +1209,35 @@ class Backend:
         if kind == "icon":
             rel = str(q.get("path", ""))
             return uiserver.safe_join(os.path.join(HERE, "icons"), rel) if rel.lower().endswith(".png") else None
+        if kind == "card":
+            return self.card_file(str(q.get("title", ""))[:120], str(q.get("key", ""))[:200])
         return None
+
+    def card_file(self, title, key):
+        """O cartao do jogo sem logo (/sys/card?title=&key=): o do frontend
+        classico, feito pelo proprio feview.text_card (o titulo numa fonte TTF
+        e as cores sorteadas pelo nome), igual pixel a pixel. Feito uma vez, em
+        RUNTIME/fliperos-ui-cards (o nome do arquivo e um hash: o titulo nunca
+        vira caminho)."""
+        if not title:
+            return None
+        import hashlib
+        folder = os.path.join(RUNTIME, "fliperos-ui-cards")
+        path = os.path.join(folder, hashlib.sha1((title + "\0" + key).encode("utf-8")).hexdigest() + ".png")
+        if os.path.isfile(path):
+            return path
+        if self.feview is None:
+            import feview
+            self.feview = feview
+        # (o servidor responde em threads: uma fonte do SDL_ttf por vez)
+        with self.__dict__.setdefault("_card_lock", threading.Lock()):
+            if not self.pg.font.get_init():
+                self.pg.font.init()
+            os.makedirs(folder, exist_ok=True)
+            tmp = "%s.%d.tmp.png" % (path[:-4], threading.get_ident())
+            self.pg.image.save(self.feview.text_card(title, key), tmp)
+            os.replace(tmp, path)
+        return path
 
     # ── As chamadas da pagina (no laco principal) ──
     def handle(self, ws, msg):

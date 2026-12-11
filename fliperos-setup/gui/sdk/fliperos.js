@@ -480,7 +480,13 @@
      * values: [[value, text]...], value}] or [{key, label, action: true}];
      * onOption(key, value) tells each change at once; onLeave() runs before
      * switching themes; background(surface, t) draws the background of the
-     * full pages (Classify, Rename). The promise gives, on closing, {action (the
+     * full pages (Classify, Rename); under (a canvas, or a function giving it)
+     * is the theme's canvas at the menu's size: the menu copies it under itself
+     * each frame and blends over it in pygame's arithmetic, as the classic one
+     * (without it the menu is a see-through layer the browser mixes); over(surface)
+     * draws the theme's notices on top of the menu each frame; say(text, seconds)
+     * takes the menu's notices into the theme's (one at a time, the last one wins). The
+     * game menu takes it too. The promise gives, on closing, {action (the
      * action picked), changed {key: value}, frontend (the frontend options that
      * changed), refresh (the games changed: read them again), keep (the game to
      * keep the cursor on), say [text, seconds] (the notice still running)}.
@@ -502,7 +508,8 @@
        * game({game, background}) gives, on closing, {action ("play" or null),
        * frame (a surface with the menu's picture at the PLAY press: the
        * launch animation is the theme's, starting from it), favourite (the
-       * favourite changed), say}. After "play", the theme animates whatever it
+       * favourite changed), say}; onFavourite(on), if given, hears the
+       * favourite change at once (the list behind it can show it). After "play", the theme animates whatever it
        * likes and calls fliperos.launch(id). */
       async game(opts) {
         if (!fliperos._menuInput) fliperos._menuInput = () => {};

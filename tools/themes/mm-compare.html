@@ -38,7 +38,7 @@ window.addEventListener("unhandledrejection", e => pageError(e.reason && e.reaso
       let mm;
       for (let i = 0; i < 4; i++) {
         mm = MM.state({ frozen: true });
-        if (old) { mm.last_frame = old.copy(); }
+        if (old) { mm.last_frame = old.copy(); mm.last_screen = old.copy(); }
         MM.apply(mm, { set: ref.snap, games: ref.games, now: ref.snap.now });
         MM.draw(mm, ref.snap.now);
         if (!PG.image.pending()) break;
