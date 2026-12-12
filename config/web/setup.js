@@ -80,6 +80,8 @@ const SETUP_TREE = [
     { id: "images", keys: ["marquee_fit", "marquee_mode", "marquee_logo", "marquee_sat_method", "marquee_mono"],
       title: true },
     { id: "scoreboard", keys: ["marquee_scoreboard", "versus_ft", "versus_p1", "versus_p2"], title: true },
+    // O ZeDMD emulado (config/zedmd-emu): so do painel; a pagina dos LEDs e no navegador.
+    { id: "zedmdemu", box: "zedmdemu", extra: true, title: true },
   ] },
   { id: "joysticks", icon: "px-joysticks", items: [
     { id: "controllers", cabinet: "controllers", info: "buttons" },
@@ -121,7 +123,7 @@ const SETUP_ICON = { monitor: "px-video", geometry_reset: "px-reset", monitors: 
   lowdot: "px-outputs", osd: "px-layout", card: "px-system", volume: "px-audio", output: "px-audio", test: "px-audio", sounds: "px-audio",
   wifi: "px-network", live: "px-outputs", extras: "px-freeroms", custom: "px-customgames", folders: "px-dest",
   downloader: "px-install", cleaner: "px-filter", update: "px-reset", version: "px-reset", whatsnew: "px-romlist",
-  splash: "px-video", storage: "px-disk", images: "px-colour", scoreboard: "px-achievements", themes: "px-frontend", controllers: "px-joysticks", other: "px-setup" };
+  splash: "px-video", storage: "px-disk", images: "px-colour", scoreboard: "px-achievements", zedmdemu: "px-marquee", themes: "px-frontend", controllers: "px-joysticks", other: "px-setup" };
 // Os grupos do --settings, para um ajuste novo que nenhum item pega (ele vai
 // para "Outros ajustes" do grupo dele: nada some).
 const SETUP_ROW_GROUP = { Video: "video", Colour: "video", Scanlines: "video", "Interlaced hacks": "video",
@@ -130,7 +132,7 @@ const SETUP_ROW_GROUP = { Video: "video", Colour: "video", Scanlines: "video", "
 const SETUP_BOX_META = {
   frontends: { split: true, title: "fe_custom", note: "fe_boot" },
   folders: { note: "fo_note" }, quirks: { note: "qk_note" }, bluetooth: { note: "bt_howto" }, netshare: { note: "ns_note" },
-  osd: { note: "osd_note" }, sounds: { note: "snd_note" }, themes: { note: "th_note" },
+  osd: { note: "osd_note" }, zedmdemu: { note: "zd_note" }, sounds: { note: "snd_note" }, themes: { note: "th_note" },
 };
 
 // O caminho dentro do Setup (app.js o poe: #system/setup/GRUPO/PAGINA).
@@ -479,6 +481,7 @@ const SETUP_BOXES = {
   bluetooth: () => bluetoothRows(),
   osd: () => osdProfileRows(),
   sounds: () => menuSoundRows(),
+  zedmdemu: (item, label) => zedmdEmuRows(label),
   romlist: async (item, label) => {
     if (!setupInfo.items.romlist) return [uiRow({ label, sub: t("rl_missing") })];
     return [uiRow({ label, sub: setupHint(item), help: t("rl_note"),
@@ -552,6 +555,38 @@ function volumeRow(vol) {
   range.addEventListener("input", () => { shown.textContent = range.value + "%"; });
   range.addEventListener("change", () => send({ set: Number(range.value) }).catch(() => {}));
   return uiRow({ label: t("volume"), control: el("div", { class: "slider" }, mute, range, shown), cls: "has-slider" });
+}
+
+// ── Marquee > ZeDMD emulator ──
+// Abre e fecha o fliperos-zedmd-emu.service; aberto, o link para a pagina
+// dos LEDs (fliperos.local/zedmd, com o login do painel).
+
+async function zedmdEmuRows(label) {
+  const st = await (await api("/api/zedmd-emu")).json();
+  if (!st.installed) return [uiRow({ label, sub: t("zd_missing") })];
+  let row = null;
+  const send = async (action) => {
+    const res = await api("/api/zedmd-emu", { method: "POST", body: JSON.stringify({ action }) });
+    const now = await res.json().catch(() => ({}));
+    if (!res.ok) return toast(now.error || res.statusText, "bad");
+    toast(t(action === "start" ? "zd_opened" : "zd_closed"), "ok");
+    const next = zedmdEmuRow(label, now, send);
+    row.replaceWith(next);
+    row = next;
+  };
+  row = zedmdEmuRow(label, st, send);
+  return [row];
+}
+
+function zedmdEmuRow(label, st, send) {
+  const controls = [];
+  if (st.running) {
+    controls.push(el("a", { class: "btn-text", href: "/zedmd", target: "_blank", rel: "noopener" }, t("zd_page")));
+    controls.push(uiButton(t("zd_close"), () => send("stop")));
+  } else {
+    controls.push(uiButton(t("zd_open"), () => send("start")));
+  }
+  return uiRow({ label, sub: t(st.running ? "zd_on" : "zd_off"), control: controls });
 }
 
 // ── Audio > Menu sounds: os dois .wav ──

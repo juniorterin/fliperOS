@@ -26,10 +26,14 @@ O que e emulado, portado do firmware (PPUC/ZeDMD v5.1.8, src/main.cpp):
 O link (UART a 921600 + a latencia USB do CH340) foi calibrado pela placa do
 gabinete com o tools/zedmd-emu/bench.py: mesmos quadros, mesmos tempos.
 
-Uso (no gabinete, com a placa desligada ou o fliperos-zedmd parado):
+Instalado em /usr/local/lib/fliperos/zedmd-emu; o painel web o abre e fecha
+(Setup > Marquee > ZeDMD emulator), pelo fliperos-zedmd-emu.service, que para
+o fliperos-zedmd da placa enquanto o emulador esta aberto. A mao (com a placa
+desligada ou o fliperos-zedmd parado):
   python3 zedmd-emu.py              abre o emulador e o servico do marquee
   python3 zedmd-emu.py --no-daemon  so o emulador; mostra o pty para outro uso
-Pagina: http://IP-DO-GABINETE:8789/
+Pagina: http://fliperos.local/zedmd (pelo painel) ou http://IP-DO-GABINETE:8789/
+O tools/zedmd-emu/bench.py mede o link, na placa e aqui.
 """
 import argparse
 import base64
@@ -711,6 +715,12 @@ def main():
     ap.add_argument('--pty-link', help='criar um link para o pty neste caminho (ex.: /tmp/zedmd-emu)')
     args = ap.parse_args()
 
+    # O dmdserver da placa acabou de parar (o servico do painel o para antes):
+    # a porta pode levar um instante para soltar.
+    for _ in range(25):
+        if args.no_daemon or not port_busy(6789):
+            break
+        time.sleep(0.2)
     if not args.no_daemon and port_busy(6789):
         sys.exit('zedmd-emu: a porta 6789 ja tem um dmdserver (o fliperos-zedmd com a placa?).\n'
                  '  Desligue a placa ou: sudo systemctl stop fliperos-zedmd')

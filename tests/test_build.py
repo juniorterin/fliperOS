@@ -13098,6 +13098,36 @@ class WebSetupTests(WebSetupBase):
         self.assertEqual(self.wait_task(task['id'])['rc'], 0)
         self.assertEqual(self.call('POST', '/api/setup/task', {'name': 'rm'})[0], 400)
 
+    def test_zedmd_emulator_opens_from_marquee(self):
+        # Setup > Marquee no painel: o ZeDMD emulado (config/zedmd-emu) abre e
+        # fecha pelo fliperos-zedmd-emu.service, que tira o da placa do caminho.
+        js = (ROOT / 'config/web/setup.js').read_text(encoding='utf-8')
+        marquee = js[js.index('{ id: "marquee", icon:'):js.index('{ id: "joysticks", icon:')]
+        self.assertIn('{ id: "zedmdemu", box: "zedmdemu", extra: true, title: true }', marquee)
+        self.assertIn('zedmdemu: (item, label) => zedmdEmuRows(label)', js)
+        self.assertIn('href: "/zedmd"', js)
+        text = (ROOT / 'config/web/setup-text.js').read_text(encoding='utf-8')
+        for key in ('si_zedmdemu', 'sih_zedmdemu', 'zd_note', 'zd_open', 'zd_close', 'zd_page', 'zd_on', 'zd_off',
+                    'zd_missing', 'zd_opened', 'zd_closed'):
+            self.assertEqual(len(re.findall(r'(?<!\w)%s: ' % key, text)), 2, key)
+        # Sem o ZeDMD instalado (o dmdserver do Setup > Extras): nada a abrir.
+        status, data = self.call('GET', '/api/zedmd-emu')
+        self.assertEqual((status, data['installed'], data['running']), (200, False, False))
+        self.assertEqual(self.call('POST', '/api/zedmd-emu', {'action': 'start'})[0], 409)
+        self.assertEqual(self.call('POST', '/api/zedmd-emu', {'action': 'restart'})[0], 400)
+        unit = (ROOT / 'config/fliperos-zedmd-emu.service').read_text()
+        for line in ('Conflicts=fliperos-zedmd.service', 'After=fliperos-zedmd.service', 'User=fliperos',
+                     'ExecStart=/usr/bin/python3 /usr/local/lib/fliperos/zedmd-emu/zedmd-emu.py',
+                     'ExecStopPost=+-/bin/systemctl start --no-block fliperos-zedmd.service'):
+            self.assertIn(line, unit)
+        self.assertNotIn('[Install]', unit)
+        rootfs = (ROOT / 'fliperos-rootfs.sh').read_text()
+        self.assertIn('for f in zedmd-emu.py shim.c viewer.html; do', rootfs)
+        self.assertIn('"$root/etc/systemd/system/fliperos-zedmd-emu.service"', rootfs)
+        self.assertNotIn('multi-user.target.wants/fliperos-zedmd-emu', rootfs)
+        for f in ('zedmd-emu.py', 'shim.c', 'viewer.html'):
+            self.assertTrue((ROOT / 'config/zedmd-emu' / f).is_file(), f)
+
     def test_the_panel_tree_is_the_setup_tree(self):
         # Os itens de cada grupo do Setup no painel (config/web/setup.js) sao
         # os do menu do Setup no gabinete: um item novo no Setup sem o lugar

@@ -339,6 +339,13 @@ install -Dm644 "$src/config/fliperos-zedmd.service" "$root/etc/systemd/system/fl
 install -Dm644 "$src/config/99-fliperos-zedmd.rules" "$root/etc/udev/rules.d/99-fliperos-zedmd.rules"
 ln -sfn /etc/systemd/system/fliperos-zedmd.service \
   "$root/etc/systemd/system/multi-user.target.wants/fliperos-zedmd.service"
+# O ZeDMD emulado (config/zedmd-emu): o marquee sem a placa, aberto pelo painel
+# web (Setup > Marquee > ZeDMD emulator) e visto em fliperos.local/zedmd. O
+# shim.c ele compila na primeira vez (o gcc ja vem na imagem).
+for f in zedmd-emu.py shim.c viewer.html; do
+  install -Dm644 "$src/config/zedmd-emu/$f" "$root/usr/local/lib/fliperos/zedmd-emu/$f"
+done
+install -Dm644 "$src/config/fliperos-zedmd-emu.service" "$root/etc/systemd/system/fliperos-zedmd-emu.service"
 # O placar de uma partida versus no LED do gabinete: o programa que o le e
 # conta as vitorias, a tabela de enderecos por jogo, o plugin do GroovyMAME
 # que publica o placar como saidas e o Network Command Interface do RetroArch

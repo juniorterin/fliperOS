@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Banco de tempo do link do ZeDMD: manda os mesmos quadros pela libzedmd (a do
 # dmdserver, em ~/zedmd) a um device (a placa real ou o emulador) e mede quanto
-# cada padrao leva por quadro. Serve para calibrar o zedmd-emu pela placa.
+# cada padrao leva por quadro. Serve para calibrar o zedmd-emu (config/zedmd-emu) pela placa.
 #   python3 bench.py /dev/zedmd            (a placa; pare o fliperos-zedmd antes)
 #   LD_PRELOAD=.../shim.so python3 bench.py /dev/pts/N   (o emulador)
 import ctypes

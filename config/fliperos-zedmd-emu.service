@@ -1,0 +1,19 @@
+[Unit]
+Description=FliperOS: ZeDMD emulator (web panel > Setup > Marquee; page fliperos.local/zedmd)
+# So com o ZeDMD instalado (Setup > Games > Extras): o emulador usa o
+# dmdserver dele. Aberto so pelo painel (nao sobe no boot).
+ConditionPathExists=/home/fliperos/zedmd/dmdserver
+# A porta 6789 e de um dmdserver so: abrir o emulador para o da placa (o
+# After faz a parada terminar antes), e a placa ligada de novo (a udev sobe o
+# fliperos-zedmd) fecha o emulador.
+Conflicts=fliperos-zedmd.service
+After=fliperos-zedmd.service
+
+[Service]
+User=fliperos
+WorkingDirectory=/home/fliperos/zedmd
+ExecStart=/usr/bin/python3 /usr/local/lib/fliperos/zedmd-emu/zedmd-emu.py
+# Fechado, a placa volta (sem a placa o fliperos-zedmd sai sozinho).
+ExecStopPost=+-/bin/systemctl start --no-block fliperos-zedmd.service
+Nice=10
+TimeoutStopSec=10

@@ -209,12 +209,29 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 # limpar o cache). A midia dos jogos o navegador confere a cada vez (ETag):
 # a arte nova de um scrape aparece, e a que nao mudou nao desce de novo.
 NO_STORE = "no-store"
-# O emulador do ZeDMD (tools/zedmd-emu), visto em /zedmd.
+# O emulador do ZeDMD (config/zedmd-emu), visto em /zedmd e aberto pelo
+# painel (Setup > Marquee > ZeDMD emulator) com o fliperos-zedmd-emu.service.
 ZEDMD_EMU_PORT = int(os.environ.get("ZEDMD_EMU_PORT", "8789"))
-ZEDMD_EMU_OFF = """<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>ZeDMD emulado</title>
+ZEDMD_EMU_UNIT = "fliperos-zedmd-emu.service"
+ZEDMD_DMDSERVER = ENV("FLIPEROS_ZEDMD_DMDSERVER", "/home/fliperos/zedmd/dmdserver")
+ZEDMD_EMU_OFF = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>ZeDMD emulator</title>
 <style>body{background:#0b0b0c;color:#b8b8b8;font:14px/1.5 ui-monospace,Consolas,monospace;padding:32px}
-code{color:#e0e0e0}</style></head><body><p>O emulador do ZeDMD nao esta aberto.</p>
-<p>No gabinete, com a placa desligada: <code>python3 ~/zedmd-emu/zedmd-emu.py</code></p></body></html>"""
+a{color:#e0e0e0}</style></head><body><p>The ZeDMD emulator is not open.</p>
+<p>Open it in the web panel: <a href="/#system/setup/marquee">Setup &gt; Marquee &gt; ZeDMD emulator</a>.</p></body></html>"""
+
+
+def zedmd_emu_state():
+    """O emulador do ZeDMD: instalado (o dmdserver do Setup > Extras), aberto
+    (o servico) e a placa (o fliperos-zedmd, que ele para enquanto roda)."""
+    def active(unit):
+        try:
+            return subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True,
+                                  timeout=5).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return "unknown"
+    emu = active(ZEDMD_EMU_UNIT)
+    return {"installed": os.path.exists(ZEDMD_DMDSERVER), "running": emu in ("active", "activating"),
+            "state": emu, "board": active("fliperos-zedmd.service") == "active", "port": ZEDMD_EMU_PORT}
 MEDIA_CACHE = "private, no-cache"
 # A interface grafica do Setup: o painel usa os icones dos programas e a
 # fonte de pixel dela (/gui/icons/NOME.png, /gui/fonts/NOME.ttf).
@@ -5569,6 +5586,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.setup_get(url)
         if url.path in ("/api/osd/profiles", "/api/sounds", "/api/sounds/file"):
             return self.osd_sounds_get(url)
+        if url.path == "/api/zedmd-emu":
+            return self.send(200, zedmd_emu_state())
         if url.path in ("/api/themes", "/api/themes/preview"):
             return self.themes_get(url)
         if url.path == "/api/themesim/key":
@@ -5904,6 +5923,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.setup_post(url.path, self.body())
         if url.path in ("/api/osd/profiles", "/api/sounds", "/api/sounds/upload"):
             return self.osd_sounds_post(url)
+        if url.path == "/api/zedmd-emu":
+            return self.zedmd_emu_action(self.body())
         if url.path in ("/api/themes", "/api/themes/upload"):
             return self.themes_post(url)
         if url.path.startswith("/api/themesim/"):
@@ -6046,6 +6067,31 @@ class Handler(BaseHTTPRequestHandler):
         token = self.panel.sessions.create(LAB_USER, lab=key)
         cookie = "fliperos_session=%s; HttpOnly; SameSite=Lax; Path=/; Max-Age=%d" % (token, SESSION_HOURS * 3600)
         return self.send(302, b"", "text/plain", headers={"Location": "/#status", "Set-Cookie": cookie})
+
+    def zedmd_emu_action(self, data):
+        """Abre (start) ou fecha (stop) o emulador do ZeDMD. Aberto, ele para
+        o servico da placa; fechado, o servico dela sobe de novo."""
+        action = data.get("action")
+        if action not in ("start", "stop"):
+            return self.send(400, {"error": "action start or stop"})
+        if action == "start" and not os.path.exists(ZEDMD_DMDSERVER):
+            return self.send(409, {"error": "the ZeDMD is not installed (Setup > Games > Extras)"})
+        try:
+            done = subprocess.run(["systemctl", action, ZEDMD_EMU_UNIT], capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return self.send(500, {"error": str(exc)})
+        if done.returncode != 0:
+            return self.send(500, {"error": done.stderr.strip()[-300:] or "systemctl failed"})
+        if action == "start":
+            # O emulador sobe a pagina em um ou dois segundos (o shim compila na
+            # primeira vez): espera ela, para o link abrir com os LEDs.
+            for _ in range(30):
+                try:
+                    with urllib.request.urlopen("http://127.0.0.1:%d/" % ZEDMD_EMU_PORT, timeout=1):
+                        break
+                except OSError:
+                    time.sleep(0.5)
+        return self.send(200, zedmd_emu_state())
 
     def zedmd_emu(self, path):
         """fliperos.local/zedmd: a pagina do emulador do ZeDMD
