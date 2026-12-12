@@ -34770,6 +34770,42 @@ class HapticTests(unittest.TestCase):
         self.assertIn('fehaptic.Buzzer()', (ROOT / 'fliperos-setup/gui/feinput.py').read_text())
 
 
+class DuplicateDefinitionTests(unittest.TestCase):
+    """Duas funcoes com o mesmo nome na mesma classe (ou no mesmo modulo): a segunda apaga a
+    primeira sem aviso. Foi assim que o run_matchmaker() da parte matchmaker do fliperos-ui
+    apagou o run_matchmaker(argv) do SONAR, e as luvinhas derrubavam o frontend em HTML."""
+
+    def test_no_python_program_defines_a_function_twice(self):
+        import ast
+        found = []
+        for base in ('config', 'fliperos-setup'):   # o que vai para o gabinete
+            for path in (ROOT / base).rglob('*'):
+                if not path.is_file() or {'node_modules', '__pycache__', 'third-party'} & set(path.parts):
+                    continue
+                data = path.read_bytes()
+                if not (path.suffix == '.py' or data.startswith(b'#!/usr/bin/env python3') or data.startswith(b'#!/usr/bin/python3')):
+                    continue
+                try:
+                    tree = ast.parse(data.decode('utf-8', 'ignore'))
+                except SyntaxError:
+                    continue
+                for node in ast.walk(tree):
+                    if not isinstance(node, (ast.Module, ast.ClassDef)):
+                        continue
+                    seen = {}
+                    for item in node.body:
+                        if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                            continue
+                        # O setter de uma property repete o nome de proposito.
+                        if any(isinstance(d, ast.Attribute) for d in item.decorator_list):
+                            continue
+                        if item.name in seen:
+                            found.append('%s:%d %s (a primeira na linha %d)' % (
+                                path.relative_to(ROOT).as_posix(), item.lineno, item.name, seen[item.name]))
+                        seen[item.name] = item.lineno
+        self.assertEqual(found, [], 'a segunda definicao apaga a primeira: de outro nome a uma delas')
+
+
 class BrandSpellingTests(unittest.TestCase):
     """O nome se escreve FliperOS, nunca FLIPEROS, e onde ele e desenhado o OS tem outra cor.
     Nao sao o nome: as variaveis FLIPEROS_*, os comandos fliperos-* e o token FLIPEROS do

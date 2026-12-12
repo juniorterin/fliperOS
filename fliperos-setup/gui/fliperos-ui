@@ -1916,7 +1916,10 @@ class Backend:
         if not self.running:
             raise Stop()
 
-    def run_matchmaker(self):
+    def run_matchmaker_part(self):
+        """A parte matchmaker deste programa (fliperos-ui matchmaker). Outro
+        nome que o run_matchmaker(argv) de cima: com o mesmo, este o apagava,
+        e as luvinhas do SONAR derrubavam o frontend (TypeError)."""
         self.scan_themes()
         mm = self.mm
         mm.web_ready = True
@@ -1932,7 +1935,7 @@ class Backend:
 
     def run(self):
         if self.mm is not None:
-            return self.run_matchmaker()
+            return self.run_matchmaker_part()
         clock = self.pg.time.Clock()
         self.scan_themes()
         self.start_background()

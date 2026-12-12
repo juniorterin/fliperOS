@@ -5855,11 +5855,6 @@ def ease_out(f):
     return 1 - (1 - f) ** 3
 
 
-def lerp_color(a, b, f):
-    f = max(0.0, min(1.0, f))
-    return tuple(round(a[i] + (b[i] - a[i]) * f) for i in range(3))
-
-
 def ring_color(behind):
     """A cor do aro a behind graus atras da cabeca do cometa: branco, rosa,
     roxo e o azul do resto do aro (como a barra das conquistas)."""
