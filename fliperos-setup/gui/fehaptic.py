@@ -565,7 +565,9 @@ class Buzzer:
             return self.hid[joystick]
         pad = None
         try:
-            if joystick.rumble(0, 0, 1) is False:
+            # Uma forca minima, nao zero: o SDL nem chama o driver quando a forca e igual a
+            # ultima (0 no comeco) e devolve sucesso; 0,001 por 1 ms nao se sente.
+            if joystick.rumble(0.001, 0, 1) is False:
                 guid, me = joystick.get_guid(), joystick.get_instance_id()
                 try:
                     import pygame

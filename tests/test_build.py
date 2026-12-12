@@ -34474,7 +34474,7 @@ class HapticTests(unittest.TestCase):
                 self.calls = []
 
             def rumble(self, low, high, ms):
-                if low or high:                   # rumble(0, 0, 1): a sondagem de quem o SDL faz vibrar
+                if ms > 1:                        # rumble(0.001, 0, 1): a sondagem de quem o SDL faz vibrar
                     self.calls.append((low, high, ms))
 
         a, b = Joy(), Joy()
@@ -34518,6 +34518,9 @@ class HapticTests(unittest.TestCase):
         # O 8BitDo le 0 a 255, apesar do descritor (o SDL3 manda o byte de cima): a escala e 255.
         source = (ROOT / 'fliperos-setup/gui/fehaptic.py').read_text()
         self.assertIn('if self.ids[1] == 0x2dc8:\n            self.top = 0xff', source)
+        # A sondagem pede uma forca nao zero: com zero o SDL nem chama o driver e devolve sucesso
+        # (visto no gabinete: rumble(0, 0, 1) deu True no 8BitDo pelo Bluetooth, sem vibracao).
+        self.assertIn('joystick.rumble(0.001, 0, 1) is False', source)
         pad.top = 0xff
         self.assertEqual(pad.packet(0xffff, 0x8000), bytes([5, 255, 128, 0, 0]))
         # Os passos viram mudancas no tempo; sobrepostos, a maior forca; no fim, parado.
