@@ -21,7 +21,7 @@ What changed in each ISO published in [Releases](https://github.com/juniorterin/
 **Package changes:**
 
 - `python3-pyqt5`, `python3-pyqt5.qtquick`, `python3-pyqt5.qtwebengine` and the QML modules of Qt WebEngine, for the HTML themes; `python3-serial`
-- `fliperos-groovymame` 1fliperos5 and `fliperos-hbgroovymame` 1fliperos4: rollback with time sync, the savestate list, no empty box at startup
+- `fliperos-groovymame` 1fliperos6 and `fliperos-hbgroovymame` 1fliperos5: rollback with time sync, the savestate list, no empty box when a game opens
 - `fliperos-flycast` 1fliperos5 and `fliperos-retroarch` 1fliperos2: the network log of each online game
 - `fliperos-neogeo-launcher` 0.18 (new, optional): the Neo Geo Launcher
 
