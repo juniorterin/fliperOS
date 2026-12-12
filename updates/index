@@ -151,3 +151,4 @@
 148	f542792e91dae3b50e3c7bd263148426e4f7c9cc	4f121e42b743fbc87ec91057424f52369280bbdc06eee9fca85cea2dd130a85e	no	Neo Geo Launcher, the first recomp, and games in an empty folder show up
 149	f797ead7e4552fde3e571918f992e87de67bd458	f0964323ceec1cb634df7757185c1d4c2bef50999de4e6f0fb10c1a340222036	no	PowerVR flicker filter, and the SONAR and Frontend controls in HTML themes
 150	d0dbf5ad28a25c35a450b0fc700fd5a2b0cda8c6	bc1724dbbb11506048175da6e927f752c226ceb28f182ba28a0e43f31818d72e	no	HTML themes are the default frontend, the classic one on 2 GB machines
+151	27d7d5bcf1c7ee17d2a5f8eb11d73caf63cf14bc	61ca067fd4bc50bf582774471f2b56aefd67070d39a8c717042de90b8fa8699b	no	8BitDo vibrates over Bluetooth, and holding a button takes any player
