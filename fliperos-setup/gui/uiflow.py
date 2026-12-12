@@ -23,7 +23,7 @@ import types
 # globais do modulo de la (missing_core, MEDIA_MIN_LOAD...), que seguem valendo.
 BORROW = (
     "link_profile", "link_kind", "link_mark", "link_rom", "link_parties", "link_party", "link_files",
-    "link_host", "link_join", "link_act",
+    "link_host", "link_join", "link_act", "party_block", "lan_notice", "lan_tick", "lan_spec", "in_link_party",
     "device", "media_open", "media_card", "cart_info", "oscr_result", "media_labels", "media_choose",
     "media_list", "media_act", "media_play", "media_rip", "none_ov", "boot_leave", "media_tick",
     "unpack_start", "core_start", "emulator_start", "chihiro_start", "fetch_start", "unpack_tick",
@@ -76,6 +76,8 @@ class Flow:
         felink.NONBLOCKING = True
         felink.warm_scans()
         self.link = felink.Link(self.fd.web.player_home(), wire=None if shot else False)
+        self.link.vertical = bool(getattr(backend, "vertical", False))
+        self.lan = None            # o aviso da party de outro gabinete (Frontend.lan_tick)
         self.link_game = None
         self.link_sig = None
         self.parties_seen = set()
@@ -96,6 +98,19 @@ class Flow:
 
     def say(self, text, seconds=1.6):
         self.be.notice(text, seconds)
+
+    @property
+    def input(self):
+        return self.be.input
+
+    def radar_notice_up(self):
+        """O aviso do SONAR na tela: o da party local espera ele sair."""
+        sonar = getattr(self.be, "sonar", None)
+        return sonar is not None and sonar.radar_spec() is not None
+
+    def lan_join(self, lan, p):
+        """START cheio no aviso: entra na party (o JOIN do jogo lan["g"])."""
+        self.link_enter(lan["g"], p["party"])
 
     def game(self):
         return self.be.find(self.target) if self.target else None
@@ -190,19 +205,18 @@ class Flow:
         if not prof or not self.link.others():
             return []
         net = bool(prof.get("netplay"))
-        word = ("PARTY", "PARTY PLAY") if net else ("LINK", "LINK PLAY")
+        word = ("LOCAL PARTY", "LOCAL PARTY PLAY") if net else ("LOCAL LINK", "LOCAL LINK PLAY")
         parties = self.link.parties_for(g["_system"]["key"], g["Name"])
         local = self.link.max_take(prof)
         out = []
         for p in parties:
-            if self.felink.joinable(p):
+            if self.party_block(p) is None:
                 most = max(1, min(local, (p["max"] or 0) - p["used"]))
                 out.append({"kind": "join", "label": "JOIN " + word[0], "party": self.party_state(p),
                             "net": net, "most": most})
         for p in parties:
-            if not self.felink.joinable(p):
-                out.append({"kind": "closed", "label": "STARTED" if p["state"] == "playing" else "FULL",
-                            "party": self.party_state(p), "net": net})
+            if self.party_block(p) is not None:
+                out.append({"kind": "closed", "label": self.party_block(p), "party": self.party_state(p), "net": net})
         out.append({"kind": "new" if parties else "link", "label": "NEW " + word[0] if parties else word[1],
                     "net": net, "max": prof["max"], "most": min(local, prof["max"])})
         return out
@@ -223,7 +237,7 @@ class Flow:
         """Uma party para a pagina: o id, o gabinete, o jogo, as vagas e o estado."""
         return {"id": p["party"], "host": self.felink.clean_name(p.get("host")) or "A CABINET",
                 "game": self.party_game(p), "used": p.get("used", 0), "max": p.get("max"),
-                "state": p.get("state"), "joinable": bool(self.felink.joinable(p))}
+                "state": p.get("state"), "joinable": self.party_block(p) is None, "why": self.party_block(p)}
 
     def party_game(self, p):
         """O id do jogo da party nesta lista (None se este gabinete nao o tem)."""
@@ -257,8 +271,8 @@ class Flow:
         if not g:
             return False
         party = next((p for p in self.link.parties_for(g["_system"]["key"], g["Name"]) if p["party"] == party_id), None)
-        if not party or not self.felink.joinable(party):
-            self.say("THE PARTY IS NOT OPEN", 2.4)
+        if not party or self.party_block(party) is not None:
+            self.say(party and self.party_block(party) or "THE PARTY IS NOT OPEN", 2.4)
             return False
         self.target = gid
         self.link_join(party, self.take(take))
@@ -288,6 +302,7 @@ class Flow:
                 self.be.event("parties", **self.link_state())
             return
         self.notify_parties(link.parties())
+        self.lan_tick(now)
         sig = tuple((p["party"], p["system"], p["game"], p["used"], p["state"]) for p in link.parties())
         if sig != self.link_sig:
             self.link_sig = sig
@@ -308,11 +323,11 @@ class Flow:
         elif r == "closed":
             link.leave()
             self.overlay = None
-            self.say("THE PARTY CLOSED", 3)
+            self.say("THE LOCAL PARTY CLOSED", 3)
 
     def notify_parties(self, parties):
-        """Uma party ou um link novo de outro gabinete: o aviso NOME IS PLAYING
-        JOGO (o sininho do frontend classico; a deste gabinete nao avisa)."""
+        """Uma party ou um link novo de outro gabinete: o aviso (Frontend.lan_notice,
+        a barra das notificacoes; START segurado entra). A deste gabinete nao avisa."""
         link = self.link
         mine = link.ident if link.role == "host" else ((link.guest.party or {}).get("party") if link.guest else None)
         ids = set()
@@ -325,8 +340,7 @@ class Flow:
             gid = self.party_game(p)
             g = self.be.find(gid) if gid else None
             name = self.felink.clean_name(p["host"]) or "A CABINET"
-            title = self.fd.short_title(g).upper() if g else ""
-            self.be.notice(("%s IS PLAYING %s" % (name, title)).strip(), self.fe.NOTICE)
+            self.lan_notice(p, name, self.fd.short_title(g) if g else "", gid if g else None)
         self.parties_seen = ids
 
     def launch_link(self):

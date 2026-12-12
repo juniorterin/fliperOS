@@ -564,7 +564,7 @@
      * without another cabinet). options(id): the game menu's link tiles, after
      * PLAY: [{kind ("join", "closed", "new" or "link"), label, party, net,
      * most (players this cabinet can bring), max}]. host(id, take) opens a
-     * party (NEW / LINK PLAY / PARTY PLAY); join(id, party, take) joins one.
+     * party (NEW / LOCAL LINK PLAY / LOCAL PARTY PLAY); join(id, party, take) joins one.
      * Both open a FliperOS screen (fliperos.flow): the waiting room, the copy
      * of the files; the game opens by itself when everyone is in. */
     link: {

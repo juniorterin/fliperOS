@@ -3594,7 +3594,8 @@
   Object.assign(V, { draw_radarask, draw_onlinepick, FT_STEPS });
 
   // onlinebar.draw: the bar of a notice (join: a party in a favourite, START
-  // held fills its line; wait; update) on a transparent surface; wall: the
+  // held fills its line; local: a party or a link of a cabinet on the local
+  // network, the bell in the circle; wait; update) on a transparent surface; wall: the
   // clock's time now (the spec's since and held are FliperOS's time.time()).
   const SCROLL_HOLD = 1.0, SCROLL_SPEED = 28.0;
   function scroll_offset(travel, now) {
@@ -3653,6 +3654,8 @@
     if (wait) side = spec.since ? bar_clock(wall - Number(spec.since)) : "";
     else if (update) side = "AFTER THIS GAME";
     else { fill = bar_fill(spec, wall); side = fill >= 1 ? "JOINING..." : "HOLD START TO JOIN"; }
+    const why = String(spec.why || "");
+    if (why) { fill = 0; side = why; }
     const head = String(spec.head || ""), accent = wait ? T.GREEN : update ? T.ORANGE : T.YELLOW;
     ui.set_clip([tx, y0 + 1, Math.max(0, aw), height - 2]);
     tiny.text(ui, tiny.fit(head, Math.max(0, aw - tiny.width(side) - 8)), accent, tx, y0 + (small ? 2 : 4));
@@ -3660,8 +3663,11 @@
     let parts;
     if (wait) parts = [[String(spec.game || ""), T.CYAN], ["  " + String(spec.places || ""), T.GREEN]];
     else if (update) parts = [[String(spec.text || ""), T.FG]];
-    else parts = [[String(spec.nick || "").toUpperCase(), T.YELLOW], ["#" + String(spec.tag || ""), bar_fade(T.YELLOW, T.BG_DEEP, 0.55)],
-      ["  " + String(spec.game || ""), T.CYAN]];
+    else {
+      const tag = String(spec.tag || "");
+      parts = [[String(spec.nick || "").toUpperCase(), T.YELLOW], [tag ? "#" + tag : "", bar_fade(T.YELLOW, T.BG_DEEP, 0.55)],
+        ["  " + String(spec.game || ""), T.CYAN]];
+    }
     const imgs = [];
     for (const [text, color] of parts) {
       if (!text.trim()) continue;
@@ -3675,7 +3681,7 @@
     let x = 0;
     for (const img of imgs) { line.blit(img, [x, 0]); x += img.w; }
     ui.blit(line, [tx - scroll_offset(line.w - aw, now), y0 + (small ? 8 : 12)]);
-    if (!wait && !update) {
+    if (!wait && !update && !why) {
       const ly = y0 + height - 3;
       ui.fill(rgba(T.LINE, 255), [tx, ly, Math.max(0, aw), 1]);
       if (fill > 0) ui.fill(rgba(T.GREEN, 255), [tx, ly - 1, pyround(aw * Math.min(1, fill)), 2]);
@@ -3698,6 +3704,9 @@
       ui.fill(c, [ax - 1, ay - r, 2, r]);
       for (let i = 0; i < r; i++) ui.fill(c, [ax - r + i, ay + i - 1, 2 * (r - i), 1]);
       ui.fill(c, [ax - r, ay + r, 2 * r, 1]);
+    } else if (spec.kind === "local") {
+      const swing = [0, 1, 0, -1][ipmod(now * 6, 4)];
+      bell_icon(ui, pyround(cx) + swing, pyround(cy), T.YELLOW);
     } else if (star) {
       const s = small ? transform.scale(star, [8, 8]) : star;
       ui.blit(s, [pyround(cx) - (s.w >> 1), pyround(cy) - (s.h >> 1)]);
@@ -4703,20 +4712,6 @@
     D.line(ui, T.BG_DEEP, [cx - 2, cy - 3], [cx - 3, cy + 1]);
   }
 
-  // Another cabinet opened a party or a link: "NAME IS PLAYING" at the bottom.
-  function draw_notice(ui, name, title, now) {
-    const line = name + " IS PLAYING";
-    const w = Math.max(W.width(line), title ? tiny.width(tiny.fit(title, WW() - 44)) : 0) + 32;
-    const h = title ? 26 : 18;
-    const x = (WW() - w) >> 1, y = HH() - h - 22;
-    W.block(ui, [x, y, w, h], T.BG_DEEP, T.PURPLE);
-    D.rect(ui, T.YELLOW, [x, y, w, h], 1);
-    const swing = [0, 1, 0, -1][ipmod(now * 6, 4)];
-    bell_icon(ui, x + 12 + swing, y + 9, T.YELLOW);
-    W.text(ui, line, T.FG, x + 24, y + 5);
-    if (title) tiny.text(ui, tiny.fit(title, WW() - 44), T.COMMENT, x + 24, y + 16);
-  }
-  V.draw_notice = draw_notice;
 
   // The buttons of a window (button_hint): each one with its function's colour.
   const HINT_H = 22;

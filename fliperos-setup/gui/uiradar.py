@@ -100,14 +100,16 @@ class Sonar:
         spec = None
         if on and r.notice is not None:
             spec = r.spec(self.game_title)
+        # local: o aviso da party de outro gabinete da rede local (uiflow, a
+        # mesma barra; ele espera o do SONAR sair).
+        lan_spec = getattr(getattr(self.be, "flow", None), "lan_spec", None)
         return {"available": bool(self.RADAR), "on": self.radar_cfg is True,
                 "lit": sorted(g for g, c in (r.counts or {}).items() if (c or {}).get("players", 0) > 0) if on else [],
-                "notice": spec}
+                "notice": spec, "local": lan_spec() if lan_spec is not None and not self.shot else None}
 
     def tick(self, now):
-        if self.radar is None:
-            return
-        self.radar_tick(now)
+        if self.radar is not None:
+            self.radar_tick(now)
         self.push()
 
     def push(self, force=False):

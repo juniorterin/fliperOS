@@ -683,6 +683,8 @@ class FrontendLinkTests(unittest.TestCase):
         link.parties_for.side_effect = lambda system, name: [p for p in parties if (p["system"], p["game"]) == (system, name)]
         link.parties.return_value = list(parties)
         link.netplay_of.side_effect = lambda system, name, players: felink.netplay_profile(system, name, players, 2, sets={"xmen"})
+        link.vertical = False
+        link.same_screen.side_effect = lambda p: felink.Link.same_screen(link, p)
         games = [{"Name": n, "Title": n, "_system": {"key": k}, "Players": pl}
                  for k, n, pl in (("mame", "sf2", "2"), ("model3", "scud", "1"), ("model3", "daytona2", "1"))]
         games.append({"Name": "xmen", "Title": "xmen", "_system": {"key": "retroarch/fbneo"}, "Players": "4"})
@@ -702,7 +704,7 @@ class FrontendLinkTests(unittest.TestCase):
                                    shot="x")
         fe.rebuild = lambda keep=None: self.fm.Frontend.rebuild(fe, keep)
         for name in ("popup_tiles", "link_profile", "overlay_act", "link_host", "link_join", "link_parties", "act",
-                     "popup_link_effect"):
+                     "popup_link_effect", "party_block", "lan_notice", "lan_tick", "lan_spec", "lan_join"):
             setattr(fe, name, lambda *a, name=name: getattr(self.fm.Frontend, name)(fe, *a))
         return fe
 
@@ -726,17 +728,17 @@ class FrontendLinkTests(unittest.TestCase):
         fe = self.stub([self.party()])
         self.assertEqual(self.kinds(fe, "scud"), ["play", "join", "new", "fav", "more"])
         join = fe.popup_tiles()[1]
-        self.assertEqual((join["label"], join["party"]["host_ip"]), ("JOIN LINK", "10.0.0.2"))
+        self.assertEqual((join["label"], join["party"]["host_ip"]), ("JOIN LOCAL LINK", "10.0.0.2"))
 
     def test_a_game_with_more_players_than_controls_offers_net_play(self):
         fe = self.stub()
         self.assertEqual(self.kinds(fe, "xmen"), ["play", "link", "fav", "more"])
         tile = fe.popup_tiles()[1]
-        self.assertEqual((tile["label"], tile["net"]), ("PARTY PLAY", True))
+        self.assertEqual((tile["label"], tile["net"]), ("LOCAL PARTY PLAY", True))
         party = dict(self.party(), game="xmen", system="retroarch/fbneo", max=4)
         fe2 = self.stub([party])
         self.assertEqual(self.kinds(fe2, "xmen"), ["play", "join", "new", "fav", "more"])
-        self.assertEqual([t["label"] for t in fe2.popup_tiles()[1:3]], ["JOIN PARTY", "NEW PARTY"])
+        self.assertEqual([t["label"] for t in fe2.popup_tiles()[1:3]], ["JOIN LOCAL PARTY", "NEW LOCAL PARTY"])
         # Este gabinete tem 2 controles: ocupa 2 jogadores, ou os que sobrarem.
         self.assertEqual([t["take"] for t in fe2.popup_tiles()[1:3]], [2, 2])
         fe2.link.parties_for.side_effect = lambda s, n: [dict(party, used=3)]
@@ -830,23 +832,112 @@ class FrontendLinkTests(unittest.TestCase):
         fe = self.stub([party])
         self.assertEqual(self.kinds(fe, "xmen"), ["play", "join", "new", "fav", "more"])
 
-    def test_a_new_party_elsewhere_rings_the_bell_once_with_the_cabinet_name(self):
-        fe = self.stub()
+    def notice_stub(self, parties):
+        fe = self.stub(parties)
         fe.fd.short_title = lambda g: g["Title"].upper()
         fe.link.role, fe.link.guest, fe.link.ident = None, None, "me"
+        fe.lan, fe.parties_seen = None, set()
+        fe.radar_notice_up = lambda: False
+        fe.in_link_party = lambda: False
+        held = {"start": None}
+        fe.input = types.SimpleNamespace(held=lambda a: held.get(a))
+        fe.say = lambda *a: None
+        joined = []
+        fe.link_join = lambda party, take=None: joined.append((fe.game()["Name"], party["party"]))
+        fe.rebuild()
+        return fe, held, joined
+
+    def test_a_new_party_elsewhere_rings_the_bell_once_with_the_cabinet_name(self):
+        fe, _, _ = self.notice_stub([])
         notify = lambda parties: self.fm.Frontend.notify_parties(fe, parties)
-        fe.notice, fe.parties_seen = None, set()
         notify([dict(self.party(), host="mango")])
-        self.assertEqual(fe.notice[:2], ("MANGO", "SCUD"))
-        fe.notice = None
+        self.assertEqual((fe.lan["name"], fe.lan["title"], fe.lan["net"]), ("MANGO", "SCUD", False))
+        fe.lan = None
         notify([dict(self.party(), host="mango")])          # a mesma: nao avisa de novo
-        self.assertIsNone(fe.notice)
+        self.assertIsNone(fe.lan)
         fe.link.role = "host"
         notify([dict(self.party(), party="me", host="mango")])   # a deste gabinete: nao avisa
-        self.assertIsNone(fe.notice)
+        self.assertIsNone(fe.lan)
         fe.link.role = None
         notify([dict(self.party(), party="q", game="outro", host="Panda bear of the north")])
-        self.assertEqual(fe.notice[:2], ("PANDA BEAR O", ""))
+        self.assertEqual((fe.lan["name"], fe.lan["title"], fe.lan["g"]), ("PANDA BEAR O", "OUTRO", None))
+
+    def test_the_notice_is_the_notification_bar_and_start_held_joins(self):
+        # O aviso de party/link de outro gabinete: a barra das notificacoes
+        # (onlinebar "local", a da conquista), HOLD START TO JOIN; cheia, o
+        # cursor vai para o jogo e entra (o JOIN).
+        import onlinebar
+        party = dict(self.party(), host="mango", link="scud")
+        fe, held, joined = self.notice_stub([party])
+        self.fm.Frontend.notify_parties(fe, [party])
+        spec = fe.lan_spec()
+        self.assertEqual((spec["kind"], spec["head"], spec["nick"], spec["tag"], spec["game"], spec["why"]),
+                         ("local", "LOCAL LINK", "MANGO", "", "SCUD", None))
+        now = time.monotonic()
+        held["start"] = 1.5
+        fe.lan_tick(now)
+        self.assertAlmostEqual(fe.lan["fill"], 0.5)
+        self.assertEqual(joined, [])
+        held["start"] = onlinebar.HOLD_SECONDS
+        fe.lan_tick(now)
+        self.assertEqual(joined, [("scud", "p")])
+        self.assertIsNone(fe.lan)
+        # Sem segurar, some depois de LAN_NOTICE s; com uma janela aberta, nao aparece.
+        held["start"] = None
+        fe.parties_seen = set()
+        self.fm.Frontend.notify_parties(fe, [party])
+        fe.overlay = "popup"
+        self.assertIsNone(fe.lan_spec())
+        fe.overlay = None
+        fe.lan_tick(now + self.fm.LAN_NOTICE + 1)
+        self.assertIsNone(fe.lan)
+        # A party de net play diz LOCAL PARTY.
+        net = dict(party, game="xmen", system="retroarch/fbneo", max=4, link="netplay", party="n")
+        fe2, _, _ = self.notice_stub([net])
+        self.fm.Frontend.notify_parties(fe2, [net])
+        self.assertEqual(fe2.lan_spec()["head"], "LOCAL PARTY")
+
+    def test_only_a_cabinet_with_the_same_monitor_orientation_can_join(self):
+        # O anfitriao em pe e este deitado (ou o contrario): o azulejo apagado
+        # com a orientacao dele, e o aviso sem o HOLD START (so a orientacao).
+        party = dict(self.party(), host="mango", vertical=True)
+        fe, held, joined = self.notice_stub([party])
+        self.assertEqual(self.kinds(fe, "scud"), ["play", "closed", "new", "fav", "more"])
+        self.assertEqual(fe.popup_tiles()[1]["label"], "VERTICAL MONITOR")
+        self.fm.Frontend.notify_parties(fe, [party])
+        held["start"] = 5.0
+        fe.lan_tick(time.monotonic())
+        self.assertEqual((fe.lan_spec()["why"], fe.lan["fill"], joined), ("VERTICAL MONITOR", 0.0, []))
+        # Os dois em pe: entra.
+        fe.link.vertical = True
+        self.assertEqual(self.kinds(fe, "scud"), ["play", "join", "new", "fav", "more"])
+        fe.lan_tick(time.monotonic())
+        self.assertEqual(joined, [("scud", "p")])
+        # Em pe aqui e deitado la: HORIZONTAL MONITOR.
+        self.assertEqual(fe.party_block(dict(party, vertical=False)), "HORIZONTAL MONITOR")
+        # Sem o jogo na lista: o aviso diz e nao entra.
+        fe.parties_seen = set()
+        other = dict(party, game="outro", party="q")
+        fe.link.parties.return_value = [other]
+        self.fm.Frontend.notify_parties(fe, [other])
+        fe.lan_tick(time.monotonic())
+        self.assertEqual(fe.lan_spec()["why"], "NOT IN YOUR LIST")
+
+    def test_the_presence_says_the_monitor_orientation(self):
+        table = [{"id": "a", "name": "A", "ip": "10.0.0.1", "party": "a", "slot": 1, "game": "scud", "link": "scud",
+                  "max": 2, "state": "lobby", "vertical": 1},
+                 {"id": "b", "name": "B", "ip": "10.0.0.2", "party": "b", "slot": 1, "game": "scud", "link": "scud",
+                  "max": 2, "state": "lobby"}]
+        self.assertEqual([p["vertical"] for p in felink.parties(table)], [True, False])
+        link = felink.Link(tempfile.mkdtemp(), wire=None, ident="me")
+        link.presence = mock.Mock()
+        link.say()
+        self.assertIsNone(link.presence.say.call_args.kwargs["vertical"])
+        link.vertical = True
+        link.say()
+        self.assertEqual(link.presence.say.call_args.kwargs["vertical"], 1)
+        self.assertFalse(link.same_screen({"vertical": False}))
+        self.assertTrue(link.same_screen({"vertical": True}))
 
     def test_a_party_of_a_game_this_cabinet_does_not_have_adds_no_row(self):
         party = dict(self.party(), game="outrogame")
@@ -859,7 +950,7 @@ class FrontendLinkTests(unittest.TestCase):
         mark = lambda name: self.fm.Frontend.link_mark(fe, next(g for g in fe.games if g["Name"] == name))
         fe.link.others.return_value = True
         self.assertEqual((mark("scud"), mark("xmen"), mark("sf2")), (False, False, None))
-        # Sozinho na rede: nem o globo nem os dois controles, e o menu sem o LINK PLAY.
+        # Sozinho na rede: nem o globo nem os dois controles, e o menu sem o LOCAL LINK PLAY.
         fe.link.others.return_value = False
         self.assertEqual((mark("scud"), mark("xmen")), (None, None))
         self.assertEqual(self.kinds(fe, "scud"), ["play", "fav", "more"])

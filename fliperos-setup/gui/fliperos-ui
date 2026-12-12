@@ -1810,8 +1810,8 @@ class Backend:
                 # teclas sao dela; a pagina so desenha.
                 self.flow.act(a)
                 self.flow.push()
-            elif a == "start" and self.sonar.radar_spec() is not None:
-                pass                # o START e do aviso do SONAR (segurar: o Matchmaker entra na party)
+            elif a == "start" and (self.sonar.radar_spec() is not None or self.flow.lan_spec() is not None):
+                pass                # o START e do aviso (segurar: entra na party do SONAR ou da rede local)
             elif a in ACTIONS or a in ("esc", "delete", "backspace") or a.startswith("char:"):
                 if a == "coin" and self.launcher.commercial:
                     # O modo comercial: a ficha soma o tempo dela (o frontend.json).

@@ -41,7 +41,7 @@ here for the rest.
 - **Other cabinets**: with a network cable to other FliperOS cabinets, the
   games being played on them come first in the list (ON THE NETWORK), each
   game that links or parties gets a mark, and the game menu adds JOIN, NEW,
-  LINK PLAY or PARTY PLAY (left/right picks the players this cabinet brings).
+  LOCAL LINK PLAY or LOCAL PARTY PLAY (left/right picks the players this cabinet brings).
 - **Discs and cartridges**: down on the system banner opens the DRIVES box;
   button 1 reads the disc in a drive, or the Open Source Cartridge Reader.
 - **FliperOS's own screens**: the link's waiting room, the copy of a game

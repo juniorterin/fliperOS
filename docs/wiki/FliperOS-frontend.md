@@ -73,7 +73,7 @@ A game missing some art (screenshot, cover, marquee, logo or video) gets it scra
 | Item | What it does |
 | --- | --- |
 | **PLAY** | Opens the game |
-| **LINK PLAY** / **PARTY PLAY** | Plays with other cabinets on the local network, for the games that have it ([Linked cabinets](Linked-cabinets.md)) |
+| **LOCAL LINK PLAY** / **LOCAL PARTY PLAY** | Plays with other cabinets on the local network, for the games that have it ([Linked cabinets](Linked-cabinets.md)) |
 | **FAVOURITE** | Marks or unmarks it (also button 4 in the list) |
 | **ACHIEVEMENTS** (a trophy) | The game's achievements, the ones you have first ([RetroAchievements](RetroAchievements.md#in-the-game-list)) |
 | **+** | The game's information, in two pages |

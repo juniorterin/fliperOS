@@ -6504,24 +6504,6 @@ def bell_icon(ui, cx, cy, c):
     pygame.draw.line(ui, T.BG_DEEP, (cx - 2, cy - 3), (cx - 3, cy + 1))
 
 
-def draw_notice(ui, name, title, now):
-    """O aviso embaixo de que outro gabinete abriu uma party ou um link: o
-    sininho (balancando) a esquerda, "NOME IS PLAYING" e, se o jogo esta na
-    lista, o nome dele em letra pequena. O nome do gabinete tem ate 12 letras
-    (felink.NAME_MAX): cabe em pe, com 240 de largura."""
-    line = "%s IS PLAYING" % name
-    w = max(W.width(line), tiny.width(tiny.fit(title, WW - 44)) if title else 0) + 32
-    h = 26 if title else 18
-    x, y = (WW - w) // 2, HH - h - 22
-    W.block(ui, (x, y, w, h), T.BG_DEEP, T.PURPLE)
-    pygame.draw.rect(ui, T.YELLOW, (x, y, w, h), 1)
-    swing = (0, 1, 0, -1)[int(now * 6) % 4]
-    bell_icon(ui, x + 12 + swing, y + 9, T.YELLOW)
-    W.text(ui, line, T.FG, x + 24, y + 5)
-    if title:
-        tiny.text(ui, tiny.fit(title, WW - 44), T.COMMENT, x + 24, y + 16)
-
-
 # ── A midia fisica (gui/femedia.py) ────────────────────────────────
 # A fileira PHYSICAL MEDIA debaixo da tira de romlists (um azulejo por
 # drive de CD/DVD e o OSCR), o aviso enquanto o disco e lido, o cartao do
@@ -7104,12 +7086,12 @@ def draw_top(fe, back, now, t):
         top = pygame.Surface((WW, HH), pygame.SRCALPHA)
         draw_toast(top, fe.toast[0])
         back.blit(top, (0, 0))
-    notice = getattr(fe, "notice", None)
-    if notice and now < notice[2]:
-        top = pygame.Surface((WW, HH), pygame.SRCALPHA)
-        draw_notice(top, notice[0], notice[1], now)
-        back.blit(top, (0, 0))
+    # Os avisos: a barra das notificacoes (onlinebar, a da conquista do
+    # RetroAchievements). O do SONAR vem primeiro; o da party de outro
+    # gabinete da rede local (lan_spec) espera ele sair.
     radar_spec = fe.radar_spec() if hasattr(fe, "radar_spec") else None
+    if not radar_spec and hasattr(fe, "lan_spec"):
+        radar_spec = fe.lan_spec()
     if radar_spec:
         top = pygame.Surface((WW, HH), pygame.SRCALPHA)
         draw_radar_notice(fe, top, radar_spec, now)
@@ -7121,7 +7103,7 @@ def draw_top(fe, back, now, t):
         # nao aparece, nem a que ja estava na tela.
         playing = None
     if playing and playing[1] is None:
-        if o or (notice and now < notice[2]) or radar_spec:
+        if o or radar_spec:
             # Com o guia ou um dialogo na tela a barra espera: ela aparece
             # (e comeca a contar) so depois que tudo fecha.
             playing = None
@@ -7130,10 +7112,8 @@ def draw_top(fe, back, now, t):
             # este quadro leu: o primeiro depois de um jogo e lento e nao gasta a barra.
             playing = fe.nowplaying = (playing[0], time.monotonic())
     if playing and now - playing[1] < music_seconds(playing[0]) + MUSIC_LEAVE:
-        # Acima do aviso de party, quando os dois aparecem juntos.
         top = pygame.Surface((WW, HH), pygame.SRCALPHA)
-        shift = 30 if notice and now < notice[2] else 0
-        draw_music_bar(top, playing[0], max(0.0, now - playing[1]), HH - 50 - shift)
+        draw_music_bar(top, playing[0], max(0.0, now - playing[1]), HH - 50)
         back.blit(top, (0, 0))
     if o == "popup":
         popup_tvoff(fe, back, now)     # o PLAY apertado: a tela desliga como uma TV (por ultimo)

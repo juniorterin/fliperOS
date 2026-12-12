@@ -82,6 +82,7 @@ PICK_WAIT = 0.6
 RIBBON_HOLD, RIBBON_FADE = 0.8, 0.25
 # Quanto tempo fica o aviso de que outro gabinete abriu uma party ou um link.
 NOTICE = 6.0
+LAN_NOTICE = 15.0          # o aviso da party de outro gabinete (o mesmo tempo do SONAR: da para segurar START)
 # Um jogo sem video e sem imagem, com o cursor parado nele por este tempo,
 # ganha o scrape sozinho (as informacoes, as imagens e o video, nas pastas de
 # ~/media).
@@ -643,6 +644,8 @@ class Frontend:
         felink.NONBLOCKING = True
         felink.warm_scans()
         self.link = felink.Link(fedata.web.player_home(), wire=None if self.shot else False)
+        self.link.vertical = bool(self.T.VERTICAL)     # (so se entra numa party com o monitor igual)
+        self.lan = None            # o aviso de party/link de outro gabinete (lan_tick, lan_spec)
         self.link_game = None      # o jogo da festa (a sala e a copia dos arquivos)
         self.link_sig = ()         # o que a rede mostra, para refazer a lista quando muda
         # O aviso embaixo, com o sininho, quando outro gabinete abre uma party
@@ -2507,22 +2510,21 @@ class Frontend:
         prof = self.link_profile(g)
         if prof and self.link.others():
             net = bool(prof.get("netplay"))
-            # "Party", e nao "net play": e so na rede local, nada de Internet.
-            word = ("PARTY", "PARTY PLAY") if net else ("LINK", "LINK PLAY")
+            # LOCAL: so na rede local (o online e o SONAR e o Matchmaker).
+            word = ("LOCAL PARTY", "LOCAL PARTY PLAY") if net else ("LOCAL LINK", "LOCAL LINK PLAY")
             parties = self.link.parties_for(g["_system"]["key"], g["Name"])
             # Os jogadores que este gabinete fornece: ate um por controle (most);
             # o escolhido na linha de baixo (ov["take"]) vale para todos os azulejos.
             local = self.link.max_take(prof)
             pick = (self.ov or {}).get("take") if self.overlay == "popup" else None
             for p in parties:
-                if self.felink.joinable(p):
+                if self.party_block(p) is None:
                     most = max(1, min(local, (p["max"] or 0) - p["used"]))
                     tiles.append({"kind": "join", "label": "JOIN " + word[0], "party": p, "lit": True, "net": net,
                                   "most": most, "take": min(pick or most, most)})
             for p in parties:
-                if not self.felink.joinable(p):
-                    tiles.append({"kind": "closed", "label": "STARTED" if p["state"] == "playing" else "FULL",
-                                  "party": p, "lit": True, "net": net})
+                if self.party_block(p) is not None:
+                    tiles.append({"kind": "closed", "label": self.party_block(p), "party": p, "lit": True, "net": net})
             tiles.append({"kind": "new" if parties else "link", "label": "NEW " + word[0] if parties else word[1],
                           "max": prof["max"], "lit": False, "net": net, "most": min(local, prof["max"]),
                           "take": min(pick or local, local, prof["max"])})
@@ -2534,6 +2536,16 @@ class Frontend:
             tiles.append({"kind": "cheevos", "label": "ACHIEVEMENTS"})
         tiles.append({"kind": "more", "label": "MORE"})
         return tiles
+
+    def party_block(self, p):
+        """Por que nao da para entrar na party p de outro gabinete (o texto do
+        azulejo apagado e do aviso), ou None. O monitor na outra orientacao
+        vem primeiro: o jogo dele nao abre igual neste."""
+        if not self.link.same_screen(p):
+            return "VERTICAL MONITOR" if p.get("vertical") else "HORIZONTAL MONITOR"
+        if not self.felink.joinable(p):
+            return "STARTED" if p["state"] == "playing" else "FULL"
+        return None
 
     def link_files(self, g):
         """Os arquivos do jogo que a festa serve a quem entra sem eles: o do
@@ -2555,7 +2567,7 @@ class Frontend:
         g = self.game()
         prof = self.link_profile(g)
         if not self.link.host_game(prof, g["_system"]["key"], g["Name"], self.link_files(g), self.link_rom(g), take=take):
-            self.say(self.link.message or "CANNOT OPEN THE PARTY", 3)
+            self.say(self.link.message or "CANNOT OPEN THE LOCAL PARTY", 3)
             return
         self.link_game = g
         self.overlay, self.ov = "lobby", {}
@@ -2646,12 +2658,13 @@ class Frontend:
         elif r == "closed":
             link.leave()
             self.overlay = None
-            self.say("THE PARTY CLOSED", 3)
+            self.say("THE LOCAL PARTY CLOSED", 3)
 
     def notify_parties(self, parties):
-        """Uma party ou um link novo de outro gabinete: o aviso "NOME IS
-        PLAYING" embaixo, com o sininho, por NOTICE segundos (com o jogo, se
-        esta na lista aberta). A deste gabinete (anfitriao ou convidado) nao
+        """Uma party ou um link novo de outro gabinete: o aviso embaixo, a barra
+        das notificacoes (onlinebar "local": o sininho, LOCAL PARTY ou LOCAL
+        LINK, o gabinete e o jogo), por LAN_NOTICE segundos; segurando START
+        entra nela (lan_tick). A deste gabinete (anfitriao ou convidado) nao
         avisa."""
         link = self.link
         mine = link.ident if link.role == "host" else ((link.guest.party or {}).get("party") if link.guest else None)
@@ -2665,11 +2678,68 @@ class Frontend:
             want = (self.felink.emulator_key(p["system"]), p["game"])
             g = next((g for g in self.filtered()
                       if (g["_system"].get("emu") or g["_system"]["key"], g["Name"]) == want), None)
-            title = self.fd.short_title(g) if g else ""
             name = self.felink.clean_name(p["host"]) or "A CABINET"
-            self.notice = (name, title, time.monotonic() + NOTICE)
+            self.lan_notice(p, name, self.fd.short_title(g) if g else "", g)
         # As que acabaram saem: a mesma maquina abrindo outra avisa de novo.
         self.parties_seen = ids
+
+    def lan_notice(self, p, name, title, g):
+        """O aviso da party p (g: o jogo na lista aberta, ou None)."""
+        self.lan = {"party": p["party"], "net": p.get("link") == "netplay", "name": name,
+                    "title": title or str(p.get("game") or "").upper(), "g": g, "why": None, "fill": 0.0,
+                    "held": None, "until": time.monotonic() + LAN_NOTICE, "wall": time.time()}
+
+    def lan_tick(self, now):
+        """O aviso da party de outro gabinete: o motivo de nao dar para entrar
+        (party_block, ou o jogo fora da lista), o START segurado (a linha
+        enche; cheia, entra: lan_join) e a hora de sumir. Some tambem quando a
+        party acaba ou este gabinete entra numa."""
+        import onlinebar
+        lan = self.lan
+        if lan is None:
+            return
+        p = next((p for p in self.link.parties() if p["party"] == lan["party"]), None) \
+            if self.link.available() else None
+        if p is None or self.in_link_party():
+            self.lan = None
+            return
+        lan["why"] = self.party_block(p) or (None if lan["g"] else "NOT IN YOUR LIST")
+        held = None
+        if not lan["why"] and self.lan_spec() is not None:
+            held = self.input.held("start")
+        lan["fill"] = 0.0 if held is None else min(1.0, held / onlinebar.HOLD_SECONDS)
+        lan["held"] = None if held is None else time.time() - held
+        if lan["fill"] >= 1.0:
+            self.lan = None
+            self.lan_join(lan, p)
+        elif now >= lan["until"] and lan["fill"] <= 0:
+            self.lan = None
+
+    def lan_spec(self):
+        """A barra do aviso (onlinebar.local_state), ou None: sem aviso, com
+        uma janela aberta ou com o aviso do SONAR na tela (ele vem primeiro)."""
+        import onlinebar
+        lan = getattr(self, "lan", None)
+        if lan is None or self.overlay or self.radar_notice_up():
+            return None
+        return onlinebar.local_state(lan["party"], lan["net"], lan["name"], lan["title"], lan["fill"],
+                                     since=lan["wall"], held=lan["held"], why=lan["why"])
+
+    def radar_notice_up(self):
+        return self.radar_spec() is not None
+
+    def lan_join(self, lan, p):
+        """START cheio no aviso: o cursor vai para o jogo e entra na party (o JOIN)."""
+        g = lan["g"]
+        key = (g["_system"]["key"], g["Name"])
+        at = next((i for i, (g0, _, extra) in enumerate(self.rows)
+                   if g0 is not None and (g0["_system"]["key"], g0["Name"]) == key and not self.fd.group_item(extra)),
+                  None)
+        if at is None:
+            self.say("NOT IN YOUR LIST", 2)
+            return
+        self.cursor = at
+        self.link_join(p)
 
     def launch_link(self):
         """A festa chegou na hora: o jogo abre com o comando, a NVRAM e o ini
@@ -4013,8 +4083,8 @@ class Frontend:
                 # pessoa estava e vale ali, no primeiro aperto.
                 self.attract_next = None
                 self.attract_restore()
-            if self.radar_spec() is not None:
-                acts = [a for a in acts if a != "start"]     # o START e do aviso do radar (segurar)
+            if self.radar_spec() is not None or self.lan_spec() is not None:
+                acts = [a for a in acts if a != "start"]     # o START e do aviso (segurar)
             for a in acts:
                 self.sfx_for(a)
                 r = self.act(a)
@@ -4044,6 +4114,7 @@ class Frontend:
             self.tick(now)
             self.sound_tick(now)
             self.link_tick(now)
+            self.lan_tick(now)
             self.radar_tick(now)
             self.capture_tick(now)
             # O tempo do modo comercial acabou aqui no frontend.

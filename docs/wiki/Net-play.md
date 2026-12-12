@@ -14,11 +14,11 @@ Some games have more players than a cabinet has controls: X-Men has four players
 
 Every cabinet of the party needs the same game file.
 
-In the frontend such a game has a **PARTY PLAY** tile in its menu, with a row of player icons. The lit ones are the players this cabinet takes. The other cabinets see **JOIN PARTY**, with the name of the cabinet that opened it.
+In the frontend such a game has a **LOCAL PARTY PLAY** tile in its menu, with a row of player icons. The lit ones are the players this cabinet takes. The other cabinets see **JOIN LOCAL PARTY**, with the name of the cabinet that opened it.
 
-**Each cabinet takes as many players as it has controls configured** (see [Controls](Controls.md)), so two cabinets with two controls fill the four players of X-Men. To give fewer (two controls, but only one person playing), press down on the PARTY PLAY or JOIN PARTY tile: blinking arrows appear beside the player icons, and left or right picks how many this cabinet gives. Up goes back to the tiles.
+**Each cabinet takes as many players as it has controls configured** (see [Controls](Controls.md)), so two cabinets with two controls fill the four players of X-Men. To give fewer (two controls, but only one person playing), press down on the LOCAL PARTY PLAY or JOIN LOCAL PARTY tile: blinking arrows appear beside the player icons, and left or right picks how many this cabinet gives. Up goes back to the tiles.
 
-**In a RetroArch party nobody waits.** The cabinet that opens it goes into the game after the three-second count, alone, and the others join the game while it runs: JOIN PARTY copies the game if it is missing and opens it at once, connected to the first cabinet, on the first free players. A cabinet that closes its game frees its players for the next one. The party ends when the first cabinet closes the game. Flycast's GGPO, GroovyMAME and Dolphin need every cabinet at the start, so their parties still wait in the room: GGPO and GroovyMAME start when every player has an owner or the first cabinet presses START, Dolphin the same way.
+**In a RetroArch party nobody waits.** The cabinet that opens it goes into the game after the three-second count, alone, and the others join the game while it runs: JOIN LOCAL PARTY copies the game if it is missing and opens it at once, connected to the first cabinet, on the first free players. A cabinet that closes its game frees its players for the next one. The party ends when the first cabinet closes the game. Flycast's GGPO, GroovyMAME and Dolphin need every cabinet at the start, so their parties still wait in the room: GGPO and GroovyMAME start when every player has an owner or the first cabinet presses START, Dolphin the same way.
 
 Only the network cable is used. The public lobby, the relay and the NAT traversal of RetroArch are off, and so are the UPnP of Flycast and Dolphin and Dolphin's traversal server. The party's own ports are UDP 55436 (who plays what), TCP 55437 (the party) and TCP 55438 (the game's files). RetroArch's net play is on TCP 55435, Flycast's GGPO on UDP 19713, Dolphin's net play on TCP 2626, GroovyMAME's lockstep on UDP 55441 to 55444 (55440 plus the cabinet's number).
 
@@ -88,7 +88,7 @@ Dolphin opens net play only from its windows, so FliperOS builds it with a patch
 
 The address, port and nickname go in with `-C Dolphin.NetPlay.*`: direct connection (no traversal server), no UPnP, TCP port 2626, buffer 2. Dolphin is opened with `-b`, so it closes when the game ends or the connection drops, and the frontend comes back.
 
-Each cabinet plays with its controller 1, in the order the cabinets joined: the host is player 1. The frontend offers it only when the installed Dolphin has the patch (the ISO build applies it); an older Dolphin gets no PARTY PLAY tile.
+Each cabinet plays with its controller 1, in the order the cabinets joined: the host is player 1. The frontend offers it only when the installed Dolphin has the patch (the ISO build applies it); an older Dolphin gets no LOCAL PARTY PLAY tile.
 
 ## Latency of net play
 

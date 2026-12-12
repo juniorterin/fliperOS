@@ -24203,7 +24203,7 @@ class FrontendLinkMotionTests(unittest.TestCase):
     globo do link gira, as vagas do party enchem, as fileiras de gabinetes e de
     jogadores animam, e apertar um azulejo toca a animacao antes do efeito."""
     GUI = ROOT / "fliperos-setup/gui"
-    TILES = [{"kind": "play", "label": "PLAY"}, {"kind": "join", "label": "JOIN LINK", "lit": True, "net": False,
+    TILES = [{"kind": "play", "label": "PLAY"}, {"kind": "join", "label": "JOIN LOCAL LINK", "lit": True, "net": False,
                                                  "party": {"party": "p", "used": 2, "max": 8, "host": "A"}},
              {"kind": "fav", "label": "FAVOURITE"}, {"kind": "more", "label": "MORE"}]
 
@@ -32060,7 +32060,11 @@ class OsdTests(unittest.TestCase):
         join = onlinebar.join_state('p1', True, 'MANGO', 'a7k2', 'STREET FIGHTER II: CHAMPION EDITION', 0.5, since=0)
         party = onlinebar.join_state('p2', False, 'MANGO', 'a7k2', 'X-MEN', 0.0, since=0)
         update = onlinebar.update_state(141, since=0)
+        # O aviso da party de outro gabinete da rede local (o sininho), com e sem como entrar.
+        local = onlinebar.local_state('p3', True, 'SALA', "Street Fighter II': Champion Edition", 0.5, since=0)
+        other = onlinebar.local_state('p4', False, 'GARAGEM', 'Daytona USA', 0.5, since=0, why='VERTICAL MONITOR')
         self.assertEqual((join['head'], party['head']), ('DUEL IN A FAVOURITE', 'PARTY IN A FAVOURITE'))
+        self.assertEqual((local['head'], other['head'], other['fill'], other['held']), ('LOCAL PARTY', 'LOCAL LINK', 0.0, None))
         try:
             for orient, frame in (('', (256, 224)), ('', (160, 144)), ('', (384, 224)), ('', (2560, 240)),
                                   ('vertical-cw', (256, 224))):
@@ -32069,7 +32073,7 @@ class OsdTests(unittest.TestCase):
                 painter.size = ((h, w) if orient else (w, h)) if (w, h) != (320, 240) else None
                 try:
                     W, H = painter.area()
-                    for spec in (wait, join, party, update):
+                    for spec in (wait, join, party, update, local, other):
                         box = painter.online_bar(spec, 1.0).get_bounding_rect()
                         self.assertGreater(box.width, W // 2, (frame, spec['kind']))
                         self.assertLessEqual(box.right, W, frame)

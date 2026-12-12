@@ -68,7 +68,7 @@ let ctx = { items: [], at: 0, busy: false, game: null };
 export async function openGameMenu(g) {
   if (!g) return;
   const items = await fliperos.menu.items(g);     // PLAY, FAVOURITE, ACHIEVEMENTS, MORE
-  // With another cabinet on the network: JOIN, NEW, LINK PLAY or PARTY PLAY after PLAY (js/link.js).
+  // With another cabinet on the network: JOIN, NEW, LOCAL LINK PLAY or LOCAL PARTY PLAY after PLAY (js/link.js).
   items.splice(1, 0, ...(await linkItems(g)));
   if (game() !== g || S.box) return;
   ctx = { items, at: 0, busy: false, game: g };

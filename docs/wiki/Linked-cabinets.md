@@ -4,7 +4,7 @@ Some arcade games were built to be played on several machines at once: racing ca
 
 This page lists those games, how the link works in each emulator FliperOS ships, and what each game needs to start: how many cabinets, how many players and screens, whether one cabinet must be master, and whether you tell the game how many cabinets there are.
 
-**The FliperOS frontend does link play for six games on its own**: Daytona USA, Scud Race, Daytona USA 2, Dirt Devils, Club Kart: European Session and the Super Street Fighter II Tournament Battle. A green globe marks them in the list, the game menu offers LINK PLAY or JOIN LINK, and a waiting room starts the machines in the right order with the right NVRAM. It uses the **network cable only** (never Wi-Fi) and needs the cabinets on the same network.
+**The FliperOS frontend does link play for six games on its own**: Daytona USA, Scud Race, Daytona USA 2, Dirt Devils, Club Kart: European Session and the Super Street Fighter II Tournament Battle. A green globe marks them in the list, the game menu offers LOCAL LINK PLAY or JOIN LOCAL LINK, and a waiting room starts the machines in the right order with the right NVRAM. It uses the **network cable only** (never Wi-Fi) and needs the cabinets on the same network.
 
 Games of a RetroArch core that does net play, with more players than a cabinet has controls, the NAOMI and Atomiswave games of Flycast (GGPO, up to four players on two to four cabinets) and the MAME games of GroovyMAME (lockstep, every player of the game) get **party play** in the same menu: see [Party and net play](Net-play.md). The frontend calls it a party, not net play, because it only runs on your local network, never over the internet.
 

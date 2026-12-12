@@ -80,7 +80,7 @@
       mediaUrl(game, kind) { return sdk.library.media(game, kind); },
       cheevos(g) { return this.cheevos_ && this.cheevos_.total ? this.cheevos_ : null; },
       // The link tiles (fliperos.link.options: JOIN, STARTED/FULL, NEW, LINK
-      // PLAY or PARTY PLAY) after PLAY; ov.take is the players picked below.
+      // PLAY or LOCAL PARTY PLAY) after PLAY; ov.take is the players picked below.
       link_tiles: [],
       popup_tiles() {
         const g = this.game();
@@ -355,7 +355,7 @@
     else if (a === "b2" || a === "esc") close();
   }
 
-  // A link tile's effect: open the party (LINK PLAY, NEW) or join one (JOIN):
+  // A link tile's effect: open the party (LOCAL LINK PLAY, NEW) or join one (JOIN):
   // the menu closes and FliperOS shows the waiting room (fliperos.flow);
   // STARTED/FULL only says so (the menu stays).
   function linkEffect(kind) {

@@ -433,6 +433,7 @@ def parties(table):
         if rec.get("slot") == 1:
             p["host_ip"], p["host"] = rec.get("ip"), rec.get("name")
             p["max"], p["state"], p["open"] = rec.get("max"), rec.get("state"), bool(rec.get("open"))
+            p["vertical"] = bool(rec.get("vertical"))
         if rec.get("slot"):
             p["numbers"].append(rec["slot"])
             p["slots"] += rec.get("take") or 1
@@ -1955,6 +1956,9 @@ class Link:
         self.clock = clock
         self.presence = None
         self.checked = clock()
+        # O monitor em pe (theme.VERTICAL): vai no que este gabinete diz, e so
+        # se entra na party de um gabinete com a mesma orientacao (same_screen).
+        self.vertical = False
         self.reset()
 
     @property
@@ -1998,7 +2002,7 @@ class Link:
         except OSError:
             self.presence = None
             return False
-        self.presence.say(state="idle")
+        self.presence.say(state="idle", vertical=1 if self.vertical else None)
         return True
 
     def stop(self):
@@ -2041,6 +2045,11 @@ class Link:
     def parties(self):
         return parties(self.table())
 
+    def same_screen(self, party):
+        """O anfitriao da party tem o monitor na mesma orientacao que este
+        gabinete (deitado ou em pe): so assim se entra no jogo dele."""
+        return bool(party.get("vertical")) == bool(self.vertical)
+
     def parties_for(self, system_key, name):
         """As festas do jogo. Uma pasta de core do RetroArch e um sistema
         inteiro (o "sonic" do Mega Drive nao e o do FBNeo); as outras valem
@@ -2061,8 +2070,10 @@ class Link:
         """Diz na rede o que este gabinete faz (ou que nao faz nada)."""
         if not self.presence:
             return
+        vertical = 1 if self.vertical else None
         if not self.role:
-            self.presence.say(game=None, system=None, link=None, party=None, slot=None, max=None, state="idle")
+            self.presence.say(game=None, system=None, link=None, party=None, slot=None, max=None, state="idle",
+                              vertical=vertical)
             return
         state = "playing" if self.plan else "lobby"
         host = self.party
@@ -2071,7 +2082,7 @@ class Link:
         self.presence.say(game=self.game, system=emulator_key(self.system), link=self.profile["id"],
                           party=host.ident if host else self.guest.party["party"], slot=self.number or 1,
                           take=self.take, max=self.profile["players"] if self.profile.get("netplay") else self.profile["max"],
-                          state=state, open=1 if late else None)
+                          state=state, open=1 if late else None, vertical=vertical)
 
     def max_take(self, profile):
         """Quantos jogadores este gabinete pode ocupar: no net play, um por

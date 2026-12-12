@@ -351,8 +351,8 @@
     if (!SW.network) return [];
     const out = [];
     netState().parties.filter(p => p.game === id).forEach(p => out.push(p.closed ? { kind: "closed", label: "STARTED", party: p, net: p.net, most: 1 }
-      : { kind: "join", label: "JOIN", party: p, net: p.net, most: 2 }));
-    out.push({ kind: "host", label: out.length ? "NEW" : "LINK PLAY", net: false, most: 1 });
+      : { kind: "join", label: p.net ? "JOIN LOCAL PARTY" : "JOIN LOCAL LINK", party: p, net: p.net, most: 2 }));
+    out.push({ kind: "host", label: out.length ? "NEW LOCAL LINK" : "LOCAL LINK PLAY", net: false, most: 1 });
     return out;
   }
   function devices() {

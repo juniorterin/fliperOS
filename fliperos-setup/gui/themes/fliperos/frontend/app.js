@@ -1126,7 +1126,8 @@
     fe.radar_available = !!st.available;
     fe.radar_on = !!st.on;
     fe.radar_lit = new Set(st.lit || []);
-    fe.radar_notice = SHOT ? null : st.notice || null;
+    // (st.local: a party of a cabinet on the local network, the same bar)
+    fe.radar_notice = SHOT ? null : st.notice || st.local || null;
     if (fliperos.boot) fliperos.boot.radar = st;
   }
   fliperos.on("radar", setRadar);

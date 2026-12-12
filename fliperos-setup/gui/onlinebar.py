@@ -9,6 +9,12 @@
 #   favorito. No circulo a estrela, com o aro da conquista; em cima PARTY (ou
 #   DUEL) IN A FAVOURITE e HOLD START TO JOIN, embaixo quem abriu e o jogo; a
 #   linha de baixo enche segurando START (HOLD_SECONDS) e entra.
+# - "local": outro gabinete da rede local abriu uma party ou um link (o
+#   frontend). No circulo o sininho, com o aro da conquista; em cima LOCAL
+#   PARTY (ou LOCAL LINK) e HOLD START TO JOIN, embaixo o nome do gabinete e o
+#   jogo; segurando START a linha enche e entra. Sem como entrar (o monitor na
+#   outra orientacao, a party cheia ou comecada, o jogo fora da lista), o
+#   motivo no lugar do HOLD START e nada de linha.
 # - "update": saiu um update do FliperOS com o Matchmaker num jogo (a espera ou
 #   a partida). No circulo a seta, com o aro laranja; em cima FliperOS UPDATE
 #   N IS OUT e AFTER THIS GAME, embaixo que o Matchmaker atualiza na volta.
@@ -268,6 +274,15 @@ def join_state(notice_id, duel, nick, tag, game, fill=0.0, since=None, held=None
             "since": time.time() if since is None else since, "held": held}
 
 
+def local_state(party_id, net, name, game, fill=0.0, since=None, held=None, why=None):
+    """O aviso de uma party (net) ou de um link de outro gabinete da rede
+    local. why: o motivo de nao dar para entrar (OTHER ORIENTATION, FULL...):
+    sem ele, HOLD START TO JOIN e a linha que enche."""
+    return {"kind": "local", "id": party_id, "head": "LOCAL PARTY" if net else "LOCAL LINK",
+            "nick": name, "tag": "", "game": game, "fill": 0.0 if why else max(0.0, min(1.0, fill)),
+            "since": time.time() if since is None else since, "held": None if why else held, "why": why}
+
+
 def update_state(need, since=None):
     """O aviso do update N no jogo: o Matchmaker atualiza quando o jogo fechar."""
     return {"kind": "update", "head": "FliperOS UPDATE %d IS OUT" % need, "need": need,
@@ -298,7 +313,7 @@ def shown(spec, now=None):
         now = time.time() if now is None else now
         default = WAIT_SHOW if spec.get("kind") == "wait" else UPDATE_SHOW
         return now - float(spec.get("since") or 0) < float(spec.get("show") or default)
-    return spec.get("kind") == "join"
+    return spec.get("kind") in ("join", "local")
 
 
 # ── O desenho (pygame) ──
@@ -429,6 +444,9 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
     else:
         fill = fill_of(spec, wall)
         side = "JOINING..." if fill >= 1 else "HOLD START TO JOIN"
+    why = str(spec.get("why") or "")
+    if why:
+        fill, side = 0.0, why
     head = str(spec.get("head") or "")
     accent = t.GREEN if wait else t.ORANGE if update else t.YELLOW
     surface.set_clip(pg.Rect(tx, y0 + 1, max(0, aw), height - 2))
@@ -441,7 +459,8 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
         parts = [(str(spec.get("text") or ""), t.FG)]
     else:
         nick = str(spec.get("nick") or "").upper()
-        parts = [(nick, t.YELLOW), ("#" + str(spec.get("tag") or ""), _fade(t.YELLOW, t.BG_DEEP, 0.55)),
+        tag = str(spec.get("tag") or "")
+        parts = [(nick, t.YELLOW), ("#" + tag if tag else "", _fade(t.YELLOW, t.BG_DEEP, 0.55)),
                  ("  " + str(spec.get("game") or ""), t.CYAN)]
     imgs = []
     for text, color in parts:
@@ -462,7 +481,7 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
     # O que nao cabe corre (nunca cortado): parado SCROLL_HOLD s, ate o fim,
     # parado, e volta.
     surface.blit(line, (tx - scroll_offset(line.get_width() - aw, now), y0 + (8 if small else 12)))
-    if not wait and not update:
+    if not wait and not update and not why:
         # A linha de START: enche da esquerda enquanto se segura.
         ly = y0 + height - 3
         surface.fill(t.LINE + (255,), (tx, ly, max(0, aw), 1))
@@ -488,10 +507,23 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
         radar(pg, surface, round(cx), round(cy), 5 if small else 8, now * 2 * math.pi / RADAR_PERIOD)
     elif update:
         update_arrow(pg, surface, round(cx), round(cy), 3 if small else 5, t.ORANGE)
+    elif spec.get("kind") == "local":
+        swing = (0, 1, 0, -1)[int(now * 6) % 4]
+        bell(pg, surface, round(cx) + swing, round(cy), t.YELLOW, t.BG_DEEP)
     elif star is not None:
         s = star if not small else pg.transform.scale(star, (8, 8))
         surface.blit(s, (round(cx) - s.get_width() // 2, round(cy) - s.get_height() // 2))
     return height
+
+
+def bell(pg, surface, cx, cy, color, back):
+    """O sininho de 12x12 com o centro em (cx, cy) (o do aviso do frontend)."""
+    c = color + (255,)
+    pg.draw.rect(surface, c, (cx - 1, cy - 6, 2, 2))
+    pg.draw.polygon(surface, c, [(cx - 3, cy - 4), (cx + 2, cy - 4), (cx + 4, cy + 1), (cx + 5, cy + 3),
+                                 (cx - 6, cy + 3), (cx - 5, cy + 1)])
+    pg.draw.rect(surface, c, (cx - 2, cy + 4, 3, 2))
+    pg.draw.line(surface, back + (255,), (cx - 2, cy - 3), (cx - 3, cy + 1))
 
 
 def update_arrow(pg, surface, cx, cy, r, color):

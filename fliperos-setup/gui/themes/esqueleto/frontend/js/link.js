@@ -8,7 +8,7 @@
  *                 data.js puts the games other cabinets play now in an
  *                 ON THE NETWORK header at the top of the list.
  *   the game menu boxes.js adds linkItems(): JOIN (one per open party),
- *                 STARTED/FULL, NEW, LINK PLAY or PARTY PLAY. Picking one
+ *                 STARTED/FULL, NEW, LOCAL LINK PLAY or LOCAL PARTY PLAY. Picking one
  *                 calls fliperos.link.join / host.
  *   the drives    S.devices (fliperos.media.devices, the "media" event):
  *                 down on the system banner opens the DRIVES box; button 1

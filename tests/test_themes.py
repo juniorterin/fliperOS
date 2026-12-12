@@ -752,7 +752,7 @@ class SonarTests(unittest.TestCase):
     def test_the_page_and_the_backend_are_wired(self):
         ui = (GUI / 'fliperos-ui').read_text()
         self.assertIn('self.launcher.radar = self.sonar', ui)
-        self.assertRegex(ui, r'elif a == "start" and self\.sonar\.radar_spec\(\) is not None:')
+        self.assertRegex(ui, r'elif a == "start" and \(self\.sonar\.radar_spec\(\) is not None or self\.flow\.lan_spec\(\) is not None\):')
         self.assertIn('self.sonar.tick(now)', ui)
         self.assertIn('"radar": ("answer", "play")', ui)
         menu = (GUI / 'sdk/menu/menu.js').read_text()
@@ -793,7 +793,7 @@ class FlowTests(unittest.TestCase):
             launcher=types.SimpleNamespace(commercial=False, locked=lambda: False),
             find=games.get, event=lambda name, **d: self.events.append((name, d)),
             notice=lambda text, seconds=None: self.notices.append(text), alert=self.notices.append,
-            index={}, input=types.SimpleNamespace(), ran=[])
+            index={}, input=types.SimpleNamespace(held=lambda a: None), ran=[])
         self.be.run_game = lambda argv, g=None: self.be.ran.append(argv)
         env = mock.patch.dict(os.environ, {'FLIPEROS_HOME': self.tmp.name})
         env.start()
@@ -826,7 +826,7 @@ class FlowTests(unittest.TestCase):
         st = self.flow.link_state()
         self.assertTrue(st['available'] and st['others'])
         self.assertEqual(st['parties'], [{'id': 'a1', 'host': 'PEAR', 'game': 'mame:sf2', 'used': 1, 'max': 4,
-                                          'state': 'lobby', 'joinable': True}])
+                                          'state': 'lobby', 'joinable': True, 'why': None}])
         with mock.patch.object(self.uiflow.Flow, 'link_kind', lambda self, g: 'net' if g['Name'] == 'sf2' else None):
             self.assertEqual(self.flow.link_marks([self.be.find('mame:sf2'), self.be.find('mame:pacman')]),
                              {'mame:sf2': {'kind': 'net'}})
@@ -835,11 +835,18 @@ class FlowTests(unittest.TestCase):
             tiles = self.flow.link_options(self.be.find('mame:sf2'))
         self.assertEqual([t['kind'] for t in tiles], ['join', 'new'])
         self.assertEqual(tiles[0]['party']['host'], 'PEAR')
-        self.assertEqual(tiles[0]['label'], 'JOIN PARTY')
-        # O aviso de quem comecou a jogar, uma vez so.
+        self.assertEqual(tiles[0]['label'], 'JOIN LOCAL PARTY')
+        # O aviso de quem comecou a jogar, uma vez so: a barra das notificacoes
+        # (Frontend.lan_notice, a pagina recebe no evento radar "local").
         self.flow.link_tick(time.monotonic())
+        self.flow.lan = None
         self.flow.link_tick(time.monotonic())
-        self.assertEqual([n for n in self.notices if 'IS PLAYING' in n], ['PEAR IS PLAYING STREET FIGHTER II'])
+        self.assertIsNone(self.flow.lan)
+        self.flow.parties_seen = set()
+        self.flow.link_tick(time.monotonic())
+        spec = self.flow.lan_spec()
+        self.assertEqual((spec['kind'], spec['nick'], spec['why'], self.flow.lan['g']), ('local', 'PEAR', None, 'mame:sf2'))
+        self.assertEqual([n for n in self.notices if 'IS PLAYING' in n], [])
         self.assertEqual([e for e, _ in self.events].count('parties'), 1)
 
     def test_a_missing_core_shows_the_bar_and_the_keys_go_to_it(self):
@@ -1279,6 +1286,7 @@ class MatchmakerDrawStateTests(unittest.TestCase):
         "TAB_HINTS",                        # -> tab_hints
         "guide_kind", "guide_stamp", "osd_combo", "panel_layout", "sync_guide",   # -> guide, controls_view
         "radar", "radar_spec",              # (o Matchmaker nao tem o radar)
+        "lan", "lan_spec",                  # (nem o aviso da party da rede local: e do frontend)
         "in_folder",                        # -> view.js in_folder (group_folders, mode, rows)
         "version",                          # (a versao da dialog dos clones: o Matchmaker abre o cartao)
         # as contas do Matchmaker cujo resultado o retrato manda pronto
