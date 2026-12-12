@@ -746,7 +746,7 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual((mm.screen, mm.offline, mm.offline_choice), ("offline", "update", 0))
         title, lines, hint = mm.mmv.offline_text(mm)
         self.assertEqual(title, "UPDATE NEEDED")
-        self.assertIn("FLIPEROS UPDATE 137.", lines)
+        self.assertIn("FliperOS UPDATE 137.", lines)
         self.assertIn("THIS CABINET IS AT 136.", hint)
         mm.act("b1")                                     # UPDATE
         self.assertEqual(len(self.runs), 1)

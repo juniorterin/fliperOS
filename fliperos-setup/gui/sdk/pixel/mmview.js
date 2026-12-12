@@ -420,7 +420,7 @@
     refused: ["NOT ALLOWED", ["THE SERVER DID NOT", "LET THIS CABINET IN."], []],
     nick: ["NICKNAME REFUSED", ["THE SERVER DID NOT", "ACCEPT THIS NICKNAME."], ["CHOOSE ANOTHER ONE."]],
     banned: ["BANNED", ["THIS CABINET CANNOT", "PLAY ONLINE FOR NOW."], []],
-    update: ["UPDATE NEEDED", ["EVERYONE ONLINE PLAYS", "FLIPEROS UPDATE {latest}."], ["THIS CABINET IS AT {level}."]],
+    update: ["UPDATE NEEDED", ["EVERYONE ONLINE PLAYS", "FliperOS UPDATE {latest}."], ["THIS CABINET IS AT {level}."]],
     updatefail: ["UPDATE FAILED", ["THE UPDATE DID NOT FINISH.", "ONLINE PLAY NEEDS IT."],
       ["IF IT KEEPS FAILING, UPDATE", "IN SETUP > SYSTEM."]],
     updatewait: ["ALMOST THERE", ["UPDATE {latest} IS STILL", "REACHING THE SERVERS."], ["TRY AGAIN IN A FEW MINUTES."]],
@@ -491,7 +491,7 @@
     draw_title(mm, ui);
     const upd = mm.upd || {}, info = mm.update_info || {};
     V.card(ui, [14, 30, WW() - 28, 170]);
-    shadowed(ui, "UPDATING FLIPEROS", T.CYAN, fl(WW() / 2), 38);
+    shadowed(ui, "UPDATING FliperOS", T.CYAN, fl(WW() / 2), 38);
     if (info.latest != null) centered(ui, "TO UPDATE " + info.latest, T.FG, 58);
     const lit = ipmod(now * 6, 7);
     for (let i = 0; i < 6; i++) V.play_icon(ui, 118 + i * 16, 78, i < lit ? T.GREEN : V.GREEN_DIM, 0.6);
@@ -515,7 +515,7 @@
     V.card(ui, [14, 30, WW() - 28, 170]);
     V.globe_icon(ui, fl(WW() / 2), 70, 14, true);
     shadowed(ui, "UP TO DATE", T.GREEN, fl(WW() / 2), 98);
-    if (upd.level != null) centered(ui, "FLIPEROS UPDATE " + upd.level, T.FG, 120);
+    if (upd.level != null) centered(ui, "FliperOS UPDATE " + upd.level, T.FG, 120);
     const dots = ipmod(now * 3, 4);
     const text = upd.reboot ? "RESTARTING" : "OPENING THE MATCHMAKER AGAIN";
     centered(ui, text + ".".repeat(dots) + " ".repeat(3 - dots), T.CYAN, 150);

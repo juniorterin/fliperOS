@@ -1919,7 +1919,8 @@ class RomFoldersTests(unittest.TestCase):
             for kind in ('snap', 'preview', 'logo', 'box', 'marquee', 'dmd', 'texto'):
                 names = sorted(p.name for p in (tmp / 'media' / kind).iterdir())
                 self.assertEqual(names, ['_info.txt', 'atomiswave', 'chihiro', 'dolphin', 'dreamcast', 'hbmame', 'mame', 'model2',
-                                         'model3', 'namco2x6', 'naomi', 'naomi2', 'odin', 'ps1', 'ps2', 'retroarch'], kind)
+                                         'model3', 'namco2x6', 'naomi', 'naomi2', 'neogeolauncher', 'odin', 'ps1', 'ps2',
+                                         'retroarch'], kind)
                 self.assertEqual([p.name for p in (tmp / 'media' / kind / 'retroarch').iterdir()], ['mame2010'], kind)
             self.assertTrue((tmp / 'media/preview/model2').is_symlink())
             self.assertEqual(list((tmp / 'disk').iterdir()), [])
@@ -13022,7 +13023,7 @@ class WebSetupTests(WebSetupBase):
         status, data = self.call('GET', '/api/themes')
         self.assertEqual(status, 200)
         self.assertEqual((data['engine'], data['engine_ok'], data['parts']),
-                         ('pygame', False, ['frontend']))
+                         ('pygame', False, ['frontend', 'matchmaker']))
         self.assertEqual({t['id']: t['origin'] for t in data['themes']}['esqueleto'], 'system')
         # Enviar um zip: instala na hora, com a previa.
         buf = io.BytesIO()
@@ -18166,6 +18167,8 @@ class EmulatorMenuTests(unittest.TestCase):
                'model3': '/usr/local/bin/keisho', 'hbgroovymame': '/usr/local/libexec/hbgroovymame',
                'fightcade': '/opt/fliperos/fightcade/fightcade', 'chihiro': '/usr/local/bin/xemu-chihiro',
                'kof': '/home/fliperos/roms/ikemen/kof-final-attack/Ikemen_GO_Linux'}
+    # The entry's file name, when the fliperos-launch key differs from it.
+    LAUNCH_KEY = {'neogeo-launcher': 'neogeolauncher'}
 
     def entry(self, path):
         return dict(line.split('=', 1) for line in path.read_text().splitlines() if '=' in line)
@@ -18173,20 +18176,22 @@ class EmulatorMenuTests(unittest.TestCase):
     def test_every_emulator_has_an_entry(self):
         names = {p.stem.replace('fliperos-', '') for p in self.APPS}
         self.assertEqual(names, {'retroarch', 'groovymame', 'hbgroovymame', 'flycast', 'pcsx2', 'pcsx2x6', 'model3',
-                                 'dolphin', 'openbor', 'model2', 'odin', 'chihiro', 'fightcade', 'duckstation', 'kof'})
+                                 'dolphin', 'openbor', 'model2', 'odin', 'chihiro', 'fightcade', 'duckstation', 'kof',
+                                 'neogeo-launcher'})
 
     def test_entries_go_through_the_launcher(self):
         launcher = (ROOT / 'config/fliperos-launch').read_text()
         for path in self.APPS:
             name = path.stem.replace('fliperos-', '')
             e = self.entry(path)
-            self.assertEqual(e['Exec'], '/opt/fliperos/bin/fliperos-launch ' + name)
+            key = self.LAUNCH_KEY.get(name, name)
+            self.assertEqual(e['Exec'], '/opt/fliperos/bin/fliperos-launch ' + key)
             self.assertEqual(e['TryExec'], self.TRYEXEC.get(name, '/usr/local/bin/' + name))
             self.assertIn('Game;', e['Categories'])
             if name in ('model2', 'model3'):
                 self.assertIn('  model2 | model3)', launcher)
             else:
-                self.assertIn('  %s) label=' % name, launcher)
+                self.assertIn('  %s) label=' % key, launcher)
 
     def test_every_icon_is_installed(self):
         own = {p.name for p in (ROOT / 'config/icons').iterdir() if p.suffix in ('.svg', '.png')}
@@ -32014,7 +32019,7 @@ class OsdTests(unittest.TestCase):
         self.assertFalse(onlinebar.shown(wait, now=onlinebar.WAIT_SHOW + 1))
         self.assertTrue(onlinebar.shown(join, now=1000))
         # O aviso do update (saiu um com o Matchmaker no jogo) some depois de UPDATE_SHOW s.
-        self.assertEqual(update['head'], 'FLIPEROS UPDATE 141 IS OUT')
+        self.assertEqual(update['head'], 'FliperOS UPDATE 141 IS OUT')
         self.assertTrue(onlinebar.shown(update, now=onlinebar.UPDATE_SHOW - 1))
         self.assertFalse(onlinebar.shown(update, now=onlinebar.UPDATE_SHOW + 1))
 

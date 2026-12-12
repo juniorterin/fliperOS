@@ -502,7 +502,7 @@ OFFLINE_TEXT = {
     "banned": ("BANNED", ["THIS CABINET CANNOT", "PLAY ONLINE FOR NOW."], []),
     # Todos online jogam o mesmo FliperOS (fliperos-matchmaker UPDATE_KINDS):
     # {latest} e {level} vem de mm.update_info (offline_text).
-    "update": ("UPDATE NEEDED", ["EVERYONE ONLINE PLAYS", "FLIPEROS UPDATE {latest}."],
+    "update": ("UPDATE NEEDED", ["EVERYONE ONLINE PLAYS", "FliperOS UPDATE {latest}."],
                ["THIS CABINET IS AT {level}."]),
     "updatefail": ("UPDATE FAILED", ["THE UPDATE DID NOT FINISH.", "ONLINE PLAY NEEDS IT."],
                    ["IF IT KEEPS FAILING, UPDATE", "IN SETUP > SYSTEM."]),
@@ -590,7 +590,7 @@ def draw_updating(mm, ui, now):
     upd = getattr(mm, "upd", None) or {}
     info = getattr(mm, "update_info", None) or {}
     feview.card(ui, (14, 30, WW - 28, 170))
-    shadowed(ui, "UPDATING FLIPEROS", T.CYAN, WW // 2, 38)
+    shadowed(ui, "UPDATING FliperOS", T.CYAN, WW // 2, 38)
     if info.get("latest") is not None:
         centered(ui, "TO UPDATE %s" % info["latest"], T.FG, 58)
     lit = int(now * 6) % 7
@@ -620,7 +620,7 @@ def draw_updated(mm, ui, now):
     feview.globe_icon(ui, WW // 2, 70, 14, True)
     shadowed(ui, "UP TO DATE", T.GREEN, WW // 2, 98)
     if upd.get("level") is not None:
-        centered(ui, "FLIPEROS UPDATE %s" % upd["level"], T.FG, 120)
+        centered(ui, "FliperOS UPDATE %s" % upd["level"], T.FG, 120)
     dots = int(now * 3) % 4
     text = "RESTARTING" if upd.get("reboot") else "OPENING THE MATCHMAKER AGAIN"
     centered(ui, text + "." * dots + " " * (3 - dots), T.CYAN, 150)

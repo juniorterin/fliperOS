@@ -10,7 +10,7 @@
 #   DUEL) IN A FAVOURITE e HOLD START TO JOIN, embaixo quem abriu e o jogo; a
 #   linha de baixo enche segurando START (HOLD_SECONDS) e entra.
 # - "update": saiu um update do FliperOS com o Matchmaker num jogo (a espera ou
-#   a partida). No circulo a seta, com o aro laranja; em cima FLIPEROS UPDATE
+#   a partida). No circulo a seta, com o aro laranja; em cima FliperOS UPDATE
 #   N IS OUT e AFTER THIS GAME, embaixo que o Matchmaker atualiza na volta.
 #   Some depois de UPDATE_SHOW s.
 #
@@ -270,7 +270,7 @@ def join_state(notice_id, duel, nick, tag, game, fill=0.0, since=None, held=None
 
 def update_state(need, since=None):
     """O aviso do update N no jogo: o Matchmaker atualiza quando o jogo fechar."""
-    return {"kind": "update", "head": "FLIPEROS UPDATE %d IS OUT" % need, "need": need,
+    return {"kind": "update", "head": "FliperOS UPDATE %d IS OUT" % need, "need": need,
             "text": "UPDATES WHEN THE GAME CLOSES",
             "since": time.time() if since is None else since, "show": UPDATE_SHOW}
 

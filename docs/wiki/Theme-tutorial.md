@@ -247,7 +247,7 @@ function drawHome() {
   const right = cat
     ? '<img class="big" src="' + fliperos.library.systemLogo(cat) + '">' +
       '<div class="big-text">' + esc(cat.system ? [cat.system.maker, cat.system.year].filter(Boolean).join(" ") : "") + "</div>"
-    : '<img class="big" src="gear.svg"><div class="big-text">THE FLIPEROS MENU</div>';
+    : '<img class="big" src="gear.svg"><div class="big-text">THE FliperOS MENU</div>';
   $("screen").innerHTML = '<div class="systems">' + shown.join("") + "</div>" + right;
   $("top").textContent = "POCKET";
   $("help").textContent = "B1 OPEN   TAB SETTINGS";
@@ -516,7 +516,7 @@ function drawHome() {
   const right = cat
     ? '<img class="big" src="' + fliperos.library.systemLogo(cat) + '">' +
       '<div class="big-text">' + esc(cat.system ? [cat.system.maker, cat.system.year].filter(Boolean).join(" ") : "") + "</div>"
-    : '<img class="big" src="gear.svg"><div class="big-text">THE FLIPEROS MENU</div>';
+    : '<img class="big" src="gear.svg"><div class="big-text">THE FliperOS MENU</div>';
   $("screen").innerHTML = '<div class="systems">' + shown.join("") + "</div>" + right;
   $("top").textContent = "POCKET";
   $("help").textContent = "B1 OPEN   TAB SETTINGS";
