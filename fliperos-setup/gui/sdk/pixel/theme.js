@@ -174,6 +174,22 @@
       if (name && c.logo_key !== undefined) T.LOGO_KEYS[name] = c.logo_key;
     }
   };
+  // Every system's logo asked at once (after load_logos): one asked only when
+  // its system comes on screen arrives some frames later, and the ribbon and
+  // the title show the name in letters until then. Resolves when all came (or
+  // failed, through the theme's to FliperOS's), or after at most `wait` ms.
+  T.preload_logos = function (cats, wait) {
+    const names = [...new Set((cats || []).map(c => c.logo || c.name).filter(Boolean))];
+    const one = name => new Promise(done => {
+      const tick = () => {
+        const url = T.logo_url(name);
+        if (!url || PG.image(url) || (PG.image.failed(url) && T.logo_url(name) === url)) return done();
+        setTimeout(tick, 15);
+      };
+      tick();
+    });
+    return Promise.race([Promise.all(names.map(one)), new Promise(done => setTimeout(done, wait || 1500))]);
+  };
 
   const iconCache = new Map();
   // The icons that are pictures (icons/NAME.png of the theme, or /sys/icon) and their aliases.

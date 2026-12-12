@@ -1202,7 +1202,7 @@
     const g = fe.game();
     if (fe.picking) cancelPick();
     // (every system, as the classic one: a count of 0 is only what the last filter left)
-    try { fe.cats = await fliperos.library.categories(); T.remember_logos(fe.cats); } catch (_) { /* */ }
+    try { fe.cats = await fliperos.library.categories(); T.remember_logos(fe.cats); T.preload_logos(fe.cats); } catch (_) { /* */ }
     const i = Math.max(0, fe.cats.findIndex(c => c.key === key));
     await openCategory(i, g ? g.Name : null);
     const name = catName(fe.cat);
@@ -1309,6 +1309,9 @@
     // The systems' logos: logos/ of the theme (which one: FliperOS says, logo_key).
     T.remember_logos(fe.cats);
     await T.load_logos();
+    // All the logos before the first frame: passing to a system for the first
+    // time showed its name in letters, then the logo (ribbon and title).
+    await T.preload_logos(fe.cats);
     const want = (boot.returned && st.cat) || cfg.category;
     const i = Math.max(0, fe.cats.findIndex(c => c.key === want));
     await openCategory(i, params.get("game") || null);
