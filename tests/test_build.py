@@ -34515,6 +34515,11 @@ class HapticTests(unittest.TestCase):
         pad = self.fh.HidPad.__new__(self.fh.HidPad)
         pad.report_id, pad.count, pad.top = 5, 4, 100
         self.assertEqual(pad.packet(0xffff, 0x8000), bytes([5, 100, 50, 0, 0]))
+        # O 8BitDo le 0 a 255, apesar do descritor (o SDL3 manda o byte de cima): a escala e 255.
+        source = (ROOT / 'fliperos-setup/gui/fehaptic.py').read_text()
+        self.assertIn('if self.ids[1] == 0x2dc8:\n            self.top = 0xff', source)
+        pad.top = 0xff
+        self.assertEqual(pad.packet(0xffff, 0x8000), bytes([5, 255, 128, 0, 0]))
         # Os passos viram mudancas no tempo; sobrepostos, a maior forca; no fim, parado.
         self.assertEqual(self.fh.HidPad.timeline([(0, 100, 10, 20), (50, 100, 30, 5)]),
                          [(0.0, 10, 20), (0.05, 30, 20), (0.1, 30, 5), (0.15, 0, 0)])

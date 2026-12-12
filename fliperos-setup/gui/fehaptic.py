@@ -407,6 +407,11 @@ class HidPad:
         if not report:
             raise ValueError("sem relatorio de vibracao")
         self.report_id, self.count, self.top = report
+        # O 8BitDo anuncia 0 a 100 no descritor, mas o firmware le 0 a 255 (o SDL3,
+        # SDL_hidapi_8bitdo.c, manda o byte de cima de cada motor): com 100, o toque do
+        # haptic=low ficava em ~10 de 255 e o motor nem girava (visto no gabinete).
+        if self.ids[1] == 0x2dc8:
+            self.top = 0xff
         self.fd = os.open(hidraw, os.O_WRONLY)
         self.lock = threading.Lock()
         self.run = 0                   # cada play novo para o anterior
