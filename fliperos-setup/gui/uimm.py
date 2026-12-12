@@ -376,6 +376,14 @@ def headless(prog, backend):
             except self.pg.error:
                 pass
 
+        def restart_program(self):
+            # O execv (depois de um update) mantem os filhos: a casca velha
+            # ficaria com o video (o DRM master) e a nova, em software, a 100%
+            # de CPU, uma a mais a cada reinicio. Tudo fecha antes.
+            if backend is not None:
+                backend.close()
+            super().restart_program()
+
         def present(self):
             # Um quadro pronto: o retrato vai para a pagina, e o backend atende
             # as chamadas dela e confere a casca.
