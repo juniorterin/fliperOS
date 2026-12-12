@@ -52,7 +52,8 @@
       // The SDK's game with its fields in the Classify format (the classic list's).
       game_: g ? Object.assign({ Title: g.title || g.name, Name: g.name, Category: g.category || "",
         Players: g.players || "", Buttons: g.buttons || "", Control: g.control || "", Year: g.year || "",
-        Manufacturer: g.manufacturer || "", Rotation: g.rotation || "", Series: g.series || "" }, g) : null,
+        Manufacturer: g.manufacturer || "", Rotation: g.rotation || "", Series: g.series || "",
+        Status: g.status || "" }, g) : null,
       game() { return this.game_; },
       clock,
       // (with the theme's notice, opts.say, one notice at a time as the classic
