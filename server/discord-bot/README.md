@@ -21,6 +21,11 @@ Faz no servidor do Discord o que os robôs fazem no grupo do Telegram
   gabinete. Um pacote que não serve volta com a lista de problemas; um nome que o
   gabinete não reconhece (`COTTOn_fliperos_customgame_zip`) ganha a resposta com o
   nome certo.
+- **Pacotes mandados no Telegram**: o robô de lá (workflow Telegram custom game), depois
+  do card no tópico Files, posta o mesmo card no canal dos pacotes do Discord. No lugar
+  do arquivo vai o **link para ele no Telegram** (`https://t.me/fliperos15khz/...`; de
+  cada parte, num pacote dividido), já que o Discord não aceita arquivos desse
+  tamanho.
 - **Anúncios**: as versões e os updates vão ao canal de anúncios pelo mesmo
   `tools/telegram-post.py` que posta no Telegram (workflow Telegram).
 
@@ -80,7 +85,9 @@ pelo caminho `POST /translate`.
    `ready on ...` com os ids.
 5. **Os anúncios.** Nos *secrets* do repositório (Settings > Secrets and variables >
    Actions): `DISCORD_BOT_TOKEN`; na aba *Variables*: `DISCORD_ANNOUNCE_CHANNEL`, o
-   id do canal 📢-anúncios (o log do robô mostra, como `announce=...`). Para outros
+   id do canal 📢-anúncios (o log do robô mostra, como `announce=...`), e
+   `DISCORD_FILES_CHANNEL`, o do 📦-files (`files=...`), para os cards dos pacotes
+   mandados no Telegram. Para outros
    servidores poderem *seguir* o canal, o servidor tem de ser **Comunidade**
    (Configurações do servidor > Ativar Comunidade) e o canal, de anúncios.
    Para postar uma versão só no Discord: *Actions > Telegram > Run workflow* posta

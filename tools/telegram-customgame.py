@@ -630,6 +630,90 @@ class PrintOnly(Telegram):
         print('[arquivo] topico=%s resposta=%s file_id=%s...\n%s\n' % (thread, reply, file_id[:12], caption_text))
 
 
+# ── O mesmo card no Discord ──
+# O servidor do Discord (server/discord-bot) tem um canal de pacotes como o topico Files. Um pacote mandado no Telegram
+# ganha la o mesmo card (a arte, os dados) e, no lugar do arquivo (o Discord nao aceita arquivos desse tamanho), o link
+# para ele no Telegram. Precisa de DISCORD_BOT_TOKEN e DISCORD_FILES_CHANNEL (o id do canal); sem eles, nada muda.
+
+class DiscordMirror:
+    """O "tg" do post_package em volta do Telegram: tudo vai ao Telegram como antes, e o que forma o card no topico Files
+    (o album que o Telegram aceitou, a primeira mensagem depois dele e os arquivos) fica guardado para o flush."""
+
+    def __init__(self, tg, payload, topic):
+        self.tg, self.payload, self.topic = tg, payload, topic
+        self.items, self.caption, self.details, self.files = [], '', None, []
+
+    def download(self, file_id):
+        return self.tg.download(file_id)
+
+    def edit(self, chat, message_id, text):
+        return self.tg.edit(chat, message_id, text)
+
+    def album(self, chat, items, caption_text, thread=None, reply=None):
+        result = self.tg.album(chat, items, caption_text, thread, reply)
+        if thread == self.topic and self.details is None:
+            self.items, self.caption = list(items), caption_text
+        return result
+
+    def message(self, chat, text, thread=None, reply=None):
+        result = self.tg.message(chat, text, thread, reply)
+        # O card e o album e a mensagem que vem logo depois (ou so ela); o resto no topico (o aviso de cada parte) fica fora.
+        if thread == self.topic and self.details is None:
+            self.details = text
+        return result
+
+    def document(self, chat, file_id, caption_text, thread=None, reply=None):
+        result = self.tg.document(chat, file_id, caption_text, thread, reply)
+        if thread == self.topic:
+            self.files.append((caption_text.split('\n', 1)[0], message_id_of(result)))
+        return result
+
+    def links(self):
+        """(rotulo em HTML, endereco) de cada arquivo no Telegram: o que o robo postou no Files, ou, mandado no proprio
+        Files, a mensagem de quem mandou (de cada parte)."""
+        if self.files:
+            return [(label, message_link(self.payload, number)) for label, number in self.files if number]
+        parts = sorted(self.payload.get('parts') or [], key=lambda p: str(p.get('file_name') or ''))
+        if parts:
+            return [('<code>%s</code>' % e(p.get('file_name') or ''), message_link(self.payload, int(p.get('message_id') or 0)))
+                    for p in parts]
+        return [('<code>%s</code>' % e(self.payload.get('file_name') or ''),
+                 message_link(self.payload, int(self.payload.get('message_id') or 0)))]
+
+    def flush(self, env, out=print):
+        token, channel = env.get('DISCORD_BOT_TOKEN') or '', env.get('DISCORD_FILES_CHANNEL') or ''
+        if self.details is None or not token or not channel:
+            return 'discord: nothing to post' if self.details is None else 'discord: not configured'
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import discord_api
+        links = [(label, url) for label, url in self.links() if url]
+        tail = ['', '⬇️ <b>Arquivo no Telegram · File on Telegram</b>']
+        tail += ['%s\n%s' % (label, url) for label, url in links]
+        api = discord_api.Discord(token)
+        try:
+            items = self.items
+            while items:
+                try:
+                    api.send(channel, discord_api.cut(discord_api.html_to_md(self.caption), discord_api.TEXT_MAX),
+                             [(name, data) for _, name, data in items][:discord_api.FILES_MAX])
+                    break
+                except discord_api.DiscordError as exc:
+                    if not exc.refused:
+                        raise
+                    photos = [item for item in items if item[0] == 'photo']
+                    items = photos if len(photos) < len(items) else []
+                    out('%s: trying again %s' % (exc, 'without the video' if items else 'without the art'))
+            text = self.details if self.items == [] or items else self.caption + '\n\n' + self.details.split('\n', 1)[-1]
+            md = discord_api.html_to_md(text + '\n'.join(tail)).replace('para o Telegram', 'para o Discord') \
+                .replace('for Telegram', 'for Discord')
+            api.send_long(channel, md)
+        except discord_api.DiscordError as exc:
+            # O card no Telegram ja saiu: o Discord que falhou so vai ao log.
+            out('::warning::the card did not go to Discord: %s' % exc)
+            return 'discord: failed'
+        return 'discord: posted with %d link(s)' % len(links)
+
+
 # ── O MTProto (so quando o pacote e grande demais para a Bot API) ──
 
 def decode_file_id(file_id):
@@ -1703,12 +1787,17 @@ def main():
         if not args.dry_run:
             print('::warning::no TELEGRAM_BOT_TOKEN: nothing was posted')
         return 0
+    env = dict(os.environ)
+    tg = (PrintOnly if args.no_post else Telegram)(token)
+    mirror = DiscordMirror(tg, payload, int(env.get('TELEGRAM_FILES_TOPIC') or FILES_TOPIC))
     try:
-        result = post_package((PrintOnly if args.no_post else Telegram)(token), payload, dict(os.environ), load_tool())
+        result = post_package(mirror, payload, env, load_tool())
     except PostError as exc:
         print(exc, file=sys.stderr)
         return 1
     print(result)
+    if not args.no_post:
+        print(mirror.flush(env))
     return 0
 
 

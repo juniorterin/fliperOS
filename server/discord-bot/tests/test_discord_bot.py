@@ -208,6 +208,87 @@ class PackageTests(unittest.TestCase):
         self.assertIsNone(packages.bad_name_reply(self.bot, 'COTTOn.fliperos-customgame.zip'))
 
 
+class FakeTelegram:
+    """O Telegram de mentira do robo dos pacotes: cada mensagem ganha um numero, a partir de 900."""
+
+    def __init__(self, data):
+        self.data, self.calls = data, []
+
+    def answer(self, *call):
+        self.calls.append(call)
+        return {'message_id': 899 + len(self.calls)}
+
+    def download(self, file_id):
+        return self.data
+
+    def message(self, chat, text, thread=None, reply=None):
+        return self.answer('message', text, thread, reply)
+
+    def album(self, chat, items, caption, thread=None, reply=None):
+        return [self.answer('album', caption, thread, reply)]
+
+    def document(self, chat, file_id, caption, thread=None, reply=None):
+        return self.answer('document', caption, thread, reply)
+
+
+class TelegramToDiscordTests(unittest.TestCase):
+    """Um pacote mandado no Telegram: o mesmo card no canal dos pacotes do Discord, com o link para o arquivo no
+    Telegram no lugar do arquivo (DiscordMirror no tools/telegram-customgame.py)."""
+    ENV = {'TELEGRAM_FILES_TOPIC': '578', 'DISCORD_BOT_TOKEN': 'T', 'DISCORD_FILES_CHANNEL': '20'}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.bot = packages.load_telegram_bot()
+        cls.tool = cls.bot.load_tool()
+        with tempfile.TemporaryDirectory() as tmp:
+            cls.zip = make_zip(Path(tmp) / 'sf4.zip')
+
+    def payload(self, **over):
+        base = {'chat_id': -1001234, 'chat_username': 'fliperos15khz', 'message_id': 55, 'thread_id': 0, 'file_id': 'F',
+                'file_name': 'Street Fighter 4.fliperos-customgame.zip', 'file_size': len(self.zip), 'from': 'Ana',
+                'username': 'ana'}
+        return dict(base, **over)
+
+    def run_mirror(self, payload, env=None, refuse=()):
+        tg = FakeTelegram(self.zip)
+        mirror = self.bot.DiscordMirror(tg, payload, 578)
+        self.assertEqual(self.bot.post_package(mirror, payload, dict(self.ENV), self.tool, out=lambda line: None),
+                         'posted: Street Fighter 4')
+        api = FakeApi(refuse)
+        with mock.patch.object(discord_api, 'Discord', return_value=api):
+            result = mirror.flush(env if env is not None else self.ENV, out=lambda line: None)
+        return tg, api, result
+
+    def test_the_card_goes_to_discord_with_the_link_of_the_file_on_telegram(self):
+        tg, api, result = self.run_mirror(self.payload())
+        self.assertEqual(result, 'discord: posted with 1 link(s)')
+        document = next(n for n, call in enumerate(tg.calls, 900) if call[0] == 'document')
+        album, text = api.calls[0], '\n'.join(c[2] for c in api.calls[1:])
+        self.assertEqual((album[1], album[3]), ('20', ['snap.png', 'logo.png']))
+        self.assertIn('**Street Fighter 4**', album[2])
+        self.assertIn('Modo de vídeo: 480i', text)
+        self.assertIn('https://t.me/fliperos15khz/%d' % document, text)
+        self.assertIn('Arquivo no Telegram', text)
+        # O aviso de onde esta o card (no lugar onde o zip foi mandado) e so do Telegram.
+        self.assertNotIn('tópico Arquivos', text)
+
+    def test_a_package_sent_in_the_files_topic_links_the_message_of_who_sent_it(self):
+        _, api, _ = self.run_mirror(self.payload(thread_id=578))
+        self.assertIn('https://t.me/fliperos15khz/55', '\n'.join(c[2] for c in api.calls))
+
+    def test_art_discord_refuses_goes_into_the_text(self):
+        _, api, result = self.run_mirror(self.payload(), refuse=('snap.png',))
+        self.assertEqual(result, 'discord: posted with 1 link(s)')
+        self.assertEqual([c[3] for c in api.calls if c[3]], [])
+        self.assertIn('Fighter / Versus', api.calls[0][2])
+
+    def test_without_the_discord_settings_only_telegram(self):
+        tg, api, result = self.run_mirror(self.payload(), env={})
+        self.assertEqual(result, 'discord: not configured')
+        self.assertEqual(api.calls, [])
+        self.assertTrue(tg.calls)
+
+
 class AnnounceTests(unittest.TestCase):
     """As versoes e os updates tambem no canal de anuncios (tools/telegram-post.py)."""
 
