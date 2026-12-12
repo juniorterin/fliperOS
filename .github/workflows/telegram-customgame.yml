@@ -3,6 +3,8 @@
 # (tools/telegram-translate/worker.js) chama este workflow por repository_dispatch,
 # e o tools/telegram-customgame.py abre o pacote e posta no topico Files/Arquivos
 # as imagens, o video, os dados em portugues e em ingles, a descricao e o arquivo.
+# Um tema do frontend (NOME.fliperos-theme.zip) vem pelo mesmo caminho: o card do tema leva a imagem de previa, os dados,
+# a descricao e como instalar (largar o zip na pasta themes do gabinete).
 #
 # Precisa do secret TELEGRAM_BOT_TOKEN (o mesmo bot do grupo). Para ler pacotes
 # acima de 20 MB (quase todos: levam a pasta do jogo), os secrets TELEGRAM_API_ID e

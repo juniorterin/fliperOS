@@ -12,7 +12,8 @@
 // Pacotes de jogo custom (.fliperos-customgame.zip): vao ao GitHub, que posta os
 // dados no topico Files (dispatchPackage, mais abaixo). Os que vem em partes (.zip.001,
 // .002...) esperam no KV PARTS ate a ultima e vao juntos (collectPart). Um nome quase certo (os pontos e hifens
-// trocados por "_") ganha uma resposta com o nome certo, sem card (warnBadName).
+// trocados por "_") ganha uma resposta com o nome certo, sem card (warnBadName). Os temas do frontend
+// (.fliperos-theme.zip) vao pelo mesmo caminho e ganham o card do tema.
 // Deploy e webhook: tools/telegram-translate/README.md.
 
 const MIN_LETTERS = 4;
@@ -209,7 +210,9 @@ async function dispatchGithub(env, clientPayload) {
 
 // O nome de um pacote: GAME.fliperos-customgame.zip, exatamente assim (o gabinete nao reconhece outro). Um nome em que algum
 // programa de quem mandou trocou os pontos e hifens por "_" ganha uma resposta com o nome certo (warnBadName, mais abaixo).
-const PACKAGE_NAME = /\.fliperos-customgame\.zip$/i;
+// Um tema do frontend (NOME.fliperos-theme.zip) tambem: o mesmo workflow faz o card do tema, com a imagem de previa e como
+// instalar (largar na pasta themes do gabinete; post_theme no tools/telegram-customgame.py).
+const PACKAGE_NAME = /\.fliperos-(?:customgame|theme)\.zip$/i;
 
 async function dispatchPackage(env, msg) {
   const doc = msg.document;

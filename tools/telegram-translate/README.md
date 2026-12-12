@@ -90,6 +90,12 @@ descrição, em português e em inglês, e o próprio arquivo. Um zip mandado no
 tópico Files recebe a resposta com os dados, sem repetir o arquivo. Um pacote que não
 serve volta com a lista de problemas, no lugar onde foi mandado.
 
+Um tema do frontend (`NOME.fliperos-theme.zip`) segue o mesmo caminho: o card leva a
+imagem de prévia do tema (ampliada sem borrar), o nome, a versão, o autor, os dados, a
+descrição nos dois idiomas e como instalar (largar o zip na pasta `themes` do
+gabinete). O zip é conferido pelo mesmo instalador do gabinete (`config/fliperos-theme`):
+um tema que ele recusaria volta com o motivo, sem card.
+
 Uma vez só:
 
 1. Um token do GitHub só para isso (fine-grained, repositório `juniorterin/fliperOS`,

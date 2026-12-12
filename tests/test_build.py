@@ -26949,9 +26949,73 @@ class TelegramCustomGameTests(unittest.TestCase):
             self.assertIn('Video mode: 480i', result.stdout)
             self.assertEqual(sorted(p.name for p in (Path(tmp) / 'art').iterdir()), ['logo.png', 'preview.mp4', 'snap.png'])
 
+    def make_theme(self, path, theme_id='neon', preview=True, code=''):
+        manifest = {'id': theme_id, 'name': 'Neon Nights', 'version': '1.2', 'author': 'Ana', 'api': 1,
+                    'parts': {'frontend': 'frontend/index.html'}, 'vertical': True,
+                    'description': {'pt': 'Verde no preto, como um menu de VHS.', 'en': 'Green on black, like a VHS menu.'}}
+        if preview:
+            manifest['preview'] = 'preview.png'
+        with zipfile.ZipFile(path, 'w') as zf:
+            zf.writestr('neon/theme.json', json.dumps(manifest))
+            zf.writestr('neon/frontend/index.html', '<!doctype html><script>%s</script>' % code)
+            if preview:
+                zf.writestr('neon/preview.png', self.png(320, 240))
+        return Path(path)
+
+    def test_a_theme_zip_gets_a_card_with_its_preview_and_how_to_put_it_in_the_themes_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            zip_ = self.make_theme(Path(tmp) / 'Neon.fliperos-theme.zip')
+            tg = self.Fake(zip_.read_bytes())
+            result = self.bot.post_package(tg, self.payload(file_name='Neon.fliperos-theme.zip'), {'TELEGRAM_FILES_TOPIC': '578'},
+                                           self.tool, out=lambda *_: None)
+        self.assertEqual(result, 'posted theme: Neon Nights')
+        self.assertEqual([c[0] for c in tg.calls], ['download', 'album', 'message', 'document', 'message'])
+        album, details, document, notice = tg.calls[1:]
+        # A previa vai ampliada sem borrar (320x240 -> 960x720), no topico Files, com o nome, a versao e o autor.
+        self.assertEqual(album[2][0][0], 'photo')
+        try:
+            from PIL import Image
+            self.assertEqual(Image.open(io.BytesIO(album[2][0][2])).size, (960, 720))
+        except ImportError:
+            pass
+        self.assertEqual(album[4:], (578, None))
+        for part in ('Neon Nights', '1.2', 'Ana', 'Ana Souza (@ana)'):
+            self.assertIn(part, album[3])
+        # Os dados, a descricao nos dois idiomas e como instalar: a pasta themes do gabinete.
+        for part in ('Verde no preto', 'Green on black', 'Monitor vertical: sim', 'pasta <b>themes</b>', "cabinet's <b>themes</b> folder",
+                     '\\\\fliperos\\themes', '~/themes', 'Tab &gt; Frontend options &gt; Theme'):
+            self.assertIn(part, details[2])
+        self.assertEqual(document[2:5][0], 'FILE1')
+        self.assertIn('pasta <b>themes</b>', document[3])
+        self.assertEqual(notice[3:], (None, 55))
+
+    def test_a_theme_the_cabinet_would_refuse_gets_the_reason_and_no_card(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            zip_ = self.make_theme(Path(tmp) / 'Neon.fliperos-theme.zip', theme_id='Neon Nights')
+            tg = self.Fake(zip_.read_bytes())
+            result = self.bot.post_package(tg, self.payload(file_name='Neon.fliperos-theme.zip'), {}, self.tool, out=lambda *_: None)
+        self.assertEqual(result, 'refused: id')
+        self.assertEqual([c[0] for c in tg.calls], ['download', 'message'])
+        self.assertIn('O id tem de ter', tg.calls[1][2])
+        self.assertIn('The id may have', tg.calls[1][2])
+        self.assertEqual(tg.calls[1][3:], (None, 55))
+
+    def test_a_theme_without_a_preview_still_gets_the_card_as_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            zip_ = self.make_theme(Path(tmp) / 'Neon.fliperos-theme.zip', preview=False)
+            tg = self.Fake(zip_.read_bytes())
+            self.bot.post_package(tg, self.payload(file_name='Neon.fliperos-theme.zip', thread_id=578), {}, self.tool,
+                                  out=lambda *_: None)
+        # Mandado no proprio topico Files: so a mensagem, como resposta, sem repetir o arquivo.
+        self.assertEqual([c[0] for c in tg.calls], ['download', 'message'])
+        self.assertIn('Ana Souza (@ana)', tg.calls[1][2])
+        self.assertIn('pasta <b>themes</b>', tg.calls[1][2])
+        self.assertEqual(tg.calls[1][3:], (578, 55))
+
     def test_the_worker_hands_the_zip_to_github_and_the_workflow_posts_it(self):
         worker = (ROOT / 'tools/telegram-translate/worker.js').read_text(encoding='utf-8')
-        self.assertIn(r"const PACKAGE_NAME = /\.fliperos-customgame\.zip$/i;", worker)
+        # O tema do frontend vai pelo mesmo caminho (post_theme faz o card dele).
+        self.assertIn(r"const PACKAGE_NAME = /\.fliperos-(?:customgame|theme)\.zip$/i;", worker)
         self.assertIn(r"const PART_NAME = /^(.+\.fliperos-customgame\.zip)\.(\d{3})$/i;", worker)
         self.assertIn("event_type: 'customgame-zip'", worker)
         self.assertIn("'https://api.github.com/repos/' + env.GITHUB_REPO + '/dispatches'", worker)

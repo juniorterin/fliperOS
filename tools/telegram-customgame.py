@@ -879,6 +879,8 @@ def post_package(tg, payload, env, tool, mtproto=telethon_source, out=print, mtp
     Devolve o que fez (para o log e para os testes)."""
     if payload.get('parts'):
         return post_split_package(tg, payload, env, tool, mtproto_parts, out)
+    if str(payload.get('file_name') or '').lower().endswith(THEME_SUFFIX):
+        return post_theme(tg, payload, env, mtproto=mtproto, out=out)
     name = package_file_name(payload.get('file_name'))
     if not name.lower().endswith(SUFFIX):
         return 'skipped: not a custom game package'
@@ -942,6 +944,210 @@ def post_package(tg, payload, env, tool, mtproto=telethon_source, out=print, mtp
         tg.message(chat, '\U0001F4E6 <b>%s</b>\n%s %s\n%s %s' % (e(name[:-len(SUFFIX)]), PT, LABELS['pt']['see'], EN, LABELS['en']['see']),
                    origin or None, message_id)
     return 'posted: %s%s' % (info['name'] if info else name, ' (details unreadable)' if not info else '')
+
+
+# ── O tema do frontend ──
+# Um NOME.fliperos-theme.zip mandado ao grupo ganha um card como o do jogo custom: a imagem de previa do tema (o "preview" do
+# theme.json, ampliada sem borrar), o nome, a versao, o autor, a descricao em portugues e em ingles e como instalar (largar o
+# zip na pasta themes do gabinete). Quem confere o zip e o mesmo instalador do gabinete (config/fliperos-theme): um zip que
+# ele recusaria ganha a resposta com o motivo, nos dois idiomas, e nenhum card.
+
+THEME_SUFFIX = '.fliperos-theme.zip'
+THEME_TOOL = ROOT / 'config' / 'fliperos-theme'
+THEME_LABELS = {
+    'pt': {'kind': 'Tema do frontend do FliperOS', 'version': 'Versão', 'author': 'Autor', 'screen': 'Tela',
+           'screen_native': 'resolução do monitor', 'vertical': 'Monitor vertical', 'yes': 'sim', 'no': 'não',
+           'sounds': 'Sons próprios', 'music': 'Música', 'tracks': '%d faixa(s)', 'size': 'Tamanho',
+           'size_files': '%s em %d arquivos', 'description': 'Descrição', 'matchmaker': 'Também o Matchmaker',
+           'install': 'Para instalar: solte o .zip na pasta <b>themes</b> do gabinete (na rede, <code>\\\\fliperos\\themes</code>; '
+                      'no gabinete, <code>~/themes</code>). Ele se instala sozinho em alguns segundos. Depois escolha o tema '
+                      'em Tab &gt; Frontend options &gt; Theme.',
+           'bad': 'Este tema não serve para o FliperOS', 'unreadable': 'Não deu para abrir o tema aqui; ele se confere ao instalar.',
+           'see': 'O card do tema está no tópico Files.', 'by': 'Enviado por'},
+    'en': {'kind': 'FliperOS frontend theme', 'version': 'Version', 'author': 'Author', 'screen': 'Screen',
+           'screen_native': "the monitor's resolution", 'vertical': 'Vertical monitor', 'yes': 'yes', 'no': 'no',
+           'sounds': 'Own sounds', 'music': 'Music', 'tracks': '%d track(s)', 'size': 'Size',
+           'size_files': '%s in %d files', 'description': 'Description', 'matchmaker': 'The Matchmaker too',
+           'install': "To install: drop the .zip in the cabinet's <b>themes</b> folder (over the network, "
+                      '<code>\\\\fliperos\\themes</code>; on the cabinet, <code>~/themes</code>). It installs by itself in a few '
+                      'seconds. Then pick the theme in Tab &gt; Frontend options &gt; Theme.',
+           'bad': 'This theme does not work on FliperOS', 'unreadable': 'The theme could not be opened here; it is checked when installed.',
+           'see': 'The theme card is in the Files topic.', 'by': 'Sent by'},
+}
+
+
+def load_theme_tool():
+    """O fliperos-theme (config/fliperos-theme): o instalador de temas do gabinete, quem confere o zip."""
+    loader = SourceFileLoader('fliperos_theme_tool', str(THEME_TOOL))
+    spec = importlib.util.spec_from_loader('fliperos_theme_tool', loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def pixel_photo(data, ext):
+    """A previa de um tema e pequena (320x240, a tela do tubo): ampliada sem borrar (vizinho mais proximo, fator inteiro)
+    ate o lado maior passar de 960, para o Telegram nao a mostrar minuscula nem borrada. Sem o Pillow, como veio."""
+    try:
+        from PIL import Image
+        image = Image.open(io.BytesIO(data))
+        image.load()
+    except Exception:
+        return photo_bytes(data, ext)
+    factor = max(1, -(-960 // max(image.size)))
+    if factor == 1:
+        return photo_bytes(data, ext)
+    image = image.convert('RGBA' if image.mode in ('RGBA', 'LA', 'P') else 'RGB')
+    image = image.resize((image.width * factor, image.height * factor), Image.NEAREST)
+    out = io.BytesIO()
+    image.save(out, 'PNG')
+    return photo_bytes(out.getvalue(), 'png')
+
+
+def read_theme(package):
+    """O que o card mostra de um tema que o instalador aceitou."""
+    m = package.manifest
+    preview = None
+    if m['preview']:
+        info = package.files[m['preview']]
+        if info.file_size <= PHOTO_MAX:
+            preview = (m['preview'].rsplit('.', 1)[-1].lower(), package.zf.read(info))
+    return {'name': m['name'], 'version': m['version'], 'author': m['author'], 'screen': m['screen'],
+            'vertical': m['vertical'], 'sounds': len(m['sounds']), 'music': len(m['music']),
+            'matchmaker': 'matchmaker' in m['parts'], 'description': m['description'], 'bytes': package.bytes,
+            'files': len(package.files), 'preview': preview}
+
+
+def theme_title(info):
+    return '\U0001F3A8 <b>%s</b>%s' % (e(info['name']), (' %s' % e(info['version'])) if info['version'] else '')
+
+
+def theme_caption(info, sender):
+    """A legenda da imagem (ate 1024): o nome, o autor e uma linha por idioma."""
+    lines = [theme_title(info)]
+    for flag, lang in ((PT, 'pt'), (EN, 'en')):
+        t = THEME_LABELS[lang]
+        lines.append('%s %s%s' % (flag, t['kind'], (' · %s: %s' % (t['author'], e(info['author']))) if info['author'] else ''))
+    if sender:
+        lines.append('%s / %s: %s' % (THEME_LABELS['pt']['by'], THEME_LABELS['en']['by'], e(sender)))
+    return '\n'.join(lines)[:CAPTION_MAX]
+
+
+def theme_facts(info, lang):
+    t = THEME_LABELS[lang]
+    out = []
+    if info['version']:
+        out.append((t['version'], e(info['version'])))
+    if info['author']:
+        out.append((t['author'], e(info['author'])))
+    out.append((t['screen'], '320x240' if info['screen'] == '320x240' else t['screen_native']))
+    out.append((t['vertical'], t['yes'] if info['vertical'] else t['no']))
+    if info['matchmaker']:
+        out.append((t['matchmaker'], t['yes']))
+    out.append((t['sounds'], t['yes'] if info['sounds'] else t['no']))
+    if info['music']:
+        out.append((t['music'], t['tracks'] % info['music']))
+    out.append((t['size'], t['size_files'] % (size_text(info['bytes']), info['files'])))
+    return out
+
+
+def theme_details(info, sender):
+    """A mensagem com os dados e a descricao, em portugues e em ingles, e como instalar."""
+    out = [theme_title(info)]
+    desc = info['description']
+    for flag, lang in ((PT, 'pt'), (EN, 'en')):
+        t = THEME_LABELS[lang]
+        out += ['', '%s <b>%s</b>' % (flag, t['kind'])]
+        out += ['• %s: %s' % (label, value) for label, value in theme_facts(info, lang)]
+        text = (desc.get(lang) or '').strip()
+        if text:
+            out += ['', e(text)]
+    other = [v.strip() for k, v in desc.items() if k not in ('pt', 'en') and v.strip()]
+    if other and not (desc.get('pt') or desc.get('en')):
+        out += ['', e(other[0])]
+    out += ['', '%s %s' % (PT, THEME_LABELS['pt']['install']), '%s %s' % (EN, THEME_LABELS['en']['install'])]
+    if sender:
+        out += ['', '%s / %s: %s' % (THEME_LABELS['pt']['by'], THEME_LABELS['en']['by'], e(sender))]
+    return '\n'.join(out)[:TEXT_MAX]
+
+
+def theme_file_caption(file_name, size):
+    lines = ['\U0001F3A8 <code>%s</code> · %s' % (e(file_name), size_text(size)),
+             '%s %s' % (PT, THEME_LABELS['pt']['install']), '%s %s' % (EN, THEME_LABELS['en']['install'])]
+    return '\n'.join(lines)[:CAPTION_MAX]
+
+
+def post_theme(tg, payload, env, theme_tool=None, mtproto=telethon_source, out=print):
+    """Trata um NOME.fliperos-theme.zip mandado ao grupo (o mesmo payload do post_package): no topico Files, a imagem do
+    tema com a legenda e a mensagem com os dados e como instalar; fora dele, tambem o arquivo e um aviso curto onde ele foi
+    mandado. Um tema que o instalador recusa: a resposta com o motivo, sem card."""
+    theme_tool = theme_tool or load_theme_tool()
+    name = str(payload.get('file_name') or '')
+    chat_id = str(payload.get('chat_id', ''))
+    wanted = env.get('TELEGRAM_CHAT_ID') or ''
+    if re.fullmatch(r'-?\d+', wanted) and wanted != chat_id:
+        return 'skipped: another chat'
+    chat = chat_id or wanted or DEFAULT_CHAT
+    topic = int(env.get('TELEGRAM_FILES_TOPIC') or FILES_TOPIC)
+    message_id = int(payload.get('message_id') or 0)
+    origin = int(payload.get('thread_id') or 0)
+    size = int(payload.get('file_size') or 0)
+    file_id = payload.get('file_id') or ''
+    sender = ' '.join(x for x in (str(payload.get('from') or ''), ('(@%s)' % payload['username']) if payload.get('username') else '') if x)
+    info, bad, source = None, None, None
+    try:
+        if size and size <= BOT_DOWNLOAD_MAX:
+            package = theme_tool.Package(io.BytesIO(tg.download(file_id)))
+        else:
+            ref = payload.get('chat_username')
+            ref = '@' + ref if ref and not ref.startswith('@') else ref or (wanted if wanted.startswith('@') else None) or \
+                (int(chat_id) if chat_id else None)
+            try:
+                source = mtproto(env, ref, message_id, file_id, size)
+            except Exception as exc:    # o Telethon: sem rede, mensagem que o bot nao acha, chaves erradas...
+                out('could not open the theme by MTProto: %s' % exc)
+            package = theme_tool.Package(RangeFile(source.size, source.fetch)) if source is not None else None
+        if package is not None:
+            info = read_theme(package)
+            package.close()
+    except theme_tool.Bad as exc:
+        bad = exc
+    except PostError as exc:
+        out('could not read %s: %s' % (name, exc))
+    finally:
+        if source is not None:
+            source.close()
+    if bad is not None:
+        tg.message(chat, '⚠️ <code>%s</code>\n%s %s: %s\n%s %s: %s' % (
+            e(name), PT, THEME_LABELS['pt']['bad'], e(bad.text('pt')), EN, THEME_LABELS['en']['bad'], e(bad.text('en'))),
+            origin or None, message_id)
+        return 'refused: %s' % bad.code
+    in_files = origin == topic
+    reply = message_id if in_files else None
+    where = origin if in_files else topic
+    stem = name[:-len(THEME_SUFFIX)]
+    if info:
+        photo = pixel_photo(*info['preview'][::-1]) if info['preview'] else None
+        posted = False
+        if photo:
+            try:
+                tg.album(chat, [('photo', 'preview.png' if photo[:4] == b'\x89PNG' else 'preview.jpg', photo)],
+                         theme_caption(info, sender), where, reply)
+                posted = True
+            except PostError as exc:
+                if not str(exc).startswith('Telegram refused '):
+                    raise
+                out('%s: the card goes without the picture' % exc)
+        tg.message(chat, theme_details(info, '' if posted else sender), where, reply)
+    else:
+        tg.message(chat, '\U0001F3A8 <b>%s</b>\n%s %s\n%s %s\n\n%s %s\n%s %s' % (
+            e(stem), PT, THEME_LABELS['pt']['unreadable'], EN, THEME_LABELS['en']['unreadable'],
+            PT, THEME_LABELS['pt']['install'], EN, THEME_LABELS['en']['install']), where, reply)
+    if not in_files and file_id:
+        tg.document(chat, file_id, theme_file_caption(name, size), topic)
+        tg.message(chat, '\U0001F3A8 <b>%s</b>\n%s %s\n%s %s' % (
+            e(info['name'] if info else stem), PT, THEME_LABELS['pt']['see'], EN, THEME_LABELS['en']['see']), origin or None, message_id)
+    return 'posted theme: %s%s' % (info['name'] if info else name, '' if info else ' (unreadable)')
 
 
 # ── O pacote que veio em partes ──
@@ -1375,6 +1581,22 @@ def check_main(spec, no_post=False, dry_run=False):
 
 def preview(path, folder=None):
     """O post de um zip do disco, sem rede: o texto e as imagens (em folder)."""
+    if str(path).lower().endswith(THEME_SUFFIX):
+        theme_tool = load_theme_tool()
+        try:
+            info = read_theme(theme_tool.Package(str(path)))
+        except theme_tool.Bad as exc:
+            print('%s is not a theme FliperOS accepts: %s' % (path, exc.text('en')), file=sys.stderr)
+            raise SystemExit(1)
+        print(theme_caption(info, 'Someone (@someone)'))
+        print()
+        print(theme_details(info, ''))
+        print()
+        print(theme_file_caption(Path(path).name, Path(path).stat().st_size))
+        if folder and info['preview']:
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            (Path(folder) / 'preview.png').write_bytes(pixel_photo(info['preview'][1], info['preview'][0]) or b'')
+        return info
     tool = load_tool()
     try:
         package = tool.Package(str(path))
