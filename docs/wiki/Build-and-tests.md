@@ -84,7 +84,7 @@ Also published: `fliperos-0.33.sha256` (the whole ISO and each part) and `fliper
 
 ### Telegram group
 
-Each release is also posted in the group [t.me/fliperos15khz](https://t.me/fliperos15khz), with pictures and an explanation of how each new feature works. `CHANGELOG.md` is the technical list of the GitHub release; the group reads `docs/telegram/VERSION.md`.
+Each release is also posted in the group [t.me/fliperos15khz](https://t.me/fliperos15khz), and in the announcements channel of the [Discord server](https://discord.gg/cTmuAKZnht), with pictures and an explanation of how each new feature works. `CHANGELOG.md` is the technical list of the GitHub release; the group reads `docs/telegram/VERSION.md`.
 
 The file is a list of messages separated by a line with only `---`. In each one, a line made of `!`, `[]` and a path in parentheses, such as `(website/public/screenshots/gui/video.webp)`, puts a picture (the path starts at the repository root; an animated WebP or a GIF goes as an animation), and the rest is the text, with `**bold**`, `` `code` ``, `[links](https://...)` and `- ` lists. With a picture, the text is its caption (up to 1024 characters; longer, it goes before the picture as a message); without one, it is a message of up to 4096.
 

@@ -28,7 +28,7 @@ The cabinet downloads the files of that commit from GitHub over HTTPS and checks
    tools/make-update.sh "Title shown on the cabinet" [--reboot]
    ```
 
-   It appends the line to `updates/index`, commits and pushes it, and posts the update to the [Telegram group](https://t.me/fliperos15khz) in Portuguese and English.
+   It appends the line to `updates/index`, commits and pushes it, and posts the update to the [Telegram group](https://t.me/fliperos15khz) and the announcements channel of the [Discord server](https://discord.gg/cTmuAKZnht), in Portuguese and English.
 
 `--reboot` marks an update that needs a restart to finish (a new kernel line, a new initramfs).
 

@@ -71,7 +71,7 @@ Only the desktop changes: the console, the Setup and the frontends keep the Vide
 
 With a 31 kHz preset the desktop opens at **640x480 and 31.5 kHz**, the one mode of that preset, however the boot mode was chosen (also when it comes from an EDID, as with a DisplayPort or HDMI to VGA converter). Before update 100 such a cabinet could open the desktop with the monitor's "out of frequency" message: the X had no mode of its own and picked one from the EDID that the monitor doesn't take. The update rewrites `/etc/X11/xorg.conf.d/10-fliperos.conf` on the cabinets already at 31 kHz.
 
-If the message still shows, send `/etc/fliperos/fliperos.conf` (the `monitor=`, `frequency=`, `boot_resolution=` and `connector=` lines) and `~/.local/share/xorg/Xorg.0.log` to the [Telegram group](https://t.me/fliperos15khz). A mode saved in **Desktop Resolution** that the monitor doesn't take can cause it too: pick another one, or delete `~/.config/fliperos/desktop-mode`.
+If the message still shows, send `/etc/fliperos/fliperos.conf` (the `monitor=`, `frequency=`, `boot_resolution=` and `connector=` lines) and `~/.local/share/xorg/Xorg.0.log` to the [Telegram group](https://t.me/fliperos15khz) or the [Discord server](https://discord.gg/cTmuAKZnht). A mode saved in **Desktop Resolution** that the monitor doesn't take can cause it too: pick another one, or delete `~/.config/fliperos/desktop-mode`.
 
 In an interlaced mode, the desktop gets the flicker filter at the Desktop row's level of **Setup > Video Setup > Interlaced hacks** ([Interlaced, colour and scanlines](Picture-filters.md)).
 

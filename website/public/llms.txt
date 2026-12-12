@@ -1,28 +1,157 @@
 # FliperOS
 
-> FliperOS is a free, open-source Linux distribution based on Ubuntu 24.04 (amd64) that turns a PC into an arcade machine for a CRT monitor. It has a 15 kHz kernel, Switchres, GroovyMAME, RetroArch and other emulators, frontends ready to play, a setup menu made for the tube and a web panel to control the cabinet from a phone. It is a PC alternative to GroovyArcade, Batocera, Recalbox, ReplayOS and RGB-Pi OS.
+> FliperOS is a free, open-source Linux distribution based on Ubuntu 24.04 (amd64) that turns a PC into an arcade machine for a CRT monitor: a 15 kHz kernel, Switchres, GroovyMAME, RetroArch and other emulators, its own frontend with HTML themes, a setup menu drawn for the tube at 320x240, a web panel to run the cabinet from a phone, and online play between cabinets with rollback. It is a PC alternative to GroovyArcade, Batocera, Recalbox, ReplayOS and RGB-Pi OS for 15 kHz arcade CRTs.
 
-Key facts:
+The current version is 0.33, with the system updates up to 155. Each version is an ISO in GitHub Releases; between versions, numbered FliperOS updates arrive at boot, so a cabinet that only applies updates ends up with the same system as a fresh install of the latest ISO. The image ships no games and no BIOS. Under the menus it is a regular Ubuntu, reachable over SSH from the first boot, so an AI assistant can help configure it.
 
-- Video: Linux 6.18 LTS with the 15 kHz patches (the same as GroovyArcade's linux-15khz), Switchres, boot at 15, 25 or 31 kHz or on an LCD. AMD Radeon cards with VGA or DVI-I output (HD 2000 to R7/R9 200 and 300) generate 15 kHz natively; Intel and NVIDIA work with super resolution modes; an NVIDIA with VGA or DVI-I (GeForce 8 to GTX 900) gets native resolutions if it passes a 320x240 grid test.
-- Party play between cabinets on the local network: GroovyMAME (every MAME game, up to 10 players, FliperOS lockstep patch), Flycast (Naomi, Naomi 2 and Atomiswave, up to 4 players, GGPO), RetroArch cores with net play and Dolphin.
-- FliperOS Matchmaker (beta, update 124): online duels and parties between cabinets anywhere. Duel cards to swipe, first-to duels with a server-signed record, open parties of up to 10 players, rollback in GroovyMAME and HBGroovyMAME (FliperOS patch), Flycast GGPO with Naomi, Atomiswave and Dreamcast, RetroArch net play cores, a WireGuard tunnel per match with a relay for inputs only, and the game copied from the other cabinet.
-- Emulators: GroovyMAME, RetroArch, Flycast (Dreamcast, Naomi, Atomiswave), PCSX2, Dolphin, Keisho (Model 2 and Model 3), DuckStation, Hypseus Singe and OpenBOR.
-- Frontends: Attract-Mode Plus (Arcadeflow theme), EmulationStation (ES-DE), Pegasus and Fightcade 2 for online matches.
-- Web panel at http://fliperos.local: pick a game and play it on the tube, watch the cabinet live, put the live screen (with sound) and the marquee in OBS, change colour and interlace settings while playing, upload games, filter a MAME romset, download only the games that pass, check the system status, open a terminal.
-- Controller on the stream (new in 0.13): the player's stick and buttons light up on the live stream as they are pressed, as an OBS Browser Source page with a transparent background, restyled in the web panel with a live CSS editor. Guide: https://github.com/juniorterin/fliperOS/wiki/Controller-overlay
-- Intel HD graphics work through the VGA output (0.16), with a boot entry in 1280x240 progressive; the Setup marks with a red X what a card without OpenGL 3 cannot run. NVIDIA cards can switch from nouveau to NVIDIA's own driver (0.14), and AMD cards run Flycast and Dolphin on Vulkan (0.15).
-- Commercial mode (0.15): the frontend charges by time played, with a coin slot on screen. Lab mode (0.14): a temporary internet address to the web panel for remote help.
-- Multi-screen games on two or three CRTs (Darius, The Ninja Warriors, Punch-Out!!, Ferrari F355 Challenge), the GunCon 2 light gun with calibration for the tube, Pixelcade and ZeDMD LED displays with versus scores.
-- The Setup downloads the BIOS your games need; the image ships no games and no BIOS.
-- Installed from a USB stick (ISO from GitHub releases); SSH is on from the first boot (user fliperos).
+## Key facts
 
-## Links
+- Base: Ubuntu 24.04 amd64, Linux 6.18 LTS with the 15 kHz patches (the same set as GroovyArcade's linux-15khz), Limine bootloader (BIOS and UEFI), Switchres for every video mode.
+- Boot at 15, 25 or 31 kHz, or on an LCD. The boot menu is drawn at 31 kHz, so on a 15 kHz tube you wait 10 seconds and the 15 kHz entry boots by itself.
+- Graphics: AMD Radeon with VGA or DVI-I from the HD 2000 series to the R7/R9 200 and 300 generate 15 kHz natively (the R9 380/380X too). NVIDIA GeForce 8 to GTX 900 with VGA or DVI-I get native resolutions if they pass a 320x240 grid test, and can switch from nouveau to NVIDIA's own driver. Intel HD works through the VGA output with super resolution modes (install with a regular monitor first).
+- Monitors: arcade CRT (15 kHz), a TV through a VGA to SCART or component adapter (the RGB-80 board was tested), 25 and 31 kHz monitors, LCDs, horizontal or vertical (rotated) monitors, custom monitor presets and a geometry grid.
+- Hardware to start: a 2-core CPU, 4 GB of RAM and a 16 GB disk for arcade up to the 90s and consoles up to the PlayStation; a 4-core CPU with AVX2, 16 GB and an SSD for PS2, Model 3 and Dreamcast.
+- Login: user `fliperos`, password `fliperos`, for SSH (`ssh fliperos@fliperos.local`), the desktop and the web panel.
+- Price: free. Licence: open source on GitHub; the website, wiki, build scripts and tests are in the same repository.
 
-- [Website](https://fliperos.juniorter.in): overview in English and Portuguese
-- Website pages (also under /pt): [frontend](https://fliperos.juniorter.in/en/frontend), [Setup](https://fliperos.juniorter.in/en/setup), [ROMs, downloads and BIOS](https://fliperos.juniorter.in/en/games), [CRT and video](https://fliperos.juniorter.in/en/video), [web panel](https://fliperos.juniorter.in/en/web-panel), [emulators](https://fliperos.juniorter.in/en/emulators), [linked cabinets and net play](https://fliperos.juniorter.in/en/link), [Matchmaker: online play, beta](https://fliperos.juniorter.in/en/matchmaker), [hardware](https://fliperos.juniorter.in/en/hardware), [install and updates](https://fliperos.juniorter.in/en/install), [controls and light gun](https://fliperos.juniorter.in/en/controls), [video cards](https://fliperos.juniorter.in/en/cards)
-- [GitHub repository](https://github.com/juniorterin/fliperOS): source code, issues and README with a step-by-step guide
-- [Releases](https://github.com/juniorterin/fliperOS/releases): the ISO
-- [Telegram group](https://t.me/fliperos15khz): questions, help from other users, and every release posted with pictures and how the new features work
-- [Documentation (wiki)](https://github.com/juniorterin/fliperOS/wiki): install, installed system, web panel, emulators, ROMs and BIOS, controls, latency
-- [Web panel](https://github.com/juniorterin/fliperOS/wiki/Web-panel): every page of the panel in detail
+## What's new in 0.33
+
+- Frontend themes in HTML: a theme is a folder of HTML, CSS and JavaScript drawn at 320x240 by the graphics card, installed by dropping a `NAME.fliperos-theme.zip` in `~/themes`, with an SDK, a simulator in the web panel and a skill that helps write one with an AI assistant.
+- Online from the frontend: the SONAR shows which games are being played online and opens the Matchmaker on them; join anyone who is playing; every cabinet online plays the same FliperOS update.
+- Local party: LOCAL LINK PLAY and JOIN LOCAL PARTY; another cabinet's party appears in the notification bar and holding START joins it; cabinets only join hosts with the monitor turned the same way.
+- Matchmaker: rollback only online, GGPO time sync in GroovyMAME and HBGroovyMAME, Flycast with Dojo's input delay, RetroArch with an adaptive delay, a direct path more often and the relay only as a last resort, each game's network log kept 7 days.
+- LED marquee: the Matchmaker on the marquee with its own scenes, ArcadeDMD's live score, the Title effect.
+- Game lists: games in subfolders and Group by folder, `.zip` and `.7z` in RetroArch folders, real names and auto scrape for console and FBNeo games, console versions grouped like arcade clones.
+- Neo Geo Launcher (optional): Neo Geo games recompiled to native code, on the tube at 60 Hz with VSync, installed with the first game.
+- A PowerVR level in the flicker filter (Naomi and Dreamcast), and the 8BitDo Ultimate 2 vibrating over Bluetooth.
+
+## Emulators and games
+
+- Arcade: GroovyMAME (the default MAME, built with Switchres and FliperOS patches for lockstep and rollback), HBGroovyMAME (HBMAME with Switchres), FBNeo through RetroArch, Keisho for Sega Model 2 and Model 3, Flycast for Naomi, Naomi 2 and Atomiswave, PCSX2x6 for Namco System 246/256, Odin for Sega Hikaru and Gaelco 3D, Hypseus Singe for laserdisc games, the Neo Geo Launcher.
+- Consoles: RetroArch cores (glcore or Vulkan on AMD), Flycast (Dreamcast), PCSX2 (PS2), Dolphin (GameCube and Wii, with net play), DuckStation (PS1).
+- PC games: Wine, Steam and Heroic through Setup > Games > Extras, with light gun and mod loader support; OpenBOR games through the AnyBOR core.
+- Some emulators are not in the image and install themselves when the first game opens: HBGroovyMAME, Odin, the AnyBOR core and the Neo Geo Launcher.
+- ROMs and BIOS: folders `roms`, `bios`, `media`, `nvram`, `save`, `cheats` and `config` in the home folder, shared over the network (Samba). Games can also come from USB disks, a Batocera disk, or a network folder (NAS).
+- Tools: a BIOS downloader, a game Downloader with one filter, a Scraper for pictures, videos and logos, a ROM Cleaner that filters a MAME romset by genre, players and controls, cheats per emulator.
+- Custom games: `.fliperos-customgame.zip` packages that add any game (Windows, Linux, emulated) with its art, checked by a 4-layer package security scan.
+- Physical media: play discs from a CD/DVD drive and cartridges through the Open Source Cartridge Reader.
+
+## Frontends
+
+- The FliperOS frontend (default): list, full screen with a wheel of logos, and grid; clones folded under each game; game videos; letter-by-letter scrolling; menu sounds and music; favourites and filters in FliperOS's own files; HTML themes.
+- Attract-Mode Plus with the Arcadeflow theme, EmulationStation (ES-DE) and Pegasus, built on the cabinet the first time you choose them.
+- Fightcade 2 for online matches in each game's native resolution.
+- The FliperOS Matchmaker can also be the frontend.
+- Commercial mode: the frontend charges by time played, with a coin slot on screen.
+
+## Controls
+
+- Map controllers with eight player slots: hold a button for a second and that controller takes the slot. Button mapping and Buttons layout follow into every emulator.
+- Arcade encoders, keyboards, gamepads and Bluetooth pads; the 8BitDo controller light and vibration.
+- GunCon 2 light gun with a driver built in and a calibration made for the tube, in every RetroArch core and in Model 2/3 games; wheels with calibration.
+- Shortcuts in every game: Coin+Start exits, Coin+Button 1 opens the emulator's menu, Start+Down for a second opens the on-screen menu (interlaced filter, scanlines, geometry, colour, media capture).
+
+## Network and online play
+
+- Web panel at http://fliperos.local: pick a game and play it on the tube, watch the cabinet live, put the live screen (with sound) and the marquee in OBS, the controller on the stream as an OBS Browser Source, change colour and interlace settings while playing, upload games, BIOS and artwork, filter a MAME romset, check the system (video mode, modeline, temperatures, logs), preview the marquee without hardware, open a terminal, and run the whole Setup.
+- Linked cabinets on the local network: the four-cabinet Street Fighter tournament, races of up to eight, Model 2/3 link games.
+- Party play on the local network: GroovyMAME (every MAME game, up to 10 players, lockstep), Flycast (Naomi, Naomi 2, Atomiswave, GGPO), RetroArch net play cores and Dolphin.
+- FliperOS Matchmaker (online, beta): duel cards to swipe, first-to duels (FT3 to FT15) with a record signed by the server, open parties of up to ten, rollback, a WireGuard tunnel per match, FairPlay (same build, no cheats or save states), the game copied from the other cabinet when you don't have it, a NICK#tag kept in the cloud backup.
+- Lab mode: a temporary internet address to the web panel for remote help. Cloud backup of settings and saves. An anonymous daily usage report that can be turned off.
+
+## Cabinet hardware
+
+- LED marquees: Pixelcade, ZeDMD and ArcadeDMD, with game events, versus scores and a scoreboard for first-to duels.
+- Two or three CRTs for multi-screen games (Darius, The Ninja Warriors, Punch-Out!!, Ferrari F355 Challenge); the screen switches by the cable plugged in.
+- Power and volume buttons, stereo or mono sound, DIY JAMMA hardware, low latency mode (1000 Hz USB, kernel preemption, frame delay, preemptive frames).
+
+## Website
+
+- [Home](https://fliperos.juniorter.in/en): overview in English (also in Portuguese under /pt)
+- [FliperOS frontend](https://fliperos.juniorter.in/en/frontend): the default frontend, its views and controls
+- [Setup](https://fliperos.juniorter.in/en/setup): the setup menu drawn for the tube, menu by menu
+- [ROMs, downloads and BIOS](https://fliperos.juniorter.in/en/games): where games go, the downloader, BIOS and artwork
+- [Discs and cartridges](https://fliperos.juniorter.in/en/media): playing original discs and cartridges
+- [CRT and video](https://fliperos.juniorter.in/en/video): interlaced filters, colour, scanlines
+- [Frontends and themes](https://fliperos.juniorter.in/en/frontends): HTML themes and the other frontends
+- [Web panel](https://fliperos.juniorter.in/en/web-panel): the cabinet from a phone
+- [Emulators](https://fliperos.juniorter.in/en/emulators): every emulator and system
+- [Neo Geo Launcher](https://fliperos.juniorter.in/en/recomp): Neo Geo games recompiled to native code
+- [Linked cabinets and net play](https://fliperos.juniorter.in/en/link): link games and local parties
+- [Matchmaker](https://fliperos.juniorter.in/en/matchmaker): online play, beta
+- [Hardware](https://fliperos.juniorter.in/en/hardware): DIY cabinet hardware
+- [Install and updates](https://fliperos.juniorter.in/en/install): from the ISO to the first game
+- [Controls and light gun](https://fliperos.juniorter.in/en/controls): controllers, GunCon 2, wheels
+- [Video cards](https://fliperos.juniorter.in/en/cards): which cards make 15 kHz and how
+
+## Project and community
+
+- [GitHub repository](https://github.com/juniorterin/fliperOS): source code, issues and a README with a step-by-step guide
+- [Releases](https://github.com/juniorterin/fliperOS/releases): the ISO of each version
+- [Changelog](https://github.com/juniorterin/fliperOS/blob/main/CHANGELOG.md): what changed in each version
+- [Telegram group](https://t.me/fliperos15khz): questions, photos of cabinets, help from other users, every release posted with pictures and how the new features work
+- [Discord server](https://discord.gg/cTmuAKZnht): the same community on Discord, messages translated between Portuguese, English, Spanish and Italian, every release in the announcements channel, game packages in the files channel
+- [YouTube channel](https://www.youtube.com/@FliperOS15khz): an episode for each feature, recorded on a real CRT cabinet
+
+## Documentation (wiki)
+
+Start here:
+
+- [Home](https://github.com/juniorterin/fliperOS/wiki): the wiki's front page
+- [Video cards](https://github.com/juniorterin/fliperOS/wiki/Video-cards): which cards work and how, with pages for [AMD](https://github.com/juniorterin/fliperOS/wiki/Video-cards-AMD), [NVIDIA](https://github.com/juniorterin/fliperOS/wiki/Video-cards-NVIDIA) and [Intel](https://github.com/juniorterin/fliperOS/wiki/Video-cards-Intel)
+- [Converters](https://github.com/juniorterin/fliperOS/wiki/Converters): DisplayPort and HDMI to VGA adapters that reach 15 kHz
+- [ATOM-15](https://github.com/juniorterin/fliperOS/wiki/ATOM-15): the ATOM-15 card and its firmware
+- [Monitors](https://github.com/juniorterin/fliperOS/wiki/Monitors): monitor types, presets and custom monitors
+- [Install](https://github.com/juniorterin/fliperOS/wiki/Install): writing the stick, the boot entries, the installer
+- [Black screen](https://github.com/juniorterin/fliperOS/wiki/Black-screen): what to do when nothing shows
+
+The installed system:
+
+- [Installed system](https://github.com/juniorterin/fliperOS/wiki/Installed-system): the menus item by item
+- [Video Setup](https://github.com/juniorterin/fliperOS/wiki/Setup-Video), [Audio and Network Setup](https://github.com/juniorterin/fliperOS/wiki/Setup-Audio-and-Network), [Games Setup](https://github.com/juniorterin/fliperOS/wiki/Setup-Games), [System Setup](https://github.com/juniorterin/fliperOS/wiki/Setup-System)
+- [On-screen menu](https://github.com/juniorterin/fliperOS/wiki/On-screen-menu): the menu over a running game
+- [Interlaced, colour and scanlines](https://github.com/juniorterin/fliperOS/wiki/Picture-filters): the picture filters
+- [Updates and versions](https://github.com/juniorterin/fliperOS/wiki/Updates-and-versions): System Update, the version chooser, going back
+- [RetroAchievements](https://github.com/juniorterin/fliperOS/wiki/RetroAchievements), [Cloud backup](https://github.com/juniorterin/fliperOS/wiki/Cloud-backup), [Power and volume buttons](https://github.com/juniorterin/fliperOS/wiki/Power-and-volume-buttons), [Desktop and theme](https://github.com/juniorterin/fliperOS/wiki/Desktop), [Remote access](https://github.com/juniorterin/fliperOS/wiki/Remote-access), [Usage report](https://github.com/juniorterin/fliperOS/wiki/Usage-report)
+
+Frontends:
+
+- [Frontends](https://github.com/juniorterin/fliperOS/wiki/Frontends): choosing the frontend
+- [FliperOS frontend](https://github.com/juniorterin/fliperOS/wiki/FliperOS-frontend), [Frontend controls](https://github.com/juniorterin/fliperOS/wiki/Frontend-controls), [Physical media](https://github.com/juniorterin/fliperOS/wiki/Physical-media)
+- [Themes](https://github.com/juniorterin/fliperOS/wiki/Themes) and the [Theme tutorial](https://github.com/juniorterin/fliperOS/wiki/Theme-tutorial): writing an HTML theme
+- [Attract-Mode Plus](https://github.com/juniorterin/fliperOS/wiki/Attract-Mode-Plus), [ES-DE and Pegasus](https://github.com/juniorterin/fliperOS/wiki/ES-DE-and-Pegasus)
+
+Games:
+
+- [ROMs, BIOS and artwork](https://github.com/juniorterin/fliperOS/wiki/ROMs): where each system's games go
+- [External storage](https://github.com/juniorterin/fliperOS/wiki/External-storage), [Downloader](https://github.com/juniorterin/fliperOS/wiki/Downloader), [BIOS](https://github.com/juniorterin/fliperOS/wiki/BIOS), [Cheats](https://github.com/juniorterin/fliperOS/wiki/Cheats), [ROM Cleaner](https://github.com/juniorterin/fliperOS/wiki/ROM-Cleaner), [Scraper](https://github.com/juniorterin/fliperOS/wiki/Scraper)
+- [Adding games](https://github.com/juniorterin/fliperOS/wiki/Adding-games), [Custom games](https://github.com/juniorterin/fliperOS/wiki/Custom-games), [Adding an emulator](https://github.com/juniorterin/fliperOS/wiki/Adding-an-emulator)
+
+Emulators:
+
+- [Emulators](https://github.com/juniorterin/fliperOS/wiki/Emulators): the full list and what each runs
+- [KMS and X11](https://github.com/juniorterin/fliperOS/wiki/KMS-and-X11): how each emulator draws on the tube
+- [GroovyMAME](https://github.com/juniorterin/fliperOS/wiki/GroovyMAME), [RetroArch](https://github.com/juniorterin/fliperOS/wiki/RetroArch), [Flycast](https://github.com/juniorterin/fliperOS/wiki/Flycast), [Sega Model 2 and 3](https://github.com/juniorterin/fliperOS/wiki/Sega-Model-2-and-3), [PlayStation 2 and Namco 246/256](https://github.com/juniorterin/fliperOS/wiki/Namco-246-256), [OpenBOR](https://github.com/juniorterin/fliperOS/wiki/OpenBOR), [Windows games](https://github.com/juniorterin/fliperOS/wiki/Windows-games), [More emulators](https://github.com/juniorterin/fliperOS/wiki/More-emulators), [Fightcade 2](https://github.com/juniorterin/fliperOS/wiki/Fightcade-2)
+
+Controls:
+
+- [Controls](https://github.com/juniorterin/fliperOS/wiki/Controls), [Button mapping](https://github.com/juniorterin/fliperOS/wiki/Button-mapping), [Bluetooth](https://github.com/juniorterin/fliperOS/wiki/Bluetooth), [Controller light](https://github.com/juniorterin/fliperOS/wiki/Controller-light), [Haptic events](https://github.com/juniorterin/fliperOS/wiki/Haptic-events), [Light guns](https://github.com/juniorterin/fliperOS/wiki/Light-guns), [Wheels, LPT and quirks](https://github.com/juniorterin/fliperOS/wiki/Wheels-and-quirks)
+
+Cabinet hardware:
+
+- [LED displays](https://github.com/juniorterin/fliperOS/wiki/LED-displays): [Pixelcade](https://github.com/juniorterin/fliperOS/wiki/Pixelcade), [ZeDMD](https://github.com/juniorterin/fliperOS/wiki/ZeDMD), [ArcadeDMD](https://github.com/juniorterin/fliperOS/wiki/ArcadeDMD), [Versus score](https://github.com/juniorterin/fliperOS/wiki/Versus-score), [Scoreboard games](https://github.com/juniorterin/fliperOS/wiki/Scoreboard-games)
+- [Multiple monitors](https://github.com/juniorterin/fliperOS/wiki/Multiple-Monitors) and the [Screen switch](https://github.com/juniorterin/fliperOS/wiki/Screen-switch)
+- [DIY hardware](https://github.com/juniorterin/fliperOS/wiki/DIY-hardware), [Latency](https://github.com/juniorterin/fliperOS/wiki/Latency), [CPU and speed](https://github.com/juniorterin/fliperOS/wiki/CPU-and-speed)
+
+Network:
+
+- [Web panel](https://github.com/juniorterin/fliperOS/wiki/Web-panel): every page of the panel, with [Frontend](https://github.com/juniorterin/fliperOS/wiki/Web-panel-Frontend), [Live](https://github.com/juniorterin/fliperOS/wiki/Web-panel-Live), [Library](https://github.com/juniorterin/fliperOS/wiki/Web-panel-Library) and [System](https://github.com/juniorterin/fliperOS/wiki/Web-panel-System)
+- [Controller on the stream](https://github.com/juniorterin/fliperOS/wiki/Controller-overlay): the OBS input display and its CSS
+- [Linked cabinets](https://github.com/juniorterin/fliperOS/wiki/Linked-cabinets), [Party and net play](https://github.com/juniorterin/fliperOS/wiki/Net-play), [Matchmaker (online, beta)](https://github.com/juniorterin/fliperOS/wiki/Matchmaker)
+
+## Optional
+
+- [Development](https://github.com/juniorterin/fliperOS/wiki/Development): how the project is built, with the [Development environment](https://github.com/juniorterin/fliperOS/wiki/Development-environment), [Making a change](https://github.com/juniorterin/fliperOS/wiki/Making-a-change), [Packages](https://github.com/juniorterin/fliperOS/wiki/Packages), [Making a release](https://github.com/juniorterin/fliperOS/wiki/Making-a-release), [Build and tests](https://github.com/juniorterin/fliperOS/wiki/Build-and-tests), [Publishing updates](https://github.com/juniorterin/fliperOS/wiki/Publishing-updates) and [Variables](https://github.com/juniorterin/fliperOS/wiki/Variables)
+- [15 kHz kernel](https://github.com/juniorterin/fliperOS/wiki/Kernel-15-kHz): the kernel patches
+- [Architecture](https://github.com/juniorterin/fliperOS/wiki/Architecture) and [Commands](https://github.com/juniorterin/fliperOS/wiki/Commands): how the pieces fit, every command
+- [Sources](https://github.com/juniorterin/fliperOS/wiki/Sources): where each component comes from

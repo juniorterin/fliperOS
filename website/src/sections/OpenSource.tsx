@@ -1,6 +1,6 @@
 'use client';
 
-import { GitBranch, GitFork, Send, Star, Tag } from 'lucide-react';
+import { GitBranch, GitFork, MessagesSquare, Send, Star, Tag } from 'lucide-react';
 import { GithubIcon } from '@/components/GithubIcon';
 import { Reveal } from '@/components/Reveal';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -45,16 +45,28 @@ export function OpenSource({ stats }: { stats: RepoStats | null }) {
               </a>
 
               <p className="mx-auto mt-8 max-w-xl text-pretty text-muted">{o.telegramText}</p>
-              <a
-                href={LINKS.telegram}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-4 inline-flex items-center gap-2.5 rounded-xl border border-cyan/60 bg-cyan/10 px-6 py-3 font-semibold text-fg transition hover:-translate-y-0.5 hover:border-cyan hover:bg-cyan/20"
-              >
-                <Send className="size-5 text-cyan" aria-hidden="true" />
-                {o.telegramCta}
-                <span className="sr-only">{t.a11y.external}</span>
-              </a>
+              <div className="mt-4 flex flex-wrap justify-center gap-3">
+                <a
+                  href={LINKS.telegram}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2.5 rounded-xl border border-cyan/60 bg-cyan/10 px-6 py-3 font-semibold text-fg transition hover:-translate-y-0.5 hover:border-cyan hover:bg-cyan/20"
+                >
+                  <Send className="size-5 text-cyan" aria-hidden="true" />
+                  {o.telegramCta}
+                  <span className="sr-only">{t.a11y.external}</span>
+                </a>
+                <a
+                  href={LINKS.discord}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2.5 rounded-xl border border-orange/60 bg-orange/10 px-6 py-3 font-semibold text-fg transition hover:-translate-y-0.5 hover:border-orange hover:bg-orange/20"
+                >
+                  <MessagesSquare className="size-5 text-orange" aria-hidden="true" />
+                  {o.discordCta}
+                  <span className="sr-only">{t.a11y.external}</span>
+                </a>
+              </div>
 
               {stats ? (
                 <dl className="mx-auto mt-10 flex max-w-xl flex-wrap justify-center gap-3 font-mono text-sm">

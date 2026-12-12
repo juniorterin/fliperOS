@@ -10,6 +10,9 @@ export const LINKS = {
   // O grupo da comunidade; cada release novo também é postado lá
   // (tools/telegram-post.py).
   telegram: 'https://t.me/fliperos15khz',
+  // O servidor do Discord: o robo dele (server/discord-bot) faz la o que os do
+  // Telegram fazem (traducao, pacotes, os releases no canal de anuncios).
+  discord: 'https://discord.gg/cTmuAKZnht',
   instagram: 'https://www.instagram.com/juniorter.in/',
   video: 'https://www.youtube.com/watch?v=W0vrpqgefL0',
   dpVgaAdapter: 'https://a.aliexpress.com/_mPCmfYb',

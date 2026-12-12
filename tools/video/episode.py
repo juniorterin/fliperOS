@@ -74,7 +74,8 @@ SITE = "fliperos.juniorter.in"
 LINKS = [("Site", "https://fliperos.juniorter.in"),
          ("GitHub", "https://github.com/juniorterin/fliperOS"),
          ("Wiki", "https://github.com/juniorterin/fliperOS/wiki"),
-         ("Telegram", "https://t.me/fliperos15khz")]
+         ("Telegram", "https://t.me/fliperos15khz"),
+         ("Discord", "https://discord.gg/cTmuAKZnht")]
 # O som de cada evento do menu (gui/fesound.py DEFAULT_FILE).
 SFX = {"move": "browse.wav", "enter": "enter.wav", "back": "back.wav", "open": "open-game.wav",
        "close": "close-game.wav", "alert": "alert.wav", "sonar": "sonar.wav"}

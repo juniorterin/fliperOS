@@ -268,11 +268,13 @@ function cgViewSave() {
 // A parte que nao muda a cada leitura: o envio do pacote, o filtro (a busca
 // nao perde o cursor) e as caixas onde o resto se desenha.
 // O convite para o grupo do Telegram, onde a comunidade troca pacotes (de jogos
-// de PC na aba PC Games, de ROMs na aba ROMs).
+// de PC na aba PC Games, de ROMs na aba ROMs), e para o servidor do Discord, onde
+// o card de cada pacote do grupo aparece no canal dos pacotes.
 function cgTelegramNote(kind) {
   return el("div", { class: "cg-telegram" }, icon("l-send"),
     el("span", {}, el("b", {}, t("cg_tg_title_" + kind)), " ", t("cg_tg_text_" + kind)),
-    el("a", { class: "btn small", href: "https://t.me/fliperos15khz", target: "_blank", rel: "noopener" }, t("link_telegram")));
+    el("a", { class: "btn small", href: "https://t.me/fliperos15khz", target: "_blank", rel: "noopener" }, t("link_telegram")),
+    el("a", { class: "btn small", href: "https://discord.gg/cTmuAKZnht", target: "_blank", rel: "noopener" }, t("link_discord")));
 }
 
 function cgBuildGames() {

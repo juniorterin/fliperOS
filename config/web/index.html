@@ -32,6 +32,9 @@
   <symbol id="l-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/>
   </symbol>
+  <symbol id="l-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/>
+  </symbol>
 </svg>
 <div class="stars" aria-hidden="true"></div>
 
@@ -67,12 +70,13 @@
     </nav>
     <div class="side-foot">
       <!-- Os mesmos links do site (website/src/lib/site.ts): compartilhar o
-           FliperOS, a wiki, o GitHub e o grupo do Telegram. -->
+           FliperOS, a wiki, o GitHub, o grupo do Telegram e o servidor do Discord. -->
       <nav class="side-links" aria-label="FliperOS">
         <button type="button" class="side-link pink" data-share><svg class="l"><use href="#l-share"/></svg><span data-t="link_share"></span></button>
         <a class="side-link green" href="https://github.com/juniorterin/fliperOS/wiki" target="_blank" rel="noopener"><svg class="l"><use href="#l-book"/></svg><span data-t="link_wiki"></span></a>
         <a class="side-link purple" href="https://github.com/juniorterin/fliperOS" target="_blank" rel="noopener"><svg class="l"><use href="#l-github"/></svg><span data-t="link_github"></span></a>
         <a class="side-link cyan" href="https://t.me/fliperos15khz" target="_blank" rel="noopener"><svg class="l"><use href="#l-send"/></svg><span data-t="link_telegram"></span></a>
+        <a class="side-link orange" href="https://discord.gg/cTmuAKZnht" target="_blank" rel="noopener"><svg class="l"><use href="#l-chat"/></svg><span data-t="link_discord"></span></a>
       </nav>
       <label id="cab-pick-side" class="cab-pick" hidden><span data-t="cabinet"></span><select aria-label="Cabinet"></select></label>
       <div class="host"><span id="conn-dot" class="dot ok"></span><div><b id="host-name">FliperOS</b><small id="host"></small></div></div>
@@ -102,6 +106,7 @@
         <a class="menu-item" href="https://github.com/juniorterin/fliperOS/wiki" target="_blank" rel="noopener"><svg class="l"><use href="#l-book"/></svg><span data-t="link_wiki"></span></a>
         <a class="menu-item" href="https://github.com/juniorterin/fliperOS" target="_blank" rel="noopener"><svg class="l"><use href="#l-github"/></svg><span data-t="link_github"></span></a>
         <a class="menu-item" href="https://t.me/fliperos15khz" target="_blank" rel="noopener"><svg class="l"><use href="#l-send"/></svg><span data-t="link_telegram"></span></a>
+        <a class="menu-item" href="https://discord.gg/cTmuAKZnht" target="_blank" rel="noopener"><svg class="l"><use href="#l-chat"/></svg><span data-t="link_discord"></span></a>
         <label id="cab-pick-menu" class="cab-pick" hidden><span data-t="cabinet"></span><select aria-label="Cabinet"></select></label>
         <small id="host2" class="menu-host"></small>
       </div>

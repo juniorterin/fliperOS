@@ -39,6 +39,7 @@ da instalação em diante.
 Site: https://fliperos.juniorter.in
 GitHub: https://github.com/juniorterin/fliperOS
 Telegram: https://t.me/fliperos15khz
+Discord: https://discord.gg/cTmuAKZnht
 """
 # As palavras-chave do canal (Configuracoes > Canal): ate 500 caracteres.
 KEYWORDS = ("FliperOS, CRT, 15kHz, arcade, fliperama, retrogaming, GroovyMAME, MAME, RetroArch, Switchres, "

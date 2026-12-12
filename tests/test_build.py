@@ -26041,6 +26041,26 @@ class TelegramTests(unittest.TestCase):
             self.assertIn('telegramCta:', i18n)
             self.assertIn('telegramText:', i18n)
 
+    def test_the_discord_button_sits_next_to_the_group_button(self):
+        """Onde tem o grupo do Telegram tem tambem o servidor do Discord: o site, o painel web, os READMEs,
+        a wiki, o llms.txt e as descricoes dos videos."""
+        discord = 'https://discord.gg/cTmuAKZnht'
+        site = (ROOT / 'website/src/lib/site.ts').read_text()
+        self.assertIn("discord: '%s'" % discord, site)
+        for page in ('website/src/components/Header.tsx', 'website/src/sections/Footer.tsx',
+                     'website/src/sections/OpenSource.tsx'):
+            self.assertIn('LINKS.discord', (ROOT / page).read_text(), page)
+        for page in ('README.md', 'README.pt-BR.md', 'docs/wiki/Home.md', 'website/public/llms.txt',
+                     'config/web/index.html', 'config/web/customgames.js',
+                     'tools/video/channel.py', 'tools/video/episode.py'):
+            text = (ROOT / page).read_text(encoding='utf-8')
+            self.assertIn(self.GROUP, text, page)
+            self.assertIn(discord, text, page)
+        for lang in ('en-US', 'pt-BR'):
+            i18n = (ROOT / ('website/src/i18n/%s.ts' % lang)).read_text(encoding='utf-8')
+            self.assertEqual(len(re.findall(r'^\s+discord: ', i18n, re.M)), 2, lang)
+            self.assertIn('discordCta:', i18n)
+
 
 class TelegramCustomGameTests(unittest.TestCase):
     """O robo dos pacotes de jogo custom: alguem manda um GAME.fliperos-customgame.zip ao grupo, e ele posta no

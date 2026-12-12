@@ -41,7 +41,7 @@ If one part fails, nothing after it goes in, and it is offered again at the next
 
 On an earlier update **the cabinet stays there**: the boot no longer asks, and nothing is installed at power off, until a newer update than the ones it had seen comes out.
 
-Use it to go back when an update broke something on your cabinet, and tell the [Telegram group](https://t.me/fliperos15khz) what broke.
+Use it to go back when an update broke something on your cabinet, and tell the [Telegram group](https://t.me/fliperos15khz) or the [Discord server](https://discord.gg/cTmuAKZnht) what broke.
 
 ## What's new
 

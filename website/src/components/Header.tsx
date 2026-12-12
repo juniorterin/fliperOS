@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, BookText, Menu, Send, Share2, X } from 'lucide-react';
+import { BookOpen, BookText, Menu, MessagesSquare, Send, Share2, X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { localePath, pagePath } from '@/i18n';
@@ -136,6 +136,16 @@ export function Header() {
           {t.nav.telegram}
           <span className="sr-only">{t.a11y.external}</span>
         </a>
+        <a
+          href={LINKS.discord}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center justify-center gap-2 rounded-lg border border-orange/60 bg-orange/10 px-3.5 py-2 text-sm font-medium text-fg transition hover:border-orange hover:bg-orange/20 hover:shadow-[0_0_20px_-6px] hover:shadow-orange"
+        >
+          <MessagesSquare className="size-4" aria-hidden="true" />
+          {t.nav.discord}
+          <span className="sr-only">{t.a11y.external}</span>
+        </a>
       </div>
     </aside>
     <header
@@ -251,6 +261,16 @@ export function Header() {
         >
           <Send className="size-4" aria-hidden="true" />
           {t.nav.telegram}
+          <span className="sr-only">{t.a11y.external}</span>
+        </a>
+        <a
+          href={LINKS.discord}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-2 flex items-center justify-center gap-2 rounded-lg border border-orange/60 bg-orange/10 px-4 py-3 font-medium text-fg"
+        >
+          <MessagesSquare className="size-4" aria-hidden="true" />
+          {t.nav.discord}
           <span className="sr-only">{t.a11y.external}</span>
         </a>
       </nav>

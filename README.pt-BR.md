@@ -32,6 +32,7 @@
 
 <p align="center">
   <a href="https://t.me/fliperos15khz"><img alt="Grupo no Telegram" src="https://img.shields.io/badge/Telegram-entre%20no%20grupo-26A5E4?logo=telegram&logoColor=white"></a>
+  <a href="https://discord.gg/cTmuAKZnht"><img alt="Servidor no Discord" src="https://img.shields.io/badge/Discord-entre%20no%20servidor-5865F2?logo=discord&logoColor=white"></a>
   <a href="https://fliperos.juniorter.in"><img alt="Site" src="https://img.shields.io/badge/site-fliperos.juniorter.in-50fa7b?logo=googlechrome&logoColor=white"></a>
   <a href="https://github.com/juniorterin/fliperOS/wiki"><img alt="Wiki" src="https://img.shields.io/badge/docs-wiki-8be9fd?logo=github&logoColor=white"></a>
 </p>
@@ -41,14 +42,15 @@
   <a href="https://fliperos.juniorter.in">Site</a> ·
   <a href="https://github.com/juniorterin/fliperOS/wiki">Wiki</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="https://t.me/fliperos15khz">Telegram</a>
+  <a href="https://t.me/fliperos15khz">Telegram</a> ·
+  <a href="https://discord.gg/cTmuAKZnht">Discord</a>
   <br>
   <a href="README.md">English</a> · <b>Português</b>
 </p>
 
 Ubuntu 24.04 (amd64) para gabinetes de fliperama com monitor CRT, no estilo do GroovyArcade: **kernel de 15 kHz**, Switchres, emuladores e frontends prontos para jogar e um menu de configuração (`fliperos-setup`) feito para a tela do tubo. Uma alternativa para PC ao GroovyArcade, Batocera, Recalbox, ReplayOS e RGB-Pi para CRTs de fliperama de 15 kHz.
 
-Em desenvolvimento: a 0.33 é testada no QEMU e num gabinete com CRT de 15 kHz. Documentação completa na **[wiki](https://github.com/juniorterin/fliperOS/wiki)** (em inglês). Site: **[fliperos.juniorter.in](https://fliperos.juniorter.in)** (código em [`website/`](website)). No **[grupo do Telegram](https://t.me/fliperos15khz)** tem dúvidas, fotos de gabinetes e ajuda de outros usuários; cada release é postado lá, com fotos e a explicação de como as novidades funcionam.
+Em desenvolvimento: a 0.33 é testada no QEMU e num gabinete com CRT de 15 kHz. Documentação completa na **[wiki](https://github.com/juniorterin/fliperOS/wiki)** (em inglês). Site: **[fliperos.juniorter.in](https://fliperos.juniorter.in)** (código em [`website/`](website)). No **[grupo do Telegram](https://t.me/fliperos15khz)** e no **[servidor do Discord](https://discord.gg/cTmuAKZnht)** tem dúvidas, fotos de gabinetes e ajuda de outros usuários (no Discord as mensagens são traduzidas entre português, inglês, espanhol e italiano); cada release é postado nos dois, com fotos e a explicação de como as novidades funcionam.
 
 ## Novo: FliperOS Matchmaker, jogo online (beta)
 
@@ -57,7 +59,7 @@ Em desenvolvimento: a 0.33 é testada no QEMU e num gabinete com CRT de 15 kHz. 
 </p>
 
 > [!WARNING]
-> **Beta.** O Matchmaker chegou no update 124 e está sendo testado entre gabinetes de verdade agora. Um duelo que perde a sincronia não conta nada, e algum jogo ou emulador ainda pode se comportar mal online. Conte no [grupo do Telegram](https://t.me/fliperos15khz) o que funcionou e o que não, com o jogo e o horário.
+> **Beta.** O Matchmaker chegou no update 124 e está sendo testado entre gabinetes de verdade agora. Um duelo que perde a sincronia não conta nada, e algum jogo ou emulador ainda pode se comportar mal online. Conte no [grupo do Telegram](https://t.me/fliperos15khz) ou no [Discord](https://discord.gg/cTmuAKZnht) o que funcionou e o que não, com o jogo e o horário.
 
 Um frontend feito para jogar online com gabinetes de qualquer lugar. Ele tem a cara da lista do frontend do FliperOS, com o **ONLINE NOW** no alto: os jogos que o pessoal está jogando agora, quem procura duelo e as parties abertas. O gabinete só fica online com ele aberto.
 

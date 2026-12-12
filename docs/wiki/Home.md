@@ -8,7 +8,7 @@ The Setup is **`fliperos-setup`**, written in Bash: a graphical carousel on the 
 
 > In development: 0.33 is tested in a VM (QEMU) and on a cabinet with a 15 kHz CRT, and updates keep coming between versions.
 
-[![Telegram group](https://img.shields.io/badge/Telegram-join%20the%20group-26A5E4?logo=telegram&logoColor=white)](https://t.me/fliperos15khz) Questions, photos of your cabinet and help from other users. Each release is posted there with pictures and how the new features work.
+[![Telegram group](https://img.shields.io/badge/Telegram-join%20the%20group-26A5E4?logo=telegram&logoColor=white)](https://t.me/fliperos15khz) [![Discord server](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/cTmuAKZnht) Questions, photos of your cabinet and help from other users (on Discord, messages are translated between Portuguese, English, Spanish and Italian). Each release is posted in both, with pictures and how the new features work.
 
 ## Start here
 
