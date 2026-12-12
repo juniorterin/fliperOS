@@ -88,7 +88,7 @@ In the [Matchmaker](Matchmaker.md) each screen has its own scene on the ZeDMD. T
 | No server, banned, refused | OFFLINE and the reason, a cut cable with sparks |
 | Just connected | HI and your nickname |
 | A game's card | The game's art, with how many are in its room |
-| A party in a favourite (or someone wants a duel) | PARTY! (or DUEL?), who opened it, the game, PRESS 1 |
+| A party in a favourite (or someone wants a duel) | PARTY! (or DUEL?), who opened it, the game, PRESS GREEN |
 | The list left alone for 30 s | In turns, 10 s each: how many are playing and how many want a duel; the SONAR map, each cabinet a dot as far from the middle as its ping; the last duels of everyone, score and game |
 | The duel cards | The card flipping over: the owner, the game, the FT and the ping; after your fist bump, the fist pulsing and WAITING FOR |
 | Two fist bumps meet | DUEL!: the gloves touch, the two names, the FT |

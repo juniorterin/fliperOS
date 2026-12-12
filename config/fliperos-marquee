@@ -1130,7 +1130,7 @@ mm_text() {
     port) [[ ${a[0]:-} == open ]] && echo "PORT 51888 OPEN" || echo "RELAY" ;;
     hello) echo "HI $(mm_nick "${a[0]:-}")" ;;
     online) echo "${a[0]:-0} PLAYING - ${a[1]:-0} WANT A DUEL" ;;
-    notice) echo "${a[0]^^}! $(mm_nick "${a[1]:-}") - ${a[2]:-} - PRESS 1" ;;
+    notice) echo "${a[0]^^}! $(mm_nick "${a[1]:-}") - ${a[2]:-} - PRESS GREEN" ;;
     game) echo "${a[2]:-${a[1]:-}}" ;;
     radar) echo "SONAR: ${#a[@]} ONLINE" ;;
     ticker) local t=${a[0]:-}; IFS='|' read -r p1 v1 v2 p2 game <<< "$t"; echo "$p1 $v1 x $v2 $p2 $game" ;;

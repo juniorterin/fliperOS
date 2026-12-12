@@ -673,7 +673,7 @@ def game(args):
 
 def notice(args):
     """O aviso de party num favorito (ou um punho recebido): um lampejo, o
-    titulo grande e quem chamou, PRESS 1 piscando. Fica o NOTICE_TIME."""
+    titulo grande e quem chamou, PRESS GREEN piscando. Fica o NOTICE_TIME."""
     kind = args[0] if args else 'party'
     who = nick(args[1] if len(args) > 1 else '')
     title = dmd.clean(args[2]) if len(args) > 2 else ''
@@ -693,7 +693,7 @@ def notice(args):
         label(draw, who, right - 2 - width(draw, word, f) - 6, 3, YELLOW, x=right, right=True, sizes=range(10, 7, -1))
         label(draw, title or '?', W - 4, 16, WHITE, sizes=range(9, 7, -1))
         if i % 10 < 6:
-            small(draw, 'PRESS 1', W // 2, 25, GREEN, center=True)
+            small(draw, 'PRESS GREEN', W // 2, 25, GREEN, center=True)
         images.append(img)
     return flash, seq(images, 100), False
 
@@ -1294,7 +1294,7 @@ def rematch(args):
         if who == 'both':
             text, color, blink = 'GO!', GREEN, False
         elif who == 'them':
-            text, color, blink = 'THEY WANT IT - PRESS 1', PINK, True
+            text, color, blink = 'THEY WANT IT: GREEN', PINK, True
         else:
             text, color, blink = 'WAITING FOR THEM', GREY, False
         if not blink or i % 8 < 5:

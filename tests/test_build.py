@@ -33053,7 +33053,7 @@ class PhysicalMediaTests(unittest.TestCase):
         self.assertEqual((fe.ov['msg'], fe.ov['cart']), ('NO CARTRIDGE', True))
         t = time.monotonic()
         fe.media_tick(t)
-        self.assertEqual(fe.ov['sub'], 'PUT A CARTRIDGE IN THE OSCR AND PRESS 1')
+        self.assertEqual(fe.ov['sub'], 'PUT A CARTRIDGE IN THE OSCR AND PRESS GREEN')
         fe.act('b1')
         answers.append({'carts': [smw], 'systems': systems})
         fe.media_tick(fe.ov['inserted'] + 1.2)

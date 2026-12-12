@@ -3241,7 +3241,7 @@ class Frontend:
         d = self.device(self.boot) if self.boot else None
         if (self.boot or "").startswith("oscr"):
             return {"since": time.monotonic(), "inserted": None, "msg": msg or "NO CARTRIDGE", "bad": bad,
-                    "cart": True, "sub": "PUT A CARTRIDGE IN THE OSCR AND PRESS 1"}
+                    "cart": True, "sub": "PUT A CARTRIDGE IN THE OSCR AND PRESS GREEN"}
         name = d["name"] if d else "THE DRIVE"
         return {"since": time.monotonic(), "inserted": None, "msg": msg or "NO DISC", "bad": bad,
                 "sub": "PUT A DISC IN %s TO CONTINUE" % name}
@@ -3312,7 +3312,7 @@ class Frontend:
         if o == "medianone" and ov.get("cart"):
             # O OSCR: o botao 1 (media_act) poe o cartucho; depois da animacao, o SCAN.
             d = self.device(self.boot)
-            ov["sub"] = "PUT A CARTRIDGE IN THE OSCR AND PRESS 1" if d else "THE OSCR IS NOT CONNECTED"
+            ov["sub"] = "PUT A CARTRIDGE IN THE OSCR AND PRESS GREEN" if d else "THE OSCR IS NOT CONNECTED"
             if d and ov["inserted"] is not None and now - ov["inserted"] >= self.view.INSERT_TIME + 0.3:
                 self.media_open(d)
             return
