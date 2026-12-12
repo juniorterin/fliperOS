@@ -1715,8 +1715,13 @@ class Backend:
         self.open_shell()
 
     def alert(self, text):
+        # Como no frontend classico (nag, "CANNOT OPEN THIS GAME"): o som e os tres trancos
+        # do "error" no controle em uso.
         if self.sfx:
             self.sfx.play("alert")
+        buzzer = getattr(self.input, "buzzer", None)
+        if buzzer:
+            buzzer.feel("error")
         self.notice(text)
 
     # ── O laco ──

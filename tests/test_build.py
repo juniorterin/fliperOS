@@ -34521,6 +34521,10 @@ class HapticTests(unittest.TestCase):
         # A sondagem pede uma forca nao zero: com zero o SDL nem chama o driver e devolve sucesso
         # (visto no gabinete: rumble(0, 0, 1) deu True no 8BitDo pelo Bluetooth, sem vibracao).
         self.assertIn('joystick.rumble(0.001, 0, 1) is False', source)
+        # O frontend HTML vibra no alerta como o classico (nag, "CANNOT OPEN THIS GAME").
+        ui = (ROOT / 'fliperos-setup/gui/fliperos-ui').read_text().split('    def alert(self, text):')[1][:500]
+        self.assertIn('buzzer.feel("error")', ui)
+        self.assertIn('self.buzz("error")', (ROOT / 'fliperos-setup/gui/fliperos-frontend').read_text())
         pad.top = 0xff
         self.assertEqual(pad.packet(0xffff, 0x8000), bytes([5, 255, 128, 0, 0]))
         # Os passos viram mudancas no tempo; sobrepostos, a maior forca; no fim, parado.
