@@ -2,6 +2,45 @@
 
 What changed in each ISO published in [Releases](https://github.com/juniorterin/fliperOS/releases), in the format of GroovyArcade's releases. Each version's section is the text of its release: `tools/release-publish.sh` doesn't publish an ISO without its section.
 
+## 0.33
+
+**HTML themes for the frontend, the Neo Geo Launcher, and updates 132 to 154**: the FliperOS frontend can now be drawn by a theme made of HTML, CSS and JavaScript, and that is the default (the classic frontend opens on machines with 2 GB of memory or less, and whenever a theme does not open). The default theme is the classic frontend frame by frame, and Esqueleto is an example to start your own. Also in this ISO: the SONAR and online play straight from the frontend, the Matchmaker on the LED marquee, the Neo Geo Launcher with Neo Geo games recompiled to native code, real names for console games, console versions grouped like arcade clones, a PowerVR level in the flicker filter and the 8BitDo Ultimate 2 vibrating over Bluetooth. Cabinets already installed get everything from the updates.
+
+**System changes:**
+
+- **Frontend themes in HTML** (updates 136, 146, 148, 149, 150 and 154): a theme is a folder with HTML, CSS and JavaScript that the cabinet opens in a built-in browser (Qt WebEngine, drawn by the graphics card, no desktop). A `NAME.fliperos-theme.zip` dropped in `~/themes` installs by itself. The default theme draws the classic frontend and the Matchmaker pixel for pixel, with every screen: the Tab menu, Frontend controls, the SONAR, link, party and discs. Themes never reach the internet. Setup > Games > Frontend > Themes picks the engine and the theme; the web panel has a theme simulator. HTML is the default engine except on machines with 2 GB of memory or less
+- **Online from the frontend** (updates 136, 137, 140 and 142): the SONAR shows which games are being played online and opens the Matchmaker on them; the ONLINE tile in the game menu; join anyone who is playing; the player menu; P2, P3 and up online; everyone online plays the same FliperOS update
+- **Matchmaker** (updates 136 to 147): rollback only online; GGPO time sync in GroovyMAME and HBGroovyMAME, the Flycast Dojo input delay and RetroArch's adaptive delay; the log of each online game kept on the server for 7 days; a direct path more often and the relay as a last resort; the host plays while waiting; SNES and other RetroArch consoles host parties; a party that drops mid-game; updates from inside the Matchmaker
+- **LED marquee** (updates 141, 144, 145, 147 and 152): the Matchmaker on the marquee with its own scenes, Setup > Marquee, ArcadeDMD's live score, one choice for what stays during the game, the Title effect, the retrowave look and PRESS GREEN
+- **Game lists** (updates 132, 135, 138, 143 and 148): games in subfolders and Group by folder, `.zip` and `.7z` in the RetroArch folders, console and FBNeo games with their real names and the auto scrape bringing their data, console versions grouped like arcade clones (MAME software lists too), games copied into an empty folder showing up
+- **Neo Geo Launcher** (updates 148, 149 and 153): optional, Neo Geo games recompiled to native code, installed with the first game, on the tube at 60 Hz with VSync; the panel buttons follow Button mapping and Buttons layout, and each player gets their own controller
+- **Video** (update 149): a PowerVR level in the flicker filter (the Naomi and Dreamcast anti-flicker), and the level chosen on the Interlaced hacks row itself
+- **Controllers** (updates 151 and 152): the 8BitDo Ultimate 2 vibrates over Bluetooth, holding a button takes any player, alerts vibrate, and the screens say GREEN and RED instead of B1 and B2
+- **Setup and web panel** (updates 133, 134, 140 and 145): Open on the cabinet opens the graphical Setup, a readable achievements list, each menu item explains itself, the panel shows the games of the system you picked, and the usage report counts a reinstalled cabinet once
+
+**Package changes:**
+
+- `python3-pyqt5`, `python3-pyqt5.qtquick`, `python3-pyqt5.qtwebengine` and the QML modules of Qt WebEngine, for the HTML themes; `python3-serial`
+- `fliperos-groovymame` 1fliperos5 and `fliperos-hbgroovymame` 1fliperos4: rollback with time sync, the savestate list, no empty box at startup
+- `fliperos-flycast` 1fliperos5 and `fliperos-retroarch` 1fliperos2: the network log of each online game
+- `fliperos-neogeo-launcher` 0.18 (new, optional): the Neo Geo Launcher
+
+**fliperos-setup changes:**
+
+- `gui/fliperos-ui`, `gui/fliperos-ui-shell`, `gui/uishell.qml`, `gui/uiserver.py`, `gui/uiflow.py`, `gui/uicontrols.py`, `gui/uiradar.py`, `gui/uimm.py`, `gui/sdk/` and `gui/themes/`: the HTML themes, their SDK, the default theme and Esqueleto
+- `gui/feradar.py`, `gui/onlinebar.py` and `gui/feportmap.py`: the SONAR and the online paths
+- `gui/fedmd.py`: the DMD badge and ArcadeDMD
+- `gui/theme-skill/`: the skill that helps write a theme with an AI assistant
+- `screens/setup-menu.sh` and `lib/system.sh`: Frontend themes, the engine, Setup > Marquee and the item descriptions
+
+**Tool changes:**
+
+- `config/fliperos-theme`, `fliperos-themes.path` and `fliperos-themes.service` (new): installing, checking and packing themes
+- `config/fliperos-ui-engine` (new): the frontend engine, HTML or classic
+- `config/fliperos-dmd-mm` and `config/fliperos-arcadedmd` (new): the Matchmaker on the marquee and the live score
+- `config/fliperos-neogeo-launcher` and `config/fliperos-sdl-order.c` (new): the Neo Geo Launcher and its players in the Setup's order
+- `config/web/themesim.*` (new): the theme simulator in the web panel
+
 ## 0.32
 
 **The installed disk boots on every board, and updates 126 to 131**: after installing to an SSD, some PCs went back to their setup and listed only the DVD drive, because the bootloader was only at the generic EFI path. The installer now adds a FliperOS entry to the firmware's boot list. Also in this ISO: a simpler update screen, System Update with the FliperOS updates, What's new typed out like an RPG, TV static where a game has no art, a cleaner Matchmaker game list, ROM packages for every RetroArch core and the anonymous usage report. Cabinets already installed get everything from the updates.

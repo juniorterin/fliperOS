@@ -11,7 +11,7 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
   <a href="https://fliperos.juniorter.in"><img src="website/public/art/og-room.png" width="100%" alt="Pixel art of a white arcade cabinet in a purple-lit room, a fighting game on its CRT and the PC beside it"></a>
 </p>
 
-<h1 align="center">FliperOS 0.32</h1>
+<h1 align="center">FliperOS 0.33</h1>
 
 <p align="center">
   <a href="https://donate.stripe.com/7sYbJ3cetcU17Cm5eM3VC00"><img alt="Donate with Stripe" src="https://img.shields.io/badge/donate-with%20Stripe-635BFF?style=for-the-badge&logo=stripe&logoColor=white&labelColor=282a36"></a>
@@ -56,7 +56,7 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
 </p>
 
 <p>Ubuntu 24.04 (amd64) for arcade cabinets with a CRT monitor, in the style of GroovyArcade: a <strong>15 kHz kernel</strong>, Switchres, emulators and frontends ready to play, and a setup menu (<code>fliperos-setup</code>) made for the tube's screen. A PC alternative to GroovyArcade, Batocera, Recalbox, ReplayOS and RGB-Pi for 15 kHz arcade CRTs.</p>
-<p>In development: 0.32 is tested in QEMU and on a 15 kHz CRT cabinet. Full documentation in the <strong><a href="#Install">wiki</a></strong>. Website: <strong><a href="https://fliperos.juniorter.in">fliperos.juniorter.in</a></strong> (source in <a href="website"><code>website/</code></a>). The <strong><a href="https://t.me/fliperos15khz">Telegram group</a></strong> has questions, photos of cabinets and help from other users; each release is posted there with pictures and how the new features work.</p>
+<p>In development: 0.33 is tested in QEMU and on a 15 kHz CRT cabinet. Full documentation in the <strong><a href="#Install">wiki</a></strong>. Website: <strong><a href="https://fliperos.juniorter.in">fliperos.juniorter.in</a></strong> (source in <a href="website"><code>website/</code></a>). The <strong><a href="https://t.me/fliperos15khz">Telegram group</a></strong> has questions, photos of cabinets and help from other users; each release is posted there with pictures and how the new features work.</p>
 <h2 id="new-fliperos-matchmaker-online-play-beta">New: FliperOS Matchmaker, online play (beta)</h2>
 <p align="center">
   <a href="https://fliperos.juniorter.in/en/matchmaker"><img src="website/public/screenshots/anim/matchmaker-tour.webp" width="640" alt="The FliperOS Matchmaker on a 320x240 screen: the game list with ONLINE NOW, the lobby of Street Fighter II, a duel card swiped to the right, DUEL! with two fists meeting, the game copied from the other cabinet, YOU WIN 5 to 3 and an X-Men party room counting down"></a>
@@ -158,8 +158,8 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
 </ul>
 <h3 id="2-download-the-iso">2. Download the ISO</h3>
 <ol>
-<li>Open <a href="https://github.com/juniorterin/fliperOS/releases">Releases</a> and download <code>fliperos-0.32.iso</code> from the latest version (what changed is in <a href="CHANGELOG.md">CHANGELOG.md</a>).</li>
-<li>If the release lists a SHA-256, compare it: <code>sha256sum fliperos-0.32.iso</code> on Linux, <code>Get-FileHash fliperos-0.32.iso</code> in Windows PowerShell.</li>
+<li>Open <a href="https://github.com/juniorterin/fliperOS/releases">Releases</a> and download <code>fliperos-0.33.iso</code> from the latest version (what changed is in <a href="CHANGELOG.md">CHANGELOG.md</a>).</li>
+<li>If the release lists a SHA-256, compare it: <code>sha256sum fliperos-0.33.iso</code> on Linux, <code>Get-FileHash fliperos-0.33.iso</code> in Windows PowerShell.</li>
 </ol>
 <h3 id="3-write-the-usb-stick">3. Write the USB stick</h3>
 <p>The ISO must be written <strong>byte for byte</strong>. Programs that rebuild the stick's boot structure break it: <strong>Rufus in its default mode ("ISO image"), Ventoy and UNetbootin don't work.</strong></p>
@@ -169,7 +169,7 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
 <li><strong>Linux</strong>: find the stick with <code>lsblk</code> (here <code>/dev/sdX</code>; the wrong device erases the wrong disk) and run:</li>
 </ul>
 <p><code>bash
-  sudo dd if=fliperos-0.32.iso of=/dev/sdX bs=4M status=progress conv=fsync</code></p>
+  sudo dd if=fliperos-0.33.iso of=/dev/sdX bs=4M status=progress conv=fsync</code></p>
 <h3 id="4-prepare-the-cabinets-bios">4. Prepare the cabinet's BIOS</h3>
 <p>Enter the BIOS/UEFI setup (usually <strong>Del</strong>, <strong>F2</strong> or <strong>F10</strong> right after power-on) and:</p>
 <ol>
@@ -487,7 +487,7 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
 <h2 id="build-and-tests">Build and tests</h2>
 <p>Always in Docker (<a href="CLAUDE.md"><code>CLAUDE.md</code></a> explains why).</p>
 <pre><code class="language-powershell">docker build -f Dockerfile.fliperos -t fliperos-builder .
-docker run --rm --privileged --mount &quot;type=bind,source=$PWD/output,target=/output&quot; fliperos-builder bash /build/fliperos-mkiso.sh --output /output/fliperos-0.32.iso
+docker run --rm --privileged --mount &quot;type=bind,source=$PWD/output,target=/output&quot; fliperos-builder bash /build/fliperos-mkiso.sh --output /output/fliperos-0.33.iso
 
 docker build -t fliperos-tests -f tests/Dockerfile tests
 docker run --rm -v &quot;${PWD}:/w&quot; -w /w fliperos-tests python3 tests/test_setup.py
@@ -1280,7 +1280,7 @@ docker run --rm -v &quot;${PWD}:/w&quot; -w /w fliperos-tests python3 tests/test
 <p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/anim/install.webp" width="480" alt="Installing FliperOS from the boot media"></p>
 <p>Write the ISO <strong>byte for byte</strong> to a USB stick and disable Secure Boot (the 15 kHz kernel is custom and unsigned).</p>
 <p>The ISO uses the <strong>Limine</strong> bootloader and is <strong>hybrid</strong> (<code>xorriso</code> + <code>limine bios-install</code>): the same image boots as a CD and as a USB stick, on BIOS and on UEFI. Writers that rebuild the boot structure break it — <strong>Rufus in its default mode ("ISO image"), Ventoy and UNetbootin don't work</strong>. Use <strong>balenaEtcher</strong>, or Rufus in "DD Image mode", or <code>dd</code>:</p>
-<pre><code class="language-bash">sudo dd if=fliperos-0.32.iso of=/dev/sdX bs=4M status=progress conv=fsync
+<pre><code class="language-bash">sudo dd if=fliperos-0.33.iso of=/dev/sdX bs=4M status=progress conv=fsync
 </code></pre>
 <p>Check <code>/dev/sdX</code> with <code>lsblk</code> first: the wrong device erases the wrong disk.</p>
 <h2 id="Install-boot-menu">Boot menu</h2>
@@ -4043,7 +4043,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <p>The <a href="#FliperOS-frontend">FliperOS frontend</a> can be drawn by a <strong>theme</strong>: a folder with HTML, CSS and JavaScript that the cabinet opens in a small built-in browser (Qt WebEngine, the graphics card draws it, no desktop). Anyone can make one and share it as a <code>NAME.fliperos-theme.zip</code>. This is <strong>beta</strong>. The classic frontend stays, and it opens by itself when a theme does not.</p>
 <p>FliperOS comes with <strong>Esqueleto</strong>, the example theme: it does everything the default theme does (three views, groups, clones, filters, the game menu, transitions, letter mode, attract mode, music) in a 16-bit look of its own, with its own icons, system logos, fonts, sounds and music. It is the starting point for your own theme: it uses every part of the SDK, each explained where it is used, and its <code>README.md</code> is a tour with recipes (a palette, a background, a transition, a view, a Tab option, your own sounds and icons).</p>
 <h2 id="Themes-turning-it-on">Turning it on</h2>
-<p><strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Engine</strong> picks <strong>HTML themes (beta)</strong> or <strong>Classic</strong>. In the <a href="#Web-panel">web panel</a> it is <strong>Setup &gt; Games &gt; Themes</strong>. It counts the next time the frontend or the Matchmaker opens.</p>
+<p>The HTML themes are the default. A machine with 2 GB of memory or less opens the classic frontend instead, as the Qt WebEngine is too heavy there. <strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Engine</strong> picks either one, <strong>HTML themes (beta)</strong> or <strong>Classic</strong>, on any machine. In the <a href="#Web-panel">web panel</a> it is <strong>Setup &gt; Games &gt; Themes</strong>. It counts the next time the frontend or the Matchmaker opens.</p>
 <p>The engine needs the Qt WebEngine packages. They come with the ISO and with the System Update. Without them the item says so.</p>
 <h2 id="Themes-installing-a-theme">Installing a theme</h2>
 <p>Any of these installs it:</p>
@@ -4061,6 +4061,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <p>A zip that is refused stays in the folder with a <code>NAME.fliperos-theme.zip.erro.txt</code> beside it, saying why (in Portuguese and English). The web panel shows the reason too, with a button to remove the zip. A refused zip is not tried again until it changes.</p>
 <p>To uninstall, delete the theme's folder in <code>themes</code>, or use <strong>Delete a theme</strong> in the Setup or the web panel. The themes that come with FliperOS cannot be deleted.</p>
 <h2 id="Themes-making-a-theme">Making a theme</h2>
+<p><strong>New to themes?</strong> The <a href="#Theme-tutorial">Theme tutorial</a> builds a handheld-style theme from an empty folder, step by step: a home screen of systems with a SETTINGS gear, and the games in a row of pictures.</p>
 <p>The quickest start: <strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Copy a theme to make your own</strong>, pick Esqueleto and give it a name. The copy goes to <code>themes/&lt;your-name&gt;/</code>, and you can edit it over the network with any text editor. Choose it in the same menu.</p>
 <p>While your theme is on screen, <strong>saving a file reloads it</strong> on the cabinet in a few seconds, at the same place in the list.</p>
 <h3 id="Themes-the-theme-simulator">The theme simulator</h3>
@@ -4075,15 +4076,20 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <p>The copy comes with a <strong>Claude skill</strong> for making themes, in the hidden folder <code>.claude/skills/fliperos-theme/</code> of your theme. It teaches Claude this page, the rules of the tube (320x240, crisp motion, no internet, memory) and a checklist, so you can just say what you want ("a list on the left like a VHS menu, green on black") and look at the result on the cabinet.</p>
 <ul>
 <li><strong>Claude Code</strong>: open your theme's folder (the <code>themes</code> share, <code>\\fliperos\themes\&lt;your-name&gt;</code>) and ask. The skill is found by itself.</li>
-<li><strong>Claude Code, from the internet</strong>: the skill is also in the FliperOS repository. Paste this to install it and start:</li>
+<li><strong>Claude Code, from the internet</strong>: the skill is also in the FliperOS repository. Open Claude Code in the folder where you want the theme (your theme's folder in the <code>themes</code> share, or an empty folder on your PC) and paste this. It installs the skill and starts it at once; change the last two lines to the theme you want:</li>
 </ul>
-<p><code>Install the FliperOS theme skill: download
-  https://raw.githubusercontent.com/juniorterin/fliperOS/main/fliperos-setup/gui/theme-skill/fliperos-theme/SKILL.md
-  to ~/.claude/skills/fliperos-theme/SKILL.md and
-  https://raw.githubusercontent.com/juniorterin/fliperOS/main/fliperos-setup/gui/theme-skill/fliperos-theme/references/themes-api.md
-  to ~/.claude/skills/fliperos-theme/references/themes-api.md.
-  Then use it to make me a FliperOS theme in this folder: a list on the left
-  like a VHS menu, green on black, with the game's picture on the right.</code>
+<p><code>Install the fliperos-theme skill from GitHub and run it:
+  1. Download
+     https://raw.githubusercontent.com/juniorterin/fliperOS/main/fliperos-setup/gui/theme-skill/fliperos-theme/SKILL.md
+     to ~/.claude/skills/fliperos-theme/SKILL.md
+  2. Download
+     https://raw.githubusercontent.com/juniorterin/fliperOS/main/fliperos-setup/gui/theme-skill/fliperos-theme/references/themes-api.md
+     to ~/.claude/skills/fliperos-theme/references/themes-api.md
+  3. Run the /fliperos-theme skill now. If it is not listed yet, read the
+     SKILL.md you just saved and follow it from Step 0.
+  4. With it, make me a FliperOS theme in this folder: a list on the left
+     like a VHS menu, green on black, with the game's picture on the right.</code></p>
+<p>The skill stays installed: next time, type <code>/fliperos-theme</code> followed by what you want, or just ask for a FliperOS theme.
 - <strong>claude.ai</strong> or the Claude app: zip the <code>fliperos-theme</code> folder from <code>.claude/skills/</code> and add it in <strong>Settings &gt; Capabilities &gt; Skills</strong>; then upload or paste your theme's files.
 - A theme that did not come from a copy gets it with <code>/opt/fliperos/bin/fliperos-theme skill ~/themes/&lt;id&gt;</code>.</p>
 <p>The skill <strong>updates itself</strong>: each time it is used, it first fetches its newest copy from the repository and, if it changed, replaces itself (in Claude Code) or follows the new text (in claude.ai). Without internet it goes on with the copy it has. The skill stays out of the zip when you share the theme.</p>
@@ -4173,6 +4179,14 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <li><strong>The browser is Chromium 87</strong> (Qt 5.15). Modern JavaScript works (modules, async, classes). These CSS features do <strong>not</strong>: <code>:has()</code>, <code>aspect-ratio</code>, container queries and nested CSS.</li>
 <li><strong>Call <code>fliperos.ready()</code> within 8 seconds</strong> of opening. Without it FliperOS thinks the theme is broken and opens the next one: your choice, then the default, then the classic frontend.</li>
 </ul>
+<h3 id="Themes-your-screens-your-way">Your screens, your way</h3>
+<p>The theme decides what screens there are and what each button does on each of them. FliperOS gives the data, the buttons and the actions, never a layout. A handheld-style home with icons, a system page and a list of ROMs; a carousel; the systems down the side and the games across: all of them are the same lists drawn another way.</p>
+<ul>
+<li><strong>The directions are yours.</strong> <code>fliperos.input.on</code> gives <code>up</code>, <code>down</code>, <code>left</code>, <code>right</code> and the buttons; the theme moves through whatever it shows. It can let the person choose too, with a line of its own in Theme options (ROW or COLUMN, say), kept with <code>fliperos.settings</code>.</li>
+<li><strong>A settings icon is the Tab menu.</strong> An icon or a row that calls <code>fliperos.menu.open()</code> opens the same menu as Tab. Without a game under the cursor, pass <code>game: null</code> (see <a href="#Themes-the-tab-menu">The Tab menu</a>).</li>
+<li><strong>These stay the same in every theme</strong>, and the theme only opens or shows them: the Tab menu, the game menu, <a href="#Themes-link-party-and-physical-media">FliperOS's screens</a> (the link's waiting room, a disc) and the 3-second Esc that always leaves. The system settings (video, sound, network) stay in the Setup, outside the theme; <code>fliperos.exit()</code> closes the frontend and goes back to FliperOS's menu.</li>
+</ul>
+<p>The <a href="#Theme-tutorial">Theme tutorial</a> does all of this, with systems in a column and the games in a row.</p>
 <h2 id="Themes-the-sdk">The SDK</h2>
 <p>Every theme loads the cabinet's SDK and talks to FliperOS only through it:</p>
 <pre><code class="language-html">&lt;script src=&quot;/sdk/fliperos.js&quot;&gt;&lt;/script&gt;
@@ -4236,6 +4250,14 @@ fliperos.input.on(ev =&gt; {
 <tr>
 <td><code>first</code></td>
 <td><code>true</code> on the first page of this frontend session, <code>false</code> when coming back from a game: the default theme shows the controls guide only then</td>
+</tr>
+<tr>
+<td><code>radar</code></td>
+<td>The SONAR, FliperOS's online radar (the frontend's bridge to the Matchmaker): <code>available</code>, <code>on</code>, <code>lit</code> (the online ids of the games someone is playing online now) and <code>notice</code> (a party opened in one of the person's favourites, or <code>null</code>); the <code>radar</code> event brings it again when it changes. The default theme draws the gloves on the games that play online and the notice bar; FliperOS reads START held on the notice and opens the Matchmaker in that party</td>
+</tr>
+<tr>
+<td><code>controls_first</code></td>
+<td><code>true</code> until the person has gone through <strong>Frontend controls</strong> once: the default theme opens it (<code>fliperos.menu.controls()</code>) before the guide, the first time, as the classic frontend does</td>
 </tr>
 <tr>
 <td><code>frontend</code></td>
@@ -4475,6 +4497,9 @@ const was = boot.state;   // what the provider returned last time
 });
 // r: {action, changed, frontend, refresh, keep, say}
 </code></pre>
+<p>With <code>game: null</code> (a home screen, a settings icon, a system without games) the menu opens on Frontend options. The Game options lines are still listed at the top, but do nothing, as in the classic frontend in a system without games. FliperOS puts <strong>Theme sounds</strong> after your lines.</p>
+<p><code>fliperos.menu.controls()</code> opens <strong>Frontend controls</strong> by itself (the same screen as the menu's FRONTEND CONTROLS): what each panel control, joypad button and key does, the game shortcuts (EXIT GAME, EMULATOR MENU, OSD MENU) and the guide's layout. While it is open, FliperOS reads the controls and the keyboard (the next one pressed is the one picked) and the menu draws what it sends in the <code>controls</code> event <code>{screen}</code> (<code>{overlay, ov, view}</code>; on leaving, <code>screen: null</code> and <code>leave</code>: <code>"options"</code> or <code>"guide"</code>). When it closes, <code>r.controls</code> is <code>true</code> and <code>r.guide</code> says to show the guide now (the first time). Read <code>fliperos.controls()</code> again afterwards: the guide may have changed.</p>
+<p>With the SONAR on, the game menu has an <strong>ONLINE</strong> tile after PLAY on the games that play online: PARTY, or a DUEL first to N on the games with a versus scoreboard; the Matchmaker opens already playing, waiting for someone, and your page comes back when it closes. The menu's <strong>SONAR</strong> row (FRONTEND OPTIONS) turns it on and off.</p>
 <p><code>fliperos.menu.game({game})</code> is the game menu, for button 1 on a game: the same in every theme (PLAY, FAVOURITE, ACHIEVEMENTS and MORE, with the game's page and its achievements list). When it closes, <code>r.action</code> is <code>"play"</code> if the game was chosen, and <code>r.frame</code> a picture of the menu at that moment: the animation of opening the game is yours (the default theme turns the TV off over its screen and the menu; Esqueleto grows into the picture and goes dark), and then you call <code>fliperos.launch(id)</code>. <code>r.favourite</code> says the star changed.</p>
 <p>Values that fit side by side are shown as chips, the others as one chip with arrows. When the menu closes, <code>r.refresh</code> says the games changed (hidden, renamed, deleted, classified: read them again, on <code>r.keep</code>), <code>r.changed</code> your options that changed (<code>{key: value}</code>), <code>r.frontend</code> the Frontend options that changed (<code>clones</code>, <code>folders</code>...), <code>r.action</code> the action line chosen and <code>r.say</code> a message still running (<code>[text, seconds]</code>), to show it yourself. <strong>Theme sounds</strong> and the theme switch come with the menu.</p>
 <p>The other two arguments of <code>menu.open</code>: <code>onLeave()</code> runs just before the person switches to another theme from the menu (keep your settings there), and <code>background(surface, t)</code> draws behind the full pages (Classify, Rename) on the menu's canvas; without it they get a dark background.</p>
@@ -4768,7 +4793,6 @@ const was = boot.state;   // what the provider returned last time
 </tr>
 </tbody>
 </table>
-<p><strong>Still in the classic frontend.</strong> Only one screen: capturing the keys of <strong>Frontend controls</strong> (which button does what). It opens from the Tab menu in the classic frontend; switch the engine to Classic for a moment to change it.</p>
 <h2 id="Themes-security">Security</h2>
 <p>A theme is code someone else wrote, running on your cabinet. FliperOS closes it in, in layers, so a theme cannot be a virus:</p>
 <ul>
@@ -4783,6 +4807,583 @@ const was = boot.state;   // what the provider returned last time
 <li>The page's errors and <code>fliperos.log</code> lines are in <code>/opt/fliperos/logs/fliperos-ui.log</code> (the <a href="#Web-panel">web panel</a> shows the logs). The browser's own messages are in <code>fliperos-ui-shell.log</code>.</li>
 <li>A theme that does not call <code>fliperos.ready()</code> in 8 seconds, or crashes three times, is skipped until the frontend opens again: the next theme in line opens and a message says why.</li>
 <li>If the HTML engine itself does not start, the classic frontend opens. <strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Engine &gt; Classic</strong> turns the HTML themes off.</li>
+</ul>
+<h1 id="Theme-tutorial">Theme tutorial</h1>
+<p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/docs/img/wiki/theme-tutorial-home.webp" width="480" alt="The Pocket theme: the systems in a column, a gear for the settings and the system's logo"></p>
+<p>This page builds a whole <a href="#Themes">theme</a> from an empty folder, step by step: <strong>Pocket</strong>, a handheld-style frontend with a home screen of systems in a column, a <strong>SETTINGS</strong> gear, and each system's games in a row of pictures. Nothing in it is special: every line uses the same SDK as any other theme, so once it works you can change it into anything you like.</p>
+<p>You need a text editor and the cabinet on the network (or only a PC, with the web panel's theme simulator). No programming course is needed: each piece of code is explained before it is used. <a href="#Themes">Themes</a> is the full reference; this page is the guided tour.</p>
+<h2 id="Theme-tutorial-the-idea-your-theme-draws-the-screens">The idea: your theme draws the screens</h2>
+<p>FliperOS gives the theme three things: the <strong>data</strong> (systems, games, pictures), the <strong>buttons</strong> (already mapped, from any controller) and the <strong>actions</strong> (play, favourite, the menus). What screens there are, how they look and what each button does on each of them is decided by the theme.</p>
+<p>So the shape is yours. A handheld-style home with icons, then a system page, then a list of ROMs; a carousel; systems down the side and games across: all of them are only different ways of drawing the same lists. Pocket uses two screens:</p>
+<pre><code> HOME (systems, up/down) ──B1──▶ GAMES (games, left/right) ──B1──▶ game menu ──PLAY──▶ the game
+   │ the gear, or Tab                │ Tab                       (FliperOS's)
+   └──────────▶ the FliperOS menu ◀──┘  (FliperOS's, the same in every theme)
+</code></pre>
+<p>Some things are the same in every theme, and the theme only opens them: the <strong>Tab menu</strong> (game, theme and frontend options), the <strong>game menu</strong> (PLAY, FAVOURITE, ACHIEVEMENTS, +) and <strong>FliperOS's own screens</strong> (the link's waiting room, a disc being read). Holding Esc on a keyboard for 3 seconds always leaves the frontend, whatever the theme does.</p>
+<h2 id="Theme-tutorial-before-you-start">Before you start</h2>
+<ul>
+<li><strong>Turn the HTML themes on</strong>: <strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Engine &gt; HTML themes (beta)</strong>.</li>
+<li><strong>Find the themes folder</strong>: the <code>themes</code> share on the network (<code>\\fliperos\themes</code>), or <code>~/themes</code> on the cabinet. Each theme is one folder in it.</li>
+<li><strong>To try it on a PC</strong> instead, use <strong>Web panel &gt; Setup &gt; Games &gt; Themes &gt; Theme simulator</strong>: it runs a theme with made-up games, and a controller under it (arrows, Enter for button 1, Backspace for button 2, Tab).</li>
+</ul>
+<p>While your theme is on the cabinet's screen, saving a file reloads it in a few seconds, at the same place.</p>
+<h2 id="Theme-tutorial-step-1-the-folder-and-themejson">Step 1: the folder and theme.json</h2>
+<p>Make a folder <code>pocket</code> in <code>themes</code>, with a folder <code>frontend</code> inside it. In <code>pocket</code>, a file <code>theme.json</code> tells FliperOS what the theme is and where its page is:</p>
+<pre><code class="language-json">{
+  &quot;id&quot;: &quot;pocket&quot;,
+  &quot;name&quot;: &quot;Pocket&quot;,
+  &quot;version&quot;: &quot;1.0&quot;,
+  &quot;author&quot;: &quot;Your name&quot;,
+  &quot;api&quot;: 1,
+  &quot;parts&quot;: { &quot;frontend&quot;: &quot;frontend/index.html&quot; },
+  &quot;screen&quot;: &quot;320x240&quot;,
+  &quot;description&quot;: { &quot;en&quot;: &quot;A handheld-style theme: systems in a column, games in a row.&quot;, &quot;pt&quot;: &quot;Um tema estilo portatil: sistemas numa coluna, jogos numa fileira.&quot; }
+}
+</code></pre>
+<p><code>id</code> must be the folder's name. <code>parts.frontend</code> is the page FliperOS opens for the game list. <code>screen</code> <code>320x240</code> means you draw on a 320x240 page and the cabinet scales it to the tube with sharp pixels. The other fields are in <a href="#Themes-themejson">theme.json</a>.</p>
+<h2 id="Theme-tutorial-step-2-the-page-and-its-look">Step 2: the page and its look</h2>
+<p>In <code>frontend</code>, <code>index.html</code> is the page. It only has empty boxes; the script fills them:</p>
+<pre><code class="language-html">&lt;!DOCTYPE html&gt;
+&lt;html&gt;
+&lt;head&gt;
+  &lt;meta charset=&quot;utf-8&quot;&gt;
+  &lt;link rel=&quot;stylesheet&quot; href=&quot;style.css&quot;&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;div id=&quot;top&quot;&gt;POCKET&lt;/div&gt;
+  &lt;div id=&quot;screen&quot;&gt;&lt;/div&gt;
+  &lt;div id=&quot;help&quot;&gt;&lt;/div&gt;
+  &lt;div id=&quot;flow&quot; hidden&gt;&lt;/div&gt;
+  &lt;script src=&quot;/sdk/fliperos.js&quot;&gt;&lt;/script&gt;
+  &lt;script src=&quot;main.js&quot;&gt;&lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+</code></pre>
+<p><code>#top</code> is the title bar, <code>#screen</code> the middle, <code>#help</code> the line of buttons at the bottom and <code>#flow</code> the box for FliperOS's screens (<a href="#Theme-tutorial-step-10-flipeross-own-screens">step 10</a>). <code>/sdk/fliperos.js</code> is the SDK: it comes from the cabinet, not from your folder.</p>
+<p><code>style.css</code> is the look. Change the colours (<code>#f2a900</code> is the yellow, <code>#101820</code> the dark blue) and the sizes as you like. The font is the classic frontend's, which the cabinet lends to every theme:</p>
+<pre><code class="language-css">@font-face { font-family: px; src: url(&quot;/fonts/PressStart2P-Regular.ttf&quot;); }
+
+html, body {
+  margin: 0; width: 320px; height: 240px; overflow: hidden;
+  background: #101820; color: #e8e8e8; font: 8px/1 px;
+}
+#top  { height: 16px; line-height: 16px; padding: 0 6px; background: #f2a900; color: #101820; }
+#help { position: absolute; left: 6px; bottom: 4px; color: #8899aa; }
+#screen { position: absolute; top: 16px; bottom: 16px; left: 0; right: 0; }
+
+/* The rows of a list (systems, and games in COLUMN). */
+.row { display: flex; align-items: center; height: 18px; padding: 0 4px; white-space: nowrap; overflow: hidden; }
+.row img { width: 16px; height: 16px; margin-right: 6px; }
+.row .n { margin-left: auto; padding-left: 6px; color: #8899aa; }
+.row.on { background: #f2a900; color: #101820; }
+.row.on .n { color: #101820; }
+
+/* HOME: the systems on the left, the chosen one's logo on the right. */
+.systems { position: absolute; left: 6px; top: 6px; width: 160px; }
+.big { position: absolute; left: 172px; top: 30px; width: 142px; height: 110px; object-fit: contain; }
+.big-text { position: absolute; left: 172px; top: 150px; width: 142px; text-align: center; line-height: 12px; }
+
+/* GAMES in a ROW: five cards, the middle one bigger. */
+.cards { position: absolute; left: 0; right: 0; top: 30px; height: 110px; display: flex; justify-content: center; align-items: center; }
+.card { width: 56px; height: 42px; margin: 0 3px; background: #24313d; object-fit: cover; }
+.card.on { width: 120px; height: 90px; outline: 2px solid #f2a900; }
+.title { position: absolute; left: 6px; right: 6px; top: 150px; text-align: center; line-height: 12px; }
+.title .sub { color: #8899aa; }
+
+/* GAMES in a COLUMN: the list on the left, the picture on the right. */
+.list { position: absolute; left: 6px; top: 6px; width: 150px; }
+
+/* FliperOS's own screens (the link's waiting room, a disc...): one box over everything. */
+#flow { position: absolute; left: 30px; right: 30px; top: 50px; padding: 8px; background: #24313d; outline: 2px solid #f2a900; line-height: 12px; text-align: center; }
+#flow[hidden] { display: none; }
+#flow .head { color: #f2a900; margin-bottom: 6px; }
+#flow .bar { height: 6px; margin: 6px 0; background: #101820; }
+#flow .bar div { height: 6px; background: #f2a900; }
+#flow .keys { margin-top: 6px; color: #8899aa; }
+
+/* Button 1 on PLAY: the screen goes dark before the game opens. */
+body.launching #screen { opacity: 0; transition: opacity 0.4s steps(4); }
+</code></pre>
+<p>Add a small <code>gear.svg</code> beside it for the SETTINGS row (any 16x16 picture works):</p>
+<pre><code class="language-xml">&lt;svg xmlns=&quot;http://www.w3.org/2000/svg&quot; viewBox=&quot;0 0 16 16&quot; shape-rendering=&quot;crispEdges&quot;&gt;
+  &lt;circle cx=&quot;8&quot; cy=&quot;8&quot; r=&quot;5&quot; fill=&quot;none&quot; stroke=&quot;#e8e8e8&quot; stroke-width=&quot;3&quot; stroke-dasharray=&quot;2.6 2.6&quot;/&gt;
+  &lt;circle cx=&quot;8&quot; cy=&quot;8&quot; r=&quot;3.5&quot; fill=&quot;none&quot; stroke=&quot;#e8e8e8&quot; stroke-width=&quot;2&quot;/&gt;
+&lt;/svg&gt;
+</code></pre>
+<p>Two rules of the tube are already in it. The steps in <code>steps(4)</code> make the fade jump in 4 hard steps, which looks crisp on a CRT where a smooth fade smears. And everything is in pixels of the 320x240 page.</p>
+<h2 id="Theme-tutorial-step-3-the-script-and-what-it-knows">Step 3: the script, and what it knows</h2>
+<p>All the rest is <code>main.js</code>, in the same folder. It is built here in nine pieces, steps 3 to 10: paste each one at the end of the file, in order. The whole file is at the <a href="#Theme-tutorial-the-whole-mainjs">end of the page</a>.</p>
+<p>The first piece is the theme's memory: which screen is on, the list of systems, the open system's games and where the cursor is. Then three helpers: <code>$</code> finds a box of the page, <code>esc</code> makes a name safe to put in the page (a game called <code>&lt;b&gt;</code> stays text), and <code>wrap</code> makes the cursor go round from the last row to the first.</p>
+<pre><code class="language-js">&quot;use strict&quot;;
+
+// ── Step 3: what the theme knows ─────────────────────────────────────
+const ui = {
+  screen: &quot;home&quot;,       // &quot;home&quot; (the systems) or &quot;games&quot;
+  systems: [],          // from fliperos.library.categories()
+  sys: 0,               // the row under the cursor on HOME (the last one is SETTINGS)
+  games: [],            // the games of the open system
+  game: 0,              // the game under the cursor
+  settings: {},         // this theme's options, kept by FliperOS
+};
+
+const $ = id =&gt; document.getElementById(id);
+const esc = s =&gt; String(s == null ? &quot;&quot; : s).replace(/[&amp;&lt;&gt;&quot;]/g, c =&gt; ({ &quot;&amp;&quot;: &quot;&amp;amp;&quot;, &quot;&lt;&quot;: &quot;&amp;lt;&quot;, &quot;&gt;&quot;: &quot;&amp;gt;&quot;, '&quot;': &quot;&amp;quot;&quot; }[c]));
+const wrap = (i, n) =&gt; (i + n) % n;
+</code></pre>
+<h2 id="Theme-tutorial-step-4-starting">Step 4: starting</h2>
+<p><code>fliperos.start()</code> connects to the cabinet and gives the <code>boot</code>: what the theme saved, the screen size and more. The theme reads the systems, draws the first screen and calls <code>fliperos.ready()</code>.</p>
+<pre><code class="language-js">// ── Step 4: starting ─────────────────────────────────────────────────
+fliperos.start().then(async boot =&gt; {
+  ui.settings = boot.theme.settings || {};
+  ui.systems = await fliperos.library.categories();
+  // Back from a game: open where the person was (step 9).
+  const was = boot.state;
+  if (was) {
+    const i = ui.systems.findIndex(c =&gt; c.key === was.system);
+    if (i &gt;= 0) ui.sys = i;
+    if (was.screen === &quot;games&quot; &amp;&amp; i &gt;= 0) await openSystem(was.game);
+  }
+  draw();
+  drawFlow(boot.flow);
+  fliperos.ready();
+});
+</code></pre>
+<p><strong><code>fliperos.ready()</code> is required</strong>: without it within 8 seconds FliperOS takes the theme as broken and opens another one. The lines about <code>boot.state</code> and <code>drawFlow</code> are explained in steps 9 and 10; they do nothing yet.</p>
+<h2 id="Theme-tutorial-step-5-the-buttons">Step 5: the buttons</h2>
+<p>Every button comes through <code>fliperos.input.on</code>, already translated from the cabinet's panel, joypads and keyboard. <code>ev.action</code> is a word: <code>up</code>, <code>down</code>, <code>left</code>, <code>right</code>, <code>b1</code> (choose), <code>b2</code> (back), <code>tab</code> (options) and a few more (<a href="#Themes-controls">the full list</a>). Held directions repeat by themselves, faster and faster, as in the classic frontend.</p>
+<p>This is where the <strong>directions are decided</strong>: on HOME up and down walk the systems; on GAMES left and right walk the games (or up and down, if the person picks COLUMN in <a href="#Theme-tutorial-step-8-the-gear-and-tab-the-fliperos-menu">step 8</a>). One small function per screen keeps it easy to read:</p>
+<pre><code class="language-js">// ── Step 5: the buttons ──────────────────────────────────────────────
+fliperos.input.on(ev =&gt; {
+  if (ev.type !== &quot;press&quot;) return;
+  if (ev.action === &quot;tab&quot;) return openSettings();
+  if (ui.screen === &quot;home&quot;) homeKey(ev.action);
+  else gamesKey(ev.action);
+});
+
+function homeKey(a) {
+  const rows = ui.systems.length + 1;               // the systems, then SETTINGS
+  if (a === &quot;up&quot; || a === &quot;down&quot;) {
+    ui.sys = wrap(ui.sys + (a === &quot;down&quot; ? 1 : -1), rows);
+    fliperos.sound(&quot;move&quot;);
+    draw();
+  } else if (a === &quot;b1&quot;) {
+    fliperos.sound(&quot;enter&quot;);
+    if (ui.sys === ui.systems.length) openSettings();
+    else openSystem().then(draw);
+  }
+}
+
+function gamesKey(a) {
+  // ROW: left and right walk the games; COLUMN: up and down.
+  const column = ui.settings.layout === &quot;column&quot;;
+  const back = column ? &quot;up&quot; : &quot;left&quot;, next = column ? &quot;down&quot; : &quot;right&quot;;
+  if ((a === back || a === next) &amp;&amp; ui.games.length) {
+    ui.game = wrap(ui.game + (a === next ? 1 : -1), ui.games.length);
+    fliperos.sound(&quot;move&quot;);
+    draw();
+  } else if (a === &quot;b1&quot; &amp;&amp; ui.games.length) {
+    gameMenu(ui.games[ui.game]);
+  } else if (a === &quot;b2&quot;) {
+    fliperos.sound(&quot;back&quot;);
+    ui.screen = &quot;home&quot;;
+    draw();
+  }
+}
+</code></pre>
+<p><code>fliperos.sound("move")</code> plays the frontend's sound (or the theme's own, when its <code>theme.json</code> has <code>sounds</code>). The SETTINGS row is the row after the last system: button 1 on it opens the menu.</p>
+<h2 id="Theme-tutorial-step-6-drawing-home-and-games">Step 6: drawing HOME and GAMES</h2>
+<p><code>draw()</code> draws whichever screen is on. <strong>HOME</strong> puts the systems in a column, each with its emulator's icon and its number of games, and the gear row at the end; on the right, the chosen system's logo. Only 10 rows fit, so it shows the 10 around the cursor.</p>
+<pre><code class="language-js">// ── Step 6: HOME, the systems in a column ───────────────────────────
+function draw() {
+  if (ui.screen === &quot;home&quot;) drawHome(); else drawGames();
+}
+
+function drawHome() {
+  const rows = ui.systems.map(c =&gt; {
+    const icon = fliperos.library.systemIcon(c);
+    return '&lt;div class=&quot;row&quot;&gt;' + (icon ? '&lt;img src=&quot;' + icon + '&quot;&gt;' : &quot;&quot;) + esc(c.name) +
+      '&lt;span class=&quot;n&quot;&gt;' + esc(c.count) + &quot;&lt;/span&gt;&lt;/div&gt;&quot;;
+  });
+  rows.push('&lt;div class=&quot;row&quot;&gt;&lt;img src=&quot;gear.svg&quot;&gt;SETTINGS&lt;/div&gt;');
+  const first = Math.max(0, Math.min(ui.sys - 4, rows.length - 10));   // 10 rows fit
+  const shown = rows.slice(first, first + 10).map((r, i) =&gt;
+    first + i === ui.sys ? r.replace('class=&quot;row&quot;', 'class=&quot;row on&quot;') : r);
+  const cat = ui.systems[ui.sys];
+  const right = cat
+    ? '&lt;img class=&quot;big&quot; src=&quot;' + fliperos.library.systemLogo(cat) + '&quot;&gt;' +
+      '&lt;div class=&quot;big-text&quot;&gt;' + esc(cat.system ? [cat.system.maker, cat.system.year].filter(Boolean).join(&quot; &quot;) : &quot;&quot;) + &quot;&lt;/div&gt;&quot;
+    : '&lt;img class=&quot;big&quot; src=&quot;gear.svg&quot;&gt;&lt;div class=&quot;big-text&quot;&gt;THE FLIPEROS MENU&lt;/div&gt;';
+  $(&quot;screen&quot;).innerHTML = '&lt;div class=&quot;systems&quot;&gt;' + shown.join(&quot;&quot;) + &quot;&lt;/div&gt;&quot; + right;
+  $(&quot;top&quot;).textContent = &quot;POCKET&quot;;
+  $(&quot;help&quot;).textContent = &quot;B1 OPEN   TAB SETTINGS&quot;;
+}
+</code></pre>
+<p><code>fliperos.library.systemIcon</code> and <code>fliperos.library.systemLogo</code> give the same icons and written logos the classic frontend draws, as addresses for an <code>&lt;img&gt;</code>.</p>
+<p><strong>GAMES</strong> reads the system's games with <code>fliperos.library.games(key)</code> and shows five pictures in a row, the middle one bigger, with the title, year and maker under it. <code>fliperos.library.media(game, "snap")</code> is the address of a game's screenshot, or <code>null</code> when it has none (then an empty box keeps the row in shape).</p>
+<pre><code class="language-js">// ── Step 6: GAMES, the games in a row ───────────────────────────────
+async function openSystem(keepId) {
+  const list = await fliperos.library.games(ui.systems[ui.sys].key);
+  ui.games = list.items;
+  ui.game = Math.max(0, ui.games.findIndex(g =&gt; g.id === keepId));
+  ui.screen = &quot;games&quot;;
+}
+
+function drawGames() {
+  const cat = ui.systems[ui.sys];
+  $(&quot;top&quot;).textContent = cat.name;
+  $(&quot;help&quot;).textContent = &quot;B1 PLAY   B2 BACK   TAB MENU&quot;;
+  if (!ui.games.length) { $(&quot;screen&quot;).innerHTML = '&lt;div class=&quot;title&quot;&gt;NO GAMES&lt;/div&gt;'; return; }
+  const g = ui.games[ui.game];
+  const title = '&lt;div class=&quot;title&quot;&gt;' + esc(g.title) + '&lt;br&gt;&lt;span class=&quot;sub&quot;&gt;' +
+    esc([g.year, g.manufacturer].filter(Boolean).join(&quot; &quot;)) + &quot;&lt;/span&gt;&lt;/div&gt;&quot;;
+  if (ui.settings.layout === &quot;column&quot;) {
+    const first = Math.max(0, Math.min(ui.game - 3, ui.games.length - 7));
+    const rows = ui.games.slice(first, first + 7).map((x, i) =&gt;
+      '&lt;div class=&quot;row' + (first + i === ui.game ? &quot; on&quot; : &quot;&quot;) + '&quot;&gt;' + esc(x.title) + &quot;&lt;/div&gt;&quot;);
+    $(&quot;screen&quot;).innerHTML = '&lt;div class=&quot;list&quot;&gt;' + rows.join(&quot;&quot;) + &quot;&lt;/div&gt;&quot; +
+      picture(g, &quot;big&quot;) + title;
+    return;
+  }
+  // ROW: the two games before, this one, the two after.
+  let cards = &quot;&quot;;
+  for (let d = -2; d &lt;= 2; d++) {
+    const x = ui.games[wrap(ui.game + d, ui.games.length)];
+    cards += picture(x, d === 0 ? &quot;card on&quot; : &quot;card&quot;);
+  }
+  $(&quot;screen&quot;).innerHTML = '&lt;div class=&quot;cards&quot;&gt;' + cards + &quot;&lt;/div&gt;&quot; + title;
+}
+
+// A game's screenshot, or an empty box of the same size when it has none.
+function picture(game, cls) {
+  const url = fliperos.library.media(game, &quot;snap&quot;);
+  return url ? '&lt;img class=&quot;' + cls + '&quot; src=&quot;' + url + '&quot;&gt;' : '&lt;div class=&quot;' + cls + '&quot;&gt;&lt;/div&gt;';
+}
+</code></pre>
+<p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/docs/img/wiki/theme-tutorial-row.webp" width="480" alt="Pocket's GAMES screen: five screenshots in a row, the chosen one bigger, the title and year under it"></p>
+<p>A system can have 20,000 games. Drawing only five of them keeps the page light; for a theme with bigger lists or videos, see <a href="#Themes-only-what-is-on-screen">Only what is on screen</a>.</p>
+<h2 id="Theme-tutorial-step-7-playing-a-game">Step 7: playing a game</h2>
+<p>Button 1 on a game opens <strong>the game menu</strong>, which is FliperOS's and the same in every theme: PLAY, FAVOURITE, ACHIEVEMENTS and MORE. When it closes, <code>r.action</code> is <code>"play"</code> if the person chose to play. The animation before the game is the theme's: Pocket darkens the screen (the <code>launching</code> class in <code>style.css</code>), then calls <code>fliperos.launch</code>.</p>
+<pre><code class="language-js">// ── Step 7: playing a game ───────────────────────────────────────────
+async function gameMenu(game) {
+  const r = await fliperos.menu.game({ game });
+  if (r.action === &quot;play&quot;) {
+    document.body.classList.add(&quot;launching&quot;);          // style.css darkens the screen
+    setTimeout(() =&gt; fliperos.launch(game.id), 400);
+    setTimeout(() =&gt; document.body.classList.remove(&quot;launching&quot;), 1500);
+  } else {
+    draw();                                             // the star may have changed
+  }
+}
+</code></pre>
+<p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/docs/img/wiki/theme-tutorial-gamemenu.webp" width="480" alt="The FliperOS game menu over Pocket: PLAY, FAVOURITE, ACHIEVEMENTS and MORE"></p>
+<p>The page closes while the game runs, and opens again when it ends (<a href="#Theme-tutorial-step-9-coming-back-from-a-game">step 9</a>).</p>
+<h2 id="Theme-tutorial-step-8-the-gear-and-tab-the-fliperos-menu">Step 8: the gear and Tab: the FliperOS menu</h2>
+<p>The <strong>SETTINGS</strong> gear is just a way to open the <strong>Tab menu</strong>: both call <code>openSettings()</code>, which calls <code>fliperos.menu.open</code>. That menu is FliperOS's, the same in every theme, with <strong>FRONTEND OPTIONS</strong> (the theme, sounds, controls, clones, commercial mode...) and a <strong>THEME OPTIONS</strong> part where each theme puts its own lines.</p>
+<pre><code class="language-js">// ── Step 8: the gear and Tab open the FliperOS menu ──
+async function openSettings() {
+  const game = ui.screen === &quot;games&quot; ? ui.games[ui.game] : null;   // null on HOME
+  const r = await fliperos.menu.open({
+    game,
+    options: [
+      { key: &quot;layout&quot;, label: &quot;GAMES&quot;, values: [[&quot;row&quot;, &quot;ROW&quot;], [&quot;column&quot;, &quot;COLUMN&quot;]], value: ui.settings.layout || &quot;row&quot; },
+    ],
+    onOption(key, value) {
+      ui.settings[key] = value;
+      fliperos.settings.set(ui.settings);               // kept for next time
+      draw();
+    },
+  });
+  if (r.refresh &amp;&amp; ui.screen === &quot;games&quot;) await openSystem(r.keep || (game &amp;&amp; game.id));
+  draw();
+}
+</code></pre>
+<p><strong><code>game</code></strong> is the game under the cursor, or <code>null</code> on HOME. With <code>null</code> the menu opens on FRONTEND OPTIONS; the GAME OPTIONS lines (classify, rename, scrape...) are still listed at the top, but do nothing, as in the classic frontend in a system without games.</p>
+<p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/docs/img/wiki/theme-tutorial-gear.webp" width="480" alt="The Tab menu opened from the SETTINGS gear, without a game: the cursor on FRONTEND OPTIONS"></p>
+<p><strong><code>options</code></strong> are your lines. Pocket has one, <strong>GAMES: ROW or COLUMN</strong>, so the person chooses which way the games go. <code>values</code> lists the choices as <code>[value, label]</code>. When the person changes it, <code>onOption</code> runs at once: Pocket keeps it with <code>fliperos.settings.set</code> (it survives restarts and new versions of the theme) and draws again, so the change shows behind the menu. A line with <code>action: true</code> instead of <code>values</code> closes the menu and says which one was chosen, in <code>r.action</code>.</p>
+<p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/docs/img/wiki/theme-tutorial-optmenu.webp" width="480" alt="The Tab menu's THEME OPTIONS with Pocket's line GAMES: ROW or COLUMN"></p>
+<p>FliperOS adds <strong>THEME SOUNDS</strong> after your lines. <code>r.refresh</code> says the games changed in the menu (a game hidden, renamed or deleted): Pocket reads them again. With COLUMN, <code>gamesKey</code> (step 5) walks with up and down and <code>drawGames</code> (step 6) draws a list:</p>
+<p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/docs/img/wiki/theme-tutorial-column.webp" width="480" alt="Pocket's GAMES screen with COLUMN: the games in a list on the left, the screenshot on the right"></p>
+<h2 id="Theme-tutorial-step-9-coming-back-from-a-game">Step 9: coming back from a game</h2>
+<p>The page closes during a game, and everything in <code>ui</code> is lost. So before each game FliperOS calls <code>fliperos.state.provider</code>, and gives back what it returned in <code>boot.state</code> when the page opens again. Step 4 already reads it, and reopens the same system at the same game.</p>
+<pre><code class="language-js">// ── Step 9: coming back from a game ──────────────────────────────────
+// Before a game, FliperOS asks where the theme is (it comes back in boot.state).
+fliperos.state.provider = () =&gt; ({
+  screen: ui.screen,
+  system: ui.systems[ui.sys] ? ui.systems[ui.sys].key : null,
+  game: ui.games[ui.game] ? ui.games[ui.game].id : null,
+});
+</code></pre>
+<h2 id="Theme-tutorial-step-10-flipeross-own-screens">Step 10: FliperOS's own screens</h2>
+<p>Some screens belong to FliperOS: the waiting room of a <a href="#Linked-cabinets">link or party</a>, a game being copied from another cabinet, a disc being read (<a href="#Physical-media">Physical media</a>). FliperOS runs them and reads the buttons; the theme only shows them. <strong>A theme that skips this step shows nothing while they are open</strong>, and the person waits in front of a still screen.</p>
+<p>Each one comes in the <code>flow</code> event with a <code>title</code>, a few <code>lines</code>, a <code>progress</code> (0 to 1, or <code>null</code>) and its <code>buttons</code>. One plain box is enough for all of them:</p>
+<pre><code class="language-js">// ── Step 10: FliperOS's own screens ──────────────────────────────────
+// The link's waiting room, a game being copied, a disc being read...
+// FliperOS runs them and reads the buttons; the theme only shows them.
+fliperos.on(&quot;flow&quot;, ev =&gt; drawFlow(ev.screen));
+
+function drawFlow(s) {
+  const box = $(&quot;flow&quot;);
+  box.hidden = !s;                                       // null: none is open
+  if (!s) return;
+  const bar = s.progress == null ? &quot;&quot; :
+    '&lt;div class=&quot;bar&quot;&gt;&lt;div style=&quot;width:' + Math.round(s.progress * 100) + '%&quot;&gt;&lt;/div&gt;&lt;/div&gt;';
+  box.innerHTML = '&lt;div class=&quot;head&quot;&gt;' + esc(s.title || s.head) + &quot;&lt;/div&gt;&quot; +
+    (s.lines || []).map(line =&gt; &quot;&lt;div&gt;&quot; + esc(line) + &quot;&lt;/div&gt;&quot;).join(&quot;&quot;) + bar +
+    '&lt;div class=&quot;keys&quot;&gt;' + (s.buttons || []).map(b =&gt; esc(b.replace(&quot;:&quot;, &quot; &quot;).toUpperCase())).join(&quot;   &quot;) + &quot;&lt;/div&gt;&quot;;
+}
+</code></pre>
+<p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/docs/img/wiki/theme-tutorial-flow.webp" width="480" alt="FliperOS's copy screen in Pocket's box: the title, the line, a progress bar and B2 CANCEL"></p>
+<p>Each kind of screen also has fields of its own (the seats of the waiting room, the tiles of a disc), for a theme that wants to draw them better: see <a href="#Themes-link-party-and-physical-media">Link, party and physical media</a>.</p>
+<h2 id="Theme-tutorial-try-it-then-share-it">Try it, then share it</h2>
+<ul>
+<li><strong>On the cabinet</strong>: choose Pocket in <strong>Tab &gt; Frontend options &gt; Theme</strong> (left and right, then button 1), or in <strong>Setup &gt; Games &gt; Frontend &gt; Themes</strong>.</li>
+<li><strong>In the theme simulator</strong>: pick Pocket. Its switches show the cases you cannot easily make on purpose: games without pictures, a vertical monitor, another cabinet on the network, each FliperOS screen.</li>
+<li><strong>To share it</strong>, zip the <code>pocket</code> folder (right-click, compress), or run <code>/opt/fliperos/bin/fliperos-theme pack ~/themes/pocket</code> on the cabinet, which also checks it the way the installer does. Anyone installs it by dropping the zip in their <code>themes</code> folder.</li>
+</ul>
+<h2 id="Theme-tutorial-going-further">Going further</h2>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>Where</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Videos, and lists of thousands of games without slowing down</td>
+<td><a href="#Themes-only-what-is-on-screen">Only what is on screen</a></td>
+</tr>
+<tr>
+<td>Your own sounds and music</td>
+<td><code>sounds</code> and <code>music</code> in <a href="#Themes-themejson">theme.json</a></td>
+</tr>
+<tr>
+<td>A vertical monitor</td>
+<td><code>vertical</code> in theme.json, and <code>boot.screen.vertical</code> (<a href="#Themes-starting">Starting</a>)</td>
+</tr>
+<tr>
+<td>Filters, favourites, clones, achievements, the game's info</td>
+<td><a href="#Themes-the-games">The games</a> and <a href="#Themes-the-tab-menu">The Tab menu</a></td>
+</tr>
+<tr>
+<td>Your own look for the game menu</td>
+<td><code>fliperos.menu.items</code> in <a href="#Themes-the-tab-menu">The Tab menu</a></td>
+</tr>
+<tr>
+<td>A complete theme to learn from</td>
+<td>Esqueleto: copy it in <strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Copy a theme to make your own</strong> and read its <code>README.md</code>, a tour with recipes</td>
+</tr>
+<tr>
+<td>Claude to write it with you</td>
+<td><a href="#Themes-with-claude">With Claude</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="Theme-tutorial-the-whole-mainjs">The whole main.js</h2>
+<p>The nine pieces together, as they are in the theme that made the pictures on this page:</p>
+<pre><code class="language-js">&quot;use strict&quot;;
+
+// ── Step 3: what the theme knows ─────────────────────────────────────
+const ui = {
+  screen: &quot;home&quot;,       // &quot;home&quot; (the systems) or &quot;games&quot;
+  systems: [],          // from fliperos.library.categories()
+  sys: 0,               // the row under the cursor on HOME (the last one is SETTINGS)
+  games: [],            // the games of the open system
+  game: 0,              // the game under the cursor
+  settings: {},         // this theme's options, kept by FliperOS
+};
+
+const $ = id =&gt; document.getElementById(id);
+const esc = s =&gt; String(s == null ? &quot;&quot; : s).replace(/[&amp;&lt;&gt;&quot;]/g, c =&gt; ({ &quot;&amp;&quot;: &quot;&amp;amp;&quot;, &quot;&lt;&quot;: &quot;&amp;lt;&quot;, &quot;&gt;&quot;: &quot;&amp;gt;&quot;, '&quot;': &quot;&amp;quot;&quot; }[c]));
+const wrap = (i, n) =&gt; (i + n) % n;
+
+// ── Step 4: starting ─────────────────────────────────────────────────
+fliperos.start().then(async boot =&gt; {
+  ui.settings = boot.theme.settings || {};
+  ui.systems = await fliperos.library.categories();
+  // Back from a game: open where the person was (step 9).
+  const was = boot.state;
+  if (was) {
+    const i = ui.systems.findIndex(c =&gt; c.key === was.system);
+    if (i &gt;= 0) ui.sys = i;
+    if (was.screen === &quot;games&quot; &amp;&amp; i &gt;= 0) await openSystem(was.game);
+  }
+  draw();
+  drawFlow(boot.flow);
+  fliperos.ready();
+});
+
+// ── Step 5: the buttons ──────────────────────────────────────────────
+fliperos.input.on(ev =&gt; {
+  if (ev.type !== &quot;press&quot;) return;
+  if (ev.action === &quot;tab&quot;) return openSettings();
+  if (ui.screen === &quot;home&quot;) homeKey(ev.action);
+  else gamesKey(ev.action);
+});
+
+function homeKey(a) {
+  const rows = ui.systems.length + 1;               // the systems, then SETTINGS
+  if (a === &quot;up&quot; || a === &quot;down&quot;) {
+    ui.sys = wrap(ui.sys + (a === &quot;down&quot; ? 1 : -1), rows);
+    fliperos.sound(&quot;move&quot;);
+    draw();
+  } else if (a === &quot;b1&quot;) {
+    fliperos.sound(&quot;enter&quot;);
+    if (ui.sys === ui.systems.length) openSettings();
+    else openSystem().then(draw);
+  }
+}
+
+function gamesKey(a) {
+  // ROW: left and right walk the games; COLUMN: up and down.
+  const column = ui.settings.layout === &quot;column&quot;;
+  const back = column ? &quot;up&quot; : &quot;left&quot;, next = column ? &quot;down&quot; : &quot;right&quot;;
+  if ((a === back || a === next) &amp;&amp; ui.games.length) {
+    ui.game = wrap(ui.game + (a === next ? 1 : -1), ui.games.length);
+    fliperos.sound(&quot;move&quot;);
+    draw();
+  } else if (a === &quot;b1&quot; &amp;&amp; ui.games.length) {
+    gameMenu(ui.games[ui.game]);
+  } else if (a === &quot;b2&quot;) {
+    fliperos.sound(&quot;back&quot;);
+    ui.screen = &quot;home&quot;;
+    draw();
+  }
+}
+
+// ── Step 6: HOME, the systems in a column ───────────────────────────
+function draw() {
+  if (ui.screen === &quot;home&quot;) drawHome(); else drawGames();
+}
+
+function drawHome() {
+  const rows = ui.systems.map(c =&gt; {
+    const icon = fliperos.library.systemIcon(c);
+    return '&lt;div class=&quot;row&quot;&gt;' + (icon ? '&lt;img src=&quot;' + icon + '&quot;&gt;' : &quot;&quot;) + esc(c.name) +
+      '&lt;span class=&quot;n&quot;&gt;' + esc(c.count) + &quot;&lt;/span&gt;&lt;/div&gt;&quot;;
+  });
+  rows.push('&lt;div class=&quot;row&quot;&gt;&lt;img src=&quot;gear.svg&quot;&gt;SETTINGS&lt;/div&gt;');
+  const first = Math.max(0, Math.min(ui.sys - 4, rows.length - 10));   // 10 rows fit
+  const shown = rows.slice(first, first + 10).map((r, i) =&gt;
+    first + i === ui.sys ? r.replace('class=&quot;row&quot;', 'class=&quot;row on&quot;') : r);
+  const cat = ui.systems[ui.sys];
+  const right = cat
+    ? '&lt;img class=&quot;big&quot; src=&quot;' + fliperos.library.systemLogo(cat) + '&quot;&gt;' +
+      '&lt;div class=&quot;big-text&quot;&gt;' + esc(cat.system ? [cat.system.maker, cat.system.year].filter(Boolean).join(&quot; &quot;) : &quot;&quot;) + &quot;&lt;/div&gt;&quot;
+    : '&lt;img class=&quot;big&quot; src=&quot;gear.svg&quot;&gt;&lt;div class=&quot;big-text&quot;&gt;THE FLIPEROS MENU&lt;/div&gt;';
+  $(&quot;screen&quot;).innerHTML = '&lt;div class=&quot;systems&quot;&gt;' + shown.join(&quot;&quot;) + &quot;&lt;/div&gt;&quot; + right;
+  $(&quot;top&quot;).textContent = &quot;POCKET&quot;;
+  $(&quot;help&quot;).textContent = &quot;B1 OPEN   TAB SETTINGS&quot;;
+}
+
+// ── Step 6: GAMES, the games in a row ───────────────────────────────
+async function openSystem(keepId) {
+  const list = await fliperos.library.games(ui.systems[ui.sys].key);
+  ui.games = list.items;
+  ui.game = Math.max(0, ui.games.findIndex(g =&gt; g.id === keepId));
+  ui.screen = &quot;games&quot;;
+}
+
+function drawGames() {
+  const cat = ui.systems[ui.sys];
+  $(&quot;top&quot;).textContent = cat.name;
+  $(&quot;help&quot;).textContent = &quot;B1 PLAY   B2 BACK   TAB MENU&quot;;
+  if (!ui.games.length) { $(&quot;screen&quot;).innerHTML = '&lt;div class=&quot;title&quot;&gt;NO GAMES&lt;/div&gt;'; return; }
+  const g = ui.games[ui.game];
+  const title = '&lt;div class=&quot;title&quot;&gt;' + esc(g.title) + '&lt;br&gt;&lt;span class=&quot;sub&quot;&gt;' +
+    esc([g.year, g.manufacturer].filter(Boolean).join(&quot; &quot;)) + &quot;&lt;/span&gt;&lt;/div&gt;&quot;;
+  if (ui.settings.layout === &quot;column&quot;) {
+    const first = Math.max(0, Math.min(ui.game - 3, ui.games.length - 7));
+    const rows = ui.games.slice(first, first + 7).map((x, i) =&gt;
+      '&lt;div class=&quot;row' + (first + i === ui.game ? &quot; on&quot; : &quot;&quot;) + '&quot;&gt;' + esc(x.title) + &quot;&lt;/div&gt;&quot;);
+    $(&quot;screen&quot;).innerHTML = '&lt;div class=&quot;list&quot;&gt;' + rows.join(&quot;&quot;) + &quot;&lt;/div&gt;&quot; +
+      picture(g, &quot;big&quot;) + title;
+    return;
+  }
+  // ROW: the two games before, this one, the two after.
+  let cards = &quot;&quot;;
+  for (let d = -2; d &lt;= 2; d++) {
+    const x = ui.games[wrap(ui.game + d, ui.games.length)];
+    cards += picture(x, d === 0 ? &quot;card on&quot; : &quot;card&quot;);
+  }
+  $(&quot;screen&quot;).innerHTML = '&lt;div class=&quot;cards&quot;&gt;' + cards + &quot;&lt;/div&gt;&quot; + title;
+}
+
+// A game's screenshot, or an empty box of the same size when it has none.
+function picture(game, cls) {
+  const url = fliperos.library.media(game, &quot;snap&quot;);
+  return url ? '&lt;img class=&quot;' + cls + '&quot; src=&quot;' + url + '&quot;&gt;' : '&lt;div class=&quot;' + cls + '&quot;&gt;&lt;/div&gt;';
+}
+
+// ── Step 7: playing a game ───────────────────────────────────────────
+async function gameMenu(game) {
+  const r = await fliperos.menu.game({ game });
+  if (r.action === &quot;play&quot;) {
+    document.body.classList.add(&quot;launching&quot;);          // style.css darkens the screen
+    setTimeout(() =&gt; fliperos.launch(game.id), 400);
+    setTimeout(() =&gt; document.body.classList.remove(&quot;launching&quot;), 1500);
+  } else {
+    draw();                                             // the star may have changed
+  }
+}
+
+// ── Step 8: the gear and Tab open the FliperOS menu ──
+async function openSettings() {
+  const game = ui.screen === &quot;games&quot; ? ui.games[ui.game] : null;   // null on HOME
+  const r = await fliperos.menu.open({
+    game,
+    options: [
+      { key: &quot;layout&quot;, label: &quot;GAMES&quot;, values: [[&quot;row&quot;, &quot;ROW&quot;], [&quot;column&quot;, &quot;COLUMN&quot;]], value: ui.settings.layout || &quot;row&quot; },
+    ],
+    onOption(key, value) {
+      ui.settings[key] = value;
+      fliperos.settings.set(ui.settings);               // kept for next time
+      draw();
+    },
+  });
+  if (r.refresh &amp;&amp; ui.screen === &quot;games&quot;) await openSystem(r.keep || (game &amp;&amp; game.id));
+  draw();
+}
+
+// ── Step 9: coming back from a game ──────────────────────────────────
+// Before a game, FliperOS asks where the theme is (it comes back in boot.state).
+fliperos.state.provider = () =&gt; ({
+  screen: ui.screen,
+  system: ui.systems[ui.sys] ? ui.systems[ui.sys].key : null,
+  game: ui.games[ui.game] ? ui.games[ui.game].id : null,
+});
+
+// ── Step 10: FliperOS's own screens ──────────────────────────────────
+// The link's waiting room, a game being copied, a disc being read...
+// FliperOS runs them and reads the buttons; the theme only shows them.
+fliperos.on(&quot;flow&quot;, ev =&gt; drawFlow(ev.screen));
+
+function drawFlow(s) {
+  const box = $(&quot;flow&quot;);
+  box.hidden = !s;                                       // null: none is open
+  if (!s) return;
+  const bar = s.progress == null ? &quot;&quot; :
+    '&lt;div class=&quot;bar&quot;&gt;&lt;div style=&quot;width:' + Math.round(s.progress * 100) + '%&quot;&gt;&lt;/div&gt;&lt;/div&gt;';
+  box.innerHTML = '&lt;div class=&quot;head&quot;&gt;' + esc(s.title || s.head) + &quot;&lt;/div&gt;&quot; +
+    (s.lines || []).map(line =&gt; &quot;&lt;div&gt;&quot; + esc(line) + &quot;&lt;/div&gt;&quot;).join(&quot;&quot;) + bar +
+    '&lt;div class=&quot;keys&quot;&gt;' + (s.buttons || []).map(b =&gt; esc(b.replace(&quot;:&quot;, &quot; &quot;).toUpperCase())).join(&quot;   &quot;) + &quot;&lt;/div&gt;&quot;;
+}
+</code></pre>
+<h2 id="Theme-tutorial-problems">Problems</h2>
+<ul>
+<li><strong>Another theme opens instead of Pocket, with a message.</strong> The theme did not call <code>fliperos.ready()</code> within 8 seconds, usually because a mistake in <code>main.js</code> stops the script. The error, with its line, is in <code>/opt/fliperos/logs/fliperos-ui.log</code> (the <a href="#Web-panel">web panel</a> shows the logs). <code>fliperos.log("text")</code> writes your own lines there.</li>
+<li><strong>The screen stays still during a link or a disc.</strong> Step 10 is missing: FliperOS is showing one of its screens and the theme does not draw it.</li>
+<li><strong>A picture shows the browser's broken-image icon.</strong> A file can be there and still be broken. Give each picture a fallback, as Esqueleto does (see the placeholder in <a href="#Themes-the-games">The games</a>).</li>
+<li><strong>The zip is refused.</strong> A <code>NAME.fliperos-theme.zip.erro.txt</code> beside it says why, with the file and the line: a file type that is not allowed (<a href="#Themes-the-rules">The rules</a>), or code the installer refuses (<a href="#Themes-security">Security</a>).</li>
+</ul>
+<h2 id="Theme-tutorial-how-it-works">How it works</h2>
+<p>The theme is a web page in a small built-in browser (Chromium 87) that FliperOS opens on the tube, 320x240 scaled with sharp pixels. It reaches only the cabinet: every request outside it is blocked, so fonts and pictures go inside the theme. The SDK talks to FliperOS's frontend service over a local connection; the buttons, the sounds and the games are FliperOS's, so they work the same in every theme.</p>
+<p>The theme on this page was run in the theme simulator's made-up cabinet and checked with <code>fliperos-theme pack</code> before it was written here.</p>
+<h2 id="Theme-tutorial-see-also">See also</h2>
+<ul>
+<li><a href="#Themes">Themes</a>: installing, the rules, the whole SDK</li>
+<li><a href="#FliperOS-frontend">FliperOS frontend</a>: the classic frontend, which the default theme draws</li>
+<li><a href="#Frontend-controls">Frontend controls</a>: which button is <code>b1</code>, <code>b2</code> and <code>tab</code> on your panel</li>
 </ul>
 <h1 id="Frontend-controls">Frontend controls</h1>
 <p>What each button does in the <a href="#FliperOS-frontend">FliperOS frontend</a>, the shortcuts that close a game or open its menu, and how to change them all in <strong>Tab &gt; FRONTEND CONTROLS</strong>.</p>
@@ -38320,7 +38921,7 @@ tools/publish-changed-packages.sh --run --bump NAME…    # rebuilds the named o
 <h2 id="Build-and-tests-build">Build</h2>
 <p>Always in Docker (<code>CLAUDE.md</code> forbids chroot with the host's <code>/dev</code> on WSL).</p>
 <pre><code class="language-powershell">docker build -f Dockerfile.fliperos -t fliperos-builder .
-docker run --rm --privileged --mount &quot;type=bind,source=$PWD/output,target=/output&quot; fliperos-builder bash /build/fliperos-mkiso.sh --output /output/fliperos-0.32.iso
+docker run --rm --privileged --mount &quot;type=bind,source=$PWD/output,target=/output&quot; fliperos-builder bash /build/fliperos-mkiso.sh --output /output/fliperos-0.33.iso
 </code></pre>
 <table>
 <thead>
@@ -38367,7 +38968,7 @@ docker run --rm --privileged --mount &quot;type=bind,source=$PWD/output,target=/
 <p>What doesn't exist in Ubuntu 24.04 is downloaded with a pinned version and hash: Limine 11.4.1, Gum 2.0.2 (the <code>.deb</code> stays for the man pages; the binary is built from the same version's source with <code>patches/gum</code>, compiled with Go 1.26.7: ▲/▼ arrows instead of dots in the menus' pagination, the menu sounds and Space toggling in checklists — gum 2.0.2 only knows the key as <code>" "</code>, and its library calls it <code>space</code> —, put in place of <code>/usr/bin/gum</code> with <code>dpkg-divert</code>), AntiMicroX 3.6.1 (official <code>.deb</code> for 24.04), Skyscraper 3.21.0 (Gemba fork, compiled with Qt6).</p>
 <p>Audit of the generated ISO (read-only): checks the boot menu, kernel, setup files, libraries of the compiled programs, EDIDs and BIOS/UEFI boot.</p>
 <pre><code class="language-powershell">docker build -t fliperos-vmtest -f tools/Dockerfile.vmtest tools
-docker run --rm -v &quot;${PWD}:/w:ro&quot; -w /w fliperos-vmtest bash tools/verify-iso.sh /w/output/fliperos-0.32.iso
+docker run --rm -v &quot;${PWD}:/w:ro&quot; -w /w fliperos-vmtest bash tools/verify-iso.sh /w/output/fliperos-0.33.iso
 </code></pre>
 <h2 id="Build-and-tests-release">Release</h2>
 <p>Every new ISO goes to GitHub <a href="https://github.com/juniorterin/fliperOS/releases">Releases</a>, with the version's changelog, like GroovyArcade's releases (<a href="https://github.com/substring/os/releases">substring/os</a>): the text by area (system, packages, <code>fliperos-setup</code>, tools) and, next to the ISO, the package list.</p>
@@ -38378,16 +38979,16 @@ docker run --rm -v &quot;${PWD}:/w:ro&quot; -w /w fliperos-vmtest bash tools/ver
 <li>Tag the version and push the tag (the name is the version, without "v"):</li>
 </ol>
 <p><code>powershell
-   git tag 0.32
-   git push origin 0.32</code></p>
+   git tag 0.33
+   git push origin 0.33</code></p>
 <p>Pushing the tag triggers the GitHub Actions <strong>Release</strong> workflow (<code>.github/workflows/release.yml</code>). It checks that the tag is <code>FLIPEROS_VERSION</code> and that <code>CHANGELOG.md</code> has its section, builds the frontends repository (<code>Dockerfile.packages</code>) and generates the ISO with the same <code>Dockerfile.fliperos</code> as the local build.</p>
 <p>Then it publishes through <code>tools/release-publish.sh</code>, with the workflow's own token. The kernel and frontend <code>.deb</code>s stay in the Actions cache, so they only recompile when the version, a patch or a recipe changes. Without the cache, the build takes about 3 hours on a 4-core runner (the limit is 6 h).</p>
 <p>If it fails, <code>fliperos-mkiso.log</code> is kept as a workflow artifact. Run by hand (<em>Actions &gt; Release &gt; Run workflow</em>), it generates the ISO of the current version and keeps it as an artifact for 3 days, without publishing.</p>
-<p>To redo a version that was just tagged, move the tag and push it again (<code>git tag -f 0.32</code>, <code>git push -f origin 0.32</code>): the build of the old tag that is still running is cancelled, and its release, if it was already published, is replaced.</p>
+<p>To redo a version that was just tagged, move the tag and push it again (<code>git tag -f 0.33</code>, <code>git push -f origin 0.33</code>): the build of the old tag that is still running is cancelled, and its release, if it was already published, is replaced.</p>
 <p>To publish an ISO generated here, in the audit container:</p>
 <pre><code class="language-powershell">docker build -t fliperos-vmtest -f tools/Dockerfile.vmtest tools
 docker run -it --rm -v fliperos-gh:/root/.config/gh fliperos-vmtest gh auth login
-docker run --rm -v &quot;${PWD}:/w:ro&quot; -v fliperos-gh:/root/.config/gh -w /w fliperos-vmtest bash tools/release-publish.sh /w/output/fliperos-0.32.iso
+docker run --rm -v &quot;${PWD}:/w:ro&quot; -v fliperos-gh:/root/.config/gh -w /w fliperos-vmtest bash tools/release-publish.sh /w/output/fliperos-0.33.iso
 </code></pre>
 <p><code>gh auth login</code> is a one-time step: the login stays in the <code>fliperos-gh</code> volume.</p>
 <p><code>tools/release-publish.sh</code> only publishes what can go public:</p>
@@ -38402,15 +39003,15 @@ docker run --rm -v &quot;${PWD}:/w:ro&quot; -v fliperos-gh:/root/.config/gh -w /
 <p>Switchres opens <code>libX11.so</code>, <code>libXrandr.so</code> and <code>libdrm.so</code> by those unversioned names, which belong to the <code>-dev</code> packages: <code>config/fliperos-dlopen-links</code> scans the binaries in <code>/usr/local</code> and <code>/opt</code> for such names and links them in <code>/usr/local/lib</code> to the installed version, and <code>tools/verify-iso.sh</code> checks the three.</p>
 <p>The packages left with nothing depending on them once the <code>-dev</code> are gone (Qt SVG, sndio, hidapi, OpenAL) are marked as manually installed too, so an <code>apt autoremove</code> on the installed system doesn't take them.</p>
 <p>The apt cache and lists also go, as does the out-of-scope firmware (Mellanox, Marvell Prestera, Qualcomm, QLogic), through a dpkg <code>path-exclude</code> so an update doesn't bring it back. The GPU firmware stays, NVIDIA's included: nouveau needs it to accelerate the newer cards. The squashfs is xz.</p>
-<p>Wine, Steam and Heroic aren't in the image: Setup &gt; Games &gt; Extras installs them (<code>config/fliperos-extras</code>). If the ISO goes over 2 GiB, it is split into 1900 MiB parts (<code>fliperos-0.32.iso.001</code>, <code>.002</code>...), and the release text gets the instructions to join them (<code>copy /b</code> on Windows, <code>cat</code> on Linux).</p>
-<p>Also published: <code>fliperos-0.32.sha256</code> (the whole ISO and each part) and <code>fliperos-0.32-pkglist.txt</code> (package, version and architecture of what's in the image).</p>
+<p>Wine, Steam and Heroic aren't in the image: Setup &gt; Games &gt; Extras installs them (<code>config/fliperos-extras</code>). If the ISO goes over 2 GiB, it is split into 1900 MiB parts (<code>fliperos-0.33.iso.001</code>, <code>.002</code>...), and the release text gets the instructions to join them (<code>copy /b</code> on Windows, <code>cat</code> on Linux).</p>
+<p>Also published: <code>fliperos-0.33.sha256</code> (the whole ISO and each part) and <code>fliperos-0.33-pkglist.txt</code> (package, version and architecture of what's in the image).</p>
 <p><code>--prerelease</code> marks it as a pre-release; <code>--to FOLDER</code> only prepares the files and the text (<code>notes.md</code>), without touching GitHub; <code>--notes VERSION</code> shows the version's text.</p>
 <h3 id="Build-and-tests-telegram-group">Telegram group</h3>
 <p>Each release is also posted in the group <a href="https://t.me/fliperos15khz">t.me/fliperos15khz</a>, with pictures and an explanation of how each new feature works. <code>CHANGELOG.md</code> is the technical list of the GitHub release; the group reads <code>docs/telegram/VERSION.md</code>.</p>
 <p>The file is a list of messages separated by a line with only <code>---</code>. In each one, a line made of <code>!</code>, <code>[]</code> and a path in parentheses, such as <code>(website/public/screenshots/gui/video.webp)</code>, puts a picture (the path starts at the repository root; an animated WebP or a GIF goes as an animation), and the rest is the text, with <code>**bold**</code>, <code>`code`</code>, <code>[links](https://...)</code> and <code>-</code> lists. With a picture, the text is its caption (up to 1024 characters; longer, it goes before the picture as a message); without one, it is a message of up to 4096.</p>
 <p>A picture never goes out stretched. A 15 kHz capture with more than twice as many dots per line as lines (640x240, 2560x240, or 240x640 turned on its side) is a 4:3 picture of wide dots, so the script posts it with the lines doubled at 4:3 (3:4 when vertical), and the dry run prints the size that will be posted.</p>
 <p>Every message is in Portuguese and English: its text has a part starting with a <code>🇧🇷</code> line and another starting with a <code>🇺🇸</code> line, and the script refuses the file without both. The network updates follow the same rule: next to <code>updates/notes/NNNN.md</code> (English, shown on the cabinet), <code>updates/notes/pt-BR/NNNN.md</code> has the same notes in Portuguese, and <code>tools/make-update.sh</code> refuses an update without it (unless <code>docs/telegram/update-NNNN.md</code> exists).</p>
-<pre><code class="language-sh">python3 tools/telegram-post.py --dry-run 0.32   # checks the file and the images, sends nothing (needs python3-pil)
+<pre><code class="language-sh">python3 tools/telegram-post.py --dry-run 0.33   # checks the file and the images, sends nothing (needs python3-pil)
 </code></pre>
 <p>That file is optional: without it, the group gets the version's section of <code>CHANGELOG.md</code> as it is (technical, no pictures), cut into messages of up to 4096 characters. The <strong>Release</strong> workflow checks the text with the dry run before it starts the build, and when the release is published it calls the <strong>Telegram</strong> workflow (<code>.github/workflows/telegram.yml</code>), which runs <code>tools/telegram-post.py</code>. To post again without rebuilding the ISO, run it by hand (<em>Actions &gt; Telegram &gt; Run workflow</em>, with the version; <em>dry run</em> only checks). With the version <code>all</code> it posts every version of the changelog, oldest first (<code>--backfill</code>), which is how the group gets the history. It needs the repository secret <code>TELEGRAM_BOT_TOKEN</code>, the token of a bot created in @BotFather and added to the group as an administrator; without it nothing is posted and the workflow only warns. The destination is the variable <code>TELEGRAM_CHAT_ID</code>, and <code>@fliperos15khz</code> when it is not set. A tag that is moved and redone posts again.</p>
 <p><strong>Custom game packages in the group.</strong> When someone sends a <code>GAME.fliperos-customgame.zip</code> to the group, a bot opens it and posts, in the <strong>Files</strong> topic, an album with the game's picture, logo and video, a message with all its data (video mode, category, year, developer, players, buttons, controls, controller key map, <code>.ppdb</code>, size) and its text, in Portuguese and English, and the file itself. A zip sent in the Files topic gets the data as a reply, without repeating the file; a file that is not a good package gets the list of problems back where it was sent. The translator's Cloudflare Worker (<code>tools/telegram-translate/worker.js</code>) only notices the zip and calls the <strong>Telegram custom game</strong> workflow (<code>.github/workflows/telegram-customgame.yml</code>, <code>repository_dispatch</code> <code>customgame-zip</code>), which runs <code>tools/telegram-customgame.py</code>. A package carries the whole game folder, so it is usually far over the 20 MB the Bot API hands out: with the secrets <code>TELEGRAM_API_ID</code> and <code>TELEGRAM_API_HASH</code> the bot reads it through MTProto (Telethon), fetching only the end of the zip and its few small files, never the game; without them the post goes out with the file and a note that the details could not be read. Setup (a GitHub token for the Worker, the secrets, the Files topic number) is in <code>tools/telegram-translate/README.md</code>. <code>python3 tools/telegram-customgame.py --zip GAME.fliperos-customgame.zip --out DIR</code> prints the post a zip would make and saves its pictures, without the network.</p>
