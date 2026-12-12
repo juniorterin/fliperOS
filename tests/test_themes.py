@@ -1293,11 +1293,12 @@ class MatchmakerDrawStateTests(unittest.TestCase):
         "counts_of", "deck_order", "duel_cards", "fav_id", "fav_meta", "favs", "fists_in", "fists_out",
         "game_meta", "rank", "seen", "system_of", "netplay_core", "ids",
         # o que so o desenho escreve (o da pagina e dela)
-        "video_ok", "video_used", "slide",
+        "video_ok", "video_used", "slide", "guide_box",
+        "tv_on_at",                         # (a abertura da TV e so do frontend: TV_OPENING)
     }
     # O que o desenho escreve e a ponte trata: o quadro de antes (uimm
     # PAGE_FRAME), a rolagem (AGAIN), o relogio, a troca e as cartas.
-    DRAW_WRITES = {"abs_now", "last_screen", "last_ui", "intro", "slide", "top", "swipe_down",
+    DRAW_WRITES = {"abs_now", "last_screen", "last_ui", "intro", "slide", "top", "swipe_down", "guide_box",
                    "video_ok", "video_used"}
 
     @classmethod
