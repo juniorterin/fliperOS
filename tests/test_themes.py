@@ -1261,6 +1261,18 @@ class MatchmakerPartTests(unittest.TestCase):
         self.assertIn('if (value && !mm.frozen && (!mm.bg || mm.bg.name !== value)) mm.bg = BG.pick(value);', js)
         self.assertIn('if (!mm.early && mm.screen !== "home" && !MMV.SCREENS[mm.screen]) return;', js)
 
+    def test_both_sides_have_the_same_backgrounds(self):
+        # O Matchmaker HTML desenha o fundo que o pygame sorteou (pelo nome):
+        # um fundo so de um lado viraria outro sorteado no HTML.
+        py = (GUI / 'background.py').read_text()
+        kinds = re.search(r'BACKGROUNDS = \{(.*?)\}', py, re.S).group(1)
+        js = (GUI / 'sdk/pixel/theme.js').read_text()
+        pix = re.search(r'const kinds = \{(.*?)\};', js, re.S).group(1)
+        self.assertIn('BG.KINDS = { stars: Stars, snow: Snow, water: Water, fire: Fire, smoke: Smoke, ...PIX };', js)
+        self.assertEqual(set(re.findall(r'"(\w+)":', kinds)),
+                         {'stars', 'snow', 'water', 'fire', 'smoke'} | set(re.findall(r'(\w+): \w+', pix)))
+        self.assertEqual(len(re.findall(r'"(\w+)":', kinds)), 15)
+
 
 @unittest.skipUnless(importlib.util.find_spec("pygame"), "the Matchmaker program needs pygame (fliperos-guitest)")
 class MatchmakerDrawStateTests(unittest.TestCase):

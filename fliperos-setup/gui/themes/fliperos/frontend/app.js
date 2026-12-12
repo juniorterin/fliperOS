@@ -451,9 +451,14 @@
     fe.opened.clear();
     const before = catName(fe.cat);
     if (catName(fe.cat + step) !== fe.announced) marqueeLogo(catName(fe.cat + step), before, step);
+    // The old screen stays still while the new list loads (start Infinity:
+    // view.js shows intro.old until then). Set only after the load, the new
+    // system showed for some frames, went back to the old screen and only then
+    // came in with the switch's animation.
+    const intro = oldUi && old ? (fe.intro = { side: step > 0 ? 1 : -1, start: Infinity, old, oldUi }) : null;
     await openCategory(fe.cat + step);
     remember();
-    if (oldUi && old) fe.intro = { side: step > 0 ? 1 : -1, start, old, oldUi };
+    if (intro) intro.start = Math.max(start, fe.clock());
   }
 
   // ── The filters menu (button 5): the control type and the filters with games ──
@@ -1020,7 +1025,8 @@
     if (fe.ribbon_until > nowc + RIBBON_FADE && fe.ribbon_until !== Infinity) {
       // The ribbon still showing with the number of games: moving the list closes it.
       fe.ribbon_until = nowc + RIBBON_FADE;
-      if (fe.intro && fe.intro.start > fe.ribbon_until) fe.intro.start = fe.ribbon_until;
+      // (an intro still waiting for its list, start Infinity, keeps waiting)
+      if (fe.intro && fe.intro.start !== Infinity && fe.intro.start > fe.ribbon_until) fe.intro.start = fe.ribbon_until;
     }
     const page = { list: ROWS_PAGE, full: 1, flow: V.GRID_COLS * (fe.vertical ? 3 : 2) }[fe.mode];
     if (fe.letter_mode && (a === "up" || a === "down")) {

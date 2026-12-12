@@ -538,10 +538,9 @@
       view.blit(img, [0, period - off]);
       const top = Math.min(SYNOPSIS_FADE, moved);
       // (the mask's BLEND_RGBA_MULT: only the alpha changes, the text is one colour)
-      view.ctx.save();
-      view.ctx.globalCompositeOperation = "destination-in";
-      view.ctx.drawImage(fade_mask(fe, w, h, top).canvas, 0, 0);
-      view.ctx.restore();
+      const m = fade_mask(fe, w, h, top).px(), d = view.px();
+      for (let i = 3; i < d.length; i += 4) if (d[i] && m[i] !== 255) d[i] = (d[i] * m[i] + 255) >> 8;
+      view.changed();
     }
     ui.blit(view, [x, y]);
   }

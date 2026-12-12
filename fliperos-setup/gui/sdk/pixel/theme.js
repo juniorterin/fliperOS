@@ -538,7 +538,7 @@
     varying vec2 v_uv;
     const float TAU = 6.28318;
     void main() {
-      vec2 g = vec2(floor(v_uv.x * 160.0), floor(v_uv.y * 120.0));
+      vec2 g = max(v_uv * vec2(160.0, 120.0) - 0.5, 0.0);
       vec2 p = mod(g / 160.0 * TAU * 1.6, TAU) - 250.0;
       vec2 i = p;
       float c = 1.0, inten = 0.005;
@@ -580,7 +580,7 @@
     }
     setup() {
       const cv = document.createElement("canvas");
-      cv.width = 160; cv.height = 120;
+      cv.width = T.WIDTH; cv.height = T.HEIGHT;
       const gl = cv.getContext("webgl", { antialias: false, preserveDrawingBuffer: true });
       if (!gl) return;
       const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
@@ -602,17 +602,25 @@
     }
     draw(surf, t) {
       if (this.gl) {
-        if (this.cached < 0 || Math.abs(t - this.cached) >= 1 / 30) {
-          const gl = this.gl;
+        const gl = this.gl, w = T.WIDTH, h = T.HEIGHT;
+        if (this.cv.width !== w || this.cv.height !== h) {
+          this.cv.width = w; this.cv.height = h;
+          gl.viewport(0, 0, w, h);
+          this.big = null;
+        }
+        if (this.cached < 0 || Math.abs(t - this.cached) >= 1 / 30 || !this.big) {
           gl.uniform1f(this.uT, t);
           gl.uniform1f(this.uTime, t * 0.45 + 23 + this.offset);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
           this.cached = t;
+          if (!this.big) { this.big = new Surface(w, h, true); this.read = new Uint8Array(w * h * 4); }
+          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, this.read);
+          // (WebGL's rows go from the bottom up)
+          const d = this.big.px();
+          for (let y = 0; y < h; y++) d.set(this.read.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+          this.big.changed();
         }
-        surf.ctx.save();
-        surf.ctx.imageSmoothingEnabled = true;
-        surf.ctx.drawImage(this.cv, 0, 0, T.WIDTH, T.HEIGHT);
-        surf.ctx.restore();
+        surf.blit(this.big, [0, 0]);
       } else surf.blit(this.fallback, [0, 0]);
       const H = T.HEIGHT;
       for (const [bx, by, speed, phase, size] of this.bubbles) {
@@ -632,7 +640,6 @@
       this.heat = new Int32Array((this.GH + 1) * this.GW);
       this.step = 0;
       this.small = new Surface(this.GW, this.GH, true);
-      this.img = this.small.ctx.createImageData(this.GW, this.GH);
       this.palette = [];
       for (let i = 0; i < 64; i++) {
         const f = i / 63;
@@ -654,17 +661,20 @@
     draw(surf, t) {
       const target = Math.min(Math.trunc(t * this.STEPS), this.step + 400);
       while (this.step < target) { this.advance(); this.step++; }
-      const d = this.img.data;
-      for (let i = 0; i < this.GW * this.GH; i++) {
-        const c = this.palette[Math.min(63, this.heat[i])];
-        d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
+      if (this.step !== this.shown || !this.big || this.big.w !== T.WIDTH) {
+        this.shown = this.step;
+        const d = this.small.px();
+        for (let i = 0; i < this.GW * this.GH; i++) {
+          const c = this.palette[Math.min(63, this.heat[i])];
+          d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
+        }
+        this.small.changed();
+        if (!this.big || this.big.w !== T.WIDTH) this.big = new Surface(T.WIDTH, this.GH * 4, true);
+        stretch(d, this.GW, this.GH, this.big.px(), T.WIDTH, this.GH * 4);
+        this.big.changed();
       }
-      this.small.ctx.putImageData(this.img, 0, 0);
-      surf.fill([0, 0, 0]);
-      surf.ctx.save();
-      surf.ctx.imageSmoothingEnabled = true;
-      surf.ctx.drawImage(this.small.canvas, 0, T.HEIGHT - this.GH * 4, T.WIDTH, this.GH * 4);
-      surf.ctx.restore();
+      surf.fill([0, 0, 0], [0, 0, T.WIDTH, T.HEIGHT - this.GH * 4]);
+      surf.blit(this.big, [0, T.HEIGHT - this.GH * 4]);
     }
   }
 
@@ -679,16 +689,48 @@
     }
     draw(surf, t) {
       surf.blit(this.sky, [0, 0]);
-      const L = this.layer, H = T.HEIGHT;
-      L.ctx.clearRect(0, 0, L.w, L.h);
+      let L = this.layer;
+      if (L.w !== T.WIDTH || L.h !== T.HEIGHT) L = this.layer = new Surface(T.WIDTH, T.HEIGHT);
+      const H = T.HEIGHT;
+      L.px().fill(0);
+      L.changed();
       for (const [x, y, speed, phase] of this.puffs) {
         const rise = (y + speed * t) % (H + 80);
         const px = Math.trunc(x + 18 * Math.sin(t * 0.4 + phase));
         const radius = 10 + Math.trunc(rise / 9);
         const alpha = Math.max(0, 46 - Math.trunc(rise / 7));
-        draw.circle(L, [0x8A, 0x80, 0xA8, alpha], [px, H + 30 - Math.trunc(rise)], radius);
+        if (alpha) draw.circle(L, [0x8A, 0x80, 0xA8, alpha], [px, H + 30 - Math.trunc(rise)], radius);
       }
-      surf.blit(L, [0, 0]);
+      const S = L.px(), D = surf.px();
+      for (let i = 3; i < S.length; i += 4) {
+        const a = S[i];
+        if (!a) continue;
+        for (let k = i - 3; k < i; k++) { const d = D[k], s = S[k]; D[k] = d + (((s - d) * a + s) >> 8); }
+      }
+      surf.changed();
+    }
+  }
+
+  // A bilinear stretch of an opaque picture S (sw x sh) into D (dw x dh),
+  // in 8-bit fixed point: the backgrounds' small pictures made screen-sized.
+  function stretch(S, sw, sh, D, dw, dh) {
+    const xs = new Int32Array(dw * 3);
+    for (let x = 0; x < dw; x++) {
+      const f = Math.min(sw - 1, Math.max(0, (x + 0.5) * sw / dw - 0.5)), x0 = Math.floor(f);
+      xs[x * 3] = x0 * 4; xs[x * 3 + 1] = Math.min(sw - 1, x0 + 1) * 4; xs[x * 3 + 2] = Math.round((f - x0) * 256);
+    }
+    let o = 0;
+    for (let y = 0; y < dh; y++) {
+      const f = Math.min(sh - 1, Math.max(0, (y + 0.5) * sh / dh - 0.5)), y0 = Math.floor(f);
+      const r0 = y0 * sw * 4, r1 = Math.min(sh - 1, y0 + 1) * sw * 4, wy = Math.round((f - y0) * 256), vy = 256 - wy;
+      for (let x = 0; x < dw; x++, o += 4) {
+        const a = xs[x * 3], b = xs[x * 3 + 1], wx = xs[x * 3 + 2], vx = 256 - wx;
+        for (let k = 0; k < 3; k++) {
+          const top = S[r0 + a + k] * vx + S[r0 + b + k] * wx, bot = S[r1 + a + k] * vx + S[r1 + b + k] * wx;
+          D[o + k] = (top * vy + bot * wy) >> 16;
+        }
+        D[o + 3] = 255;
+      }
     }
   }
 
@@ -707,7 +749,375 @@
     return { next, int: n => Math.floor(next() * n), pick: a => a[Math.floor(next() * a.length)],
       uniform: (a, b) => a + (b - a) * next() };
   }
-  BG.KINDS = { stars: Stars, snow: Snow, water: Water, fire: Fire, smoke: Smoke };
+  // Ten more, drawn straight on the screen's pixels (d: RGBA, W x H) and
+  // cheap: tables made once, small fields stretched, no readback (as
+  // background.py). Each is wrapped below as draw(surf, t).
+  const PIX = (() => {
+    const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+    const mix = (a, b, k) => a + (b - a) * k;
+    const lerp3 = (a, b, k) => [mix(a[0], b[0], k), mix(a[1], b[1], k), mix(a[2], b[2], k)];
+    // A palette of 256 (RGB) from colour stops [[pos 0..1, [r,g,b]], ...].
+    function ramp(stops) {
+      const out = new Uint8Array(256 * 3);
+      for (let i = 0; i < 256; i++) {
+        const p = i / 255;
+        let j = 0;
+        while (j < stops.length - 2 && p > stops[j + 1][0]) j++;
+        const [p0, c0] = stops[j], [p1, c1] = stops[j + 1];
+        const c = lerp3(c0, c1, clamp((p - p0) / (p1 - p0 || 1), 0, 1));
+        out[i * 3] = c[0]; out[i * 3 + 1] = c[1]; out[i * 3 + 2] = c[2];
+      }
+      return out;
+    }
+    function fill(d, W, H, top, bottom, y0 = 0, y1 = H) {
+      for (let y = y0; y < y1; y++) {
+        const c = lerp3(top, bottom, (y - y0) / Math.max(1, y1 - y0 - 1));
+        for (let x = 0, o = y * W * 4; x < W; x++, o += 4) { d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255; }
+      }
+    }
+    function add(d, W, H, x, y, r, g, b) {
+      if (x < 0 || y < 0 || x >= W || y >= H) return;
+      const o = (y * W + x) * 4;
+      d[o] += r; d[o + 1] += g; d[o + 2] += b;
+    }
+    function put(d, W, H, x, y, r, g, b) {
+      if (x < 0 || y < 0 || x >= W || y >= H) return;
+      const o = (y * W + x) * 4;
+      d[o] = r; d[o + 1] = g; d[o + 2] = b;
+    }
+    // A line (Bresenham), added at brightness k.
+    function line(d, W, H, x0, y0, x1, y1, c, k = 1, plot = add) {
+      x0 |= 0; y0 |= 0; x1 |= 0; y1 |= 0;
+      const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+      let e = dx + dy, n = 0;
+      const r = c[0] * k, g = c[1] * k, b = c[2] * k;
+      for (;;) {
+        plot(d, W, H, x0, y0, r, g, b);
+        if ((x0 === x1 && y0 === y1) || ++n > 2000) break;
+        const e2 = 2 * e;
+        if (e2 >= dy) { e += dy; x0 += sx; }
+        if (e2 <= dx) { e += dx; y0 += sy; }
+      }
+    }
+    const wrap = (v, n) => ((v % n) + n) % n;
+
+    // Curtains of an aurora waving over a starry sky (columns two by two).
+    class Aurora {
+      constructor(rnd) {
+        this.stars = [];
+        for (let i = 0; i < 60; i++) this.stars.push([rnd.int(T.WIDTH), rnd.int(Math.round(T.HEIGHT * 0.62)), rnd.uniform(0, 6.28)]);
+        this.curtains = [
+          { base: 40, amp: 20, len: 110, c0: [40, 255, 150], c1: [120, 60, 220], ph: 0.0, sp: 0.35 },
+          { base: 88, amp: 26, len: 90, c0: [60, 220, 200], c1: [200, 70, 200], ph: 2.1, sp: 0.27 },
+          { base: 140, amp: 18, len: 70, c0: [90, 255, 170], c1: [60, 60, 200], ph: 4.0, sp: 0.21 },
+        ];
+      }
+      draw(d, W, H, t) {
+        fill(d, W, H, [4, 6, 18], [14, 10, 34]);
+        for (const [x, y, p] of this.stars) {
+          const k = 0.5 + 0.5 * Math.sin(t * 2 + p);
+          put(d, W, H, x % W, y % H, 90 + 120 * k, 90 + 120 * k, 130 + 100 * k);
+        }
+        for (const c of this.curtains) {
+          for (let x = 0; x < W; x += 2) {
+            const u = x / W * 6.28;
+            const top = c.base + c.amp * Math.sin(u * 1.3 + t * c.sp + c.ph) + 8 * Math.sin(u * 3.7 - t * c.sp * 1.7);
+            const glow = 0.33 + 0.27 * Math.sin(u * 5 + t * 1.1 + c.ph) * Math.sin(u * 1.7 - t * 0.6);
+            const len = c.len * (0.7 + 0.3 * Math.sin(u * 2.3 + t * 0.4));
+            for (let y = Math.max(0, Math.trunc(top)), y1 = Math.min(H, top + len); y < y1; y++) {
+              const k = (y - top) / len, fall = (k < 0.08 ? k / 0.08 : 1) * (1 - k) * Math.sqrt(1 - k) * glow;
+              const o = (y * W + x) * 4, R = mix(c.c0[0], c.c1[0], k) * fall, G = mix(c.c0[1], c.c1[1], k) * fall, B = mix(c.c0[2], c.c1[2], k) * fall;
+              d[o] += R; d[o + 1] += G; d[o + 2] += B;
+              if (x + 1 < W) { d[o + 4] += R; d[o + 5] += G; d[o + 6] += B; }
+            }
+          }
+        }
+      }
+    }
+
+    // A neon grid running to a striped sun.
+    class Synthwave {
+      draw(d, W, H, t) {
+        const HZ = Math.round(H * 0.58);
+        fill(d, W, H, [10, 4, 30], [70, 16, 70], 0, HZ);
+        fill(d, W, H, [24, 6, 36], [8, 2, 16], HZ, H);
+        const cx = W / 2, cy = HZ - 6, R = 52;
+        for (let y = cy - R; y < HZ; y++) {
+          const k = (y - (cy - R)) / (2 * R);
+          if (k > 0.45 && wrap(y - t * 10, 12) < 2 + k * 8) continue;
+          const half = Math.sqrt(Math.max(0, R * R - (y - cy) * (y - cy)));
+          const col = lerp3([255, 220, 90], [255, 60, 140], k);
+          for (let x = Math.ceil(cx - half); x < cx + half; x++) put(d, W, H, x, y, col[0], col[1], col[2]);
+        }
+        const speed = (t * 0.9) % 1;
+        for (let i = 0; i < 18; i++) {
+          const z = 1 / (i + 1 - speed), y = HZ + (H - HZ) * z * 0.9;
+          if (y < H && y >= HZ) line(d, W, H, 0, y, W - 1, y, [255, 60, 200], clamp(z * 1.6, 0.15, 1));
+        }
+        for (let i = -14; i <= 14; i++) line(d, W, H, cx + i * 3, HZ, cx + i * 40, H - 1, [60, 200, 255], 0.55);
+        for (let x = 0; x < W; x++) { add(d, W, H, x, HZ, 120, 40, 120); add(d, W, H, x, HZ - 1, 60, 20, 60); }
+      }
+    }
+
+    // The demoscene's plasma, from tables, the palette turning.
+    class Plasma {
+      constructor() {
+        this.pal = ramp([[0, [6, 3, 24]], [0.25, [32, 16, 88]], [0.45, [144, 32, 128]], [0.55, [204, 96, 112]],
+          [0.7, [48, 24, 112]], [1, [6, 3, 24]]]);
+      }
+      draw(d, W, H, t) {
+        if (!this.rad || this.rad.length !== W * H) {
+          this.rad = new Float32Array(W * H);
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) this.rad[y * W + x] = Math.sin(Math.hypot(x - W / 2, y - H / 2) / 18) * 1.5 + 6;
+          this.sx = new Float32Array(W); this.sy = new Float32Array(H);
+        }
+        const sx = this.sx, sy = this.sy, P = this.pal, R = this.rad;
+        for (let x = 0; x < W; x++) sx[x] = Math.sin(x / 31 + t * 0.7) + Math.sin(x / 17 - t * 0.4);
+        for (let y = 0; y < H; y++) sy[y] = Math.sin(y / 23 - t * 0.5) + Math.sin(y / 41 + t * 0.9);
+        const shift = t * 40;
+        for (let y = 0, i = 0, o = 0; y < H; y++) {
+          const yy = sy[y];
+          for (let x = 0; x < W; x++, i++, o += 4) {
+            const v = (((sx[x] + yy + R[i]) * 42 + shift) & 255) * 3;
+            d[o] = P[v]; d[o + 1] = P[v + 1]; d[o + 2] = P[v + 2]; d[o + 3] = 255;
+          }
+        }
+      }
+    }
+
+    // Flying down a turning tunnel of neon rings (depth and angle from tables).
+    class Tunnel {
+      draw(d, W, H, t) {
+        if (!this.lut || this.lw !== W || this.lh !== H) {
+          this.lw = W; this.lh = H;
+          this.lut = new Int32Array(W * H * 2);
+          this.fog = new Float32Array(W * H);
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            const dx = x - W / 2, dy = y - H / 2, r = Math.hypot(dx, dy) + 0.5, i = y * W + x;
+            this.lut[i * 2] = (5200 / r) | 0;
+            this.lut[i * 2 + 1] = ((Math.atan2(dy, dx) / Math.PI + 1) * 128) | 0;
+            this.fog[i] = clamp((r - 4) / 90, 0, 1);
+          }
+        }
+        const depth = (t * 60) | 0, turn = (t * 18) | 0, L = this.lut, F = this.fog;
+        for (let i = 0, o = 0; i < W * H; i++, o += 4) {
+          const u = (L[i * 2] + depth) & 255, v = (L[i * 2 + 1] + turn + (u >> 2)) & 255;
+          const f = F[i] * F[i];
+          let r, g, b;
+          if ((u & 15) < 2) { r = 70; g = 230; b = 255; }
+          else if ((v & 15) < 1) { r = 180; g = 60; b = 255; }
+          else { const k = ((u >> 4) + (v >> 4)) & 1 ? 34 : 16; r = k * 0.7; g = k * 0.4; b = k * 1.8; }
+          r *= f; g *= f; b *= f;
+          const gl = 1 - F[i];
+          if (gl > 0.25) { const q = (gl - 0.25) * 1.33, q2 = q * q; r += 120 * q2; g += 60 * q2; b += 220 * q2; }
+          d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
+        }
+      }
+    }
+
+    // Stars in 3D coming at the screen, with trails (its own last frame fading).
+    class Warp {
+      constructor(rnd) {
+        this.rnd = rnd;
+        this.stars = [];
+        for (let i = 0; i < 260; i++) this.stars.push(this.spawn(rnd.uniform(0.05, 1)));
+        this.last = null;
+      }
+      spawn(z) { return [this.rnd.uniform(-1, 1), this.rnd.uniform(-1, 1), z]; }
+      draw(out, W, H, t) {
+        if (!this.buf || this.buf.length !== out.length) this.buf = new Uint8ClampedArray(out.length);
+        const d = this.buf, dt = this.last == null ? 0 : Math.min(0.1, Math.max(0, t - this.last));
+        this.last = t;
+        for (let o = 0; o < d.length; o += 4) { d[o] = d[o] * 0.8 + 1; d[o + 1] = d[o + 1] * 0.8 + 1; d[o + 2] = d[o + 2] * 0.8 + 4; d[o + 3] = 255; }
+        const speed = 0.35 + 0.15 * Math.sin(t * 0.5);
+        for (const s of this.stars) {
+          const px = W / 2 + s[0] / s[2] * W * 0.5, py = H / 2 + s[1] / s[2] * H * 0.5;
+          s[2] -= dt * speed;
+          if (s[2] <= 0.02) { Object.assign(s, this.spawn(1)); continue; }
+          const nx = W / 2 + s[0] / s[2] * W * 0.5, ny = H / 2 + s[1] / s[2] * H * 0.5;
+          if (nx < -10 || ny < -10 || nx > W + 10 || ny > H + 10) { Object.assign(s, this.spawn(1)); continue; }
+          line(d, W, H, px, py, nx, ny, [190, 215, 255], clamp(1.4 - s[2], 0.25, 1));
+        }
+        out.set(d);
+      }
+    }
+
+    // A lava lamp: blobs melting together (a field a quarter of the screen, stretched smooth).
+    class Lava {
+      constructor(rnd) {
+        this.blobs = [];
+        for (let i = 0; i < 7; i++) this.blobs.push([rnd.uniform(0.12, 0.88), rnd.uniform(0, 6.28), rnd.uniform(0.15, 0.35), rnd.uniform(4.5, 7.5)]);
+        this.pal = ramp([[0, [12, 4, 20]], [0.45, [34, 8, 44]], [0.5, [150, 30, 80]], [0.66, [220, 80, 60]], [1, [255, 150, 80]]]);
+      }
+      draw(d, W, H, t) {
+        const GW = Math.round(W / 4), GH = Math.round(H / 4);
+        if (!this.small || this.small.length !== GW * GH * 4) this.small = new Uint8ClampedArray(GW * GH * 4);
+        const S = this.small, P = this.pal, k = GW / 80;
+        const b = this.blobs.map(([x, p, s, r]) => [x * GW + 8 * k * Math.sin(t * s * 2 + p), GH / 2 + GH * 0.57 * Math.sin(t * s + p), r * r * k * k]);
+        for (let y = 0, o = 0; y < GH; y++) for (let x = 0; x < GW; x++, o += 4) {
+          let f = 0;
+          for (let j = 0; j < b.length; j++) { const dx = x - b[j][0], dy = (y - b[j][1]) * 1.1; f += b[j][2] / (dx * dx + dy * dy + 1); }
+          const v = Math.min(255, (f * 107) | 0) * 3;
+          S[o] = P[v]; S[o + 1] = P[v + 1]; S[o + 2] = P[v + 2]; S[o + 3] = 255;
+        }
+        stretch(S, GW, GH, d, W, H);
+      }
+    }
+
+    // Traces of a board with pulses of light running on them.
+    class Circuit {
+      constructor(rnd) {
+        this.paths = [];
+        const cw = Math.floor(T.WIDTH / 8), ch = Math.floor(T.HEIGHT / 8);
+        for (let n = 0; n < 34; n++) {
+          let x = rnd.int(cw) * 8, y = rnd.int(ch) * 8, dir = rnd.int(4);
+          const pts = [[x, y]];
+          for (let s = 0; s < 6; s++) {
+            const len = (2 + rnd.int(6)) * 8;
+            x += [1, 0, -1, 0][dir] * len; y += [0, 1, 0, -1][dir] * len;
+            pts.push([x, y]);
+            dir = (dir + (rnd.next() < 0.5 ? 1 : 3)) % 4;
+          }
+          // Every pixel of the path, in order: the pulse just walks the list.
+          const walk = [];
+          for (let i = 1; i < pts.length; i++) {
+            const [ax, ay] = pts[i - 1], [bx, by] = pts[i], len = Math.abs(bx - ax) + Math.abs(by - ay);
+            for (let q = 0; q < len; q++) walk.push(ax + Math.sign(bx - ax) * q, ay + Math.sign(by - ay) * q);
+          }
+          this.paths.push({ pts, walk, speed: rnd.uniform(40, 110), ph: rnd.uniform(0, 400) });
+        }
+        this.tail = [];
+        for (let k = 0; k < 40; k++) this.tail.push(Math.pow(1 - k / 40, 1.5));
+      }
+      draw(d, W, H, t) {
+        if (!this.base || this.base.length !== d.length) {
+          const B = this.base = new Uint8ClampedArray(d.length);
+          fill(B, W, H, [4, 14, 14], [2, 8, 12]);
+          for (const p of this.paths) {
+            for (let i = 1; i < p.pts.length; i++) line(B, W, H, p.pts[i - 1][0], p.pts[i - 1][1], p.pts[i][0], p.pts[i][1], [20, 70, 60], 1, put);
+            for (const [x, y] of [p.pts[0], p.pts[p.pts.length - 1]]) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) put(B, W, H, x + a, y + b, 40, 120, 100);
+          }
+        }
+        d.set(this.base);
+        for (const p of this.paths) {
+          const n = p.walk.length / 2, head = Math.floor((t * p.speed + p.ph) % (n + 120));
+          for (let k = 0; k < 40; k++) {
+            const i = head - k;
+            if (i < 0 || i >= n) continue;
+            const f = this.tail[k];
+            add(d, W, H, p.walk[i * 2], p.walk[i * 2 + 1], 90 * f, 255 * f, 220 * f);
+          }
+        }
+      }
+    }
+
+    // Points drifting, joined by lines when close.
+    class Constellation {
+      constructor(rnd) {
+        this.pts = [];
+        for (let i = 0; i < 46; i++) this.pts.push([rnd.uniform(0, T.WIDTH), rnd.uniform(0, T.HEIGHT), rnd.uniform(-8, 8), rnd.uniform(-6, 6), rnd.uniform(0, 6.28)]);
+      }
+      draw(d, W, H, t) {
+        fill(d, W, H, [6, 8, 24], [16, 8, 30]);
+        const P = this.pts.map(([x, y, vx, vy, ph]) => [wrap(x + vx * t, W), wrap(y + vy * t, H), ph]);
+        for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+          const dx = P[i][0] - P[j][0], dy = P[i][1] - P[j][1];
+          if (dx * dx + dy * dy < 62 * 62) line(d, W, H, P[i][0], P[i][1], P[j][0], P[j][1], [120, 140, 255], (1 - Math.hypot(dx, dy) / 62) * 0.45);
+        }
+        for (const [x, y, ph] of P) {
+          const k = 0.6 + 0.4 * Math.sin(t * 2.5 + ph), xi = x | 0, yi = y | 0;
+          put(d, W, H, xi, yi, 220 * k + 35, 230 * k + 25, 255);
+          add(d, W, H, xi + 1, yi, 40, 40, 70); add(d, W, H, xi - 1, yi, 40, 40, 70);
+          add(d, W, H, xi, yi + 1, 40, 40, 70); add(d, W, H, xi, yi - 1, 40, 40, 70);
+        }
+      }
+    }
+
+    // Flying low down a valley of wireframe mountains, as the vector games.
+    class Terrain {
+      height(x, z) {
+        return 14 * Math.sin(x * 0.35 + z * 0.21) * Math.sin(z * 0.17 - x * 0.12) + 6 * Math.sin(x * 0.9 + z * 0.5) + 0.55 * x * x;
+      }
+      draw(d, W, H, t) {
+        const HZ = Math.round(H * 0.43);
+        fill(d, W, H, [2, 4, 14], [20, 6, 40], 0, HZ);
+        fill(d, W, H, [4, 2, 12], [2, 2, 6], HZ, H);
+        const ROWS = 20, COLS = 26, travel = t * 2.2, off = travel % 1, base = Math.floor(travel), proj = [];
+        for (let r = 0; r < ROWS; r++) {
+          const z = ROWS - r - off + 2.2, row = [];
+          for (let c = 0; c < COLS; c++) {
+            const gx = (c - (COLS - 1) / 2) * 1.2, h = this.height(gx, base + ROWS - r);
+            row.push([W / 2 + gx / z * 210, HZ + (16 - h * 0.55) / z * 46]);
+          }
+          proj.push([row, clamp(1.25 - z / (ROWS + 2), 0.06, 1)]);
+        }
+        const col = [40, 255, 200];
+        for (let r = 0; r < ROWS; r++) {
+          const [row, k] = proj[r];
+          for (let c = 0; c < COLS; c++) {
+            const [x, y] = row[c];
+            if (c + 1 < COLS) line(d, W, H, x, y, row[c + 1][0], row[c + 1][1], col, k);
+            if (r + 1 < ROWS) line(d, W, H, x, y, proj[r + 1][0][c][0], proj[r + 1][0][c][1], col, k);
+          }
+        }
+        for (let x = 0; x < W; x++) add(d, W, H, x, HZ, 70, 30, 120);
+      }
+    }
+
+    // Soft lights out of focus, floating slowly up.
+    class Bokeh {
+      constructor(rnd) {
+        const cols = [[255, 170, 80], [255, 90, 140], [120, 160, 255], [180, 110, 255], [255, 220, 140]];
+        this.lights = [];
+        for (let i = 0; i < 22; i++) {
+          this.lights.push({ x: rnd.uniform(0, T.WIDTH), y: rnd.uniform(0, T.HEIGHT), r: Math.round(rnd.uniform(6, 22)),
+            vx: rnd.uniform(-5, 5), vy: rnd.uniform(-9, -2), ph: rnd.uniform(0, 6.28), c: rnd.pick(cols) });
+        }
+        this.sprites = new Map();
+      }
+      sprite(r) {
+        if (this.sprites.has(r)) return this.sprites.get(r);
+        const s = 2 * r + 1, a = new Float32Array(s * s);
+        for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+          const q = Math.hypot(x - r, y - r) / r;
+          a[y * s + x] = q > 1 ? 0 : (q > 0.82 ? (1 - q) / 0.18 : 0.55 + 0.45 * q * q) * 0.9;
+        }
+        const sp = { r, s, a };
+        this.sprites.set(r, sp);
+        return sp;
+      }
+      draw(d, W, H, t) {
+        fill(d, W, H, [10, 6, 20], [24, 10, 28]);
+        for (const L of this.lights) {
+          const x = wrap(L.x + L.vx * t + 6 * Math.sin(t * 0.5 + L.ph), W + 60) - 30, y = wrap(L.y + L.vy * t, H + 60) - 30;
+          const k = 0.35 + 0.25 * Math.sin(t * 0.8 + L.ph), sp = this.sprite(L.r), x0 = (x | 0) - sp.r, y0 = (y | 0) - sp.r;
+          const cr = L.c[0] * k, cg = L.c[1] * k, cb = L.c[2] * k;
+          for (let j = 0; j < sp.s; j++) {
+            const yy = y0 + j;
+            if (yy < 0 || yy >= H) continue;
+            for (let i = 0; i < sp.s; i++) {
+              const xx = x0 + i, a = sp.a[j * sp.s + i];
+              if (!a || xx < 0 || xx >= W) continue;
+              const o = (yy * W + xx) * 4;
+              d[o] += cr * a; d[o + 1] += cg * a; d[o + 2] += cb * a;
+            }
+          }
+        }
+      }
+    }
+
+    const kinds = { aurora: Aurora, synthwave: Synthwave, plasma: Plasma, tunnel: Tunnel, warp: Warp, lava: Lava,
+      circuit: Circuit, constellation: Constellation, terrain: Terrain, bokeh: Bokeh };
+    const out = {};
+    for (const [name, K] of Object.entries(kinds)) {
+      out[name] = class {
+        constructor(rnd) { this.k = new K(rnd); this.name = name; }
+        draw(surf, t) { this.k.draw(surf.px(), surf.w, surf.h, t); surf.changed(); }
+      };
+    }
+    return out;
+  })();
+  BG.KINDS = { stars: Stars, snow: Snow, water: Water, fire: Fire, smoke: Smoke, ...PIX };
   // The background asked for, or a random one (never exclude). "stars7": the one in the screenshots.
   BG.pick = function (name, exclude) {
     if (name === "stars7") return new Stars(null, true);
