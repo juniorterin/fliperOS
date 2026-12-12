@@ -62,3 +62,8 @@ SUBSYSTEM=="leds", ACTION=="add", RUN+="/opt/fliperos/bin/fliperos-padcolor appl
 # rodam como root.
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2dc8", MODE="0660", GROUP="input"
 SUBSYSTEM=="hidraw", ACTION=="add", ATTRS{idVendor}=="2dc8", RUN+="/opt/fliperos/bin/fliperos-padcolor hidraw %k"
+# Pelo Bluetooth nao ha idVendor (o pai nao e USB): o nome do aparelho HID,
+# BARRAMENTO:FABRICANTE:PRODUTO.N. O kernel nao faz o 8BitDo vibrar por la
+# (hid-generic): a vibracao do FliperOS escreve no hidraw dele (gui/fehaptic.py
+# HidPad), do frontend, que nao roda como root.
+SUBSYSTEM=="hidraw", KERNELS=="0005:2DC8:*", MODE="0660", GROUP="input"

@@ -532,6 +532,10 @@ echo "== Scraper artwork in ~/media"
 # depois da primeira tela.
 systemctl try-restart smbd 2> /dev/null || true
 udevadm control --reload 2> /dev/null || true
+# O dono dos hidraw que ja estao ligados (o 8BitDo pelo Bluetooth: grupo input,
+# para a vibracao do frontend) sem esperar o controle reconectar. "change" nao
+# roda as regras de ACTION=="add".
+udevadm trigger --action=change --subsystem-match=hidraw 2> /dev/null || true
 sed -n 's/^FLIPEROS_CMDLINE=//p' /etc/default/fliperos-boot
 
 echo "== Services"

@@ -6,6 +6,10 @@ Um so lugar para os padroes (PATTERNS) e para as duas maneiras de tocar:
   Pad / pads()   o evdev direto (force feedback FF_RUMBLE), sem dependencias:
                  o fliperos-haptic (abrir/fechar frontend e jogo), o
                  fliperos-padkeys (o menu do Setup).
+  HidPad         o controle que o kernel nao faz vibrar (hid-generic, sem
+                 FF_RUMBLE) mas que tem no descritor HID o relatorio de
+                 vibracao (pagina PID, Magnitude): o 8BitDo Ultimate 2 por
+                 Bluetooth. Escreve no hidraw dele; open_pad() escolhe.
   Buzzer         o pygame do frontend (Joystick.rumble), no controle que a
                  pessoa esta usando.
 
@@ -22,6 +26,7 @@ import math
 import os
 import re
 import struct
+import threading
 import time
 
 CONF = os.environ.get("FLIPEROS_CONF", "/etc/fliperos/fliperos.conf")
@@ -237,6 +242,7 @@ def _ioc(direction, nr, size):
 
 
 EVIOCGNAME = _ioc(2, 0x06, 256)
+EVIOCGID = _ioc(2, 0x02, 8)
 EVIOCSFF = _ioc(1, 0x80, FF_EFFECT_SIZE)
 EVIOCRMFF = _ioc(1, 0x81, 4)
 
@@ -315,15 +321,200 @@ class Pad:
             pass
 
 
+# ── HID (o controle que o kernel nao faz vibrar) ────────────────────
+
+def hid_rumble_report(descriptor):
+    """(id do relatorio, quantos bytes, maximo) do relatorio de saida de vibracao no descritor HID
+    (um item Output da pagina PID, 0x0F, com o uso Magnitude, 0x70), ou None. O 8BitDo Ultimate 2 por
+    Bluetooth: relatorio 5, 4 bytes de 0 a 100 (forte, fraco e os dois dos gatilhos)."""
+    page = rid = size = count = high = 0
+    usages = []
+    stack = []
+    i = 0
+    while i < len(descriptor):
+        prefix = descriptor[i]
+        if prefix == 0xfe:                       # item longo: pula
+            i += 3 + (descriptor[i + 1] if i + 1 < len(descriptor) else 0)
+            continue
+        n = (0, 1, 2, 4)[prefix & 3]
+        data = descriptor[i + 1:i + 1 + n]
+        value = int.from_bytes(data, "little") if data else 0
+        kind, tag = (prefix >> 2) & 3, prefix >> 4
+        i += 1 + n
+        if kind == 1:                            # global
+            if tag == 0:
+                page = value
+            elif tag == 2:
+                high = value
+            elif tag == 7:
+                size = value
+            elif tag == 8:
+                rid = value
+            elif tag == 9:
+                count = value
+            elif tag == 10:
+                stack.append((page, rid, size, count, high))
+            elif tag == 11 and stack:
+                page, rid, size, count, high = stack.pop()
+        elif kind == 2:                          # local
+            if tag == 0:
+                usages.append(value if n == 4 else (page << 16) | value)
+        elif kind == 0:                          # main
+            if tag == 9 and size == 8 and count >= 2 and (0x0f << 16 | 0x70) in usages:
+                return rid, count, high or 0xff
+            usages = []
+    return None
+
+
+def _hidraw_of(path):
+    """O /dev/hidrawN do mesmo aparelho do /dev/input/eventN, ou None."""
+    base = "/sys/class/input/%s/device/device/hidraw" % os.path.basename(path)
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return None
+    return "/dev/" + names[0] if names else None
+
+
+class HidPad:
+    """Um joypad que vibra pelo relatorio HID (hidraw), sem force feedback no kernel: o mesmo
+    play/clear/close do Pad. O hidraw nao tem duracao nem atraso: uma thread liga e desliga cada
+    passo na hora. Levanta OSError/ValueError se nao e um joypad assim."""
+
+    def __init__(self, path, hidraw=None):
+        self.path = path
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            name = bytearray(256)
+            fcntl.ioctl(fd, EVIOCGNAME, name)
+            self.name = bytes(name).split(b"\0")[0]
+            ident = bytearray(8)
+            fcntl.ioctl(fd, EVIOCGID, ident)
+            self.ids = struct.unpack("<4H", ident)[:3]          # barramento, fabricante, produto
+            ff = _bits(fd, EV_FF, 0x80)
+            keys = _bits(fd, EV_KEY, 0x300)
+        finally:
+            os.close(fd)
+        # Um joypad: BTN_SOUTH, ou BTN_TRIGGER.. do hid-generic (0x120); nunca mouse nem volante.
+        if (FF_RUMBLE in ff or WHEEL_NAME.search(self.name) or BTN_LEFT in keys
+                or not keys & {BTN_SOUTH, 0x120}):
+            raise ValueError("nao e um joypad sem force feedback")
+        hidraw = hidraw or _hidraw_of(path)
+        if not hidraw:
+            raise ValueError("sem hidraw")
+        with open("/sys/class/hidraw/%s/device/report_descriptor" % os.path.basename(hidraw), "rb") as f:
+            report = hid_rumble_report(f.read())
+        if not report:
+            raise ValueError("sem relatorio de vibracao")
+        self.report_id, self.count, self.top = report
+        self.fd = os.open(hidraw, os.O_WRONLY)
+        self.lock = threading.Lock()
+        self.run = 0                   # cada play novo para o anterior
+        self.last = 0.0
+
+    def packet(self, strong, weak):
+        """O relatorio com os dois motores (0 a 65535) na escala do descritor."""
+        body = [round(strong * self.top / 0xffff), round(weak * self.top / 0xffff)] + [0] * (self.count - 2)
+        return bytes(([self.report_id] if self.report_id else []) + body)
+
+    def write(self, strong, weak):
+        with self.lock:
+            if self.fd is None:
+                return False
+            try:
+                os.write(self.fd, self.packet(strong, weak))
+            except OSError:
+                return False
+        return True
+
+    @staticmethod
+    def timeline(plan):
+        """[(segundos, forte, fraco)] das mudancas: onde os passos se sobrepoem, a maior forca."""
+        out = []
+        for t in sorted({t for d, ms, _s, _w in plan for t in (d, d + ms)}):
+            live = [(s, w) for d, ms, s, w in plan if d <= t < d + ms]
+            out.append((t / 1000.0, max((s for s, _ in live), default=0), max((w for _, w in live), default=0)))
+        return out
+
+    def play(self, event, scale=1.0, now=None, raw=False):
+        """Toca o padrao (o que tocava antes para); False se foi engolido pelo intervalo minimo,
+        nao ha o que tocar ou o controle saiu."""
+        now = time.monotonic() if now is None else now
+        plan = steps(event, scale, raw)
+        if not plan or now - self.last < MIN_GAP:
+            return False
+        self.last = now
+        self.run += 1
+        run, marks = self.run, self.timeline(plan)
+        began = time.monotonic()
+        if marks[0][0] <= 0 and not self.write(*marks[0][1:]):
+            return False
+
+        def go():
+            for at, strong, weak in marks:
+                wait = began + at - time.monotonic()
+                if wait > 0:
+                    time.sleep(wait)
+                if self.run != run:
+                    return
+                self.write(strong, weak)
+
+        threading.Thread(target=go, daemon=True).start()
+        return True
+
+    def clear(self):
+        self.run += 1
+        self.write(0, 0)
+
+    def close(self):
+        self.clear()
+        with self.lock:
+            if self.fd is not None:
+                try:
+                    os.close(self.fd)
+                except OSError:
+                    pass
+                self.fd = None
+
+
+def open_pad(path):
+    """O controle do eventN que vibra: pelo kernel (Pad) ou pelo HID (HidPad). Levanta
+    OSError/ValueError se nao vibra."""
+    try:
+        return Pad(path)
+    except ValueError:
+        return HidPad(path)
+
+
 def pads(root="/dev/input"):
     """Todos os controles que vibram agora."""
     found = []
     for path in sorted(glob.glob(os.path.join(root, "event*")), key=lambda p: int(p.rsplit("event", 1)[1])):
         try:
-            found.append(Pad(path))
+            found.append(open_pad(path))
         except (OSError, ValueError):
             continue
     return found
+
+
+def hid_for(guid, nth=0):
+    """O HidPad do joystick do SDL pelo GUID dele (barramento, fabricante e produto em 16 bits
+    little-endian): o nth dos que tem esse GUID, ou None."""
+    try:
+        ids = struct.unpack_from("<H2xH2xH", bytes.fromhex(guid))
+    except (TypeError, ValueError, struct.error):
+        return None
+    same = []
+    for pad in pads():
+        if isinstance(pad, HidPad) and pad.ids == ids:
+            same.append(pad)
+        else:
+            pad.close()
+    keep = same[nth] if nth < len(same) else None
+    for pad in same:
+        if pad is not keep:
+            pad.close()
+    return keep
 
 
 def play_all(event, wait=True, only=None, scale=None, raw=False):
@@ -360,6 +551,29 @@ class Buzzer:
         self.queue = []            # (hora, joystick, forte, fraco, ms)
         self.last = {}             # joystick -> hora do ultimo toque
         self.pad = None            # o controle que apertou por ultimo (None: teclado)
+        self.hid = {}              # joystick -> HidPad (o SDL nao faz vibrar; None: nenhum)
+
+    def hid_pad(self, joystick):
+        """O HidPad de um joystick que o SDL nao faz vibrar (rumble devolve False), ou None. Dois
+        iguais (o mesmo GUID): pela ordem de chegada no SDL e no /dev/input."""
+        if joystick in self.hid:
+            return self.hid[joystick]
+        pad = None
+        try:
+            if joystick.rumble(0, 0, 1) is False:
+                guid, me = joystick.get_guid(), joystick.get_instance_id()
+                try:
+                    import pygame
+                    twins = sorted(j.get_instance_id() for j in
+                                   (pygame.joystick.Joystick(i) for i in range(pygame.joystick.get_count()))
+                                   if j.get_guid() == guid)
+                except Exception:
+                    twins = []
+                pad = hid_for(guid, twins.index(me) if me in twins else 0)
+        except Exception:
+            pad = None
+        self.hid[joystick] = pad
+        return pad
 
     def use(self, joystick):
         self.pad = joystick
@@ -372,6 +586,10 @@ class Buzzer:
         if now - self.last.get(joystick, 0) < MIN_GAP:
             return
         self.last[joystick] = now
+        hid = self.hid_pad(joystick)
+        if hid:
+            hid.play(event, self.scale, now)
+            return
         # Um padrao novo substitui o que ainda esperava na fila deste controle.
         self.queue = [q for q in self.queue if q[1] is not joystick]
         for delay, ms, strong, weak in steps(event, self.scale):

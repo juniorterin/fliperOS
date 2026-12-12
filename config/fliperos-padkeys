@@ -380,7 +380,7 @@ class Pad:
         self.scale = fehaptic.level() if fehaptic else 0
         if self.scale:
             try:
-                self.haptic = fehaptic.Pad(path)
+                self.haptic = fehaptic.open_pad(path)
             except (OSError, ValueError):
                 pass
 

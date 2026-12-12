@@ -7838,8 +7838,8 @@ class ButtonPlayersTests(Base):
         calls = log.read_text()
         self.assertIn("hints [Players now: 3 of 3 mapped (controllers connected: 3)]", calls)
         # As vagas: o jogador de cada controle na frente do nome, e a vaga sem controle vazia.
-        self.assertIn("1|P1 Panel|", calls)
-        self.assertIn("2|P2 Panel|", calls)
+        self.assertIn("1@0|P1 Panel|", calls)
+        self.assertIn("2@1|P2 Panel|", calls)
         self.assertIn("3|P3 (empty)|", calls)
 
 
@@ -15278,8 +15278,8 @@ class ControllerScreensTests(Base):
         calls = log.read_text()
         # Oito vagas: o player na frente do nome; sem controle, (empty). Um controle sem player nao ocupa vaga.
         # A dica carrega o visual (o desenho do cartao) e o tipo e a ligacao.
-        self.assertIn("hints [Map controllers] [] 1|P1 Panel|arcade6: Arcade panel, USB 2|P2 (empty)|Empty. Press ENTER", calls)
-        self.assertIn("3|P3 BT 8BitDo|pad:xbox: Joypad, Bluetooth 4|P4 (empty)|", calls)
+        self.assertIn("hints [Map controllers] [] 1@0|P1 Panel|arcade6: Arcade panel, USB 2|P2 (empty)|Empty. Press ENTER", calls)
+        self.assertIn("3@2|P3 BT 8BitDo|pad:xbox: Joypad, Bluetooth 4|P4 (empty)|", calls)
         self.assertIn("8|P8 (empty)|Empty.", calls)
         self.assertNotIn("Stick", calls)
         self.assertIn("UI_STYLE=slots ui_menu_hints", (SETUP / "screens/joysticks.sh").read_text())
@@ -15369,7 +15369,7 @@ class ControllerScreensTests(Base):
         calls = (d / "calls").read_text().splitlines()
         self.assertEqual(calls[0], "list")
         self.assertEqual(calls[2], "list")
-        self.assertTrue(calls[3].startswith("menu [2] 1|P1 Panel|arcade6: Arcade panel, USB 2|P2 BT Pad|"), calls[3])
+        self.assertTrue(calls[3].startswith("menu [2] 1@0|P1 Panel|arcade6: Arcade panel, USB 2@1|P2 BT Pad|"), calls[3])
 
     def menu_of(self, line):
         """O que o menu de um dispositivo (a linha do buttons_devices) mostra."""

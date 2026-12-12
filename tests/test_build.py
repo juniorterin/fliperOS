@@ -24428,9 +24428,9 @@ class SlotGridTests(unittest.TestCase):
     nome que corre no cartao escolhido (gui/widgets.py SlotGrid)."""
     GUI = ROOT / "fliperos-setup/gui"
 
-    ENTRIES = [("1", "P1 8BitDo Ultimate 2 Wireless Controller", "pad:xbox: Joypad, USB"),
-               ("2", "P2 Xbox 360 Controller", "arcade6: Arcade panel, USB"),
-               ("3", "P3 BT Wireless Controller", "pad:playstation: Joypad, Bluetooth"),
+    ENTRIES = [("1@0", "P1 8BitDo Ultimate 2 Wireless Controller", "pad:xbox: Joypad, USB"),
+               ("2@1", "P2 Xbox 360 Controller", "arcade6: Arcade panel, USB"),
+               ("3@3", "P3 BT Wireless Controller", "pad:playstation: Joypad, Bluetooth"),
                ("4", "P4 (empty)", "Empty. Press ENTER, then a button on the controller that will be player 4.")] + [
         (str(n), "P%d (empty)" % n, "Empty.") for n in range(5, 9)]
 
@@ -24445,6 +24445,7 @@ class SlotGridTests(unittest.TestCase):
             import theme
             import widgets
             grid = widgets.SlotGrid("MAP CONTROLLERS", self.ENTRIES, "2")
+            grid.pressing = lambda exclude=None, buttons_only=False: None
             self.assertEqual(grid.cursor, 1)
             # Duas por linha: a direita e a esquerda trocam de coluna, cima e baixo de linha (com a volta).
             grid.key("left")
@@ -24500,7 +24501,8 @@ class SlotGridTests(unittest.TestCase):
             import widgets
             grid = widgets.SlotGrid("MAP CONTROLLERS", self.ENTRIES, "4")      # o P4, vazio
             state = {"device": None}
-            grid.pressing = lambda: state["device"]
+            grid.pressing = lambda exclude=None, buttons_only=False: (
+                None if state["device"] == exclude or buttons_only and state.get("hat") else state["device"])
             # O botao que abriu a tela nao conta: antes e preciso soltar tudo uma vez.
             state["device"] = 2
             grid.tick()
@@ -24518,7 +24520,7 @@ class SlotGridTests(unittest.TestCase):
             grid.draw(surf, {"status": ""})
             grid.hold_since -= grid.HOLD
             self.assertEqual(grid.tick(), ("select", "assign:4:2"))
-            # Soltar antes zera; outro controle recomeca; um cartao com controle nao usa a barra.
+            # Soltar antes zera; outro controle recomeca.
             grid.armed = True
             state["device"] = 1
             grid.tick()
@@ -24526,10 +24528,34 @@ class SlotGridTests(unittest.TestCase):
             state["device"] = None
             grid.tick()
             self.assertIsNone(grid.hold_since)
+            # Num cartao com controle (P1, o indice 0): o proprio controle nao enche a barra, nem o direcional de outro.
             grid.cursor = 0
-            state["device"] = 2
+            state["device"] = 0
             grid.tick()
             self.assertIsNone(grid.hold_since)
+            state.update(device=2, hat=True)
+            grid.tick()
+            self.assertIsNone(grid.hold_since)
+            state.update(device=None, hat=False)
+            grid.tick()
+            # Outro controle segurando um botao: a barra enche e ele toma o P1 (o Setup troca os dois).
+            state["device"] = 2
+            self.assertIsNone(grid.key("enter"))        # o Enter dele espera: soltar logo abre o cartao
+            grid.tick()
+            self.assertEqual(grid.hold_dev, 2)
+            grid.draw(surf, {"status": ""})
+            grid.hold_since -= grid.HOLD
+            self.assertEqual(grid.tick(), ("select", "assign:1:2"))
+            # Um toque curto do Enter de outro controle abre o cartao ao soltar; o do proprio, na hora.
+            state["device"] = None
+            grid.tick()
+            state["device"] = 2
+            self.assertIsNone(grid.key("enter"))
+            grid.tick()
+            state["device"] = None
+            self.assertEqual(grid.tick(), ("select", "1"))
+            state["device"] = 0
+            self.assertEqual(grid.key("enter"), ("select", "1"))
         finally:
             sys.path.remove(str(self.GUI))
 
@@ -34448,7 +34474,8 @@ class HapticTests(unittest.TestCase):
                 self.calls = []
 
             def rumble(self, low, high, ms):
-                self.calls.append((low, high, ms))
+                if low or high:                   # rumble(0, 0, 1): a sondagem de quem o SDL faz vibrar
+                    self.calls.append((low, high, ms))
 
         a, b = Joy(), Joy()
         buzzer = self.fh.Buzzer()
@@ -34475,6 +34502,58 @@ class HapticTests(unittest.TestCase):
         d = Joy()
         off.feel('select', d)
         self.assertEqual(d.calls, [])
+
+    def test_a_pad_sdl_cannot_rumble_goes_through_hid(self):
+        # O 8BitDo Ultimate 2 pelo Bluetooth (hid-generic): o descritor tem o relatorio 5 de vibracao,
+        # 4 bytes de 0 a 100 (pagina PID, Magnitude).
+        desc = bytes.fromhex(
+            '05010905a1018501050115002507463b0195017504651409398142750195048101150026ff00093009310932093595047508'
+            '810205021500' '26ff0009c409c59502750881020509190129181500250175019518810206' '00ff092075089517810205'
+            '0f0970850515002564750895049102c0')
+        self.assertEqual(self.fh.hid_rumble_report(desc), (5, 4, 100))
+        self.assertIsNone(self.fh.hid_rumble_report(desc[:-17] + b'\xc0'))      # sem o relatorio de saida
+        pad = self.fh.HidPad.__new__(self.fh.HidPad)
+        pad.report_id, pad.count, pad.top = 5, 4, 100
+        self.assertEqual(pad.packet(0xffff, 0x8000), bytes([5, 100, 50, 0, 0]))
+        # Os passos viram mudancas no tempo; sobrepostos, a maior forca; no fim, parado.
+        self.assertEqual(self.fh.HidPad.timeline([(0, 100, 10, 20), (50, 100, 30, 5)]),
+                         [(0.0, 10, 20), (0.05, 30, 20), (0.1, 30, 5), (0.15, 0, 0)])
+        # O frontend: rumble do SDL devolve False -> o HidPad do mesmo GUID toca o padrao.
+        played = []
+
+        class Hid:
+            def play(self, event, scale, now):
+                played.append(event)
+
+        class Joy:
+            def rumble(self, low, high, ms):
+                return False
+
+            def get_guid(self):
+                return '05006042c82d00001260000001000000'
+
+            def get_instance_id(self):
+                return 0
+
+        asked = []
+        self.fh.hid_for, real = (lambda guid, nth=0: asked.append((guid, nth)) or Hid()), self.fh.hid_for
+        self.addCleanup(setattr, self.fh, 'hid_for', real)
+        buzzer = self.fh.Buzzer()
+        buzzer.scale = 1.0
+        joy = Joy()
+        buzzer.feel('select', joy)
+        self.assertEqual(played, ['select'])
+        self.assertEqual(buzzer.queue, [])
+        self.assertEqual(asked[0][0], '05006042c82d00001260000001000000')
+        # O GUID do SDL: barramento, fabricante e produto (Bluetooth, 2dc8:6012).
+        self.assertEqual(__import__('struct').unpack_from('<H2xH2xH', bytes.fromhex(asked[0][0])),
+                         (0x0005, 0x2dc8, 0x6012))
+        # O hidraw dele pelo Bluetooth e do grupo input (o frontend nao e root), e o update aplica.
+        rules = (ROOT / 'config/99-fliperos-input.rules').read_text()
+        self.assertIn('SUBSYSTEM=="hidraw", KERNELS=="0005:2DC8:*", MODE="0660", GROUP="input"', rules)
+        self.assertIn('udevadm trigger --action=change --subsystem-match=hidraw',
+                      (ROOT / 'tools/cabinet-update.sh').read_text())
+        self.assertIn('fehaptic.open_pad(path)', (ROOT / 'config/fliperos-padkeys').read_text())
 
     def test_actions_map_to_events(self):
         e = self.fh.action_event

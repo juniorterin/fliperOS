@@ -780,12 +780,15 @@ class SlotGrid(Animated):
     a 8), duas por linha, cada uma um cartao com o selo do player, o desenho do controle (o painel
     com os botoes ou o joypad) e o nome, que corre inteiro no cartao escolhido. entries: (valor,
     "P1 [BT] nome", dica); a dica e "CHAVE: texto" (a chave e o visual: arcade6, pad:xbox...; o
-    texto o tipo do controle) e, numa vaga vazia, so o texto."""
+    texto o tipo do controle) e, numa vaga vazia, so o texto. O valor de uma vaga com controle e
+    "PLAYER@INDICE" (o indice do SDL de quem esta nela): outro controle segurando um botao nela a toma
+    (os dois trocam)."""
 
     COLS = 2
     GAP = 4
     CARD_H = 44
-    # Segurar um botao num cartao vazio por tantos segundos poe aquele controle nesse player.
+    # Segurar um botao num cartao por tantos segundos poe aquele controle nesse player (num cartao
+    # com outro controle, os dois trocam).
     HOLD = 1.2
     AXIS_PRESS = 0.6
 
@@ -794,7 +797,7 @@ class SlotGrid(Animated):
         self.entries = [(e[0], e[1], e[2] if len(e) > 2 else "") for e in entries]
         self.cursor = 0
         for i, e in enumerate(self.entries):
-            if e[0] == default:
+            if default is not None and e[0].split("@")[0] == str(default).split("@")[0]:
                 self.cursor = i
         # watch: como no Menu, uma funcao olhada a cada segundo (joystick_signature).
         self.watch = None
@@ -806,10 +809,21 @@ class SlotGrid(Animated):
         self.hold_since = None
         self.armed = False
         self.pads = {}
+        # Enter de um controle que nao e o do cartao: abre o cartao ao soltar, ou toma a vaga se
+        # segurou ate a barra encher.
+        self.enter_wait = False
 
-    def pressed_device(self):
+    @staticmethod
+    def occupant(entry):
+        """O indice do SDL do controle que esta na vaga (None: vazia, ou o encoder de teclado)."""
+        index = entry[0].partition("@")[2]
+        return int(index) if index.isdigit() else None
+
+    def pressed_device(self, exclude=None, buttons_only=False):
         """O indice do SDL do primeiro controle com algo apertado agora (um botao, uma direcao ou um
-        eixo fora do repouso), ou None. Os eixos de gatilho repousam em -1: o repouso e o da abertura."""
+        eixo fora do repouso), ou None. Os eixos de gatilho repousam em -1: o repouso e o da abertura.
+        exclude: um indice que nao conta (o controle que ja esta na vaga); buttons_only: so botoes
+        (num cartao ocupado, segurar o direcional para andar pela lista nao toma a vaga)."""
         try:
             if not pygame.joystick.get_init():
                 pygame.joystick.init()
@@ -817,6 +831,8 @@ class SlotGrid(Animated):
         except pygame.error:
             return None
         for i in range(count):
+            if i == exclude:
+                continue
             if i not in self.pads:
                 try:
                     js = pygame.joystick.Joystick(i)
@@ -827,15 +843,16 @@ class SlotGrid(Animated):
             js, rest = self.pads[i]
             try:
                 if (any(js.get_button(b) for b in range(js.get_numbuttons()))
-                        or any(js.get_hat(h) != (0, 0) for h in range(js.get_numhats()))
-                        or any(abs(js.get_axis(a) - r) > self.AXIS_PRESS for a, r in enumerate(rest))):
+                        or not buttons_only and (
+                            any(js.get_hat(h) != (0, 0) for h in range(js.get_numhats()))
+                            or any(abs(js.get_axis(a) - r) > self.AXIS_PRESS for a, r in enumerate(rest)))):
                     return i
             except pygame.error:
                 continue
         return None
 
     def progress(self, now=None):
-        """De 0 a 1: quanto falta para o controle segurado tomar o player do cartao vazio."""
+        """De 0 a 1: quanto falta para o controle segurado tomar o player do cartao."""
         if self.hold_since is None:
             return 0.0
         return min(1.0, ((now if now is not None else time.monotonic()) - self.hold_since) / self.HOLD)
@@ -866,8 +883,14 @@ class SlotGrid(Animated):
             return ("back", None)
         elif k == "enter":
             # Um cartao vazio se define segurando um botao (a barra): o Enter nao faz nada nele.
-            if self.parse(self.entries[self.cursor])[3]:
-                return ("select", self.entries[self.cursor][0])
+            entry = self.entries[self.cursor]
+            if self.parse(entry)[3]:
+                # Num ocupado, o Enter vindo de outro controle espera: solto logo, abre o cartao;
+                # segurado ate a barra encher, esse controle toma a vaga (tick).
+                if self.pressing(self.occupant(entry), True) is not None:
+                    self.enter_wait = True
+                    return None
+                return ("select", entry[0].split("@")[0])
         return None
 
     def tick(self):
@@ -879,20 +902,25 @@ class SlotGrid(Animated):
                 self._watched = (now, current)
                 if at and current != seen:
                     return ("refresh", self.entries[self.cursor][0])
-        # Segurar um botao num cartao vazio: a barra enche e, cheia, o controle toma o player.
+        # Segurar um botao num cartao: a barra enche e, cheia, o controle toma o player. Num cartao
+        # ocupado so outro controle, e so com botao.
         entry = self.entries[self.cursor]
-        device = self.pressing() if not self.parse(entry)[3] else None
+        taken = bool(self.parse(entry)[3])
+        device = self.pressing(self.occupant(entry), True) if taken else self.pressing()
         if device is None:
             self.hold_dev = self.hold_since = None
             self.armed = True
-        elif self.armed:
+            if self.enter_wait:
+                self.enter_wait = False
+                return ("select", entry[0].split("@")[0])
+        elif self.armed or self.enter_wait:
             now = time.monotonic()
             if device != self.hold_dev:
                 self.hold_dev, self.hold_since = device, now
             if self.progress(now) >= 1.0:
                 self.hold_dev = self.hold_since = None
-                self.armed = False
-                return ("select", "assign:%s:%d" % (entry[0], device))
+                self.armed = self.enter_wait = False
+                return ("select", "assign:%s:%d" % (entry[0].split("@")[0], device))
         if self.hold_since is not None:
             return "redraw"
         return Animated.tick(self)
@@ -973,8 +1001,9 @@ class SlotGrid(Animated):
                     surf.blit(T.small_icon("wired"), (tx + 28, y + 7))
             # A de baixo: o nome, que corre inteiro no cartao escolhido.
             color = T.SPACE if selected else (T.FG if on else T.COMMENT)
-            if not on and selected:
-                # Segurar um botao por um tempo define o player: o texto pequeno e a barra que enche.
+            if selected and (not on or self.hold_since is not None):
+                # Segurar um botao por um tempo define o player: o texto pequeno e a barra que enche
+                # (num cartao com controle, so enquanto outro controle segura).
                 import tiny
                 tiny.centered(surf, "HOLD A BUTTON TO SET", T.CYAN, tx + room // 2, y + card_h - 19)
                 pygame.draw.rect(surf, T.LINE, (tx, y + card_h - 10, room, 5), 1)

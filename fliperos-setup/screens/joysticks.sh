@@ -235,21 +235,22 @@ screen_controllers() {
 # trocam) e abre o menu dele (screen_controller). Com o encoder de teclado ligado, P1 e P2 sao
 # dele. Um teclado USB nao e um controle. A lista se refaz sozinha quando um controle e ligado
 # ou tirado (status 124 da interface). A dica de cada vaga e "VISUAL: tipo, ligacao": o visual
-# e o desenho do cartao.
+# e o desenho do cartao. O valor de uma vaga com controle e "VAGA@INDICE" (o indice do SDL dele): na
+# GUI, outro controle que segura um botao nela a toma (os dois trocam).
 screen_controllers_map() {
-  local title="Map controllers" choice last="" text rc p tag hint line kind
+  local title="Map controllers" choice last="" text rc p tag hint line kind value
   local index guid name bus player visual mapped
   local -a devices entries
   while true; do
     mapfile -t devices < <(buttons_devices)
     entries=()
     for ((p = 1; p <= 8; p++)); do
-      tag="P$p (empty)"
+      tag="P$p (empty)" value=$p
       hint="Empty. Press ENTER, then a button on the controller that will be player $p."
       for line in "${devices[@]}"; do
         IFS='|' read -r index guid name bus player visual mapped <<< "$line"
         [[ $player == "$p" ]] || continue
-        tag="P$p"
+        tag="P$p" value="$p@$index"
         [[ $bus == bluetooth ]] && tag+=" BT"
         tag+=" $name"
         kind=$(buttons_type_name "$([[ -n $visual ]] && buttons_visual_kind "$visual")")
@@ -260,18 +261,19 @@ screen_controllers_map() {
         tag="P$p Keyboard encoder"
         hint="$(buttons_keyboard_visual): Arcade panel, MAME keys"
       fi
-      entries+=("$p|$tag|$hint")
+      entries+=("$value|$tag|$hint")
     done
     text="Pick a player and press a button on the controller that will be it."
     rc=0
     choice=$(UI_STYLE=slots ui_menu_hints "$title" "$text" "$last" "${entries[@]}") || rc=$?
     if ((rc == 124)); then
-      last=$choice
+      last=${choice%@*}
       continue
     fi
     ((rc == 0)) || return 0
+    choice=${choice%@*}
     last=$choice
-    # "assign:VAGA:INDICE": a GUI viu um controle segurado num cartao vazio (a barra encheu).
+    # "assign:VAGA:INDICE": a GUI viu um controle segurado num cartao (a barra encheu).
     if [[ $choice == assign:* ]]; then
       IFS=: read -r _ last index <<< "$choice"
       screen_controller_slot "$last" "$index"
