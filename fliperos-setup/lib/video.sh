@@ -1585,9 +1585,19 @@ desktop|Desktop|desktop|filter,pure|filter|desktop|The LXDE desktop, when Deskto
 TABLE
 }
 
-# mode480_field CHAVE N: o campo N da linha da chave.
+# mode480_field CHAVE N: o campo N da linha da chave. Em bash puro, na
+# tabela guardada em MODE480_TABLE quando quem chama a montou (mode480_rows,
+# mode480_set): a tabela do Interlaced hacks pede uns 170 campos a cada seta,
+# e um awk por campo deixava cada troca com quase 1 s no gabinete.
 mode480_field() {
-  mode480_table | awk -F'|' -v k="$1" -v n="$2" '$1 == k { print $n; exit }'
+  local line
+  local -a f
+  while IFS= read -r line; do
+    [[ ${line%%|*} == "$1" ]] || continue
+    IFS='|' read -ra f <<< "$line"
+    printf '%s\n' "${f[$2 - 1]:-}"
+    return 0
+  done <<< "${MODE480_TABLE:-$(mode480_table)}"
 }
 
 # mode480_key_of PROGRAMA: a chave da linha do programa ou do core na tabela;
@@ -1656,26 +1666,28 @@ mode480_level() {
 
 # mode480_rows: as linhas da tabela no formato do ui_grid.
 mode480_rows() {
-  local key label allowed help state now
+  local key label allowed help state level now MODE480_TABLE
+  MODE480_TABLE=$(mode480_table)
   while IFS='|' read -r key label _ allowed _ _ help; do
     state=$(mode480_state "$key")
+    level=$(mode480_level "$key")
     case $state in
       240p) now="Now: 640x240." ;;
       filter)
-        now=$(mode480_level "$key")
-        now=${MODE480_LEVELS#*"$now"/} now="Now: interlaced, filter ${now%%,*}."
+        now=${MODE480_LEVELS#*"$level"/} now="Now: interlaced, filter ${now%%,*}."
         ;;
       *) now="Now: interlaced, no filter." ;;
     esac
     mode480_installed "$key" || now+=" Not installed."
-    printf '%s|%s|%s|%s|%s|%s\n' "$key" "$label" "$state" "$help $now" "$allowed" "$(mode480_level "$key")"
-  done < <(mode480_table)
+    printf '%s|%s|%s|%s|%s|%s\n' "$key" "$label" "$state" "$help $now" "$allowed" "$level"
+  done <<< "$MODE480_TABLE"
 }
 
 # mode480_set CHAVE ESTADO [NIVEL] grava e aplica. NIVEL so vale no filter
 # (sem ele, o ultimo escolhido).
 mode480_set() {
-  local key=$1 state=$2 level=${3:-} kind prog value
+  local key=$1 state=$2 level=${3:-} kind prog value MODE480_TABLE
+  MODE480_TABLE=$(mode480_table)
   kind=$(mode480_field "$key" 6)
   [[ -n $kind && " $MODE480_VALUES " == *" $state "* && ,$(mode480_field "$key" 4), == *,"$state",* ]] || return 1
   [[ -n $level ]] || level=$(mode480_level "$key")
