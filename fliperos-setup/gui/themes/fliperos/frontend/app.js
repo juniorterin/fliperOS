@@ -1135,9 +1135,12 @@
   let idsAsked = new Map();
   function afterGuide() {
     if (SHOT) return;
+    // While the backend checks the network the music bar waits too (fe.radar_asking):
+    // the NOW PLAYING comes only after the SONAR question, not under it.
+    fe.radar_asking = true;
     fliperos.call("radar", { op: "ask" }).then(yes => {
       if (yes && !fe.overlay) { fe.overlay = "radarask"; fe.ov = { sel: 0 }; fliperos.sound("alert"); }
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => { fe.radar_asking = false; });
   }
   function askIds() {
     for (const [key, names] of idsAsked) {

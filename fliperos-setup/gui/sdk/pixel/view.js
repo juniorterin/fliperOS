@@ -4586,7 +4586,8 @@
     // starts counting) only once they are all closed.
     // (the Matchmaker on its big screens, DUEL! and the 3 2 1: no bar, not even the one already showing)
     const quiet = fe.music_bar_quiet && fe.music_bar_quiet();
-    const playing = !quiet && fe.nowplaying && (fe.nowplaying[1] != null || !(covered || fe.flow || radar_spec)) ? fe.nowplaying : null;
+    // (fe.radar_asking: the SONAR question may still come, the bar waits for it too)
+    const playing = !quiet && fe.nowplaying && (fe.nowplaying[1] != null || !(covered || fe.flow || radar_spec || fe.radar_asking)) ? fe.nowplaying : null;
     if (playing && playing[1] == null) playing[1] = now;   // counts from the first frame that shows it
     if (playing && now - playing[1] < V.music_seconds(playing[0]) + MUSIC_LEAVE) {
       const top = fe.top_layer;
