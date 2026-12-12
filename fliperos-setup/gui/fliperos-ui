@@ -1960,7 +1960,10 @@ class Backend:
                 gid, self.pending_launch = self.pending_launch, None
                 self.launch(gid)
                 continue
-            if self.music:
+            # A trilha so comeca com o tema na tela (o "ready" da pagina): a casca
+            # leva segundos para abrir, e a musica tocava com a tela ainda preta
+            # (na abertura e na volta de um jogo).
+            if self.music and self.ready:
                 title = self.music.tick()
                 if title:
                     self.event("music", title=title)

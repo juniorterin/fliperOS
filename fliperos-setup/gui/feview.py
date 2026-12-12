@@ -3497,6 +3497,7 @@ def draw_guide(fe, ui):
     ph = min(ph + foot, HH - 2 * T.SAFE_Y)
     px, py = SX, min((HH - ph) // 2 + 6, HH - T.SAFE_Y - ph)
     card(ui, (px, py, pw, ph))
+    fe.guide_box = (px, py, pw, ph)     # (a montagem do guia ao abrir: guide_build)
     if hints:
         line = py + ph - 22 - foot + 6
         # A linha de cima das dicas vai depois, no meio do espaco entre elas
@@ -3795,6 +3796,122 @@ def tv_off(back, age):
         q = (age - TV_LINE) / (POP_ACT["play"] - TV_LINE)
         length = max(4, round(w * (1 - q * q)))
         back.fill((255, 255, 255), ((w - length) // 2, h // 2 - 1, length, 3))
+
+
+# ── A abertura do frontend: a TV ligando e o guia se montando ──
+# A TV: um ponto que vira linha ate TVON_DOT, a linha abrindo na tela ate
+# TVON_OPEN (o contrario do tv_off do PLAY). O guia comeca GUIDE_AFTER depois
+# da TV: escurece o fundo (GUIDE_DIM), uma linha rosa corre a borda do cartao
+# (GUIDE_TRACE) e as partes acendem uma a uma (GUIDE_PIECE entre elas), cada
+# uma com o desenho branco por GUIDE_FLASH (troca de paleta: o fundo do cartao
+# fica). Sem a TV (o guia aberto depois), a montagem comeca na hora.
+TVON_DOT, TVON_OPEN = 0.12, 0.42
+GUIDE_AFTER, GUIDE_DIM, GUIDE_TRACE, GUIDE_PIECE, GUIDE_FLASH = 0.62, 0.15, 0.30, 0.10, 0.04
+GUIDE_TITLE, GUIDE_FOOT, GUIDE_SPLIT = 22, 50, 22     # as partes: o titulo, o pe, o meio (direcional | botoes)
+GUIDE_DONE = GUIDE_TRACE + 3 * GUIDE_PIECE + GUIDE_FLASH
+
+
+def tv_power_on(fe, back, now):
+    """A TV de tubo ligando por cima da tela (fe.tv_on_at: quando a abertura comecou)."""
+    start = getattr(fe, "tv_on_at", None)
+    if start is None or fe.shot:
+        return
+    age = now - start
+    if age >= TVON_OPEN:
+        fe.tv_on_at = None if age > GUIDE_AFTER + GUIDE_DONE else start
+        return
+    w, h = back.get_size()
+    if age < TVON_DOT:
+        q = max(0.0, age) / TVON_DOT
+        length = max(4, round(w * q * q))
+        back.fill(T.SPACE)
+        back.fill((255, 255, 255), ((w - length) // 2, h // 2 - 1, length, 3))
+        return
+    p = 1 - (1 - (age - TVON_DOT) / (TVON_OPEN - TVON_DOT)) ** 3
+    rows = max(3, round(h * p))
+    squashed = pygame.transform.scale(back, (w, rows))
+    squashed.fill((round(200 * (1 - p) ** 2),) * 3, special_flags=pygame.BLEND_RGB_ADD)
+    back.fill(T.SPACE)
+    back.blit(squashed, (0, (h - rows) // 2))
+
+
+def guide_age(fe, now):
+    """Ha quanto tempo a montagem do guia comecou (negativo: esperando a TV), ou
+    None (montado, ou nos prints)."""
+    if fe.shot or not isinstance(fe.ov, dict):
+        return None
+    at = fe.ov.get("built_at")
+    if at is None:
+        tv = getattr(fe, "tv_on_at", None)
+        at = fe.ov["built_at"] = max(now, tv + GUIDE_AFTER) if tv is not None else now
+    age = now - at
+    return age if age < GUIDE_DONE else None
+
+
+def guide_dim(fe, now):
+    age = guide_age(fe, now)
+    if age is None:
+        return 175
+    return 0 if age <= 0 else round(175 * min(1.0, age / GUIDE_DIM))
+
+
+def guide_pieces(box):
+    """As partes do guia que acendem em ordem: o titulo, o direcional, os botoes, o pe."""
+    px, py, pw, ph = box
+    w, h = pw + 2, ph + 2            # (com a sombra do cartao)
+    mid = w // 2 - GUIDE_SPLIT
+    foot = h - GUIDE_FOOT
+    return [(px, py, w, GUIDE_TITLE), (px, py + GUIDE_TITLE, mid, foot - GUIDE_TITLE),
+            (px + mid, py + GUIDE_TITLE, w - mid, foot - GUIDE_TITLE), (px, py + foot, w, h - foot)]
+
+
+def guide_white(top):
+    """O desenho do guia em branco (letras, botoes, setas, borda), com o fundo do cartao como esta."""
+    white = top.copy()
+    drawn = pygame.mask.from_surface(top)
+    drawn.erase(pygame.mask.from_threshold(top, tuple(T.BG_DEEP) + (255,), (2, 2, 2, 255)), (0, 0))
+    white.blit(drawn.to_surface(setcolor=(255, 255, 255, 255), unsetcolor=(0, 0, 0, 0)), (0, 0))
+    return white
+
+
+def guide_trace(back, box, p):
+    """A linha rosa correndo a borda do cartao no sentido do relogio (p de 0 a 1)."""
+    px, py, pw, ph = box
+    x0, y0, x1, y1 = px, py, px + pw - 1, py + ph - 1
+    left = round((2 * (x1 - x0) + 2 * (y1 - y0)) * p)
+    pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        k = min(abs(bx - ax) + abs(by - ay), left)
+        if k <= 0:
+            break
+        ex = ax + (k if bx > ax else -k if bx < ax else 0)
+        ey = ay + (k if by > ay else -k if by < ay else 0)
+        pygame.draw.line(back, T.PINK, (ax, ay), (ex, ey), 2)
+        left -= k
+
+
+def guide_build(fe, back, top, age):
+    """O guia (desenhado em top) se montando em back, age segundos depois de comecar."""
+    box = getattr(fe, "guide_box", None)
+    if age <= 0 or box is None:
+        return
+    if age < GUIDE_TRACE:
+        guide_trace(back, box, 1 - (1 - age / GUIDE_TRACE) ** 3)
+        return
+    card(back, box)
+    white = None
+    for i, rect in enumerate(guide_pieces(box)):
+        a = age - GUIDE_TRACE - i * GUIDE_PIECE
+        if a < 0:
+            break
+        if a < GUIDE_FLASH and white is None:
+            white = fe.ov.get("white")
+            if white is None:
+                white = fe.ov["white"] = guide_white(top)
+        old = back.get_clip()
+        back.set_clip(pygame.Rect(rect).clip(old))
+        back.blit(white if a < GUIDE_FLASH else top, (0, 0))
+        back.set_clip(old)
 
 
 def popup_motion(fe, now):
@@ -6979,6 +7096,7 @@ def draw(fe, now):
     # nem os menus por cima).
     fe.last_screen = back.copy()
     draw_top(fe, back, now, t)
+    tv_power_on(fe, back, now)
 
 
 def draw_top(fe, back, now, t):
@@ -7014,7 +7132,7 @@ def draw_top(fe, back, now, t):
             fe.bg.draw(back, t)
         else:
             dim(back, popup_dim(fe, now) if o == "popup" else clones_dim(fe, now) if o == "clones"
-                else 160 if o != "guide" else 175)
+                else 160 if o != "guide" else guide_dim(fe, now))
         top = pygame.Surface((WW, HH), pygame.SRCALPHA)
         if o.startswith("media") and getattr(fe, "strip", None) is not None:
             # O cartao por cima da fileira de onde veio (a tira apagada atras).
@@ -7081,7 +7199,11 @@ def draw_top(fe, back, now, t):
             draw_storage(fe, top, t)
         elif o in ("exitkey", "exitpad"):
             draw_capture(fe, top, t)
-        back.blit(top, (0, 0))
+        age = guide_age(fe, now) if o == "guide" else None
+        if age is not None:
+            guide_build(fe, back, top, age)
+        else:
+            back.blit(top, (0, 0))
     if fe.toast and now < fe.toast[1]:
         top = pygame.Surface((WW, HH), pygame.SRCALPHA)
         draw_toast(top, fe.toast[0])

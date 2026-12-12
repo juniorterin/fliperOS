@@ -352,6 +352,7 @@ class Matchmaker(fefront.Frontend):
     LAN_LINK = False                 # o link da rede local e do frontend; aqui, o tunel da party
     MEDIA = False                    # a midia fisica tambem
     RADAR = False                    # o radar e do frontend (aqui ja se esta online)
+    TV_OPENING = False               # a abertura da TV e do frontend
     GROUP_NAMES = {ONLINE: "ONLINE NOW"}
     REPORT_REASONS = REPORT_REASONS  # (os motivos da denuncia: o mmview desenha)
     STRIP_ROW = True                 # a fileira DUEL embaixo da tira dos sistemas (feview.draw_ribbon)

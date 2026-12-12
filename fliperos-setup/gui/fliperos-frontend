@@ -360,6 +360,7 @@ class Frontend:
     LAN_LINK = True
     MEDIA = True
     RADAR = True        # o radar online (o Matchmaker, com o servidor dele, nao)
+    TV_OPENING = True   # a TV ligando e o guia se montando ao abrir (feview.tv_power_on)
 
     def __init__(self, args):
         if args.shot:
@@ -4065,6 +4066,8 @@ class Frontend:
             return 0
         self.last_input, self.idle = time.monotonic(), False
         self.attract_next = self.attract_home = None
+        # A abertura: a TV de tubo ligando (e o guia se montando depois dela).
+        self.tv_on_at = time.monotonic() if self.TV_OPENING else None
         # O marquee abre no logotipo do sistema em que o frontend abriu (as
         # trocas o mandam em switch_category).
         self.marquee_logo((self.category() or {}).get("name", ""), "", 1)

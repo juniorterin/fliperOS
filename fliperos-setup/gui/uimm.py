@@ -43,32 +43,73 @@ GUIDE = None
 DROP =("under", "old", "old_ui", "frame", "surf", "img", "thread", "worker", "proc")
 
 
-class Encoder:
-    """Converte o estado em JSON, juntando os jogos numa tabela."""
+class Cache:
+    """O que um retrato aproveita do anterior (o mesmo objeto convertido: o
+    Diff nem o compara). Sem ele, cada quadro convertia e comparava a lista
+    inteira (1356 jogos: 140 ms no i7-870, o Matchmaker a 7 voltas por
+    segundo, o controle respondendo atrasado)."""
 
-    def __init__(self, gid_of):
+    MAX_GAMES = 50000
+    KEYS = ("rows", "cats")   # as chaves do retrato que ele reaproveita
+
+    def __init__(self):
+        self.games = {}             # id(jogo) -> (jogo, assinatura, convertido)
+        self.rows = None            # (as linhas, a pagina, convertidas, os jogos delas)
+        self.cats = None            # (a chave, quando, as paginas convertidas)
+        self.gid_moved = False      # um jogo mudou de id: as linhas convertidas nao servem
+        self.scan = 0               # de onde o rodizio das linhas continua (rows_of)
+
+
+class Encoder:
+    """Converte o estado em JSON, juntando os jogos numa tabela. page: a
+    pagina atual (o gid_of depende dela); cache: o Cache do Diff."""
+
+    def __init__(self, gid_of, page=None, cache=None):
         self.gid_of = gid_of
+        self.page = page
+        self.cache = cache
         self.games = {}             # id -> o jogo convertido (os desta conversao)
+        self.touched = []           # os jogos convertidos, na ordem (as linhas guardam os delas)
 
     def game_id(self, g):
         sys_key = (g.get("_system") or {}).get("key", "")
         return "%s:%s" % (sys_key, g.get("Name"))
 
+    def convert(self, g, gid):
+        out = {k: g[k] for k in GAME_KEYS if g.get(k) not in (None, "")}
+        out["id"] = gid
+        out["system"] = (g.get("_system") or {}).get("key", "")
+        if "_gid" not in out:
+            try:
+                online = self.gid_of(g)
+            except Exception:
+                online = None
+            if online:
+                out["_gid"] = online
+        return out
+
     def game(self, g):
-        gid = self.game_id(g)
-        if gid not in self.games:
-            out = {k: g[k] for k in GAME_KEYS if g.get(k) not in (None, "")}
-            out["id"] = gid
-            out["system"] = (g.get("_system") or {}).get("key", "")
-            if "_gid" not in out:
-                try:
-                    online = self.gid_of(g)
-                except Exception:
-                    online = None
-                if online:
-                    out["_gid"] = online
-            self.games[gid] = out
-        return {"$g": gid}
+        self.touched.append(g)
+        cache = self.cache
+        if cache is None:
+            gid = self.game_id(g)
+            if gid not in self.games:
+                self.games[gid] = self.convert(g, gid)
+            return {"$g": gid}
+        system = g.get("_system") or {}
+        sig = tuple(map(g.get, GAME_KEYS)) + (system.get("key"), system.get("emu"), self.page)
+        hit = cache.games.get(id(g))
+        if hit is not None and hit[0] is g and hit[1] == sig:
+            out = hit[2]
+        else:
+            out = self.convert(g, self.game_id(g))
+            if hit is not None and hit[0] is g and hit[2]["id"] != out["id"]:
+                cache.gid_moved = True
+            if len(cache.games) >= cache.MAX_GAMES:
+                cache.games.clear()
+            cache.games[id(g)] = (g, sig, out)
+        self.games.setdefault(out["id"], out)
+        return {"$g": out["id"]}
 
     def __call__(self, v, depth=0):
         if depth > 12:
@@ -177,13 +218,76 @@ def strip_cats(mm, enc):
     return cats
 
 
-def snapshot(mm, now, encode=None):
-    """O estado do Matchmaker para a pagina: (dict, a tabela dos jogos)."""
-    enc = encode or Encoder(mm.gid_of)
+CATS_TTL = 2.0       # a tira convertida serve por ate 2 s (um logotipo, um icone novo)
+# As linhas de sempre: os jogos perto do cursor (ROWS_NEAR para cada lado) sao
+# conferidos a cada retrato; os outros, ROWS_SCAN por retrato, em rodizio (a
+# lista toda em poucos quadros). Conferir os 1356 a cada quadro levava 22 ms.
+ROWS_NEAR, ROWS_SCAN = 40, 200
+
+
+def row_game(r):
+    if isinstance(r, (list, tuple)) and r and isinstance(r[0], dict) and "Name" in r[0] and "_system" in r[0]:
+        return r[0]
+    return None
+
+
+def rows_of(mm, enc, cache, full=False):
+    """As linhas convertidas: as mesmas de antes enquanto as linhas forem as
+    mesmas (os jogos delas ainda passam pelo Encoder, ROWS_NEAR e ROWS_SCAN,
+    ou todos com full: um favorito marcado vai)."""
+    rows = getattr(mm, "rows", []) or []
+    last = cache.rows if cache is not None else None
+    if (last is not None and not cache.gid_moved and last[1] == enc.page and len(last[0]) == len(rows)
+            and all(a is b for a, b in zip(last[0], rows))):
+        games = last[3]
+        if full or len(games) <= ROWS_NEAR * 2 + ROWS_SCAN:
+            for g in games:
+                enc.game(g)
+        else:
+            cursor = getattr(mm, "cursor", 0)
+            cursor = cursor if isinstance(cursor, int) else 0
+            for r in rows[max(0, cursor - ROWS_NEAR):cursor + ROWS_NEAR]:
+                g = row_game(r)
+                if g is not None:
+                    enc.game(g)
+            start = cache.scan % len(games)
+            for g in games[start:start + ROWS_SCAN]:
+                enc.game(g)
+            cache.scan = start + ROWS_SCAN
+        return last[2]
+    start = len(enc.touched)
+    out = enc(rows)
+    if cache is not None:
+        cache.gid_moved = False
+        cache.rows = (tuple(rows), enc.page, out, enc.touched[start:])
+    return out
+
+
+def cats_of(mm, enc, cache, now):
+    """A tira convertida de antes (as mesmas paginas, as mesmas contagens,
+    ate CATS_TTL), ou None."""
+    if cache is None or cache.cats is None:
+        return None
+    key, at, value = cache.cats
+    return value if now - at < CATS_TTL and key == cats_key(mm) else None
+
+
+def cats_key(mm):
+    cats = tuple(getattr(mm, "cats", []) or [])
+    counts = getattr(getattr(mm, "lib", None), "counts", None) or {}
+    return (tuple(map(id, cats)), tuple(counts.get(c.get("key")) for c in cats), cats)
+
+
+def snapshot(mm, now, encode=None, cache=None, full=False):
+    """O estado do Matchmaker para a pagina: (dict, a tabela dos jogos).
+    cache: o do Diff (frame), o que nao mudou desde o retrato anterior; full:
+    para uma pagina nova (todos os jogos das linhas)."""
+    cat = call(mm.category) or {}
+    enc = encode or Encoder(mm.gid_of, cat.get("page"), cache)
     out = {"now": now}
     for name in FIELDS:
         out[name] = enc(getattr(mm, name, None))
-    out["rows"] = enc(getattr(mm, "rows", []))
+    out["rows"] = rows_of(mm, enc, cache, full)
     out["ov"] = enc(getattr(mm, "ov", None))
     # Qual dict e o ov: no mesmo, a pagina guarda o que o desenho dela pos nele
     # (a rolagem do Tab), como o desenho do pygame guarda no dele.
@@ -198,7 +302,11 @@ def snapshot(mm, now, encode=None):
         filters = getattr(getattr(mm, "lib", None), "filters", None) or []
         out["ov"]["items"] = [filters[i].get("name", "") if isinstance(i, int) and 0 <= i < len(filters) else str(i)
                               for i in out["ov"].get("items") or []]
-    out["cats"] = strip_cats(mm, enc)
+    out["cats"] = cats_of(mm, enc, cache, time.monotonic())
+    if out["cats"] is None:
+        out["cats"] = strip_cats(mm, enc)
+        if cache is not None:
+            cache.cats = (cats_key(mm), time.monotonic(), out["cats"])
     out["opened"] = enc(getattr(mm, "opened", set()))
     out["groups_open"] = enc(getattr(mm, "groups_open", set()))
     out["parties_open"] = enc(getattr(mm, "parties_open", set()))
@@ -210,7 +318,6 @@ def snapshot(mm, now, encode=None):
     down = getattr(mm, "swipe_down", None)
     out["swipe_down"] = down[1] if down else None
     snap = getattr(mm, "snap", None) or {}
-    cat = call(mm.category) or {}
     prefix = (cat.get("page") or "") + ":"
     out["snap"] = enc({"status": snap.get("status"), "me": snap.get("me"), "rtt": snap.get("rtt"),
                        "until": snap.get("until"), "error": snap.get("error"), "need": snap.get("need"),
@@ -324,18 +431,29 @@ class Diff:
     def __init__(self):
         self.last = {}
         self.sent_games = {}
+        # O mesmo objeto do retrato anterior (o Cache o reaproveita, ninguem o
+        # muda): nao mudou, nem se compara o texto.
+        self.last_obj = {}
+        self.sent_obj = {}
+        self.cache = Cache()
 
     def take(self, snap, games, full=False):
         changed = {}
         for k, v in snap.items():
             if k == "now":
                 continue
+            if not full and k in Cache.KEYS and self.last_obj.get(k) is v:
+                continue
+            self.last_obj[k] = v
             text = json.dumps(v, sort_keys=True, separators=(",", ":"))
             if full or self.last.get(k) != text:
                 self.last[k] = text
                 changed[k] = v
         new_games = {}
         for gid, g in games.items():
+            if not full and self.sent_obj.get(gid) is g:
+                continue
+            self.sent_obj[gid] = g
             text = json.dumps(g, sort_keys=True, separators=(",", ":"))
             if full or self.sent_games.get(gid) != text:
                 self.sent_games[gid] = text
@@ -434,5 +552,5 @@ AGAIN = ("top",)
 def frame(mm, diff, now=None, full=False):
     """Um retrato para mandar (ou None, se nada mudou)."""
     now = time.monotonic() if now is None else now
-    snap, games = snapshot(mm, now)
+    snap, games = snapshot(mm, now, cache=diff.cache, full=full)
     return diff.take(snap, games, full=full)

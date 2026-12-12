@@ -785,14 +785,27 @@
   }
 
   // The system's written logo (fliperos-syslogo, /sys/logo) inside w x h.
-  function system_logo(fe, name, w, h) {
+  // The logos and ribbon icons fitted to a size (feview's _fitted, fit_keep: a
+  // cache of their own, so the ribbon's zoom, dozens of sizes per system, does
+  // not push the games' pictures out of fe.media). Full, it empties first.
+  const FITTED = new Map(), FITTED_MAX = 400;
+  function fit_keep(key, img) {
+    if (FITTED.size >= FITTED_MAX) FITTED.clear();
+    FITTED.set(key, img);
+    return img;
+  }
+
+  function system_logo(fe, name, w, h, from) {
     const url = T.logo_url(name);
     const src = url && PG.image(url);
     if (!src) return null;
-    const key = "syslogo|" + name + "|" + w + "|" + h;
-    if (fe.media.has(key)) return fe.media.get(key);
+    const key = "syslogo|" + name + "|" + w + "|" + h + (from ? "|m" : "");
+    if (FITTED.has(key)) return FITTED.get(key);
+    // (from: a smaller copy to shrink from, for the sizes the ribbon only passes
+    // through while it moves; still, every size comes from the logo itself)
+    const s = from && from.w <= src.w && from.w >= w && from.h >= h ? from : src;
     const k = Math.min(w / src.w, h / src.h);
-    return remember(fe, key, transform.smoothscale(src, [Math.max(1, pyround(src.w * k)), Math.max(1, pyround(src.h * k))]));
+    return fit_keep(key, transform.smoothscale(s, [Math.max(1, pyround(src.w * k)), Math.max(1, pyround(src.h * k))]));
   }
   V.system_logo = system_logo;
 
@@ -2005,6 +2018,132 @@
   }
   V.tv_off = tv_off;
 
+  // ── The frontend opening: the TV turning on and the guide building itself (feview's) ──
+  // The TV: a dot that becomes a line until TVON_DOT, the line opening into the
+  // screen until TVON_OPEN (tv_off backwards). The guide starts GUIDE_AFTER after
+  // the TV: the background darkens (GUIDE_DIM), a pink line runs around the
+  // card's border (GUIDE_TRACE) and the parts light up one by one (GUIDE_PIECE
+  // apart), each with its drawing white for GUIDE_FLASH (a palette swap: the
+  // card's background stays). Without the TV (the guide opened later), at once.
+  const TVON_DOT = 0.12, TVON_OPEN = 0.42;
+  const GUIDE_AFTER = 0.62, GUIDE_DIM = 0.15, GUIDE_TRACE = 0.30, GUIDE_PIECE = 0.10, GUIDE_FLASH = 0.04;
+  const GUIDE_TITLE = 22, GUIDE_FOOT = 50, GUIDE_SPLIT = 22;
+  const GUIDE_DONE = GUIDE_TRACE + 3 * GUIDE_PIECE + GUIDE_FLASH;
+
+  function tv_power_on(fe, back, now) {
+    const start = fe.tv_on_at;
+    if (start == null || fe.shot) return;
+    const age = now - start;
+    if (age >= TVON_OPEN) {
+      if (age > GUIDE_AFTER + GUIDE_DONE) fe.tv_on_at = null;
+      return;
+    }
+    const w = back.w, h = back.h;
+    if (age < TVON_DOT) {
+      const q = Math.max(0, age) / TVON_DOT;
+      const length = Math.max(4, pyround(w * q * q));
+      back.fill(T.SPACE);
+      back.fill([255, 255, 255], [(w - length) >> 1, (h >> 1) - 1, length, 3]);
+      return;
+    }
+    const p = 1 - Math.pow(1 - (age - TVON_DOT) / (TVON_OPEN - TVON_DOT), 3);
+    const rows = Math.max(3, pyround(h * p));
+    const squashed = transform.scale(back, [w, rows]);
+    const v = pyround(200 * Math.pow(1 - p, 2));
+    if (v > 0) squashed.fill([v, v, v], null, root.PG.BLEND_RGB_ADD);
+    back.fill(T.SPACE);
+    back.blit(squashed, [0, (h - rows) >> 1]);
+  }
+
+  // How long the guide has been building (negative: waiting for the TV), or
+  // null (built, or in the shots).
+  function guide_age(fe, now) {
+    if (fe.shot || !fe.ov) return null;
+    if (fe.loading_since != null) return -1;     // (behind the opening's loader: waits)
+    if (fe.ov.built_at == null) fe.ov.built_at = fe.tv_on_at != null ? Math.max(now, fe.tv_on_at + GUIDE_AFTER) : now;
+    const age = now - fe.ov.built_at;
+    return age < GUIDE_DONE ? age : null;
+  }
+
+  function guide_dim(fe, now) {
+    const age = guide_age(fe, now);
+    if (age == null) return 175;
+    return age <= 0 ? 0 : pyround(175 * Math.min(1, age / GUIDE_DIM));
+  }
+
+  // The guide's parts that light up in turn: the title, the stick, the buttons, the foot.
+  function guide_pieces(box) {
+    const [px, py, pw, ph] = box;
+    const w = pw + 2, h = ph + 2;          // (with the card's shadow)
+    const mid = (w >> 1) - GUIDE_SPLIT, foot = h - GUIDE_FOOT;
+    return [[px, py, w, GUIDE_TITLE], [px, py + GUIDE_TITLE, mid, foot - GUIDE_TITLE],
+      [px + mid, py + GUIDE_TITLE, w - mid, foot - GUIDE_TITLE], [px, py + foot, w, h - foot]];
+  }
+
+  // The guide's drawing in white (letters, buttons, arrows, border), the card's background as it is.
+  function guide_white(top) {
+    const white = top.copy();
+    const d = white.px(), [r, g, b] = T.BG_DEEP;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] <= 127) continue;
+      if (Math.abs(d[i] - r) <= 2 && Math.abs(d[i + 1] - g) <= 2 && Math.abs(d[i + 2] - b) <= 2 && d[i + 3] === 255) continue;
+      d[i] = d[i + 1] = d[i + 2] = d[i + 3] = 255;
+    }
+    white.changed();
+    return white;
+  }
+
+  // The pink line running around the card's border clockwise (p from 0 to 1).
+  function guide_trace(back, box, p) {
+    const [px, py, pw, ph] = box;
+    const x0 = px, y0 = py, x1 = px + pw - 1, y1 = py + ph - 1;
+    let left = pyround((2 * (x1 - x0) + 2 * (y1 - y0)) * p);
+    const pts = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+    for (let i = 0; i < 4; i++) {
+      const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
+      const k = Math.min(Math.abs(bx - ax) + Math.abs(by - ay), left);
+      if (k <= 0) break;
+      const ex = ax + (bx > ax ? k : bx < ax ? -k : 0), ey = ay + (by > ay ? k : by < ay ? -k : 0);
+      D.line(back, T.PINK, [ax, ay], [ex, ey], 2);
+      left -= k;
+    }
+  }
+
+  // The guide (drawn in top) building itself in back, age seconds after it started.
+  function guide_build(fe, back, top, age) {
+    const box = fe.guide_box;
+    if (age <= 0 || !box) return;
+    if (age < GUIDE_TRACE) { guide_trace(back, box, 1 - Math.pow(1 - age / GUIDE_TRACE, 3)); return; }
+    card(back, box);
+    guide_pieces(box).forEach((rect, i) => {
+      const a = age - GUIDE_TRACE - i * GUIDE_PIECE;
+      if (a < 0) return;
+      let img = top;
+      if (a < GUIDE_FLASH) img = fe.ov.white || (fe.ov.white = guide_white(top));
+      const old = back.push_clip(rect);
+      back.blit(img, [0, 0]);
+      back.pop_clip(old);
+    });
+  }
+  Object.assign(V, { tv_power_on, guide_age, guide_build });
+
+  // The guide's layer, drawn once while it is open: it does not move, and
+  // drawing it took 55 ms a frame on the i7-870 (the page at 15 fps). Drawn
+  // again when what it shows changes (the controls, commercial mode, the
+  // screen's size, the pad's picture arriving).
+  function guide_layer(fe) {
+    const g = fe.guide, base = fe.top_layer;
+    const key = [g, fe.commercial, base.w, base.h, g && g.pad ? !!PG.image(g.pad.url) : 0];
+    const ov = fe.ov;
+    if (!ov.layer || ov.layer_key.some((k, i) => k !== key[i])) {
+      ov.layer = new Surface(base.w, base.h);
+      ov.layer_key = key;
+      ov.white = null;
+      draw_guide(fe, ov.layer);
+    }
+    return ov.layer;
+  }
+
   // ── The music bar ("NOW PLAYING") ──
   const MUSIC_SECONDS = 5.0, MUSIC_ENTER = 0.45, MUSIC_LEAVE = 0.3, MUSIC_RING = 1.1;
   const MUSIC_HOLD_START = 1.0, MUSIC_HOLD_END = 0.7, MUSIC_SPEED = 34.0, MUSIC_MAX_SECONDS = 16.0, MUSIC_MARGIN = 4;
@@ -2131,7 +2270,7 @@
   function ribbon_icon(fe, cat, name, size) {
     const px = Math.min(56, pyround(size));
     const key = "ricon|" + (name || cat.name.slice(0, 1).toUpperCase()) + "|" + px;
-    if (fe.media.has(key)) return fe.media.get(key);
+    if (FITTED.has(key)) return FITTED.get(key);
     let img = name ? T.icon(name, 2) : null;
     if (name && !img && !PG.image.failed(T.icon_url((T.IMAGES[name] || name) + ".png")) && !T.ICONS[name]) return null;
     if (!img) img = W.big(cat.name.slice(0, 1).toUpperCase(), 3, W.MARQUEE);
@@ -2139,7 +2278,7 @@
       const k = px / 56;
       img = transform.smoothscale(img, [Math.max(1, pyround(img.w * k)), Math.max(1, pyround(img.h * k))]);
     }
-    return remember(fe, key, img);
+    return fit_keep(key, img);
   }
 
   // The systems whose games are recompiled (feview.RECOMP_SYSTEMS): their tile gets the RECOMP tag.
@@ -2155,9 +2294,17 @@
     return tag;
   }
 
+  const RIBBON_Y = 70, RIBBON_H = 104;
+  const ribbon_box_h = fe => ((fe.devices && fe.devices.length) || fe.STRIP_ROW ? V.STRIP_Y + V.STRIP_H - RIBBON_Y : RIBBON_H);
+  // What draw_ribbon and draw_media_strip may touch (with a margin), cut to the screen.
+  function ribbon_band(fe) {
+    const y = RIBBON_Y - 4;
+    return [0, y, WW(), Math.min(HH(), RIBBON_Y + ribbon_box_h(fe) + 4) - y];
+  }
+
   function draw_ribbon(fe, ui, now) {
-    const bandY = 70, bandH = 104;
-    const boxH = (fe.devices && fe.devices.length) || fe.STRIP_ROW ? V.STRIP_Y + V.STRIP_H - bandY : bandH;
+    const bandY = RIBBON_Y;
+    const boxH = ribbon_box_h(fe);
     W.block(ui, [0, bandY, WW(), boxH], T.BG_DEEP, null);
     D.line(ui, T.PINK, [0, bandY], [WW(), bandY]);
     D.line(ui, T.PINK, [0, bandY + boxH - 1], [WW(), bandY + boxH - 1]);
@@ -2166,6 +2313,7 @@
     const pick = fe.pick || 0;
     const catPos = fe.cat_pos == null ? fe.cat : fe.cat_pos;
     const pos = spring(fe, "ribbon", catPos, fe.abs_now);
+    const moving = pos !== catPos;   // (the spring gives the target itself once it rests)
     const base = Math.floor(pos);
     const tiles = [];
     for (let k = -3; k < 5; k++) {
@@ -2190,7 +2338,14 @@
       D.rect(ui, lerp_color(T.LINE, T.PINK, lit), [x, y, w, size], on ? 2 : 1);
       const name = c.icon;
       const alpha = dist > 0.05 ? pyround(255 - 145 * Math.min(1, dist)) : null;
-      const logo = src ? system_logo(fe, c.logo || c.name, pyround(wf * 0.8), pyround(sf * 0.8)) : null;
+      // In motion the sizes in between shrink from the logo at the middle tile's
+      // size (the one at rest is exact, from the logo itself, as feview's).
+      let big = null;
+      if (src && moving) {
+        const wbig = Math.max(56, Math.min(RIBBON_WIDE * 56, 0.45 * 56 * src.w / src.h / 0.8));
+        big = system_logo(fe, c.logo || c.name, pyround(wbig * 0.8), pyround(56 * 0.8));
+      }
+      const logo = src ? system_logo(fe, c.logo || c.name, pyround(wf * 0.8), pyround(sf * 0.8), big) : null;
       if (logo) {
         let l = logo;
         if (alpha != null) { l = logo.copy(); l.set_alpha(alpha); }
@@ -2920,6 +3075,7 @@
     ph = Math.min(ph + foot, HH() - 2 * T.SAFE_Y);
     const px = SX(), py = Math.min(((HH() - ph) >> 1) + 6, HH() - T.SAFE_Y - ph);
     card(ui, [px, py, pw, ph]);
+    fe.guide_box = [px, py, pw, ph];     // (the guide building itself on opening: guide_build)
     let line = 0, hint_top = 0;
     if (hints.length) {
       line = py + ph - 22 - foot + 6;
@@ -4371,11 +4527,16 @@
       const k = Math.min(1, (fe.ribbon_until - now) / V.RIBBON_FADE);
       dim(back, pyround(120 * k));
       const top = fe.top_layer;
-      top.fill([0, 0, 0, 0]);
+      // Only the ribbon's band is cleared and blended (the rest of the layer
+      // stays clear: blending it changed nothing, and cost a whole screen).
+      // A program's own row (fe.draw_strip_row) may draw anywhere: the whole layer.
+      const band = fe.draw_strip_row ? null : ribbon_band(fe);
+      top.fill([0, 0, 0, 0], band || undefined);
       draw_ribbon(fe, top, t);
       draw_media_strip(fe, top, t);
       top.set_alpha(k < 1 ? pyround(255 * k) : 255);
-      back.blit(top, [0, 0]);
+      if (band) back.blit(top, [band[0], band[1]], band);
+      else back.blit(top, [0, 0]);
       top.set_alpha(255);
     }
     if (o === "more" || o === "cheevos" || o === "classify" || o === "rename" || o === "controls") {
@@ -4390,14 +4551,15 @@
       else draw_rename(fe, top, t);
       back.blit(top, [0, 0]);
     } else if (o) {
-      dim(back, o === "popup" ? pyround(160 * popup_motion(fe, now)[2]) : o === "clones" ? clones_dim(fe, now) : o === "guide" ? 175 : 160);
+      dim(back, o === "popup" ? pyround(160 * popup_motion(fe, now)[2]) : o === "clones" ? clones_dim(fe, now) : o === "guide" ? guide_dim(fe, now) : 160);
       let top = fe.top_layer;
-      top.fill([0, 0, 0, 0]);
+      if (o === "guide") top = guide_layer(fe);
+      else top.fill([0, 0, 0, 0]);
       if (o === "popup" && fe.rows.length) top = popup_fx(fe, top, draw_popup(fe, top, t), now);
       else if (o === "options") draw_options(fe, top, t);
       else if (o === "clones") draw_clones(fe, top, t);
       else if (o === "filter") draw_filter(fe, top, t);
-      else if (o === "guide") draw_guide(fe, top);
+      else if (o === "guide") { /* guide_layer: drawn once */ }
       else if (o === "hidden") draw_hidden(fe, top, t);
       else if (o === "delete") draw_delete(fe, top, t);
       else if (o === "exit") draw_exit(fe, top, t);
@@ -4406,7 +4568,9 @@
       else if (o === "radarask") draw_radarask(fe, top, t);
       else if (o === "onlinepick") draw_onlinepick(fe, top, t);
       else if (fe.drawOverlay) fe.drawOverlay(o, top, t, now);
-      back.blit(top, [0, 0]);
+      const gage = o === "guide" ? guide_age(fe, now) : null;
+      if (gage != null) guide_build(fe, back, top, gage);
+      else back.blit(top, [0, 0]);
     }
     if (fe.flow) draw_flow_screen(fe, back, now, t);
     // (with the SDK's menu open, the menu draws the notice over itself: its over option)
@@ -4477,6 +4641,14 @@
       fe.last_screen = copyInto(fe.last_screen, back);
     }
     draw_top(fe, back, now, t);
+    tv_power_on(fe, back, now);
+    // The opening's loader (app.js: fe.loading_since, until the page settles):
+    // the screen is drawn underneath (its pictures and caches get ready, and
+    // the page is timed drawing it), and only the hourglass shows.
+    if (fe.loading_since != null && !fe.shot) {
+      back.fill(T.SPACE);
+      hourglass(back, performance.now() / 1000 - fe.loading_since);   // (in its usual corner)
+    }
   };
   const SLIDE = 0.3;
 

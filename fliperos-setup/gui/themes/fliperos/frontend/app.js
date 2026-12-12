@@ -1219,8 +1219,23 @@
   // The notices over the SDK's menu (the classic one draws them after its overlays).
   function overMenu(surf) { V.toast_over(fe, surf, fe.clock()); }
 
+  // (SETTLE_DT: no hitch; a heavy background, as the fire, draws at 25 ms a frame)
+  const SETTLE_FRAMES = 20, SETTLE_MIN = 0.8, SETTLE_MAX = 5, SETTLE_DT = 0.04;
+  let settleLast = 0, settleRun = 0;
+  function settleTick(now) {
+    if (fe.loading_since == null) return;
+    settleRun = settleLast && now - settleLast < SETTLE_DT ? settleRun + 1 : 0;
+    settleLast = now;
+    const age = now - fe.loading_since;
+    if ((settleRun >= SETTLE_FRAMES && age >= SETTLE_MIN) || age >= SETTLE_MAX) {
+      fe.loading_since = null;
+      fe.tv_on_at = fe.clock();
+    }
+  }
+
   function frame() {
     const now = STILL ? fe.start : performance.now() / 1000;
+    settleTick(performance.now() / 1000);
     if (fe.overlay === "clones") clonesTick(performance.now() / 1000);
     if (fe.version && !fe.overlay) fe.version = null;   // nothing uses the picked version any more
     if (fe.picking && fe.strip == null && fe.clock() - fe.pick_at >= PICK_WAIT) pickCategory(false);
@@ -1302,6 +1317,13 @@
     // (not in the comparison screenshots, as the classic --shot: only with ?guide=1)
     if (boot.controls_first && boot.first && !SHOT && !boot.returned) firstControls();
     else if (fe.guide && ((boot.first && !SHOT) || params.get("guide") === "1") && !boot.returned) { fe.overlay = "guide"; fe.ov = {}; }
+    // The opening (V.tv_power_on): the tube turning on, and the guide building itself after it.
+    // First a loader on the black screen (V.draw: the hourglass over the screen
+    // drawn underneath) until the page settles: SETTLE_FRAMES frames in a row
+    // without a hitch, at least SETTLE_MIN, at most SETTLE_MAX. Then the tube turns on
+    // with the system no longer busy opening (images, the video, the music,
+    // the caches), and the animation runs smooth.
+    if (boot.first && !SHOT && !boot.returned) fe.loading_since = performance.now() / 1000;
     requestAnimationFrame(frame);
     fliperos.ready();
   }
