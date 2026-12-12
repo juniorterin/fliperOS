@@ -42,6 +42,7 @@ config=${XDG_CONFIG_HOME:-$HOME/.config}/neogeo-launcher
 x11run=${FLIPEROS_X11_RUN:-/opt/fliperos/bin/fliperos-x11-run}
 emulators=${FLIPEROS_EMULATORS:-/opt/fliperos/bin/fliperos-emulators}
 buttons=${FLIPEROS_BUTTONS:-/opt/fliperos/bin/fliperos-buttons}
+sdl_order=${FLIPEROS_SDL_ORDER:-/usr/local/lib/fliperos/libfliperos-sdl-order.so}
 conf=${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}
 api=${FLIPEROS_NGL_API:-https://api.github.com/repos/vornoff/neogeo-launcher/releases/latest}
 # De quanto em quanto tempo ele pergunta sozinho pelo release novo (segundos).
@@ -208,6 +209,20 @@ setup_ini() {
   [[ ! -x $buttons ]] || "$buttons" neogeo "$ini" > /dev/null 2>&1 || true
 }
 
+# pad_order: o jogador N do launcher e o N-esimo controle que o SDL lista (os com
+# fio antes dos Bluetooth), nao o do Setup. A biblioteca config/fliperos-sdl-order.c
+# troca a ordem pela dos jogadores: os GUIDs dela vem do fliperos-buttons list
+# ("INDICE|GUID|NOME|LIGACAO|JOGADOR|...").
+pad_order() {
+  local order
+  [[ -f $sdl_order && -x $buttons ]] || return 0
+  order=$("$buttons" list 2> /dev/null | awk -F'|' '$5 ~ /^[0-9]+$/ { print $5, $2 }' | sort -n -k1,1 -s |
+    awk '{ print $2 }' | paste -sd, -)
+  [[ -n $order ]] || return 0
+  export FLIPEROS_PAD_ORDER=$order
+  export LD_PRELOAD="$sdl_order${LD_PRELOAD:+:$LD_PRELOAD}"
+}
+
 case ${1:-} in
   fetch)
     [[ ${2:-} == --progress ]] && progress=1
@@ -255,6 +270,7 @@ fi
 
 dir=$(extracted) || { echo "Could not unpack $image" >&2; exit 1; }
 setup_ini
+pad_order
 args=("$@")
 # Um jogo direto em tela cheia (na biblioteca, vale o launcher.ini).
 [[ $# -gt 0 && ${1:-} != -* ]] && args+=(--fullscreen)

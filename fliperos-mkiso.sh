@@ -1096,7 +1096,7 @@ build_deflicker_chroot() {
   step "Compiling the interlaced flicker filter and the colour calibration"
   cp "$here/config/fliperos-deflicker.c" "$here/config/fliperos-color.c" "$here/config/fliperos-dropmaster.c" \
     "$here/config/fliperos-sdl-audio.c" "$here/config/fliperos-sdl-gun.c" "$here/config/fliperos-vkfps.c" \
-    "$here/config/fliperos-deflicker-build" \
+    "$here/config/fliperos-sdl-order.c" "$here/config/fliperos-deflicker-build" \
     "$CHROOT_DIR/tmp/"
   cat > "$CHROOT_DIR/tmp/build-deflicker.sh" << 'DFSCRIPT'
 #!/bin/bash
@@ -1111,10 +1111,12 @@ bash /tmp/fliperos-deflicker-build /tmp/fliperos-dropmaster.c /usr/local/lib/fli
 bash /tmp/fliperos-deflicker-build /tmp/fliperos-sdl-audio.c /usr/local/lib/fliperos/libfliperos-sdl-audio.so
 # A pistola de luz no lightgun do GroovyMAME, sem o modo relativo do SDL.
 bash /tmp/fliperos-deflicker-build /tmp/fliperos-sdl-gun.c /usr/local/lib/fliperos/libfliperos-sdl-gun.so
+# Os controles na ordem dos jogadores do Setup no Neo Geo Launcher.
+bash /tmp/fliperos-deflicker-build /tmp/fliperos-sdl-order.c /usr/local/lib/fliperos/libfliperos-sdl-order.so
 # O FPS e o filtro de flicker dos emuladores em Vulkan (a camada do Vulkan).
 bash /tmp/fliperos-deflicker-build /tmp/fliperos-vkfps.c /usr/local/lib/fliperos/libfliperos-vkfps.so
 rm -f /tmp/fliperos-deflicker.c /tmp/fliperos-color.c /tmp/fliperos-dropmaster.c /tmp/fliperos-sdl-audio.c /tmp/fliperos-sdl-gun.c \
-  /tmp/fliperos-vkfps.c /tmp/fliperos-deflicker-build
+  /tmp/fliperos-sdl-order.c /tmp/fliperos-vkfps.c /tmp/fliperos-deflicker-build
 DFSCRIPT
   chmod +x "$CHROOT_DIR/tmp/build-deflicker.sh"
   chroot "$CHROOT_DIR" /tmp/build-deflicker.sh >> "$LOG_FILE" 2>&1 \

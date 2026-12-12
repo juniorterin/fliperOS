@@ -272,6 +272,8 @@ build_native "GroovyMAME sound on the ALSA default (fliperos-sdl-audio)" "$src/c
   /usr/local/lib/fliperos/libfliperos-sdl-audio.so
 build_native "Light gun in the GroovyMAME lightgun (fliperos-sdl-gun)" "$src/config/fliperos-sdl-gun.c" \
   /usr/local/lib/fliperos/libfliperos-sdl-gun.so
+build_native "Players in order in the Neo Geo Launcher (fliperos-sdl-order)" "$src/config/fliperos-sdl-order.c" \
+  /usr/local/lib/fliperos/libfliperos-sdl-order.so
 build_native "FPS and flicker filter of Vulkan programs (fliperos-vkfps)" "$src/config/fliperos-vkfps.c" \
   /usr/local/lib/fliperos/libfliperos-vkfps.so
 ((wine32)) && build_native "Flicker filter and OSD of 32-bit Wine games (fliperos-deflicker i386)" \

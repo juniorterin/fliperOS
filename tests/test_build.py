@@ -17752,6 +17752,65 @@ int main(void) {
             out = subprocess.run([str(tmp / 'main')], capture_output=True, text=True, check=True).stdout
         self.assertEqual(out.splitlines(), ['motion 1 -66 -9', 'button 1 500 300', 'motion 1 100 50'])
 
+    def test_sdl_order_opens_the_pads_in_player_order(self):
+        # O Neo Geo Launcher da o jogador N ao N-esimo controle do SDL: o 8BitDo
+        # Bluetooth posto como P1 vinha depois dos Xbox com fio (visto no gabinete
+        # em 2026-12-12). A biblioteca abre os controles na ordem de
+        # FLIPEROS_PAD_ORDER, comparando so barramento, fabricante e produto (o
+        # CRC e o byte do driver mudam com a versao do SDL e o HIDAPI); o que nao
+        # e controle (as teclas da pistola) fica fora, e um par ja aberto abre o
+        # pedido.
+        fake_sdl = r'''
+#include <stdint.h>
+typedef struct { uint8_t data[16]; } guid_t;
+static const char *names[] = {"xbox-a", "xbox-b", "gun-keys", "8bitdo"};
+static const uint8_t guids[4][16] = {
+    {0x03,0,0x81,0xb8,0x5e,0x04,0,0,0x8e,0x02,0,0,0x14,0x01,0,0},
+    {0x03,0,0x81,0xb8,0x5e,0x04,0,0,0x8e,0x02,0,0,0x14,0x01,0,0},
+    {0x06,0,0,0,0x34,0x12,0,0,0x78,0x56,0,0,0,0,0,0},
+    {0x05,0,0x11,0x22,0xc8,0x2d,0,0,0x12,0x60,0,0,0,0x01,0x68,0},
+};
+static int opened[4];
+int SDL_NumJoysticks(void) { return 4; }
+int SDL_IsGameController(int i) { return i != 2; }
+guid_t SDL_JoystickGetDeviceGUID(int i) { guid_t g; for (int k = 0; k < 16; k++) g.data[k] = guids[i][k]; return g; }
+int32_t SDL_JoystickGetDeviceInstanceID(int i) { return 100 + i; }
+void *SDL_GameControllerFromInstanceID(int32_t id) { return opened[id - 100] ? (void *)names[id - 100] : 0; }
+void *SDL_GameControllerOpen(int i) { opened[i] = 1; return (void *)names[i]; }
+'''
+        main = r'''
+#include <stdio.h>
+void *SDL_GameControllerOpen(int i);
+int main(void) {
+    int events[] = {0, 1, 3, 3};
+    for (int k = 0; k < 4; k++) printf("%s\n", (const char *)SDL_GameControllerOpen(events[k]));
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            lib = tmp / 'liborder.so'
+            build = subprocess.run(['bash', str(ROOT / 'config/fliperos-deflicker-build'),
+                                    str(ROOT / 'config/fliperos-sdl-order.c'), str(lib)], capture_output=True, text=True)
+            if build.returncode != 0 and 'pkg-config' in build.stderr + build.stdout:
+                self.skipTest('no pkg-config/libdrm in this image')
+            self.assertEqual(build.returncode, 0, build.stderr)
+            (tmp / 'fakesdl.c').write_text(fake_sdl)
+            (tmp / 'main.c').write_text(main)
+            subprocess.run(['gcc', '-shared', '-fPIC', '-o', str(tmp / 'libfakesdl.so'), str(tmp / 'fakesdl.c')], check=True)
+            subprocess.run(['gcc', '-o', str(tmp / 'main'), str(tmp / 'main.c'), '-Wl,--no-as-needed', str(lib),
+                            str(tmp / 'libfakesdl.so'), '-Wl,-rpath,' + str(tmp)], check=True)
+            order = '05006042c82d00001260000001000000,030081b85e0400008e02000014010000'
+            run = lambda env: subprocess.run([str(tmp / 'main')], capture_output=True, text=True, check=True,
+                                             env=dict(os.environ, **env)).stdout.splitlines()
+            # A quarta chamada (o 8BitDo de novo, ja aberto como P1) abre o pedido.
+            self.assertEqual(run({'FLIPEROS_PAD_ORDER': order}), ['8bitdo', 'xbox-a', 'xbox-b', '8bitdo'])
+            self.assertEqual(run({}), ['xbox-a', 'xbox-b', '8bitdo', '8bitdo'])
+        ngl = (ROOT / 'config/fliperos-neogeo-launcher').read_text()
+        self.assertIn('export FLIPEROS_PAD_ORDER=$order', ngl)
+        self.assertIn('fliperos-sdl-order.c', MKISO)
+        self.assertIn('config/fliperos-sdl-order.c', (ROOT / 'tools/cabinet-update.sh').read_text())
+
     def test_guncon2_driver_patches_reach_the_iso_and_the_update(self):
         patches = sorted((ROOT / 'config/guncon2-patches').glob('*.patch'))
         self.assertTrue(patches)
