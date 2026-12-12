@@ -153,7 +153,9 @@ fi
 # Job pesado: memoria do Windows e um container por vez (CLAUDE.md 5 e 6).
 if command -v powershell.exe > /dev/null; then
   rc=0
-  powershell.exe -NoProfile -File "$(wslpath -w tools/docker-health.ps1)" || rc=$?
+  # Bypass: de um clone no WSL o caminho e \\wsl.localhost\..., que a politica
+  # de execucao do Windows bloqueia (sairia 1 e pareceria commit alto).
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w tools/docker-health.ps1)" || rc=$?
   case $rc in
     0) ;;
     1) die "Windows commit above 85%: do not start a heavy job, the Windows needs a restart" ;;
