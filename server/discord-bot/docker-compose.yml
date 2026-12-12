@@ -1,0 +1,20 @@
+# O robo do Discord do FliperOS no Coolify (Docker Compose, base directory
+# /server/discord-bot). Nao abre porta nenhuma: ele mesmo liga para o Discord.
+# As variaveis vem do Coolify (README.md).
+services:
+  discord-bot:
+    build:
+      context: ../..
+      dockerfile: server/discord-bot/Dockerfile
+    restart: unless-stopped
+    environment:
+      - DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:-}
+      - DISCORD_GUILD_ID=${DISCORD_GUILD_ID:-}
+      - TRANSLATE_URL=${TRANSLATE_URL:-}
+      - TRANSLATE_KEY=${TRANSLATE_KEY:-}
+      - SKIP_CHANNELS=${SKIP_CHANNELS:-}
+    volumes:
+      - discord-bot-data:/data
+
+volumes:
+  discord-bot-data:

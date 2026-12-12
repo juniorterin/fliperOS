@@ -157,3 +157,11 @@ um zip do disco sem rede: `python3 tools/telegram-customgame.py --zip JOGO.flipe
 
 Para desligar: `deleteWebhook`. Os posts de versões e updates
 (`tools/telegram-post.py`) só usam `sendMessage` e não dependem do webhook.
+
+## O robô do Discord
+
+O robô do servidor do Discord (`server/discord-bot`) traduz pelo mesmo Worker:
+`POST /translate` com `{"text": "..."}` e o cabeçalho `x-fliperos-key` igual ao segredo
+`TRANSLATE_KEY` (`npx wrangler secret put TRANSLATE_KEY`). A resposta é o idioma e as
+traduções (`{"src": "pt", "out": {"en": "...", "es": "...", "it": "..."}}`), ou `{}` para
+uma mensagem curta ou em outro idioma. Sem o segredo, a porta responde 403.

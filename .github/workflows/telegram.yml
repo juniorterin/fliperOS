@@ -8,7 +8,10 @@
 #
 # Precisa do secret TELEGRAM_BOT_TOKEN (o bot do @BotFather, administrador do
 # grupo). O destino e a variavel TELEGRAM_CHAT_ID, e na falta dela, @fliperos15khz.
-# Sem o token nada e postado e o workflow so avisa.
+# O mesmo texto vai ao canal de anuncios do servidor do Discord com o secret
+# DISCORD_BOT_TOKEN (o robo do servidor, server/discord-bot) e a variavel
+# DISCORD_ANNOUNCE_CHANNEL (o id do canal). Sem nenhum token nada e postado e o
+# workflow so avisa.
 #
 # Os updates pela rede tambem vao ao grupo: o push que acrescenta linhas ao
 # updates/index (tools/make-update.sh) posta cada update novo, com o
@@ -38,6 +41,8 @@ on:
     secrets:
       TELEGRAM_BOT_TOKEN:
         required: false
+      DISCORD_BOT_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -62,6 +67,8 @@ jobs:
           BEFORE: ${{ github.event.before }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_ANNOUNCE_CHANNEL: ${{ vars.DISCORD_ANNOUNCE_CHANNEL }}
         run: |
           # As linhas que o push acrescentou ao index; num push que nao tem o
           # commit anterior (branch novo, force push), nenhuma.
@@ -71,8 +78,8 @@ jobs:
             args+=(--update "$n")
           done
           ((${#args[@]})) || { echo "nenhum update novo"; exit 0; }
-          if [[ -z $TELEGRAM_BOT_TOKEN ]]; then
-            echo "::warning::sem o secret TELEGRAM_BOT_TOKEN: nada foi postado no Telegram"
+          if [[ -z $TELEGRAM_BOT_TOKEN && -z $DISCORD_BOT_TOKEN ]]; then
+            echo "::warning::sem os secrets TELEGRAM_BOT_TOKEN e DISCORD_BOT_TOKEN: nada foi postado"
             python3 tools/telegram-post.py --dry-run "${args[@]}"
           else
             python3 tools/telegram-post.py "${args[@]}"
@@ -94,14 +101,16 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_ANNOUNCE_CHANNEL: ${{ vars.DISCORD_ANNOUNCE_CHANNEL }}
         run: |
           args=("$VERSION")
           [[ $VERSION == all ]] && args=(--backfill)
           [[ $VERSION =~ ^update-?0*([0-9]+)$ ]] && args=(--update "${BASH_REMATCH[1]}")
           if [[ $DRY_RUN == true ]]; then
             python3 tools/telegram-post.py --dry-run "${args[@]}"
-          elif [[ -z $TELEGRAM_BOT_TOKEN ]]; then
-            echo "::warning::sem o secret TELEGRAM_BOT_TOKEN: nada foi postado no Telegram"
+          elif [[ -z $TELEGRAM_BOT_TOKEN && -z $DISCORD_BOT_TOKEN ]]; then
+            echo "::warning::sem os secrets TELEGRAM_BOT_TOKEN e DISCORD_BOT_TOKEN: nada foi postado"
             python3 tools/telegram-post.py --dry-run "${args[@]}"
           else
             python3 tools/telegram-post.py "${args[@]}"

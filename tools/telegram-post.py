@@ -229,6 +229,40 @@ def send(token, chat, messages, folder):
             post('sendPhoto' if kind == 'photo' else 'sendAnimation', fields, {kind: path})
 
 
+def send_discord(api, channel, messages, folder, sleep=time.sleep):
+    """As mesmas mensagens no canal de anuncios do servidor do Discord (DISCORD_ANNOUNCE_CHANNEL): o texto em markdown do
+    Discord (2000 por mensagem: um texto maior vai em partes) e as imagens anexas, no maximo 10 por mensagem. Num canal de
+    anuncios de verdade a mensagem vai tambem aos servidores que o seguem."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import discord_api
+    sent = 0
+
+    def post(content, files=()):
+        nonlocal sent
+        if sent:
+            sleep(1.0)
+        sent += 1
+        message = api.send(channel, content, [(path.name, path.read_bytes()) for path in files], suppress_embeds=True)
+        try:
+            api.crosspost(channel, message['id'])
+        except discord_api.DiscordError:
+            pass        # um canal comum (o servidor nao e Comunidade): fica so nele
+
+    for message in messages:
+        text = discord_api.html_to_md(message['text']) if message['text'] else ''
+        pictures = [path for _, path in (prepare(p, folder) for p in message['images'])]
+        parts = discord_api.chunks(text) if text else []
+        for part in parts[:-1]:
+            post(part)
+        last = parts[-1] if parts else ''
+        groups = [pictures[n:n + discord_api.FILES_MAX] for n in range(0, len(pictures), discord_api.FILES_MAX)] or [[]]
+        for number, group in enumerate(groups):
+            if number == 0 and (last or group):
+                post(last, group)
+            elif group:
+                post('', group)
+
+
 RELEASES = 'https://github.com/juniorterin/fliperOS/releases/tag/'
 
 
@@ -322,6 +356,8 @@ def main():
                         help='post every version of the CHANGELOG.md, oldest first (docs/telegram text when it exists)')
     parser.add_argument('--update', type=int, action='append', metavar='N',
                         help='post update N of updates/index (docs/telegram/update-NNNN.md or its notes); repeatable')
+    parser.add_argument('--only', choices=('telegram', 'discord'), default='',
+                        help='post only there (by default: Telegram, and Discord when DISCORD_BOT_TOKEN is set)')
     args = parser.parse_args()
     try:
         if args.update:
@@ -349,11 +385,29 @@ def main():
                 print('%d messages ok' % len(messages))
                 return 0
             token = os.environ.get('TELEGRAM_BOT_TOKEN', '')
-            if not token:
-                raise PostError('TELEGRAM_BOT_TOKEN is not set')
-            chat = os.environ.get('TELEGRAM_CHAT_ID') or DEFAULT_CHAT
-            send(token, chat, messages, Path(folder))
-            print('%d messages posted to %s' % (len(messages), chat))
+            discord_token = os.environ.get('DISCORD_BOT_TOKEN', '')
+            discord_channel = os.environ.get('DISCORD_ANNOUNCE_CHANNEL', '')
+            targets = [t for t in ('telegram', 'discord') if args.only in ('', t)]
+            if 'discord' in targets and not (discord_token and discord_channel):
+                if args.only == 'discord':
+                    raise PostError('DISCORD_BOT_TOKEN and DISCORD_ANNOUNCE_CHANNEL are not set')
+                targets.remove('discord')
+            if 'telegram' in targets and not token:
+                if args.only == 'telegram' or not targets[1:]:
+                    raise PostError('TELEGRAM_BOT_TOKEN is not set')
+                targets.remove('telegram')
+            if 'telegram' in targets:
+                chat = os.environ.get('TELEGRAM_CHAT_ID') or DEFAULT_CHAT
+                send(token, chat, messages, Path(folder))
+                print('%d messages posted to %s' % (len(messages), chat))
+            if 'discord' in targets:
+                sys.path.insert(0, str(Path(__file__).resolve().parent))
+                import discord_api
+                try:
+                    send_discord(discord_api.Discord(discord_token), discord_channel, messages, Path(folder))
+                except discord_api.DiscordError as error:
+                    raise PostError(str(error)) from None
+                print('%d messages posted to the Discord channel %s' % (len(messages), discord_channel))
     except PostError as error:
         print('telegram-post: %s' % error, file=sys.stderr)
         return 1

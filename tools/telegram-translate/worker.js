@@ -666,8 +666,22 @@ async function handle(env, msg, edited) {
   await translateHere(env, msg, edited);
 }
 
+// O robo do Discord (server/discord-bot) traduz pelo mesmo caminho: POST /translate com {"text": "..."} e o cabecalho
+// x-fliperos-key igual ao segredo TRANSLATE_KEY; a resposta e o translateAll ({"src": "pt", "out": {"en": ...}}), ou {}
+// (curto demais, ou em outro idioma). Sem o segredo, a porta fica fechada.
+async function translateApi(request, env) {
+  if (!env.TRANSLATE_KEY || request.headers.get('x-fliperos-key') !== env.TRANSLATE_KEY) {
+    return new Response('forbidden', { status: 403 });
+  }
+  const body = await request.json().catch(() => ({}));
+  const text = typeof body.text === 'string' ? body.text.slice(0, 4000) : '';
+  const done = text ? await translateAll(env, text) : null;
+  return Response.json(done || {});
+}
+
 export default {
   async fetch(request, env, ctx) {
+    if (request.method === 'POST' && new URL(request.url).pathname === '/translate') return translateApi(request, env);
     if (request.method !== 'POST') return new Response('fliperos translate bot');
     if (request.headers.get('x-telegram-bot-api-secret-token') !== env.WEBHOOK_SECRET) {
       return new Response('forbidden', { status: 403 });

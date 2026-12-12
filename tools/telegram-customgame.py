@@ -182,7 +182,16 @@ def bad_name_text(names, shortened=False):
 
 
 class PostError(Exception):
-    pass
+    """refused: quem recebe (o Telegram, ou o Discord no server/discord-bot) recusou o que foi mandado (uma arte fora das
+    medidas, grande demais): o card tenta de novo sem ela."""
+
+    def __init__(self, *args, refused=False):
+        super().__init__(*args)
+        self.refused = refused
+
+
+def refused(exc):
+    return exc.refused or str(exc).startswith('Telegram refused ')
 
 
 def load_tool():
@@ -862,7 +871,7 @@ def post_card(tg, chat, info, sender, where, reply, in_files, out=print):
         try:
             tg.album(chat, items, caption(info, sender), where, reply)
         except PostError as exc:
-            if not str(exc).startswith('Telegram refused '):
+            if not refused(exc):
                 raise
             photos = [item for item in items if item[0] == 'photo']
             items = photos if len(photos) < len(items) else []
@@ -1135,7 +1144,7 @@ def post_theme(tg, payload, env, theme_tool=None, mtproto=telethon_source, out=p
                          theme_caption(info, sender), where, reply)
                 posted = True
             except PostError as exc:
-                if not str(exc).startswith('Telegram refused '):
+                if not refused(exc):
                     raise
                 out('%s: the card goes without the picture' % exc)
         tg.message(chat, theme_details(info, '' if posted else sender), where, reply)
