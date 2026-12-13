@@ -363,8 +363,8 @@ const enUS = {
         text: 'Duels and parties with cabinets anywhere, from a frontend made for it. Swipe the cards of who is looking for a fight: left passes, right sends a fist, and two fists that meet start a first-to duel. GroovyMAME and HBGroovyMAME play with rollback, Flycast with GGPO (Dreamcast too), and the game comes from the other cabinet when you don’t have it. Still in beta: tell us how it goes.',
       },
       recomp: {
-        title: 'Recomp: Neo Geo in native code',
-        text: 'Neo Geo Launcher translates each Neo Geo and Neo Geo CD game to native code. It installs itself from the first game, updates itself almost every day and can be the boot frontend. The first play of each game stutters while it is translated; after that it runs smooth. More recomps are coming.',
+        title: 'Recomp: Neo Geo and CPS-2 in native code',
+        text: 'Neo Geo Launcher translates each Neo Geo and Neo Geo CD game to native code, with a progress bar the first time. CPS-2 Recomp brings Capcom’s CPS-2 games already compiled: Alpha, Vampire Savior, Marvel vs. Capcom and more. Both install from the first game, update themselves and can be the boot frontend.',
       },
       rollback: {
         title: 'Rollback netcode',
@@ -645,27 +645,41 @@ const enUS = {
     },
     recomp: {
       meta: {
-        title: 'Recomp on FliperOS: Neo Geo Launcher, Neo Geo in native code',
-        description: 'Neo Geo Launcher on FliperOS: Neo Geo and Neo Geo CD games recompiled to native code, installed from the first game, updated by itself and usable as the boot frontend. More recomps are coming.',
+        title: 'Recomp on FliperOS: Neo Geo Launcher and CPS-2 Recomp, arcade games in native code',
+        description: 'Neo Geo Launcher and CPS-2 Recomp on FliperOS: Neo Geo, Neo Geo CD and Capcom CPS-2 games recompiled to native code, installed from the first game, updated by themselves and usable as the boot frontend.',
       },
       logoAlt: 'The Neo Geo Launcher icon: a black arcade stick with a ball-top joystick and four buttons, in pixel art.',
       kicker: 'Recomp',
-      title: 'Neo Geo Launcher.',
-      intro: 'Neo Geo and Neo Geo CD games with the processor code recompiled to native code, not emulated. It is the first recomp in FliperOS, and more are on the way.',
+      title: 'Native code, not emulated.',
+      intro: 'Neo Geo, Neo Geo CD and Capcom CPS-2 games with the processor code recompiled to native code. Two recomps in FliperOS, each one a system in the frontend, and more are on the way.',
       rows: [
         {
           shot: 'recomp/neogeo-launcher',
-          title: 'How it works on FliperOS',
+          title: 'Neo Geo Launcher: Neo Geo and Neo Geo CD',
           text: 'Put the games in ~/roms/neogeolauncher and open one in the frontend.',
           points: [],
           list: [
             'Installs itself on the first game you open, or from Setup > Games > Emulators & Games.',
             'Plays the cartridges (MVS and AES) as MAME or FBNeo .zip sets and .neo files, and the Neo Geo CD as .chd or .cue.',
-            'The first time a game opens it stutters for a few minutes while it is translated to native code; after that it runs smooth. Translate all games, in its menu, does them all at once.',
+            'The first time a game opens, the frontend shows a progress bar for a few minutes while it is translated to native code; after that it opens straight away. Translate all games, in its menu, does them all at once.',
             'On the tube: 320x224 at 60 Hz with VSync, one pixel per pixel. On a 31 kHz monitor: 640x480.',
             'Updates itself: the project releases almost every day, and FliperOS checks once a day.',
             'Art like MAME: the Arcade Database and the MAME video and logo packs.',
             'Can be the boot frontend: Setup > Frontend > Neo Geo Launcher.',
+          ],
+        },
+        {
+          shot: '',
+          title: 'CPS-2 Recomp: Capcom CPS-2',
+          text: 'Street Fighter Alpha 2 and 3, Vampire Savior, Marvel vs. Capcom, Progear, 19XX, Dungeons & Dragons and more than 60 in all, a few CPS-1 games among them. Put the MAME sets in ~/roms/cps2recomp and open one in the frontend.',
+          points: [],
+          list: [
+            'Installs itself on the first game you open, or from Setup > Games > Emulators & Games.',
+            'Only the game’s set: no BIOS, no qsound.zip. The games come already recompiled, so nothing is compiled on the cabinet.',
+            'On the tube: 384x224 at 59.637 Hz, the board’s own mode, filling the screen, with VSync and its CRT output on. On a 31 kHz monitor: 640x480.',
+            'FliperOS controls: punches on buttons 1 2 3 and kicks on 4 5 6, and the players in the order of Setup > Joysticks.',
+            'Updates itself: the project releases almost every day, and a new version whose games do not open leaves the one you had.',
+            'Art like MAME, and it can be the boot frontend: Setup > Frontend > CPS-2 Recomp.',
           ],
         },
       ],
