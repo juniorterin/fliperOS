@@ -25,6 +25,13 @@ game among its favourites (hub.clean_favourites, at most 200), or is playing
 that same game on its own (the frontend's radar), and could come:
 not the host, not in a party, not knocking, not playing. A host that hides
 its game (SHOW MY GAME off) sends none.
+
+The frontend's sonar (favourites sent with "wide") hears of more while few
+are online: up to WIDE_ALL players, a party in any game ("scope": "all");
+up to WIDE_GENRE, one whose game may share a genre with its favourites
+("scope": "genre": the cabinet knows the genres and drops the rest); from
+then on, its favourites only. Either way the cabinet drops a game it does
+not have.
 """
 import itertools
 import json
@@ -37,6 +44,8 @@ PARTY_ID = re.compile(r"^p[0-9a-z]{1,12}$")
 SIGNAL_MAX = 1024           # bytes of one signal's data (JSON)
 FT_MIN, FT_MAX = 3, 15      # a first to party (a game with a versus scoreboard): first to N wins
 FT_FREE = 0                 # ... or free play: no end, the wins and losses still count
+WIDE_ALL = 10               # online up to this: the sonar hears of a party in any game
+WIDE_GENRE = 29             # up to this: of a game of a genre among its favourites' (the cabinet checks)
 
 
 def clean_ft(value):
@@ -138,10 +147,23 @@ class Parties:
         note = {"t": "party", "op": "favourite", "party": party.id, "game": party.game, "emu": party.emu,
                 "host": host.public(), "places": party.places(), "max": party.max, "approve": party.approve,
                 "ft": party.ft}
-        return [(p, note) for p in list(self.hub.players.values())
-                if p is not host and (party.game in getattr(p, "favourites", ()) or self.alone_in(p, party.game))
-                and self.party_of(p) is None and p.id not in self.knocking
-                and (p.info.get("state") != "playing" or p.info.get("radar"))]
+        scope = self.scope()
+        out = []
+        for p in list(self.hub.players.values()):
+            if (p is host or self.party_of(p) is not None or p.id in self.knocking
+                    or (p.info.get("state") == "playing" and not p.info.get("radar"))):
+                continue
+            if party.game in getattr(p, "favourites", ()) or self.alone_in(p, party.game):
+                out.append((p, note))
+            elif scope is not None and getattr(p, "wide", False):
+                out.append((p, dict(note, scope=scope)))
+        return out
+
+    def scope(self):
+        """How far the sonar's notices go now, by how many are online: "all"
+        (up to WIDE_ALL), "genre" (up to WIDE_GENRE) or None (favourites only)."""
+        n = len(self.hub.players)
+        return "all" if n <= WIDE_ALL else "genre" if n <= WIDE_GENRE else None
 
     @staticmethod
     def alone_in(player, game):

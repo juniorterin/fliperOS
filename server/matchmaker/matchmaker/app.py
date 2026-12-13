@@ -28,7 +28,9 @@ Client to server:
     {"t": "favourites", "games": ["mame:sf2ce", ...], "duels": {"mame:sf2ce": 7}}
                           (at most 200; sent again on every connection. duels: the favourites with a
                            versus scoreboard and the FT wanted in each, 0 free play or 3..15: while
-                           the player is free, each is a duel card of it, duels.py)
+                           the player is free, each is a duel card of it, duels.py. "wide": true,
+                           the frontend's sonar: with few online it also hears of parties outside
+                           its favourites, with a "scope", parties.fans)
     {"t": "cards", "page": "mame"}                 (the duel cards of the page's games)
     {"t": "duel", "op": "fist", "to": 9, "game": "mame:sf2ce"}   (a fist bump; two that meet are a duel)
     {"t": "duel", "op": "result", "party": "p2a", "fights": [1, 2, 1], "build": "<sha256>",
@@ -119,7 +121,9 @@ Server to client:
     {"t": "duel", "op": "error", "code": "gone" | "busy"}
     {"t": "report", "op": "sent" | "error", "code": "again" | "limit" | "stranger" | "bad"}
     {"t": "party", "op": "favourite", "party": "p2a", "game": "mame:sf2ce", "emu": "mame", "host": {player},
-     "places": "1/4", "max": 4, "approve": false}   (a party opened in one of the player's favourites)
+     "places": "1/4", "max": 4, "approve": false}   (a party opened in one of the player's favourites;
+                                                     to a wide player also one outside them, with "scope":
+                                                     "all" or "genre", parties.fans)
     {"t": "party", "op": "error", "code": "gone" | "full" | "closed" | "busy" | "nets" | "bad" | "declined"}
     {"t": "signal", "from": 7, "data": {...}}
     {"t": "probe", "from": 7, "data": {...}}
@@ -484,6 +488,7 @@ class Server:
                 elif kind == "favourites":
                     player.favourites = clean_favourites(msg.get("games"))
                     player.duels = clean_duels(msg.get("duels"))     # its duel cards (the counts change)
+                    player.wide = msg.get("wide") is True
                     self.hub.dirty_counts = True
                 elif kind == "netstats":
                     self.netstats(player, msg)

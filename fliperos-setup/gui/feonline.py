@@ -263,14 +263,20 @@ class Online:
         self.watching = game
         self._send({"t": "watch", "game": game})
 
-    def favourites(self, games, duels=None):
+    def favourites(self, games, duels=None, wide=False):
         """Os jogos favoritos do Matchmaker (ids, ate FAV_MAX): uma party que
         abre num deles chega como aviso ("favourite"). duels: {id: ft} dos
         que tem placar versus, as cartas de duelo deste gabinete (0 e jogo
-        livre). O servidor nao os guarda: vao de novo a cada reconexao."""
+        livre). O servidor nao os guarda: vao de novo a cada reconexao.
+        wide: o Sonar; com pouca gente online, o servidor avisa tambem de
+        party fora dos favoritos (o "scope" do aviso; o feradar filtra)."""
         self.fav_games = list(games)[:FAV_MAX]
         self.fav_duels = {g: ft for g, ft in (duels or {}).items() if g in self.fav_games}
-        self._send({"t": "favourites", "games": self.fav_games, "duels": self.fav_duels})
+        self.fav_wide = bool(wide)
+        msg = {"t": "favourites", "games": self.fav_games, "duels": self.fav_duels}
+        if self.fav_wide:
+            msg["wide"] = True
+        self._send(msg)
 
     def send(self, msg):
         """Uma mensagem da party online ao servidor (sem conexao, ela se perde)."""
@@ -322,7 +328,7 @@ class Online:
         if self.watching:
             self.watch(self.watching)
         if self.fav_games is not None:
-            self.favourites(self.fav_games, self.fav_duels)
+            self.favourites(self.fav_games, self.fav_duels, getattr(self, "fav_wide", False))
         next_ping, n, sent_at = self.clock(), 0, {}
         while not self.stopped.is_set():
             now = self.clock()

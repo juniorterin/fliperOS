@@ -245,8 +245,9 @@ class FakeOnline:
             self.state["rooms"][game] = ROOM
             self.state.setdefault("room_at", {})[game] = 1e18   # (o servidor responde na hora: sempre em dia)
 
-    def favourites(self, games, duels=None):
+    def favourites(self, games, duels=None, wide=False):
         self.sent.append(("favourites", list(games)))
+        self.wide = wide                        # (the sonar: notices outside the favourites too)
         self.duels = dict(duels or {})          # (the duel cards: {id: ft})
 
     def send(self, msg):

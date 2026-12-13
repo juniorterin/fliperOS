@@ -2200,6 +2200,36 @@ class ProgramTests(unittest.TestCase):
         self.assertIn(self.prog.fefront.OPT_RADAR, feview.fe_options(fe))
         self.assertNotIn(self.prog.fefront.OPT_RADAR, feview.fe_options(mm))
 
+    def test_the_sonar_takes_a_notice_outside_the_favourites_of_a_game_it_has(self):
+        # Com pouca gente online o servidor avisa de party fora dos favoritos
+        # ("scope"): "all", de um jogo da lista; "genre", de um jogo do genero
+        # de um favorito. O titulo diz de onde veio.
+        run, feradar, onlinebar = self.radar_env()
+        fe = self.frontend()
+        games = {g["Name"]: g for g in fe.lib.games(fe.lib.systems[0])}
+        online = self.shots.FakeOnline()
+        fe.radar = feradar.Radar("X", make_online=lambda n: online, wanted=fe.radar_wanted)
+        fe.radar.genre = fe.radar_genre
+        fe.radar.tick()
+        self.assertIs(online.wide, True)
+        sf2, other = games["sf2ce"], games["1944"]
+        sf2["Category"], other["Category"] = "Fighter / Versus", "Shooter / Flying Vertical"
+        fe.radar_genres = {"Fighter"}
+
+        def note(pid, gid, scope, ft=None):
+            return {"t": "party", "op": "favourite", "party": pid, "game": gid, "scope": scope, "ft": ft,
+                    "host": {"nick": "MANGO", "tag": "a7k2"}, "places": "1/4", "max": 4}
+        online.inbox = [note("p1", "mame:nothere", "all"), note("p2", "mame:1944", "genre"),
+                        note("p3", "mame:sf2ce", "genre", ft=5), note("p4", "mame:1944", "all")]
+        fe.radar.tick()
+        heads = [fe.radar.spec()["head"]]
+        while fe.radar.queue:
+            fe.radar.notice = None
+            fe.radar.tick()
+            heads.append(fe.radar.spec()["head"])
+        self.assertEqual(heads, ["FIGHTER DUEL", "PARTY ONLINE"])
+        fe.radar.stop()
+
     def test_gloves_only_on_the_radar_and_on_the_parents_that_play_online(self):
         run, feradar, onlinebar = self.radar_env()
         fe = self.frontend()

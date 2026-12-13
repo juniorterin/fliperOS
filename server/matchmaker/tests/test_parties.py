@@ -178,6 +178,31 @@ class PartyRuleTests(unittest.TestCase):
         _, notes = self.parties.open_party(self.a, "mame:sf2ce", "groovymame", 4)
         self.assertFalse([m for _, m in notes if m["op"] == "favourite"])
 
+    def test_the_sonar_hears_of_more_parties_while_few_are_online(self):
+        # The sonar (favourites sent with "wide"): up to 10 online, a party in
+        # any game ("all"); up to 29, "genre" (the cabinet checks the genre);
+        # from 30 on, its favourites only. The Matchmaker (no "wide"): favourites.
+        from matchmaker import parties
+        self.b.wide = True
+        self.c.favourites = clean_favourites(["mame:kof98"])          # the Matchmaker, another game
+
+        def told(n_online):
+            while len(self.hub.players) < n_online:
+                self.hub.join(player(len(self.hub.players) + 1))
+            while len(self.hub.players) > n_online:
+                self.hub.leave(list(self.hub.players.values())[-1])
+            party, notes = self.parties.open_party(self.a, "mame:sf2ce", "groovymame", 4)
+            self.parties.leave(self.a)
+            return {who.id: m.get("scope") for who, m in notes if m["op"] == "favourite"}
+        self.assertEqual(told(3), {2: "all"})
+        self.assertEqual(told(parties.WIDE_ALL), {2: "all"})
+        self.assertEqual(told(parties.WIDE_ALL + 1), {2: "genre"})
+        self.assertEqual(told(parties.WIDE_GENRE), {2: "genre"})
+        self.assertEqual(told(parties.WIDE_GENRE + 1), {})
+        self.b.favourites = clean_favourites(["mame:sf2ce"])           # a favourite: no scope, any count
+        self.assertEqual(told(parties.WIDE_GENRE + 1), {2: None})
+        self.assertEqual(told(3), {2: None})
+
     def test_a_first_to_party_is_a_versus_of_two_and_everyone_knows_its_n(self):
         self.b.favourites = clean_favourites(["mame:sf2ce"])
         party, notes = self.parties.open_party(self.a, "mame:sf2ce", "groovymame", 4, ft=7)

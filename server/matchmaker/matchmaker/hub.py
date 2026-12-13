@@ -70,6 +70,7 @@ class Player:
         self.watching = None
         self.favourites = frozenset()     # clean_favourites: a party in one of them is a notice
         self.duels = {}                   # duels.clean_duels: its favourites with a FT, {game: ft}: its duel cards
+        self.wide = False                 # the sonar: told of parties outside its favourites too (parties.fans)
 
     def public(self):
         return dict(self.info, id=self.id, nick=self.nick, tag=self.tag)

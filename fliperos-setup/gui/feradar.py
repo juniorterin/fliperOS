@@ -86,12 +86,17 @@ def nick_of(cfg, cabinet_name):
 
 class Radar:
     def __init__(self, nick, on=True, show=True, make_online=None, folder=None, clock=time.monotonic,
-                 restore_pending=None):
+                 restore_pending=None, wanted=None):
         self.nick, self.on, self.show = nick, bool(on), show
         self.make_online = make_online or feonline.Online
         self.folder = folder
         self.clock = clock
         self.restore_pending = restore_pending or (lambda: False)
+        # wanted(gid, scope): um aviso de fora dos favoritos (com pouca gente
+        # online, parties.fans) serve aqui? O frontend responde: o jogo esta
+        # na lista e, no "genre", o genero dele e o de um favorito. Sem ele: nao.
+        self.wanted = wanted
+        self.genre = None           # genre(gid): o genero do jogo (o titulo do aviso "genre")
         self.online = None
         self.favs = []
         self.game = None
@@ -111,7 +116,7 @@ class Radar:
     def set_favourites(self, ids):
         self.favs = [g for g in ids if isinstance(g, str)][:feonline.FAV_MAX]
         if self.online is not None:
-            self.online.favourites(self.favs)
+            self.online.favourites(self.favs, wide=True)
 
     def playing(self, gid):
         """O jogo aberto ("mame:sf2ce") ou None (de volta ao frontend)."""
@@ -174,7 +179,20 @@ class Radar:
         return onlinebar.join_state(m["party"], m.get("ft") is not None, host.get("nick") or "?",
                                     host.get("tag") or "", (title(m["game"]) if title else None) or m["game"], n["fill"],
                                     since=n.get("wall"), held=n.get("held"),
-                                    head="WANTS TO PLAY WITH YOU" if m.get("op") == "invite" else None)
+                                    head=self.head(m, title))
+
+    def head(self, m, title):
+        """O titulo do aviso: o chamado, ou de onde veio (a party num
+        favorito e o titulo padrao do onlinebar)."""
+        if m.get("op") == "invite":
+            return "WANTS TO PLAY WITH YOU"
+        kind = "DUEL" if m.get("ft") is not None else "PARTY"
+        if m.get("scope") == "all":
+            return kind + " ONLINE"
+        if m.get("scope") == "genre":
+            genre = self.genre(m["game"]) if self.genre else ""
+            return ("%s %s" % (genre, kind)).strip().upper()
+        return None
 
     def quiet(self):
         """Numa party (o link da rede local): os avisos que havia saem e os
@@ -200,6 +218,9 @@ class Radar:
     def add_notice(self, m, now):
         if not isinstance(m.get("party"), str) or not isinstance(m.get("game"), str):
             return
+        scope = m.get("scope")
+        if scope is not None and not (self.wanted and self.wanted(m["game"], scope)):
+            return              # fora dos favoritos: um jogo que nao esta aqui, ou de outro genero
         shown = [self.notice["msg"]] if self.notice else []
         if any(n.get("party") == m["party"] for n in shown + [n for n, _ in self.queue]):
             return
@@ -224,7 +245,7 @@ class Radar:
             return
         self.online.start()
         self.send_presence()
-        self.online.favourites(self.favs)
+        self.online.favourites(self.favs, wide=True)
 
     def drop(self):
         if self.online is not None:

@@ -3617,7 +3617,9 @@ class Frontend:
         mm = mm if isinstance(mm, dict) else {}
         nick = feradar.nick_of(mm, felink.cabinet_name(felink.machine_id()))
         self.radar = feradar.Radar(nick, show=mm.get("show_game") is not False,
-                                   restore_pending=feident.pending_restore)
+                                   restore_pending=feident.pending_restore, wanted=self.radar_wanted)
+        self.radar.genre = self.radar_genre
+        self.radar_genres = set()
         self.radar_favs_at = 0.0
 
     def in_link_party(self):
@@ -3708,12 +3710,14 @@ class Frontend:
             return
         if now - self.radar_favs_at >= RADAR_FAVS_EVERY:
             self.radar_favs_at = now
-            ids = []
+            ids, genres = [], set()
             for key, name in sorted(self.lib.favourites()):
                 system = next((s for s in self.lib.systems if s.get("key") == key), None)
                 gid = self.online_id({"Name": name, "_system": system}) if system else None
                 if gid:
                     ids.append(gid)
+                    genres.add(self.radar_genre(gid))
+            self.radar_genres = genres - {""}
             if ids != radar.favs:
                 radar.set_favourites(ids)
         radar.tick(now)
@@ -3736,12 +3740,31 @@ class Frontend:
 
     def game_title(self, gid):
         """O titulo de um jogo pelo id online: o da lista daqui, senao o set."""
+        g = self.game_of(gid)
+        if g is not None:
+            return g.get("Title") or g.get("Name")
+        return (gid or "").partition(":")[2].upper() or None
+
+    def game_of(self, gid):
+        """O jogo da lista daqui com este id online, ou None."""
         page, _, name = (gid or "").partition(":")
         for system in self.lib.systems:
             for g in self.lib.games(system) if system.get("key") == page else ():
                 if (g.get("Name") or "").lower() == name:
-                    return g.get("Title") or g.get("Name")
-        return name.upper() or None
+                    return g
+        return None
+
+    def radar_genre(self, gid):
+        """O genero de um jogo pelo id (o da tela de info: "Fighter"), ou ""."""
+        g = self.game_of(gid)
+        return self.view.category(g).strip() if g is not None else ""
+
+    def radar_wanted(self, gid, scope):
+        """Um aviso de fora dos favoritos (pouca gente online): so de um jogo
+        que esta aqui; no "genre", de um genero dos favoritos."""
+        if self.game_of(gid) is None:
+            return False
+        return scope == "all" or (scope == "genre" and self.radar_genre(gid) in self.radar_genres)
 
     def online_tile(self, g):
         """O azulejo ONLINE do menu do jogo (com o radar ligado, num jogo que
