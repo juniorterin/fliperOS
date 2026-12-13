@@ -445,13 +445,26 @@ game_watch() {
     xrandr --newmode "$name" ${line##*\" } 2> /dev/null
   fi
   xrandr --addmode "$output" "$name" 2> /dev/null
+  # O launcher, por tras do jogo, seguia desenhando (Vulkan) e gravando o FPS por cima do
+  # dele: a OSD do FliperOS via outro programa na tela a cada quadro e fechava na hora (e
+  # o Quit dela fecharia o launcher). Parado enquanto o jogo roda, ele nem gasta o CPU; o
+  # jogo escreve num log, nao num pipe dele. A trap o solta se este laco acabar antes.
+  parent=""
+  trap '[[ -z $parent ]] || kill -CONT "$parent" 2> /dev/null' EXIT
+  trap 'exit 0' TERM INT
   while sleep "${FLIPEROS_CPS2_POLL:-0.1}"; do
     pid=$(game_pid)
     [[ -n $pid ]] || continue
     kill -STOP "$pid" 2> /dev/null || continue
     xrandr --output "$output" --mode "$name" 2> /dev/null
+    parent=$(ps -o ppid= -p "$pid" 2> /dev/null | tr -d ' ')
+    [[ $(ps -o args= -p "$parent" 2> /dev/null) == *"$launcher"* ]] || parent=""
+    [[ -z $parent ]] || kill -STOP "$parent" 2> /dev/null
     kill -CONT "$pid" 2> /dev/null
-    while kill -0 "$pid" 2> /dev/null; do sleep 0.3; done
+    # Fechado, o jogo fica zumbi (Z) ate o launcher, parado, o recolher.
+    while [[ $(ps -o stat= -p "$pid" 2> /dev/null) == [^Z]* ]]; do sleep 0.3; done
+    [[ -z $parent ]] || kill -CONT "$parent" 2> /dev/null
+    parent=""
     # Outro jogo logo depois (Multi game, Restart) segue no modo da placa.
     sleep 0.5
     [[ -n $(game_pid) ]] || xrandr --output "$output" --mode "$lobby" 2> /dev/null

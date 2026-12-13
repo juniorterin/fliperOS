@@ -141,6 +141,8 @@ alwaysApply: false
   game_watch (so na biblioteca): o jogo que o launcher abre ($dir/PROGRAMA, pgrep) leva SIGSTOP, a tela troca
   para o modo da linha cps2recomp (Switchres --calc + xrandr, como o Fightcade) e volta ao da biblioteca quando
   ele fecha; o settings.ini dos jogos leva o CRT output do modo da placa (FLIPEROS_CPS2_SCREEN pela tabela).
+  O launcher (pai do jogo) fica parado (SIGSTOP) durante o jogo: ele seguia desenhando em Vulkan e gravando o
+  FPS, e a OSD via o PID trocar e fechava. O jogo fechado fica zumbi ate o launcher voltar (ps stat Z).
   Sem jogo (a biblioteca), a linha `cps2recomp:library` da tabela: 640x480, 480i no tubo (o fliperos-x11-run
   usa NOME:library quando o programa vem sem argumento; o Neo Geo Launcher tem a mesma linha).
 - `settings.ini` de cada jogo em `~/.local/share/<nome do jogo>` (1a linha do `--help`, guardada no

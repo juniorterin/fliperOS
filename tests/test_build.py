@@ -4296,7 +4296,11 @@ class CPS2RecompTests(unittest.TestCase):
             self.run_cps2(tmp, 'version')
             copy = tmp / 'data/fliperos-cps2recomp/CPS2Recomp'
             os.symlink('/bin/sleep', copy / 'fakegame')
-            (copy / 'cps2recomp-launcher').write_text('#!/bin/sh\nsleep 0.5\n"$(dirname "$0")/fakegame" 1.5\nsleep 1.5\n')
+            # O launcher anota o proprio estado no meio do jogo (um filho dele, que segue andando).
+            state = tmp / 'launcher.state'
+            (copy / 'cps2recomp-launcher').write_text(
+                '#!/bin/sh\nsleep 0.5\n(sleep 1; ps -o stat= -p $$ > "%s") &\n"$(dirname "$0")/fakegame" 2\nwait\n'
+                'ps -o stat= -p $$ >> "%s"\nsleep 1.5\n' % (state, state))
             fake = tmp / 'fakebin'
             fake.mkdir()
             log = tmp / 'xrandr.log'
@@ -4324,6 +4328,10 @@ class CPS2RecompTests(unittest.TestCase):
             self.assertEqual(switched, ['--output VGA-1 --mode fliperos-384x224@59.637', '--output VGA-1 --mode 0x50'])
             # O CRT output do tubo, mesmo com a biblioteca a 480 linhas.
             self.assertIn('crt_output=2', (tmp / 'data/sfa2/settings.ini').read_text())
+            # O launcher parado (T) durante o jogo, para nao desenhar por tras dele (a OSD), e solto depois.
+            during, after = state.read_text().split()
+            self.assertTrue(during.startswith('T'), during)
+            self.assertFalse(after.startswith('T'), after)
 
     def test_a_newer_package_replaces_the_copy_and_the_table_follows_it(self):
         with tempfile.TemporaryDirectory() as tmp:
