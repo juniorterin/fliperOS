@@ -551,6 +551,22 @@ BACKGROUNDS = {"stars": Stars, "snow": Snow, "water": Water, "fire": Fire, "smok
                "lava": Lava, "circuit": Circuit, "constellation": Constellation, "terrain": Terrain, "bokeh": Bokeh}
 
 
+# O texto claro por cima tem de ficar legivel: os dez novos sao escurecidos no
+# fim de cada quadro (o mesmo DIM do sdk/pixel/theme.js).
+DIM = {"aurora": 0.45, "synthwave": 0.3, "plasma": 0.3, "tunnel": 0.28, "warp": 0.45, "lava": 0.35, "circuit": 0.45, "constellation": 0.55, "terrain": 0.32, "bokeh": 0.45}
+
+
+class Dimmed:
+    """Um fundo com o quadro escurecido por k (BLEND_RGB_MULT, no C do pygame)."""
+
+    def __init__(self, bg, k):
+        self.bg, self.mult = bg, (round(k * 256),) * 3
+
+    def draw(self, surf, t):
+        self.bg.draw(surf, t)
+        surf.fill(self.mult, special_flags=pygame.BLEND_RGB_MULT)
+
+
 def pick(name=None, seed=None, exclude=None):
     """O fundo pedido ou, sem nome (nem FLIPEROS_GUI_BG), um sorteado, que
     nao e o exclude (o que estava na tela). O sorteado tambem tem estrelas,
@@ -563,5 +579,7 @@ def pick(name=None, seed=None, exclude=None):
     if seed is None:
         seed = 7 if fixed else random.randrange(1 << 30)
     bg = BACKGROUNDS[name](random.Random(seed))
+    if name in DIM:
+        bg = Dimmed(bg, DIM[name])
     bg.name = name
     return bg

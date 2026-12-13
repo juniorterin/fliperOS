@@ -1108,11 +1108,21 @@
 
     const kinds = { aurora: Aurora, synthwave: Synthwave, plasma: Plasma, tunnel: Tunnel, warp: Warp, lava: Lava,
       circuit: Circuit, constellation: Constellation, terrain: Terrain, bokeh: Bokeh };
+    // O texto claro por cima tem de ficar legivel: cada um escurecido no fim
+    // (o mesmo DIM do background.py), por uma tabela de 256.
+    const DIM = { aurora: 0.45, synthwave: 0.3, plasma: 0.3, tunnel: 0.28, warp: 0.45, lava: 0.35, circuit: 0.45, constellation: 0.55, terrain: 0.32, bokeh: 0.45 };
     const out = {};
     for (const [name, K] of Object.entries(kinds)) {
+      const lut = new Uint8Array(256);
+      for (let v = 0; v < 256; v++) lut[v] = Math.round(v * DIM[name]);
       out[name] = class {
         constructor(rnd) { this.k = new K(rnd); this.name = name; }
-        draw(surf, t) { this.k.draw(surf.px(), surf.w, surf.h, t); surf.changed(); }
+        draw(surf, t) {
+          const d = surf.px();
+          this.k.draw(d, surf.w, surf.h, t);
+          for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
+          surf.changed();
+        }
       };
     }
     return out;
