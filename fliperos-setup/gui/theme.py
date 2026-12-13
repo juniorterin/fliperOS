@@ -1844,6 +1844,8 @@ for _alias, _name in {
     "+themes": "frontend", "engine": "video", "+scan": "scan", "+copy": "dest",
     # O motor do FliperOS frontend: as telas em HTML (a placa desenha) e o classico (leve).
     "web": "video", "pygame": "chip",
+    # Setup > Frontend > Intro video: o video antes do frontend (ligar, ao acaso).
+    "+intro": "video", "intro-on": "video", "intro-random": "reset",
 }.items():
     ICONS[_alias] = ICONS[_name]
 # As pastas de Setup > Games > Folders (e o link do romset no Downloader).

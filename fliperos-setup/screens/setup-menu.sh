@@ -773,9 +773,19 @@ screen_frontend() {
   done < <(launcher_all)
   entries+=("+add|Add a custom frontend")
   [[ -n $(launcher_custom_list) ]] && entries+=("+edit|Edit or delete a custom frontend")
+  # O video antes do frontend (screen_intro_video).
+  if [[ $(intro_state) == on ]]; then
+    entries+=("+intro|Intro video: $(intro_file_label)")
+  else
+    entries+=("+intro|Intro video: Off")
+  fi
   choice=$(ui_menu "Frontend" "Choose what starts when the computer turns on. Now: $(launcher_label "$current").$warning" \
     "$current" "${entries[@]}") || return 0
   case $choice in
+    +intro)
+      screen_intro_video
+      return 0
+      ;;
     +add)
       screen_frontend_custom
       return 0
@@ -859,6 +869,62 @@ screen_frontend() {
     fi
   fi
   ui_msg "Frontend" "${lines[@]}" "${theme[@]}"
+}
+
+# screen_intro_video: o video que toca antes de o frontend abrir (lib/launcher.sh
+# intro_*, gui/fliperos-intro), como o Menu sounds: ligar e desligar, o
+# arquivo (um da pasta ou ao acaso), o volume e onde ficam os videos.
+screen_intro_video() {
+  local title="Intro video" choice last="" start picked file
+  intro_dir > /dev/null
+  while true; do
+    file=$(intro_file)
+    choice=$(ui_menu_hints "$title" "$(ui_fields "Video|$(intro_file_label)" "Volume|$(intro_volume)%") Any button skips it." "$last" \
+      "intro-on|Intro video ($(intro_state))|Plays a video before the frontend opens. Turns it on or off." \
+      "file|Video file|Choose a video from the intro videos folder." \
+      "intro-random|Random video|A different video of the folder each time.${file:+ Now: $file.}" \
+      "volume|Volume|From 0 to 100." \
+      "folder|Intro videos folder|Where the videos are, and how to add yours." \
+      "return|Return|Back to Frontend.") || return 0
+    last=$choice
+    case $choice in
+      intro-on)
+        if [[ $(intro_state) == on ]]; then
+          intro_set off
+        else
+          intro_set on
+          [[ -n $(intro_videos) ]] ||
+            ui_msg "$title" "The intro videos folder is empty: put a video there first." "" "$(intro_dir)" \
+              "On the network it is the FliperOS share, folder media/fliperos-intro."
+        fi
+        ;;
+      file)
+        start=$(intro_dir)
+        picked=$(ui_browse "$title" "Choose the intro video (MP4, MKV, WEBM, AVI or MOV)." "$start" file \
+          $INTRO_EXTS) || continue
+        if intro_set_file "$picked"; then
+          intro_set on
+        else
+          ui_msg "$title" "$(ui_bad "Choose a video inside the intro videos folder.")" "" "$(intro_dir)"
+        fi
+        ;;
+      intro-random)
+        intro_set_file ""
+        intro_set on
+        ;;
+      volume)
+        choice=$(ui_input "Volume" "Volume of the intro video (0-100)" "$(intro_volume)") || continue
+        intro_set_volume "$choice" || ui_msg "Volume" "Type a number from 0 to 100."
+        ;;
+      folder)
+        ui_msg "Intro videos folder" "$(intro_dir)" "" \
+          "Put your videos there (MP4, MKV, WEBM, AVI or MOV) and choose one here, or leave it on Random." \
+          "On the network it is the FliperOS share, folder media/fliperos-intro." \
+          "The video fills the screen without stretching; any button skips it."
+        ;;
+      return) return 0 ;;
+    esac
+  done
 }
 
 # As telas em HTML do frontend do FliperOS (docs/wiki/Themes.md): o motor

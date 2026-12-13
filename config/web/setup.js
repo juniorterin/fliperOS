@@ -71,6 +71,8 @@ const SETUP_TREE = [
   // Setup > Frontend: o que abre ao ligar o gabinete, e os temas.
   { id: "frontend", icon: "px-frontend", items: [
     { id: "frontend", keys: ["launcher"], box: "frontends" },
+    // Setup > Frontend > Intro video: o video antes do frontend.
+    { id: "intro", keys: ["intro_video", "intro_video_file", "intro_video_volume"], extra: true, title: true },
     // Setup > Frontend > FliperOS frontend no Setup: o motor (classico ou HTML) e os temas.
     { id: "themes", keys: ["ui_engine"], box: "themes", extra: true, title: true },
   ] },
@@ -126,7 +128,7 @@ const SETUP_ICON = { monitor: "px-video", geometry_reset: "px-reset", monitors: 
   lowdot: "px-outputs", osd: "px-layout", card: "px-system", volume: "px-audio", output: "px-audio", test: "px-audio", sounds: "px-audio",
   wifi: "px-network", live: "px-outputs", extras: "px-freeroms", custom: "px-customgames", folders: "px-dest",
   downloader: "px-install", cleaner: "px-filter", update: "px-reset", version: "px-reset", whatsnew: "px-romlist",
-  splash: "px-video", storage: "px-disk", images: "px-colour", scoreboard: "px-achievements", zedmdemu: "px-marquee", themes: "px-frontend", controllers: "px-joysticks", other: "px-setup" };
+  splash: "px-video", storage: "px-disk", images: "px-colour", scoreboard: "px-achievements", zedmdemu: "px-marquee", themes: "px-frontend", intro: "px-video", controllers: "px-joysticks", other: "px-setup" };
 // Os grupos do --settings, para um ajuste novo que nenhum item pega (ele vai
 // para "Outros ajustes" do grupo dele: nada some).
 const SETUP_ROW_GROUP = { Video: "video", Colour: "video", Scanlines: "video", "Interlaced hacks": "video",

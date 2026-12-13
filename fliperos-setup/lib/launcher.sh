@@ -331,3 +331,87 @@ launcher_request() {
   chmod 644 "$LAUNCH_REQUEST" 2> /dev/null
   log_info "launcher pedido: ${1:-padrao}"
 }
+
+# ── O video de abertura (Setup > Frontend > Intro video) ──
+# Um video que toca no tubo antes de o frontend abrir (gui/fliperos-intro, que
+# o config/fliperos-session chama). Como os sons do menu: ligar e desligar
+# (intro_video=on|off no fliperos.conf, desligado ate a pessoa ligar), o
+# arquivo (intro_video_file: o nome de um video da pasta; vazio, um da pasta
+# ao acaso a cada abertura) e o volume (intro_video_volume, 0 a 100). Os
+# videos ficam em ~/media/fliperos-intro (no compartilhamento, a pasta
+# media/fliperos-intro). Qualquer botao pula o video.
+INTRO_EXTS=".mp4 .mkv .webm .avi .mov .flv .mpg .mpeg .m4v"
+
+# intro_dir imprime a pasta dos videos (e a cria, do usuario do gabinete).
+intro_dir() {
+  local dir=${FLIPEROS_INTRO_DIR:-${FOLDERS_HOME:-/home/${FLIPEROS_USER:-fliperos}}/media/fliperos-intro}
+  if [[ ! -d $dir ]] && mkdir -p "$dir" 2> /dev/null; then
+    chown "${FLIPEROS_USER:-fliperos}:" "$dir" 2> /dev/null
+  fi
+  printf '%s\n' "$dir"
+}
+
+# intro_videos imprime o nome de cada video da pasta, em ordem.
+intro_videos() {
+  local dir path name ext
+  dir=$(intro_dir)
+  for path in "$dir"/*; do
+    [[ -f $path ]] || continue
+    name=${path##*/}
+    ext=.${name##*.}
+    [[ " $INTRO_EXTS " == *" ${ext,,} "* ]] && printf '%s\n' "$name"
+  done
+  return 0
+}
+
+# intro_state imprime on ou off.
+intro_state() {
+  if [[ $(conf_get intro_video) == on ]]; then echo on; else echo off; fi
+}
+
+# intro_set on|off liga ou desliga o video de abertura.
+intro_set() {
+  [[ $1 == on || $1 == off ]] || return 1
+  conf_set intro_video "$1"
+}
+
+# intro_file imprime o video escolhido (o nome, na pasta); vazio: ao acaso.
+intro_file() {
+  local name
+  name=$(conf_get intro_video_file) || return 0
+  [[ -n $name && -f $(intro_dir)/$name ]] && printf '%s\n' "$name"
+  return 0
+}
+
+# intro_file_label imprime o video para o menu: o nome ou Random.
+intro_file_label() {
+  local name
+  name=$(intro_file)
+  printf '%s\n' "${name:-Random}"
+}
+
+# intro_set_file NOME|CAMINHO grava o video (um da pasta); vazio: ao acaso.
+# Status 1: nao e um video da pasta.
+intro_set_file() {
+  local name=${1##*/}
+  if [[ -z $1 ]]; then
+    conf_unset intro_video_file
+    return 0
+  fi
+  intro_videos | grep -qxF -- "$name" || return 1
+  conf_set intro_video_file "$name"
+}
+
+# intro_volume imprime o volume (0 a 100; 100 sem nada gravado).
+intro_volume() {
+  local v
+  v=$(conf_get intro_video_volume)
+  [[ $v =~ ^[0-9]{1,3}$ ]] && ((10#$v <= 100)) || v=100
+  printf '%s\n' "$((10#$v))"
+}
+
+# intro_set_volume 0-100 grava o volume.
+intro_set_volume() {
+  [[ $1 =~ ^[0-9]{1,3}$ ]] && ((10#$1 <= 100)) || return 1
+  conf_set intro_video_volume "$((10#$1))"
+}

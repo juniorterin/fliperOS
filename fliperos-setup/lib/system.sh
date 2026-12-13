@@ -397,6 +397,18 @@ settings_list() {
     printf 'ui_engine|System|FliperOS frontend engine|choice|%s|pygame=Classic;web=HTML themes (beta)|The FliperOS frontend drawn by the classic engine or by an HTML theme (the graphics card draws it; the themes are in Themes). If a theme does not open, the classic one opens. Counts the next time the frontend opens.\n' \
       "$value"
   fi
+  # O video antes do frontend (Setup > Frontend > Intro video).
+  printf 'intro_video|System|Intro video|choice|%s|on=On;off=Off|A video on the tube before the frontend opens; any button skips it. The videos go in the folder media/fliperos-intro of the FliperOS share.\n' \
+    "$(intro_state)"
+  opts="random=Random"
+  while IFS= read -r name; do
+    opts+=";${name//[;=|]/_}=${name//[;=|]/ }"
+  done < <(intro_videos)
+  value=$(intro_file)
+  printf 'intro_video_file|System|Intro video file|choice|%s|%s|The video that plays, or a different one of the folder each time (Random).\n' \
+    "$([[ -n $value ]] && printf '%s' "${value//[;=|]/_}" || echo random)" "$opts"
+  printf 'intro_video_volume|System|Intro video volume|number|%s|0..100:1|The sound of the intro video (0 = silent).\n' \
+    "$(intro_volume)"
   opts=$(splash_list | settings_opts)
   if [[ -n $opts ]]; then
     printf 'splash|System|Boot splash|choice|%s|%s|The picture while the cabinet boots (Setup > Splash screen, where the preview is). The boot image is rebuilt: about a minute.\n' \
@@ -465,6 +477,25 @@ settings_set() {
     usage_report)
       [[ $value == on || $value == off ]] || return 2
       usage_report_set "$value"
+      ;;
+    intro_video)
+      intro_set "$value" || return 2
+      ;;
+    intro_video_file)
+      if [[ $value == random ]]; then
+        intro_set_file ""
+        return 0
+      fi
+      while IFS= read -r name; do
+        if [[ ${name//[;=|]/_} == "$value" ]]; then
+          intro_set_file "$name"
+          return 0
+        fi
+      done < <(intro_videos)
+      return 2
+      ;;
+    intro_video_volume)
+      intro_set_volume "$value" || return 2
       ;;
     ui_engine)
       [[ $value == pygame || ($value == web && -e ${THEME_ENGINE:-$UI_ENGINE_LIB}) ]] || return 2

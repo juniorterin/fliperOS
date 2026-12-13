@@ -28,6 +28,16 @@ A frontend is the game list: it shows your games with their art and opens each o
 
 Picking a frontend also puts every games folder into it. Your favourites, play statistics and hidden games are FliperOS's own, so they are the same in the FliperOS frontend and in the web panel, whichever frontend opens at boot.
 
+### Intro video
+
+**Setup > Frontend > Intro video** plays a video on the screen before the frontend opens, whichever frontend it is (not before a single game at power on). Like the menu sounds, it has an on/off switch, the video, and a volume. It is off until you turn it on.
+
+- Put your videos (MP4, MKV, WEBM, AVI or MOV) in `~/media/fliperos-intro`, which is the folder `media/fliperos-intro` on the FliperOS network share.
+- **Video file** picks one of them. **Random video** plays a different one from the folder each time.
+- The video fills the screen without stretching, with black bars where its shape differs from the screen's.
+- Any key or button skips it.
+- The same three settings are in the web panel, under Setup > Frontend.
+
 ## Marquee and LED displays
 
 <a id="pixelcade-marquee"></a>**Pixelcade marquee:** the Pixelcade LED or LCD marquee follows the game you pick and open: [Pixelcade](Pixelcade.md).

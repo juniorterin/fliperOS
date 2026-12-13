@@ -3242,6 +3242,88 @@ class LauncherTests(Base):
         self.assertIn("roms/fightcade", self.env.out("frontends_hint fightcade"))
         self.assertEqual(self.env.out("frontends_hint pegasus"), "")
 
+    def test_intro_video_switch_file_volume_and_folder(self):
+        # Setup > Frontend > Intro video (lib/launcher.sh intro_*): como os sons
+        # do menu, ligar e desligar, o video da pasta (ou ao acaso) e o volume.
+        folder = self.env.dir / "intro"
+        env = {"FLIPEROS_INTRO_DIR": str(folder)}
+        self.assertEqual(self.env.out("intro_dir > /dev/null; intro_state; intro_file_label; intro_volume", env).split(),
+                         ["off", "Random", "100"])
+        self.assertTrue(folder.is_dir())
+        for name in ("b.mp4", "a.MKV", "notes.txt"):
+            (folder / name).write_text("")
+        self.assertEqual(self.env.out("intro_videos", env).split(), ["a.MKV", "b.mp4"])
+        # So um video da pasta; o volume de 0 a 100.
+        self.assertEqual(self.env.run("intro_set_file /outro/c.mp4", env).returncode, 1)
+        self.assertEqual(self.env.run("intro_set_volume 101", env).returncode, 1)
+        self.assertEqual(self.env.run("intro_set talvez", env).returncode, 1)
+        self.assertEqual(self.env.out("intro_set on; intro_set_file %s/b.mp4; intro_set_volume 040; "
+                                      "intro_state; intro_file_label; intro_volume" % folder, env).split(),
+                         ["on", "b.mp4", "40"])
+        conf = (self.env.etc / "fliperos.conf").read_text()
+        self.assertIn("intro_video=on\n", conf)
+        self.assertIn("intro_video_file=b.mp4\n", conf)
+        # O video apagado da pasta: volta ao acaso.
+        (folder / "b.mp4").unlink()
+        self.assertEqual(self.env.out("intro_file_label", env).strip(), "Random")
+        # O painel web: as tres chaves no --settings, gravadas pelo settings_set.
+        rows = [r for r in self.env.out("settings_list", env).splitlines() if r.startswith("intro_video")]
+        self.assertEqual([r.split("|")[0] for r in rows], ["intro_video", "intro_video_file", "intro_video_volume"])
+        self.assertIn("|random=Random;a.MKV=a.MKV|", rows[1])
+        self.assertEqual(self.env.run("settings_set intro_video_file a.MKV && settings_set intro_video off", env).returncode, 0)
+        self.assertEqual(self.env.out("intro_file_label; intro_state", env).split(), ["a.MKV", "off"])
+        self.assertEqual(self.env.run("settings_set intro_video_file nada.mp4", env).returncode, 2)
+        # A tela: o item no Setup > Frontend e a tela dele.
+        menu = (SETUP / "screens" / "setup-menu.sh").read_text()
+        screen = menu.split("screen_frontend() {")[1].split("\n}\n")[0]
+        self.assertIn('entries+=("+intro|Intro video: $(intro_file_label)")', screen)
+        self.assertIn("+intro)\n      screen_intro_video", screen)
+        self.assertIn("screen_intro_video() {", menu)
+        self.assertIn('"intro_video", "intro_video_file", "intro_video_volume"',
+                      (ROOT / "config/web/setup.js").read_text())
+
+    def test_intro_video_player_and_session(self):
+        # gui/fliperos-intro: o video escolhido, ou um ao acaso que nao repete o
+        # ultimo; cabe na tela sem esticar (4:3 no CRT, mesmo em 640x240).
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader("fliperos_intro", str(SETUP / "gui" / "fliperos-intro"))
+        spec = importlib.util.spec_from_loader("fliperos_intro", loader)
+        intro = importlib.util.module_from_spec(spec)
+        loader.exec_module(intro)
+        folder = self.env.dir / "intro"
+        folder.mkdir()
+        last = self.env.dir / "cache" / "last"
+        self.assertIsNone(intro.pick({}, str(folder), str(last)))
+        for name in ("a.mp4", "b.webm", "c.txt"):
+            (folder / name).write_text("")
+        self.assertEqual(intro.pick({"intro_video_file": "b.webm"}, str(folder), str(last)), str(folder / "b.webm"))
+        first = intro.pick({}, str(folder), str(last))
+        for _ in range(5):
+            second = intro.pick({}, str(folder), str(last))
+            self.assertNotEqual(first, second)
+            first = second
+        self.assertEqual(intro.volume({"intro_video_volume": "250"}), 100)
+        self.assertEqual(intro.volume({"intro_video_volume": "x"}), 100)
+        self.assertIn("scale=320:240:force_original_aspect_ratio=decrease", intro.fit_filter(640, 240))
+        self.assertTrue(intro.fit_filter(640, 240).endswith("scale=640:240,setsar=1"))
+        self.assertIn("scale=240:320:", intro.fit_filter(240, 320))
+        self.assertIn("scale=1920:1080:", intro.fit_filter(1920, 1080))
+        cmd = intro.command("v.mp4", 640, 240, 0)
+        self.assertNotIn("alsa", cmd)
+        self.assertIn("volume=0.50", intro.command("v.mp4", 640, 240, 50))
+        # Desligado: sai na hora, sem abrir a tela.
+        conf = self.env.dir / "fliperos.conf"
+        conf.write_text("intro_video=off\n")
+        r = subprocess.run([sys.executable, str(SETUP / "gui" / "fliperos-intro")], capture_output=True, text=True,
+                           env=dict(os.environ, FLIPEROS_CONF=str(conf), FLIPEROS_INTRO_DIR=str(folder)))
+        self.assertEqual(r.returncode, 0)
+        # A sessao toca antes do frontend, menos no jogo direto no boot.
+        session = (ROOT / "config" / "fliperos-session").read_text()
+        self.assertIn("if [[ $_name != game && -x $INTRO ]]", session)
+        self.assertLess(session.index('"$INTRO"'), session.index("case $backend in"))
+        self.assertIn("gui/fliperos-intro", (ROOT / "fliperos-rootfs.sh").read_text())
+
     def test_a_frontend_the_card_cannot_run_is_marked_not_supported(self):
         # O ES-DE pede OpenGL 3.3 ou ES 3.0 e uma Intel HD de 1a geracao so da
         # 2.1: o instalador (config/fliperos-frontend-build "unsupported") diz

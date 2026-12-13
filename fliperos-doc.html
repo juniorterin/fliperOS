@@ -3732,6 +3732,15 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <h2 id="Frontends-choosing-the-boot-frontend">Choosing the boot frontend</h2>
 <p><strong>Setup &gt; Frontend</strong> picks what opens at power on: a frontend, a single game, the disc in a drive, RetroArch's or GroovyMAME's own menu, Fightcade, the desktop, or a frontend of your own by its command. Each choice: <a href="#Setup-Games-frontend">Games Setup</a>.</p>
 <p>Picking a frontend also puts every games folder into it. Your favourites, play statistics and hidden games are FliperOS's own, so they are the same in the FliperOS frontend and in the web panel, whichever frontend opens at boot.</p>
+<h3 id="Frontends-intro-video">Intro video</h3>
+<p><strong>Setup &gt; Frontend &gt; Intro video</strong> plays a video on the screen before the frontend opens, whichever frontend it is (not before a single game at power on). Like the menu sounds, it has an on/off switch, the video, and a volume. It is off until you turn it on.</p>
+<ul>
+<li>Put your videos (MP4, MKV, WEBM, AVI or MOV) in <code>~/media/fliperos-intro</code>, which is the folder <code>media/fliperos-intro</code> on the FliperOS network share.</li>
+<li><strong>Video file</strong> picks one of them. <strong>Random video</strong> plays a different one from the folder each time.</li>
+<li>The video fills the screen without stretching, with black bars where its shape differs from the screen's.</li>
+<li>Any key or button skips it.</li>
+<li>The same three settings are in the web panel, under Setup &gt; Frontend.</li>
+</ul>
 <h2 id="Frontends-marquee-and-led-displays">Marquee and LED displays</h2>
 <p><a id="Frontends-pixelcade-marquee"></a><strong>Pixelcade marquee:</strong> the Pixelcade LED or LCD marquee follows the game you pick and open: <a href="#Pixelcade">Pixelcade</a>.</p>
 <p><a id="Frontends-zedmd-firmware-version"></a><strong>ZeDMD firmware version:</strong> the ZeDMD needs firmware 5.1.0 or newer: <a href="#ZeDMD-firmware-version">how to check and update it</a>.</p>
@@ -4041,26 +4050,26 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <p>The <a href="#FliperOS-frontend">FliperOS frontend</a> can be drawn by a <strong>theme</strong>: a folder with HTML, CSS and JavaScript that the cabinet opens in a small built-in browser (Qt WebEngine, the graphics card draws it, no desktop). Anyone can make one and share it as a <code>NAME.fliperos-theme.zip</code>. This is <strong>beta</strong>. The classic frontend stays, and it opens by itself when a theme does not.</p>
 <p>FliperOS comes with <strong>Esqueleto</strong>, the example theme: it does everything the default theme does (three views, groups, clones, filters, the game menu, transitions, letter mode, attract mode, music) in a 16-bit look of its own, with its own icons, system logos, fonts, sounds and music. It is the starting point for your own theme: it uses every part of the SDK, each explained where it is used, and its <code>README.md</code> is a tour with recipes (a palette, a background, a transition, a view, a Tab option, your own sounds and icons).</p>
 <h2 id="Themes-turning-it-on">Turning it on</h2>
-<p>The HTML themes are the default. A machine with 2 GB of memory or less opens the classic frontend instead, as the Qt WebEngine is too heavy there. <strong>Setup &gt; Frontend &gt; Themes &gt; Engine</strong> picks either one, <strong>HTML themes (beta)</strong> or <strong>Classic</strong>, on any machine. In the <a href="#Web-panel">web panel</a> it is <strong>Setup &gt; Games &gt; Themes</strong>. It counts the next time the frontend or the Matchmaker opens.</p>
-<p>The engine needs the Qt WebEngine packages. They come with the ISO and with the System Update. Without them the item says so.</p>
+<p>The HTML themes are the default. A machine with 2 GB of memory or less opens the classic frontend instead, as the Qt WebEngine is too heavy there. Choosing <strong>FliperOS frontend</strong> in <strong>Setup &gt; Frontend</strong> asks which one, <strong>HTML themes</strong> or <strong>Classic</strong> (lighter, good for machines with few resources), on any machine, and then opens the theme gallery. In the <a href="#Web-panel">web panel</a> it is <strong>Setup &gt; Games &gt; Themes</strong>. It counts the next time the frontend or the Matchmaker opens.</p>
+<p>The engine needs the Qt WebEngine packages. They come with the ISO and with the System Update. Without them the Setup skips the question: only the classic one runs.</p>
 <h2 id="Themes-installing-a-theme">Installing a theme</h2>
 <p>Any of these installs it:</p>
 <ul>
 <li><strong>Drop the zip in the <code>themes</code> folder.</strong> Over the network it is the <code>themes</code> share (<code>\\fliperos\themes</code>), or <code>~/themes</code> on the cabinet. It installs by itself in a few seconds, into <code>themes/&lt;id&gt;/</code>, and the zip goes away. A zip still being copied is left alone until it is complete.</li>
 <li><strong>Send it from the web panel</strong>, in Setup &gt; Games &gt; Themes: send or drag the zip, and it installs at once.</li>
 <li><strong>Double-click it on the <a href="#Desktop">desktop</a>.</strong></li>
-<li><strong>Setup &gt; Frontend &gt; Themes &gt; Install the themes in the themes folder now</strong> does the drop at once.</li>
+<li>The <strong>Install</strong> button of the theme gallery (<strong>Setup &gt; Frontend &gt; FliperOS frontend &gt; HTML themes</strong>) does the drop at once.</li>
 </ul>
-<p>Installing does not switch to the theme. Choose it in the frontend, in <strong>Tab &gt; Frontend options &gt; Theme</strong> (left and right go through the installed themes, button 1 switches), in <strong>Setup &gt; Frontend &gt; Themes</strong> or in the web panel. A new version of a theme replaces the old folder whole; the theme's settings stay.</p>
+<p>Installing does not switch to the theme. Choose it in the frontend, in <strong>Tab &gt; Frontend options &gt; Theme</strong> (left and right go through the installed themes, button 1 switches), in the theme gallery of <strong>Setup &gt; Frontend &gt; FliperOS frontend &gt; HTML themes</strong> (each theme with its picture, version, author and description; FliperOS first) or in the web panel. Choosing a theme there turns the HTML engine on. A new version of a theme replaces the old folder whole; the theme's settings stay.</p>
 <h2 id="Themes-the-tab-menu">The Tab menu</h2>
 <p><strong>Tab</strong> opens the FliperOS menu, and it is the same in every theme: <strong>Game options</strong> (classify, rename, scrape, hide and delete the game), <strong>Theme options</strong> and <strong>Frontend options</strong> (the theme, clones, folders, hidden games, controls, sounds, the power button, commercial mode and the minutes per coin), with the same screens behind them. Only the lines of <strong>Theme options</strong> change from one theme to another: each theme lists its own.</p>
 <h2 id="Themes-theme-options">Theme options</h2>
 <p>Each theme has its own options, in <strong>Tab &gt; Theme options</strong>, kept for that theme: in the default theme, <strong>View</strong> (list, full screen or grid), <strong>Transition</strong> (the animation of each view) and <strong>Theme sounds</strong>. With <strong>Theme sounds</strong> on (the default), the sounds the theme brings play instead of the ones in <strong>Tab &gt; Frontend options &gt; Frontend sounds</strong>, and its music instead of the frontend music; the volume of each sound is still the one set there. Frontend sounds shows the sounds the theme is replacing (THEME: and the file name). A theme without sounds of its own says NONE.</p>
 <p>A zip that is refused stays in the folder with a <code>NAME.fliperos-theme.zip.erro.txt</code> beside it, saying why (in Portuguese and English). The web panel shows the reason too, with a button to remove the zip. A refused zip is not tried again until it changes.</p>
-<p>To uninstall, delete the theme's folder in <code>themes</code>, or use <strong>Delete a theme</strong> in the Setup or the web panel. The themes that come with FliperOS cannot be deleted.</p>
+<p>To uninstall, delete the theme's folder in <code>themes</code>, or use the <strong>Delete</strong> button of the theme gallery or the web panel. The themes that come with FliperOS cannot be deleted.</p>
 <h2 id="Themes-making-a-theme">Making a theme</h2>
 <p><strong>New to themes?</strong> The <a href="#Theme-tutorial">Theme tutorial</a> builds a handheld-style theme from an empty folder, step by step: a home screen of systems with a SETTINGS gear, and the games in a row of pictures.</p>
-<p>The quickest start: <strong>Setup &gt; Frontend &gt; Themes &gt; Copy a theme to make your own</strong>, pick Esqueleto and give it a name. The copy goes to <code>themes/&lt;your-name&gt;/</code>, and you can edit it over the network with any text editor. Choose it in the same menu.</p>
+<p>The quickest start: the <strong>Copy</strong> button of the theme gallery (<strong>Setup &gt; Frontend &gt; FliperOS frontend &gt; HTML themes</strong>), pick Esqueleto and give it a name. The copy goes to <code>themes/&lt;your-name&gt;/</code>, and you can edit it over the network with any text editor. Choose it in the same gallery.</p>
 <p>While your theme is on screen, <strong>saving a file reloads it</strong> on the cabinet in a few seconds, at the same place in the list.</p>
 <h3 id="Themes-the-theme-simulator">The theme simulator</h3>
 <p><strong>Web panel &gt; Setup &gt; Games &gt; Themes &gt; Theme simulator</strong> opens a theme on a PC, with made-up games, and its files in an editor:</p>
@@ -4114,6 +4123,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
   &quot;vertical&quot;: false,
   &quot;sounds&quot;: { &quot;move&quot;: &quot;snd/move.wav&quot; },
   &quot;music&quot;: [&quot;music/a.ogg&quot;],
+  &quot;music_loop&quot;: false,
   &quot;preview&quot;: &quot;preview.png&quot;,
   &quot;description&quot;: { &quot;en&quot;: &quot;Bright and loud.&quot;, &quot;pt&quot;: &quot;Claro e barulhento.&quot; }
 }
@@ -4159,6 +4169,10 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <td>Background music: with <strong>Theme sounds</strong> on, the folder of these files plays instead of the frontend music.</td>
 </tr>
 <tr>
+<td><code>music_loop</code></td>
+<td><code>true</code>: the track that starts plays over and over (a theme with one looping song), and the <code>music</code> event, the NOW PLAYING bar, comes only once, not each time it starts again. Default <code>false</code>: one track after another, NOW PLAYING for each.</td>
+</tr>
+<tr>
 <td><code>preview</code></td>
 <td>A picture of the theme (PNG, JPEG, GIF or WebP, ideally 320x240), shown in the web panel.</td>
 </tr>
@@ -4175,6 +4189,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <li><strong>Only web files:</strong> html, css, js, json, txt, md, png, jpg, gif, webp, svg, ico, bmp, ttf, otf, woff, woff2, wav, ogg, mp3, opus, flac, webm and mp4. Hidden files and folders (<code>.git</code>) are left out. No links, no passwords on the zip.</li>
 <li><strong>Up to 300 MB and 4000 files.</strong></li>
 <li><strong>The browser is Chromium 87</strong> (Qt 5.15). Modern JavaScript works (modules, async, classes). These CSS features do <strong>not</strong>: <code>:has()</code>, <code>aspect-ratio</code>, container queries and nested CSS.</li>
+<li><strong>The controls guide shows the person's own buttons.</strong> Wherever the theme shows a button (the guide, a footer, a hint), it draws it as the person set up the cabinet, read from <code>fliperos.controls()</code> (see <a href="#Themes-sound-settings-and-news">Sound, settings and news</a>): the panel or the joypad in use (<code>kind</code>), the panel layout chosen (<code>panel</code>, <code>count</code>) with each button in its place (<code>where</code>, from Buttons layout), the button each function is on (<code>binds</code>, from Frontend controls) and, on a joypad, its drawing and names (<code>pad</code>, <code>joy_names</code>, <code>roles</code>). Never a fixed picture or a fixed "B1": the person who moved START or uses a 4-button panel sees the guide of their cabinet. Read it again after the Tab menu closes (Frontend controls may have changed it).</li>
 <li><strong>Call <code>fliperos.ready()</code> within 8 seconds</strong> of opening. Without it FliperOS thinks the theme is broken and opens the next one: your choice, then the default, then the classic frontend.</li>
 </ul>
 <h3 id="Themes-your-screens-your-way">Your screens, your way</h3>
@@ -4251,7 +4266,7 @@ fliperos.input.on(ev =&gt; {
 </tr>
 <tr>
 <td><code>radar</code></td>
-<td>The SONAR, FliperOS's online radar (the frontend's bridge to the Matchmaker): <code>available</code>, <code>on</code>, <code>lit</code> (the online ids of the games someone is playing online now) and <code>notice</code> (a party opened in one of the person's favourites, or <code>null</code>); the <code>radar</code> event brings it again when it changes. The default theme draws the gloves on the games that play online and the notice bar; FliperOS reads START held on the notice and opens the Matchmaker in that party</td>
+<td>The SONAR, FliperOS's online radar (the frontend's bridge to the Matchmaker): <code>available</code>, <code>on</code>, <code>lit</code> (the online ids of the games someone is playing online now) and <code>notice</code> (a party opened in one of the person's favourites, or <code>null</code>); the <code>radar</code> event brings it again when it changes. FliperOS asks the question and draws the notice bar over any theme (see <a href="#Themes-the-sonar">The SONAR</a>); FliperOS reads START held on the notice and opens the Matchmaker in that party. The default theme also draws gloves on the games that play online</td>
 </tr>
 <tr>
 <td><code>controls_first</code></td>
@@ -4498,6 +4513,15 @@ const was = boot.state;   // what the provider returned last time
 <p>With <code>game: null</code> (a home screen, a settings icon, a system without games) the menu opens on Frontend options. The Game options lines are still listed at the top, but do nothing, as in the classic frontend in a system without games. FliperOS puts <strong>Theme sounds</strong> after your lines.</p>
 <p><code>fliperos.menu.controls()</code> opens <strong>Frontend controls</strong> by itself (the same screen as the menu's FRONTEND CONTROLS): what each panel control, joypad button and key does, the game shortcuts (EXIT GAME, EMULATOR MENU, OSD MENU) and the guide's layout. While it is open, FliperOS reads the controls and the keyboard (the next one pressed is the one picked) and the menu draws what it sends in the <code>controls</code> event <code>{screen}</code> (<code>{overlay, ov, view}</code>; on leaving, <code>screen: null</code> and <code>leave</code>: <code>"options"</code> or <code>"guide"</code>). When it closes, <code>r.controls</code> is <code>true</code> and <code>r.guide</code> says to show the guide now (the first time). Read <code>fliperos.controls()</code> again afterwards: the guide may have changed.</p>
 <p>With the SONAR on, the game menu has an <strong>ONLINE</strong> tile after PLAY on the games that play online: PARTY, or a DUEL first to N on the games with a versus scoreboard; the Matchmaker opens already playing, waiting for someone, and your page comes back when it closes. The menu's <strong>SONAR</strong> row (FRONTEND OPTIONS) turns it on and off.</p>
+<h3 id="Themes-the-sonar">The SONAR</h3>
+<p>FliperOS asks <strong>TURN ON THE SONAR?</strong> each time the frontend opens on a cabinet with a network, 2 s after <code>fliperos.ready()</code> (after the Tab menu closes, if it is open). While the SONAR is on, a notice bar at the bottom of the screen shows when a party opens in one of the person's favourites (or a cabinet on the local network opens one); START held on it joins. FliperOS draws both on its own layer over the page (the bar not while the Tab menu or a FliperOS screen is open), with the same text in every theme: a theme cannot change them or hide them.</p>
+<p><strong>The order at the start.</strong> The question never comes over something the person has to read first. In the default theme the order is: Frontend controls (the first time), the controls guide, then the SONAR question, then the NOW PLAYING of the music. FliperOS's own Frontend controls (<code>fliperos.menu.controls()</code>) is waited for by itself. If your theme opens something of its own at the start (its controls guide, a welcome screen), hand FliperOS a promise that resolves when it closes, right after <code>fliperos.ready()</code>: <code>fliperos.sonar.after(guideClosed)</code>. The question comes only after every promise handed in. Esqueleto does it with its CONTROLS page: <code>fliperos.sonar.after(openControls())</code>.</p>
+<p>The SONAR in your interface, on a button press (hide it where <code>boot.radar.available</code> is false):</p>
+<ul>
+<li><strong>A button or link:</strong> <code>await fliperos.sonar.open()</code> shows FliperOS's question at any time (YES turns it on, NO off) and gives <code>{on}</code>.</li>
+<li><strong>A toggle:</strong> <code>await fliperos.sonar.set(on)</code> turns it on or off at once and gives the new state (<code>{available, on, ...}</code>, also in the <code>radar</code> event). Draw the toggle as you like; Esqueleto has <strong>SONAR: ON/OFF</strong> at the end of its game menu.</li>
+</ul>
+<p><strong>Without the question at the start.</strong> A theme with a SONAR toggle or button may leave out the question at the start: <code>fliperos.sonar.startup = false</code> before <code>fliperos.ready()</code>. Only then: the toggle or button must be on a screen the person reaches without knowing about it (the home screen, the game menu, a settings screen), or the person never finds the SONAR. The Tab menu's SONAR row is always there too.</p>
 <p><code>fliperos.menu.game({game})</code> is the game menu, for button 1 on a game: the same in every theme (PLAY, FAVOURITE, ACHIEVEMENTS and MORE, with the game's page and its achievements list). When it closes, <code>r.action</code> is <code>"play"</code> if the game was chosen, and <code>r.frame</code> a picture of the menu at that moment: the animation of opening the game is yours (the default theme turns the TV off over its screen and the menu; Esqueleto grows into the picture and goes dark), and then you call <code>fliperos.launch(id)</code>. <code>r.favourite</code> says the star changed.</p>
 <p>Values that fit side by side are shown as chips, the others as one chip with arrows. When the menu closes, <code>r.refresh</code> says the games changed (hidden, renamed, deleted, classified: read them again, on <code>r.keep</code>), <code>r.changed</code> your options that changed (<code>{key: value}</code>), <code>r.frontend</code> the Frontend options that changed (<code>clones</code>, <code>folders</code>...), <code>r.action</code> the action line chosen and <code>r.say</code> a message still running (<code>[text, seconds]</code>), to show it yourself. <strong>Theme sounds</strong> and the theme switch come with the menu.</p>
 <p>The other two arguments of <code>menu.open</code>: <code>onLeave()</code> runs just before the person switches to another theme from the menu (keep your settings there), and <code>background(surface, t)</code> draws behind the full pages (Classify, Rename) on the menu's canvas; without it they get a dark background.</p>
@@ -4804,7 +4828,7 @@ const was = boot.state;   // what the provider returned last time
 <ul>
 <li>The page's errors and <code>fliperos.log</code> lines are in <code>/opt/fliperos/logs/fliperos-ui.log</code> (the <a href="#Web-panel">web panel</a> shows the logs). The browser's own messages are in <code>fliperos-ui-shell.log</code>.</li>
 <li>A theme that does not call <code>fliperos.ready()</code> in 8 seconds, or crashes three times, is skipped until the frontend opens again: the next theme in line opens and a message says why.</li>
-<li>If the HTML engine itself does not start, the classic frontend opens. <strong>Setup &gt; Frontend &gt; Themes &gt; Engine &gt; Classic</strong> turns the HTML themes off.</li>
+<li>If the HTML engine itself does not start, the classic frontend opens. <strong>Setup &gt; Frontend &gt; FliperOS frontend &gt; Classic</strong> turns the HTML themes off.</li>
 </ul>
 <h1 id="Theme-tutorial">Theme tutorial</h1>
 <p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/docs/img/wiki/theme-tutorial-home.webp" width="480" alt="The Pocket theme: the systems in a column, a gear for the settings and the system's logo"></p>
@@ -4820,7 +4844,7 @@ const was = boot.state;   // what the provider returned last time
 <p>Some things are the same in every theme, and the theme only opens them: the <strong>Tab menu</strong> (game, theme and frontend options), the <strong>game menu</strong> (PLAY, FAVOURITE, ACHIEVEMENTS, +) and <strong>FliperOS's own screens</strong> (the link's waiting room, a disc being read). Holding Esc on a keyboard for 3 seconds always leaves the frontend, whatever the theme does.</p>
 <h2 id="Theme-tutorial-before-you-start">Before you start</h2>
 <ul>
-<li><strong>Turn the HTML themes on</strong>: <strong>Setup &gt; Frontend &gt; Themes &gt; Engine &gt; HTML themes (beta)</strong>.</li>
+<li><strong>Turn the HTML themes on</strong>: <strong>Setup &gt; Frontend &gt; FliperOS frontend &gt; HTML themes</strong>.</li>
 <li><strong>Find the themes folder</strong>: the <code>themes</code> share on the network (<code>\\fliperos\themes</code>), or <code>~/themes</code> on the cabinet. Each theme is one folder in it.</li>
 <li><strong>To try it on a PC</strong> instead, use <strong>Web panel &gt; Setup &gt; Games &gt; Themes &gt; Theme simulator</strong>: it runs a theme with made-up games, and a controller under it (arrows, Enter for button 1, Backspace for button 2, Tab).</li>
 </ul>
@@ -5134,7 +5158,7 @@ function drawFlow(s) {
 <p>Each kind of screen also has fields of its own (the seats of the waiting room, the tiles of a disc), for a theme that wants to draw them better: see <a href="#Themes-link-party-and-physical-media">Link, party and physical media</a>.</p>
 <h2 id="Theme-tutorial-try-it-then-share-it">Try it, then share it</h2>
 <ul>
-<li><strong>On the cabinet</strong>: choose Pocket in <strong>Tab &gt; Frontend options &gt; Theme</strong> (left and right, then button 1), or in <strong>Setup &gt; Frontend &gt; Themes</strong>.</li>
+<li><strong>On the cabinet</strong>: choose Pocket in <strong>Tab &gt; Frontend options &gt; Theme</strong> (left and right, then button 1), or in <strong>Setup &gt; Frontend &gt; FliperOS frontend &gt; HTML themes</strong>.</li>
 <li><strong>In the theme simulator</strong>: pick Pocket. Its switches show the cases you cannot easily make on purpose: games without pictures, a vertical monitor, another cabinet on the network, each FliperOS screen.</li>
 <li><strong>To share it</strong>, zip the <code>pocket</code> folder (right-click, compress), or run <code>/opt/fliperos/bin/fliperos-theme pack ~/themes/pocket</code> on the cabinet, which also checks it the way the installer does. Anyone installs it by dropping the zip in their <code>themes</code> folder.</li>
 </ul>
@@ -5169,7 +5193,7 @@ function drawFlow(s) {
 </tr>
 <tr>
 <td>A complete theme to learn from</td>
-<td>Esqueleto: copy it in <strong>Setup &gt; Frontend &gt; Themes &gt; Copy a theme to make your own</strong> and read its <code>README.md</code>, a tour with recipes</td>
+<td>Esqueleto: copy it in the <strong>Copy</strong> button of <strong>Setup &gt; Frontend &gt; FliperOS frontend &gt; HTML themes</strong> and read its <code>README.md</code>, a tour with recipes</td>
 </tr>
 <tr>
 <td>Claude to write it with you</td>
@@ -38383,7 +38407,7 @@ More players than one cabinet has controls, on 2 to 4 cabinets: RetroArch's net 
 <h2 id="Matchmaker-the-sonar">The sonar</h2>
 <p>The sonar is the frontend's bridge to the Matchmaker, for casual players who want a simple match online without leaving the <a href="#FliperOS-frontend">FliperOS frontend</a>. The frontend asks, every time it opens with the internet (after the controls guide): <strong>TURN ON THE SONAR?</strong> With YES, while you play from the frontend the cabinet is on the Matchmaker's server: whoever is online sees the game you are playing and can come in. Duels by swiping cards, the lobby and the rest are in the Matchmaker itself.</p>
 <ul>
-<li>A party (or a duel) opening in one of your favourites shows a bar at the bottom: <strong>DUEL IN A FAVOURITE</strong> (a game with a scoreboard) or <strong>PARTY IN A FAVOURITE</strong>, with who opened it and the game. In the frontend and over the game (the on-screen menu draws it). <strong>Hold START for 3 seconds</strong>: a line fills up, the game you were playing closes and the Matchmaker opens straight in that party. Back from it, you are in the frontend again.</li>
+<li>A party (or a duel) opening in one of your favourites shows a bar at the bottom: <strong>DUEL IN A FAVOURITE</strong> (a game with a scoreboard) or <strong>PARTY IN A FAVOURITE</strong>, with who opened it and the game. With few people online the sonar tells you of more than your favourites: up to 10 online, a party in any game you have (<strong>PARTY ONLINE</strong>); up to 29, a game of the same genre as one of your favourites (<strong>FIGHTER PARTY</strong>, for example); from 30 on, only your favourites. In the frontend and over the game (the on-screen menu draws it). <strong>Hold START for 3 seconds</strong>: a line fills up, the game you were playing closes and the Matchmaker opens straight in that party. Back from it, you are in the frontend again.</li>
 <li>While the sonar is on, a game that plays online has <strong>gloves</strong> on the right in the list (only on the parent's row): grey, or red and blue when someone online is in that game.</li>
 <li>The game menu has <strong>ONLINE</strong> after PLAY (on the parent and on its clones), with how many are on the sonar in that game. In a game with a scoreboard it asks <strong>PARTY</strong> or <strong>DUEL</strong>; on DUEL, up and down choose the first to (FREE, FT3 to FT15). The Matchmaker opens, joins an open party of that game in the same mode (party, or a duel in the same FT) or opens yours, and you are already playing while you wait. When the match ends, or you close the waiting game, you are back in the frontend.</li>
 <li>Turn it off or on in <strong>Tab &gt; SONAR</strong>, or in the game with the <a href="#On-screen-menu">on-screen menu</a> (<strong>Sonar</strong>).</li>

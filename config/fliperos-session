@@ -122,6 +122,24 @@ sudo -n /usr/local/bin/fliperos-setup --session-start "$choice" > /dev/null 2>&1
 # Tela limpa e sem cursor ate o launcher assumir o monitor.
 printf '\e[H\e[2J\e[?25l'
 
+# O video de abertura (Setup > Frontend > Intro video, gui/fliperos-intro):
+# antes de qualquer frontend, menos o jogo direto no boot, que quer abrir
+# logo. Direto no KMS, sem o fliperos-kms-run (o marquee, as saidas e a nuvem
+# de la sao de jogo), com o SDL do KMS que devolve o modo ao fechar, como o
+# frontend do FliperOS. Qualquer botao pula; sem video, sai na hora.
+INTRO=${FLIPEROS_INTRO:-/usr/local/lib/fliperos-setup/gui/fliperos-intro}
+if [[ $_name != game && -x $INTRO ]] &&
+  grep -qx 'intro_video=on' "${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}" 2> /dev/null; then
+  sdl=()
+  kms_sdl=${FLIPEROS_SDL2_KMS:-/usr/local/lib/fliperos/sdl2-kms}
+  [[ -f $kms_sdl/libSDL2-2.0.so.0 ]] && sdl=("LD_LIBRARY_PATH=$kms_sdl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
+  intro_log=$LOGS/fliperos-intro.log
+  { : >> "$intro_log"; } 2> /dev/null || intro_log=/dev/null
+  env "${sdl[@]}" SDL_VIDEODRIVER=kmsdrm SDL_AUDIODRIVER=alsa "$INTRO" >> "$intro_log" 2>&1 || true
+  python3 -c 'import termios; termios.tcflush(0, termios.TCIFLUSH)' 2> /dev/null
+  printf '\e[H\e[2J\e[?25l'
+fi
+
 case $backend in
   kms)
     case $_name in
