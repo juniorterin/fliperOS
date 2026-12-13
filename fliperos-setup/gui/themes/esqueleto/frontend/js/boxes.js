@@ -70,6 +70,10 @@ export async function openGameMenu(g) {
   const items = await fliperos.menu.items(g);     // PLAY, FAVOURITE, ACHIEVEMENTS, MORE
   // With another cabinet on the network: JOIN, NEW, LOCAL LINK PLAY or LOCAL PARTY PLAY after PLAY (js/link.js).
   items.splice(1, 0, ...(await linkItems(g)));
+  // The SONAR (FliperOS's online radar): its question again, on or off. Only
+  // where the cabinet has it.
+  const radar = S.radar;
+  if (radar && radar.available) items.push({ kind: "sonar", label: radar.on ? "SONAR: ON" : "SONAR: OFF" });
   if (game() !== g || S.box) return;
   ctx = { items, at: 0, busy: false, game: g };
   show("ctx", g.title);
@@ -81,7 +85,7 @@ export async function openGameMenu(g) {
 function drawCtx(spin) {
   const g = ctx.game;
   const icon = it => (it.icon ? it.icon : it.kind === "fav" ? (g.favourite ? "unfav" : "fav") : it.kind === "cheevos" ? "cheevos"
-    : it.kind === "play" ? "play" : "more");
+    : it.kind === "play" ? "play" : it.kind === "sonar" ? "sonar" : "more");
   const label = it => (it.icon ? linkLabel(it) : it.kind === "fav" ? (g.favourite ? "UNFAVOURITE" : "FAVOURITE") : up(it.label));
   fillList($("ctx").querySelector(".box-list"), ctx.items.map(it => [icon(it), label(it)]), ctx.at);
   if (spin) {
@@ -134,6 +138,9 @@ function ctxAct(a) {
       else if (item.kind === "cheevos") hide(() => openAchievements(g));
       else if (item.icon && item.kind === "closed") { li.classList.remove("press"); notice(up(item.label)); }
       else if (item.icon) hide(() => linkPick(g, item));
+      else if (item.kind === "sonar") {
+        hide(() => fliperos.sonar.open().then(r => notice(r.on ? "SONAR ON" : "SONAR OFF")).catch(() => {}));
+      }
       else hide(() => openPage(g));
     }, 180);
   }

@@ -160,6 +160,31 @@
   // event keeps boot.radar up to date.
   let sonarSpec = null, sonarFlow = false, sonarAsked = false;
   const sonarDefault = () => !!(boot && boot.theme && boot.theme.id === "fliperos");
+  const sonarOn = () => !!(boot && boot.radar && boot.radar.on);
+  // The question: at the start only if FliperOS still has it to ask (force
+  // false); from the theme's button (sonar.open), always. It waits for the
+  // Tab menu to close.
+  async function sonarQuestion(force) {
+    const idle = async () => { while (fliperos._menuInput) await new Promise(r => setTimeout(r, 300)); };
+    await idle();
+    if (force) {
+      if (!(boot && boot.radar && boot.radar.available)) return { asked: false, on: false };
+    } else {
+      let yes = false;
+      try { yes = await call("radar", { op: "ask" }); } catch (e) { yes = false; }
+      if (!yes) return { asked: false, on: sonarOn() };
+      await idle();
+    }
+    fliperos._menuInput = () => {};
+    try {
+      await loadMenu();
+    } catch (e) {
+      fliperos._menuInput = null;
+      throw e;
+    }
+    const r = await window.FliperOSMenu.sonar(fliperos, {});
+    return { asked: true, on: r && r.sonar != null ? !!r.sonar : sonarOn() };
+  }
   function sonarHeard(name, data) {
     if (!boot || !data) return;
     if (name === "flow") sonarFlow = !!data.screen;
@@ -367,11 +392,10 @@
       readySent = true;
       // The Tab menu loads before it is asked for (it opens at once on the first Tab).
       setTimeout(() => loadMenu().catch(() => {}), 1500);
-      // The SONAR's question, for a theme that does not ask it by itself
-      // (sonar.question = false: it calls sonar.ask() at its moment). FliperOS
-      // says whether it is still to be asked.
+      // The SONAR's question at the start, in every theme (the default one asks
+      // it itself, after its guide): FliperOS says whether it is still to be asked.
       setTimeout(() => {
-        if (fliperos.sonar.question && !sonarAsked && !sonarDefault()) fliperos.sonar.ask().catch(() => {});
+        if (!sonarAsked && !sonarDefault()) { sonarAsked = true; sonarQuestion(false).catch(() => {}); }
       }, 2000);
       sonarNotice();
       return call("ready");
@@ -592,33 +616,17 @@
 
     /* The SONAR (FliperOS's online radar, the frontend's bridge to the
      * Matchmaker; its state is boot.radar and the radar event). FliperOS asks
-     * "TURN ON THE SONAR?" once and shows the notice bar of a party (START held
-     * joins it) by itself, over any theme, with its own text: a theme does not
-     * draw them. The theme only picks WHEN the question comes: question =
-     * false before ready(), and it calls ask() when it suits it (after its
-     * guide, say); otherwise FliperOS asks 2 s after ready(). ask() waits for
-     * the Tab menu to close, shows the question if FliperOS still has it to
-     * ask and gives {asked, on}. */
+     * "TURN ON THE SONAR?" at the start (2 s after ready(), each time the
+     * frontend opens with a network, as the classic one) and shows the notice bar of a party (START held joins
+     * it) by itself, over any theme, with its own text: a theme can neither
+     * draw them, change them nor skip the question. open() is for the theme's
+     * own SONAR button or link: it shows the same question at any time (YES
+     * turns it on, NO off) and gives {on}. The Tab menu's SONAR row turns it
+     * on and off too. */
     sonar: {
-      question: true,
-      async ask() {
-        if (sonarDefault()) return { asked: false, on: !!(boot && boot.radar && boot.radar.on) };
-        sonarAsked = true;
-        while (fliperos._menuInput) await new Promise(r => setTimeout(r, 300));
-        const on = () => !!(boot && boot.radar && boot.radar.on);
-        let yes = false;
-        try { yes = await call("radar", { op: "ask" }); } catch (e) { yes = false; }
-        if (!yes) return { asked: false, on: on() };
-        while (fliperos._menuInput) await new Promise(r => setTimeout(r, 300));
-        fliperos._menuInput = () => {};
-        try {
-          await loadMenu();
-        } catch (e) {
-          fliperos._menuInput = null;
-          throw e;
-        }
-        const r = await window.FliperOSMenu.sonar(fliperos, {});
-        return { asked: true, on: !!(r && r.sonar) };
+      async open() {
+        const r = await sonarQuestion(true);
+        return { on: r.on };
       },
     },
 

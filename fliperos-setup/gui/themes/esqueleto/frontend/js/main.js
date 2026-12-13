@@ -281,6 +281,8 @@ fliperos.start().then(async boot => {
   const keepId = (boot.returned && boot.returned.id) || saved.id || S.settings.game;
   S.net = boot.link || null;
   S.devices = boot.media || [];
+  S.radar = boot.radar || null;
+  fliperos.on("radar", st => { S.radar = st; });
   await openSystem(Math.max(0, S.cats.findIndex(c => c.key === keepCat)), keepId);
   await refreshMarks();
   drawFlow(boot.flow);
@@ -291,15 +293,12 @@ fliperos.start().then(async boot => {
   if (boot.returned && boot.returned.message) notice(boot.returned.message);
   // The first screen is drawn: FliperOS stops waiting (without this, in 8 s
   // it opens the default theme instead).
-  // The SONAR (the online radar): FliperOS would ask "TURN ON THE SONAR?" by
-  // itself after ready(); this theme asks it after its controls page. The
-  // question and the notice bar (a party in a favourite, START held joins
-  // it) are FliperOS's: the same text in every theme.
-  fliperos.sonar.question = false;
+  // (FliperOS asks "TURN ON THE SONAR?" by itself 2 s after this and shows its
+  // notice bar, the same in every theme; this theme's SONAR line in the game
+  // menu opens the question again: boxes.js, fliperos.sonar.open.)
   fliperos.ready();
   // The controls guide, the first time the frontend opens (not after a game).
-  if (boot.first && !boot.returned) openControls().then(() => fliperos.sonar.ask()).catch(() => {});
-  else fliperos.sonar.ask().catch(() => {});
+  if (boot.first && !boot.returned) openControls();
   setInterval(tick, 1000);
   // Where the person is, for the next time (this theme's own settings).
   setInterval(() => {

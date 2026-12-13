@@ -110,7 +110,7 @@
         sdk.call("radar", { op: "tile", id: g.id }).then(t => { if (m && t && t.gid) m.online_tile = t; }).catch(() => {});
       }
     } else if (opts.kind === "sonar") {
-      // (fliperos.sonar.ask: the SONAR's question, for a theme that does not draw it)
+      // (the SONAR's question, FliperOS's in every theme: at the start and from fliperos.sonar.open)
       m.overlay = "radarask";
       m.ov = { sel: 0 };
     } else if (opts.kind === "controls") {
