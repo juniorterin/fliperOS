@@ -122,6 +122,14 @@ buttons_apply() {
   buttons_save "$BUTTONS_MAP"
 }
 
+# buttons_apply_bg: o buttons_apply sem esperar (~1 s no i7-870 gravando em todos
+# os emuladores). Para a troca de vaga no Map controllers, que volta na hora a
+# lista; o lock do buttons_save poe as gravacoes em fila.
+buttons_apply_bg() {
+  [[ -s $BUTTONS_MAP ]] || return 0
+  (buttons_save "$BUTTONS_MAP" || log_info "botoes: a gravacao em segundo plano falhou") < /dev/null > /dev/null 2>&1 &
+}
+
 # buttons_set_player INDICE JOGADOR: o jogador do controle (1 a 8; "-" nenhum; auto,
 # so Bluetooth: o proximo livre). Imprime ok ou error=unmapped (sem mapa nao ha o
 # que pôr num jogador) ou error=no-device. Quem tinha o jogador fica sem.
@@ -264,11 +272,16 @@ buttons_used() {
 # fliperos e o joystickprovider sdljoy, em que o MAME numera os botoes como o
 # SDL, na ordem do aparelho.
 buttons_save() {
-  FLIPEROS_BUTTONS_MAP=$BUTTONS_MAP FLIPEROS_BUTTONS_BT_MAP=$BUTTONS_BT_MAP \
-    "$BUTTONS" save "$1" >> "$FLIPEROS_LOG" 2>&1 || return 1
-  ini_set "$MAME_INI" ctrlr fliperos
-  ini_set "$MAME_INI" joystickprovider sdljoy
-  log_info "botoes gravados: $(awk '{ print $1 }' "$1" | sort -u | wc -l) jogador(es)"
+  # Uma gravacao por vez (a do buttons_apply_bg pode estar rodando): o lock ao
+  # lado do mapa.
+  (
+    flock 9
+    FLIPEROS_BUTTONS_MAP=$BUTTONS_MAP FLIPEROS_BUTTONS_BT_MAP=$BUTTONS_BT_MAP \
+      "$BUTTONS" save "$1" >> "$FLIPEROS_LOG" 2>&1 || exit 1
+    ini_set "$MAME_INI" ctrlr fliperos
+    ini_set "$MAME_INI" joystickprovider sdljoy
+    log_info "botoes gravados: $(awk '{ print $1 }' "$1" | sort -u | wc -l) jogador(es)"
+  ) 9> "$1.lock"
 }
 
 # buttons_attract poe o controle do mapa no input_map do Attract-Mode Plus.

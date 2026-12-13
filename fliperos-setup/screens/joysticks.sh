@@ -276,7 +276,9 @@ screen_controllers_map() {
     # "assign:VAGA:INDICE": a GUI viu um controle segurado num cartao (a barra encheu).
     if [[ $choice == assign:* ]]; then
       IFS=: read -r _ last index <<< "$choice"
-      screen_controller_slot "$last" "$index"
+      # A linha do controle ja esta na lista desta volta: sem consultar de novo.
+      line=$(printf '%s\n' "${devices[@]}" | awk -F'|' -v i="$index" '$1 == i { print; exit }')
+      screen_controller_slot "$last" "$index" "$line"
     elif [[ $choice =~ ^[0-9]+$ ]]; then
       screen_controller_slot "$choice"
     fi
@@ -289,8 +291,25 @@ screen_controllers_map() {
 # pronto (sem mapa ou sem visual) o menu dele abre, para configurar; pronto, fica na lista. Sem INDICE, uma vaga com controle abre o menu dele; uma vazia,
 # no Setup em texto (sem a barra), pede para apertar um botao do controle que sera esse player. Um
 # controle sem mapa nao toma a vaga sem ser configurado: oferece o tipo, o layout e o mapeamento.
+# A tela das vagas passa a linha do controle segurado (LINHA, o terceiro argumento):
+# pronto (mapa e visual), ele so toma a vaga e grava em segundo plano, e a lista
+# volta na hora (consultar e gravar levava ~3 s no i7-870).
 screen_controller_slot() {
   local n=$1 title="Player $1" line="" index guid name bus player visual mapped got rc=0 found out
+  if [[ ${2:-} =~ ^[0-9]+$ && -n ${3:-} ]]; then
+    IFS='|' read -r index guid name bus player visual mapped <<< "$3"
+    if [[ $index == "$2" && $mapped == 1 && -n $visual ]]; then
+      if [[ $player != "$n" ]]; then
+        out=$(buttons_set_player "$index" "$n") || true
+        if [[ $out != ok ]]; then
+          ui_msg "$title" "$(ui_bad "Could not change the player.")" "Details in $FLIPEROS_LOG."
+          return 0
+        fi
+        buttons_apply_bg
+      fi
+      return 0
+    fi
+  fi
   line=$(buttons_devices | awk -F'|' -v p="$n" '$5 == p { print; exit }')
   # P1 e P2 do encoder de teclado: o menu dele, nao ha controle para apertar.
   if [[ -z $line ]] && ((n <= 2)) && buttons_keyboard_on; then

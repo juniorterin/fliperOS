@@ -15336,6 +15336,27 @@ class ControllerScreensTests(Base):
         calls = self.slot("screen_controller_slot 3 1")
         self.assertEqual(calls.splitlines(), ["set 1 3", "apply"])
 
+    def test_the_slots_screen_passes_the_line_and_a_ready_controller_does_not_wait(self):
+        # Com a linha da tela das vagas: nem consulta a lista nem espera a gravacao (~3 s no i7-870).
+        ready = "1|g1|Pad|usb||pad:xbox|1"
+        calls = self.slot("buttons_devices() { echo list >> $log; }\n"
+                          "buttons_apply_bg() { echo apply-bg >> $log; }\n"
+                          "screen_controller_slot 3 1 '%s'" % ready)
+        self.assertEqual(calls.splitlines(), ["set 1 3", "apply-bg"])
+        # Ja era dele: nada.
+        calls = self.slot("buttons_apply_bg() { echo apply-bg >> $log; }\n"
+                          "screen_controller_slot 3 1 '1|g1|Pad|usb|3|pad:xbox|1'")
+        self.assertEqual(calls, "")
+        # Sem mapa: o caminho de sempre (gravar esperando e abrir o menu dele).
+        calls = self.slot("buttons_apply_bg() { echo apply-bg >> $log; }\n"
+                          "screen_controller_slot 3 1 '1|g1|Pad|usb||pad:xbox|0'", pad="1|g1|Pad|usb||pad:xbox|0")
+        self.assertEqual(calls.splitlines(), ["set 1 3", "apply", "menu 1|g1|Pad|usb||pad:xbox|0"])
+        src = (SETUP / "screens/joysticks.sh").read_text()
+        self.assertIn('screen_controller_slot "$last" "$index" "$line"', src)
+        lib = (SETUP / "lib/buttons.sh").read_text()
+        self.assertIn('  ) 9> "$1.lock"\n}', lib)
+        self.assertIn('(buttons_save "$BUTTONS_MAP" || log_info', lib)
+
     def test_a_controller_without_mapping_or_visual_opens_its_menu_to_be_set_up(self):
         calls = self.slot("screen_controller_slot 3 1", pad="1|g1|Pad|usb||pad:xbox|0")
         self.assertEqual(calls.splitlines(), ["set 1 3", "apply", "menu 1|g1|Pad|usb||pad:xbox|0"])
