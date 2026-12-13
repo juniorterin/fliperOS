@@ -3794,13 +3794,35 @@
   const bar_clock = s => { s = Math.max(0, Math.trunc(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
   const rgba = (c, a) => [c[0], c[1], c[2], a];
 
+  // onlinebar.NOTES: the frontend's toasts that come in the bar (fe.say):
+  // the say text -> [icon, head, the line below]; note_of gives the bar's spec.
+  const NOTES = {
+    "SONAR ON": ["sonar", "SONAR ON", "PARTIES IN YOUR FAVOURITES SHOW UP HERE"],
+    "SONAR OFF": ["sonar_off", "SONAR OFF", "TAB > SONAR TURNS IT BACK ON"],
+    "TIME IS UP - INSERT COIN": ["coin", "TIME IS UP", "INSERT COIN"],
+  };
+  const NOTE_SECONDS = 3.0;
+  function note_of(text) {
+    const n = NOTES[text];
+    return n ? { kind: "note", icon: n[0], head: n[1], text: n[2] } : null;
+  }
+  // onlinebar.coin: the 13x13 coin centred on (cx, cy): the edge, the rim and the slot.
+  function bar_coin(ui, cx, cy, color, back) {
+    const rim = bar_fade(color, back, 0.45);
+    D.circle(ui, rgba(color, 255), [cx, cy], 6);
+    D.circle(ui, rgba(rim, 255), [cx, cy], 4);
+    D.circle(ui, rgba(color, 255), [cx, cy], 3);
+    ui.fill(rgba(rim, 255), [cx, cy - 2, 1, 5]);
+  }
+
   function onlinebar(ui, spec, now, star, wall) {
     const Wd = ui.w, Hd = ui.h, small = Wd < 200 || Hd < 200;
     const safe_x = Math.min(T.SAFE_X, Math.floor(Wd / 20)), safe_y = Math.min(T.SAFE_Y, Math.floor(Hd / 24));
     const height = small ? 16 : 24, rx = height / 2;
     const x0 = safe_x, width = Wd - 2 * safe_x, y0 = Hd - safe_y - height;
     const cx = x0 + rx, cy = y0 + height / 2, right = x0 + width;
-    const wait = spec.kind === "wait", update = spec.kind === "update";
+    const wait = spec.kind === "wait", update = spec.kind === "update", note = spec.kind === "note";
+    const icon = spec.icon;
     const bar = [pyround(cx), y0, right - pyround(cx), height];
     D.rect(ui, rgba(T.BG_DEEP, 232), bar);
     D.rect(ui, rgba(T.PURPLE, 255), bar, 1);
@@ -3808,16 +3830,19 @@
     let side, fill = 0;
     if (wait) side = spec.since ? bar_clock(wall - Number(spec.since)) : "";
     else if (update) side = "AFTER THIS GAME";
+    else if (note) side = "";
     else { fill = bar_fill(spec, wall); side = fill >= 1 ? "JOINING..." : "HOLD START TO JOIN"; }
-    const why = String(spec.why || "");
+    const why = note ? "" : String(spec.why || "");
     if (why) { fill = 0; side = why; }
-    const head = String(spec.head || ""), accent = wait ? T.GREEN : update ? T.ORANGE : T.YELLOW;
+    const head = String(spec.head || "");
+    let accent = wait ? T.GREEN : update ? T.ORANGE : T.YELLOW;
+    if (note) accent = icon === "sonar" ? T.GREEN : icon === "sonar_off" ? T.COMMENT : T.ORANGE;
     ui.set_clip([tx, y0 + 1, Math.max(0, aw), height - 2]);
     tiny.text(ui, tiny.fit(head, Math.max(0, aw - tiny.width(side) - 8)), accent, tx, y0 + (small ? 2 : 4));
     tiny.text(ui, side, T.FG, right - 6, y0 + (small ? 2 : 4), true);
     let parts;
     if (wait) parts = [[String(spec.game || ""), T.CYAN], ["  " + String(spec.places || ""), T.GREEN]];
-    else if (update) parts = [[String(spec.text || ""), T.FG]];
+    else if (update || note) parts = [[String(spec.text || ""), T.FG]];
     else {
       const tag = String(spec.tag || "");
       parts = [[String(spec.nick || "").toUpperCase(), T.YELLOW], [tag ? "#" + tag : "", bar_fade(T.YELLOW, T.BG_DEEP, 0.55)],
@@ -3836,7 +3861,7 @@
     let x = 0;
     for (const img of imgs) { line.blit(img, [x, 0]); x += img.w; }
     ui.blit(line, [tx - scroll_offset(line.w - aw, now), y0 + (small ? 8 : 12)]);
-    if (!wait && !update && !why) {
+    if (!wait && !update && !note && !why) {
       const ly = y0 + height - 3;
       ui.fill(rgba(T.LINE, 255), [tx, ly, Math.max(0, aw), 1]);
       if (fill > 0) ui.fill(rgba(T.GREEN, 255), [tx, ly - 1, pyround(aw * Math.min(1, fill)), 2]);
@@ -3848,12 +3873,15 @@
     for (const [px, py, ang] of ring) {
       const behind = pymodf(head_ang - ang, 360);
       let color;
-      if (wait) color = behind < 40 ? T.GREEN : RADAR_COLORS[2];
-      else if (update) color = behind < 40 ? T.ORANGE : bar_fade(T.ORANGE, T.BG_DEEP, 0.4);
+      if (wait || (note && icon === "sonar")) color = behind < 40 ? T.GREEN : RADAR_COLORS[2];
+      else if (note && icon === "sonar_off") color = T.COMMENT;
+      else if (update || note) color = behind < 40 ? T.ORANGE : bar_fade(T.ORANGE, T.BG_DEEP, 0.4);
       else color = bar_ring(behind);
       ui.fill(rgba(color, 255), [px, py, 1, 1]);
     }
-    if (wait) radar(ui, pyround(cx), pyround(cy), small ? 5 : 8, now * 2 * Math.PI / RADAR_PERIOD);
+    if (wait || (note && icon === "sonar")) radar(ui, pyround(cx), pyround(cy), small ? 5 : 8, now * 2 * Math.PI / RADAR_PERIOD);
+    else if (note && icon === "sonar_off") radar(ui, pyround(cx), pyround(cy), small ? 5 : 8, 0.0);    // (still: no blip lit)
+    else if (note) bar_coin(ui, pyround(cx), pyround(cy), T.YELLOW, T.BG_DEEP);
     else if (update) {
       const r = small ? 3 : 5, c = rgba(T.ORANGE, 255), ax = pyround(cx), ay = pyround(cy);
       ui.fill(c, [ax - 1, ay - r, 2, r]);
@@ -3873,7 +3901,19 @@
   function draw_radar_notice(fe, ui, spec, now) {
     onlinebar(ui, spec, now, root.PG.image(T.icon_url("matchmaker/fav_12.png")), Date.now() / 1000);
   }
-  Object.assign(V, { onlinebar, draw_radar_notice });
+  // The short note (a say of NOTES) over everything, as the toast: on the
+  // page and over the SDK's menu (app.js overMenu).
+  function note_spec(fe, now) {
+    return fe.note && now < fe.note[1] ? fe.note[0] : null;
+  }
+  function note_over(fe, back, now) {
+    const spec = note_spec(fe, now);
+    if (!spec) return;
+    const top = new Surface(WW(), HH());
+    draw_radar_notice(fe, top, spec, now);
+    back.blit(top, [0, 0]);
+  }
+  Object.assign(V, { onlinebar, draw_radar_notice, note_of, note_over, NOTE_SECONDS });
 
   // ── Tab > Hidden games ──
   function draw_hidden(fe, ui, now) {
@@ -4575,7 +4615,7 @@
     // (with the SDK's menu open, the menu draws the notice over itself: its over option)
     if (fe.overlay !== "menu") toast_over(fe, back, now);
     // The SONAR's notice (a party in a favourite: START held joins it), with the list free.
-    const radar_spec = !covered && !fe.flow && fe.radar_notice ? fe.radar_notice : null;
+    const radar_spec = note_spec(fe, now) || (!covered && !fe.flow && fe.radar_notice ? fe.radar_notice : null);
     if (radar_spec) {
       const top = new Surface(WW(), HH());
       draw_radar_notice(fe, top, radar_spec, now);

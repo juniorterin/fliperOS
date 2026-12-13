@@ -48,7 +48,7 @@
       start: 0, abs_now: 0, bg: opts.bg || BG.pick(opts.frozen ? "stars7" : null),
       cats: [], cat: 0, rows: [], cursor: 0, top: 0, mode: "list", overlay: null, ov: null,
       opened: new Set(), groups_open: new Set(), parties_open: new Set(), devices: [], marks: {},
-      link_state: null, flow: null, toast: null, nowplaying: null, guide: null, status: {},
+      link_state: null, flow: null, toast: null, note: null, nowplaying: null, guide: null, status: {},
       // The Matchmaker's own drawing pieces (fliperos-matchmaker: STRIP_ROW, GROUP_NAMES).
       STRIP_ROW: true, GROUP_NAMES: { online: "ONLINE NOW" }, no_theme_options: true,
       // The screen without what goes on top (the strip, the menus, the card),
@@ -78,7 +78,11 @@
       description() { return ""; },
       cheevos() { return null; },
       popup_tiles() { return []; },
-      say(text, seconds) { this.toast = [text, this.clock() + (seconds || 1.6)]; },
+      say(text, seconds) {        // (the texts of onlinebar.NOTES come in the notification bar, as Frontend.say)
+        const spec = V.note_of(text);
+        if (spec) { this.note = [spec, this.clock() + Math.max(seconds || 1.6, V.NOTE_SECONDS)]; return; }
+        this.toast = [text, this.clock() + (seconds || 1.6)];
+      },
       videoFrame() { return null; },
 
       // The classic Matchmaker's methods, answered from its state.

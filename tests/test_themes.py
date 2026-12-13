@@ -740,6 +740,26 @@ class SonarTests(unittest.TestCase):
             notice=lambda text, seconds=None: self.notices.append(text))
         self.sonar = self.ur.Sonar(self.be, self.fe)
 
+    def test_sonar_on_off_and_time_is_up_come_in_the_notification_bar(self):
+        # Os toasts de onlinebar.NOTES viram a barra das notificacoes, no
+        # classico (Frontend.say) e no tema padrao (view.js NOTES, app.js say).
+        import onlinebar
+        import types
+        view = (GUI / 'sdk/pixel/view.js').read_text()
+        rows = re.findall(r'^    "([^"]+)": \["(\w+)", "([^"]+)", "([^"]+)"\],$', view, re.M)
+        table = {m[0]: m[1:] for m in rows}
+        self.assertEqual(table, onlinebar.NOTES)
+        self.assertIn('NOTE_SECONDS = %s;' % onlinebar.NOTE_SECONDS, view)
+        app = (GUI / 'themes/fliperos/frontend/app.js').read_text()
+        self.assertIn('const spec = V.note_of(text);', app)
+        self.assertIn('V.note_over(fe, surf, fe.clock())', app)
+        fake = types.SimpleNamespace(toast=None, note=None)
+        for text, icon in (('SONAR ON', 'sonar'), ('SONAR OFF', 'sonar_off'), ('TIME IS UP - INSERT COIN', 'coin')):
+            self.fe.Frontend.say(fake, text, 2)
+            self.assertEqual((fake.note[0]['kind'], fake.note[0]['icon'], fake.toast), ('note', icon, None))
+        self.fe.Frontend.say(fake, 'ADDED TO FAVOURITES')
+        self.assertEqual(fake.toast[0], 'ADDED TO FAVOURITES')        # (os outros seguem no toast)
+
     def test_off_until_answered(self):
         st = self.sonar.state()
         self.assertEqual((st['available'], st['on'], st['lit'], st['notice']), (True, False, [], None))

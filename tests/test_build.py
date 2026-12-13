@@ -32542,6 +32542,7 @@ class OsdTests(unittest.TestCase):
         # O aviso da party de outro gabinete da rede local (o sininho), com e sem como entrar.
         local = onlinebar.local_state('p3', True, 'SALA', "Street Fighter II': Champion Edition", 0.5, since=0)
         other = onlinebar.local_state('p4', False, 'GARAGEM', 'Daytona USA', 0.5, since=0, why='VERTICAL MONITOR')
+        notes = [onlinebar.note_of(text) for text in onlinebar.NOTES]
         self.assertEqual((join['head'], party['head']), ('DUEL IN A FAVOURITE', 'PARTY IN A FAVOURITE'))
         self.assertEqual((local['head'], other['head'], other['fill'], other['held']), ('LOCAL PARTY', 'LOCAL LINK', 0.0, None))
         try:
@@ -32552,7 +32553,7 @@ class OsdTests(unittest.TestCase):
                 painter.size = ((h, w) if orient else (w, h)) if (w, h) != (320, 240) else None
                 try:
                     W, H = painter.area()
-                    for spec in (wait, join, party, update, local, other):
+                    for spec in [wait, join, party, update, local, other] + notes:
                         box = painter.online_bar(spec, 1.0).get_bounding_rect()
                         self.assertGreater(box.width, W // 2, (frame, spec['kind']))
                         self.assertLessEqual(box.right, W, frame)
@@ -36527,7 +36528,6 @@ class RomPackTests(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertEqual((dst / 'roms/naomi/old.zip').read_text(), 'old')
 
-    def test_the_installer_refuses_paths_outside_the_game_folders(self):
     def test_the_recompiled_games_make_packages_with_the_parent_beside_them(self):
         # 2026-12-13 (pedido do usuario: um pacote de ROM para o CPS-2 Recomp com os sets do gabinete): o CPS-2 Recomp e o
         # Neo Geo Launcher sao alvos, arcades (os filtros do MAME). O pai de um clone vai junto so da pasta do jogo: eles
@@ -36579,6 +36579,7 @@ class RomPackTests(unittest.TestCase):
             self.assertIn('fliperos-cps2recomp', script)
             self.assertIn('roms/cps2recomp/sfa2u.zip', script)
 
+    def test_the_installer_refuses_paths_outside_the_game_folders(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             (home / 'pk').mkdir()

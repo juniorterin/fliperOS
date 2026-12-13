@@ -7255,7 +7255,13 @@ def draw_top(fe, back, now, t):
     # Os avisos: a barra das notificacoes (onlinebar, a da conquista do
     # RetroAchievements). O do SONAR vem primeiro; o da party de outro
     # gabinete da rede local (lan_spec) espera ele sair.
-    radar_spec = fe.radar_spec() if hasattr(fe, "radar_spec") else None
+    # A nota curta (um say de onlinebar.NOTES: SONAR ON/OFF, TIME IS UP) vem
+    # na frente, por cima de qualquer janela, como o toast; os avisos voltam
+    # quando ela sai.
+    note = getattr(fe, "note", None)
+    radar_spec = note[0] if note and now < note[1] else None
+    if not radar_spec:
+        radar_spec = fe.radar_spec() if hasattr(fe, "radar_spec") else None
     if not radar_spec and hasattr(fe, "lan_spec"):
         radar_spec = fe.lan_spec()
     if radar_spec:

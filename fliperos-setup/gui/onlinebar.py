@@ -15,6 +15,9 @@
 #   jogo; segurando START a linha enche e entra. Sem como entrar (o monitor na
 #   outra orientacao, a party cheia ou comecada, o jogo fora da lista), o
 #   motivo no lugar do HOLD START e nada de linha.
+# - "note": um aviso curto do frontend que antes era um toast (note_of):
+#   SONAR ON/OFF (o radar no circulo, girando ou parado) e TIME IS UP (a
+#   ficha, com o aro laranja). Sem START: some depois de NOTE_SECONDS.
 # - "update": saiu um update do FliperOS com o Matchmaker num jogo (a espera ou
 #   a partida). No circulo a seta, com o aro laranja; em cima FliperOS UPDATE
 #   N IS OUT e AFTER THIS GAME, embaixo que o Matchmaker atualiza na volta.
@@ -283,6 +286,22 @@ def local_state(party_id, net, name, game, fill=0.0, since=None, held=None, why=
             "since": time.time() if since is None else since, "held": None if why else held, "why": why}
 
 
+# Os toasts do frontend que vem na barra (Frontend.say): o texto do say ->
+# (o icone, o titulo, a linha de baixo).
+NOTES = {
+    "SONAR ON": ("sonar", "SONAR ON", "PARTIES IN YOUR FAVOURITES SHOW UP HERE"),
+    "SONAR OFF": ("sonar_off", "SONAR OFF", "TAB > SONAR TURNS IT BACK ON"),
+    "TIME IS UP - INSERT COIN": ("coin", "TIME IS UP", "INSERT COIN"),
+}
+NOTE_SECONDS = 3.0          # o minimo na tela (o toast era de 1,6 a 3 s: a barra se le mais devagar)
+
+
+def note_of(text):
+    """A barra de um texto do say, ou None (esse fica no toast)."""
+    n = NOTES.get(text)
+    return {"kind": "note", "icon": n[0], "head": n[1], "text": n[2]} if n else None
+
+
 def update_state(need, since=None):
     """O aviso do update N no jogo: o Matchmaker atualiza quando o jogo fechar."""
     return {"kind": "update", "head": "FliperOS UPDATE %d IS OUT" % need, "need": need,
@@ -431,6 +450,8 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
     right = x0 + width
     wait = spec.get("kind") == "wait"
     update = spec.get("kind") == "update"
+    note = spec.get("kind") == "note"
+    icon = spec.get("icon")
     bar = pg.Rect(round(cx), y0, right - round(cx), height)
     pg.draw.rect(surface, t.BG_DEEP + (232,), bar)
     pg.draw.rect(surface, t.PURPLE + (255,), bar, 1)
@@ -441,21 +462,25 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
         side = clock((time.time() if wall is None else wall) - since) if since else ""
     elif update:
         side = "AFTER THIS GAME"
+    elif note:
+        side = ""
     else:
         fill = fill_of(spec, wall)
         side = "JOINING..." if fill >= 1 else "HOLD START TO JOIN"
-    why = str(spec.get("why") or "")
+    why = str(spec.get("why") or "") if not note else ""
     if why:
         fill, side = 0.0, why
     head = str(spec.get("head") or "")
     accent = t.GREEN if wait else t.ORANGE if update else t.YELLOW
+    if note:
+        accent = t.GREEN if icon == "sonar" else t.COMMENT if icon == "sonar_off" else t.ORANGE
     surface.set_clip(pg.Rect(tx, y0 + 1, max(0, aw), height - 2))
     tiny.text(surface, tiny.fit(head, max(0, aw - tiny.width(side) - 8)), accent, tx, y0 + (2 if small else 4))
     tiny.text(surface, side, t.FG, right - 6, y0 + (2 if small else 4), right=True)
     # Embaixo: o jogo e as vagas (a espera) ou quem abriu e o jogo (o aviso).
     if wait:
         parts = [(str(spec.get("game") or ""), t.CYAN), ("  " + str(spec.get("places") or ""), t.GREEN)]
-    elif update:
+    elif update or note:
         parts = [(str(spec.get("text") or ""), t.FG)]
     else:
         nick = str(spec.get("nick") or "").upper()
@@ -481,7 +506,7 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
     # O que nao cabe corre (nunca cortado): parado SCROLL_HOLD s, ate o fim,
     # parado, e volta.
     surface.blit(line, (tx - scroll_offset(line.get_width() - aw, now), y0 + (8 if small else 12)))
-    if not wait and not update and not why:
+    if not wait and not update and not note and not why:
         # A linha de START: enche da esquerda enquanto se segura.
         ly = y0 + height - 3
         surface.fill(t.LINE + (255,), (tx, ly, max(0, aw), 1))
@@ -496,15 +521,21 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
     head_ang = (-90 + 360 * now / RING_PERIOD) % 360
     for px, py, ang in ring:
         behind = (head_ang - ang) % 360
-        if wait:
+        if wait or (note and icon == "sonar"):
             color = t.GREEN if behind < 40 else RADAR[2]
-        elif update:
+        elif note and icon == "sonar_off":
+            color = t.COMMENT
+        elif update or note:
             color = t.ORANGE if behind < 40 else _fade(t.ORANGE, t.BG_DEEP, 0.4)
         else:
             color = ring_color(t, behind)
         surface.fill(color + (255,), (px, py, 1, 1))
-    if wait:
+    if wait or (note and icon == "sonar"):
         radar(pg, surface, round(cx), round(cy), 5 if small else 8, now * 2 * math.pi / RADAR_PERIOD)
+    elif note and icon == "sonar_off":
+        radar(pg, surface, round(cx), round(cy), 5 if small else 8, 0.0)     # (parado: nenhum ponto aceso)
+    elif note:
+        coin(pg, surface, round(cx), round(cy), t.YELLOW, t.BG_DEEP)
     elif update:
         update_arrow(pg, surface, round(cx), round(cy), 3 if small else 5, t.ORANGE)
     elif spec.get("kind") == "local":
@@ -514,6 +545,14 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
         s = star if not small else pg.transform.scale(star, (8, 8))
         surface.blit(s, (round(cx) - s.get_width() // 2, round(cy) - s.get_height() // 2))
     return height
+
+
+def coin(pg, surface, cx, cy, color, back):
+    """A ficha de 13x13 com o centro em (cx, cy): a borda, o aro e a fenda."""
+    pg.draw.circle(surface, color + (255,), (cx, cy), 6)
+    pg.draw.circle(surface, _fade(color, back, 0.45) + (255,), (cx, cy), 4)
+    pg.draw.circle(surface, color + (255,), (cx, cy), 3)
+    surface.fill(_fade(color, back, 0.45) + (255,), (cx, cy - 2, 1, 5))
 
 
 def bell(pg, surface, cx, cy, color, back):
