@@ -146,6 +146,9 @@ packages+=(python3-serial)
 packages+=(python3-xlib python3-gi gir1.2-atspi-2.0 at-spi2-core libatk-adaptor xdotool onboard)
 # Os videos do frontend (ffmpeg) e a tela ao vivo nas AMD (VA-API).
 packages+=(ffmpeg mesa-va-drivers)
+# O DuckStation roda o AppImage inteiro, montado pelo FUSE (config/fliperos-duckstation):
+# antes so vinha como dependencia do flatpak.
+packages+=(fuse3)
 # Para compilar o filtro de flicker do entrelacado e a calibracao de cor
 # (config/fliperos-deflicker-build).
 packages+=(gcc libc6-dev pkg-config libdrm-dev libgl-dev libegl-dev libx11-dev libxrandr-dev)
