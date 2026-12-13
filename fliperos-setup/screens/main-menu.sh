@@ -204,5 +204,6 @@ screen_launch() {
     return 1
   fi
   ui_clear
+  ui_console_dark
   return 0
 }

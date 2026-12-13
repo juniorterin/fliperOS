@@ -872,7 +872,7 @@ screen_frontend() {
 }
 
 # screen_intro_video: o video que toca antes de o frontend abrir (lib/launcher.sh
-# intro_*, gui/fliperos-intro), como o Menu sounds: ligar e desligar, o
+# intro_*, gui/feintro.py), como o Menu sounds: ligar e desligar, o
 # arquivo (um da pasta ou ao acaso), o volume e onde ficam os videos.
 screen_intro_video() {
   local title="Intro video" choice last="" start picked file
@@ -2865,6 +2865,7 @@ screen_cheevos_signup() {
   fi
   chmod 644 "$BROWSER_URL_FILE" 2> /dev/null
   ui_clear
+  ui_console_dark
   exit "$SETUP_EXIT_LAUNCH"
 }
 

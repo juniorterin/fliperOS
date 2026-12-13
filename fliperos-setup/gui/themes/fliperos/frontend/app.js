@@ -25,6 +25,10 @@
   back.canvas = canvas;
   back.ctx = canvas.getContext("2d", { alpha: false });
   back.ctx.imageSmoothingEnabled = false;
+  // The opaque canvas is born black: in the loader's colour from the start,
+  // so the opening goes from the menu to the hourglass in one colour.
+  back.ctx.fillStyle = "rgb(" + T.SPACE.join(",") + ")";
+  back.ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   // The SDK's game with pygame's fields (feview.py's sums use these names).
   function gameOf(g, cat) {
@@ -1237,13 +1241,21 @@
   const SETTLE_FRAMES = 20, SETTLE_MIN = 0.8, SETTLE_MAX = 5, SETTLE_DT = 0.04;
   let settleLast = 0, settleRun = 0;
   function settleTick(now) {
-    if (fe.loading_since == null) return;
+    if (fe.loading_since == null || fe.intro_pending) return;
     settleRun = settleLast && now - settleLast < SETTLE_DT ? settleRun + 1 : 0;
     settleLast = now;
     const age = now - fe.loading_since;
     if ((settleRun >= SETTLE_FRAMES && age >= SETTLE_MIN) || age >= SETTLE_MAX) {
-      fe.loading_since = null;
-      fe.tv_on_at = fe.clock();
+      // The intro video (fliperos.intro) with everything loaded; the tube turns
+      // on with the guide in the frame right after it (at once without one).
+      // The hourglass stays until then: the video comes over it with its first
+      // picture, with no other screen in between.
+      fe.intro_pending = true;
+      fliperos.intro.play().catch(() => {}).then(() => {
+        fe.intro_pending = false;
+        fe.loading_since = null;
+        fe.tv_on_at = fe.clock();
+      });
     }
   }
 
@@ -1342,6 +1354,8 @@
     // the caches), and the animation runs smooth.
     if (boot.first && !SHOT && !boot.returned) fe.loading_since = performance.now() / 1000;
     requestAnimationFrame(frame);
+    // (the intro video comes when the loader above settles, not at ready())
+    if (fe.loading_since != null) fliperos.intro.auto = false;
     fliperos.ready();
   }
   startUp().catch(e => fliperos.log("start: " + e));

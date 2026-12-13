@@ -4151,6 +4151,23 @@ class Frontend:
                 self.sfx_for(a)
                 self.act(a)
 
+    def play_intro(self):
+        """O video de abertura (Tab > INTRO VIDEO, gui/feintro.py): com tudo
+        ja carregado, antes da TV ligar e do guia, na propria janela; quando
+        acaba, a abertura vem no quadro seguinte. Qualquer botao pula."""
+        if self.shot or getattr(self, "hosted", False) or self.window is None:
+            return
+        import feintro
+        cfg = feintro.read_conf()
+        path = feintro.chosen(cfg=cfg)
+        if not path:
+            return
+        try:
+            feintro.play_window(self.pg, self.window, path, feintro.volume(cfg), self.input.poll)
+        except Exception as e:          # o video nunca segura o frontend
+            print("intro video: %s" % e, file=sys.stderr)
+        self.input.poll()               # (o botao que pulou nao vale no frontend)
+
     def run(self, keys=()):
         clock = self.pg.time.Clock()
         if self.shot:
@@ -4165,6 +4182,7 @@ class Frontend:
             return 0
         self.last_input, self.idle = time.monotonic(), False
         self.attract_next = self.attract_home = None
+        self.play_intro()
         # A abertura: a TV de tubo ligando (e o guia se montando depois dela).
         self.tv_on_at = time.monotonic() if self.TV_OPENING else None
         # O marquee abre no logotipo do sistema em que o frontend abriu (as

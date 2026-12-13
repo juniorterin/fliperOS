@@ -10,7 +10,7 @@ Window {
     id: win
     visible: true
     visibility: Window.FullScreen
-    color: "black"
+    color: "#0b0b12"     // (the FliperOS black, T.SPACE: the console, this and the page in one colour)
 
     readonly property bool turned: rot === 90 || rot === -90
 
@@ -44,7 +44,7 @@ Window {
                 objectName: "web"
                 anchors.fill: parent
                 url: startUrl
-                backgroundColor: "black"
+                backgroundColor: "#0b0b12"
                 settings.showScrollBars: false
                 settings.playbackRequiresUserGesture: false
                 settings.focusOnNavigationEnabled: true

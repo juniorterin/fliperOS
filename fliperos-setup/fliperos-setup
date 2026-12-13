@@ -227,7 +227,13 @@ restore_terminal() {
   ui_done
   padkeys_off
   speak_stop
-  printf '\e[?25h' > /dev/tty 2> /dev/null
+  # Saindo para abrir algo (ui_console_dark): o console segue no preto do
+  # FliperOS e sem cursor ate o que abre tomar a tela.
+  if ((${UI_CONSOLE_DARK:-0})); then
+    ui_console_dark
+  else
+    printf '\e[?25h' > /dev/tty 2> /dev/null
+  fi
   stty echo < /dev/tty 2> /dev/null
   return 0
 }

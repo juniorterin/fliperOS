@@ -390,6 +390,7 @@ screen_downloader_browser() {
   # O endereco de outro pedido (o cadastro do RetroAchievements) nao vale aqui.
   rm -f "${BROWSER_URL_FILE:-/run/fliperos/browser-url}"
   ui_clear
+  ui_console_dark
   exit "$SETUP_EXIT_LAUNCH"
 }
 

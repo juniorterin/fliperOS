@@ -120,8 +120,62 @@
     return r.json();
   }
 
+  // ── The intro video (fliperos.intro): FliperOS's, over the whole page, once
+  // the frontend has opened (boot.intro.play only on the first page of the
+  // session). While it plays the controls are its own (any button skips it)
+  // and the music waits; when it ends the page is already there underneath.
+  let introInput = null, introDone = null;
+  function playIntro() {
+    if (introDone) return introDone;
+    const st = boot && boot.intro;
+    if (!st || !st.play || SIM_MODE) return (introDone = Promise.resolve(false));
+    introDone = new Promise(resolve => {
+      const box = document.createElement("div");
+      box.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;margin:0;background:#000;z-index:2147483647;visibility:hidden";
+      const v = document.createElement("video");
+      v.style.cssText = "width:100%;height:100%;object-fit:contain;display:block;background:#000";
+      v.playsInline = true;
+      v.volume = Math.max(0, Math.min(1, (st.volume == null ? 100 : st.volume) / 100));
+      v.src = st.play;
+      box.appendChild(v);
+      const t0 = performance.now();
+      let started = false;
+      const end = () => {
+        if (!introInput) return;
+        introInput = null;
+        clearTimeout(timer);
+        try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) { /* */ }
+        box.remove();
+        call("intro", { op: "playing", on: false }).catch(() => {});
+        resolve(true);
+      };
+      introInput = ev => { if (ev.type === "press" && !ev.repeat && performance.now() - t0 > 300) end(); };
+      // (a format the page cannot play, or nothing in 10 s: the frontend goes on)
+      const timer = setTimeout(() => { if (!started) end(); }, 10000);
+      // (hidden until its first picture is on screen: the page stays as it is
+      // until then, with no black screen of its own in between)
+      const show = () => { if (introInput) box.style.visibility = "visible"; };
+      v.addEventListener("playing", () => {
+        started = true;
+        if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(show); else show();
+      });
+      v.addEventListener("ended", end);
+      v.addEventListener("error", end);
+      document.body.appendChild(box);
+      call("intro", { op: "playing", on: true }).catch(() => {});
+      const p = v.play();
+      if (p && p.catch) p.catch(end);
+    });
+    return introDone;
+  }
+
   // ── The controls ──
   function dispatch(ev) {
+    // The intro video plays: any button skips it, nothing reaches the theme.
+    if (introInput) {
+      try { introInput(ev); } catch (e) { console.error(e); }
+      return;
+    }
     // The Tab menu is open (fliperos.menu.open): the controls are its own.
     if (fliperos._menuInput) {
       try { fliperos._menuInput(ev); } catch (e) { console.error(e); }
@@ -393,6 +447,9 @@
       readySent = true;
       // The Tab menu loads before it is asked for (it opens at once on the first Tab).
       setTimeout(() => loadMenu().catch(() => {}), 1500);
+      // The intro video, over the page that has just opened (a theme that
+      // plays it at its own moment sets intro.auto = false and calls intro.play()).
+      if (fliperos.intro.auto !== false) playIntro();
       // The SONAR's question at the start, in every theme (the default one asks
       // it itself, after its guide; one with its own SONAR toggle may leave it
       // out: sonar.startup = false), in order: after what the theme opens at
@@ -401,6 +458,7 @@
       setTimeout(async () => {
         if (sonarAsked || sonarDefault() || fliperos.sonar.startup === false) return;
         sonarAsked = true;
+        if (introDone) await introDone;        // (never over the intro video)
         for (let n = -1; n !== sonarHolds.length;) {   // (one handed in while waiting counts too)
           n = sonarHolds.length;
           await Promise.all(sonarHolds);
@@ -645,6 +703,20 @@
      * Only for a theme that has a SONAR toggle (set) or button (open) on a
      * screen the person reaches: otherwise the person never finds the SONAR.
      * The Tab menu's SONAR row turns it on and off too. */
+    /* The intro video (Setup > Frontend > Intro video, Tab > INTRO VIDEO; a
+     * theme's own is the "intro" of its theme.json). FliperOS plays it over
+     * the whole page when the theme calls ready(), only on the first opening
+     * of the session, and any button skips it. A theme that opens with its
+     * own animation sets intro.auto = false before ready() and calls
+     * intro.play() when its page is all drawn: it gives a promise that
+     * resolves when the video is over (at once without one), so the next
+     * screen comes with no wait. */
+    intro: {
+      auto: true,
+      play() { return playIntro(); },
+      get playing() { return !!introInput; },
+    },
+
     sonar: {
       startup: true,
       after(promise) {

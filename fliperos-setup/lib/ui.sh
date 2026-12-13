@@ -168,6 +168,8 @@ ui_gui_start() {
   if [[ $driver == kmsdrm && -f ${DEFLICKER_LIB:-} ]]; then
     preload="$DEFLICKER_LIB${preload:+:$preload}"
   fi
+  # O console por baixo no preto do FliperOS (ui_console_paint).
+  [[ -n $console ]] && ui_console_paint
   LD_PRELOAD=$preload FLIPEROS_DEFLICKER_APP=fliperos-gui \
     FLIPEROS_GUI_ORIENTATION=$(conf_get orientation 2> /dev/null || echo horizontal) \
     FLIPEROS_GUI_CONSOLE=$console \
@@ -188,6 +190,7 @@ ui_gui_start() {
   UI_GUI_PID=""
   # Ela pode ter calado o teclado antes de cair.
   ui_console_keyboard
+  ui_console_text
   return 1
 }
 
@@ -287,6 +290,9 @@ ui_done() {
   fi
   # O teclado do console de volta mesmo se a interface caiu sem devolve-lo.
   ui_console_keyboard
+  # O console de texto volta na Dracula, menos saindo para abrir algo
+  # (ui_console_dark): ai ele segue no preto do FliperOS ate o que abre.
+  ((UI_CONSOLE_DARK)) || ui_console_text
   UI_GUI=0
   rm -rf "$UI_GUI_DIR"
   return 0
@@ -296,11 +302,13 @@ ui_done() {
 # calibrador, o grid do Switchres) ou troca o modo de video: a interface
 # grafica solta o video antes e o retoma depois.
 ui_text() {
-  local rc
-  ui_gui_alive && ui_gui_call suspend
+  local rc gui=0
+  ui_gui_alive && gui=1
+  # (o texto na Dracula; de volta ao preto antes de a interface retomar)
+  ((gui)) && ui_gui_call suspend && ui_console_text
   "$@"
   rc=$?
-  ui_gui_alive && ui_gui_call resume
+  ((gui)) && ui_console_paint && ui_gui_call resume
   return "$rc"
 }
 
@@ -511,6 +519,44 @@ ui_c() {
 ui_clear() {
   ui_gui_alive && return 0
   printf '\e[H\e[2J\e[3J' > /dev/tty
+}
+
+# O console por baixo da interface grafica (o VT da tela, UI_GUI_CONSOLE) fica
+# no preto do FliperOS (#0b0b12, o do frontend e da casca dos temas) enquanto
+# ela esta no video: e ele que aparece quando ela solta o video para abrir um
+# frontend, e o fundo Dracula (a cor 0 de ui_palette) era um cinza com o
+# cursor no canto entre o menu e o frontend. Pintado antes de a interface
+# abrir: com ela no video, o console nao se repinta a tempo. Direto no VT, nao
+# no /dev/tty, que aqui e o pty do sudo. A paleta antes de limpar: so o que se
+# desenha depois sai na cor nova.
+ui_console_paint() {
+  [[ -z ${DISPLAY:-} && -c $UI_GUI_CONSOLE ]] || return 0
+  { printf '\e]P%X0b0b12' {0..15}; printf '\e[H\e[2J\e[?25l'; } > "$UI_GUI_CONSOLE" 2> /dev/null
+  return 0
+}
+
+# ui_console_text: o console de volta na Dracula, para o texto (o Setup sem a
+# interface grafica, os programas de ui_text, o shell).
+ui_console_text() {
+  local i
+  [[ -z ${DISPLAY:-} && -c $UI_GUI_CONSOLE ]] || return 0
+  {
+    for i in "${!UI_PALETTE[@]}"; do
+      printf '\e]P%X%s' "$i" "${UI_PALETTE[i]}"
+    done
+    printf '\e[H\e[2J'
+  } > "$UI_GUI_CONSOLE" 2> /dev/null
+  return 0
+}
+
+# ui_console_dark: o Setup sai para abrir algo (SETUP_EXIT_LAUNCH): o console
+# fica no preto do FliperOS e sem cursor ate o que abre tomar a tela (ui_done
+# e o restore_terminal nao voltam a Dracula). O fliperos-tty1 e o
+# fliperos-session fazem o mesmo; o proximo Setup refaz a Dracula (ui_init).
+UI_CONSOLE_DARK=0
+ui_console_dark() {
+  UI_CONSOLE_DARK=1
+  ui_console_paint
 }
 
 # ui_status_short imprime o status sem o nome da maquina: o primeiro IP e o

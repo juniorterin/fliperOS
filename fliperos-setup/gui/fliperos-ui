@@ -286,6 +286,10 @@ class Backend:
         self.ws_lock = threading.Lock()
         self.ready = False
         self.shown = False         # uma pagina ja abriu nesta sessao (boot.first)
+        # O video de abertura (fliperos.intro, gui/feintro.py): o arquivo da
+        # primeira pagina (/sys/intro), e enquanto toca a trilha espera.
+        self.intro_path = None
+        self.intro_until = 0.0
         self.failed = set()        # os temas que nao abriram nesta sessao
         self.theme = None
         self.page = None
@@ -735,7 +739,7 @@ class Backend:
                 # (a primeira vez que o frontend abre: o Frontend controls antes do guia)
                 "controls_first": self.part != "matchmaker" and not self.controls.controls_seen,
                 "controls": self.controls.snapshot(), "radar": self.sonar.state(),
-                "intro": self.intro_call({"op": "state"})}
+                "intro": self.intro_call({"op": "boot"})}
 
     # ── Tab > Frontend options > INTRO VIDEO (gui/feintro.py) ──
     def intro_call(self, a):
@@ -743,11 +747,36 @@ class Backend:
         tema tem o proprio video; step {d}: a proxima ou a anterior, gravada
         no fliperos.conf pelo Setup (o mesmo do Setup > Frontend > Intro video)."""
         import feintro
-        if a.get("op") == "step":
+        op = a.get("op")
+        if op == "step":
             d = -1 if a.get("d") == -1 else 1
             choice = feintro.step(feintro.current(), d)
             feintro.save(choice, wait=True)
-        return feintro.state(self.part, tool=self.themes, web=True)
+        elif op == "playing":
+            # O SDK diz que o video comecou (on) ou acabou: a trilha so
+            # comeca depois dele (no maximo 10 minutos, se a pagina nao disser
+            # que acabou); uma que ja tocava para.
+            on = bool(a.get("on"))
+            self.intro_until = time.monotonic() + 600 if on else 0.0
+            if self.music:
+                self.music.hold(on)
+            return True
+        st = feintro.state(self.part, tool=self.themes, web=True)
+        if op == "boot":
+            # So na primeira pagina da sessao (nao na volta de um jogo nem ao
+            # trocar de tema): o video escolhido agora, servido em /sys/intro.
+            self.intro_path = None
+            if not self.shown and not self.returned and not os.environ.get("FLIPEROS_UI_DEV"):
+                cfg = feintro.read_conf()
+                self.intro_path = feintro.chosen(self.part, cfg, tool=self.themes, web=True)
+                if self.intro_path:
+                    st["play"] = "/sys/intro?n=%d" % int(time.time())
+                    st["volume"] = feintro.volume(cfg)
+                    # A trilha espera desde ja: o tema padrao so poe o video
+                    # depois do loader, e ela comecava antes dele (no maximo
+                    # 2 minutos, se o video nunca vier).
+                    self.intro_until = time.monotonic() + 120
+        return st
 
     # ── Tab > Frontend options > Frontend sounds (o do frontend classico) ──
     SOUND_KEYS = ("move", "enter", "back", "open", "close", "alert", "music", "music_volume", "music_pause",
@@ -1262,6 +1291,9 @@ class Backend:
             name = str(q.get("name", ""))
             path = os.path.join(RUNTIME, "fliperos-ui-pad-%s.png" % name)
             return path if name.replace("-", "").replace("_", "").isalnum() and os.path.isfile(path) else None
+        if kind == "intro":
+            # O video de abertura desta abertura (boot.intro.play).
+            return self.intro_path
         if kind == "icon":
             rel = str(q.get("path", ""))
             return uiserver.safe_join(os.path.join(HERE, "icons"), rel) if rel.lower().endswith(".png") else None
@@ -1998,7 +2030,8 @@ class Backend:
             # A trilha so comeca com o tema na tela (o "ready" da pagina): a casca
             # leva segundos para abrir, e a musica tocava com a tela ainda preta
             # (na abertura e na volta de um jogo).
-            if self.music and self.ready:
+            # (e espera o video de abertura acabar: fliperos.intro)
+            if self.music and self.ready and time.monotonic() >= self.intro_until:
                 title = self.music.tick()
                 if title:
                     self.event("music", title=title)

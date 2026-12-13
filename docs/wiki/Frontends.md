@@ -31,9 +31,10 @@ Picking a frontend also puts every games folder into it. Your favourites, play s
 
 ### Intro video
 
-**Setup > Frontend > Intro video** plays a video on the screen before the frontend opens, whichever frontend it is (not before a single game at power on). Like the menu sounds, it has an on/off switch, the video, and a volume. It is off until you turn it on.
+**Setup > Frontend > Intro video** plays a video in the FliperOS frontend once it has loaded, right before the opening and the controls guide, so the frontend is there the moment the video ends. It plays once each time the frontend opens, not when you come back from a game. Like the menu sounds, it has an on/off switch, the video, and a volume. It is off until you turn it on.
 
-- Put your videos (MP4, MKV, WEBM, AVI or MOV) in `~/media/fliperos-intro`, which is the folder `media/fliperos-intro` on the FliperOS network share.
+- Put your videos in `~/media/fliperos-intro`, which is the folder `media/fliperos-intro` on the FliperOS network share.
+- Use MP4 (H.264) or WebM: the HTML themes play only those. The classic frontend also plays MKV, AVI and MOV.
 - **Video file** picks one of them. **Random video** plays a different one from the folder each time.
 - The video fills the screen without stretching, with black bars where its shape differs from the screen's.
 - Any key or button skips it.

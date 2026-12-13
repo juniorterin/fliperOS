@@ -154,6 +154,13 @@ menu() {
     # descartada e a tela limpa.
     python3 -c 'import termios; termios.tcflush(0, termios.TCIFLUSH)' 2> /dev/null
     printf '\e[H\e[2J\e[?25l'
+    # O que abre agora (menos o shell, 10) chega no preto do FliperOS
+    # (#0b0b12, o do frontend e da casca dos temas): a paleta toda do console
+    # nessa cor. O fundo Dracula do console (a cor 0, lib/ui.sh) era um cinza
+    # entre o menu e o frontend, com o cursor no canto. O Setup (ui_palette)
+    # a refaz quando o menu volta. (A paleta antes de limpar: so o que se
+    # desenha depois sai na cor nova.)
+    ((rc == 10)) || [[ ${TERM:-} != linux ]] || { printf '\e]P%X0b0b12' {0..15}; printf '\e[H\e[2J'; }
     # O painel web fechou o menu para abrir um jogo: o laco o abre.
     [[ ${#remote[@]} -eq 0 && -s $WEB_LAUNCH ]] && continue
     # Uma troca de tela fechou o menu: o laco o abre de novo, na tela nova.

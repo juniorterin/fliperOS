@@ -1,7 +1,9 @@
-# O video de abertura, antes de o frontend abrir: o que o player
-# (gui/fliperos-intro), o Tab > Frontend options > INTRO VIDEO do frontend
-# classico (fliperos-frontend) e o dos temas em HTML (gui/fliperos-ui, a linha
-# do SDK) leem e gravam. Os ajustes sao os do Setup > Frontend > Intro video
+# O video de abertura do frontend: toca com o frontend ja carregado, logo
+# antes da abertura (a TV ligando e o guia), para a tela seguinte vir sem
+# espera. No classico (fliperos-frontend) ele toca na janela (play_window); nos
+# temas em HTML o SDK o poe por cima da pagina (fliperos.intro, servido pelo
+# gui/fliperos-ui). O Tab > Frontend options > INTRO VIDEO dos dois le e grava
+# aqui. Os ajustes sao os do Setup > Frontend > Intro video
 # (lib/launcher.sh intro_*), no fliperos.conf: intro_video=on|off,
 # intro_video_file (o nome de um video da pasta; vazio, um ao acaso) e
 # intro_video_volume. O frontend roda como a pessoa e o fliperos.conf e do
@@ -12,6 +14,7 @@
 # toca no lugar do da pasta.
 import os
 import random
+import shutil
 import subprocess
 import threading
 
@@ -178,3 +181,128 @@ def state(part=None, folder=None, tool=None, web=None):
     choice = current(folder=folder)
     return {"choice": choice, "label": label(choice),
             "theme": bool(part and choice != "off" and theme_video(part, tool, web))}
+
+
+def chosen(part=None, cfg=None, tool=None, web=None, folder=None, last_file=None):
+    """O video a tocar agora (o do tema, se ele tem um, ou o da pasta), ou
+    None: desligado ou sem video."""
+    cfg = read_conf() if cfg is None else cfg
+    if cfg.get("intro_video") != "on":
+        return None
+    try:
+        os.makedirs(folder or FOLDER, exist_ok=True)
+    except OSError:
+        pass
+    video = theme_video(part, tool, web) if part else None
+    return video or pick(cfg, folder, last_file)
+
+
+# ── O video na janela do frontend classico ──
+# Toca na janela que o frontend ja abriu, com tudo carregado, logo antes da
+# abertura (a TV ligando e o guia): quando ele acaba, a tela seguinte vem no
+# quadro seguinte, sem preto no meio. Como o video de preview (gui/fevideo.py):
+# o ffmpeg decodifica em quadros RGB do tamanho da janela, num pipe, no ritmo
+# do proprio video (-re), e manda o som para o ALSA. O video cabe inteiro, sem
+# esticar (barras pretas onde sobra): o CRT e 4:3 mesmo num modo de pixel largo
+# (640x240); so uma tela de 600 linhas ou mais tem pixel quadrado.
+FFMPEG = os.environ.get("FLIPEROS_FFMPEG", "ffmpeg")
+NO_FRAME = 10.0       # s sem nenhum quadro: o video nao abre, desiste
+SKIP_GUARD = 0.3      # s do comeco em que um botao ainda apertado nao pula
+
+
+def fit_filter(w, h):
+    """O -vf que poe o video inteiro em w x h sem esticar: a conta num
+    quadro de pixel quadrado com a proporcao da tela (4:3 no CRT, 3:4 de
+    pe) e, por fim, a largura de verdade do modo."""
+    if h >= 600:
+        sw = w                                     # monitor moderno: pixel quadrado
+    else:
+        sw = round(h * 4 / 3) if w >= h else round(h * 3 / 4)
+    sw += sw % 2
+    return ("scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+            "pad=%d:%d:(ow-iw)/2:(oh-ih)/2,scale=%d:%d,setsar=1" % (sw, h, sw, h, w, h))
+
+
+def command(path, w, h, vol):
+    cmd = [FFMPEG, "-nostdin", "-loglevel", "quiet", "-re", "-i", path, "-map", "0:v:0",
+           "-vf", fit_filter(w, h), "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"]
+    if vol > 0:
+        cmd += ["-map", "0:a:0?"] + (["-af", "volume=%.2f" % (vol / 100.0)] if vol < 100 else []) + [
+            "-f", "alsa", os.environ.get("FLIPEROS_VIDEO_AUDIO", "default")]
+    return cmd
+
+
+class Stream:
+    """O ffmpeg e o ultimo quadro que ele mandou."""
+
+    def __init__(self, path, w, h, vol):
+        self.path, self.w, self.h, self.vol = path, w, h, vol
+        self.frame = None
+        self.count = 0
+        self.done = False
+        self.proc = None
+        self.launch()
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def launch(self):
+        try:
+            self.proc = subprocess.Popen(command(self.path, self.w, self.h, self.vol), stdout=subprocess.PIPE,
+                                         stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+        except OSError:
+            self.proc = None
+
+    def read(self):
+        size = self.w * self.h * 3
+        while self.proc:
+            data = self.proc.stdout.read(size)
+            if not data or len(data) < size:
+                # Nenhum quadro com o som pedido: um video sem faixa de som
+                # deixa a saida do ALSA sem stream e o ffmpeg desiste de tudo
+                # (como no gui/fevideo.py). De novo, so a imagem.
+                if not self.count and self.vol > 0 and not self.done:
+                    self.vol = 0
+                    self.launch()
+                    continue
+                break
+            self.frame = data
+            self.count += 1
+        self.done = True
+
+    def stop(self):
+        self.done = True
+        proc, self.proc = self.proc, None
+        if proc and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+
+def play_window(pg, window, path, vol, poll):
+    """Toca o video na janela ate o fim, ate um botao (poll() devolve as
+    acoes apertadas) ou, sem nenhum quadro, ate NO_FRAME. Nao apaga a janela
+    no fim: quem chamou desenha a tela seguinte logo depois."""
+    import time
+    if not shutil.which(FFMPEG):
+        return
+    w, h = window.get_size()
+    stream = Stream(path, w, h, vol)
+    start = time.monotonic()
+    shown = 0
+    clock = pg.time.Clock()
+    try:
+        while True:
+            if poll() and time.monotonic() - start > SKIP_GUARD:
+                break
+            if stream.count != shown and stream.frame:
+                shown = stream.count
+                window.blit(pg.image.frombuffer(stream.frame, (w, h), "RGB"), (0, 0))
+                pg.display.flip()
+            if stream.done and stream.count == shown:
+                break
+            if not stream.count and time.monotonic() - start > NO_FRAME:
+                break
+            clock.tick(120)
+    finally:
+        stream.stop()

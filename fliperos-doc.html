@@ -3744,9 +3744,10 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <p><strong>Setup &gt; Frontend</strong> picks what opens at power on: a frontend, a single game, the disc in a drive, RetroArch's or GroovyMAME's own menu, Fightcade, the desktop, or a frontend of your own by its command. Each choice: <a href="#Setup-Games-frontend">Games Setup</a>.</p>
 <p>Picking a frontend also puts every games folder into it. Your favourites, play statistics and hidden games are FliperOS's own, so they are the same in the FliperOS frontend and in the web panel, whichever frontend opens at boot.</p>
 <h3 id="Frontends-intro-video">Intro video</h3>
-<p><strong>Setup &gt; Frontend &gt; Intro video</strong> plays a video on the screen before the frontend opens, whichever frontend it is (not before a single game at power on). Like the menu sounds, it has an on/off switch, the video, and a volume. It is off until you turn it on.</p>
+<p><strong>Setup &gt; Frontend &gt; Intro video</strong> plays a video in the FliperOS frontend once it has loaded, right before the opening and the controls guide, so the frontend is there the moment the video ends. It plays once each time the frontend opens, not when you come back from a game. Like the menu sounds, it has an on/off switch, the video, and a volume. It is off until you turn it on.</p>
 <ul>
-<li>Put your videos (MP4, MKV, WEBM, AVI or MOV) in <code>~/media/fliperos-intro</code>, which is the folder <code>media/fliperos-intro</code> on the FliperOS network share.</li>
+<li>Put your videos in <code>~/media/fliperos-intro</code>, which is the folder <code>media/fliperos-intro</code> on the FliperOS network share.</li>
+<li>Use MP4 (H.264) or WebM: the HTML themes play only those. The classic frontend also plays MKV, AVI and MOV.</li>
 <li><strong>Video file</strong> picks one of them. <strong>Random video</strong> plays a different one from the folder each time.</li>
 <li>The video fills the screen without stretching, with black bars where its shape differs from the screen's.</li>
 <li>Any key or button skips it.</li>
@@ -4188,7 +4189,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 </tr>
 <tr>
 <td><code>intro</code></td>
-<td>The theme's intro video (WebM or MP4). When the <strong>Intro video</strong> is on (Setup &gt; Frontend, or <strong>Tab &gt; Frontend options &gt; INTRO VIDEO</strong>), this video plays before the frontend opens, instead of the one from the <code>media/fliperos-intro</code> folder. The INTRO VIDEO row then says THEME. Any button skips it.</td>
+<td>The theme's intro video (WebM or MP4). When the <strong>Intro video</strong> is on (Setup &gt; Frontend, or <strong>Tab &gt; Frontend options &gt; INTRO VIDEO</strong>), this video plays instead of the one from the <code>media/fliperos-intro</code> folder. The INTRO VIDEO row then says THEME. Any button skips it. FliperOS plays it over the whole page when your theme calls <code>fliperos.ready()</code>, only on the first opening of the session. A theme with its own opening animation sets <code>fliperos.intro.auto = false</code> before <code>ready()</code> and calls <code>await fliperos.intro.play()</code> when its page is all drawn; the promise resolves when the video is over (at once without one), so the next screen comes with no wait.</td>
 </tr>
 <tr>
 <td><code>preview</code></td>

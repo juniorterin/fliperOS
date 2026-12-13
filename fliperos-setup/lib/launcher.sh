@@ -333,8 +333,8 @@ launcher_request() {
 }
 
 # ── O video de abertura (Setup > Frontend > Intro video) ──
-# Um video que toca no tubo antes de o frontend abrir (gui/fliperos-intro, que
-# o config/fliperos-session chama). Como os sons do menu: ligar e desligar
+# Um video que toca no frontend ja carregado, antes da abertura e do guia
+# (gui/feintro.py: na janela do classico, por cima da pagina nos temas em HTML). Como os sons do menu: ligar e desligar
 # (intro_video=on|off no fliperos.conf, desligado ate a pessoa ligar), o
 # arquivo (intro_video_file: o nome de um video da pasta; vazio, um da pasta
 # ao acaso a cada abertura) e o volume (intro_video_volume, 0 a 100). Os

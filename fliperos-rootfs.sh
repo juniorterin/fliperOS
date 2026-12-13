@@ -57,7 +57,7 @@ install -Dm644 "$src/config/fliperos-sessions.conf" "$root/etc/fliperos/sessions
 [[ -f "$root/etc/fliperos/session" ]] || printf 'fliperos\n' > "$root/etc/fliperos/session"
 chmod 755 "$root/usr/local/lib/fliperos-setup/gui/fliperos-frontend" "$root/usr/local/lib/fliperos-setup/gui/fliperos-scrape" \
   "$root/usr/local/lib/fliperos-setup/gui/fliperos-matchmaker" "$root/usr/local/lib/fliperos-setup/gui/fliperos-ui" \
-  "$root/usr/local/lib/fliperos-setup/gui/fliperos-ui-shell" "$root/usr/local/lib/fliperos-setup/gui/fliperos-intro"
+  "$root/usr/local/lib/fliperos-setup/gui/fliperos-ui-shell"
 # O Python da interface (o frontend, o Matchmaker, o Setup) ja compilado: o
 # __pycache__ e do root, e o frontend, que roda como a pessoa, nao grava la e
 # recompilava os modulos a cada abertura. Os dois scripts sem .py tambem (o

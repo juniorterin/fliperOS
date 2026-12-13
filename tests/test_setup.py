@@ -3285,16 +3285,11 @@ class LauncherTests(Base):
     def test_intro_video_player_and_session(self):
         # gui/feintro.py: o video escolhido, ou um ao acaso que nao repete o
         # ultimo; a ordem do Tab (desligado, ao acaso, os da pasta) e o que
-        # vai para o --setting. gui/fliperos-intro: cabe na tela sem esticar
+        # vai para o --setting; o video cabe na tela sem esticar
         # (4:3 no CRT, mesmo em 640x240).
-        import importlib.machinery
-        import importlib.util
         sys.path.insert(0, str(SETUP / "gui"))
         import feintro
-        loader = importlib.machinery.SourceFileLoader("fliperos_intro", str(SETUP / "gui" / "fliperos-intro"))
-        spec = importlib.util.spec_from_loader("fliperos_intro", loader)
-        intro = importlib.util.module_from_spec(spec)
-        loader.exec_module(intro)
+        intro = feintro
         folder = self.env.dir / "intro"
         folder.mkdir()
         last = self.env.dir / "cache" / "last"
@@ -3335,19 +3330,80 @@ class LauncherTests(Base):
         self.assertIn("scale=1920:1080:", intro.fit_filter(1920, 1080))
         self.assertNotIn("alsa", intro.command("v.mp4", 640, 240, 0))
         self.assertIn("volume=0.50", intro.command("v.mp4", 640, 240, 50))
-        # Desligado: sai na hora, sem abrir a tela.
-        conf = self.env.dir / "fliperos.conf"
-        conf.write_text("intro_video=off\n")
-        r = subprocess.run([sys.executable, str(SETUP / "gui" / "fliperos-intro")], capture_output=True, text=True,
-                           env=dict(os.environ, FLIPEROS_CONF=str(conf), FLIPEROS_INTRO_DIR=str(folder)))
-        self.assertEqual(r.returncode, 0)
-        # A sessao toca antes do frontend, menos no jogo direto no boot, e diz a parte do tema.
+        # chosen: desligado, nada; ligado, o do tema (se ele tem) ou o da pasta.
+        self.assertIsNone(feintro.chosen(cfg={"intro_video": "off"}, folder=str(folder), last_file=str(last)))
+        self.assertEqual(feintro.chosen("frontend", {"intro_video": "on"}, tool, True, str(folder), str(last)),
+                         str(theme / "op.mp4"))
+        self.assertEqual(feintro.chosen(cfg={"intro_video": "on", "intro_video_file": "a.mp4"}, folder=str(folder),
+                                        last_file=str(last)), str(folder / "a.mp4"))
+        # Toca dentro do frontend, com tudo carregado, antes da abertura e do
+        # guia: nada mais na sessao, nenhum player separado.
         session = (ROOT / "config" / "fliperos-session").read_text()
-        self.assertIn("if [[ $_name != game && -x $INTRO ]]", session)
-        self.assertIn("fliperos | physical) sdl+=(FLIPEROS_INTRO_PART=frontend) ;;", session)
-        self.assertLess(session.index('"$INTRO"'), session.index("case $backend in"))
-        self.assertIn("gui/fliperos-intro", (ROOT / "fliperos-rootfs.sh").read_text())
-        self.assertIn('PART = os.environ.get("FLIPEROS_INTRO_PART", "")', (SETUP / "gui" / "fliperos-intro").read_text())
+        self.assertNotIn("INTRO", session)
+        self.assertFalse((SETUP / "gui" / "fliperos-intro").exists())
+        front = (SETUP / "gui" / "fliperos-frontend").read_text()
+        run = front.split("    def run(self, keys=()):")[1]
+        self.assertLess(run.index("self.play_intro()"), run.index("self.tv_on_at = "))
+        self.assertIn("feintro.play_window(self.pg, self.window, path", front)
+        sdk = (SETUP / "gui" / "sdk" / "fliperos.js").read_text()
+        self.assertIn("if (fliperos.intro.auto !== false) playIntro();", sdk)
+        self.assertIn("if (introInput) {", sdk)
+        app = (SETUP / "gui" / "themes" / "fliperos" / "frontend" / "app.js").read_text()
+        # (no black screen of its own before the video: the overlay shows with
+        # the first picture, and the hourglass stays until then)
+        self.assertIn('visibility:hidden"', sdk)
+        self.assertIn("v.requestVideoFrameCallback(show)", sdk)
+        self.assertIn("fliperos.intro.play().catch(() => {}).then(() => {", app)
+        self.assertIn("if (fe.loading_since == null || fe.intro_pending) return;", app)
+        self.assertLess(app.index("fe.intro_pending = false;"), app.index("fe.tv_on_at = fe.clock();\n      });"))
+        ui = (SETUP / "gui" / "fliperos-ui").read_text()
+        self.assertIn('if kind == "intro":', ui)
+        self.assertIn("time.monotonic() >= self.intro_until", ui)
+        # A trilha so depois do video: espera desde o boot da pagina com video, e para se ja tocava.
+        self.assertIn("self.intro_until = time.monotonic() + 120", ui)
+        self.assertIn("self.music.hold(on)", ui)
+
+    def test_opening_in_one_colour_from_the_menu(self):
+        # Do Enter no menu ao frontend, uma cor so (o preto do FliperOS,
+        # #0b0b12 = T.SPACE): o console por baixo do menu, a casca dos temas e
+        # o canvas do tema. O fundo Dracula do console (282a36) era um cinza
+        # entre o menu e o frontend, com o cursor no canto.
+        ui = (SETUP / "lib" / "ui.sh").read_text()
+        body = lambda name: ui.split(name + "() {\n")[1].split("\n}\n")[0]
+        # Pintado antes de a interface abrir, direto no VT (nao no pty do sudo),
+        # a paleta antes de limpar.
+        paint = body("ui_console_paint")
+        self.assertIn("> \"$UI_GUI_CONSOLE\"", paint)
+        self.assertLess(paint.index("0b0b12"), paint.index("\\e[2J"))
+        start = body("ui_gui_start")
+        self.assertLess(start.index("ui_console_paint"), start.index('"$UI_GUI_BIN" --serve'))
+        self.assertIn("ui_console_text\n  return 1", start)
+        # O texto (ui_text, o Setup fechado, o shell) volta na Dracula; saindo
+        # para abrir algo, nao.
+        text = body("ui_text")
+        self.assertLess(text.index("ui_console_text"), text.index('"$@"'))
+        self.assertLess(text.index('"$@"'), text.index("ui_console_paint"))
+        self.assertIn("((UI_CONSOLE_DARK)) || ui_console_text", body("ui_done"))
+        self.assertIn('"${UI_PALETTE[i]}"', body("ui_console_text"))
+        menu = (SETUP / "screens" / "main-menu.sh").read_text()
+        self.assertIn("  ui_clear\n  ui_console_dark\n  return 0", menu.split("screen_launch() {")[1])
+        self.assertNotIn("ui_console_dark", menu.split("screen_terminal() {")[1].split("\n}\n")[0])
+        for name in ("setup-menu.sh", "downloader.sh"):
+            self.assertIn('ui_console_dark\n  exit "$SETUP_EXIT_LAUNCH"', (SETUP / "screens" / name).read_text())
+        setup = (SETUP / "fliperos-setup").read_text().split("restore_terminal() {")[1].split("\n}\n")[0]
+        self.assertLess(setup.index("ui_done"), setup.index("ui_console_dark"))
+        # O tty1 (menos o shell) e o fliperos-session: a paleta e depois a tela limpa.
+        tty1 = (ROOT / "config" / "fliperos-tty1").read_text()
+        self.assertIn("((rc == 10)) || [[ ${TERM:-} != linux ]] || { printf '\\e]P%X0b0b12' {0..15}; printf '\\e[H\\e[2J'; }", tty1)
+        session = (ROOT / "config" / "fliperos-session").read_text()
+        self.assertIn("[[ ${TERM:-} != linux ]] || printf '\\e]P%X0b0b12' {0..15}\nprintf '\\e[H\\e[2J\\e[?25l'", session)
+        # A casca dos temas e o canvas do tema padrao nascem nessa cor.
+        qml = (SETUP / "gui" / "uishell.qml").read_text()
+        self.assertIn('color: "#0b0b12"', qml)
+        self.assertIn('backgroundColor: "#0b0b12"', qml)
+        app = (SETUP / "gui" / "themes" / "fliperos" / "frontend" / "app.js").read_text()
+        self.assertIn('back.ctx.fillStyle = "rgb(" + T.SPACE.join(",") + ")";', app)
+        self.assertIn("background: #0b0b12;", (SETUP / "gui" / "themes" / "fliperos" / "frontend" / "index.html").read_text())
 
     def test_intro_video_in_the_tab_and_the_theme(self):
         # Tab > Frontend options > INTRO VIDEO: no classico e no SDK dos temas,
@@ -7841,7 +7897,7 @@ class UiParityTests(unittest.TestCase):
                    "ui_text", "ui_done", "ui_init", "ui_status_short", "ui_size", "ui_box_width", "ui_palette",
                    "ui_screen", "ui_topbar", "ui_list_height", "ui_hint_small", "ui_hint_lines", "ui_hint_env",
                    "ui_sounds", "ui_orientation", "ui_gui_alive", "ui_gui_wanted", "ui_gui_start", "ui_gui_call",
-                   "ui_gui_menu", "ui_capture_wait"}
+                   "ui_gui_menu", "ui_capture_wait", "ui_console_dark"}
 
     def functions(self):
         text = (SETUP / "lib" / "ui.sh").read_text()
