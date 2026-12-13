@@ -26,7 +26,7 @@ BORROW = (
     "link_host", "link_join", "link_act", "party_block", "lan_notice", "lan_tick", "lan_spec", "in_link_party",
     "device", "media_open", "media_card", "cart_info", "oscr_result", "media_labels", "media_choose",
     "media_list", "media_act", "media_play", "media_rip", "none_ov", "boot_leave", "media_tick",
-    "unpack_start", "core_start", "emulator_start", "chihiro_start", "fetch_start", "unpack_tick",
+    "unpack_start", "core_start", "emulator_start", "chihiro_start", "recomp_start", "fetch_start", "unpack_tick",
     "storage_tick", "storage_act",
 )
 # As teclas que vao para a tela aberta (o resto nao faz nada nela).
@@ -170,6 +170,10 @@ class Flow:
         disc = f.missing_chihiro_image(argv)
         if disc:
             self.chihiro_start(g, argv, disc, media)
+            return
+        rom = f.missing_recomp(argv)
+        if rom:
+            self.recomp_start(g, argv, rom, media)
             return
         self.be.run_game(argv, g)
         self.last_input = time.monotonic()

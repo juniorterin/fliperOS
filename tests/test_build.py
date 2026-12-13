@@ -3743,11 +3743,34 @@ class ChihiroTests(unittest.TestCase):
 
 def fake_neogeo_appimage(path, version):
     """Um AppImage de mentira do Neo Geo Launcher: o --appimage-extract cria o squashfs-root com o AppRun (imprime o
-    APPIMAGE e os argumentos) e o usr/bin/neogeo-launcher (o --version)."""
+    APPIMAGE e os argumentos), o usr/bin/neogeo-launcher (o --version e o --print-id: 1a2b3c4d) e o tradutor
+    tools/recomp_ngcd.py (os passos do de verdade, o C, os .o e o game.so; FAKE_RECOMP=fail para no meio)."""
     tree = path.parent / ('.tree-' + version)
     (tree / 'usr/bin').mkdir(parents=True, exist_ok=True)
     (tree / 'AppRun').write_text('#!/bin/sh\necho "APPIMAGE=$APPIMAGE"\nfor a in "$@"; do echo "$a"; done\n')
-    (tree / 'usr/bin/neogeo-launcher').write_text('#!/bin/sh\necho "Neo Geo Launcher %s"\n' % version)
+    (tree / 'usr/bin/neogeo-launcher').write_text(
+        '#!/bin/sh\nif [ "$2" = --print-id ]; then echo "cart: MAME layout" >&2; echo 1a2b3c4d; exit 0; fi\n'
+        'echo "Neo Geo Launcher %s"\n' % version)
+    tools = tree / 'usr/share/neogeo-launcher/tools'
+    tools.mkdir(parents=True, exist_ok=True)
+    (tools / 'recomp_ngcd.py').write_text(
+        'import os, sys, time\n'
+        'work = os.path.join(os.environ["HOME"], ".cache/neogeo-launcher/recomp/1a2b3c4d")\n'
+        'gen = os.path.join(work, "gen/m0"); os.makedirs(gen, exist_ok=True)\n'
+        'open(os.path.join(work, ".running"), "w").write(str(os.getpid()))\n'
+        'print("[1] profile run (interpreter) ...", flush=True); time.sleep(1.2)\n'
+        'print("[2.1] 1 program module(s)", flush=True)\n'
+        'for i in range(4): open(os.path.join(gen, "m0_recomp_%02d.c" % i), "w").write("")\n'
+        'time.sleep(1.2)\n'
+        'print("[3.1] building game library ...", flush=True)\n'
+        'for i in range(2): open(os.path.join(gen, "m0_recomp_%02d.o" % i), "w").write("")\n'
+        'time.sleep(1.2)\n'
+        'if os.environ.get("FAKE_RECOMP") == "fail":\n'
+        '    os.remove(os.path.join(work, ".running")); sys.exit("compiler error in m0_recomp_01.c")\n'
+        'open(os.path.join(work, "game.so"), "w").write(sys.argv[1])\n'
+        'print("[4.1] run with recompiled code ...", flush=True); time.sleep(1.2)\n'
+        'os.remove(os.path.join(work, ".running"))\n'
+        'print("Done:", os.path.join(work, "game.so"), flush=True)\n')
     for f in (tree / 'AppRun', tree / 'usr/bin/neogeo-launcher'):
         f.chmod(0o755)
     path.write_text('#!/bin/sh\n[ "$1" = --appimage-extract ] || exit 3\ncp -r "%s" squashfs-root\n' % tree)
@@ -3913,6 +3936,128 @@ class NeoGeoLauncherTests(unittest.TestCase):
             self.run_ngl(tmp)
             self.assertFalse((cache / 'recomp').exists())
             self.assertEqual((tmp / 'data/fliperos-neogeo-launcher/recomp-version').read_text(), '0.19\n')
+
+    def test_a_game_not_yet_recompiled_is_recompiled_with_the_progress_before_it_opens(self):
+        # Sem a traducao o jogo abre no interpretador e traduz em segundo plano, engasgando: o frontend pergunta
+        # (recomp-needed) e roda a traducao com a barra (recomp --progress, os @step dos passos do tradutor).
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '0.18')
+            game = tmp / 'home/roms/neogeolauncher/mslug.zip'
+            work = tmp / 'home/.cache/neogeo-launcher/recomp/1a2b3c4d'
+            self.assertEqual(self.run_ngl(tmp, 'recomp-needed', str(game)).returncode, 0)
+            run = self.run_ngl(tmp, 'recomp', str(game), '--progress')
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            steps = [line for line in run.stdout.splitlines() if line.startswith('@step ')]
+            pcts = [int(line.split()[1]) for line in steps]
+            self.assertEqual(pcts, sorted(pcts))                           # a barra so anda para a frente
+            texts = ' / '.join(line.split(' ', 2)[2] for line in steps)
+            for text in ('Recompiling mslug.zip', 'Playing the game to learn its code',
+                         'Translating the code to C (pass 1)', 'Compiling (pass 1, 2 of 4 files)', 'Recompiled'):
+                self.assertIn(text, texts)
+            self.assertEqual(steps[-1], '@step 100 Recompiled')
+            self.assertEqual((work / 'game.so').read_text(), str(game))
+            self.assertTrue((work / 'recomp.log').read_text().startswith('[1] profile run'))
+            # Pronto: nao pede de novo, e o recomp nao refaz.
+            self.assertEqual(self.run_ngl(tmp, 'recomp-needed', str(game)).returncode, 1)
+            (work / 'game.so').write_text('kept')
+            self.assertEqual(self.run_ngl(tmp, 'recomp', str(game), '--progress').stdout.splitlines(),
+                             ['@step 100 Recompiled'])
+            self.assertEqual((work / 'game.so').read_text(), 'kept')
+            # Uma versao nova do launcher: as traducoes saem e o jogo pede a dele de novo.
+            copy = tmp / 'data/fliperos-neogeo-launcher/NeoGeoLauncher.AppImage'
+            fake_neogeo_appimage(copy, '0.19')
+            os.utime(copy, (1, 1))
+            self.assertEqual(self.run_ngl(tmp, 'recomp-needed', str(game)).returncode, 0)
+
+    def test_a_recompilation_that_fails_says_why_and_is_not_asked_again(self):
+        # O motivo (a ultima linha do recomp.log) vai no @fail; a marca .failed tira a barra das proximas vezes
+        # (o jogo abre no interpretador e o launcher ainda tenta no segundo plano) ate uma versao nova.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '0.18')
+            game = tmp / 'home/roms/neogeolauncher/kof2000.zip'
+            run = self.run_ngl(tmp, 'recomp', str(game), '--progress', FAKE_RECOMP='fail')
+            self.assertEqual(run.returncode, 1)
+            fail = run.stdout.splitlines()[-1]
+            self.assertTrue(fail.startswith('@fail Neo Geo Launcher|the recompilation stopped: compiler error in m0_recomp_01.c'),
+                            fail)
+            self.assertEqual(self.run_ngl(tmp, 'recomp-needed', str(game)).returncode, 1)
+            self.assertFalse((tmp / 'home/.cache/neogeo-launcher/recomp/1a2b3c4d/game.so').exists())
+            # Pedido de novo a mao, traduz e a marca sai.
+            self.assertEqual(self.run_ngl(tmp, 'recomp', str(game), '--progress').returncode, 0)
+            self.assertFalse((tmp / 'home/.cache/neogeo-launcher/recomp/1a2b3c4d/.failed').exists())
+
+    def test_a_game_the_frontend_opens_waits_for_the_recompilation_with_the_bar(self):
+        import importlib.machinery
+        import importlib.util
+        import types
+        loader = importlib.machinery.SourceFileLoader('fliperos_frontend_ngl', str(ROOT / 'fliperos-setup/gui/fliperos-frontend'))
+        spec = importlib.util.spec_from_loader('fliperos_frontend_ngl', loader)
+        fm = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, str(ROOT / 'fliperos-setup/gui'))
+        try:
+            loader.exec_module(fm)
+        finally:
+            sys.path.remove(str(ROOT / 'fliperos-setup/gui'))
+        x11 = '/opt/fliperos/bin/fliperos-x11-run'
+        rom = '/r/neogeolauncher/mslug.zip'
+        need = lambda p: p.endswith('.zip')
+        self.assertEqual(fm.missing_recomp([x11, 'fliperos-neogeo-launcher', rom], need), rom)
+        self.assertEqual(fm.missing_recomp([x11, '--mode', '640x480@60', 'fliperos-neogeo-launcher', rom], need), rom)
+        self.assertIsNone(fm.missing_recomp([x11, 'fliperos-neogeo-launcher'], need))      # a biblioteca dele
+        self.assertIsNone(fm.missing_recomp([x11, 'groovymame', rom], need))
+        self.assertIsNone(fm.missing_recomp([x11, 'fliperos-cps2recomp', rom], need))      # ja vem compilado
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            mark = tmp / 'done'
+            tool = tmp / 'fliperos-neogeo-launcher'
+            tool.write_text('#!/bin/sh\ncase $1 in\n  recomp-needed) [ ! -e "%s" ] ;;\n'
+                            '  recomp) echo "@step 56 Compiling (pass 1, 8 of 10 files)"; echo "@step 100 Recompiled"; : > "%s" ;;\n'
+                            'esac\n' % (mark, mark))
+            tool.chmod(0o755)
+            fm.NGL_TOOL = str(tool)
+            argv = [x11, 'fliperos-neogeo-launcher', rom]
+            self.assertEqual(fm.missing_recomp(argv), rom)
+            opened = []
+            fe = types.SimpleNamespace(overlay=None, ov={}, said=[])
+            fe.say = lambda text, *a: fe.said.append(text)
+            fe.launch = lambda argv, g=None, media=False: opened.append(argv)
+            for name in ('recomp_start', 'fetch_start', 'unpack_tick'):
+                setattr(fe, name, types.MethodType(getattr(fm.Frontend, name), fe))
+
+            def finish():
+                deadline = time.monotonic() + 10
+                while fe.ov.get('result') is None and time.monotonic() < deadline:
+                    time.sleep(0.05)
+            fe.recomp_start({'Name': 'Metal Slug'}, argv, rom)
+            self.assertEqual((fe.overlay, fe.ov['title']), ('unpack', 'RECOMPILING THE GAME'))
+            finish()
+            self.assertEqual(fe.ov['progress'], (100, 100, 'Recompiled'))
+            fe.unpack_tick()
+            self.assertEqual((fe.overlay, opened, fe.said), (None, [argv], []))
+            self.assertIsNone(fm.missing_recomp(argv))
+            # A que falha nao impede o jogo (abre no interpretador); o B cancela e volta a lista.
+            tool.write_text('#!/bin/sh\necho "@fail Neo Geo Launcher|the recompilation stopped"; exit 1\n')
+            opened.clear()
+            fe.recomp_start({'Name': 'Metal Slug'}, argv, rom)
+            finish()
+            fe.unpack_tick()
+            self.assertEqual((opened, fe.said), ([argv], []))
+            tool.write_text('#!/bin/sh\nsleep 30\n')
+            opened.clear()
+            fe.recomp_start({'Name': 'Metal Slug'}, argv, rom)
+            fe.ov['cancel'].set()
+            finish()
+            fe.unpack_tick()
+            self.assertEqual((opened, fe.said), ([], ['RECOMPILING CANCELLED']))
+        frontend = (ROOT / 'fliperos-setup/gui/fliperos-frontend').read_text()
+        launch = frontend.split('    def launch(self, argv=None, game=None, media=False):')[1].split('    def play(')[0]
+        self.assertLess(launch.index('missing_emulator(argv)'), launch.index('missing_recomp(argv)'))
+        self.assertLess(launch.index('missing_recomp(argv)'), launch.index('self.remember()'))
+        flow = (ROOT / 'fliperos-setup/gui/uiflow.py').read_text()
+        self.assertIn('f.missing_recomp(argv)', flow)
+        self.assertIn('"recomp_start"', flow)
 
     def test_without_the_package_it_says_where_to_install_it(self):
         with tempfile.TemporaryDirectory() as tmp:

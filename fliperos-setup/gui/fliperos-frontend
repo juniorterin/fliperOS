@@ -122,6 +122,7 @@ CORE_TOOL = os.environ.get("FLIPEROS_CORE_TOOL", "/opt/fliperos/bin/fliperos-cor
 EMULATORS_TOOL = os.environ.get("FLIPEROS_EMULATORS_TOOL", "/opt/fliperos/bin/fliperos-emulators")
 # A Sega Chihiro: o disco do jogo vira a imagem de netboot que o xemu abre (config/fliperos-chihiro).
 CHIHIRO_TOOL = os.environ.get("FLIPEROS_CHIHIRO_TOOL", "/usr/local/bin/fliperos-chihiro")
+NGL_TOOL = os.environ.get("FLIPEROS_NGL_TOOL", "/usr/local/bin/fliperos-neogeo-launcher")
 # O marquee (Pixelcade, ZeDMD): o logotipo do sistema ao trocar de romlist.
 PIXELCADE_TOOL = os.environ.get("FLIPEROS_PIXELCADE", "/opt/fliperos/bin/fliperos-marquee")
 # O protetor de tela do marquee: IDLE_SECONDS sem apertar nenhum botao e o ZeDMD
@@ -287,22 +288,47 @@ def missing_chihiro_image(argv, needed=None):
     de netboot que o xemu abre; senao None. needed(caminho): o fliperos-chihiro --prepare-needed."""
     if game_program(argv) not in ("fliperos-chihiro", "xemu-chihiro"):
         return None
+    path = game_file(argv)
+    if path is None:
+        return None
+    if needed is None:
+        def needed(p):
+            return asks([CHIHIRO_TOOL, "--prepare-needed", p])
+    return path if needed(path) else None
+
+
+def missing_recomp(argv, needed=None):
+    """O jogo do Neo Geo Launcher que esta versao dele ainda nao recompilou; senao None. Sem
+    a traducao ele abre no interpretador e traduz em segundo plano, com a imagem e o som
+    engasgando: o frontend recompila antes, com a barra. needed(caminho): o recomp-needed."""
+    if game_program(argv) not in ("fliperos-neogeo-launcher", "neogeo-launcher"):
+        return None
+    path = game_file(argv)
+    if path is None:
+        return None
+    if needed is None:
+        def needed(p):
+            return asks([NGL_TOOL, "recomp-needed", p])
+    return path if needed(path) else None
+
+
+def game_file(argv):
+    """O arquivo do jogo no comando (a ultima palavra que nao e opcao, depois do programa);
+    sem jogo (a biblioteca do programa), None."""
     words = argv[1:]
     while words and words[0] in ("--mode", "--app", "--wine"):
         words = words[1:] if words[0] == "--wine" else words[2:]
     args = [w for w in words[1:] if not w.startswith("-")]
-    if not args:
-        return None
-    path = args[-1]
-    if needed is None:
-        def needed(p):
-            try:
-                return subprocess.run([CHIHIRO_TOOL, "--prepare-needed", p], stdin=subprocess.DEVNULL,
-                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                      timeout=10).returncode == 0
-            except (OSError, subprocess.SubprocessError):
-                return False     # sem como saber: tenta abrir
-    return path if needed(path) else None
+    return args[-1] if args else None
+
+
+def asks(cmd):
+    """status 0 do comando (10 s no maximo); sem como saber, False: o jogo tenta abrir."""
+    try:
+        return subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def chihiro_failure(error):
@@ -2829,6 +2855,14 @@ class Frontend:
                          [CHIHIRO_TOOL, "--prepare", disc, "--progress"],
                          lambda: missing_chihiro_image(argv) is None, media)
 
+    def recomp_start(self, g, argv, rom, media=False):
+        """O jogo do Neo Geo Launcher ainda nao foi recompilado por esta versao dele: a
+        traducao (fliperos-neogeo-launcher recomp --progress, uns minutos) roda com a barra
+        no centro, como a instalacao; B cancela. Depois o jogo abre ja traduzido."""
+        self.fetch_start(g, argv, "recomp", "RECOMPILING THE GAME", os.path.basename(rom),
+                         [NGL_TOOL, "recomp", rom, "--progress"],
+                         lambda: missing_recomp(argv) is None, media)
+
     def fetch_start(self, g, argv, kind, title, name, cmd, ready, media=False, env=None):
         """Um comando com os eventos @step/@fail na barra do centro; B cancela.
         ready(): o que o comando devia trazer esta aqui."""
@@ -2891,6 +2925,18 @@ class Frontend:
                 self.say("PREPARING CANCELLED", 3)
             else:
                 self.say(chihiro_failure(error), 4)
+            return
+        if self.ov.get("kind") == "recomp":
+            back, argv = self.ov.get("back"), self.ov["argv"]
+            if back:
+                self.overlay, self.ov = back
+            if result == "cancel":
+                self.say("RECOMPILING CANCELLED", 3)
+            elif back:
+                self.launch(argv, media=True)
+            else:
+                # Uma traducao que falhou nao impede o jogo: ele abre no interpretador.
+                self.launch(argv, g)
             return
         if self.ov.get("kind") in ("core", "emulator"):
             back, argv = self.ov.get("back"), self.ov["argv"]
@@ -3425,7 +3471,8 @@ class Frontend:
         if g.get("Packed"):
             return True
         argv = self.lib.command(g)
-        return bool(argv) and bool(missing_core(argv) or missing_emulator(argv) or missing_chihiro_image(argv))
+        return bool(argv) and bool(missing_core(argv) or missing_emulator(argv) or missing_chihiro_image(argv)
+                                   or missing_recomp(argv))
 
     def launch(self, argv=None, game=None, media=False):
         # media: o disco do drive (argv pronto), sem jogo da lista para contar
@@ -3459,6 +3506,10 @@ class Frontend:
         disc = missing_chihiro_image(argv)
         if disc:
             self.chihiro_start(g, argv, disc, media)
+            return
+        rom = missing_recomp(argv)
+        if rom:
+            self.recomp_start(g, argv, rom, media)
             return
         self.remember()
         pg = self.pg

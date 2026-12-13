@@ -9,6 +9,8 @@
 #   fliperos-neogeo-launcher update [--progress] [--quiet]   traz o ultimo release do GitHub
 #   fliperos-neogeo-launcher version                a versao que roda
 #   fliperos-neogeo-launcher latest                 a do ultimo release (precisa da rede)
+#   fliperos-neogeo-launcher recomp JOGO [--progress]   traduz o jogo agora (a barra do frontend)
+#   fliperos-neogeo-launcher recomp-needed JOGO     status 0 se o jogo ainda nao foi traduzido
 #
 # O programa vem no pacote opcional fliperos-neogeo-launcher: o AppImage oficial, em
 # /usr/local/lib/fliperos-neogeo-launcher, que este comando trata como SEMENTE. O
@@ -241,6 +243,100 @@ discard_recomps() {
   printf '%s\n' "$v" > "$app/recomp-version"
 }
 
+# work_of JOGO: a pasta da traducao do jogo (~/.cache/neogeo-launcher/recomp/<id>, o id
+# do --print-id dele, o mesmo que o tradutor usa).
+work_of() {
+  local id
+  id=$(timeout 20 "$dir/usr/bin/neogeo-launcher" "$1" --print-id 2> /dev/null | tail -n 1)
+  [[ $id =~ ^[0-9a-f]{8}$ ]] || return 1
+  printf '%s\n' "$cache/recomp/$id"
+}
+
+# translating PASTA: status 0 se um tradutor ainda roda nela (o .running tem o pid dele).
+translating() {
+  local pid
+  pid=$(cat "$1/.running" 2> /dev/null) || return 1
+  [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2> /dev/null
+}
+
+# translated PASTA: status 0 se a traducao terminou (o game.so e o "Done:" no fim do
+# recomp.log; uma interrompida no meio deixa a pasta sem eles).
+translated() {
+  [[ -f $1/game.so ]] && ! translating "$1" && [[ $(tail -n 1 "$1/recomp.log" 2> /dev/null) == Done:* ]]
+}
+
+# recomp_pct PASSO: quanto da traducao (0-99) o passo do recomp.log ja e. O perfil no
+# interpretador, e em cada passada (ate 3) o C, a compilacao e o teste; a compilacao,
+# a parte longa, anda pelos .o que ja sairam dos .c.
+recomp_pct() {
+  local stage=$1 work=$2 pass part lo hi c o
+  case $stage in
+    '[1]'*) printf '2 Playing the game to learn its code\n'; return ;;
+    Done:*) printf '99 Recompiled\n'; return ;;
+  esac
+  [[ $stage =~ ^\[([2-4])\.([0-9]+)\] ]] || return 1
+  part=${BASH_REMATCH[1]} pass=${BASH_REMATCH[2]}
+  # A passada 1 vai de 10 a 80; cada outra, ate 3, num pedaco menor depois.
+  case $pass in
+    1) lo=10 hi=80 ;;
+    2) lo=80 hi=92 ;;
+    *) lo=92 hi=98 ;;
+  esac
+  case $part in
+    2) printf '%s Translating the code to C (pass %s)\n' "$lo" "$pass" ;;
+    3)
+      c=$(find "$work/gen" -name '*.c' 2> /dev/null | wc -l)
+      o=$(find "$work/gen" -name '*.o' 2> /dev/null | wc -l)
+      ((c > 0)) || c=1
+      ((o <= c)) || o=$c
+      printf '%s Compiling (pass %s, %s of %s files)\n' $((lo + (hi - lo) * (15 + 65 * o / c) / 100)) "$pass" "$o" "$c"
+      ;;
+    4) printf '%s Checking the recompiled game (pass %s)\n' $((lo + (hi - lo) * 80 / 100)) "$pass" ;;
+  esac
+}
+
+# recomp JOGO: traduz o jogo agora (o tradutor do launcher, tools/recomp_ngcd.py), com o
+# andamento em @step, antes de ele abrir: senao o jogo abre no interpretador e a
+# traducao roda em segundo plano, com a imagem e o som engasgando ate ela acabar. Uma
+# traducao que o launcher ja comecou e acompanhada ate o fim.
+recomp() {
+  local rom=$1 work tool pid line pct text last="" own=0
+  work=$(work_of "$rom") || fail "$rom is not a game the Neo Geo Launcher opens"
+  translated "$work" && { say 100 "Recompiled"; return 0; }
+  tool=$dir/usr/share/neogeo-launcher/tools/recomp_ngcd.py
+  mkdir -p "$work" || fail "could not write $work"
+  if translating "$work"; then
+    pid=$(cat "$work/.running")
+  else
+    [[ -f $tool ]] || fail "the translator is missing from $dir"
+    rm -f -- "$work/game.so" "$work/.failed"
+    python3 -u "$tool" "$rom" > "$work/recomp.log" 2>&1 < /dev/null &
+    # shellcheck disable=SC2034 # own: lido no trap
+    pid=$! own=1
+  fi
+  # O frontend cancela com SIGTERM no grupo: o tradutor daqui sai junto (o do launcher
+  # segue em segundo plano).
+  trap '((own)) && kill "$pid" 2> /dev/null; exit 1' TERM INT
+  say 1 "Recompiling $(basename -- "$rom")"
+  while kill -0 "$pid" 2> /dev/null; do
+    sleep 1
+    line=$(grep -E '^(\[[1-4](\.[0-9]+)?\]|Done:)' "$work/recomp.log" 2> /dev/null | tail -n 1)
+    read -r pct text < <(recomp_pct "$line" "$work") || continue
+    [[ "$pct $text" == "$last" ]] && continue
+    last="$pct $text"
+    say "$pct" "$text"
+  done
+  wait "$pid" 2> /dev/null
+  if translated "$work"; then
+    say 100 "Recompiled"
+    return 0
+  fi
+  # Marcada: o frontend nao traduz de novo a cada vez (o launcher ainda tenta, no
+  # segundo plano; uma versao nova apaga a marca com as traducoes).
+  : > "$work/.failed"
+  fail "the recompilation stopped: $(grep -v '^\s*$' "$work/recomp.log" 2> /dev/null | tail -n 1 | cut -c1-160) (log: $work/recomp.log)"
+}
+
 # pad_order: o jogador N do launcher e o N-esimo controle que o SDL lista (os com
 # fio antes dos Bluetooth), nao o do Setup. A biblioteca config/fliperos-sdl-order.c
 # troca a ordem pela dos jogadores: os GUIDs dela vem do fliperos-buttons list
@@ -293,6 +389,26 @@ if [[ ! -x $image ]]; then
   echo "Neo Geo Launcher is not installed. Install it in Setup > Games > Emulators & Games." >&2
   exit 1
 fi
+
+# A traducao antes do jogo (o frontend: a barra no centro). recomp-needed: status 0 se o
+# jogo ainda nao foi traduzido por esta versao.
+case ${1:-} in
+  recomp-needed)
+    dir=$(extracted) || exit 1
+    discard_recomps
+    work=$(work_of "${2:?}") || exit 1
+    translated "$work" && exit 1
+    [[ -e $work/.failed ]] && exit 1
+    exit 0
+    ;;
+  recomp)
+    [[ ${3:-} == --progress ]] && progress=1
+    dir=$(extracted) || fail "could not unpack $image"
+    discard_recomps
+    recomp "${2:?}"
+    exit 0
+    ;;
+esac
 
 # No console (a linha do frontend: fliperos-session pelo fliperos-kms-run), sobe num
 # Xorg so para ele, no modo da tabela.
