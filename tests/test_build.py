@@ -30172,10 +30172,11 @@ class ButtonMappingTests(unittest.TestCase):
             self.assertEqual(config('fbneo', '/roms/fbneo/mslug.zip'), [base])
 
     def test_setup_has_the_buttons_layout(self):
-        # Games antes de Joysticks; o Controllers / Arcade panel primeiro, o Bluetooth
+        # Games, Frontend e Marquee antes de Joysticks; o Controllers / Arcade panel primeiro, o Bluetooth
         # depois dele (so com um adaptador), e o Buttons layout dentro de cada controle.
         menu = (ROOT / 'fliperos-setup/screens/setup-menu.sh').read_text()
-        self.assertRegex(menu, r'"games\|Games\|[^"]+" \\\n      "marquee\|Marquee\|[^"]+" \\\n      "joysticks\|Joysticks\|')
+        self.assertRegex(menu, r'"games\|Games\|[^"]+" \\\n      "frontend\|Frontend\|[^"]+" \\\n'
+                               r'      "marquee\|Marquee\|[^"]+" \\\n      "joysticks\|Joysticks\|')
         screen = (ROOT / 'fliperos-setup/screens/joysticks.sh').read_text()
         self.assertRegex(screen, r'"controllers\|Controllers / Arcade panel\|[^"]+" \\\n'
                                  r'      "\$\{bt\[@\]\}" \\\n'
