@@ -360,11 +360,13 @@ class Backend:
         self.sfx.reload()
         # A trilha do tema (com o THEME SOUNDS ligado) no lugar da do Frontend sounds.
         source = self.theme_music or self.snd.music_source()
+        # (music_loop no theme.json: a faixa do tema em loop, e o NOW PLAYING uma vez so)
+        loop = bool(self.theme_music and self.theme.get("music_loop"))
         if self.music is None:
-            self.music = self.fs.Music(self.pg, source, self.snd.music_volume(), self.snd.music_last())
+            self.music = self.fs.Music(self.pg, source, self.snd.music_volume(), self.snd.music_last(), loop=loop)
             self.music.usable = self.sound_ok
         else:
-            self.music.configure(source, self.snd.music_volume())
+            self.music.configure(source, self.snd.music_volume(), loop)
 
     # ── O tema ──
     def safe_theme(self, man):

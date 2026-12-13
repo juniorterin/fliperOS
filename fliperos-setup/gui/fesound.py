@@ -790,9 +790,12 @@ class Music:
     pasta sorteada ou a pasta padrao), passa para a proxima sozinha e conta o
     nome de cada uma que comeca (tick)."""
 
-    def __init__(self, pygame, source="", volume=MUSIC_VOLUME, last=None):
+    def __init__(self, pygame, source="", volume=MUSIC_VOLUME, last=None, loop=False):
         self.pg = pygame
         self.source, self.volume = source, volume
+        # loop: a faixa que comeca repete sem fim (o music_loop de um tema): o
+        # tick conta o nome dela uma vez so, nao a cada volta.
+        self.loop = loop
         self.files, self.first = [], None
         self.current, self.last = None, None
         self.last_name = last    # o nome da ultima que tocou (da vez anterior): a abertura sorteia outra
@@ -846,14 +849,14 @@ class Music:
         if self.last_name and self.last is None:
             self.last = next((f for f in self.files if os.path.basename(f) == self.last_name), None)
 
-    def configure(self, source, volume):
-        """Fonte ou volume novos: o volume vale na hora; a fonte, desde o
-        comeco dela."""
+    def configure(self, source, volume, loop=False):
+        """Fonte ou volume novos: o volume vale na hora; a fonte (ou o loop),
+        desde o comeco dela."""
         if volume != self.volume:
             self.volume = volume
             self.apply_volume()
-        if source != self.source:
-            self.source = source
+        if source != self.source or loop != self.loop:
+            self.source, self.loop = source, loop
             self.stop()
             self.failed.clear()
             self.plan()
@@ -905,7 +908,7 @@ class Music:
             try:
                 pg.mixer.music.load(candidate)
                 pg.mixer.music.set_volume(self.volume / 100.0 * self.dim)
-                pg.mixer.music.play()
+                pg.mixer.music.play(-1 if self.loop else 0)
                 return True
             except pg.error:
                 continue

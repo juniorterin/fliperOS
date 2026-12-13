@@ -45,6 +45,8 @@ If the fetched `SKILL.md` has a different `Skill version:` line than this file, 
 - **Memory**: build only the rows on screen and call `fliperos.library.window(games, first, last, {kinds})` whenever they change; take pictures and videos from `library.image()` and `library.video()`.
 - **`fliperos.ready()` within 8 seconds**, after the first screen is drawn, or the cabinet opens another theme.
 - **The Tab menu and the game menu are FliperOS's** (`fliperos.menu.open`, `fliperos.menu.game`): a theme adds its own lines to Theme options and draws its own launch animation, and keeps every button meaning the same as the table in the reference.
+- **The guide shows the person's buttons**: the controls guide and every button on screen come from `fliperos.controls()`, in the layout the person chose (panel or joypad, `panel`/`count`, `where`, `binds`, `pad`), never a fixed picture or a fixed "B1".
+- **The SONAR is FliperOS's**: its question and its notice bar come over the theme with FliperOS's text; the theme may only pick when the question comes (`fliperos.sonar.question = false` + `fliperos.sonar.ask()`).
 - **Security** (the reference, "Security"): the installer refuses `eval`, `new Function`, timers with a text, `import()` of a variable, WebAssembly, workers loading scripts, WebSocket and other connections, `document.cookie`, any address outside the cabinet and scripts inside SVG pictures. Calls that change the cabinet (open a game, rename, hide, change options, switch theme, leave) work only right after a real button press; deleting a game opens FliperOS's own question. Write the theme so each of those follows a button press.
 
 ## Checklist
@@ -54,6 +56,7 @@ If the fetched `SKILL.md` has a different `Skill version:` line than this file, 
 - Every `fliperos.` name used is in the reference; every new feature reads its data from the SDK, never from a hard-coded game list.
 - None of the refused code above, and no address outside the theme: search the files for `http:`, `https:`, `//` in `url(` and `src=`, `eval`, `Function(`, `WebSocket`.
 - None of the four unsupported CSS features.
+- The controls guide follows `fliperos.controls()`: change Buttons layout or the panel layout on the cabinet and the guide changes with it.
 - New files have allowed extensions (the reference lists them) and new fonts or sounds have their licence file.
 - Each animation uses steps or whole pixels; each long text runs.
 - Every picture box has a placeholder (a video or a picture) for a game without a picture and for an `<img>` that fires `error`.

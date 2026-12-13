@@ -20,7 +20,7 @@
   const PG = root.PG;
   const SOUND_OF = { up: "move", down: "move", left: "move", right: "move", b3: "move", b6: "move",
     b1: "enter", start: "enter", tab: "enter", b4: "enter", b5: "enter", b2: "back" };
-  const ALERT = ["delete"];
+  const ALERT = ["delete", "radarask"];
   const REPEATS = ["classify", "rename", "sndpick"];   // the screens where up/down repeat (the classic one's tick)
   const FIRST = 0.4;
   const COIN_MINUTES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 45, 50, 60];
@@ -109,6 +109,10 @@
       if (m.radar_available && m.radar_on) {
         sdk.call("radar", { op: "tile", id: g.id }).then(t => { if (m && t && t.gid) m.online_tile = t; }).catch(() => {});
       }
+    } else if (opts.kind === "sonar") {
+      // (fliperos.sonar.ask: the SONAR's question, for a theme that does not draw it)
+      m.overlay = "radarask";
+      m.ov = { sel: 0 };
     } else if (opts.kind === "controls") {
       // (the first time the frontend opens: Frontend controls before the guide)
       m.overlay = "controls";
@@ -200,6 +204,7 @@
     else if (o === "delete") V.draw_delete(m, top);
     else if (o === "controls") V.draw_controls(m, top, t);
     else if (o === "onlinepick") V.draw_onlinepick(m, top, t);
+    else if (o === "radarask") V.draw_radarask(m, top, now);
     else if (o === "exitkey" || o === "exitpad") V.draw_capture(m, top, t);
     if (m.toast && now < m.toast[1]) V.draw_toast(top, m.toast[0]);
     back.blit(top, [0, 0]);
@@ -255,6 +260,7 @@
     else if (o === "more") moreAct(a);
     else if (o === "cheevos") cheevosAct(a);
     else if (o === "onlinepick") onlinepickAct(a);
+    else if (o === "radarask") radaraskAct(a);
     // (Frontend controls: its keys come to FliperOS from the controller; one
     // pressed on the page itself, a PC's fliperos.input.press, goes there too)
     else if (o === "controls" || o === "exitkey" || o === "exitpad") sdk.call("controls", { op: "act", action: a }).catch(() => {});
@@ -739,10 +745,56 @@
     } else if (a === "b2" || a === "tab") back();
   }
 
+  // ── The SONAR for a theme that does not draw it (fliperos.sonar) ──
+  // Its question (YES turns it on), as the default theme's after the guide.
+  function radaraskAct(a) {
+    if (["left", "right", "up", "down"].includes(a)) m.ov.sel ^= 1;
+    else if (a === "b1" || a === "b2") {
+      const on = a === "b1" && m.ov.sel === 0;
+      m.result.sonar = on;
+      sdk.call("radar", { op: "answer", on }).then(st => { if (st && sdk.boot) sdk.boot.radar = st; }).catch(() => {});
+      close();
+    }
+  }
+
+  // Its notice bar (a party in a favourite, or a cabinet's party on the local
+  // network: START held joins it, FliperOS reads it), on a layer of its own
+  // under the menu with nothing on it but the bar. Hidden while the menu or
+  // a FliperOS screen (flow) is open.
+  let nCanvas = null, nSurf = null, nSpec = null, nFlow = false;
+  function notice(fliperos, spec, flow) {
+    if (!sdk) sdk = fliperos;
+    nSpec = SHOT ? null : spec || null;
+    nFlow = !!flow;
+    if (!nSpec) {
+      if (nCanvas) nCanvas.remove();
+      nCanvas = nSurf = null;
+      return;
+    }
+    if (nCanvas) return;
+    nCanvas = document.createElement("canvas");
+    nCanvas.width = T.WIDTH; nCanvas.height = T.HEIGHT;
+    nCanvas.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;image-rendering:pixelated;pointer-events:none;z-index:2147483646";
+    document.body.appendChild(nCanvas);
+    nSurf = new PG.Surface(T.WIDTH, T.HEIGHT);
+    nSurf.canvas = nCanvas;
+    nSurf.ctx = nCanvas.getContext("2d");
+    nSurf.ctx.imageSmoothingEnabled = false;
+    requestAnimationFrame(noticeFrame);
+  }
+  function noticeFrame() {
+    if (!nCanvas) return;
+    nSurf.fill([0, 0, 0, 0]);
+    if (!m && !nFlow) V.draw_radar_notice(null, nSurf, nSpec, clock());
+    requestAnimationFrame(noticeFrame);
+  }
+
   root.FliperOSMenu = {
     open,
     game(fliperos, opts) { return open(fliperos, Object.assign({}, opts, { kind: "game" })); },
     controls(fliperos, opts) { return open(fliperos, Object.assign({}, opts, { kind: "controls" })); },
+    sonar(fliperos, opts) { return open(fliperos, Object.assign({}, opts, { kind: "sonar" })); },
+    notice,
     close,
     get active() { return !!m; },
   };

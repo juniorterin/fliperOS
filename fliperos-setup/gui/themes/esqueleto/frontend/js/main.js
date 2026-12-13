@@ -291,9 +291,15 @@ fliperos.start().then(async boot => {
   if (boot.returned && boot.returned.message) notice(boot.returned.message);
   // The first screen is drawn: FliperOS stops waiting (without this, in 8 s
   // it opens the default theme instead).
+  // The SONAR (the online radar): FliperOS would ask "TURN ON THE SONAR?" by
+  // itself after ready(); this theme asks it after its controls page. The
+  // question and the notice bar (a party in a favourite, START held joins
+  // it) are FliperOS's: the same text in every theme.
+  fliperos.sonar.question = false;
   fliperos.ready();
   // The controls guide, the first time the frontend opens (not after a game).
-  if (boot.first && !boot.returned) openControls();
+  if (boot.first && !boot.returned) openControls().then(() => fliperos.sonar.ask()).catch(() => {});
+  else fliperos.sonar.ask().catch(() => {});
   setInterval(tick, 1000);
   // Where the person is, for the next time (this theme's own settings).
   setInterval(() => {

@@ -105,6 +105,7 @@ To share it, zip the folder. The zip may have `theme.json` at the top or everyth
   "vertical": false,
   "sounds": { "move": "snd/move.wav" },
   "music": ["music/a.ogg"],
+  "music_loop": false,
   "preview": "preview.png",
   "description": { "en": "Bright and loud.", "pt": "Claro e barulhento." }
 }
@@ -120,6 +121,7 @@ To share it, zip the folder. The zip may have `theme.json` at the top or everyth
 | `vertical` | `true` if the theme also works on a [vertical monitor](Monitors.md), where the page is 240x320. Without it, a vertical cabinet opens a theme that does (Esqueleto). |
 | `sounds` | Your sounds for the events `move`, `enter`, `back`, `open`, `close` and `alert`. With the theme's **Theme sounds** option on (the default) they play instead of the frontend sounds, at the volume set in Frontend sounds. |
 | `music` | Background music: with **Theme sounds** on, the folder of these files plays instead of the frontend music. |
+| `music_loop` | `true`: the track that starts plays over and over (a theme with one looping song), and the `music` event, the NOW PLAYING bar, comes only once, not each time it starts again. Default `false`: one track after another, NOW PLAYING for each. |
 | `preview` | A picture of the theme (PNG, JPEG, GIF or WebP, ideally 320x240), shown in the web panel. |
 | `description` | A line or two, per language. |
 
@@ -130,6 +132,7 @@ To share it, zip the folder. The zip may have `theme.json` at the top or everyth
 - **Only web files:** html, css, js, json, txt, md, png, jpg, gif, webp, svg, ico, bmp, ttf, otf, woff, woff2, wav, ogg, mp3, opus, flac, webm and mp4. Hidden files and folders (`.git`) are left out. No links, no passwords on the zip.
 - **Up to 300 MB and 4000 files.**
 - **The browser is Chromium 87** (Qt 5.15). Modern JavaScript works (modules, async, classes). These CSS features do **not**: `:has()`, `aspect-ratio`, container queries and nested CSS.
+- **The controls guide shows the person's own buttons.** Wherever the theme shows a button (the guide, a footer, a hint), it draws it as the person set up the cabinet, read from `fliperos.controls()` (see [Sound, settings and news](#sound-settings-and-news)): the panel or the joypad in use (`kind`), the panel layout chosen (`panel`, `count`) with each button in its place (`where`, from Buttons layout), the button each function is on (`binds`, from Frontend controls) and, on a joypad, its drawing and names (`pad`, `joy_names`, `roles`). Never a fixed picture or a fixed "B1": the person who moved START or uses a 4-button panel sees the guide of their cabinet. Read it again after the Tab menu closes (Frontend controls may have changed it).
 - **Call `fliperos.ready()` within 8 seconds** of opening. Without it FliperOS thinks the theme is broken and opens the next one: your choice, then the default, then the classic frontend.
 
 ### Your screens, your way
@@ -181,7 +184,7 @@ fliperos.input.on(ev => {
 | `state` | What the theme saved before the last game (see below) |
 | `returned` | The id of the game that just closed, or `null` |
 | `first` | `true` on the first page of this frontend session, `false` when coming back from a game: the default theme shows the controls guide only then |
-| `radar` | The SONAR, FliperOS's online radar (the frontend's bridge to the Matchmaker): `available`, `on`, `lit` (the online ids of the games someone is playing online now) and `notice` (a party opened in one of the person's favourites, or `null`); the `radar` event brings it again when it changes. The default theme draws the gloves on the games that play online and the notice bar; FliperOS reads START held on the notice and opens the Matchmaker in that party |
+| `radar` | The SONAR, FliperOS's online radar (the frontend's bridge to the Matchmaker): `available`, `on`, `lit` (the online ids of the games someone is playing online now) and `notice` (a party opened in one of the person's favourites, or `null`); the `radar` event brings it again when it changes. FliperOS asks the question and draws the notice bar over any theme (see [The SONAR](#the-sonar)); FliperOS reads START held on the notice and opens the Matchmaker in that party. The default theme also draws gloves on the games that play online |
 | `controls_first` | `true` until the person has gone through **Frontend controls** once: the default theme opens it (`fliperos.menu.controls()`) before the guide, the first time, as the classic frontend does |
 | `frontend` | What the classic frontend keeps in `frontend.json`, so a theme can open where it was and follow the Frontend options: `mode` (the view), `category` and `game` (where the cursor was), `positions` (the cursor in each system), `filters` and `control_filters` (each system's filter and control type), `clones` (show clones), `folders` (group by folder), `transitions`, `power_exit`, `coin_minutes` |
 | `commercial`, `credit` | Commercial mode is on, and the seconds of credit left (`null` when it is off) |
@@ -292,6 +295,12 @@ With `game: null` (a home screen, a settings icon, a system without games) the m
 `fliperos.menu.controls()` opens **Frontend controls** by itself (the same screen as the menu's FRONTEND CONTROLS): what each panel control, joypad button and key does, the game shortcuts (EXIT GAME, EMULATOR MENU, OSD MENU) and the guide's layout. While it is open, FliperOS reads the controls and the keyboard (the next one pressed is the one picked) and the menu draws what it sends in the `controls` event `{screen}` (`{overlay, ov, view}`; on leaving, `screen: null` and `leave`: `"options"` or `"guide"`). When it closes, `r.controls` is `true` and `r.guide` says to show the guide now (the first time). Read `fliperos.controls()` again afterwards: the guide may have changed.
 
 With the SONAR on, the game menu has an **ONLINE** tile after PLAY on the games that play online: PARTY, or a DUEL first to N on the games with a versus scoreboard; the Matchmaker opens already playing, waiting for someone, and your page comes back when it closes. The menu's **SONAR** row (FRONTEND OPTIONS) turns it on and off.
+
+### The SONAR
+
+The SONAR starts off. FliperOS asks **TURN ON THE SONAR?** once, the first time the frontend opens on a cabinet with a network, and while it is on it shows a notice bar at the bottom of the screen when a party opens in one of the person's favourites (or a cabinet on the local network opens one); START held on it joins. Both are FliperOS's, with the same text in every theme: a theme cannot change or hide them. FliperOS asks 2 s after `fliperos.ready()` and draws the bar on its own layer over the page (not while the Tab menu or a FliperOS screen is open).
+
+The theme only picks when the question comes: set `fliperos.sonar.question = false` before `fliperos.ready()` and call `await fliperos.sonar.ask()` when it suits you (Esqueleto asks after its controls page). It waits for the Tab menu to close, shows the question only if FliperOS still has it to ask, and gives `{asked, on}`.
 
 `fliperos.menu.game({game})` is the game menu, for button 1 on a game: the same in every theme (PLAY, FAVOURITE, ACHIEVEMENTS and MORE, with the game's page and its achievements list). When it closes, `r.action` is `"play"` if the game was chosen, and `r.frame` a picture of the menu at that moment: the animation of opening the game is yours (the default theme turns the TV off over its screen and the menu; Esqueleto grows into the picture and goes dark), and then you call `fliperos.launch(id)`. `r.favourite` says the star changed.
 

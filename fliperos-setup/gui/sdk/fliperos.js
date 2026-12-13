@@ -58,6 +58,7 @@
   const unheard = {};
   const UNHEARD_MAX = 1000;
   function emit(name, data) {
+    if (name === "radar" || name === "flow") sonarHeard(name, data);
     const fns = eventHandlers[name] || [];
     if (!fns.length) {
       const q = unheard[name] = unheard[name] || [];
@@ -149,6 +150,30 @@
       menuLoading = pixel.concat(["menu/menu.js"]).map(f => BASE + f).reduce((p, src) => p.then(() => loadScript(src)), Promise.resolve());
     }
     return menuLoading;
+  }
+
+  // ── The SONAR (fliperos.sonar): its question and its notice bar are
+  // FliperOS's, the same text in every theme (a theme cannot change them).
+  // They come on the Tab menu's layer; only the default theme ("fliperos", an
+  // id no theme of the person can take) draws them itself, on its own canvas,
+  // with the same drawing (V.draw_radarask, V.draw_radar_notice). The radar
+  // event keeps boot.radar up to date.
+  let sonarSpec = null, sonarFlow = false, sonarAsked = false;
+  const sonarDefault = () => !!(boot && boot.theme && boot.theme.id === "fliperos");
+  function sonarHeard(name, data) {
+    if (!boot || !data) return;
+    if (name === "flow") sonarFlow = !!data.screen;
+    else {
+      boot.radar = data;
+      sonarSpec = data.notice || data.local || null;
+    }
+    sonarNotice();
+  }
+  function sonarNotice() {
+    // (only after ready(): the first screen of the theme is drawn)
+    if (!readySent || !boot || boot.part !== "frontend" || sonarDefault()) return;
+    if (!sonarSpec && !window.FliperOSMenu) return;
+    loadMenu().then(() => window.FliperOSMenu.notice(fliperos, sonarSpec, sonarFlow)).catch(() => {});
   }
 
   function onInput(msg) {
@@ -329,6 +354,8 @@
       requestAnimationFrame(repeatTick);
       boot = await get("boot");
       fliperos.boot = boot;
+      sonarFlow = !!boot.flow;
+      sonarSpec = boot.radar ? boot.radar.notice || boot.radar.local || null : null;
       if (boot.api > API) console.warn("FliperOS speaks API " + boot.api);
       return boot;
     },
@@ -340,6 +367,13 @@
       readySent = true;
       // The Tab menu loads before it is asked for (it opens at once on the first Tab).
       setTimeout(() => loadMenu().catch(() => {}), 1500);
+      // The SONAR's question, for a theme that does not ask it by itself
+      // (sonar.question = false: it calls sonar.ask() at its moment). FliperOS
+      // says whether it is still to be asked.
+      setTimeout(() => {
+        if (fliperos.sonar.question && !sonarAsked && !sonarDefault()) fliperos.sonar.ask().catch(() => {});
+      }, 2000);
+      sonarNotice();
       return call("ready");
     },
 
@@ -430,7 +464,11 @@
     /* The frontend's controls (Frontend controls and the guide): {kind "arcade"
      * or "joypad", panel (the panel's layout), binds {function: {pad, joy}},
      * where (each button's place on the 6-button panel), roles, joy_names, pad
-     * {url, pos} (the joypad drawing)}. */
+     * {url, pos} (the joypad drawing)}. A theme MUST draw its controls guide
+     * (and every button it shows) from this, in the layout the person chose:
+     * the panel or the joypad in use, the panel layout (panel, count) with each
+     * button in its place (where), the button of each function (binds); never
+     * a fixed picture or a fixed "B1". Read it again after the Tab menu closes. */
     controls() { return get("guide"); },
 
     /* What FliperOS is doing in the background: {harvest {scanned, total, left,
@@ -550,6 +588,38 @@
         return out;
       },
       get active() { return !!(window.FliperOSMenu && window.FliperOSMenu.active); },
+    },
+
+    /* The SONAR (FliperOS's online radar, the frontend's bridge to the
+     * Matchmaker; its state is boot.radar and the radar event). FliperOS asks
+     * "TURN ON THE SONAR?" once and shows the notice bar of a party (START held
+     * joins it) by itself, over any theme, with its own text: a theme does not
+     * draw them. The theme only picks WHEN the question comes: question =
+     * false before ready(), and it calls ask() when it suits it (after its
+     * guide, say); otherwise FliperOS asks 2 s after ready(). ask() waits for
+     * the Tab menu to close, shows the question if FliperOS still has it to
+     * ask and gives {asked, on}. */
+    sonar: {
+      question: true,
+      async ask() {
+        if (sonarDefault()) return { asked: false, on: !!(boot && boot.radar && boot.radar.on) };
+        sonarAsked = true;
+        while (fliperos._menuInput) await new Promise(r => setTimeout(r, 300));
+        const on = () => !!(boot && boot.radar && boot.radar.on);
+        let yes = false;
+        try { yes = await call("radar", { op: "ask" }); } catch (e) { yes = false; }
+        if (!yes) return { asked: false, on: on() };
+        while (fliperos._menuInput) await new Promise(r => setTimeout(r, 300));
+        fliperos._menuInput = () => {};
+        try {
+          await loadMenu();
+        } catch (e) {
+          fliperos._menuInput = null;
+          throw e;
+        }
+        const r = await window.FliperOSMenu.sonar(fliperos, {});
+        return { asked: true, on: !!(r && r.sonar) };
+      },
     },
 
     /* Playing with other cabinets on the local network (docs/wiki/Themes.md,

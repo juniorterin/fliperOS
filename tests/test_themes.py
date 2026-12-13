@@ -779,6 +779,29 @@ class SonarTests(unittest.TestCase):
         self.assertIn('fe.overlay = null; fe.ov = null; afterGuide();', app)
         self.assertIn('fliperos.on("radar", setRadar);', app)
 
+    def test_every_theme_gets_the_question_and_the_bar(self):
+        # Um tema da pessoa nao desenhava o SONAR (so o padrao perguntava e
+        # mostrava o aviso): o SONAR nunca ligava. Agora o SDK pergunta e
+        # desenha a barra em qualquer tema, com o texto do FliperOS (o tema
+        # nao muda nem esconde); so o padrao ("fliperos", id reservado) os
+        # desenha ele mesmo, com o mesmo desenho.
+        sdk = (GUI / 'sdk/fliperos.js').read_text()
+        self.assertIn('if (name === "radar" || name === "flow") sonarHeard(name, data);', sdk)
+        self.assertIn('boot.theme.id === "fliperos"', sdk)
+        self.assertIn('if (fliperos.sonar.question && !sonarAsked && !sonarDefault()) fliperos.sonar.ask()', sdk)
+        self.assertIn('window.FliperOSMenu.notice(fliperos, sonarSpec, sonarFlow)', sdk)
+        self.assertNotIn('sonar.notice', sdk)
+        menu = (GUI / 'sdk/menu/menu.js').read_text()
+        self.assertIn('else if (o === "radarask") V.draw_radarask(m, top, now);', menu)
+        self.assertIn('V.draw_radar_notice(null, nSurf, nSpec, clock())', menu)
+        self.assertIn('sdk.call("radar", { op: "answer", on })', menu)
+        self.assertEqual(theme.DEFAULT, 'fliperos')
+        with self.assertRaises(theme.Bad):
+            theme.validate({'id': 'fliperos', 'name': 'X', 'parts': {'frontend': {}}}, lambda p: True)
+        esq = esqueleto_js()
+        self.assertIn('fliperos.sonar.question = false;', esq)
+        self.assertIn('fliperos.sonar.ask()', esq)
+
 
 class FlowTests(unittest.TestCase):
     """O link, a party, a midia fisica e as barras (gui/uiflow.py): a logica do
@@ -917,6 +940,69 @@ class FlowTests(unittest.TestCase):
         self.assertIn('"flow": self.flow.snapshot(), "media": self.flow.devices_state(), "link": self.flow.link_state()', ui)
         session = (ROOT / 'config/fliperos-session').read_text()
         self.assertIn('[[ $_name == physical ]] && ui+=(--media)', session)
+
+
+class MusicLoopTests(unittest.TestCase):
+    """music_loop no theme.json: a faixa do tema repete sem fim e o NOW
+    PLAYING (o evento music) sai uma vez so, nao a cada volta."""
+
+    def manifest(self, **extra):
+        data = {'id': 'loopy', 'name': 'Loopy', 'parts': {'frontend': 'index.html'}, 'music': ['music/a.ogg']}
+        data.update(extra)
+        return theme.validate(data, lambda p: True)
+
+    def test_the_field(self):
+        self.assertFalse(self.manifest()['music_loop'])
+        self.assertTrue(self.manifest(music_loop=True)['music_loop'])
+        with self.assertRaises(theme.Bad):
+            self.manifest(music_loop='yes')
+
+    def test_the_track_loops_and_is_told_once(self):
+        import types
+        sys.path.insert(0, str(GUI))
+        import fesound
+
+        class Mixer:
+            def __init__(self):
+                self.loops, self.busy = [], False
+
+            def get_init(self):
+                return True
+
+            def load(self, path):
+                pass
+
+            def set_volume(self, v):
+                pass
+
+            def play(self, loops=0):
+                self.loops.append(loops)
+                self.busy = True
+
+            def get_busy(self):
+                return self.busy
+
+            def stop(self):
+                self.busy = False
+
+        class Pg:
+            error = RuntimeError
+
+        pg = Pg()
+        pg.mixer = types.SimpleNamespace(get_init=lambda: True, music=Mixer())
+        with tempfile.TemporaryDirectory() as tmp:
+            track = os.path.join(tmp, 'a.ogg')
+            open(track, 'wb').close()
+            with mock.patch.object(fesound, 'ensure_mixer', lambda p: True):
+                music = fesound.Music(pg, tmp, loop=True)
+                self.assertEqual(music.tick(), 'a')
+                self.assertIsNone(music.tick())
+                self.assertEqual(pg.mixer.music.loops, [-1])
+                music.configure(tmp, music.volume, False)
+                self.assertEqual(music.tick(), 'a')
+                self.assertEqual(pg.mixer.music.loops, [-1, 0])
+        ui = (GUI / 'fliperos-ui').read_text()
+        self.assertIn('loop = bool(self.theme_music and self.theme.get("music_loop"))', ui)
 
 
 class SoundsTests(unittest.TestCase):
