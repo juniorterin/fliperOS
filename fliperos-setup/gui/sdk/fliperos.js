@@ -393,9 +393,10 @@
       // The Tab menu loads before it is asked for (it opens at once on the first Tab).
       setTimeout(() => loadMenu().catch(() => {}), 1500);
       // The SONAR's question at the start, in every theme (the default one asks
-      // it itself, after its guide): FliperOS says whether it is still to be asked.
+      // it itself, after its guide; one with its own SONAR toggle may leave it
+      // out: sonar.startup = false): FliperOS says whether it is still to be asked.
       setTimeout(() => {
-        if (!sonarAsked && !sonarDefault()) { sonarAsked = true; sonarQuestion(false).catch(() => {}); }
+        if (!sonarAsked && !sonarDefault() && fliperos.sonar.startup !== false) { sonarAsked = true; sonarQuestion(false).catch(() => {}); }
       }, 2000);
       sonarNotice();
       return call("ready");
@@ -617,16 +618,28 @@
     /* The SONAR (FliperOS's online radar, the frontend's bridge to the
      * Matchmaker; its state is boot.radar and the radar event). FliperOS asks
      * "TURN ON THE SONAR?" at the start (2 s after ready(), each time the
-     * frontend opens with a network, as the classic one) and shows the notice bar of a party (START held joins
-     * it) by itself, over any theme, with its own text: a theme can neither
-     * draw them, change them nor skip the question. open() is for the theme's
-     * own SONAR button or link: it shows the same question at any time (YES
-     * turns it on, NO off) and gives {on}. The Tab menu's SONAR row turns it
-     * on and off too. */
+     * frontend opens with a network, as the classic one) and shows the notice
+     * bar of a party (START held joins it) by itself, over any theme, with its
+     * own text: a theme can neither draw them nor change them.
+     * open(): the same question at any time, for the theme's SONAR button or
+     * link (YES turns it on, NO off); gives {on}.
+     * set(on): turns it on or off at once, for the theme's own SONAR toggle
+     * (on a button press, as every call that changes the cabinet); gives the
+     * new state {available, on, ...}.
+     * startup: false (before ready()) leaves out the question at the start.
+     * Only for a theme that has a SONAR toggle (set) or button (open) on a
+     * screen the person reaches: otherwise the person never finds the SONAR.
+     * The Tab menu's SONAR row turns it on and off too. */
     sonar: {
+      startup: true,
       async open() {
         const r = await sonarQuestion(true);
         return { on: r.on };
+      },
+      async set(on) {
+        const st = await call("radar", { op: "answer", on: !!on });
+        if (st && boot) boot.radar = st;
+        return st;
       },
     },
 

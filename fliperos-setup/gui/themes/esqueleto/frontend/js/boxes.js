@@ -139,7 +139,14 @@ function ctxAct(a) {
       else if (item.icon && item.kind === "closed") { li.classList.remove("press"); notice(up(item.label)); }
       else if (item.icon) hide(() => linkPick(g, item));
       else if (item.kind === "sonar") {
-        hide(() => fliperos.sonar.open().then(r => notice(r.on ? "SONAR ON" : "SONAR OFF")).catch(() => {}));
+        // A toggle: on or off at once, the line says the new state.
+        li.classList.remove("press");
+        fliperos.sonar.set(!(S.radar && S.radar.on)).then(st => {
+          if (st) S.radar = st;
+          item.label = S.radar && S.radar.on ? "SONAR: ON" : "SONAR: OFF";
+          notice(S.radar && S.radar.on ? "SONAR ON" : "SONAR OFF");
+          drawCtx();
+        }).catch(() => {});
       }
       else hide(() => openPage(g));
     }, 180);

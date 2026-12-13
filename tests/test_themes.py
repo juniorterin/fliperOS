@@ -790,9 +790,12 @@ class SonarTests(unittest.TestCase):
         self.assertIn('boot.theme.id === "fliperos"', sdk)
         # A pergunta do inicio vem sempre (o tema nao pode pular); o botao do
         # tema abre a mesma pergunta (sonar.open).
-        self.assertIn('if (!sonarAsked && !sonarDefault()) { sonarAsked = true; sonarQuestion(false)', sdk)
-        self.assertNotIn('question: true', sdk)
+        # A pergunta do inicio vem por padrao; um tema com toggle (sonar.set) ou
+        # botao (sonar.open) pode tira-la (sonar.startup = false).
+        self.assertIn('if (!sonarAsked && !sonarDefault() && fliperos.sonar.startup !== false) {', sdk)
+        self.assertIn('startup: true,', sdk)
         self.assertIn('const r = await sonarQuestion(true);', sdk)
+        self.assertIn('const st = await call("radar", { op: "answer", on: !!on });', sdk)
         self.assertIn('window.FliperOSMenu.notice(fliperos, sonarSpec, sonarFlow)', sdk)
         self.assertNotIn('sonar.notice', sdk)
         menu = (GUI / 'sdk/menu/menu.js').read_text()
@@ -804,7 +807,7 @@ class SonarTests(unittest.TestCase):
             theme.validate({'id': 'fliperos', 'name': 'X', 'parts': {'frontend': {}}}, lambda p: True)
         esq = esqueleto_js()
         self.assertNotIn('sonar.question', esq)
-        self.assertIn('fliperos.sonar.open()', esq)
+        self.assertIn('fliperos.sonar.set(!(S.radar && S.radar.on))', esq)
         self.assertTrue((SYSTEM_THEMES / 'esqueleto/icons/sonar.svg').is_file())
 
 

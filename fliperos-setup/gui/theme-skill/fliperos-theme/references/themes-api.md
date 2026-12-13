@@ -298,9 +298,14 @@ With the SONAR on, the game menu has an **ONLINE** tile after PLAY on the games 
 
 ### The SONAR
 
-FliperOS asks **TURN ON THE SONAR?** each time the frontend opens on a cabinet with a network, 2 s after `fliperos.ready()` (after the Tab menu closes, if it is open). While the SONAR is on, a notice bar at the bottom of the screen shows when a party opens in one of the person's favourites (or a cabinet on the local network opens one); START held on it joins. FliperOS draws both on its own layer over the page (the bar not while the Tab menu or a FliperOS screen is open), with the same text in every theme: a theme cannot change them, hide them or skip the question.
+FliperOS asks **TURN ON THE SONAR?** each time the frontend opens on a cabinet with a network, 2 s after `fliperos.ready()` (after the Tab menu closes, if it is open). While the SONAR is on, a notice bar at the bottom of the screen shows when a party opens in one of the person's favourites (or a cabinet on the local network opens one); START held on it joins. FliperOS draws both on its own layer over the page (the bar not while the Tab menu or a FliperOS screen is open), with the same text in every theme: a theme cannot change them or hide them.
 
-To let the person open the SONAR from your interface (a button, an icon, a link), call `await fliperos.sonar.open()` on its button press: FliperOS shows the same question at any time (YES turns it on, NO off) and gives `{on}`. Nothing happens on a cabinet without the SONAR (`boot.radar.available` false: hide your button there). Esqueleto has a SONAR line at the end of its game menu.
+The SONAR in your interface, on a button press (hide it where `boot.radar.available` is false):
+
+- **A button or link:** `await fliperos.sonar.open()` shows FliperOS's question at any time (YES turns it on, NO off) and gives `{on}`.
+- **A toggle:** `await fliperos.sonar.set(on)` turns it on or off at once and gives the new state (`{available, on, ...}`, also in the `radar` event). Draw the toggle as you like; Esqueleto has **SONAR: ON/OFF** at the end of its game menu.
+
+**Without the question at the start.** A theme with a SONAR toggle or button may leave out the question at the start: `fliperos.sonar.startup = false` before `fliperos.ready()`. Only then: the toggle or button must be on a screen the person reaches without knowing about it (the home screen, the game menu, a settings screen), or the person never finds the SONAR. The Tab menu's SONAR row is always there too.
 
 `fliperos.menu.game({game})` is the game menu, for button 1 on a game: the same in every theme (PLAY, FAVOURITE, ACHIEVEMENTS and MORE, with the game's page and its achievements list). When it closes, `r.action` is `"play"` if the game was chosen, and `r.frame` a picture of the menu at that moment: the animation of opening the game is yours (the default theme turns the TV off over its screen and the menu; Esqueleto grows into the picture and goes dark), and then you call `fliperos.launch(id)`. `r.favourite` says the star changed.
 
