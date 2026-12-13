@@ -20574,6 +20574,36 @@ class PixelcadeTests(unittest.TestCase):
             time.sleep(0.05)
         self.assertEqual(self.calls.read_text().splitlines(), ['http://pc/attract?nointerrupt'])
 
+    def test_restyle_finds_the_running_game_without_the_last_event(self):
+        # O OSD > Marquee > Images chama o restyle; com o .last limpo no meio
+        # da partida (outro evento), ele nao fazia nada e o ajuste nao aparecia
+        # no ZeDMD. Agora acha o jogo aberto, como o "now", e o .last volta.
+        self.install_zedmd()
+        rom = self.roms / 'retroarch/snes9x/smw.sfc'
+        rom.parent.mkdir(parents=True, exist_ok=True)
+        rom.write_text('')
+        game = subprocess.Popen(['python3', '-c', 'import time; time.sleep(30)', str(rom)])
+        self.addCleanup(game.kill)
+        for _ in range(200):
+            if str(rom) in Path('/proc/%d/cmdline' % game.pid).read_text(errors='ignore'):
+                break
+            time.sleep(0.05)
+        env = dict(self.env, FLIPEROS_USER=__import__('pwd').getpwuid(os.getuid()).pw_name)
+        last = Path(env['XDG_RUNTIME_DIR']) / 'fliperos-pixelcade.last'
+        last.unlink(missing_ok=True)
+        subprocess.run(['bash', str(self.SCRIPT), 'restyle'], env=env, check=True, timeout=30)
+        self.assertIn('show game snes smw', self.dmd_calls(1))
+        self.assertEqual(last.read_text(), 'game:snes/smw\n')
+        # Sem jogo nenhum, nada.
+        game.kill()
+        game.wait()
+        last.unlink()
+        self.dmd_log.unlink(missing_ok=True)
+        subprocess.run(['bash', str(self.SCRIPT), 'restyle'], env=env, check=True, timeout=30)
+        time.sleep(0.5)
+        self.assertFalse(self.dmd_log.exists())
+        self.assertFalse(last.exists())
+
     def test_retroachievements_reach_the_marquee(self):
         # As conquistas sao lidas dos logs pelo fliperos-cheevos watch, que so
         # chama o achievement com um marquee que as mostra (o cheevos).
