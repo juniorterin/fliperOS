@@ -10,7 +10,8 @@ import re
 
 BRAND = "FliperOS"
 BRAND_OS = (0xBD, 0x93, 0xF9)      # o roxo do theme.PURPLE (esta fonte nao importa o theme)
-_BRAND_UPPER = re.compile(r"\bFLIPEROS\b(?![\\/@]|\.\w)")     # fliperos.local, \\fliperos\roms: nao e o nome
+# fliperos.local, \\fliperos\roms, NAME.fliperos-theme.zip: nao e o nome
+_BRAND_UPPER = re.compile(r"(?<!\.)\bFLIPEROS\b(?![\\/@]|\.\w)")
 
 
 def upper(s):

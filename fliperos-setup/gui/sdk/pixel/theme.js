@@ -99,7 +99,7 @@
   for (const [k, v] of Object.entries(A.iconColors)) T.ICON_COLORS[k] = hex(v);
   T.ICONS = A.icons;
   T.SMALL = A.small;
-  const BRAND_UPPER = /\bFLIPEROS\b(?![\\/@]|\.\w)/g;
+  const BRAND_UPPER = /(?<!\.)\bFLIPEROS\b(?![\\/@]|\.\w)/g;
   T.brand = s => String(s).replace(BRAND_UPPER, "FliperOS");
   T.brand_os = c => (c[0] === T.BRAND_OS[0] && c[1] === T.BRAND_OS[1] && c[2] === T.BRAND_OS[2] ? T.PINK : T.BRAND_OS);
   T.brand_spans = s => {
@@ -440,7 +440,7 @@
 
   // ── tiny.py: the 3x5 letters ──
   const tiny = {};
-  const TINY_UPPER = /\bFLIPEROS\b(?![\\/@]|\.\w)/g;
+  const TINY_UPPER = /(?<!\.)\bFLIPEROS\b(?![\\/@]|\.\w)/g;
   tiny.upper = s => String(s).toUpperCase().replace(TINY_UPPER, "FliperOS");
   tiny.width = s => Math.max(0, [...String(s)].length * 4 - 1);
   const tinyCache = new Map();

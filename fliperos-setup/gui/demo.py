@@ -2,8 +2,10 @@
 # interface sem um FliperOS instalado (--demo NOME). Os rotulos e as dicas
 # sao os de fliperos-setup/screens/.
 
+import os
+
 from widgets import (Capture, ConfirmCapture, Download, FilterBoard, Grid, GunResult, GunTarget, Input, LayoutEdit,
-                     Menu, Message, PadCapture, Progress, Stepper, ToggleGrid, YesNo, control_art,
+                     Menu, Message, PadCapture, Progress, Stepper, ThemeGallery, ToggleGrid, YesNo, control_art,
                      layout_tile, panel_tile)
 
 
@@ -592,6 +594,44 @@ def marqueelook(field="mono", value="amber", sample=0, at=1.0):
     return _marquee_shown(MarqueePicker(title, entries, value, text, field), sample, at)
 
 
+def engine():
+    return Menu("Frontend engine", [
+        ("web", "HTML themes", "A theme made in HTML draws the frontend with the graphics card. You choose the theme next, in a gallery."),
+        ("pygame", "Classic (light)", "The frontend as it always was. It is lighter: good for machines with few resources "
+         "(2 GB of memory or less, an old processor or video card)."),
+    ], "web", "How the FliperOS frontend is drawn. Classic is lighter: good for machines with few resources. "
+       "If a theme does not open, the classic one opens.", "radio", ["web"])
+
+
+def themes(row=0, cursor=0):
+    """A galeria dos temas: os dois que vem com o FliperOS (as fotos de verdade)
+    e um da pessoa sem foto."""
+    import json
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "themes")
+    found = []
+    for tid in ("fliperos", "esqueleto"):
+        with open(os.path.join(here, tid, "theme.json"), encoding="utf-8") as f:
+            man = json.load(f)
+        found.append({"id": tid, "name": man["name"], "version": man["version"], "author": man["author"],
+                      "origin": "system", "parts": sorted(man["parts"]), "vertical": man.get("vertical", False),
+                      "screen": man.get("screen", ""), "description": man["description"],
+                      "preview": os.path.join(here, tid, man["preview"]), "active": tid == "fliperos", "error": ""})
+    found.append({"id": "neon", "name": "Neon Nights", "version": "0.3", "author": "Junior", "origin": "user",
+                  "parts": ["frontend"], "vertical": False, "screen": "native",
+                  "description": {"en": "Big neon letters over a dark street. Made from a copy of Esqueleto."},
+                  "preview": "", "active": False, "error": ""})
+    screen = ThemeGallery("Frontend themes", found, found[cursor]["id"],
+                          "Enter uses the theme on screen. A NAME.fliperos-theme.zip dropped in the themes folder "
+                          "(network share themes) installs by itself.",
+                          [("+scan", "Install", "scan", "Install the themes in the themes folder now (a zip that does "
+                            "not install gets a .erro.txt beside it)."),
+                           ("+copy", "Copy", "dest", "Copy a theme to make your own and edit it over the network "
+                            "(how: docs/wiki/Themes.md)."),
+                           ("+delete", "Delete", "remove", "Delete a theme of yours (the ones that come with FliperOS stay).")])
+    screen.row = row
+    return screen
+
+
 SCREENS = {
     "main": main, "marquee": marquee, "marqueetheme": marqueetheme, "marqueelook": marqueelook,
     "marqueeimages": marqueeimages, "marqueescore": marqueescore,
@@ -611,9 +651,11 @@ SCREENS = {
     "customgames": customgames, "customgroup": customgroup,
     "filterplayers": filterplayers, "filterbuttons": filterbuttons,
     "filtercontrols": filtercontrols, "filteryears": filteryears, "mode480": mode480,
+    "engine": engine, "themes": themes, "themes2": lambda: themes(0, 1), "themes3": lambda: themes(0, 2),
+    "themesbuttons": lambda: themes(1),
 }
 # A escolha de um menu que abre outra tela de demonstracao.
 LINKS = {"games": "emulators", "network": "wifi", "shutdown": "power",
          "buttons": "controllers", "0": "player", "1": "kind", "arcade": "panelbuttons", "pad": "padcapture2", "6": "capture8", "3": "layoutedit", "roms": "magnet",
          "start": "download", "filter": "romfilter", "players": "filterplayers",
-         "controls": "filtercontrols", "decades": "filteryears"}
+         "controls": "filtercontrols", "decades": "filteryears", "fliperos": "engine", "web": "themes"}

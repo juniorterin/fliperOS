@@ -771,7 +771,7 @@ screen_frontend() {
       entries+=("$name|$desc (not available yet)")
     fi
   done < <(launcher_all)
-  entries+=("+themes|Themes of the FliperOS frontend (HTML, beta)")
+  entries+=("+themes|Themes of the FliperOS frontend (HTML)")
   entries+=("+add|Add a custom frontend")
   [[ -n $(launcher_custom_list) ]] && entries+=("+edit|Edit or delete a custom frontend")
   choice=$(ui_menu "Frontend" "Choose what starts when the computer turns on. Now: $(launcher_label "$current").$warning" \
@@ -837,6 +837,12 @@ screen_frontend() {
       return 0
     fi
   fi
+  # O frontend do FliperOS: o motor (as telas em HTML ou o classico) e, nas
+  # em HTML, o tema na galeria. Esc no motor desiste; na galeria, fica o tema.
+  if [[ $choice == fliperos && -e $THEME_ENGINE ]]; then
+    screen_frontend_engine || return 0
+    [[ $(ui_engine_current) == web ]] && screen_frontend_themes flow
+  fi
   launcher_set "$choice"
   # O tema padrao do Attract-Mode Plus nao vem com o FliperOS: baixado do
   # GitHub dele, se faltar. Sem ele (sem rede) as telas ficam no Basic.
@@ -850,6 +856,13 @@ screen_frontend() {
   frontends_configure "$choice"
   lines=("$label will start when the computer turns on.")
   mapfile -t -O 1 lines < <(frontends_hint "$choice")
+  if [[ $choice == fliperos ]]; then
+    if [[ $(ui_engine_current) == web ]]; then
+      lines+=("" "Engine: HTML themes, with the $(themes_active_name) theme.")
+    else
+      lines+=("" "Engine: Classic.")
+    fi
+  fi
   ui_msg "Frontend" "${lines[@]}" "${theme[@]}"
 }
 
@@ -865,46 +878,47 @@ themes_list() {
   python3 "$THEME_TOOL" list --tsv 2> /dev/null
 }
 
-# screen_frontend_themes: o motor, o tema do frontend, instalar, copiar e apagar.
+# themes_active_name: o nome do tema escolhido para o frontend.
+themes_active_name() {
+  python3 "$THEME_TOOL" list --gallery 2> /dev/null |
+    python3 -c 'import json, sys; print(next((t["name"] for t in json.load(sys.stdin) if t.get("active")), "FliperOS"))' 2> /dev/null ||
+    echo FliperOS
+}
+
+# screen_frontend_themes [flow]: a galeria dos temas do frontend (o FliperOS
+# primeiro, o padrao), com a foto e os dados de cada um, e os botoes de
+# instalar, copiar e apagar. Escolher um tema liga o motor das telas em HTML.
+# flow: no caminho do Setup > Frontend > FliperOS frontend, sem o aviso no
+# fim (quem chamou mostra o resumo).
 screen_frontend_themes() {
-  local title="Frontend themes" engine choice id name version origin parts active error mark note
-  local -a entries
+  local title="Frontend themes" flow=${1:-} choice json current=""
   while true; do
-    engine=$(ui_engine_current)
-    entries=("engine|Engine: $([[ $engine == web ]] && echo "HTML themes (beta)" || echo "Classic")")
-    while IFS=$'\t' read -r id name version origin parts active error; do
-      [[ -n $id ]] || continue
-      if [[ -n $error ]]; then
-        entries+=("bad:$id|( ) $name (broken: $error)")
-        continue
-      fi
-      [[ ,$parts, == *,frontend,* ]] || continue
-      mark="( )"
-      [[ ,$active, == *,frontend,* ]] && mark="(*)"
-      note=""
-      [[ $origin == system ]] || note=" (yours)"
-      entries+=("theme:$id|$mark $name ${version}$note")
-    done < <(themes_list)
-    entries+=("+scan|Install the themes in the themes folder now" "+copy|Copy a theme to make your own"
-      "+delete|Delete a theme" "return|Return")
-    choice=$(ui_menu "$title" "The look of the FliperOS frontend. Drop a NAME.fliperos-theme.zip in the themes folder (network share themes) and it installs by itself. Making one: docs/wiki/Themes.md." \
-      "" "${entries[@]}") || return 0
+    json=$(python3 "$THEME_TOOL" list --gallery 2> /dev/null) || json="[]"
+    choice=$(ui_gallery "$title" "Enter uses the theme on screen. A NAME.fliperos-theme.zip dropped in the themes folder (network share themes) installs by itself." \
+      "$current" "$json" \
+      "+scan|Install|scan|Install the themes in the themes folder now (a zip that does not install gets a .erro.txt beside it)." \
+      "+copy|Copy|dest|Copy a theme to make your own and edit it over the network (how: docs/wiki/Themes.md)." \
+      "+delete|Delete|remove|Delete a theme of yours (the ones that come with FliperOS stay).") || return 0
     case $choice in
-      return) return 0 ;;
-      engine) screen_frontend_engine ;;
       theme:*)
-        if python3 "$THEME_TOOL" activate frontend "${choice#theme:}" > /dev/null 2>&1; then
-          if [[ $engine == web ]]; then
-            ui_msg "$title" "The frontend opens with this theme next time."
-          else
-            ui_msg "$title" "Theme chosen. It shows when the engine is HTML themes (the first item)."
-          fi
-        else
+        current=${choice#theme:}
+        if ! python3 "$THEME_TOOL" activate frontend "$current" > /dev/null 2>&1; then
           ui_msg "$title" "$(ui_bad "Could not choose this theme.")"
+          continue
         fi
+        if [[ $(ui_engine_current) != web ]]; then
+          if [[ ! -e $THEME_ENGINE ]]; then
+            ui_msg "$title" "$(ui_bad "The HTML engine (Qt WebEngine) is not installed.")" "" "Update FliperOS (Setup > System > Update) and try again."
+            return 0
+          fi
+          conf_set ui_engine web
+        fi
+        [[ -n $flow ]] || ui_msg "$title" "The frontend opens with this theme next time."
+        return 0
         ;;
       bad:*)
-        ui_msg "$title" "This theme cannot open: fix its theme.json, or delete it in Delete a theme." ;;
+        current=${choice#bad:}
+        ui_msg "$title" "This theme cannot open: fix its theme.json, or delete it with the Delete button." ;;
       +scan)
         ui_info "$title" "Installing the themes of the themes folder..."
         python3 "$THEME_TOOL" scan > /dev/null 2>&1
@@ -931,18 +945,19 @@ screen_theme_install() {
   return 1
 }
 
-# screen_frontend_engine: o classico (pygame) ou as telas em HTML.
+# screen_frontend_engine: o motor do frontend do FliperOS, o classico (pygame)
+# ou as telas em HTML; o tema vem depois, na galeria. Status 1: Esc.
 screen_frontend_engine() {
   local title="Frontend engine" current choice
   current=$(ui_engine_current)
-  choice=$(ui_radio "$title" "HTML themes draw the frontend with the graphics card from a theme (HTML+CSS+JS); the classic one is the frontend as it always was. If a theme does not open, the classic one opens." \
-    "$current" "pygame|Classic" "web|HTML themes (beta)") || return 0
-  if [[ $choice == web && ! -e $THEME_ENGINE ]]; then
-    ui_msg "$title" "$(ui_bad "The HTML engine (Qt WebEngine) is not installed.")" "" "Update FliperOS (Setup > System > Update) and try again."
-    return 0
-  fi
+  UI_HINTS=("A theme made in HTML draws the frontend with the graphics card. You choose the theme next, in a gallery."
+    "The frontend as it always was. It is lighter: good for machines with few resources (2 GB of memory or less, an old processor or video card).")
+  choice=$(ui_radio "$title" "How the FliperOS frontend is drawn. Classic is lighter: good for machines with few resources. If a theme does not open, the classic one opens." \
+    "$current" "web|HTML themes" "pygame|Classic (light)")
+  local rc=$?
+  UI_HINTS=()
+  ((rc == 0)) || return 1
   conf_set ui_engine "$choice"
-  ui_msg "$title" "The frontend opens with the $([[ $choice == web ]] && echo "HTML themes" || echo "classic engine") next time."
 }
 
 # screen_frontend_theme_copy: um tema (o Esqueleto, o padrao, um seu) vira uma

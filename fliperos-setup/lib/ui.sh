@@ -895,6 +895,44 @@ ui_grid() {
   done
 }
 
+# ui_gallery TITULO TEXTO ATUAL JSON "valor|rotulo|icone|dica"... e a galeria
+# dos temas do frontend: JSON e a lista do fliperos-theme list --gallery (a
+# foto, o nome, a versao, o autor, a descricao de cada tema) e depois vem os
+# botoes da linha de baixo. Na interface grafica, a foto grande com os dados
+# ao lado; no texto, um menu com um tema por linha e os botoes no fim.
+# Imprime "theme:ID", "bad:ID" (um tema quebrado) ou o valor do botao;
+# status 1 = Esc.
+ui_gallery() {
+  local title=$1 text=$2 current=$3 json=$4 entry key label icon help
+  local -a items=() rows=()
+  shift 4
+  for entry in "$@"; do
+    IFS='|' read -r key label icon help <<< "$entry"
+    items+=("$key"$'\x1d'"$label"$'\x1d'"$icon"$'\x1d'"$help")
+  done
+  if ui_gui_alive; then
+    ui_gui_call gallery "$title" "$text" "$current" "$json" "${items[@]}" || return 1
+    printf '%s\n' "$UI_GUI_REPLY"
+    return 0
+  fi
+  mapfile -t rows < <(python3 -c '
+import json, sys
+for t in json.loads(sys.argv[1] or "[]"):
+    if t.get("error"):
+        print("bad:%s|( ) %s (broken: %s)" % (t["id"], t["name"], t["error"]))
+        continue
+    mark = "(*)" if t.get("active") else "( )"
+    note = "" if t.get("origin") == "system" else " (yours)"
+    desc = (t.get("description") or {}).get("en", "")
+    print("theme:%s|%s %s %s%s|%s" % (t["id"], mark, t["name"], t.get("version", ""), note, desc.replace("|", " ")))
+' "$json" 2> /dev/null)
+  for entry in "$@"; do
+    IFS='|' read -r key label icon help <<< "$entry"
+    rows+=("$key|$label|$help")
+  done
+  ui_menu_hints "$title" "$text" "theme:$current" "${rows[@]}"
+}
+
 # ui_yesno TITULO TEXTO [padrao-nao] pergunta sim ou nao. Status 0 = Yes.
 ui_yesno() {
   local title=$1 text=$2 def=${3:-yes} args=()

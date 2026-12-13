@@ -10,6 +10,7 @@
   },
   "screen": "320x240",
   "vertical": true,
+  "preview": "preview.png",
   "description": {
     "en": "The FliperOS frontend and Matchmaker as they always were, drawn by the graphics card: the same screens, pixel for pixel.",
     "pt": "O frontend e o Matchmaker do FliperOS de sempre, desenhados pela placa de video: as mesmas telas, pixel a pixel."

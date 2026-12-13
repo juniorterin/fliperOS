@@ -2622,6 +2622,195 @@ class FilterBoard(Animated):
             centered(surf, line, T.CYAN, 186 + i * 11)
 
 
+def tiny_wrap(s, w):
+    """As linhas de s na letra pequena (tiny.py, 4 pixels por letra) em w pixels."""
+    per = max(1, (w + 1) // 4)
+    lines, line = [], ""
+    for word in s.split():
+        while len(word) > per:
+            if line:
+                lines.append(line)
+                line = ""
+            lines.append(word[:per])
+            word = word[per:]
+        trial = word if not line else line + " " + word
+        if line and len(trial) > per:
+            lines.append(line)
+            line = word
+        else:
+            line = trial
+    if line:
+        lines.append(line)
+    return lines
+
+
+def tiny_page(lines, rows, every=4.0):
+    """O pedaco de rows linhas que aparece agora: o texto que nao cabe passa
+    de pagina em pagina (every segundos cada), nada fica cortado para sempre.
+    (linhas, pagina, paginas)."""
+    pages = max(1, (len(lines) + rows - 1) // rows)
+    page = int(time.monotonic() / every) % pages
+    return lines[page * rows:(page + 1) * rows], page, pages
+
+
+class ThemeGallery(Animated):
+    """Setup > Frontend > FliperOS frontend > HTML themes: a galeria dos temas
+    do frontend. Cada tema com a foto (o preview do theme.json), o nome, a
+    versao, o autor, de onde veio, as partes, a tela e a descricao; esquerda e
+    direita trocam de tema, Enter usa o tema. Embaixo, os botoes (instalar os
+    zips da pasta, copiar, apagar): para baixo e para cima trocam a linha.
+    themes: os dicionarios do fliperos-theme list --gallery (o padrao
+    primeiro); buttons: (valor, rotulo, icone, dica). Devolve "theme:ID",
+    "bad:ID" (um tema quebrado) ou o valor do botao."""
+
+    PW, PH = 128, 96           # a foto: a tela de 320x240 em 40%, com folga para as setas e os botoes
+    BUTTONS_Y = 164
+
+    def __init__(self, title, themes, current="", text="", buttons=()):
+        self.title = title
+        self.text = text
+        self.themes = list(themes)
+        self.buttons = list(buttons)
+        ids = [t.get("id") for t in self.themes]
+        self.cursor = ids.index(current) if current in ids else \
+            next((i for i, t in enumerate(self.themes) if t.get("active")), 0)
+        self.row = 0 if self.themes else 1
+        self.button = 0
+        self.moved = time.monotonic()
+
+    def key(self, k):
+        n = len(self.themes)
+        if k == "esc":
+            return ("back", None)
+        if k == "down" and self.buttons:
+            self.row = 1
+        elif k == "up" and self.themes:
+            self.row = 0
+        elif k in ("left", "right"):
+            step = -1 if k == "left" else 1
+            if self.row == 0 and n:
+                self.cursor = (self.cursor + step) % n
+                self.moved = time.monotonic()
+            elif self.row == 1 and self.buttons:
+                self.button = (self.button + step) % len(self.buttons)
+        elif k == "enter":
+            if self.row == 1 and self.buttons:
+                return ("select", self.buttons[self.button][0])
+            if n:
+                t = self.themes[self.cursor]
+                return ("select", ("bad:" if t.get("error") else "theme:") + t["id"])
+        return None
+
+    def preview(self, surf, t, x, y):
+        """A foto do tema na caixa; sem ela, o nome escrito grande."""
+        w, h = self.PW, self.PH
+        block(surf, (x - 2, y - 2, w + 4, h + 4), T.BG_DEEP, T.PURPLE)
+        img = thumbnail(t.get("preview") or None, w, h)
+        if img:
+            surf.blit(img, (x + (w - img.get_width()) // 2, y + (h - img.get_height()) // 2))
+        else:
+            for i, line in enumerate(wrap(t.get("name", "").upper(), w - 8)[:3]):
+                name = big(line, 1, LABEL)
+                surf.blit(name, (x + (w - name.get_width()) // 2, y + 40 + i * 12))
+            import tiny
+            label = "NO PICTURE"
+            tiny.text(surf, label, T.COMMENT, x + (w - tiny.width(label)) // 2, y + h - 14)
+        if t.get("error"):
+            cross(surf, x + (w - 64) // 2, y + (h - 64) // 2, 64)
+        on = self.row == 0
+        pygame.draw.rect(surf, T.PINK if on else T.LINE, (x - 2, y - 2, w + 4, h + 4), 2)
+        if t.get("active"):
+            # O selo do tema em uso, no canto de cima da foto.
+            label = "IN USE"
+            bw = width(label) + 8
+            block(surf, (x + 2, y + 2, bw, 12), T.GREEN, T.SPACE)
+            text(surf, label, T.SPACE, x + 6, y + 4)
+
+    @landscape
+    def draw(self, surf, ctx):
+        import tiny
+        keys = [("< >", "THEME" if self.row == 0 else "BUTTON"), ("ENTER", "USE" if self.row == 0 else "OK"),
+                ("ESC", "BACK")]
+        if self.buttons and self.themes:
+            keys.insert(1, ("UP DOWN", "ROW"))
+        frame(surf, ctx, self.title, keys)
+        x0, y0 = T.SAFE_X + 2, 38
+        if self.themes:
+            t = self.themes[self.cursor]
+            self.preview(surf, t, x0, y0)
+            # Debaixo da foto: as setas e onde a galeria esta (2 / 5).
+            n = len(self.themes)
+            mid, ay = x0 + self.PW // 2, y0 + self.PH + 8
+            label = "%d / %d" % (self.cursor + 1, n)
+            text(surf, label, T.FG if self.row == 0 else T.COMMENT, mid - width(label) // 2, ay)
+            color = T.PINK if self.row == 0 else T.LINE
+            for side, ax in ((-1, x0 + 8), (1, x0 + self.PW - 8)):
+                pygame.draw.polygon(surf, color, [(ax - 4 * side, ay - 1), (ax + 4 * side, ay + 4),
+                                                  (ax - 4 * side, ay + 9)])
+            # A coluna dos dados, a direita da foto.
+            cx = x0 + self.PW + 10
+            cw = T.SAFE_X + T.SAFE_W - cx
+            name = t.get("name", "").upper()
+            if width(name) <= cw:
+                surf.blit(big(name, 1, (0x80, 0x30, 0x60)), (cx + 1, y0 + 1))
+                surf.blit(big(name, 1, LABEL), (cx, y0))
+            else:
+                scroll_text(surf, name, T.YELLOW, cx, y0, cw, since=self.moved)
+            y = y0 + 13
+            version, author = t.get("version", ""), t.get("author", "")
+            facts = [(((("V" + version) if version else "") + ((" BY " + author) if author else "")).strip(), T.FG)]
+            facts.append(("BUILT IN" if t.get("origin") == "system" else
+                          "YOURS (REPLACES THE BUILT-IN ONE)" if t.get("origin") == "override" else "YOURS",
+                          T.CYAN))
+            parts = [p.upper() for p in t.get("parts", [])]
+            if parts:
+                facts.append((" + ".join(parts), T.ORANGE))
+            screen = t.get("screen", "")
+            if screen or t.get("vertical"):
+                facts.append((", ".join(filter(None, [
+                    "SCREEN " + screen.upper() if screen else "",
+                    "VERTICAL TOO" if t.get("vertical") else ""])), T.COMMENT))
+            for line, color in facts:
+                for piece in tiny_wrap(line, cw):
+                    if piece:
+                        tiny.text(surf, piece, color, cx, y)
+                        y += 7
+            y += 4
+            if t.get("error"):
+                about, color = "BROKEN: " + t["error"], T.RED
+            else:
+                desc = t.get("description") or {}
+                about, color = desc.get("en") or desc.get("pt") or "", T.FG
+            rows = max(1, (self.BUTTONS_Y - 10 - y) // 7)
+            lines, page, pages = tiny_page(tiny_wrap(about, cw), rows)
+            for line in lines:
+                tiny.text(surf, line, color, cx, y)
+                y += 7
+            if pages > 1:
+                for i in range(pages):
+                    pygame.draw.rect(surf, T.PINK if i == page else T.LINE,
+                                     (cx + cw - (pages - i) * 5, self.BUTTONS_Y - 7, 3, 3))
+        else:
+            centered(surf, "NO THEMES", T.COMMENT, 90)
+        # Os botoes, numa linha.
+        hint = self.text
+        if self.buttons:
+            n = len(self.buttons)
+            gap = 6
+            bw = (T.SAFE_W - gap * (n - 1)) // n
+            by = self.BUTTONS_Y
+            for i, (value, label, icon, about) in enumerate(self.buttons):
+                cx = T.SAFE_X + i * (bw + gap) + bw // 2
+                on = self.row == 1 and i == self.button
+                button(surf, label.upper(), cx, by, on, w=bw, icon=icon if width(label) + 20 <= bw - 4 else None)
+            if self.row == 1:
+                hint = self.buttons[self.button][3]
+        if hint:
+            lines, _, _ = tiny_page(tiny_wrap(hint, T.SAFE_W), 2)
+            for i, line in enumerate(lines):
+                tiny.text(surf, line, T.CYAN, (T.WIDTH - tiny.width(tiny.upper(line))) // 2, 194 + i * 8)
+
+
 class Stepper:
     """Um parametro de quantidade maxima (jogadores, botoes): as figuras
     acesas ate o valor. options: (valor, rotulo); o valor 0 e qualquer

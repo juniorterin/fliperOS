@@ -93,8 +93,9 @@ FONT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "P
 # fixa: trocar a caixa alta por FliperOS nao muda a medida de nada.
 BRAND = "FliperOS"
 BRAND_OS = PURPLE
-# Nome de maquina, de pasta ou de usuario (fliperos.local, \\fliperos\roms, fliperos@ip) nao e o nome.
-_BRAND_UPPER = re.compile(r"\bFLIPEROS\b(?![\\/@]|\.\w)")
+# Nome de maquina, de pasta, de usuario ou de arquivo (fliperos.local, \\fliperos\roms, fliperos@ip,
+# NAME.fliperos-theme.zip) nao e o nome.
+_BRAND_UPPER = re.compile(r"(?<!\.)\bFLIPEROS\b(?![\\/@]|\.\w)")
 
 
 def brand(s):
@@ -1838,9 +1839,11 @@ for _alias, _name in {
     "auto": "reset",
     # (push, pull e autosync tem desenho proprio: um icone por item.)
     "sync": "cloud", "what": "filter", "forget": "remove",
-    # Setup > Frontend > Themes: o motor (classico ou HTML), instalar os zips da
-    # pasta agora e copiar um tema para editar.
+    # Setup > Frontend > Themes: a galeria (instalar os zips da
+    # pasta agora, copiar e apagar um tema).
     "+themes": "frontend", "engine": "video", "+scan": "scan", "+copy": "dest",
+    # O motor do FliperOS frontend: as telas em HTML (a placa desenha) e o classico (leve).
+    "web": "video", "pygame": "chip",
 }.items():
     ICONS[_alias] = ICONS[_name]
 # As pastas de Setup > Games > Folders (e o link do romset no Downloader).

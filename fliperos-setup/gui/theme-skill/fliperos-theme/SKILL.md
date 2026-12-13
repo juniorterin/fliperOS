@@ -28,7 +28,7 @@ If the fetched `SKILL.md` has a different `Skill version:` line than this file, 
 
 ## Steps
 
-1. **Find the theme.** The working folder, or the folder the person names, has `theme.json` with an `id`. No theme yet: have them copy one on the cabinet (Setup > Frontend > Themes > Copy a theme to make your own, Esqueleto is the best start), then open `themes/<their-name>/` from the `themes` network share. Done when you have read its `theme.json` and listed its files.
+1. **Find the theme.** The working folder, or the folder the person names, has `theme.json` with an `id`. No theme yet: have them copy one on the cabinet (the Copy button of Setup > Frontend > Themes, Esqueleto is the best start), then open `themes/<their-name>/` from the `themes` network share. Done when you have read its `theme.json` and listed its files.
 2. **Agree on the change.** Restate what they want as concrete screen changes (which view, which element, which colours, which buttons). For a look, a small ASCII sketch at 320x240 helps. Done when they said yes to it.
 3. **Write it** following the tube rules below, inside the theme's folder only. Keep the theme's own structure (an Esqueleto copy keeps its modules and comments; add a comment where you add a feature, in English, as the theme does).
 4. **Check it** with every item of the checklist below. Done when each one passes, not when it looks right in your head.

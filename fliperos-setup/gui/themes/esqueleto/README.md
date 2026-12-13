@@ -469,7 +469,7 @@ the frontend.
 
 ### Make it yours and share it
 
-Copy the folder to `~/themes/<your-id>/` (or Setup > Frontend > Themes >
-Copy a theme), change `id` and `name` in `theme.json`, edit away. To share it, `fliperos-theme pack ~/themes/<your-id>` (on the
+Copy the folder to `~/themes/<your-id>/` (or the Copy button of Setup >
+Frontend > Themes), change `id` and `name` in `theme.json`, edit away. To share it, `fliperos-theme pack ~/themes/<your-id>` (on the
 cabinet, in `/opt/fliperos/bin`) makes `<your-id>.fliperos-theme.zip`; dropping
 it in anyone's `themes` folder installs it.

@@ -3265,6 +3265,83 @@ class LauncherTests(Base):
         self.assertIn("WARNING: it will not open on this video card.", screen)
         self.assertIn('will not open on this video card: ${reason}. Choose it anyway?" no || return 0', screen)
 
+    def fliperos_frontend(self, engine, gallery="theme:esqueleto"):
+        """Setup > Frontend > FliperOS frontend com as telas falsas: engine e a
+        resposta do motor (vazio: Esc) e gallery, a da galeria."""
+        (self.env.etc / "sessions.conf").write_text("fliperos|kms|true||FliperOS frontend\n")
+        for old in ("theme-calls", "chosen", "etc/fliperos.conf"):
+            (self.env.dir / old).unlink(missing_ok=True)
+        qt = self.env.dir / "qtwebengine.so"
+        qt.write_text("")
+        calls = self.env.dir / "theme-calls"
+        # O fliperos-theme falso: grava o que lhe pedem; a lista da galeria marca o escolhido.
+        tool = self.env.dir / "fliperos-theme"
+        tool.write_text(textwrap.dedent("""\
+            import json, os, sys
+            calls, chosen = %r, %r
+            open(calls, "a").write(" ".join(sys.argv[1:]) + "\\n")
+            if sys.argv[1] == "activate":
+                open(chosen, "w").write(sys.argv[3])
+            elif sys.argv[1:] == ["list", "--gallery"]:
+                active = open(chosen).read() if os.path.exists(chosen) else "fliperos"
+                print(json.dumps([{"id": i, "name": n, "active": i == active}
+                                  for i, n in (("fliperos", "FliperOS"), ("esqueleto", "Esqueleto"))]))
+        """ % (str(calls), str(self.env.dir / "chosen"))))
+        env = {"FLIPEROS_THEME_TOOL": str(tool), "FLIPEROS_QTWEBENGINE": str(qt),
+               "FLIPEROS_UI_ENGINE_TOOL": str(ROOT / "config/fliperos-ui-engine")}
+        r = self.env.run("""
+            source %s/lib/ui.sh
+            source %s/screens/setup-menu.sh
+            ui_menu() { echo fliperos; }
+            ui_radio() { echo "radio:$2|${UI_HINTS[1]}|${*:4}" >&2; [[ -n %s ]] && echo %s; }
+            ui_gallery() { echo "gallery:${*:5}" >&2; [[ -n %s ]] && echo %s; }
+            ui_msg() { echo "msg:$*" >&2; }
+            ui_info() { :; }
+            launcher_set() { echo "set:$1" >&2; }
+            frontends_configure() { :; }
+            frontends_hint() { :; }
+            screen_frontend
+        """ % (SETUP, SETUP, shlex.quote(engine), shlex.quote(engine or "x"), shlex.quote(gallery), shlex.quote(gallery or "x")), env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        conf = (self.env.etc / "fliperos.conf").read_text() if (self.env.etc / "fliperos.conf").exists() else ""
+        return r.stderr, conf, calls.read_text() if calls.exists() else ""
+
+    def test_the_fliperos_frontend_asks_the_engine_then_shows_the_theme_gallery(self):
+        # O motor: o classico diz que e o leve, o bom para maquinas com poucos recursos.
+        log, conf, calls = self.fliperos_frontend("web")
+        self.assertIn("Classic is lighter: good for machines with few resources", log)
+        self.assertIn("It is lighter: good for machines with few resources (2 GB", log)
+        self.assertIn("web|HTML themes pygame|Classic (light)", log)
+        # Depois a galeria, com os botoes do Frontend themes (instalar, copiar, apagar).
+        self.assertIn("gallery:+scan|Install|scan|", log)
+        self.assertIn("+copy|Copy|dest|", log)
+        self.assertIn("+delete|Delete|remove|", log)
+        self.assertIn("activate frontend esqueleto", calls)
+        self.assertIn("ui_engine=web", conf)
+        self.assertIn("set:fliperos", log)
+        # Um aviso so no fim (o da galeria fica para o resumo), com o motor e o tema.
+        self.assertEqual(log.count("msg:"), 1)
+        self.assertIn("Engine: HTML themes, with the Esqueleto theme.", log)
+        # Esc na galeria: o FliperOS frontend fica escolhido, com o tema de antes.
+        log, conf, calls = self.fliperos_frontend("web", gallery="")
+        self.assertIn("set:fliperos", log)
+        self.assertNotIn("activate", calls)
+
+    def test_the_classic_engine_skips_the_gallery_and_esc_gives_up(self):
+        log, conf, calls = self.fliperos_frontend("pygame")
+        self.assertNotIn("gallery:", log)
+        self.assertIn("ui_engine=pygame", conf)
+        self.assertIn("Engine: Classic.", log)
+        log, conf, calls = self.fliperos_frontend("")
+        self.assertNotIn("set:", log)
+        self.assertNotIn("gallery:", log)
+        # O motor sai do menu dos temas: ele e escolhido no caminho do FliperOS frontend.
+        menu = (SETUP / "screens" / "setup-menu.sh").read_text()
+        themes = menu.split("screen_frontend_themes() {")[1].split("\n}\n")[0]
+        self.assertNotIn('"engine|', themes)
+        self.assertNotIn("screen_frontend_engine", themes)
+        self.assertIn("ui_gallery ", themes)
+
     def test_custom_frontends_are_added_edited_and_deleted(self):
         custom = self.env.etc / "sessions.custom.conf"
         self.env.stub("myfe", "true")

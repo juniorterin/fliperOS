@@ -926,6 +926,29 @@ def public(man):
     return {k: v for k, v in man.items() if k != "path"}
 
 
+def gallery(found):
+    """Os temas do frontend para a galeria do Setup (Setup > Frontend): o
+    padrao sempre primeiro, os outros pelo nome; cada um com a foto (o
+    caminho inteiro, vazio sem ela), o escolhido marcado e os quebrados com o
+    motivo."""
+    r = resolve("frontend", found=found)
+    chosen = r[0]["id"] if r else DEFAULT
+    out = []
+    for m in found.values():
+        if not m.get("error") and "frontend" not in m.get("parts", {}):
+            continue
+        preview = os.path.join(m["path"], m["preview"]) if m.get("preview") else ""
+        out.append({"id": m["id"], "name": m["name"], "version": m.get("version", ""),
+                    "author": m.get("author", ""), "origin": m["origin"],
+                    "parts": sorted(m.get("parts", {})), "vertical": bool(m.get("vertical")),
+                    "screen": m.get("screen", ""), "description": m.get("description", {}),
+                    "preview": preview if preview and os.path.isfile(preview) else "",
+                    "active": m["id"] == chosen and not m.get("error"),
+                    "error": m.get("text", "") if m.get("error") else ""})
+    out.sort(key=lambda t: (t["id"] != DEFAULT, bool(t["error"]), t["name"].lower()))
+    return out
+
+
 # ── A linha de comando ──────────────────────────────────────────────
 
 def as_user():
@@ -972,6 +995,9 @@ def main(argv=None):
     s = sub.add_parser("list")
     s.add_argument("--tsv", action="store_true",
                    help="uma linha por tema: id, nome, versao, origem, partes, ativo em, erro (o Setup)")
+    s.add_argument("--gallery", action="store_true",
+                   help="os temas do frontend em JSON para a galeria do Setup: o padrao primeiro, "
+                        "a foto com o caminho inteiro e o escolhido marcado")
     sub.add_parser("active")
     s = sub.add_parser("activate")
     s.add_argument("part", choices=PARTS)
@@ -1035,6 +1061,9 @@ def main(argv=None):
             return 1
     if args.cmd == "list":
         found = themes()
+        if args.gallery:
+            emit(gallery(found))
+            return 0
         if not args.tsv:
             emit([public(m) for m in found.values()])
             return 0

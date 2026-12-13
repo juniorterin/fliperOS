@@ -325,6 +325,35 @@ class ChoiceTests(ThemeEnv):
         self.assertEqual(rows['neon'][3:6], ['user', 'frontend', 'frontend'])
         self.assertEqual(rows['esqueleto'][3], 'system')
 
+    def test_the_gallery_list(self):
+        """Setup > Frontend > Themes: o FliperOS sempre primeiro (o padrao), a
+        foto com o caminho inteiro, o escolhido marcado, os quebrados no fim."""
+        files = good_files(name='Aurora', preview='preview.png')
+        files['preview.png'] = (SYSTEM_THEMES / 'esqueleto/preview.png').read_bytes()
+        theme.install(str(self.zip(files=files)))
+        (self.themes / 'broken').mkdir()
+        (self.themes / 'broken/theme.json').write_text('{"id": "broken"}')
+        out = io.StringIO()
+        with mock.patch('sys.stdout', out):
+            self.assertEqual(theme.main(['list', '--gallery']), 0)
+        rows = json.loads(out.getvalue())
+        self.assertEqual([t['id'] for t in rows], ['fliperos', 'neon', 'esqueleto', 'broken'])
+        first = rows[0]
+        self.assertTrue(first['active'])
+        self.assertEqual(first['parts'], ['frontend', 'matchmaker'])
+        self.assertTrue(first['description']['en'] and first['description']['pt'])
+        # Os da imagem trazem a foto da galeria; a de um tema da pessoa vem com o caminho inteiro.
+        for t in rows[:3]:
+            self.assertTrue(os.path.isfile(t['preview']), t['id'])
+        self.assertTrue(rows[1]['preview'].startswith(str(self.themes)))
+        self.assertTrue(rows[3]['error'])
+        self.assertFalse(rows[3]['active'])
+        theme.activate('frontend', 'neon')
+        out = io.StringIO()
+        with mock.patch('sys.stdout', out):
+            theme.main(['list', '--gallery'])
+        self.assertEqual([t['id'] for t in json.loads(out.getvalue()) if t['active']], ['neon'])
+
 
 class EsqueletoTests(unittest.TestCase):
     """O tema que vem na imagem: so a API publica e nada da internet."""

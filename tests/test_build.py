@@ -24797,6 +24797,38 @@ class GuiPickerTests(unittest.TestCase):
     da lista Controllers / Arcade panel."""
     GUI = ROOT / "fliperos-setup/gui"
 
+    @unittest.skipUnless(importlib.util.find_spec("pygame"), "sem o pygame")
+    def test_the_theme_gallery(self):
+        """Setup > Frontend > Themes: esquerda e direita trocam o tema, Enter
+        usa; para baixo vao os botoes (instalar, copiar, apagar)."""
+        pygame, w = self.widgets()
+        themes = [{"id": "fliperos", "name": "FliperOS", "active": True, "origin": "system",
+                   "preview": str(self.GUI / "themes/fliperos/preview.png"), "parts": ["frontend", "matchmaker"],
+                   "description": {"en": "The default one."}},
+                  {"id": "neon", "name": "Neon", "origin": "user", "preview": "", "description": {}},
+                  {"id": "broken", "name": "broken", "origin": "user", "error": "theme.json: no name"}]
+        buttons = [("+scan", "Install", "scan", "Install now."), ("+copy", "Copy", "dest", "Copy one."),
+                   ("+delete", "Delete", "remove", "Delete one.")]
+        g = w.ThemeGallery("Frontend themes", themes, "", "Enter uses it.", buttons)
+        self.assertEqual(g.cursor, 0)               # sem atual: o tema em uso
+        surf = pygame.Surface((320, 240), pygame.SRCALPHA)
+        for _ in themes:
+            g.draw(surf, {})                         # com foto, sem foto e quebrado
+            g.key("right")
+        self.assertEqual(g.cursor, 0)               # da a volta
+        g.key("left")
+        self.assertEqual(g.key("enter"), ("select", "bad:broken"))
+        g.key("left")
+        self.assertEqual(g.key("enter"), ("select", "theme:neon"))
+        g.key("down")
+        g.key("right")
+        g.draw(surf, {})
+        self.assertEqual(g.key("enter"), ("select", "+copy"))
+        g.key("up")
+        self.assertEqual(g.key("enter"), ("select", "theme:neon"))
+        self.assertEqual(g.key("esc"), ("back", None))
+        self.assertEqual(w.ThemeGallery("T", themes, "neon").cursor, 1)
+
     def widgets(self):
         os.environ["SDL_VIDEODRIVER"] = "dummy"
         os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
@@ -34935,6 +34967,8 @@ class BrandSpellingTests(unittest.TestCase):
         # Variavel, nome de maquina e pasta nao sao o nome.
         self.assertEqual(tiny.upper('FLIPEROS_HOME fliperos.local \\\\fliperos\\roms'),
                          'FLIPEROS_HOME FLIPEROS.LOCAL \\\\FLIPEROS\\ROMS')
+        # Nem a extensao de um arquivo (o zip de um tema).
+        self.assertEqual(tiny.upper('a name.fliperos-theme.zip'), 'A NAME.FLIPEROS-THEME.ZIP')
         self.assertTrue(all(ch in tiny.GLYPHS for ch in 'liper'))
         self.assertEqual(tiny.width('FliperOS'), tiny.width('FLIPEROS'))
 

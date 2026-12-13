@@ -18,6 +18,7 @@
 # tela e gravada em PNG.
 
 import errno
+import json
 import os
 import re
 import select
@@ -458,6 +459,18 @@ class Server:
             if cmd == "check":
                 return 0, ",".join(e[0] for e in entries if e[0] in value)
             return 0, value
+        if cmd == "gallery":
+            # titulo, texto, atual, os temas (o JSON do fliperos-theme list
+            # --gallery) e os botoes ("valor GS rotulo GS icone GS dica").
+            try:
+                themes = [t for t in json.loads(a[3] or "[]") if isinstance(t, dict) and t.get("id")]
+            except ValueError:
+                themes = []
+            buttons = [tuple((plain(arg).split(GS) + [""] * 3)[:4]) for arg in a[4:]]
+            if not themes and not buttons:
+                return 1, ""
+            action, value = self.ask(W.ThemeGallery(plain(a[0]), themes, a[2], plain(a[1]), buttons), cmd)
+            return (0, value) if action == "select" else (1, "")
         if cmd == "board":
             items = []
             for arg in a[4:]:

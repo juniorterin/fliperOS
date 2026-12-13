@@ -20,7 +20,7 @@ Some things are the same in every theme, and the theme only opens them: the **Ta
 
 ## Before you start
 
-- **Turn the HTML themes on**: **Setup > Frontend > Themes > Engine > HTML themes (beta)**.
+- **Turn the HTML themes on**: **Setup > Frontend > FliperOS frontend > HTML themes**.
 - **Find the themes folder**: the `themes` share on the network (`\\fliperos\themes`), or `~/themes` on the cabinet. Each theme is one folder in it.
 - **To try it on a PC** instead, use **Web panel > Setup > Games > Themes > Theme simulator**: it runs a theme with made-up games, and a controller under it (arrows, Enter for button 1, Backspace for button 2, Tab).
 
@@ -419,7 +419,7 @@ Each kind of screen also has fields of its own (the seats of the waiting room, t
 | A vertical monitor | `vertical` in theme.json, and `boot.screen.vertical` ([Starting](Themes.md#starting)) |
 | Filters, favourites, clones, achievements, the game's info | [The games](Themes.md#the-games) and [The Tab menu](Themes.md#the-tab-menu) |
 | Your own look for the game menu | `fliperos.menu.items` in [The Tab menu](Themes.md#the-tab-menu) |
-| A complete theme to learn from | Esqueleto: copy it in **Setup > Frontend > Themes > Copy a theme to make your own** and read its `README.md`, a tour with recipes |
+| A complete theme to learn from | Esqueleto: copy it in the **Copy** button of **Setup > Frontend > Themes** and read its `README.md`, a tour with recipes |
 | Claude to write it with you | [With Claude](Themes.md#with-claude) |
 
 ## The whole main.js

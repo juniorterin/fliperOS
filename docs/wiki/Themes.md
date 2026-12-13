@@ -4,9 +4,9 @@ FliperOS comes with **Esqueleto**, the example theme: it does everything the def
 
 ## Turning it on
 
-The HTML themes are the default. A machine with 2 GB of memory or less opens the classic frontend instead, as the Qt WebEngine is too heavy there. **Setup > Frontend > Themes > Engine** picks either one, **HTML themes (beta)** or **Classic**, on any machine. In the [web panel](Web-panel.md) it is **Setup > Games > Themes**. It counts the next time the frontend or the Matchmaker opens.
+The HTML themes are the default. A machine with 2 GB of memory or less opens the classic frontend instead, as the Qt WebEngine is too heavy there. Choosing **FliperOS frontend** in **Setup > Frontend** asks which one, **HTML themes** or **Classic** (lighter, good for machines with few resources), on any machine, and then opens the theme gallery. In the [web panel](Web-panel.md) it is **Setup > Games > Themes**. It counts the next time the frontend or the Matchmaker opens.
 
-The engine needs the Qt WebEngine packages. They come with the ISO and with the System Update. Without them the item says so.
+The engine needs the Qt WebEngine packages. They come with the ISO and with the System Update. Without them the Setup skips the question: only the classic one runs.
 
 ## Installing a theme
 
@@ -15,9 +15,9 @@ Any of these installs it:
 - **Drop the zip in the `themes` folder.** Over the network it is the `themes` share (`\\fliperos\themes`), or `~/themes` on the cabinet. It installs by itself in a few seconds, into `themes/<id>/`, and the zip goes away. A zip still being copied is left alone until it is complete.
 - **Send it from the web panel**, in Setup > Games > Themes: send or drag the zip, and it installs at once.
 - **Double-click it on the [desktop](Desktop.md).**
-- **Setup > Frontend > Themes > Install the themes in the themes folder now** does the drop at once.
+- The **Install** button of the theme gallery (**Setup > Frontend > Themes**) does the drop at once.
 
-Installing does not switch to the theme. Choose it in the frontend, in **Tab > Frontend options > Theme** (left and right go through the installed themes, button 1 switches), in **Setup > Frontend > Themes** or in the web panel. A new version of a theme replaces the old folder whole; the theme's settings stay.
+Installing does not switch to the theme. Choose it in the frontend, in **Tab > Frontend options > Theme** (left and right go through the installed themes, button 1 switches), in the theme gallery of **Setup > Frontend > Themes** (each theme with its picture, version, author and description; FliperOS first) or in the web panel. Choosing a theme there turns the HTML engine on. A new version of a theme replaces the old folder whole; the theme's settings stay.
 
 ## The Tab menu
 
@@ -29,13 +29,13 @@ Each theme has its own options, in **Tab > Theme options**, kept for that theme:
 
 A zip that is refused stays in the folder with a `NAME.fliperos-theme.zip.erro.txt` beside it, saying why (in Portuguese and English). The web panel shows the reason too, with a button to remove the zip. A refused zip is not tried again until it changes.
 
-To uninstall, delete the theme's folder in `themes`, or use **Delete a theme** in the Setup or the web panel. The themes that come with FliperOS cannot be deleted.
+To uninstall, delete the theme's folder in `themes`, or use the **Delete** button of the theme gallery or the web panel. The themes that come with FliperOS cannot be deleted.
 
 ## Making a theme
 
 **New to themes?** The [Theme tutorial](Theme-tutorial.md) builds a handheld-style theme from an empty folder, step by step: a home screen of systems with a SETTINGS gear, and the games in a row of pictures.
 
-The quickest start: **Setup > Frontend > Themes > Copy a theme to make your own**, pick Esqueleto and give it a name. The copy goes to `themes/<your-name>/`, and you can edit it over the network with any text editor. Choose it in the same menu.
+The quickest start: the **Copy** button of the theme gallery (**Setup > Frontend > Themes**), pick Esqueleto and give it a name. The copy goes to `themes/<your-name>/`, and you can edit it over the network with any text editor. Choose it in the same gallery.
 
 While your theme is on screen, **saving a file reloads it** on the cabinet in a few seconds, at the same place in the list.
 
@@ -454,4 +454,4 @@ A theme is code someone else wrote, running on your cabinet. FliperOS closes it 
 
 - The page's errors and `fliperos.log` lines are in `/opt/fliperos/logs/fliperos-ui.log` (the [web panel](Web-panel.md) shows the logs). The browser's own messages are in `fliperos-ui-shell.log`.
 - A theme that does not call `fliperos.ready()` in 8 seconds, or crashes three times, is skipped until the frontend opens again: the next theme in line opens and a message says why.
-- If the HTML engine itself does not start, the classic frontend opens. **Setup > Frontend > Themes > Engine > Classic** turns the HTML themes off.
+- If the HTML engine itself does not start, the classic frontend opens. **Setup > Frontend > FliperOS frontend > Classic** turns the HTML themes off.
