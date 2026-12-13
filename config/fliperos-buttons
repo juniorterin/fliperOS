@@ -2019,6 +2019,114 @@ def cmd_neogeo(args):
     write(side, ''.join('%d %s\n' % item for item in sorted(last.items())))
 
 
+# CPS-2 Recomp (config/fliperos-cps2recomp): o settings.ini de cada jogo
+# (~/.local/share/<nome do jogo>) guarda os botoes de cada jogador em
+# [gamepadN] ("lp = x", o nome do botao no SDL) e qual controle e de qual
+# jogador em [controllers] ("GUID = N"; o segundo de dois iguais "GUID-2",
+# pela ordem em que chegaram). Sem [controllers] ele segue a ordem de conexao,
+# nao a do Setup. O padrao dele ja e o do painel (os socos em X Y RB, os
+# chutes em A B RT, como o SDL_SLOTS) e o de um joypad; o FliperOS poe os
+# socos e os chutes nos botoes 1 a 6 do painel (o layout de 6 botoes e
+# sempre esse), os tres socos juntos no 7 e os tres chutes no 8 de um painel
+# de 8, e a ordem dos jogadores.
+CPS2_ACTIONS = (('lp', 'b1'), ('mp', 'b2'), ('hp', 'b3'), ('lk', 'b4'), ('mk', 'b5'), ('hk', 'b6'),
+                ('ppp', 'b7'), ('kkk', 'b8'))
+CPS2_PLAYERS = 4
+
+
+def cps2_targets(players, kinds, devices):
+    """{(secao, chave): valor} do settings.ini de um jogo do CPS-2 Recomp: os
+    botoes de cada jogador de painel do mapa e o controle de cada jogador
+    (pelo GUID; os iguais numerados pela ordem do SDL)."""
+    out = {}
+    identity, seen = {}, {}
+    for index in sorted(devices):
+        guid = devices[index][0]
+        seen[guid] = seen.get(guid, 0) + 1
+        identity[index] = guid if seen[guid] == 1 else '%s-%d' % (guid, seen[guid])
+    for player in range(1, CPS2_PLAYERS + 1):
+        binds = players.get(player)
+        if not binds:
+            continue
+        if player_kind(kinds, player) == 'arcade':
+            for action, control in CPS2_ACTIONS:
+                if control in binds:
+                    out[('gamepad%d' % player, action)] = SDL_SLOTS[control]
+        index = next((i for i, _ in binds.values() if i >= 0 and i in identity), None)
+        if index is not None and ('controllers', identity[index]) not in out:
+            out[('controllers', identity[index])] = str(player)
+    return out
+
+
+def ini_sections_apply(text, targets, last):
+    """O ini com os valores de targets ({(secao, chave): valor}) e o que foi
+    gravado. Um valor que a pessoa mudou no jogo (diferente do que o FliperOS
+    gravou da ultima vez, last) fica; um que falta entra no fim da secao."""
+    lines = text.splitlines()
+
+    def find():
+        found, sections, section = {}, {}, None
+        for i, line in enumerate(lines):
+            s = line.strip()
+            if s.startswith('[') and s.endswith(']'):
+                section = s[1:-1].strip()
+                sections[section] = i
+            elif section is not None and '=' in s:
+                key, value = (p.strip() for p in s.split('=', 1))
+                found[(section, key)] = (i, value)
+                sections[section] = i
+        return found, sections
+    written = {}
+    for (section, key), value in sorted(targets.items()):
+        found, sections = find()
+        line = '%s = %s' % (key, value)
+        if (section, key) in found:
+            i, current = found[(section, key)]
+            if current == value:
+                written[(section, key)] = value
+                continue
+            if (section, key) in last and current != last[(section, key)]:
+                continue
+            lines[i] = line
+        elif section in sections:
+            lines.insert(sections[section] + 1, line)
+        else:
+            if lines and lines[-1].strip():
+                lines.append('')
+            lines += ['[%s]' % section, line]
+        written[(section, key)] = value
+    return ''.join(line + '\n' for line in lines), written
+
+
+def cmd_cps2(args):
+    """[gamepadN] e [controllers] do settings.ini de cada jogo do CPS-2 Recomp
+    (o fliperos-cps2recomp chama a cada abertura; a biblioteca, com o de todos
+    os jogos de uma vez: o SDL abre uma vez so). O que gravou fica em
+    settings.ini.fliperos-buttons, para saber depois se a pessoa mudou."""
+    try:
+        players, _ = read_map(args.map)
+    except OSError:
+        players = {}
+    targets = cps2_targets(players, read_kinds(args.map), sdl_devices() if players else {})
+    for ini in args.ini:
+        side = ini + '.fliperos-buttons'
+        last = {}
+        try:
+            with open(side, encoding='utf-8') as f:
+                for line in f:
+                    parts = line.split()
+                    if len(parts) == 3:
+                        last[(parts[0], parts[1])] = parts[2]
+        except OSError:
+            pass
+        text = read_text(ini) or ''
+        new, written = ini_sections_apply(text, targets, last)
+        if new != text:
+            write(ini, new)
+        last.update(written)
+        write(side, ''.join('%s %s %s\n' % (s, k, v) for (s, k), v in sorted(last.items())))
+
+
 def cmd_pcsx2x6(args):
     """So a secao [JVS] do PCSX2.ini do PCSX2x6 (o fliperos-x11-run a chama na
     primeira abertura, quando o ini acabou de nascer). Sai 1 sem o que gravar."""
@@ -3598,6 +3706,10 @@ def main():
     p.add_argument('ini', nargs='?', default=NGL_INI)
     p.add_argument('--map', default=os.environ.get('FLIPEROS_BUTTONS_MAP', '/etc/fliperos/buttons.map'))
     p.set_defaults(func=cmd_neogeo)
+    p = sub.add_parser('cps2')
+    p.add_argument('ini', nargs='+')
+    p.add_argument('--map', default=os.environ.get('FLIPEROS_BUTTONS_MAP', '/etc/fliperos/buttons.map'))
+    p.set_defaults(func=cmd_cps2)
     p = sub.add_parser('odin')
     p.add_argument('map', nargs='?', default=os.environ.get('FLIPEROS_BUTTONS_MAP', '/etc/fliperos/buttons.map'))
     p.set_defaults(func=cmd_odin)

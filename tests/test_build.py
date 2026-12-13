@@ -4223,6 +4223,44 @@ class CPS2RecompTests(unittest.TestCase):
             self.assertEqual(self.run_cps2(tmp, 'sets').stdout.splitlines(),
                              ['sfa2u\tsfa2', 'vsavj\tvampire_savior', 'sfa2\tsfa2\tparent', 'vsav\tvampire_savior\tparent'])
 
+    def test_each_game_gets_the_crt_picture_and_the_fliperos_controls(self):
+        # O settings.ini do jogo (~/.local/share/<nome>, a 1a linha do --help): Fill (o modo do CRT ja e 4:3 no
+        # tubo), VSync ligado e o CRT output na tela de 15 kHz; os botoes e os jogadores pelo fliperos-buttons cps2.
+        # O que a pessoa mudou no menu do jogo fica.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '2.5.0')
+            roms = tmp / 'home/roms/cps2recomp'
+            roms.mkdir(parents=True)
+            calls = tmp / 'buttons.log'
+            buttons = tmp / 'fliperos-buttons'
+            buttons.write_text('#!/bin/sh\necho "$*" >> "%s"\n' % calls)
+            buttons.chmod(0o755)
+            settings = tmp / 'data/sfa2/settings.ini'
+            # O que o jogo gravou sozinho (o padrao dele) antes de o FliperOS mexer.
+            settings.parent.mkdir(parents=True)
+            settings.write_text('[features]\nstage=23\ndisplay_shape=0\ndisplay_vsync=0\ncrt_output=0\n\n[gamepad1]\nlp = x\n')
+            run = self.run_cps2(tmp, str(roms / 'sfa2u.zip'), FLIPEROS_BUTTONS=str(buttons), FLIPEROS_CPS2_SCREEN='15')
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(settings.read_text(), '[features]\nstage=23\ndisplay_shape=2\ndisplay_vsync=1\ncrt_output=2\n'
+                                                   '\n[gamepad1]\nlp = x\n')
+            self.assertEqual(calls.read_text(), 'cps2 %s\n' % settings)
+            # A pessoa desligou o VSync no menu: fica. Na tela de 31 kHz o CRT output sai.
+            settings.write_text(settings.read_text().replace('display_vsync=1', 'display_vsync=0'))
+            self.run_cps2(tmp, str(roms / 'sfa2u.zip'), FLIPEROS_BUTTONS=str(buttons), FLIPEROS_CPS2_SCREEN='31')
+            self.assertIn('display_shape=2\ndisplay_vsync=0\ncrt_output=0\n', settings.read_text())
+            # Um jogo sem settings.ini ainda: nasce com o [features] do FliperOS.
+            vsav = tmp / 'data/vampire_savior/settings.ini'
+            self.run_cps2(tmp, str(roms / 'vsavj.zip'), FLIPEROS_BUTTONS=str(buttons), FLIPEROS_CPS2_SCREEN='15')
+            self.assertEqual(vsav.read_text(), '[features]\ndisplay_shape=2\ndisplay_vsync=1\ncrt_output=2\n')
+            # A biblioteca: todos os jogos (um programa por jogo) do mesmo jeito.
+            calls.write_text('')
+            self.run_cps2(tmp, FLIPEROS_BUTTONS=str(buttons), FLIPEROS_CPS2_SCREEN='15')
+            self.assertTrue((tmp / 'data/vsav_definitive/settings.ini').is_file())
+            # Uma chamada so para todos (o SDL abre uma vez).
+            self.assertEqual([line.split()[0] for line in calls.read_text().splitlines()], ['cps2'])
+            self.assertEqual(len(calls.read_text().split()), 4)
+
     def test_the_library_gets_the_folders_sets_and_full_screen_once(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -30577,6 +30615,37 @@ class ButtonMappingTests(unittest.TestCase):
         self.assertNotIn('rightshoulder', base)
         low = fields(rc.layout_order({3: [4, 5, 6]}, 3))
         self.assertEqual([low[k] for k in 'abxy'], ['b3', 'b4', 'b5', 'b0'])
+
+    def test_cps2recomp_buttons_and_players(self):
+        # CPS-2 Recomp: [gamepadN] com os socos e chutes nos botoes 1 a 6 do painel (o fight stick do SDL) e, num
+        # painel de 8, os tres socos juntos no 7 e os tres chutes no 8; [controllers] com o GUID do controle de cada
+        # jogador do Setup (o segundo de dois iguais "-2", pela ordem do SDL). O joypad fica no padrao dele.
+        rc = self.rc
+        devices = {0: ('03aa', 'Painel'), 1: ('03bb', 'Pad'), 2: ('03aa', 'Painel')}
+        p2 = {c: (2, e) for c, (_, e) in self.PANEL.items()}
+        eight = dict(self.PANEL, b7=(0, 'b8'), b8=(0, 'b9'))
+        out = rc.cps2_targets({1: eight, 2: p2, 3: {'b1': (1, 'b0')}}, {3: 'pad'}, devices)
+        self.assertEqual([out[('gamepad1', a)] for a in ('lp', 'mp', 'hp', 'lk', 'mk', 'hk', 'ppp', 'kkk')],
+                         ['x', 'y', 'rightshoulder', 'a', 'b', 'righttrigger', 'leftshoulder', 'lefttrigger'])
+        self.assertNotIn(('gamepad2', 'ppp'), out)                    # painel de 6: sem os juntos
+        self.assertFalse([k for k in out if k[0] == 'gamepad3'])      # o joypad: o padrao dele
+        self.assertEqual({k[1]: v for k, v in out.items() if k[0] == 'controllers'},
+                         {'03aa': '1', '03aa-2': '2', '03bb': '3'})
+        # Um jogador de teclado (indice -1) nao entra em [controllers].
+        self.assertFalse([k for k in rc.cps2_targets({1: {'b1': (-1, 'k:30')}}, {}, devices) if k[0] == 'controllers'])
+        # O ini: o padrao que o jogo gravou e o que o FliperOS gravou mudam; o que a pessoa mudou no menu dele fica;
+        # o que falta entra na secao (ou numa nova, no fim).
+        text = '[features]\ndisplay_vsync=1\n\n[gamepad1]\nlp = x\nmp = b\n'
+        new, written = rc.ini_sections_apply(text, {('gamepad1', 'lp'): 'x', ('gamepad1', 'mp'): 'y',
+                                                    ('controllers', '03aa'): '1'}, {})
+        self.assertEqual(new, '[features]\ndisplay_vsync=1\n\n[gamepad1]\nlp = x\nmp = y\n\n[controllers]\n03aa = 1\n')
+        self.assertEqual(written, {('gamepad1', 'lp'): 'x', ('gamepad1', 'mp'): 'y', ('controllers', '03aa'): '1'})
+        changed = new.replace('mp = y', 'mp = hk')
+        again, written2 = rc.ini_sections_apply(changed, {('gamepad1', 'mp'): 'y', ('controllers', '03aa'): '2'}, written)
+        self.assertIn('mp = hk\n', again)
+        self.assertIn('03aa = 2\n', again)
+        self.assertNotIn(('gamepad1', 'mp'), written2)
+        self.assertIn('"$buttons" cps2 "${files[@]}"', (ROOT / 'config/fliperos-cps2recomp').read_text())
 
     def test_neogeo_launcher_pads(self):
         # Neo Geo Launcher: pN.pad do launcher.ini, o A B C D do jogo nas

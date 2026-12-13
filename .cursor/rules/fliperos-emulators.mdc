@@ -135,8 +135,14 @@ alwaysApply: false
 - Pasta `~/roms/cps2recomp` (.zip/.7z/.rar) = sistema "CPS-2" (arcade, etiqueta RECOMP). O `_info.txt` do
   `fliperos-roms` tem a lista da versao do pacote e o MESMO texto do `info` do comando (teste confere), que o refaz
   a cada versao. Modo 384x224@59.637 no 15 kHz, 640x480@60 nos outros (o "CRT output" dele so faz modo no Windows).
-- Pendente (ver no gabinete): ordem dos jogadores (`[controllers]` dele) e botoes do painel (`[gamepadN]` no
-  `settings.ini` de cada jogo: `lp = x`...), imagem (Fill/Sharp, vsync) no tubo.
+- `settings.ini` de cada jogo em `~/.local/share/<nome do jogo>` (1a linha do `--help`, guardada no
+  `titles.tsv` junto com o sets.tsv). `game_setup` a cada abertura (e na biblioteca, todos de uma vez):
+  `[features]` (indices do `--list-features`) display_shape=2 (Fill: o 384x224 ja e 4:3 no tubo),
+  display_vsync=1 (o padrao 0 rasgava), crt_output=2 so com `xrandr` de ate 288 linhas; lado
+  `settings.ini.fliperos-picture`: valor que a pessoa mudou fica. `fliperos-buttons cps2 INI...`:
+  `[gamepadN]` lp..hk = SDL_SLOTS b1..b6 (o padrao dele ja e esse), ppp/kkk no b7/b8 de painel de 8,
+  `[controllers]` GUID(-2 para o segundo igual) = jogador do mapa; lado `settings.ini.fliperos-buttons`.
+  O SDL 3 dele e estatico (o LD_PRELOAD do sdl-order nao pega), mas le o SDL_GAMECONTROLLERCONFIG_FILE.
 
 ## RetroArch
 - Pacote `fliperos-retroarch` (commit fixado, patches em `packaging/patches/retroarch`). Padrões:

@@ -38,9 +38,11 @@
 #
 # As pastas:
 #   ~/roms/cps2recomp                 os sets (.zip, .7z, .rar), com o _info.txt da lista
-#   ~/.local/share/CPS-2 Recomp       launcher.ini, e uma pasta por jogo com o settings.ini
-#                                     (botoes, imagem) e os saves
-#   ~/.local/share/fliperos-cps2recomp   a copia que roda (CPS2Recomp) e a tabela
+#   ~/.local/share/CPS-2 Recomp       o launcher.ini
+#   ~/.local/share/<nome do jogo>     o settings.ini do jogo (imagem, botoes, jogadores: o
+#                                     game_setup) e os saves; o nome e a 1a linha do --help
+#   ~/.local/share/fliperos-cps2recomp   a copia que roda (CPS2Recomp), as tabelas de sets e
+#                                     de nomes (titles.tsv)
 set -uo pipefail
 
 seed_dir=${FLIPEROS_CPS2_SEED:-/usr/local/lib/fliperos-cps2recomp}
@@ -53,6 +55,7 @@ roms=${FLIPEROS_CPS2_ROMS:-$HOME/roms/cps2recomp}
 x11run=${FLIPEROS_X11_RUN:-/opt/fliperos/bin/fliperos-x11-run}
 emulators=${FLIPEROS_EMULATORS:-/opt/fliperos/bin/fliperos-emulators}
 mame=${FLIPEROS_MAME:-/usr/local/bin/groovymame}
+buttons=${FLIPEROS_BUTTONS:-/opt/fliperos/bin/fliperos-buttons}
 conf=${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}
 api=${FLIPEROS_CPS2_API:-https://api.github.com/repos/tmcleroy/cps2recomp/releases/latest}
 asset=CPS2Recomp-linux-x86_64.tar.gz
@@ -205,29 +208,35 @@ auto_update() {
 # pai de um deles), guardado em $app/sets.tsv com a marca da copia (versao e data
 # do launcher): refeito so quando ela muda.
 sets() {
-  local key cache=$app/sets.tsv f id set tmp
+  local key cache=$app/sets.tsv f id set tmp help
   [[ -x $launcher ]] || return 1
   key="# $(folder_version "$dir") $(stat -c '%Y' -- "$launcher" 2> /dev/null)"
-  if [[ $(head -n 1 "$cache" 2> /dev/null) == "$key" && -n $(sed -n 2p "$cache") ]]; then
+  if [[ $(head -n 1 "$cache" 2> /dev/null) == "$key" && -n $(sed -n 2p "$cache") && -s $app/titles.tsv ]]; then
     tail -n +2 "$cache"
     return 0
   fi
   tmp=$cache.$$
+  : > "$tmp.titles"
   {
     # Os programas em ordem de nome: um set que dois leem (o vsavj: vampire_savior e
     # vsav_definitive) fica com o primeiro.
     for f in "$dir"/*; do
       id=${f##*/}
       [[ -f $f && -x $f && $id != cps2recomp-launcher && $id != *.* ]] || continue
-      set=$(timeout 10 "$f" --help 2>&1 | sed -n 's/.*--rom PATH.*the ROM set (\([a-z0-9_]*\)).*/\1/p' | head -n 1)
-      [[ -n $set ]] && printf '%s\t%s\n' "$set" "$id"
+      help=$(timeout 10 "$f" --help 2>&1)
+      set=$(sed -n 's/.*--rom PATH.*the ROM set (\([a-z0-9_]*\)).*/\1/p' <<< "$help" | head -n 1)
+      [[ -n $set ]] || continue
+      printf '%s\t%s\n' "$set" "$id"
+      # O nome do jogo (a 1a linha), que e o da pasta dele em ~/.local/share.
+      printf '%s\t%s\n' "$id" "$(head -n 1 <<< "$help")" >> "$tmp.titles"
     done
   } | awk -F'\t' '!seen[$1]++' > "$tmp.main"
   # Nenhum set: nada vai para o cache (na proxima vez tenta de novo).
   if [[ ! -s $tmp.main ]]; then
-    rm -f -- "$tmp.main"
+    rm -f -- "$tmp.main" "$tmp.titles"
     return 0
   fi
+  mv -f -- "$tmp.titles" "$app/titles.tsv"
   # O pai de cada set (o zip que leva os arquivos do clone num acervo merged), se o
   # GroovyMAME o conhece e ele nao e o set de outro programa.
   : > "$tmp.parents"
@@ -306,9 +315,99 @@ game_of() {
 
 # library: os sets da pasta do FliperOS na biblioteca dele (um jogo que ainda nao tem
 # set escolhido ganha o da pasta) e, so na primeira vez, a tela cheia.
+# crt_screen: status 0 se a tela de agora e de 15 kHz (um modo de ate 288 linhas: o
+# 384x224 do fliperos-x11-run); FLIPEROS_CPS2_SCREEN=15|31 nos testes.
+crt_screen() {
+  local mode
+  case ${FLIPEROS_CPS2_SCREEN:-} in
+    15) return 0 ;;
+    31) return 1 ;;
+  esac
+  mode=$(xrandr --current 2> /dev/null | awk '/\*/ { print $1; exit }')
+  [[ $mode =~ ^[0-9]+x([0-9]+) ]] && ((BASH_REMATCH[1] <= 288))
+}
+
+# features_set CHAVE=VALOR... -- ARQUIVO...: o [features] do settings.ini de cada jogo,
+# cada valor o indice da escolha (o --list-features do jogo). Um valor que a pessoa mudou
+# no menu dele (diferente do que o FliperOS gravou da ultima vez, no
+# ARQUIVO.fliperos-picture) fica; o que o jogo gravou sozinho (o padrao dele, antes de o
+# FliperOS mexer) troca. Um python so para todos (a biblioteca: um arquivo por jogo).
+features_set() {
+  python3 - "$@" << 'EOF'
+import os, sys
+sep = sys.argv.index("--")
+pairs = [a.split("=", 1) for a in sys.argv[1:sep]]
+for path in sys.argv[sep + 1:]:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    side = path + ".fliperos-picture"
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except OSError:
+        lines = []
+    last = {}
+    try:
+        for line in open(side, encoding="utf-8"):
+            k, _, v = line.strip().partition("=")
+            if k:
+                last[k] = v
+    except OSError:
+        pass
+    start = next((i for i, l in enumerate(lines) if l.strip() == "[features]"), None)
+    if start is None:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines.append("[features]")
+        start = len(lines) - 1
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].strip().startswith("[")), len(lines))
+    while end > start + 1 and not lines[end - 1].strip():
+        end -= 1
+    for key, value in pairs:
+        at = next((i for i in range(start + 1, end) if lines[i].split("=", 1)[0].strip() == key), None)
+        if at is None:
+            lines.insert(end, "%s=%s" % (key, value))
+            end += 1
+        else:
+            current = lines[at].split("=", 1)[1].strip() if "=" in lines[at] else ""
+            if key in last and current != last[key]:
+                continue
+            lines[at] = "%s=%s" % (key, value)
+        last[key] = value
+    for name, text in ((path, "\n".join(lines) + "\n"),
+                       (side, "".join("%s=%s\n" % kv for kv in sorted(last.items())))):
+        open(name + ".new", "w", encoding="utf-8").write(text)
+        os.replace(name + ".new", name)
+EOF
+}
+
+# game_setup ID...: os jogos como ficam melhor no FliperOS, a cada abertura (o settings.ini
+# de cada um):
+#   - a imagem enche a tela (Picture shape: Fill): o modo do CRT (384x224) ja e 4:3 no
+#     tubo, e o 4:3 dele a encolhia de lado; o 640x480 de 31 kHz tambem e 4:3;
+#   - VSync ligado (o padrao dele e desligado: a imagem rasgava);
+#   - CRT output Arcade monitor na tela de 15 kHz (um quadro por varredura, no modo de
+#     15 kHz que ele acha), desligado nas outras;
+#   - os botoes e a ordem dos jogadores do Setup (fliperos-buttons cps2).
+game_setup() {
+  local id title crt=0 files=()
+  sets > /dev/null
+  for id in "$@"; do
+    title=$(awk -F'\t' -v id="$id" '$1 == id { print $2; exit }' "$app/titles.tsv" 2> /dev/null)
+    [[ -n $title && $title != */* && $title != .* ]] || continue
+    files+=("$data/$title/settings.ini")
+  done
+  ((${#files[@]})) || return 0
+  crt_screen && crt=2
+  features_set display_shape=2 display_vsync=1 "crt_output=$crt" -- "${files[@]}"
+  [[ ! -x $buttons ]] || "$buttons" cps2 "${files[@]}" > /dev/null 2>&1 || true
+}
+
 library() {
-  local f set id
+  local f set id ids
   ini_set "$player/launcher.ini" launcher fullscreen 1 --if-missing
+  # Os jogos que a biblioteca pode abrir (um programa por jogo) ja no jeito do FliperOS.
+  sets > /dev/null
+  mapfile -t ids < <(cut -f1 "$app/titles.tsv" 2> /dev/null)
+  ((${#ids[@]} == 0)) || game_setup "${ids[@]}"
   for f in "$roms"/*.zip "$roms"/*.7z "$roms"/*.rar; do
     [[ -f $f ]] || continue
     set=${f##*/}
@@ -395,6 +494,7 @@ cd "$dir" || exit 1
 if [[ -n $id ]]; then
   # O set desse jogo e o deste arquivo; o --play o abre direto, em tela cheia.
   ini_set "$player/launcher.ini" "game.$id" rom "$rom"
+  game_setup "$id"
   "$launcher" --play "$id" -- --fullscreen
 else
   library
