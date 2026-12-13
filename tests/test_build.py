@@ -9671,10 +9671,14 @@ class FrontendDataTests(unittest.TestCase):
             self.assertEqual(fi.player_visual(str(path), 5), 'arcade8')        # visual que nao existe: pelos botoes
             self.assertIsNone(fi.player_visual(str(path), 6))
         # Cada formato de painel do Setup e um do guia (o de 8 desenha o de 6).
-        import feview
+        # O PANEL_COUNT lido do codigo do feview: importar ele pede o pygame.
+        import ast
+        tree = ast.parse((ROOT / 'fliperos-setup/gui/feview.py').read_text())
+        panel_count = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
+                           and any(getattr(t, 'id', None) == 'PANEL_COUNT' for t in n.targets))
         self.assertEqual(fi.VISUAL_PANEL['arcade8'], '6')
         for visual, shape in fi.VISUAL_PANEL.items():
-            self.assertIn(shape, feview.PANEL_COUNT, visual)
+            self.assertIn(shape, panel_count, visual)
 
     def test_the_guide_follows_player_1(self):
         import types

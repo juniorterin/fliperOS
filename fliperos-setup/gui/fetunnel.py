@@ -57,9 +57,9 @@ class TunnelError(Exception):
 class Helper:
     """O config/fliperos-online-tunnel pelo sudo (os testes trocam o argv)."""
 
-    def __init__(self, argv=None, run=subprocess.run):
+    def __init__(self, argv=None, run=None):
         self.argv = list(argv or HELPER)
-        self.run = run
+        self.run = run or subprocess.run       # o da hora (nao o do import do modulo)
 
     def call(self, *args):
         r = self.run(self.argv + [str(a) for a in args], capture_output=True, text=True, timeout=15)

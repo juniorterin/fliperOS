@@ -2983,6 +2983,30 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual([r.get("ready") for r in slots[:3]], [True, False, True])   # LYNX still on the way
         self.assertEqual((view["host"]["nick"], view["path"], view["status"]), ("KIWI", "direct", "waiting"))
 
+    def test_no_default_argument_holds_a_subprocess_function(self):
+        # popen=subprocess.Popen num def fica com o Popen da hora do import: um
+        # teste que o troca (o guard_programs do mm-walk) deixava o mmplay.run
+        # sem abrir jogo nenhum nas suites seguintes. O padrao e None.
+        import ast
+        gui = os.path.join(ROOT, "fliperos-setup", "gui")
+        found = []
+        for name in sorted(os.listdir(gui)):
+            path = os.path.join(gui, name)
+            if not os.path.isfile(path):
+                continue
+            with open(path, encoding="utf-8", errors="replace") as f:
+                code = f.read()
+            if not (name.endswith(".py") or code.startswith("#!/usr/bin/env python3")):
+                continue
+            for node in ast.walk(ast.parse(code)):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                    for d in node.args.defaults + [d for d in node.args.kw_defaults if d is not None]:
+                        if (isinstance(d, ast.Attribute) and isinstance(d.value, ast.Name)
+                                and d.value.id == "subprocess" and d.attr in ("Popen", "run", "call",
+                                                                             "check_output", "check_call")):
+                            found.append("%s:%d" % (name, d.lineno))
+        self.assertEqual(found, [])
+
     def test_the_game_runs_with_the_exit_shortcut_of_the_frontend(self):
         import mmplay
         # The power button closes a game the Matchmaker opened (the party's or

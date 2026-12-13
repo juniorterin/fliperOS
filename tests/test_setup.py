@@ -95,7 +95,9 @@ class Env:
         (d / "edid").write_bytes(data)
         (d / "modes").write_text(modes)
 
-    def run(self, script, env=None):
+    def run(self, script, env=None, tty=False):
+        """tty: dentro de um terminal falso (script), para o que le e escreve
+        em /dev/tty: o container dos testes nao tem terminal."""
         prelude = "set -o pipefail\nshopt -s extglob\n"
         prelude += "".join("source %s/lib/%s.sh\n" % (SETUP, n) for n in LIBS)
         # O status do sysfs falso nao muda com a escrita: as escritas ficam
@@ -130,11 +132,16 @@ class Env:
             "LC_ALL": "C.UTF-8",
         })
         e.update(env or {})
+        if tty:
+            path = self.dir / "tty-run.sh"
+            path.write_text(prelude + textwrap.dedent(script))
+            return subprocess.run(["script", "-qec", "bash %s" % path, "/dev/null"],
+                                  capture_output=True, text=True, env=e, stdin=subprocess.DEVNULL)
         return subprocess.run(["bash", "-c", prelude + textwrap.dedent(script)],
                               capture_output=True, text=True, env=e)
 
-    def out(self, script, env=None):
-        r = self.run(script, env)
+    def out(self, script, env=None, tty=False):
+        r = self.run(script, env, tty)
         if r.returncode != 0:
             raise AssertionError("bash saiu com %d\nstdout:\n%s\nstderr:\n%s"
                                  % (r.returncode, r.stdout, r.stderr))
@@ -15174,7 +15181,8 @@ class ControllerScreensTests(Base):
         self.assertLess(body.index("screen_buttons_interface"), body.index("buttons_store"))
         self.assertIn("BUTTONS_CANCELLED", body.split("screen_buttons_interface")[0].rsplit("if", 1)[1])
 
-    def flow(self, call, presses=(), identify="name=Pad\\ntype=generic\\nknown=0\\n", extra="", env=None):
+    def flow(self, call, presses=(), identify="name=Pad\\ntype=generic\\nknown=0\\n", extra="", env=None,
+             tty=False):
         """Roda `call` com a interface e o fliperos-buttons de mentira; devolve (o que
         as telas fizeram, o mapa que ia ser guardado)."""
         d = self.env.dir
@@ -15209,7 +15217,7 @@ class ControllerScreensTests(Base):
             buttons_set_keyboard() { echo "setkeyboard $*" >> $log; echo ok; }
             %s
             %s
-        """ % (SETUP, d / "calls", d / "presses", d / "presses", identify, d / "stored", extra, call), env)
+        """ % (SETUP, d / "calls", d / "presses", d / "presses", identify, d / "stored", extra, call), env, tty)
         return (d / "calls").read_text(), (d / "stored").read_text()
 
     def test_arcade_mapping_follows_the_visual_and_asks_no_questions(self):
@@ -15599,7 +15607,10 @@ class ControllerScreensTests(Base):
                  "ui_text() { echo \"text $FLIPEROS_GUI_ORIENTATION $*\" >> $log; return ${TEXT_RC:-0}; }\n"
                  "buttons_binds() { printf 'up h0.1\\nb4 b0\\nb7 +a2\\n'; }") % self.env.dir
         call = "screen_controller_test Pad 3 'Xbox Pad' usb pad:xbox"
-        calls, _ = self.flow(call, extra=extra)
+        # O testador le e escreve no /dev/tty: num terminal falso.
+        def flow(*a, **k):
+            return self.flow(*a, tty=True, **k)
+        calls, _ = flow(call, extra=extra)
         # O controle pelo indice do SDL, o visual dele e o mapa; sem o padkeys durante o teste.
         self.assertIn("text horizontal python3 %s/gui/padtest.py --index 3 --visual pad:xbox --binds up h0.1\nb4 b0\nb7 +a2"
                       " --name Xbox Pad" % SETUP, calls)
@@ -15607,20 +15618,20 @@ class ControllerScreensTests(Base):
         self.assertLess(calls.index("text horizontal"), calls.index("padkeys_on"))
         self.assertNotIn("not mapped yet", calls)
         # Sem visual: o painel de 6 botoes (o joypad PlayStation num Bluetooth).
-        calls, _ = self.flow("screen_controller_test Panel 0 Panel usb ''", extra=extra)
+        calls, _ = flow("screen_controller_test Panel 0 Panel usb ''", extra=extra)
         self.assertIn("--visual arcade6", calls)
-        calls, _ = self.flow("screen_controller_test Pad 1 Pad bluetooth ''", extra=extra)
+        calls, _ = flow("screen_controller_test Pad 1 Pad bluetooth ''", extra=extra)
         self.assertIn("--visual pad:playstation", calls)
         # Sem mapa: avisa que mostra o controle cru, e abre assim mesmo.
-        calls, _ = self.flow(call, extra=extra.replace("printf 'up h0.1\\nb4 b0\\nb7 +a2\\n'", "true"))
+        calls, _ = flow(call, extra=extra.replace("printf 'up h0.1\\nb4 b0\\nb7 +a2\\n'", "true"))
         self.assertIn("msg Pad Xbox Pad is not mapped yet: the test shows its raw buttons and axes.", calls)
         self.assertIn("padtest.py --index 3", calls)
         # No Setup em texto nao ha tela para desenhar: so avisa.
-        calls, _ = self.flow(call, extra=extra, env={"ALIVE": "1"})
+        calls, _ = flow(call, extra=extra, env={"ALIVE": "1"})
         self.assertIn("msg Pad The controller test is drawn by the graphical Setup, on the monitor.", calls)
         self.assertNotIn("padtest.py", calls)
         # A tela nao abriu: avisa (com o log).
-        calls, _ = self.flow(call, extra=extra, env={"TEXT_RC": "1"})
+        calls, _ = flow(call, extra=extra, env={"TEXT_RC": "1"})
         self.assertIn("msg Pad ", calls.split("padkeys_on")[1])
         self.assertIn("Details in", calls.split("padkeys_on")[1])
         self.assertIn("The controller test could not open.", (SETUP / "screens/joysticks.sh").read_text())

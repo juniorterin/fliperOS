@@ -111,9 +111,12 @@ def power_mark(pid, power_exit, env=None):
     return mark
 
 
-def run(argv, cfg, combo_ok, should_stop=None, popen=subprocess.Popen, tool=None):
+def run(argv, cfg, combo_ok, should_stop=None, popen=None, tool=None):
     """Abre o jogo e espera ele fechar; o atalho de sair o fecha. should_stop():
-    o Matchmaker pede o fim (a party acabou do outro lado). True se abriu."""
+    o Matchmaker pede o fim (a party acabou do outro lado). True se abriu.
+    popen: o subprocess.Popen da hora da chamada (como padrao do def, ficava o
+    de quando o modulo foi importado)."""
+    popen = popen or subprocess.Popen
     tool = tool or BUTTONS_TOOL
     state, watch = {}, None
     args = hotkey_args(cfg, argv, combo_ok)
