@@ -302,6 +302,7 @@ export const PAGE_SHOTS: Record<PageSlug, string[]> = {
 // Telas usadas só nos blocos das páginas de detalhe.
 const ROW_ONLY_SHOTS = [
   'recomp/neogeo-launcher',
+  'recomp/cps2recomp-menu',
   'anim/frontend-systems',
   'anim/setup-colour',
   'anim/setup-latency',

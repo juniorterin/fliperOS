@@ -151,6 +151,7 @@ const enUS = {
   // Título e legenda de cada tela, pelo id de src/lib/site.ts.
   shots: {
     'recomp/neogeo-launcher': { title: 'Neo Geo Launcher', caption: 'Its game library, on FliperOS.' },
+    'recomp/cps2recomp-menu': { title: 'The in-game menu', caption: 'Esc or F1 in any game: save states, picture, sound, training and more.' },
     'anim/themes-esqueleto': { title: 'Esqueleto on the tube', caption: 'List, tiles and showcase, and the system switch, on a 15 kHz cabinet.' },
     'anim/themes-link': { title: 'JOIN in the game menu', caption: 'The default HTML theme with two other cabinets playing Daytona USA.' },
     'themes/default-list': { title: 'The default HTML theme', caption: 'The classic frontend redrawn by an HTML theme, on the tube.' },
@@ -669,7 +670,7 @@ const enUS = {
           ],
         },
         {
-          shot: '',
+          shot: 'recomp/cps2recomp-menu',
           title: 'CPS-2 Recomp: Capcom CPS-2',
           text: 'Street Fighter Alpha 2 and 3, Vampire Savior, Marvel vs. Capcom, Progear, 19XX, Dungeons & Dragons and more than 60 in all, a few CPS-1 games among them. Put the MAME sets in ~/roms/cps2recomp and open one in the frontend.',
           points: [],

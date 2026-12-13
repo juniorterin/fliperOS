@@ -153,6 +153,7 @@ const ptBR: Messages = {
   },
   shots: {
     'recomp/neogeo-launcher': { title: 'Neo Geo Launcher', caption: 'A biblioteca de jogos dele, no FliperOS.' },
+    'recomp/cps2recomp-menu': { title: 'O menu do jogo', caption: 'Esc ou F1 em qualquer jogo: save states, imagem, som, treino e mais.' },
     'anim/themes-esqueleto': { title: 'O Esqueleto no tubo', caption: 'Lista, mosaico e vitrine, e a troca de sistema, num gabinete de 15 kHz.' },
     'anim/themes-link': { title: 'JOIN no menu do jogo', caption: 'O tema HTML padrão com outros dois gabinetes jogando Daytona USA.' },
     'themes/default-list': { title: 'O tema HTML padrão', caption: 'O frontend clássico redesenhado por um tema em HTML, no tubo.' },
@@ -670,7 +671,7 @@ const ptBR: Messages = {
           ],
         },
         {
-          shot: '',
+          shot: 'recomp/cps2recomp-menu',
           title: 'CPS-2 Recomp: CPS-2 da Capcom',
           text: 'Street Fighter Alpha 2 e 3, Vampire Savior, Marvel vs. Capcom, Progear, 19XX, Dungeons & Dragons e mais de 60 no total, alguns de CPS-1 entre eles. Ponha os sets do MAME em ~/roms/cps2recomp e abra um no frontend.',
           points: [],
