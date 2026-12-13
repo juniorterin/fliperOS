@@ -3854,6 +3854,38 @@ class NeoGeoLauncherTests(unittest.TestCase):
             run = self.run_ngl(tmp, 'update', '--progress')
             self.assertIn('@fail Neo Geo Launcher|could not reach GitHub', run.stdout)
 
+    def test_update_keeps_the_copy_when_the_new_release_does_not_start(self):
+        # O update e sozinho, todo dia: um release que baixa certo mas nao abre aqui (o
+        # DuckStation de 2026-12-12 deixou de abrir extraido) nao entra no lugar da copia.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '0.18')
+            self.assertEqual(self.run_ngl(tmp, 'version').stdout.strip(), '0.18')
+            new = fake_neogeo_appimage(tmp / 'dl/NeoGeoLauncher-0.19-x86_64.AppImage', '0.19')
+            (tmp / 'dl/.tree-0.19/usr/bin/neogeo-launcher').write_text('#!/bin/sh\nexit 1\n')
+            data = new.read_bytes()
+            (tmp / 'api.json').write_text(json.dumps({
+                'tag_name': 'v0.19', 'draft': False, 'prerelease': False,
+                'assets': [{'name': new.name, 'digest': 'sha256:' + hashlib.sha256(data).hexdigest(),
+                            'size': len(data), 'browser_download_url': 'file://%s' % new}]}))
+            api_env = {'FLIPEROS_NGL_API': 'file://%s' % (tmp / 'api.json')}
+            copy = tmp / 'data/fliperos-neogeo-launcher/NeoGeoLauncher.AppImage'
+            before = copy.read_bytes()
+            runs = copy.parent / 'run'
+            extracted = sorted(runs.iterdir()) if runs.is_dir() else []
+            run = self.run_ngl(tmp, 'update', '--progress', **api_env)
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('@fail Neo Geo Launcher|Neo Geo Launcher 0.19 does not start on this machine; 0.18 stays',
+                          run.stdout)
+            self.assertEqual(copy.read_bytes(), before)
+            self.assertFalse((copy.parent / '.download.part').exists())
+            self.assertEqual(self.run_ngl(tmp, 'version').stdout.strip(), '0.18')
+            # A pasta extraida do release recusado sai.
+            self.assertEqual(sorted(runs.iterdir()) if runs.is_dir() else [], extracted)
+            game = tmp / 'home/roms/neogeolauncher/mslug.zip'
+            run = self.run_ngl(tmp, str(game))
+            self.assertEqual(run.stdout.splitlines(), ['APPIMAGE=%s' % copy, str(game), '--fullscreen'])
+
     def test_without_the_package_it_says_where_to_install_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = self.run_ngl(tmp, 'mslug')

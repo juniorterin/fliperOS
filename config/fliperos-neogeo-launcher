@@ -72,18 +72,18 @@ stamp() {
   stat -c '%s-%Y' -- "$1" 2> /dev/null
 }
 
-# extracted: a pasta extraida da copia de agora (extrai se ainda nao ha). As de
-# versoes velhas saem, menos a anterior (uma traducao em segundo plano pode estar
-# usando a dela).
+# extracted [ARQUIVO]: a pasta extraida da copia de agora, ou do ARQUIVO (extrai se
+# ainda nao ha). As de versoes velhas saem, menos a anterior (uma traducao em segundo
+# plano pode estar usando a dela).
 extracted() {
   local key dir tmp
-  key=$(stamp "$image") || return 1
+  key=$(stamp "${1:-$image}") || return 1
   dir=$app/run/$key
   if [[ ! -x $dir/AppRun ]]; then
     tmp=$app/run/.extract.$$
     rm -rf "$tmp"
     mkdir -p "$tmp" || return 1
-    (cd "$tmp" && "$image" --appimage-extract > /dev/null 2>&1) && [[ -x $tmp/squashfs-root/AppRun ]] ||
+    (cd "$tmp" && "$(readlink -f -- "${1:-$image}")" --appimage-extract > /dev/null 2>&1) && [[ -x $tmp/squashfs-root/AppRun ]] ||
       { rm -rf "$tmp"; return 1; }
     rm -rf "$dir"
     mv "$tmp/squashfs-root" "$dir" && rmdir "$tmp" || return 1
@@ -173,10 +173,25 @@ update() {
   done
   wait "$pid" || { rm -f "$part"; fail "could not download $url"; }
   [[ $(sha256sum "$part" | cut -d' ' -f1) == "$sum" ]] || { rm -f "$part"; fail "the download does not match the sha256 GitHub publishes"; }
-  chmod 755 "$part" && mv -f "$part" "$image" || fail "could not replace $image"
+  # A versao nova tem de abrir aqui antes de entrar no lugar da que roda: o update e
+  # sozinho, todo dia, sem ninguem conferir o release do autor (o DuckStation de
+  # 2026-12-12 deixou de abrir extraido, config/fliperos-duckstation). Extraida e
+  # respondendo ao --version; senao a copia de antes fica. A extracao e a da
+  # copia: o mv guarda o tamanho e a data (a chave da pasta).
+  say 92 "Checking Neo Geo Launcher $version"
+  chmod 755 "$part" || fail "could not write $part"
+  local dir checked=""
+  if dir=$(extracted "$part"); then
+    checked=$(timeout 30 "$dir/usr/bin/neogeo-launcher" --version 2> /dev/null |
+      sed -n 's/^Neo Geo Launcher \([0-9][0-9.]*\).*/\1/p' | head -n 1)
+    [[ -n $checked ]] || rm -rf "$dir"
+  fi
+  if [[ -z $checked ]]; then
+    rm -f "$part"
+    fail "Neo Geo Launcher $version does not start on this machine; ${have:-the installed one} stays"
+  fi
+  mv -f "$part" "$image" || fail "could not replace $image"
   printf '%s %s\n' "$version" "$(stamp "$image")" > "$app/version"
-  # Ja extraida: a proxima abertura nao espera por isso.
-  extracted > /dev/null || true
   say 100 "Neo Geo Launcher $version installed"
 }
 
