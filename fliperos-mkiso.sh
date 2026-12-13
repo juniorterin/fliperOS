@@ -274,7 +274,7 @@ apt-get update -qq
 # GNOME Software (o App Center do Ubuntu 24.04 depende do snap, que nao vai
 # na imagem), com o plugin de Flatpak; o portal GTK da as janelas de abrir
 # arquivo aos apps Flatpak. libnss3 a xdg-utils sao do cliente do Fightcade 2
-# (um Electron, que o Setup > Games > Frontend baixa do site dele): as bibliotecas
+# (um Electron, que o Setup > Frontend baixa do site dele): as bibliotecas
 # que ele pede e o xdg-open, por onde ele abre os emuladores (fcade://).
 # p7zip-full: o fullset do progetto-SNAPS traz as capturas num 7z
 # (config/fliperos-snaps), mesmo numa imagem sem Skyscraper.

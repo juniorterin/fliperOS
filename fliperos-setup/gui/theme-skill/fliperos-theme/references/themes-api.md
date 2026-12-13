@@ -4,7 +4,7 @@ FliperOS comes with **Esqueleto**, the example theme: it does everything the def
 
 ## Turning it on
 
-The HTML themes are the default. A machine with 2 GB of memory or less opens the classic frontend instead, as the Qt WebEngine is too heavy there. **Setup > Games > Frontend > Themes > Engine** picks either one, **HTML themes (beta)** or **Classic**, on any machine. In the [web panel](Web-panel.md) it is **Setup > Games > Themes**. It counts the next time the frontend or the Matchmaker opens.
+The HTML themes are the default. A machine with 2 GB of memory or less opens the classic frontend instead, as the Qt WebEngine is too heavy there. **Setup > Frontend > Themes > Engine** picks either one, **HTML themes (beta)** or **Classic**, on any machine. In the [web panel](Web-panel.md) it is **Setup > Games > Themes**. It counts the next time the frontend or the Matchmaker opens.
 
 The engine needs the Qt WebEngine packages. They come with the ISO and with the System Update. Without them the item says so.
 
@@ -15,9 +15,9 @@ Any of these installs it:
 - **Drop the zip in the `themes` folder.** Over the network it is the `themes` share (`\\fliperos\themes`), or `~/themes` on the cabinet. It installs by itself in a few seconds, into `themes/<id>/`, and the zip goes away. A zip still being copied is left alone until it is complete.
 - **Send it from the web panel**, in Setup > Games > Themes: send or drag the zip, and it installs at once.
 - **Double-click it on the [desktop](Desktop.md).**
-- **Setup > Games > Frontend > Themes > Install the themes in the themes folder now** does the drop at once.
+- **Setup > Frontend > Themes > Install the themes in the themes folder now** does the drop at once.
 
-Installing does not switch to the theme. Choose it in the frontend, in **Tab > Frontend options > Theme** (left and right go through the installed themes, button 1 switches), in **Setup > Games > Frontend > Themes** or in the web panel. A new version of a theme replaces the old folder whole; the theme's settings stay.
+Installing does not switch to the theme. Choose it in the frontend, in **Tab > Frontend options > Theme** (left and right go through the installed themes, button 1 switches), in **Setup > Frontend > Themes** or in the web panel. A new version of a theme replaces the old folder whole; the theme's settings stay.
 
 ## The Tab menu
 
@@ -35,7 +35,7 @@ To uninstall, delete the theme's folder in `themes`, or use **Delete a theme** i
 
 **New to themes?** The [Theme tutorial](Theme-tutorial.md) builds a handheld-style theme from an empty folder, step by step: a home screen of systems with a SETTINGS gear, and the games in a row of pictures.
 
-The quickest start: **Setup > Games > Frontend > Themes > Copy a theme to make your own**, pick Esqueleto and give it a name. The copy goes to `themes/<your-name>/`, and you can edit it over the network with any text editor. Choose it in the same menu.
+The quickest start: **Setup > Frontend > Themes > Copy a theme to make your own**, pick Esqueleto and give it a name. The copy goes to `themes/<your-name>/`, and you can edit it over the network with any text editor. Choose it in the same menu.
 
 While your theme is on screen, **saving a file reloads it** on the cabinet in a few seconds, at the same place in the list.
 
@@ -341,7 +341,7 @@ FliperOS does the network, the drives and the waiting; the theme shows them. The
 
 - `fliperos.media.devices()` (also `boot.media`, and the `media` event `{devices}` when a disc goes in or out): `[{key, kind, name, model, state, label}]`. `kind` is `cd` or `oscr`; `state` is `disc`, `empty`, `open`, `busy`, `noaccess` or, for the reader, `ready`; `label` is the word to show (DISC, EMPTY...).
 - `fliperos.media.open(key)` reads it, as button 1 on the drive in the classic frontend's PHYSICAL MEDIA row (down from the systems ribbon; Esqueleto opens a DRIVES box from its system banner). Then FliperOS shows the screens: reading the disc, its card (PLAY, EMULATOR, RIP TO FOLDER), the emulator list, the rip.
-- **Boot from media** (Setup > Games > Frontend) opens the theme on the screen that asks for a disc (`medianone`); button 2 goes to the game list.
+- **Boot from media** (Setup > Frontend) opens the theme on the screen that asks for a disc (`medianone`); button 2 goes to the game list.
 
 **FliperOS screens.** While one is open, FliperOS takes the controls (no input reaches the page) and the theme only draws it. `boot.flow` and the `flow` event `{screen}` give it, `null` when none is open; `fliperos.flow.state()` asks for it. Every screen has `kind`, `title`, `lines` (text to show), `buttons` (`["b1:START", "b2:LEAVE"]`) and `progress` (0 to 1, or `null`), enough to show any of them in one simple box; each kind also has its own fields:
 
@@ -440,4 +440,4 @@ A theme is code someone else wrote, running on your cabinet. FliperOS closes it 
 
 - The page's errors and `fliperos.log` lines are in `/opt/fliperos/logs/fliperos-ui.log` (the [web panel](Web-panel.md) shows the logs). The browser's own messages are in `fliperos-ui-shell.log`.
 - A theme that does not call `fliperos.ready()` in 8 seconds, or crashes three times, is skipped until the frontend opens again: the next theme in line opens and a message says why.
-- If the HTML engine itself does not start, the classic frontend opens. **Setup > Games > Frontend > Themes > Engine > Classic** turns the HTML themes off.
+- If the HTML engine itself does not start, the classic frontend opens. **Setup > Frontend > Themes > Engine > Classic** turns the HTML themes off.

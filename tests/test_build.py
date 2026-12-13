@@ -10199,7 +10199,7 @@ class EscQuitTests(unittest.TestCase):
         self.assertNotIn('escquit', x_branch)
 
     def test_custom_frontend_runs_its_command_with_esc(self):
-        # Um frontend da pessoa (Setup > Games > Frontend): o comando num bash -c,
+        # Um frontend da pessoa (Setup > Frontend): o comando num bash -c,
         # pelo fliperos-kms-run, com o Esc ligado.
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -13019,7 +13019,7 @@ class WebSetupTests(WebSetupBase):
         self.assertEqual(post({'action': 'nuke'})[0], 400)
 
     def test_frontend_themes(self):
-        # Setup > Games > Frontend > Themes no painel, com o config/fliperos-theme de verdade.
+        # Setup > Frontend > Themes no painel, com o config/fliperos-theme de verdade.
         status, data = self.call('GET', '/api/themes')
         self.assertEqual(status, 200)
         self.assertEqual((data['engine'], data['engine_ok'], data['parts']),
@@ -16865,7 +16865,7 @@ class FightcadeTests(unittest.TestCase):
             # Sem o download: diz onde instalar, e nao abre nada.
             run = subprocess.run(['bash', str(self.SCRIPT)], capture_output=True, text=True, env=env)
             self.assertEqual(run.returncode, 1)
-            self.assertIn('Setup > Games > Frontend', run.stderr)
+            self.assertIn('Setup > Frontend', run.stderr)
             fightcade_package(tmp / 'pkg.tar.gz')
             self.assertEqual(self.fetch(tmp).returncode, 0)
             # No console: o fliperos-x11-run com o nome da linha da tabela de
@@ -28831,11 +28831,15 @@ class EmulatorsMenuTests(unittest.TestCase):
             self.assertIn('Fullscreen        = 1', ini)
 
     def test_setup_menu(self):
-        # Emulators & Games primeiro e Frontend em segundo (Setup > Games, a
-        # pedido do usuario); Splash screen por ultimo (Setup > System).
+        # Emulators & Games primeiro em Setup > Games; o Frontend no proprio
+        # Setup, depois de Games (a pedido do usuario); Splash screen por ultimo
+        # (Setup > System).
         menu = (ROOT / 'fliperos-setup/screens/setup-menu.sh').read_text()
         games = menu.split('screen_setup_games() {')[1].split('\n}\n')[0]
-        self.assertRegex(games, r'"emulators\|Emulators & Games\|[^"]+" \\\n      "frontend\|Frontend\|[^"]+" \\\n')
+        self.assertRegex(games, r'"emulators\|Emulators & Games\|[^"]+" \\\n      "extras\|Extras\|[^"]+" \\\n')
+        self.assertNotIn('"frontend|', games)
+        top = menu.split('screen_setup_menu() {')[1].split('\n}\n')[0]
+        self.assertRegex(top, r'"games\|Games\|[^"]+" \\\n      "frontend\|Frontend\|[^"]+" \\\n')
         system = menu.split('screen_setup_system() {')[1].split('\n}\n')[0]
         self.assertRegex(system, r'"splash\|Splash screen\|[^"]+" \\\n      "return\|Return\|[^"]+"\)')
         self.assertIn('emulators) screen_emulators ;;', menu)

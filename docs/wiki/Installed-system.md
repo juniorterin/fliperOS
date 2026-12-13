@@ -21,7 +21,7 @@ What an installed FliperOS does from power on: the boot, the first boot, the Fli
 
 The cabinet boots without text: from Limine straight to the splash screen, which stays until the frontend or the menu opens. There is no login to type.
 
-Then it opens the **default launcher**: the FliperOS frontend, unless you chose another in **Setup > Games > Frontend** ([Games Setup](Setup-Games.md#frontend)). When the launcher closes, the **FliperOS menu** opens.
+Then it opens the **default launcher**: the FliperOS frontend, unless you chose another in **Setup > Frontend** ([Games Setup](Setup-Games.md#frontend)). When the launcher closes, the **FliperOS menu** opens.
 
 The menu is a loop. **Start frontend** and **Start desktop** open the launcher or the desktop, and when it closes you are back in the menu.
 
@@ -65,11 +65,12 @@ The items come in the order you set up a cabinet. A balloon under the list says 
 - **Audio Setup**: [Audio and Network Setup](Setup-Audio-and-Network.md#audio-setup)
 - **Network Setup**: [Audio and Network Setup](Setup-Audio-and-Network.md#network-setup)
 - **Games**: [Games Setup](Setup-Games.md)
-  - Emulators & Games, Frontend, Extras ([Games Setup](Setup-Games.md))
+  - Emulators & Games, Extras ([Games Setup](Setup-Games.md))
   - Custom games ([Custom games](Custom-games.md))
   - Folders: Folder shortcuts and External storage (a second disk, a Batocera filesystem, formatting) ([External storage](External-storage.md))
   - Downloader and Download BIOS ([ROMs, BIOS and artwork](ROMs.md))
   - Cleaner, Scraper, AttractPlus ROM List ([ROMs, BIOS and artwork](ROMs.md), [Scraper](Scraper.md))
+- **Frontend**: what starts when the computer turns on, and the themes ([Games Setup](Setup-Games.md#frontend))
 - **Joysticks**: [Controls](Controls.md)
   - Button mapping, Bluetooth, Buttons layout, GunCon 2, Calibrate wheel, Controller light, LPT joysticks
 - **System**: [System Setup](Setup-System.md)

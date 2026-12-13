@@ -118,7 +118,7 @@ def error():
     return Message("Start frontend", [
         "Attract-Mode Plus is not installed.",
         "",
-        "Choose another one in Setup > Games > Frontend.",
+        "Choose another one in Setup > Frontend.",
     ], "error")
 
 

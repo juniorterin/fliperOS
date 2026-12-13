@@ -1,8 +1,8 @@
-[Attract-Mode Plus](https://github.com/oomek/attractplus) is an optional frontend, with the [Arcadeflow](https://github.com/zpaolo11x/Arcadeflow) theme. Pick it in **Setup > Games > Frontend**: it comes from the FliperOS repository inside the image, and the Setup sets up every games folder in it.
+[Attract-Mode Plus](https://github.com/oomek/attractplus) is an optional frontend, with the [Arcadeflow](https://github.com/zpaolo11x/Arcadeflow) theme. Pick it in **Setup > Frontend**: it comes from the FliperOS repository inside the image, and the Setup sets up every games folder in it.
 
 ## Setting it up
 
-Picking it in **Setup > Games > Frontend** makes, for each folder with games:
+Picking it in **Setup > Frontend** makes, for each folder with games:
 
 - an **emulator** (`~/.attract/emulators/<name>.cfg`): the command that opens the game, and where its art is;
 - a **display** in `~/.attract/config/displays.cfg`;
@@ -14,7 +14,7 @@ Every display also gets the **default filters**: All Games, Most Played (the 25 
 
 ## Arcadeflow
 
-Arcadeflow is the default theme. Its license doesn't allow shipping it, so **Setup > Games > Frontend** downloads version 17.7 from its GitHub (55 MB) when you pick Attract-Mode Plus.
+Arcadeflow is the default theme. Its license doesn't allow shipping it, so **Setup > Frontend** downloads version 17.7 from its GitHub (55 MB) when you pick Attract-Mode Plus.
 
 - **Every display uses it by default.** A display you put on another layout (Attract-Mode's menu, **Tab > Displays**) stays there.
 - **On a 15 kHz tube** (320x240) turn on **Small screen** and **Low Spec mode** in its options, or go back to Basic if the text is too small: Arcadeflow is drawn for high-resolution screens and uses shaders on every frame.
@@ -33,7 +33,7 @@ A list made only from the files shows the file name: `mvsc2u` instead of *Marvel
 
 Each one rewrites the lists it works on, so whichever ran last wins; the art is kept either way.
 
-**New games in a folder.** Each time Attract-Mode Plus opens (and in **Setup > Games > Frontend**, **Folders** and **AttractPlus ROM List**), FliperOS brings the romlists up to date: a new file goes in under its file name, and a game whose file is gone leaves. A file still being copied (`.part`) enters when the copy ends. An arcade list with real names is only redone by **AttractPlus ROM List**.
+**New games in a folder.** Each time Attract-Mode Plus opens (and in **Setup > Frontend**, **Folders** and **AttractPlus ROM List**), FliperOS brings the romlists up to date: a new file goes in under its file name, and a game whose file is gone leaves. A file still being copied (`.part`) enters when the copy ends. An arcade list with real names is only redone by **AttractPlus ROM List**.
 
 To rebuild a list yourself:
 

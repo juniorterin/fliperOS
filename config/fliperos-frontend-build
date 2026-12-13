@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Instala o EmulationStation-DE ou o Pegasus compilando-os no proprio
 # gabinete, com os patches do FliperOS. Nenhum dos dois vem na imagem: o
-# Setup > Games > Frontend roda este programa na primeira vez que a pessoa
+# Setup > Frontend roda este programa na primeira vez que a pessoa
 # escolhe um deles (a coluna "fetch:" de config/fliperos-sessions.conf).
 #
 # O arquivo e instalado com o nome de cada pacote, e o nome decide a receita
@@ -95,7 +95,7 @@ fi
 shift
 [[ ${1:-} == --progress ]] && progress=1
 
-((EUID == 0)) || fail "needs root (Setup > Games > Frontend runs it)"
+((EUID == 0)) || fail "needs root (Setup > Frontend runs it)"
 if problem=$(gl_problem); then
   fail "$label needs OpenGL 3.3 or OpenGL ES 3.0, and $problem. It would not open on this machine, so it was not built."
 fi

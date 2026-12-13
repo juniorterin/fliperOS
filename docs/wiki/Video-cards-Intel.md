@@ -28,7 +28,7 @@ What a user of this card has to know:
 
 - **No native low resolutions.** The card can't generate a pixel clock under about 25 MHz, so a 320x240 game is shown as 2560x240 (same lines, same refresh, wider). On a CRT the picture is almost the same. The boot, the Setup and the frontend are in 1280x480i by default: interlaced, so thin horizontal lines flicker. The 1280x240 option above is the way out, once it is checked on a tube.
 - **OpenGL 2.1 and OpenGL ES 2.0 only** (Ironlake; the Mesa driver is `crocus`). Everything that asks for OpenGL 3 does not run:
-  - **EmulationStation-DE does not open** (it needs OpenGL 3.3 or OpenGL ES 3.0). Setup > Games > Frontend marks it with a red X and a warning, asks before choosing it, and the installer refuses to build it. Pegasus (Qt, OpenGL ES 2.0) is not affected.
+  - **EmulationStation-DE does not open** (it needs OpenGL 3.3 or OpenGL ES 3.0). Setup > Frontend marks it with a red X and a warning, asks before choosing it, and the installer refuses to build it. Pegasus (Qt, OpenGL ES 2.0) is not affected.
   - **RetroArch uses its `gl` driver instead of `glcore`**: `fliperos-kms-run` checks the card and switches by itself. A core or a shader that needs OpenGL 3 will not work.
   - **The interlaced flicker filter and the software colour adjustments are off** (the log says `OpenGL 3.0 or newer is needed; filter off for this program`). Setup > Video Setup > Interlaced hacks has no effect on this card.
 - **No Vulkan on Ironlake.** Emulators that need it (the Vulkan renderers of Flycast, Dolphin, PCSX2, DuckStation) are not usable, and the Vulkan-by-driver switch of the Setup only acts on `amdgpu`. Not tested; it follows from the hardware. The same goes for the 3D emulators on a card from 2010: not tried.

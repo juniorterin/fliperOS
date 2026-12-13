@@ -59,7 +59,7 @@ On a card that gives less than OpenGL 3, the Setup marks the item with a red X (
 
 | Where | Item | Needs |
 | --- | --- | --- |
-| Games > Frontend | EmulationStation-DE | OpenGL 3.3 or OpenGL ES 3.0 |
+| Setup > Frontend | EmulationStation-DE | OpenGL 3.3 or OpenGL ES 3.0 |
 | Video Setup | Interlaced hacks (the flicker filter) | OpenGL 3.0 |
 | Games > Emulators & Games | PCSX2, Dolphin, DuckStation | OpenGL 3.3 or Vulkan (each project's own minimum) |
 

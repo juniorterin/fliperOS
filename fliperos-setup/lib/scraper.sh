@@ -704,7 +704,7 @@ scraper_attract_paths() {
 }
 
 # scraper_attract_layout imprime o layout das telas novas: o Arcadeflow, que
-# o Setup > Games > Frontend baixa (config/fliperos-arcadeflow), ou, sem ele, o Basic
+# o Setup > Frontend baixa (config/fliperos-arcadeflow), ou, sem ele, o Basic
 # do FliperOS (config/attractplus-layouts, desenhado na resolucao da tela).
 scraper_attract_layout() {
   if [[ -f $ATTRACT_DIR/layouts/Arcadeflow/layout.nut ]]; then

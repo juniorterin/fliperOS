@@ -30,7 +30,7 @@ The full table, with the extensions: [ROMs, BIOS and artwork](ROMs.md#roms). Oth
 | --- | --- |
 | **FliperOS frontend** | Nothing: the list follows the folder, also while it is open |
 | **Attract-Mode Plus** | Nothing: a new folder gets its system the next time it opens |
-| **ES-DE**, **Pegasus** | Pick the frontend again in **Setup > Games > Frontend** when a folder gets its first games |
+| **ES-DE**, **Pegasus** | Pick the frontend again in **Setup > Frontend** when a folder gets its first games |
 
 A folder becomes a system when it has at least one game file (the `_info.txt` doesn't count).
 
@@ -90,7 +90,7 @@ An emulator FliperOS doesn't ship, opened from every frontend in four steps: [Ad
 
 ## Quick checks
 
-- **The system doesn't show up:** the folder must have at least one game file, and ES-DE or Pegasus must be picked again in **Setup > Games > Frontend**.
+- **The system doesn't show up:** the folder must have at least one game file, and ES-DE or Pegasus must be picked again in **Setup > Frontend**.
 - **The game doesn't open:** its log is in the web panel's **System > Processes and logs**, or in `/opt/fliperos/logs`; with debug mode on (**Setup > System > Debug mode**) the emulator's output shows on the screen. Try the same command in the console (**Exit to shell** in the FliperOS menu).
 - **A BIOS is missing:** **Setup > Games > Downloader > Download BIOS > See the list** says which ([BIOS](BIOS.md)).
 - **No artwork:** check the name (exactly the ROM's, without the extension, case included) and the folder (the games folder's name inside the type).

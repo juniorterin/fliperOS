@@ -155,7 +155,7 @@ services_save() {
 }
 
 # services_minimal tira do boot todo servico que sobe nele (o jogo direto no
-# boot: Setup > Games > Frontend): "after", ou "off" na espera pela rede.
+# boot: Setup > Frontend): "after", ou "off" na espera pela rede.
 # Imprime os rotulos dos que mudaram.
 services_minimal() {
   local key label

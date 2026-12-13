@@ -24,7 +24,7 @@ A frontend is the game list: it shows your games with their art and opens each o
 
 ## Choosing the boot frontend
 
-**Setup > Games > Frontend** picks what opens at power on: a frontend, a single game, the disc in a drive, RetroArch's or GroovyMAME's own menu, Fightcade, the desktop, or a frontend of your own by its command. Each choice: [Games Setup](Setup-Games.md#frontend).
+**Setup > Frontend** picks what opens at power on: a frontend, a single game, the disc in a drive, RetroArch's or GroovyMAME's own menu, Fightcade, the desktop, or a frontend of your own by its command. Each choice: [Games Setup](Setup-Games.md#frontend).
 
 Picking a frontend also puts every games folder into it. Your favourites, play statistics and hidden games are FliperOS's own, so they are the same in the FliperOS frontend and in the web panel, whichever frontend opens at boot.
 

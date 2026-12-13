@@ -201,7 +201,7 @@ const enUS = {
     'anim/media-oscr': { title: 'Two cartridges in the OSCR', caption: 'Each slot read over USB; pick one, and Play reads it before the game opens.' },
     'anim/media-boot-disc': { title: 'Boot from the disc', caption: 'No disc: the screen asks for one. The disc slides in, is read and the card waits for Play.' },
     'anim/media-boot-cart': { title: 'Boot from the cartridge', caption: 'Button 1 says the cartridge is in: it slides into the reader and is read.' },
-    'anim/media-setup': { title: 'Boot from media', caption: 'Setup > Games > Frontend: a drive, the cartridge reader or off.' },
+    'anim/media-setup': { title: 'Boot from media', caption: 'Setup > Frontend: a drive, the cartridge reader or off.' },
     'web/frontend-{lang}': { title: 'Web panel: a game', caption: 'Street Fighter II in the browser, with its pictures, buttons and history.' },
     'web/phone-{lang}': { title: 'Web panel on a phone', caption: 'Now playing at 59.6 FPS, and the game list with search.' },
     'web/status-{lang}': { title: 'Web panel: status', caption: 'The video mode on the tube, 384x224 at 15.623 kHz, and a screenshot.' },
@@ -574,7 +574,7 @@ const enUS = {
         { shot: '', title: 'Safe with every cartridge', text: 'While looking at the slots, the reader stays at 3.3 volts, so a Game Boy Advance cartridge in an adapter is never put at 5 volts. A cartridge that doesn’t answer at 3.3 volts is not left behind: the screen asks which system it is, and the reader sets that system’s voltage, as its own menu does.', points: ['3.3 V while scanning', 'Pick the system'] },
         { shot: 'anim/media-boot-disc', title: 'Boot straight from the disc', text: 'Like a console: the cabinet can start on the disc of a drive. With no disc, the screen says so and waits; put one in and it slides into the drive, is read, and the card waits for you to press PLAY. Button 2 always goes to the game list instead.', points: ['NO DISC', 'Waits for PLAY', 'Button 2: game list'] },
         { shot: 'anim/media-boot-cart', title: 'Or from the cartridge reader', text: 'The cartridge reader can’t feel a cartridge going in, so the screen asks you to put one in and press button 1. The cartridge slides into the reader and is read.', points: [] },
-        { shot: 'anim/media-setup', title: 'One choice in the Setup', text: 'Setup > Games > Frontend > Boot from media: pick a drive, the cartridge reader, or Off to go back to the game list at power on.', points: ['Any drive', 'Cartridge reader', 'Off'] },
+        { shot: 'anim/media-setup', title: 'One choice in the Setup', text: 'Setup > Frontend > Boot from media: pick a drive, the cartridge reader, or Off to go back to the game list at power on.', points: ['Any drive', 'Cartridge reader', 'Off'] },
       ],
     },
     video: {
@@ -603,7 +603,7 @@ const enUS = {
       intro: 'A frontend is the screen that lists your games and opens each one in the right emulator. FliperOS has its own, drawn for the tube, installs the well-known ones if you prefer them, and now lets anyone redraw its frontend with a theme written in HTML, CSS and JavaScript.',
       rows: [
         { shot: 'anim/frontend-list', title: 'The FliperOS frontend', text: 'The default, in the image: list, full screen and grid at 320x240, clones under their parent, the game’s video, buttons and history, the achievements badge, link and party play, discs and cartridges, commercial mode and the vertical monitor. Everything about it has its own page.', points: ['Default', '320x240', 'Link & party', 'Commercial mode'] },
-        { shot: 'themes/default-list', title: 'Now with HTML themes (beta)', text: 'Setup > Games > Frontend > Themes switches the engine to HTML themes. The frontend is then a web page drawn by the graphics card with Qt WebEngine, straight on the tube with no X and no desktop, and the theme decides how everything looks. If a theme does not open, the classic frontend opens instead.', points: ['HTML + CSS + JS', 'GPU, no X', 'Falls back to classic'] },
+        { shot: 'themes/default-list', title: 'Now with HTML themes (beta)', text: 'Setup > Frontend > Themes switches the engine to HTML themes. The frontend is then a web page drawn by the graphics card with Qt WebEngine, straight on the tube with no X and no desktop, and the theme decides how everything looks. If a theme does not open, the classic frontend opens instead.', points: ['HTML + CSS + JS', 'GPU, no X', 'Falls back to classic'] },
         { shot: 'anim/themes-esqueleto', title: 'Two themes in the box', text: 'The FliperOS theme redraws the classic frontend pixel for pixel, on a canvas. Esqueleto is the example theme: everything a theme can do (list, tiles and showcase views, RECENT and FAVOURITES, clones, filters, the game menu, transitions, letter mode, attract mode, music) in a 16-bit look of its own, with its own icons, system logos, fonts, sounds and music. Every file explains itself, so you learn by reading it and start yours from a copy.', points: ['FliperOS (canvas)', 'Esqueleto (HTML/CSS)', 'Copy to edit'] },
         { shot: 'themes/esqueleto-showcase', title: 'Everything the frontend shows, a theme shows', text: 'A theme gets every system and game, the art of each one (snap, box, logo, marquee, title, fanart and the preview video), the game text, favourites, recent games, clones, folders and filters, credits of the commercial mode, the controls of your panel and achievements. Games open through FliperOS, with the right video mode and the same shortcuts.', points: ['Pictures & videos', 'Favourites', 'Filters', 'Achievements'] },
         { shot: 'anim/themes-link', title: 'Linked cabinets, parties and discs, in every theme', text: 'A theme also plays with the other cabinets on the network cable: the games they are playing come first in the list, the game menu offers JOIN LOCAL LINK, NEW LOCAL LINK or LOCAL PARTY PLAY, and FliperOS runs the waiting room and starts the game on every cabinet at once. Discs and cartridges work the same way: the drive’s row, reading the disc, PLAY, EMULATOR or RIP TO FOLDER. FliperOS does the network and the drives; the theme only draws what it is told.', points: ['JOIN', 'Party play', 'Discs', 'Boot from media'] },
@@ -611,7 +611,7 @@ const enUS = {
         { shot: 'frontends/arcadeflow', title: 'Attract-Mode Plus with Arcadeflow', text: 'Attract-Mode Plus comes from the FliperOS repository inside the image, and the Setup writes an emulator, a display and a game list for every games folder, with filters by genre, maker and year. The Arcadeflow theme is downloaded when you pick it; on a 15 kHz tube turn on its Small screen and Low Spec options.', points: ['Arcadeflow', 'Filters by genre', 'Real game names'] },
         { shot: 'frontends/esde', title: 'ES-DE and Pegasus, built on the cabinet', text: 'EmulationStation-DE and Pegasus are built on the cabinet the first time you pick them, with FliperOS’s patches and a 240p theme in Dracula colours: their own themes are drawn for 720 lines and end up with 4-pixel text on the tube. ES-DE needs OpenGL 3.3.', points: ['ES-DE', 'Pegasus', '240p theme'] },
         { shot: 'frontends/fightcade', title: 'Fightcade 2 for online matches', text: 'Fightcade 2 is downloaded from its site, with the Wine its emulators need, and can be the boot launcher. Its romsets are its own, in ~/roms/fightcade, and for FliperOS’s own online play there is the Matchmaker.', points: ['Online, rollback', 'Downloaded on demand'] },
-        { shot: '', title: 'Your lists are yours, whatever opens at boot', text: 'Setup > Games > Frontend picks what opens at power on: a frontend, one game, the disc in the drive, RetroArch’s or GroovyMAME’s menu, Fightcade, the desktop or a command of your own. Favourites, play counts and hidden games are FliperOS’s, so they are the same in every frontend and in the web panel, and every frontend opens games the same way: video mode, controls, marquee and achievements included.', points: ['Boot launcher', 'Same favourites', 'Same video modes'] },
+        { shot: '', title: 'Your lists are yours, whatever opens at boot', text: 'Setup > Frontend picks what opens at power on: a frontend, one game, the disc in the drive, RetroArch’s or GroovyMAME’s menu, Fightcade, the desktop or a command of your own. Favourites, play counts and hidden games are FliperOS’s, so they are the same in every frontend and in the web panel, and every frontend opens games the same way: video mode, controls, marquee and achievements included.', points: ['Boot launcher', 'Same favourites', 'Same video modes'] },
       ],
     },
     'web-panel': {
@@ -665,7 +665,7 @@ const enUS = {
             'On the tube: 320x224 at 60 Hz with VSync, one pixel per pixel. On a 31 kHz monitor: 640x480.',
             'Updates itself: the project releases almost every day, and FliperOS checks once a day.',
             'Art like MAME: the Arcade Database and the MAME video and logo packs.',
-            'Can be the boot frontend: Setup > Games > Frontend > Neo Geo Launcher.',
+            'Can be the boot frontend: Setup > Frontend > Neo Geo Launcher.',
           ],
         },
       ],
@@ -718,7 +718,7 @@ const enUS = {
         { shot: '', title: 'Direct first, relay when it must', text: 'Each match gets its own encrypted WireGuard tunnel between the cabinets. The Matchmaker opens a direct path through the routers first; only when both are behind a NAT that blocks it (CGNAT, symmetric NAT) the inputs go through a relay, which carries only the inputs. RELAY ONLY in the options always uses the relay and keeps your IP hidden. A network cable plays better than Wi-Fi, and every player shows which one they use.', points: ['WireGuard per match', 'Direct connection', 'Relay: inputs only', 'Relay only option'] },
         { shot: '', title: 'FairPlay', text: 'A duel counts only with the same emulator build on both cabinets and the game in sync, with at most 20 counted duels a day between the same two players. Cheats, save states, pause and fast forward are off in a duel, and the player who leaves halfway loses. Results go into a record signed by the server and a chained ledger, and reports and bans keep cheaters out.', points: ['Same build', 'No cheats or save states', 'Leaving loses', 'Signed record'] },
         { shot: 'matchmaker/options', title: 'Your NICK#tag, safe in the backup', text: 'Your name online is the cabinet’s name plus a four-character tag of your own, like BIGBLUE#x1y2. The identity goes in the cloud backup, sealed with a 6-digit PIN (Tab > BACKUP PIN): a reinstalled cabinet gets the same NICK#tag and record back. The options also have SHOW MY GAME, AUTO-ACCEPT, RELAY ONLY and the ROOM SONAR.', points: ['NICK#tag', 'Backup PIN', 'Show my game', 'Room sonar'] },
-        { shot: '', title: 'How to open it', text: 'Update the cabinet (update 124 or the 0.31 ISO). Then open Start Matchmaker in the FliperOS menu, or make it the frontend in Setup > Games > Frontend, like Fightcade and the others. The cabinet needs the internet, and both players the same release of the emulator.', points: ['Start Matchmaker', 'Setup > Games > Frontend', 'Update 124'] },
+        { shot: '', title: 'How to open it', text: 'Update the cabinet (update 124 or the 0.31 ISO). Then open Start Matchmaker in the FliperOS menu, or make it the frontend in Setup > Frontend, like Fightcade and the others. The cabinet needs the internet, and both players the same release of the emulator.', points: ['Start Matchmaker', 'Setup > Frontend', 'Update 124'] },
       ],
     },
     hardware: {
@@ -806,7 +806,7 @@ const enUS = {
       title: 'Your frontend, in HTML, CSS and JavaScript.',
       text: 'If you can make a web page, you can make a FliperOS theme. A theme is a folder with a theme.json and a web page; FliperOS hands it the games, the art, the controls and the sounds through a small SDK, and opens the games for it. The documentation goes through all of it, with examples you can copy.',
       steps: [
-        { title: 'Copy Esqueleto', text: 'Setup > Games > Frontend > Themes > Copy to edit puts an editable copy in ~/themes, shared on your network as \\\\fliperos\\themes.' },
+        { title: 'Copy Esqueleto', text: 'Setup > Frontend > Themes > Copy to edit puts an editable copy in ~/themes, shared on your network as \\\\fliperos\\themes.' },
         { title: 'Edit it from your PC', text: 'Open the copy in any editor. The cabinet reloads the theme by itself a few seconds after you save, so you see each change on the tube.' },
         { title: 'Use the SDK', text: 'fliperos.library for systems, games, pictures and videos; fliperos.input for the panel; play, favourites, the game menu, sounds, music and saved state.' },
         { title: 'Share it', text: 'Pack it as NAME.fliperos-theme.zip. Whoever drops it in ~/themes, or uploads it in the web panel, has it installed.' },
@@ -910,7 +910,7 @@ const enUS = {
       { id: 'openbor', name: 'OpenBOR', systems: 'Beat ’em ups', note: '320x240' },
     ],
     frontendsTitle: 'Frontends',
-    frontendsIntro: 'Pick the default launcher in Setup > Games > Frontend.',
+    frontendsIntro: 'Pick the default launcher in Setup > Frontend.',
     frontends: [
       { id: 'fliperos', name: 'FliperOS frontend', text: 'The default: list, full screen and grid, with automatic scrape.' },
       { id: 'attract-mode', name: 'Attract-Mode Plus', text: 'KMS/DRM build; the Setup downloads the Arcadeflow theme.' },

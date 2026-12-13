@@ -73,7 +73,7 @@ The stock OSCR writes its dumps to its own SD card, and its USB only serves the 
 
 ## Boot from media
 
-**Setup > Games > Frontend > Boot from media** makes the cabinet start on a drive or the cartridge reader, like a console:
+**Setup > Frontend > Boot from media** makes the cabinet start on a drive or the cartridge reader, like a console:
 
 <img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/anim/media-boot-disc.webp" width="320" alt="Boot from a disc"> <img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/anim/media-boot-cart.webp" width="320" alt="Boot from a cartridge">
 

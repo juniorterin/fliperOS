@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Primeiro boot do disco instalado. Nada a escolher para o que abre ao ligar:
-# e o frontend do FliperOS (Setup > Games > Frontend troca). Um assistente
+# e o frontend do FliperOS (Setup > Frontend troca). Um assistente
 # curto deixa o gabinete pronto: a internet pelo Wi-Fi, quando o cabo nao a
 # traz e ha uma placa Wi-Fi; os updates publicados depois da ISO, que ja
 # entram aqui; os controles do painel (Button mapping); e a

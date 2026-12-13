@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Setup do sistema instalado (worker_setup_menu do gasetup), na ordem de
-# quem arruma um gabinete: a imagem, o som, a rede, os jogos (Games), os
-# controles e o resto do sistema (System). Cada item tem o seu balao de
+# quem arruma um gabinete: a imagem, o som, a rede, os jogos (Games), o
+# frontend, os controles e o resto do sistema (System). Cada item tem o seu balao de
 # informacao (ui_menu_hints).
 
 screen_setup_menu() {
@@ -13,7 +13,8 @@ screen_setup_menu() {
       "video|Video Setup|Monitor, orientation, resolution, geometry, extra monitors." \
       "audio|Audio Setup|Sound card, volume, MAME audio latency and menu sounds." \
       "network|Network Setup|Wi-Fi and the network status. Downloads and updates need it." \
-      "games|Games|Emulators, frontend, extras, downloads, cleaner and art." \
+      "games|Games|Emulators, extras, packages, downloads, cleaner and art." \
+      "frontend|Frontend|The game list that starts when the computer turns on." \
       "marquee|Marquee|The ZeDMD and Pixelcade: game opening, art and scoreboard." \
       "joysticks|Joysticks|Button mapping, light gun, wheel, LPT and USB controller fixes." \
       "system|System|Low latency, services, updates, debug mode and the boot splash." \
@@ -25,6 +26,7 @@ screen_setup_menu() {
       audio) screen_audio ;;
       network) screen_network ;;
       games) screen_setup_games ;;
+      frontend) screen_frontend ;;
       marquee) screen_marquee ;;
       joysticks) screen_joysticks ;;
       system) screen_setup_system ;;
@@ -382,14 +384,14 @@ screen_cloud_google() {
 }
 
 # screen_setup_games (Setup > Games), na ordem de por jogos no gabinete: os
-# emuladores, o frontend, as pastas, baixar, limpar o romset e a arte.
+# emuladores, as pastas, baixar, limpar o romset e a arte. O Frontend fica um
+# nivel acima, no proprio Setup (a pedido do usuario).
 screen_setup_games() {
   local choice last=""
   while true; do
     screen_reload_if_updated
     choice=$(ui_menu_hints "Games" "" "$last" \
       "emulators|Emulators & Games|What is installed, and install what is not in the image." \
-      "frontend|Frontend|The game list that starts when the computer turns on." \
       "extras|Extras|Wine, PortProton, Steam, Heroic, Pixelcade, ZeDMD, game outputs." \
       "custom|Game Packages|PC games, ROM packages, scripts and your own emulators." \
       "folders|Folders|Shortcuts to other disks, and external storage." \
@@ -400,7 +402,6 @@ screen_setup_games() {
       "return|Return|Back to Setup.") || return 0
     last=$choice
     case $choice in
-      frontend) screen_frontend ;;
       emulators) screen_emulators ;;
       extras) screen_extras ;;
       custom) screen_game_packages ;;
@@ -922,7 +923,7 @@ screen_theme_install() {
   ui_info "$title" "Installing $(basename "$1")..."
   if out=$(python3 "$THEME_TOOL" install --keep "$1" 2> /dev/null); then
     name=$(python3 -c 'import json, sys; d = json.loads(sys.stdin.read()); print(d["name"], d["version"])' <<< "$out" 2> /dev/null)
-    ui_msg "$title" "Theme installed: ${name:-$(basename "$1")}." "" "Choose it in Setup > Games > Frontend > Themes."
+    ui_msg "$title" "Theme installed: ${name:-$(basename "$1")}." "" "Choose it in Setup > Frontend > Themes."
     return 0
   fi
   text=$(python3 -c 'import json, sys; print(json.loads(sys.stdin.read()).get("text", ""))' <<< "$out" 2> /dev/null)
@@ -3020,7 +3021,7 @@ screen_romlist() {
   local title="AttractPlus ROM List" found=() entries=() targets=() line key dir platform count name
   local picked="" result games clones unknown lines=()
   if ! launcher_installed attractplus; then
-    ui_msg "$title" "Attract-Mode Plus is not installed." "" "Install it in Setup > Games > Frontend."
+    ui_msg "$title" "Attract-Mode Plus is not installed." "" "Install it in Setup > Frontend."
     return 0
   fi
   mapfile -t found < <(frontends_romlist_systems)

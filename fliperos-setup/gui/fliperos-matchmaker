@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # O FliperOS Matchmaker: os jogos online, um programa escolhido em Setup >
-# Games > Frontend (como o Fightcade). Ele E o frontend do FliperOS no modo
+# Setup > Frontend (como o Fightcade). Ele E o frontend do FliperOS no modo
 # lista (herda a classe do gui/fliperos-frontend): os mesmos controles e o
 # mesmo guia, o Tab (as opcoes do jogo e do frontend, os controles, os sons),
 # a rolagem que acelera e passa de letra em letra, a trilha e os sons, os

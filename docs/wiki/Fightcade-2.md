@@ -4,7 +4,7 @@
 
 ## Installing
 
-**Setup > Games > Emulators & Games > Fightcade 2**, or pick it in **Setup > Games > Frontend**, where it shows as *Fightcade 2 (not installed)*. The Setup downloads the official Linux package (about 160 MB) with a progress bar, and Wine, which its emulators need.
+**Setup > Games > Emulators & Games > Fightcade 2**, or pick it in **Setup > Frontend**, where it shows as *Fightcade 2 (not installed)*. The Setup downloads the official Linux package (about 160 MB) with a progress bar, and Wine, which its emulators need.
 
 Once installed it can be the boot launcher, and it shows in the desktop's **Games > Fightcade 2**. Choosing it again in Emulators & Games downloads it again on top, which repairs it: the ROMs and settings stay.
 

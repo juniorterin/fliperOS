@@ -3299,7 +3299,7 @@ class LauncherTests(Base):
         self.assertEqual(self.env.out('launcher_custom_save "" "Third" "myfe"').strip(), "custom-1")
 
     def test_the_frontend_menu_fits_in_the_carousel(self):
-        # Setup > Games > Frontend com os azulejos: todos os frontends da
+        # Setup > Frontend com os azulejos: todos os frontends da
         # tabela, mais "Add" e "Edit a custom frontend", cabem no carrossel
         # (com o Matchmaker a lista passou de 12 e virou lista sem icones).
         import re
@@ -3605,7 +3605,7 @@ class CabinetNameTests(Base):
 
 
 class BootGameTests(Base):
-    """Setup > Games > Frontend: um jogo direto no boot."""
+    """Setup > Frontend: um jogo direto no boot."""
 
     def test_command_is_the_frontends_one_word_by_word(self):
         roms = self.env.dir / "roms"
@@ -3750,7 +3750,7 @@ class OscrFirmwareTests(Base):
 
 
 class BootMediaTests(Base):
-    """Setup > Games > Frontend > Boot from media: o frontend do FliperOS na
+    """Setup > Frontend > Boot from media: o frontend do FliperOS na
     tela que pede o disco de um drive (o launcher physical)."""
 
     def drives(self):
@@ -12326,7 +12326,7 @@ class RomCleanerTests(Base):
         self.assertIn("      frontends_arcadeflow_screen\n", main.split("--session-start)")[1].split(";;")[0])
 
     def test_new_attract_displays_use_arcadeflow_when_it_is_installed(self):
-        # O tema padrao e o Arcadeflow, que o Setup > Games > Frontend baixa; sem ele
+        # O tema padrao e o Arcadeflow, que o Setup > Frontend baixa; sem ele
         # (sem rede) as telas novas ficam no Basic do FliperOS.
         attract = self.env.dir / "attract-theme"
         (attract / "layouts" / "Arcadeflow").mkdir(parents=True)
@@ -12545,10 +12545,12 @@ class SetupGroupsTests(Base):
                 self.assertIn("      %s) " % value, body, name)
         # Imagem, som, rede, jogos, controles e o resto do sistema.
         self.assertEqual(order["screen_setup_menu"],
-                         ["video", "audio", "network", "games", "marquee", "joysticks", "system", "cloud", "return"])
-        # Na ordem de por jogos no gabinete.
-        self.assertEqual(order["screen_setup_games"], ["emulators", "frontend", "extras", "custom", "folders", "downloader", "cleaner",
+                         ["video", "audio", "network", "games", "frontend", "marquee", "joysticks", "system", "cloud",
+                          "return"])
+        # Na ordem de por jogos no gabinete; o Frontend subiu para o Setup (a pedido do usuario).
+        self.assertEqual(order["screen_setup_games"], ["emulators", "extras", "custom", "folders", "downloader", "cleaner",
                                                        "scraper", "romlist", "return"])
+        self.assertIn("frontend) screen_frontend ;;", menu.split("screen_setup_menu() {")[1].split("\n}\n")[0])
         # O Storage saiu de System: e Games > Folders > External storage.
         self.assertEqual(order["screen_setup_system"], ["latency", "services", "quirks", "password", "cabinetname", "update", "version",
                                                         "whatsnew", "debug", "lab", "usage", "oscr", "splash", "return"])

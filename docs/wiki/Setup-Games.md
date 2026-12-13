@@ -1,11 +1,10 @@
-**Setup > Games** is everything that puts games in the cabinet, in the order you use it: emulators, the frontend, extras, your own games, folders, downloads, the cleaner and the art.
+**Setup > Games** is everything that puts games in the cabinet, in the order you use it: emulators, extras, your own games, folders, downloads, the cleaner and the art. The **Frontend** is one level up, in the Setup itself, right after Games: it is described on this page too.
 
 <img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/gui/setup-games.webp" width="480" alt="Setup > Games">
 
 | Item | What it does | Details |
 | --- | --- | --- |
 | **Emulators & Games** | What is installed, and installing or updating what isn't in the image | Below |
-| **Frontend** | What starts when the computer turns on | Below |
 | **Extras** | Wine, PortProton, Steam, Heroic, Pixelcade, ZeDMD, game output tools, the live screen | Below |
 | **Custom games** | PC games, scripts and your own emulators, as frontend systems | [Custom games](Custom-games.md) |
 | **Folders** | **Folder shortcuts** (send a folder to another disk) and **External storage** (a whole disk: the FliperOS folders, or a Batocera filesystem with a core for each console; format a disk; a network folder of a NAS, RetroNAS or PC) | [External storage](External-storage.md) |
@@ -46,7 +45,7 @@ A build of the newest is untested by FliperOS: use it when you need a game or a 
 
 ## Frontend
 
-What opens when the computer turns on. The list:
+**Setup > Frontend**, right after Games in the Setup. What opens when the computer turns on. The list:
 
 | Choice | What opens |
 | --- | --- |

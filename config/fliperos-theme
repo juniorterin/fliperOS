@@ -1003,7 +1003,7 @@ def main(argv=None):
                 with Lock():
                     man = install(os.path.abspath(z), delete=not args.keep)
                 emit({"zip": os.path.basename(z), "id": man["id"], "name": man["name"], "version": man["version"]})
-                lines.append("Installed: %s %s. Choose it in Setup > Games > Frontend > Themes."
+                lines.append("Installed: %s %s. Choose it in Setup > Frontend > Themes."
                              % (man["name"], man["version"]))
             except Bad as bad:
                 if os.path.dirname(os.path.abspath(z)) == os.path.realpath(themes_dir()):

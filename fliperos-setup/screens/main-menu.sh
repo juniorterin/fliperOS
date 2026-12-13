@@ -71,10 +71,10 @@ screen_main_menu() {
   while true; do
     screen_reload_if_updated
     UI_STATUS=$(status_line)
-    # Com um jogo no boot (Setup > Games > Frontend), o item abre o jogo.
+    # Com um jogo no boot (Setup > Frontend), o item abre o jogo.
     start="frontend|Start frontend|Open the game list (the frontend chosen in Setup)."
     if [[ $(launcher_current) == game && -n $(bootgame_label) ]]; then
-      start="frontend|Start $(bootgame_label)|The game that opens at boot (Setup > Games > Frontend)."
+      start="frontend|Start $(bootgame_label)|The game that opens at boot (Setup > Frontend)."
     fi
     # O Matchmaker ao lado (os jogos online), menos quando ele ja e o frontend.
     online=()
@@ -150,17 +150,17 @@ screen_start_frontend() {
   current=$(launcher_current)
   if [[ $current == setup ]]; then
     ui_msg "Start frontend" "No frontend is set: FliperOS starts in this menu." "" \
-      "Choose one in Setup > Games > Frontend."
+      "Choose one in Setup > Frontend."
     return 1
   fi
   if [[ $current == game && -z $(bootgame_label) ]]; then
     ui_msg "Start frontend" "No game is set to open at boot." "" \
-      "Choose one in Setup > Games > Frontend."
+      "Choose one in Setup > Frontend."
     return 1
   fi
   if ! launcher_installed "$current"; then
     ui_msg "Start frontend" "$(launcher_label "$current") is not installed." "" \
-      "Choose another one in Setup > Games > Frontend."
+      "Choose another one in Setup > Frontend."
     return 1
   fi
   screen_launch "Start frontend" default

@@ -66,7 +66,7 @@ class Flow:
             except Exception:      # sem /sys/block (um container): nenhum drive
                 self.devices = []
             threading.Thread(target=self.media_watch, daemon=True).start()
-        # O boot pela midia (Setup > Games > Frontend > Boot from media): a tela que
+        # O boot pela midia (Setup > Frontend > Boot from media): a tela que
         # pede o disco do drive escolhido; o botao 2 sai dela para a lista.
         self.boot = None
         if boot_media:

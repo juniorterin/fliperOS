@@ -20,7 +20,7 @@ Some things are the same in every theme, and the theme only opens them: the **Ta
 
 ## Before you start
 
-- **Turn the HTML themes on**: **Setup > Games > Frontend > Themes > Engine > HTML themes (beta)**.
+- **Turn the HTML themes on**: **Setup > Frontend > Themes > Engine > HTML themes (beta)**.
 - **Find the themes folder**: the `themes` share on the network (`\\fliperos\themes`), or `~/themes` on the cabinet. Each theme is one folder in it.
 - **To try it on a PC** instead, use **Web panel > Setup > Games > Themes > Theme simulator**: it runs a theme with made-up games, and a controller under it (arrows, Enter for button 1, Backspace for button 2, Tab).
 
@@ -406,7 +406,7 @@ Each kind of screen also has fields of its own (the seats of the waiting room, t
 
 ## Try it, then share it
 
-- **On the cabinet**: choose Pocket in **Tab > Frontend options > Theme** (left and right, then button 1), or in **Setup > Games > Frontend > Themes**.
+- **On the cabinet**: choose Pocket in **Tab > Frontend options > Theme** (left and right, then button 1), or in **Setup > Frontend > Themes**.
 - **In the theme simulator**: pick Pocket. Its switches show the cases you cannot easily make on purpose: games without pictures, a vertical monitor, another cabinet on the network, each FliperOS screen.
 - **To share it**, zip the `pocket` folder (right-click, compress), or run `/opt/fliperos/bin/fliperos-theme pack ~/themes/pocket` on the cabinet, which also checks it the way the installer does. Anyone installs it by dropping the zip in their `themes` folder.
 
@@ -419,7 +419,7 @@ Each kind of screen also has fields of its own (the seats of the waiting room, t
 | A vertical monitor | `vertical` in theme.json, and `boot.screen.vertical` ([Starting](Themes.md#starting)) |
 | Filters, favourites, clones, achievements, the game's info | [The games](Themes.md#the-games) and [The Tab menu](Themes.md#the-tab-menu) |
 | Your own look for the game menu | `fliperos.menu.items` in [The Tab menu](Themes.md#the-tab-menu) |
-| A complete theme to learn from | Esqueleto: copy it in **Setup > Games > Frontend > Themes > Copy a theme to make your own** and read its `README.md`, a tour with recipes |
+| A complete theme to learn from | Esqueleto: copy it in **Setup > Frontend > Themes > Copy a theme to make your own** and read its `README.md`, a tour with recipes |
 | Claude to write it with you | [With Claude](Themes.md#with-claude) |
 
 ## The whole main.js

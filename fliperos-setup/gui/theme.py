@@ -431,7 +431,7 @@ K.PPFPPPPPCPPP.K
 ................
 ................
 """,
-    # O boot pela midia (Setup > Games > Frontend > Boot from media): um CD.
+    # O boot pela midia (Setup > Frontend > Boot from media): um CD.
     "physical": """
 ................
 ................
@@ -1848,7 +1848,7 @@ for _name in ("roms", "bios", "media", "nvram", "save", "splashscreen"):
     ICONS[_name] = ICONS["dest"]
 ICONS["watch"] = ICONS["install"]
 ICONS["monitor"] = ICONS["video"]
-# O FliperOS Matchmaker (Setup > Games > Frontend): as duas luvas de boxe,
+# O FliperOS Matchmaker (Setup > Frontend): as duas luvas de boxe,
 # a vermelha (voce) e a azul, com os punhos de renda branca e a faisca em
 # cima. As telas do Matchmaker usam os sprites de 16 bits (gui/icons/matchmaker).
 ICONS["matchmaker"] = """

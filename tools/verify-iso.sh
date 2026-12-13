@@ -254,7 +254,7 @@ done
 grep -q '^fightcade|kms|/opt/fliperos/fightcade/fightcade|fetch:fliperos-fightcade|' "$src/config/fliperos-sessions.conf" ||
   fail "the sessions table does not have Fightcade"
 present opt/fliperos/fightcade/Fightcade2.sh && fail "Fightcade came inside the image (it is closed source: download only)"
-echo "Fightcade 2: launcher in the image, program by download (Setup > Games > Frontend)"
+echo "Fightcade 2: launcher in the image, program by download (Setup > Frontend)"
 # ── RetroArch: cores de fabrica e pasta do Online Updater ─────
 if grep -q 'squashfs-root/usr/local/bin/retroarch$' "$work/files.txt"; then
   for core in fceumm snes9x genesis_plus_gx mgba pcsx_rearmed mame2010; do

@@ -53,7 +53,7 @@ install -Dm644 "$src/config/99-fliperos-video.rules" "$root/etc/udev/rules.d/99-
 # ── Estado e sessao de boot ───────────────────────────────────────
 mkdir -p "$root/etc/fliperos" "$root/etc/fliperos/mame" "$root/etc/fliperos/retroarch"
 install -Dm644 "$src/config/fliperos-sessions.conf" "$root/etc/fliperos/sessions.conf"
-# O frontend do FliperOS abre ao ligar (Setup > Games > Frontend troca).
+# O frontend do FliperOS abre ao ligar (Setup > Frontend troca).
 [[ -f "$root/etc/fliperos/session" ]] || printf 'fliperos\n' > "$root/etc/fliperos/session"
 chmod 755 "$root/usr/local/lib/fliperos-setup/gui/fliperos-frontend" "$root/usr/local/lib/fliperos-setup/gui/fliperos-scrape" \
   "$root/usr/local/lib/fliperos-setup/gui/fliperos-matchmaker" "$root/usr/local/lib/fliperos-setup/gui/fliperos-ui" \
@@ -203,12 +203,12 @@ rm -rf "$root/usr/local/share/fliperos/sm2-emu-patches"
 rm -rf "$root/usr/local/share/fliperos/oscr"
 install -d "$root/usr/local/share/fliperos/oscr"
 install -m644 "$src"/config/oscr/*.hex "$src/config/oscr/README.md" "$root/usr/local/share/fliperos/oscr/"
-# Fightcade 2 (Setup > Games > Frontend): o que o baixa do site dele e o abre, e o
+# Fightcade 2 (Setup > Frontend): o que o baixa do site dele e o abre, e o
 # openbox dele (Alt+Tab entre a sala de jogos e o emulador). O programa em si
 # nao vem na imagem (codigo fechado).
 install -Dm755 "$src/config/fliperos-fightcade" "$root/opt/fliperos/bin/fliperos-fightcade"
 install -Dm644 "$src/config/openbox-fightcade.xml" "$root/etc/fliperos/openbox-fightcade.xml"
-# EmulationStation-DE e Pegasus (Setup > Games > Frontend): nao vem na imagem. O
+# EmulationStation-DE e Pegasus (Setup > Frontend): nao vem na imagem. O
 # Setup os compila no gabinete na primeira escolha, com a receita e os patches
 # abaixo (a mesma receita da CI). O programa tem o nome do pacote: e o nome que
 # escolhe a receita.
@@ -227,7 +227,7 @@ rm -rf "$root/usr/local/share/fliperos/packaging/patches"
 for patch in "$src"/packaging/patches/{emulationstation,retroarch,dolphin,flycast,keisho}/*.patch; do
   install -Dm644 "$patch" "$root/usr/local/share/fliperos/packaging/patches/$(basename "$(dirname "$patch")")/${patch##*/}"
 done
-# Arcadeflow, o tema padrao do Attract-Mode Plus (Setup > Games > Frontend): o que o
+# Arcadeflow, o tema padrao do Attract-Mode Plus (Setup > Frontend): o que o
 # baixa do GitHub dele. O tema em si nao vem na imagem (sem licenca).
 install -Dm755 "$src/config/fliperos-arcadeflow" "$root/opt/fliperos/bin/fliperos-arcadeflow"
 # O logotipo do FliperOS na abertura dele (o "Custom splash logo" do tema).

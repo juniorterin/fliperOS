@@ -39,7 +39,7 @@
 #
 # --shot grava a tela em PREFIXO-<n>.png depois de cada tecla de --keys, sem
 # video (os testes e os prints da documentacao). --media: o boot pela midia
-# (Setup > Games > Frontend > Boot from media, o launcher "physical"), na tela
+# (Setup > Frontend > Boot from media, o launcher "physical"), na tela
 # que pede o disco do drive do boot_media do fliperos.conf.
 
 import argparse
@@ -4271,7 +4271,7 @@ def matchmaker_module():
 
 
 def main():
-    # O lancador no FliperOS Matchmaker (Setup > Games > Frontend): o mesmo
+    # O lancador no FliperOS Matchmaker (Setup > Frontend): o mesmo
     # programa, aberto no modo Matchmaker.
     if sys.argv[1:2] == ["--matchmaker"]:
         return matchmaker_module().main(sys.argv[2:])

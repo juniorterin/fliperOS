@@ -52,9 +52,6 @@ const SETUP_TREE = [
   ] },
   { id: "games", icon: "px-games", items: [
     { id: "emulators", link: "#library/install" },
-    { id: "frontend", keys: ["launcher"], box: "frontends" },
-    // Frontend > Themes no Setup: o motor (classico ou HTML) e os temas.
-    { id: "themes", keys: ["ui_engine"], box: "themes", extra: true, title: true },
     { id: "extras", link: "#library/install" },
     { id: "custom", page: "custom" },
     { id: "folders", box: "folders", title: true },
@@ -70,6 +67,12 @@ const SETUP_TREE = [
     { id: "cleaner", link: "#library/romfilter" },
     { id: "scraper", link: "#library/art" },
     { id: "romlist", box: "romlist" },
+  ] },
+  // Setup > Frontend: o que abre ao ligar o gabinete, e os temas.
+  { id: "frontend", icon: "px-frontend", items: [
+    { id: "frontend", keys: ["launcher"], box: "frontends" },
+    // Frontend > Themes no Setup: o motor (classico ou HTML) e os temas.
+    { id: "themes", keys: ["ui_engine"], box: "themes", extra: true, title: true },
   ] },
   // Setup > Marquee: o nome do jogo no ZeDMD, a abertura 3D, o que fica no jogo e
   // os recordes; Images (so a arte: o tamanho, o destaque do logotipo, o
@@ -704,7 +707,7 @@ function osdProfileRow(p) {
   return row;
 }
 
-// ── Games > Frontend: os frontends da pessoa ──
+// ── Setup > Frontend: os frontends da pessoa ──
 
 async function frontendsRows() {
   const data = await (await api("/api/frontends")).json();

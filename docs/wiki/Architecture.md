@@ -66,7 +66,7 @@ Nothing on FliperOS opens a frontend or an emulator by calling its binary direct
 
 ### From the boot to the launcher
 
-`fliperos-tty1` is the only entry point. At boot it runs `fliperos-session` with no argument, which opens the launcher chosen in **Setup > Games > Frontend** (`/etc/fliperos/session`); when that closes, it enters the menu loop.
+`fliperos-tty1` is the only entry point. At boot it runs `fliperos-session` with no argument, which opens the launcher chosen in **Setup > Frontend** (`/etc/fliperos/session`); when that closes, it enters the menu loop.
 
 In the loop the Setup never opens anything itself: **Start frontend** and **Start desktop** write the launcher's name to `/run/fliperos/launch` and exit with code 20, and `fliperos-tty1` then calls `fliperos-session <name>` from the login shell, where tty1 is the controlling terminal ([Installed system](Installed-system.md) explains why). `fliperos-menu` is the same loop without the boot part.
 

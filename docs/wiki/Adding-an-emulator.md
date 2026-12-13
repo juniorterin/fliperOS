@@ -54,7 +54,7 @@ Without a line, the program gets 320x240@60. Use 640x240 at 15 kHz for systems t
 
 ## Step 4: one folder and the command in each frontend
 
-Create the game folder, for example `~/roms/myemu`. **Setup > Games > Frontend** only creates the systems FliperOS knows, so a new emulator is added by hand in each frontend you use. The command is the same everywhere; only the placeholders change:
+Create the game folder, for example `~/roms/myemu`. **Setup > Frontend** only creates the systems FliperOS knows, so a new emulator is added by hand in each frontend you use. The command is the same everywhere; only the placeholders change:
 
 | Frontend | Where | Game path | Name without extension |
 | --- | --- | --- | --- |
@@ -98,7 +98,7 @@ Then:
 - **ES-DE:** use the `<platform>` the scraper should search as ([ES-DE and Pegasus](ES-DE-and-Pegasus.md#a-system-by-hand)).
 - **Pegasus:** add the folder to `~/.config/pegasus-frontend/game_dirs.txt`.
 
-**What the Setup keeps and what it rewrites.** A `.cfg` you created yourself, without the `# Criado pelo FliperOS Setup` line, is never touched, and neither is a `metadata.pegasus.txt` that already exists. **Setup > Games > Frontend** does rewrite ES-DE's `es_systems.xml` and Pegasus's `game_dirs.txt` with only the folders it knows, so add your system again after using it.
+**What the Setup keeps and what it rewrites.** A `.cfg` you created yourself, without the `# Criado pelo FliperOS Setup` line, is never touched, and neither is a `metadata.pegasus.txt` that already exists. **Setup > Frontend** does rewrite ES-DE's `es_systems.xml` and Pegasus's `game_dirs.txt` with only the folders it knows, so add your system again after using it.
 
 ## How it works
 

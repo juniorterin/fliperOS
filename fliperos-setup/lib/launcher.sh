@@ -112,7 +112,7 @@ launcher_custom_delete() {
 
 # ── Um jogo direto no boot ───────────────────────────────────────
 # O launcher "game" (config/fliperos-bootgame) abre um jogo so, escolhido em
-# Setup > Games > Frontend. BOOTGAME_FILE tem o nome do jogo, o arquivo da
+# Setup > Frontend. BOOTGAME_FILE tem o nome do jogo, o arquivo da
 # ROM e, uma por linha, a linha de comando ja resolvida: a mesma que os
 # frontends usam para a pasta (scraper_attract_emulator), sem shell no meio.
 BOOTGAME_FILE=${BOOTGAME_FILE:-$FLIPEROS_ETC/bootgame}
@@ -206,7 +206,7 @@ bootmedia_set() {
   launcher_set physical
 }
 
-# launcher_listed MARCAS: a linha entra nas listas (Setup > Games > Frontend,
+# launcher_listed MARCAS: a linha entra nas listas (Setup > Frontend,
 # o primeiro boot, o painel web). Uma linha com "hidden" na sexta coluna e um
 # programa ainda em construcao (o Matchmaker): fica de fora, e so aparece com
 # hidden_frontends=1 no fliperos.conf, para quem o desenvolve. O

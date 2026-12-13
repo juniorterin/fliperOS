@@ -77,7 +77,7 @@ A frontend made for playing online with cabinets anywhere. It looks like the Fli
   </tr>
 </table>
 
-Open it from **Start Matchmaker** in the FliperOS menu, or make it the frontend in Setup > Games > Frontend. Everything about it: the **[Matchmaker page](https://fliperos.juniorter.in/en/matchmaker)** of the website and the [wiki](https://github.com/juniorterin/fliperOS/wiki/Matchmaker).
+Open it from **Start Matchmaker** in the FliperOS menu, or make it the frontend in Setup > Frontend. Everything about it: the **[Matchmaker page](https://fliperos.juniorter.in/en/matchmaker)** of the website and the [wiki](https://github.com/juniorterin/fliperOS/wiki/Matchmaker).
 
 <table>
   <tr>
@@ -223,7 +223,7 @@ The **FliperOS Setup** menu opens (Install to HD/SSD, Recovery Mode, Terminal, S
 ### 7. First boot of the installed system
 
 1. The cabinet boots straight to the splash, without text.
-2. **Nothing to choose for what opens at power on**: it is the FliperOS frontend (change it later in Setup > Games > Frontend). A short wizard gets the cabinet ready: **Wi-Fi** (only when the network cable brings no internet and there is a Wi-Fi adapter), **controls** (the Button mapping of step 8) and the **live screen** of the web panel.
+2. **Nothing to choose for what opens at power on**: it is the FliperOS frontend (change it later in Setup > Frontend). A short wizard gets the cabinet ready: **Wi-Fi** (only when the network cable brings no internet and there is a Wi-Fi adapter), **controls** (the Button mapping of step 8) and the **live screen** of the web panel.
 3. When you leave the frontend (Esc), the **FliperOS menu** appears: *Start frontend*, *Start desktop*, *RetroAchievements*, *Setup*, *Exit to shell*, *Shutdown / Reboot*. The title shows the cabinet's IP address. Every item is explained in [The menus, item by item](#the-menus-item-by-item).
 4. **Network**: a network cable works by itself. For Wi-Fi: *Setup > Network Setup*, choose the network and type the password. Once connected, the IP appears in the menu title.
 5. **Updates**: at each boot with internet, if there is a FliperOS update, a screen describes it and asks **Apply now** or **Not now**.
@@ -300,7 +300,7 @@ Has a full MAME romset? *Setup > Games > Cleaner > MAME ROM Cleaner* keeps only 
 
 1. **The FliperOS frontend makes its lists by itself.** When it opens, and whenever a games folder changes, it redoes them in the background. Arcade games get their real name (*Street Fighter II* instead of `sf2`), year, manufacturer and clones from MAME's data; a new set may take about a minute the first time.
 2. **Artwork** (screenshots, logos, videos, descriptions): the frontend fetches what a game lacks when the cursor stays on it for 2 seconds, and keeps fetching in the background while it is open. To do it all at once, use *Setup > Games > Scraper*, which needs internet. See [Scraper](https://github.com/juniorterin/fliperOS/wiki/Scraper).
-3. **If you use Attract-Mode Plus instead**: *Setup > Games > Frontend* > choose it (the Setup creates a system for each folder that has games; do it again every time a folder gets its first games) and run *Setup > Games > AttractPlus ROM List* for the real names. For games added later, run the ROM List or the Scraper again.
+3. **If you use Attract-Mode Plus instead**: *Setup > Frontend* > choose it (the Setup creates a system for each folder that has games; do it again every time a folder gets its first games) and run *Setup > Games > AttractPlus ROM List* for the real names. For games added later, run the ROM List or the Scraper again.
 
 Details in [Frontends](https://github.com/juniorterin/fliperOS/wiki/Frontends) and [Adding games](https://github.com/juniorterin/fliperOS/wiki/Adding-games).
 
@@ -325,7 +325,7 @@ Details in [Frontends](https://github.com/juniorterin/fliperOS/wiki/Frontends) a
 - **The installer doesn't list the disk**: SATA mode on AHCI in the BIOS. *My drive is not listed (details)* shows what Linux sees.
 - **The picture is off-center or too big**: *Setup > Video Setup > Geometry*.
 - **Two or three monitors** (Darius, Punch-Out!!, F355 Challenge): *Setup > Video Setup > Multiple Monitors*, see [Multiple monitors](https://github.com/juniorterin/fliperOS/wiki/Multiple-Monitors).
-- **A system doesn't appear in the frontend**: the folder needs at least one game file (the `_info.txt` doesn't count); then choose the frontend again in *Setup > Games > Frontend*.
+- **A system doesn't appear in the frontend**: the folder needs at least one game file (the `_info.txt` doesn't count); then choose the frontend again in *Setup > Frontend*.
 - **A game doesn't open**: turn on *Setup > System > Debug mode* to see the emulator's messages on screen; without it they are saved in `/opt/fliperos/logs`. A missing BIOS: *Setup > Games > Downloader > Download BIOS*.
 - **No sound**: *Setup > Audio Setup* chooses the card and the volume and plays a test.
 - **Something the menus don't cover**: over SSH (`ssh fliperos@fliperos.local`, password `fliperos`) it's a regular Ubuntu 24.04, and an AI assistant with terminal access can configure it for you. On a network you don't control, change the password with `passwd`.

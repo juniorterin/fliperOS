@@ -7,7 +7,7 @@
 # U+E900), e o data_systems.txt do tema diz qual. A fonte e a tabela vem na
 # imagem (config/syslogo, com a autorizacao do autor do tema), em
 # /usr/local/share/fliperos/syslogo: o logotipo nao depende do tema. Com o
-# tema instalado (Setup > Games > Frontend), vale o dele, que tem tambem os
+# tema instalado (Setup > Frontend), vale o dele, que tem tambem os
 # nomes das telas do FliperOS e os glifos proprios (o MAME 2010). Sem o tema,
 # os nomes das pastas do FliperOS vem de ALIASES (o Setup o grava:
 # frontends_syslogo_aliases). Sem logotipo, exit 1 e quem chama usa o nome

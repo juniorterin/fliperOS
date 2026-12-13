@@ -498,7 +498,7 @@ function openGame(g) {
     ftBtn.classList.toggle("off", !ok);
     ftBtn.setAttribute("aria-disabled", String(!ok));
   });
-  // Este jogo direto ao ligar o gabinete (Setup > Games > Frontend).
+  // Este jogo direto ao ligar o gabinete (Setup > Frontend).
   // Uma linha da grade de fatos, na largura toda: o que faz e, embaixo, o que muda.
   const boot = el("button", { type: "button", class: "fact-action" }, icon("px-power"), el("b", {}, t("boot_open")), el("small", {}, t("boot_note")));
   boot.addEventListener("click", async () => {

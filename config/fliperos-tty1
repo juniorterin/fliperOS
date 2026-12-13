@@ -212,7 +212,7 @@ update_pending() {
   return 0
 }
 
-# game_mode: o boot abre um jogo direto (Setup > Games > Frontend). Nada
+# game_mode: o boot abre um jogo direto (Setup > Frontend). Nada
 # que espere a rede ou varra pastas fica antes dele.
 game_mode() {
   [[ $(tr -d '[:space:]' < "$ETC/session" 2> /dev/null) == game ]]

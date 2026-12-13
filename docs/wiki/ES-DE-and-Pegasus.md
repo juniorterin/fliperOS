@@ -1,8 +1,8 @@
-**EmulationStation (ES-DE)** and **Pegasus** are optional frontends. They aren't in the image: the first time you pick one in **Setup > Games > Frontend**, the cabinet builds it, with FliperOS's patches and a theme made for 240 lines.
+**EmulationStation (ES-DE)** and **Pegasus** are optional frontends. They aren't in the image: the first time you pick one in **Setup > Frontend**, the cabinet builds it, with FliperOS's patches and a theme made for 240 lines.
 
 ## Installing
 
-1. Pick ES-DE (EmulationStation) or Pegasus in **Setup > Games > Frontend**.
+1. Pick ES-DE (EmulationStation) or Pegasus in **Setup > Frontend**.
 2. The Setup says it will be built on this machine and asks. It needs the internet and about 4 GB free.
 3. It installs the build tools, downloads the official source at the pinned version, applies FliperOS's patches, compiles, installs the package and removes the build tools it added.
 
@@ -25,7 +25,7 @@ In a wide-pixel mode (640x240 on a 4:3 tube), ES-DE draws at 320x240 and stretch
 
 ## ES-DE
 
-- **Systems:** the Setup writes every games folder to `~/ES-DE/custom_systems/es_systems.xml` (folder, extensions, command, theme). Pick ES-DE again in **Setup > Games > Frontend** whenever a folder gets its first games.
+- **Systems:** the Setup writes every games folder to `~/ES-DE/custom_systems/es_systems.xml` (folder, extensions, command, theme). Pick ES-DE again in **Setup > Frontend** whenever a folder gets its first games.
 - **New games** in a folder that is already a system show the next time ES-DE opens, or at once with **Main menu > Utilities > Rescan ROM directory**.
 - **Names:** in the arcade systems (`mame`, `model2`, `model3`, the RetroArch MAME cores) ES-DE shows each MAME set's full name from its own list. Everything else shows the file name until it is scraped: **Setup > Games > Scraper** writes names, descriptions and art to `~/ES-DE/gamelists/<system>/gamelist.xml`. ES-DE's own scraper (**Main menu > Scraper**) works too, and saves to the same places.
 - **Art:** ES-DE reads it from `~/media/.es-de/<system>/<type>`, where each type is a link to the right folder in `~/media`. With `~/media` on a FAT, exFAT or NTFS disk (no links there), the same folders live in `~/.local/share/fliperos/media-links/.es-de` and ES-DE's `MediaDirectory` points there.
@@ -58,7 +58,7 @@ Each system is a `<system>` block:
 - `<theme>` is the system's folder in the themes, which gives its logo and background.
 - A system can have more than one `<command>`, with different labels: ES-DE lets you pick one per game (**Edit this game's metadata > Alternative emulator**).
 
-**Setup > Games > Frontend rewrites the whole `es_systems.xml`** every time ES-DE is picked, so a system added by hand disappears. Keep a copy of your blocks and paste them back afterwards.
+**Setup > Frontend rewrites the whole `es_systems.xml`** every time ES-DE is picked, so a system added by hand disappears. Keep a copy of your blocks and paste them back afterwards.
 
 ## Pegasus
 

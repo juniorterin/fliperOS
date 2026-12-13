@@ -103,7 +103,7 @@ frontends_crt() {
 # ainda nao a tem. Chamado logo antes de abrir um launcher (fliperos-setup
 # --session-start, quando nenhum frontend esta aberto) e no
 # tools/cabinet-update.sh: assim ela nao depende de a pessoa passar de novo
-# pelo Setup > Games > Frontend.
+# pelo Setup > Frontend.
 frontends_240p() {
   frontends_crt || return 0
   if launcher_installed emulationstation && [[ $(conf_get esde_240p 2> /dev/null) != 1 ]]; then

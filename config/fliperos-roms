@@ -129,7 +129,7 @@ folder "$roms/atomiswave" "Flycast: Sammy Atomiswave (MAME .zip sets). BIOS (awb
 folder "$roms/model3" "Keisho (Sega Model 3): MAME .zip sets."
 folder "$roms/odin" "Odin (Sega Hikaru and the Gaelco 3D arcades): MAME .zip/.7z sets, one per game: airtrix, braveff, pharrier, sgnascar, swracer, von4 (Hikaru); atvtrack, smashdrv, gfootbal, radikalb, footbpow, speedup, surfplnt (Gaelco). The first time you open a game from here, Odin is downloaded and installed. The shared sets hikaru.zip and mie.zip (Hikaru) and tms320c31.zip (some Gaelco games) go in ~/bios/odin, or here."
 folder "$roms/chihiro" "Sega Chihiro (xemu): one file per game, the disc (the .7z of a TOSEC dump, or a .cue, .gdi or .chd) or an already converted netboot .bin (OutRun 2 and 2 SP, The House of the Dead III, Virtua Cop 3, Ghost Squad, Crazy Taxi High Roller, Wangan Midnight Maximum Tune 1 and 2, Ollie King, Gundam). The first time you open a game from here, xemu is downloaded and installed if it is missing, and the disc is converted for it (the converted image stays in the .netboot folder). The conversion needs the game's MAME set file, such as vcop3.zip: it is looked for in ~/roms/mame, and fetched from your ROM set link (Setup > Games > Downloader) when it is not there. The BIOS goes in ~/bios/chihiro."
-folder "$roms/neogeolauncher" "Neo Geo Launcher (Neo Geo games recompiled to native code): cartridge games as MAME or FBNeo .zip sets (mslug.zip, kof98.zip...) or .neo files, and Neo Geo CD discs (.chd, or .cue with its .bin). The first time you open a game from here, Neo Geo Launcher is downloaded and installed; each game is then translated to native code in the background the first time it runs (until then it plays in the interpreter). The BIOS is optional: neogeo.zip here, beside the cartridge sets, and neocd_z.rom beside the CD images. It can also be your frontend: Setup > Games > Frontend > Neo Geo Launcher."
+folder "$roms/neogeolauncher" "Neo Geo Launcher (Neo Geo games recompiled to native code): cartridge games as MAME or FBNeo .zip sets (mslug.zip, kof98.zip...) or .neo files, and Neo Geo CD discs (.chd, or .cue with its .bin). The first time you open a game from here, Neo Geo Launcher is downloaded and installed; each game is then translated to native code in the background the first time it runs (until then it plays in the interpreter). The BIOS is optional: neogeo.zip here, beside the cartridge sets, and neocd_z.rom beside the CD images. It can also be your frontend: Setup > Frontend > Neo Geo Launcher."
 folder "$roms/dolphin" "Dolphin: GameCube and Wii (.iso .gcm .rvz .wbfs .ciso)."
 # O OpenBOR roda no core AnyBOR do RetroArch (o pacote opcional fliperos-anybor,
 # instalado ao abrir o primeiro jogo): a pasta dele e ~/roms/retroarch/anybor, e
@@ -177,9 +177,9 @@ fi
 [[ -L $config/model2 && $(readlink -- "$config/model2") == "$old_model2" ]] && rm -f -- "$config/model2"
 restore "$roms/model2"
 folder "$roms/model2" "Keisho (Sega Model 2): MAME .zip sets."
-# Fightcade 2 (Setup > Games > Frontend): uma pasta por emulador dele. Os romsets
+# Fightcade 2 (Setup > Frontend): uma pasta por emulador dele. Os romsets
 # sao os que cada um pede, nao os do MAME atual.
-folder "$roms/fightcade" "Fightcade 2: one folder per emulator it uses. They work once Fightcade is installed (Setup > Games > Frontend)."
+folder "$roms/fightcade" "Fightcade 2: one folder per emulator it uses. They work once Fightcade is installed (Setup > Frontend)."
 folder "$roms/fightcade/fbneo" "Fightcade 2, FBNeo: arcade .zip sets of FBNeo (romset 0.2.97.44), neogeo.zip included. Console games go in subfolders: megadrive, nes, sms, pce, tg16, msx, coleco, gamegear, sg1000, spectrum..."
 folder "$roms/fightcade/flycast" "Fightcade 2, Flycast: Naomi and Atomiswave .zip sets, Dreamcast games (.chd .gdi .cdi)."
 folder "$roms/fightcade/snes9x" "Fightcade 2, SNES9x: Super Nintendo games in .zip."
@@ -485,7 +485,7 @@ done
 # Os temas das telas em HTML (docs/wiki/Themes.md). Um NOME.fliperos-theme.zip
 # largado aqui se instala sozinho (o fliperos-themes.path); os da imagem nao
 # ficam aqui (Copy to edit os traz).
-folder "$themes" "FliperOS themes (HTML+CSS+JS). Drop a NAME.fliperos-theme.zip here and it installs by itself (the zip is deleted; a zip with a problem stays, with a .erro.txt beside it). One folder per theme, with its theme.json. Choose one in Setup > Games > Frontend > Themes. Delete a folder to uninstall. How to make one: docs/wiki/Themes.md."
+folder "$themes" "FliperOS themes (HTML+CSS+JS). Drop a NAME.fliperos-theme.zip here and it installs by itself (the zip is deleted; a zip with a problem stays, with a .erro.txt beside it). One folder per theme, with its theme.json. Choose one in Setup > Frontend > Themes. Delete a folder to uninstall. How to make one: docs/wiki/Themes.md."
 
 # ── ~/config ────────────────────────────────────────────────────────
 folder "$config" "Shortcuts to the settings of each installed emulator and frontend. They appear at login once the program has created its settings; a deleted one comes back."

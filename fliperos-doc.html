@@ -84,7 +84,7 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
   </tr>
 </table>
 
-<p>Open it from <strong>Start Matchmaker</strong> in the FliperOS menu, or make it the frontend in Setup &gt; Games &gt; Frontend. Everything about it: the <strong><a href="https://fliperos.juniorter.in/en/matchmaker">Matchmaker page</a></strong> of the website and the <a href="#Matchmaker">wiki</a>.</p>
+<p>Open it from <strong>Start Matchmaker</strong> in the FliperOS menu, or make it the frontend in Setup &gt; Frontend. Everything about it: the <strong><a href="https://fliperos.juniorter.in/en/matchmaker">Matchmaker page</a></strong> of the website and the <a href="#Matchmaker">wiki</a>.</p>
 <table>
   <tr>
     <td align="center" width="33%"><img src="website/public/screenshots/frontend/full.webp" width="240" alt="FliperOS frontend in full screen: Aggressors of Dark Kombat with its video behind and its name, year and controls in front"><br><sub><b>Full screen</b>: the game's video behind, its name and info in front</sub></td>
@@ -212,7 +212,7 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
 <h3 id="7-first-boot-of-the-installed-system">7. First boot of the installed system</h3>
 <ol>
 <li>The cabinet boots straight to the splash, without text.</li>
-<li><strong>Nothing to choose for what opens at power on</strong>: it is the FliperOS frontend (change it later in Setup &gt; Games &gt; Frontend). A short wizard gets the cabinet ready: <strong>Wi-Fi</strong> (only when the network cable brings no internet and there is a Wi-Fi adapter), <strong>controls</strong> (the Button mapping of step 8) and the <strong>live screen</strong> of the web panel.</li>
+<li><strong>Nothing to choose for what opens at power on</strong>: it is the FliperOS frontend (change it later in Setup &gt; Frontend). A short wizard gets the cabinet ready: <strong>Wi-Fi</strong> (only when the network cable brings no internet and there is a Wi-Fi adapter), <strong>controls</strong> (the Button mapping of step 8) and the <strong>live screen</strong> of the web panel.</li>
 <li>When you leave the frontend (Esc), the <strong>FliperOS menu</strong> appears: <em>Start frontend</em>, <em>Start desktop</em>, <em>RetroAchievements</em>, <em>Setup</em>, <em>Exit to shell</em>, <em>Shutdown / Reboot</em>. The title shows the cabinet's IP address. Every item is explained in <a href="#the-menus-item-by-item">The menus, item by item</a>.</li>
 <li><strong>Network</strong>: a network cable works by itself. For Wi-Fi: <em>Setup &gt; Network Setup</em>, choose the network and type the password. Once connected, the IP appears in the menu title.</li>
 <li><strong>Updates</strong>: at each boot with internet, if there is a FliperOS update, a screen describes it and asks <strong>Apply now</strong> or <strong>Not now</strong>.</li>
@@ -346,7 +346,7 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
 <ol>
 <li><strong>The FliperOS frontend makes its lists by itself.</strong> When it opens, and whenever a games folder changes, it redoes them in the background. Arcade games get their real name (<em>Street Fighter II</em> instead of <code>sf2</code>), year, manufacturer and clones from MAME's data; a new set may take about a minute the first time.</li>
 <li><strong>Artwork</strong> (screenshots, logos, videos, descriptions): the frontend fetches what a game lacks when the cursor stays on it for 2 seconds, and keeps fetching in the background while it is open. To do it all at once, use <em>Setup &gt; Games &gt; Scraper</em>, which needs internet. See <a href="#Scraper">Scraper</a>.</li>
-<li><strong>If you use Attract-Mode Plus instead</strong>: <em>Setup &gt; Games &gt; Frontend</em> &gt; choose it (the Setup creates a system for each folder that has games; do it again every time a folder gets its first games) and run <em>Setup &gt; Games &gt; AttractPlus ROM List</em> for the real names. For games added later, run the ROM List or the Scraper again.</li>
+<li><strong>If you use Attract-Mode Plus instead</strong>: <em>Setup &gt; Frontend</em> &gt; choose it (the Setup creates a system for each folder that has games; do it again every time a folder gets its first games) and run <em>Setup &gt; Games &gt; AttractPlus ROM List</em> for the real names. For games added later, run the ROM List or the Scraper again.</li>
 </ol>
 <p>Details in <a href="#Frontends">Frontends</a> and <a href="#Adding-games">Adding games</a>.</p>
 <p align="center">
@@ -370,7 +370,7 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
 <li><strong>The installer doesn't list the disk</strong>: SATA mode on AHCI in the BIOS. <em>My drive is not listed (details)</em> shows what Linux sees.</li>
 <li><strong>The picture is off-center or too big</strong>: <em>Setup &gt; Video Setup &gt; Geometry</em>.</li>
 <li><strong>Two or three monitors</strong> (Darius, Punch-Out!!, F355 Challenge): <em>Setup &gt; Video Setup &gt; Multiple Monitors</em>, see <a href="#Multiple-Monitors">Multiple monitors</a>.</li>
-<li><strong>A system doesn't appear in the frontend</strong>: the folder needs at least one game file (the <code>_info.txt</code> doesn't count); then choose the frontend again in <em>Setup &gt; Games &gt; Frontend</em>.</li>
+<li><strong>A system doesn't appear in the frontend</strong>: the folder needs at least one game file (the <code>_info.txt</code> doesn't count); then choose the frontend again in <em>Setup &gt; Frontend</em>.</li>
 <li><strong>A game doesn't open</strong>: turn on <em>Setup &gt; System &gt; Debug mode</em> to see the emulator's messages on screen; without it they are saved in <code>/opt/fliperos/logs</code>. A missing BIOS: <em>Setup &gt; Games &gt; Downloader &gt; Download BIOS</em>.</li>
 <li><strong>No sound</strong>: <em>Setup &gt; Audio Setup</em> chooses the card and the volume and plays a test.</li>
 <li><strong>Something the menus don't cover</strong>: over SSH (<code>ssh fliperos@fliperos.local</code>, password <code>fliperos</code>) it's a regular Ubuntu 24.04, and an AI assistant with terminal access can configure it for you. On a network you don't control, change the password with <code>passwd</code>.</li>
@@ -672,7 +672,7 @@ docker run --rm -v &quot;${PWD}:/w&quot; -w /w fliperos-tests python3 tests/test
 </thead>
 <tbody>
 <tr>
-<td>Games &gt; Frontend</td>
+<td>Setup &gt; Frontend</td>
 <td>EmulationStation-DE</td>
 <td>OpenGL 3.3 or OpenGL ES 3.0</td>
 </tr>
@@ -938,7 +938,7 @@ docker run --rm -v &quot;${PWD}:/w&quot; -w /w fliperos-tests python3 tests/test
 <ul>
 <li><strong>No native low resolutions.</strong> The card can't generate a pixel clock under about 25 MHz, so a 320x240 game is shown as 2560x240 (same lines, same refresh, wider). On a CRT the picture is almost the same. The boot, the Setup and the frontend are in 1280x480i by default: interlaced, so thin horizontal lines flicker. The 1280x240 option above is the way out, once it is checked on a tube.</li>
 <li><strong>OpenGL 2.1 and OpenGL ES 2.0 only</strong> (Ironlake; the Mesa driver is <code>crocus</code>). Everything that asks for OpenGL 3 does not run:</li>
-<li><strong>EmulationStation-DE does not open</strong> (it needs OpenGL 3.3 or OpenGL ES 3.0). Setup &gt; Games &gt; Frontend marks it with a red X and a warning, asks before choosing it, and the installer refuses to build it. Pegasus (Qt, OpenGL ES 2.0) is not affected.</li>
+<li><strong>EmulationStation-DE does not open</strong> (it needs OpenGL 3.3 or OpenGL ES 3.0). Setup &gt; Frontend marks it with a red X and a warning, asks before choosing it, and the installer refuses to build it. Pegasus (Qt, OpenGL ES 2.0) is not affected.</li>
 <li><strong>RetroArch uses its <code>gl</code> driver instead of <code>glcore</code></strong>: <code>fliperos-kms-run</code> checks the card and switches by itself. A core or a shader that needs OpenGL 3 will not work.</li>
 <li><strong>The interlaced flicker filter and the software colour adjustments are off</strong> (the log says <code>OpenGL 3.0 or newer is needed; filter off for this program</code>). Setup &gt; Video Setup &gt; Interlaced hacks has no effect on this card.</li>
 <li><strong>No Vulkan on Ironlake.</strong> Emulators that need it (the Vulkan renderers of Flycast, Dolphin, PCSX2, DuckStation) are not usable, and the Vulkan-by-driver switch of the Setup only acts on <code>amdgpu</code>. Not tested; it follows from the hardware. The same goes for the 3D emulators on a card from 2010: not tried.</li>
@@ -1593,7 +1593,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 </table>
 <h2 id="Installed-system-from-power-on-to-the-game-list">From power on to the game list</h2>
 <p>The cabinet boots without text: from Limine straight to the splash screen, which stays until the frontend or the menu opens. There is no login to type.</p>
-<p>Then it opens the <strong>default launcher</strong>: the FliperOS frontend, unless you chose another in <strong>Setup &gt; Games &gt; Frontend</strong> (<a href="#Setup-Games-frontend">Games Setup</a>). When the launcher closes, the <strong>FliperOS menu</strong> opens.</p>
+<p>Then it opens the <strong>default launcher</strong>: the FliperOS frontend, unless you chose another in <strong>Setup &gt; Frontend</strong> (<a href="#Setup-Games-frontend">Games Setup</a>). When the launcher closes, the <strong>FliperOS menu</strong> opens.</p>
 <p>The menu is a loop. <strong>Start frontend</strong> and <strong>Start desktop</strong> open the launcher or the desktop, and when it closes you are back in the menu.</p>
 <p>If the X server fails to start, its errors stay on screen until Enter. A copy goes to <code>/opt/fliperos/logs/Xorg-failed.log</code>.</p>
 <h2 id="Installed-system-first-boot">First boot</h2>
@@ -1653,11 +1653,12 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <li><strong>Audio Setup</strong>: <a href="#Setup-Audio-and-Network-audio-setup">Audio and Network Setup</a></li>
 <li><strong>Network Setup</strong>: <a href="#Setup-Audio-and-Network-network-setup">Audio and Network Setup</a></li>
 <li><strong>Games</strong>: <a href="#Setup-Games">Games Setup</a></li>
-<li>Emulators &amp; Games, Frontend, Extras (<a href="#Setup-Games">Games Setup</a>)</li>
+<li>Emulators &amp; Games, Extras (<a href="#Setup-Games">Games Setup</a>)</li>
 <li>Custom games (<a href="#Custom-games">Custom games</a>)</li>
 <li>Folders: Folder shortcuts and External storage (a second disk, a Batocera filesystem, formatting) (<a href="#External-storage">External storage</a>)</li>
 <li>Downloader and Download BIOS (<a href="#ROMs">ROMs, BIOS and artwork</a>)</li>
 <li>Cleaner, Scraper, AttractPlus ROM List (<a href="#ROMs">ROMs, BIOS and artwork</a>, <a href="#Scraper">Scraper</a>)</li>
+<li><strong>Frontend</strong>: what starts when the computer turns on, and the themes (<a href="#Setup-Games-frontend">Games Setup</a>)</li>
 <li><strong>Joysticks</strong>: <a href="#Controls">Controls</a></li>
 <li>Button mapping, Bluetooth, Buttons layout, GunCon 2, Calibrate wheel, Controller light, LPT joysticks</li>
 <li><strong>System</strong>: <a href="#Setup-System">System Setup</a></li>
@@ -1947,7 +1948,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 </ul>
 <p>See also: <a href="#Remote-access">Remote access</a>, <a href="#Web-panel">Web panel</a>.</p>
 <h1 id="Setup-Games">Games Setup</h1>
-<p><strong>Setup &gt; Games</strong> is everything that puts games in the cabinet, in the order you use it: emulators, the frontend, extras, your own games, folders, downloads, the cleaner and the art.</p>
+<p><strong>Setup &gt; Games</strong> is everything that puts games in the cabinet, in the order you use it: emulators, extras, your own games, folders, downloads, the cleaner and the art. The <strong>Frontend</strong> is one level up, in the Setup itself, right after Games: it is described on this page too.</p>
 <p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/gui/setup-games.webp" width="480" alt="Setup > Games"&gt;</p>
 <table>
 <thead>
@@ -1961,11 +1962,6 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <tr>
 <td><strong>Emulators &amp; Games</strong></td>
 <td>What is installed, and installing or updating what isn't in the image</td>
-<td>Below</td>
-</tr>
-<tr>
-<td><strong>Frontend</strong></td>
-<td>What starts when the computer turns on</td>
 <td>Below</td>
 </tr>
 <tr>
@@ -2043,7 +2039,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 </ol>
 <p>A build of the newest is untested by FliperOS: use it when you need a game or a fix that isn't in the package yet.</p>
 <h2 id="Setup-Games-frontend">Frontend</h2>
-<p>What opens when the computer turns on. The list:</p>
+<p><strong>Setup &gt; Frontend</strong>, right after Games in the Setup. What opens when the computer turns on. The list:</p>
 <table>
 <thead>
 <tr>
@@ -3734,7 +3730,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 </tbody>
 </table>
 <h2 id="Frontends-choosing-the-boot-frontend">Choosing the boot frontend</h2>
-<p><strong>Setup &gt; Games &gt; Frontend</strong> picks what opens at power on: a frontend, a single game, the disc in a drive, RetroArch's or GroovyMAME's own menu, Fightcade, the desktop, or a frontend of your own by its command. Each choice: <a href="#Setup-Games-frontend">Games Setup</a>.</p>
+<p><strong>Setup &gt; Frontend</strong> picks what opens at power on: a frontend, a single game, the disc in a drive, RetroArch's or GroovyMAME's own menu, Fightcade, the desktop, or a frontend of your own by its command. Each choice: <a href="#Setup-Games-frontend">Games Setup</a>.</p>
 <p>Picking a frontend also puts every games folder into it. Your favourites, play statistics and hidden games are FliperOS's own, so they are the same in the FliperOS frontend and in the web panel, whichever frontend opens at boot.</p>
 <h2 id="Frontends-marquee-and-led-displays">Marquee and LED displays</h2>
 <p><a id="Frontends-pixelcade-marquee"></a><strong>Pixelcade marquee:</strong> the Pixelcade LED or LCD marquee follows the game you pick and open: <a href="#Pixelcade">Pixelcade</a>.</p>
@@ -4045,7 +4041,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <p>The <a href="#FliperOS-frontend">FliperOS frontend</a> can be drawn by a <strong>theme</strong>: a folder with HTML, CSS and JavaScript that the cabinet opens in a small built-in browser (Qt WebEngine, the graphics card draws it, no desktop). Anyone can make one and share it as a <code>NAME.fliperos-theme.zip</code>. This is <strong>beta</strong>. The classic frontend stays, and it opens by itself when a theme does not.</p>
 <p>FliperOS comes with <strong>Esqueleto</strong>, the example theme: it does everything the default theme does (three views, groups, clones, filters, the game menu, transitions, letter mode, attract mode, music) in a 16-bit look of its own, with its own icons, system logos, fonts, sounds and music. It is the starting point for your own theme: it uses every part of the SDK, each explained where it is used, and its <code>README.md</code> is a tour with recipes (a palette, a background, a transition, a view, a Tab option, your own sounds and icons).</p>
 <h2 id="Themes-turning-it-on">Turning it on</h2>
-<p>The HTML themes are the default. A machine with 2 GB of memory or less opens the classic frontend instead, as the Qt WebEngine is too heavy there. <strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Engine</strong> picks either one, <strong>HTML themes (beta)</strong> or <strong>Classic</strong>, on any machine. In the <a href="#Web-panel">web panel</a> it is <strong>Setup &gt; Games &gt; Themes</strong>. It counts the next time the frontend or the Matchmaker opens.</p>
+<p>The HTML themes are the default. A machine with 2 GB of memory or less opens the classic frontend instead, as the Qt WebEngine is too heavy there. <strong>Setup &gt; Frontend &gt; Themes &gt; Engine</strong> picks either one, <strong>HTML themes (beta)</strong> or <strong>Classic</strong>, on any machine. In the <a href="#Web-panel">web panel</a> it is <strong>Setup &gt; Games &gt; Themes</strong>. It counts the next time the frontend or the Matchmaker opens.</p>
 <p>The engine needs the Qt WebEngine packages. They come with the ISO and with the System Update. Without them the item says so.</p>
 <h2 id="Themes-installing-a-theme">Installing a theme</h2>
 <p>Any of these installs it:</p>
@@ -4053,9 +4049,9 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <li><strong>Drop the zip in the <code>themes</code> folder.</strong> Over the network it is the <code>themes</code> share (<code>\\fliperos\themes</code>), or <code>~/themes</code> on the cabinet. It installs by itself in a few seconds, into <code>themes/&lt;id&gt;/</code>, and the zip goes away. A zip still being copied is left alone until it is complete.</li>
 <li><strong>Send it from the web panel</strong>, in Setup &gt; Games &gt; Themes: send or drag the zip, and it installs at once.</li>
 <li><strong>Double-click it on the <a href="#Desktop">desktop</a>.</strong></li>
-<li><strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Install the themes in the themes folder now</strong> does the drop at once.</li>
+<li><strong>Setup &gt; Frontend &gt; Themes &gt; Install the themes in the themes folder now</strong> does the drop at once.</li>
 </ul>
-<p>Installing does not switch to the theme. Choose it in the frontend, in <strong>Tab &gt; Frontend options &gt; Theme</strong> (left and right go through the installed themes, button 1 switches), in <strong>Setup &gt; Games &gt; Frontend &gt; Themes</strong> or in the web panel. A new version of a theme replaces the old folder whole; the theme's settings stay.</p>
+<p>Installing does not switch to the theme. Choose it in the frontend, in <strong>Tab &gt; Frontend options &gt; Theme</strong> (left and right go through the installed themes, button 1 switches), in <strong>Setup &gt; Frontend &gt; Themes</strong> or in the web panel. A new version of a theme replaces the old folder whole; the theme's settings stay.</p>
 <h2 id="Themes-the-tab-menu">The Tab menu</h2>
 <p><strong>Tab</strong> opens the FliperOS menu, and it is the same in every theme: <strong>Game options</strong> (classify, rename, scrape, hide and delete the game), <strong>Theme options</strong> and <strong>Frontend options</strong> (the theme, clones, folders, hidden games, controls, sounds, the power button, commercial mode and the minutes per coin), with the same screens behind them. Only the lines of <strong>Theme options</strong> change from one theme to another: each theme lists its own.</p>
 <h2 id="Themes-theme-options">Theme options</h2>
@@ -4064,7 +4060,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <p>To uninstall, delete the theme's folder in <code>themes</code>, or use <strong>Delete a theme</strong> in the Setup or the web panel. The themes that come with FliperOS cannot be deleted.</p>
 <h2 id="Themes-making-a-theme">Making a theme</h2>
 <p><strong>New to themes?</strong> The <a href="#Theme-tutorial">Theme tutorial</a> builds a handheld-style theme from an empty folder, step by step: a home screen of systems with a SETTINGS gear, and the games in a row of pictures.</p>
-<p>The quickest start: <strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Copy a theme to make your own</strong>, pick Esqueleto and give it a name. The copy goes to <code>themes/&lt;your-name&gt;/</code>, and you can edit it over the network with any text editor. Choose it in the same menu.</p>
+<p>The quickest start: <strong>Setup &gt; Frontend &gt; Themes &gt; Copy a theme to make your own</strong>, pick Esqueleto and give it a name. The copy goes to <code>themes/&lt;your-name&gt;/</code>, and you can edit it over the network with any text editor. Choose it in the same menu.</p>
 <p>While your theme is on screen, <strong>saving a file reloads it</strong> on the cabinet in a few seconds, at the same place in the list.</p>
 <h3 id="Themes-the-theme-simulator">The theme simulator</h3>
 <p><strong>Web panel &gt; Setup &gt; Games &gt; Themes &gt; Theme simulator</strong> opens a theme on a PC, with made-up games, and its files in an editor:</p>
@@ -4564,7 +4560,7 @@ const was = boot.state;   // what the provider returned last time
 <ul>
 <li><code>fliperos.media.devices()</code> (also <code>boot.media</code>, and the <code>media</code> event <code>{devices}</code> when a disc goes in or out): <code>[{key, kind, name, model, state, label}]</code>. <code>kind</code> is <code>cd</code> or <code>oscr</code>; <code>state</code> is <code>disc</code>, <code>empty</code>, <code>open</code>, <code>busy</code>, <code>noaccess</code> or, for the reader, <code>ready</code>; <code>label</code> is the word to show (DISC, EMPTY...).</li>
 <li><code>fliperos.media.open(key)</code> reads it, as button 1 on the drive in the classic frontend's PHYSICAL MEDIA row (down from the systems ribbon; Esqueleto opens a DRIVES box from its system banner). Then FliperOS shows the screens: reading the disc, its card (PLAY, EMULATOR, RIP TO FOLDER), the emulator list, the rip.</li>
-<li><strong>Boot from media</strong> (Setup &gt; Games &gt; Frontend) opens the theme on the screen that asks for a disc (<code>medianone</code>); button 2 goes to the game list.</li>
+<li><strong>Boot from media</strong> (Setup &gt; Frontend) opens the theme on the screen that asks for a disc (<code>medianone</code>); button 2 goes to the game list.</li>
 </ul>
 <p><strong>FliperOS screens.</strong> While one is open, FliperOS takes the controls (no input reaches the page) and the theme only draws it. <code>boot.flow</code> and the <code>flow</code> event <code>{screen}</code> give it, <code>null</code> when none is open; <code>fliperos.flow.state()</code> asks for it. Every screen has <code>kind</code>, <code>title</code>, <code>lines</code> (text to show), <code>buttons</code> (<code>["b1:START", "b2:LEAVE"]</code>) and <code>progress</code> (0 to 1, or <code>null</code>), enough to show any of them in one simple box; each kind also has its own fields:</p>
 <table>
@@ -4808,7 +4804,7 @@ const was = boot.state;   // what the provider returned last time
 <ul>
 <li>The page's errors and <code>fliperos.log</code> lines are in <code>/opt/fliperos/logs/fliperos-ui.log</code> (the <a href="#Web-panel">web panel</a> shows the logs). The browser's own messages are in <code>fliperos-ui-shell.log</code>.</li>
 <li>A theme that does not call <code>fliperos.ready()</code> in 8 seconds, or crashes three times, is skipped until the frontend opens again: the next theme in line opens and a message says why.</li>
-<li>If the HTML engine itself does not start, the classic frontend opens. <strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Engine &gt; Classic</strong> turns the HTML themes off.</li>
+<li>If the HTML engine itself does not start, the classic frontend opens. <strong>Setup &gt; Frontend &gt; Themes &gt; Engine &gt; Classic</strong> turns the HTML themes off.</li>
 </ul>
 <h1 id="Theme-tutorial">Theme tutorial</h1>
 <p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/docs/img/wiki/theme-tutorial-home.webp" width="480" alt="The Pocket theme: the systems in a column, a gear for the settings and the system's logo"></p>
@@ -4824,7 +4820,7 @@ const was = boot.state;   // what the provider returned last time
 <p>Some things are the same in every theme, and the theme only opens them: the <strong>Tab menu</strong> (game, theme and frontend options), the <strong>game menu</strong> (PLAY, FAVOURITE, ACHIEVEMENTS, +) and <strong>FliperOS's own screens</strong> (the link's waiting room, a disc being read). Holding Esc on a keyboard for 3 seconds always leaves the frontend, whatever the theme does.</p>
 <h2 id="Theme-tutorial-before-you-start">Before you start</h2>
 <ul>
-<li><strong>Turn the HTML themes on</strong>: <strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Engine &gt; HTML themes (beta)</strong>.</li>
+<li><strong>Turn the HTML themes on</strong>: <strong>Setup &gt; Frontend &gt; Themes &gt; Engine &gt; HTML themes (beta)</strong>.</li>
 <li><strong>Find the themes folder</strong>: the <code>themes</code> share on the network (<code>\\fliperos\themes</code>), or <code>~/themes</code> on the cabinet. Each theme is one folder in it.</li>
 <li><strong>To try it on a PC</strong> instead, use <strong>Web panel &gt; Setup &gt; Games &gt; Themes &gt; Theme simulator</strong>: it runs a theme with made-up games, and a controller under it (arrows, Enter for button 1, Backspace for button 2, Tab).</li>
 </ul>
@@ -5138,7 +5134,7 @@ function drawFlow(s) {
 <p>Each kind of screen also has fields of its own (the seats of the waiting room, the tiles of a disc), for a theme that wants to draw them better: see <a href="#Themes-link-party-and-physical-media">Link, party and physical media</a>.</p>
 <h2 id="Theme-tutorial-try-it-then-share-it">Try it, then share it</h2>
 <ul>
-<li><strong>On the cabinet</strong>: choose Pocket in <strong>Tab &gt; Frontend options &gt; Theme</strong> (left and right, then button 1), or in <strong>Setup &gt; Games &gt; Frontend &gt; Themes</strong>.</li>
+<li><strong>On the cabinet</strong>: choose Pocket in <strong>Tab &gt; Frontend options &gt; Theme</strong> (left and right, then button 1), or in <strong>Setup &gt; Frontend &gt; Themes</strong>.</li>
 <li><strong>In the theme simulator</strong>: pick Pocket. Its switches show the cases you cannot easily make on purpose: games without pictures, a vertical monitor, another cabinet on the network, each FliperOS screen.</li>
 <li><strong>To share it</strong>, zip the <code>pocket</code> folder (right-click, compress), or run <code>/opt/fliperos/bin/fliperos-theme pack ~/themes/pocket</code> on the cabinet, which also checks it the way the installer does. Anyone installs it by dropping the zip in their <code>themes</code> folder.</li>
 </ul>
@@ -5173,7 +5169,7 @@ function drawFlow(s) {
 </tr>
 <tr>
 <td>A complete theme to learn from</td>
-<td>Esqueleto: copy it in <strong>Setup &gt; Games &gt; Frontend &gt; Themes &gt; Copy a theme to make your own</strong> and read its <code>README.md</code>, a tour with recipes</td>
+<td>Esqueleto: copy it in <strong>Setup &gt; Frontend &gt; Themes &gt; Copy a theme to make your own</strong> and read its <code>README.md</code>, a tour with recipes</td>
 </tr>
 <tr>
 <td>Claude to write it with you</td>
@@ -5625,7 +5621,7 @@ function drawFlow(s) {
 </ol>
 <p><strong>Restore the backup</strong> writes the old firmware back.</p>
 <h2 id="Physical-media-boot-from-media">Boot from media</h2>
-<p><strong>Setup &gt; Games &gt; Frontend &gt; Boot from media</strong> makes the cabinet start on a drive or the cartridge reader, like a console:</p>
+<p><strong>Setup &gt; Frontend &gt; Boot from media</strong> makes the cabinet start on a drive or the cartridge reader, like a console:</p>
 <p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/anim/media-boot-disc.webp" width="320" alt="Boot from a disc"> <img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/anim/media-boot-cart.webp" width="320" alt="Boot from a cartridge"></p>
 <ul>
 <li><strong>A drive:</strong> with no disc, the screen shows the drive and a disc floating below the slot, with <strong>NO DISC</strong>. When a disc goes in, it slides into the slot, the slot turns green and the disc is read. The card then waits for PLAY.</li>
@@ -5644,9 +5640,9 @@ function drawFlow(s) {
 </ul>
 <p>See also: <a href="#FliperOS-frontend">FliperOS frontend</a>, <a href="#DIY-hardware-cartridge-reader-open-source-cartridge-reader">DIY hardware</a>.</p>
 <h1 id="Attract-Mode-Plus">Attract-Mode Plus</h1>
-<p><a href="https://github.com/oomek/attractplus">Attract-Mode Plus</a> is an optional frontend, with the <a href="https://github.com/zpaolo11x/Arcadeflow">Arcadeflow</a> theme. Pick it in <strong>Setup &gt; Games &gt; Frontend</strong>: it comes from the FliperOS repository inside the image, and the Setup sets up every games folder in it.</p>
+<p><a href="https://github.com/oomek/attractplus">Attract-Mode Plus</a> is an optional frontend, with the <a href="https://github.com/zpaolo11x/Arcadeflow">Arcadeflow</a> theme. Pick it in <strong>Setup &gt; Frontend</strong>: it comes from the FliperOS repository inside the image, and the Setup sets up every games folder in it.</p>
 <h2 id="Attract-Mode-Plus-setting-it-up">Setting it up</h2>
-<p>Picking it in <strong>Setup &gt; Games &gt; Frontend</strong> makes, for each folder with games:</p>
+<p>Picking it in <strong>Setup &gt; Frontend</strong> makes, for each folder with games:</p>
 <ul>
 <li>an <strong>emulator</strong> (<code>~/.attract/emulators/&lt;name&gt;.cfg</code>): the command that opens the game, and where its art is;</li>
 <li>a <strong>display</strong> in <code>~/.attract/config/displays.cfg</code>;</li>
@@ -5655,7 +5651,7 @@ function drawFlow(s) {
 <p>A folder that gets its first games later gets its emulator and display by itself, the next time Attract-Mode Plus opens.</p>
 <p>Every display also gets the <strong>default filters</strong>: All Games, Most Played (the 25 most played), by genre (Driving, Fighting, Shooting…), by manufacturer (© Capcom, © SNK, © Sega…) and by release year. A display with filters of its own is left as it is.</p>
 <h2 id="Attract-Mode-Plus-arcadeflow">Arcadeflow</h2>
-<p>Arcadeflow is the default theme. Its license doesn't allow shipping it, so <strong>Setup &gt; Games &gt; Frontend</strong> downloads version 17.7 from its GitHub (55 MB) when you pick Attract-Mode Plus.</p>
+<p>Arcadeflow is the default theme. Its license doesn't allow shipping it, so <strong>Setup &gt; Frontend</strong> downloads version 17.7 from its GitHub (55 MB) when you pick Attract-Mode Plus.</p>
 <ul>
 <li><strong>Every display uses it by default.</strong> A display you put on another layout (Attract-Mode's menu, <strong>Tab &gt; Displays</strong>) stays there.</li>
 <li><strong>On a 15 kHz tube</strong> (320x240) turn on <strong>Small screen</strong> and <strong>Low Spec mode</strong> in its options, or go back to Basic if the text is too small: Arcadeflow is drawn for high-resolution screens and uses shaders on every frame.</li>
@@ -5671,7 +5667,7 @@ function drawFlow(s) {
 <li><strong>Setup &gt; Games &gt; Scraper</strong>, for every folder, with names and descriptions from a site, plus the art (<a href="#Scraper">Scraper</a>).</li>
 </ul>
 <p>Each one rewrites the lists it works on, so whichever ran last wins; the art is kept either way.</p>
-<p><strong>New games in a folder.</strong> Each time Attract-Mode Plus opens (and in <strong>Setup &gt; Games &gt; Frontend</strong>, <strong>Folders</strong> and <strong>AttractPlus ROM List</strong>), FliperOS brings the romlists up to date: a new file goes in under its file name, and a game whose file is gone leaves. A file still being copied (<code>.part</code>) enters when the copy ends. An arcade list with real names is only redone by <strong>AttractPlus ROM List</strong>.</p>
+<p><strong>New games in a folder.</strong> Each time Attract-Mode Plus opens (and in <strong>Setup &gt; Frontend</strong>, <strong>Folders</strong> and <strong>AttractPlus ROM List</strong>), FliperOS brings the romlists up to date: a new file goes in under its file name, and a game whose file is gone leaves. A file still being copied (<code>.part</code>) enters when the copy ends. An arcade list with real names is only redone by <strong>AttractPlus ROM List</strong>.</p>
 <p>To rebuild a list yourself:</p>
 <ul>
 <li><strong>Setup &gt; Games &gt; AttractPlus ROM List</strong> or <strong>Scraper</strong>;</li>
@@ -5741,10 +5737,10 @@ system               arcade
 </ul>
 <p>See also: <a href="#Frontends">Frontends</a>, <a href="#Adding-games">Adding games</a>, <a href="#Scraper">Scraper</a>.</p>
 <h1 id="ES-DE-and-Pegasus">ES-DE and Pegasus</h1>
-<p><strong>EmulationStation (ES-DE)</strong> and <strong>Pegasus</strong> are optional frontends. They aren't in the image: the first time you pick one in <strong>Setup &gt; Games &gt; Frontend</strong>, the cabinet builds it, with FliperOS's patches and a theme made for 240 lines.</p>
+<p><strong>EmulationStation (ES-DE)</strong> and <strong>Pegasus</strong> are optional frontends. They aren't in the image: the first time you pick one in <strong>Setup &gt; Frontend</strong>, the cabinet builds it, with FliperOS's patches and a theme made for 240 lines.</p>
 <h2 id="ES-DE-and-Pegasus-installing">Installing</h2>
 <ol>
-<li>Pick ES-DE (EmulationStation) or Pegasus in <strong>Setup &gt; Games &gt; Frontend</strong>.</li>
+<li>Pick ES-DE (EmulationStation) or Pegasus in <strong>Setup &gt; Frontend</strong>.</li>
 <li>The Setup says it will be built on this machine and asks. It needs the internet and about 4 GB free.</li>
 <li>It installs the build tools, downloads the official source at the pinned version, applies FliperOS's patches, compiles, installs the package and removes the build tools it added.</li>
 </ol>
@@ -5774,7 +5770,7 @@ system               arcade
 <p>In a wide-pixel mode (640x240 on a 4:3 tube), ES-DE draws at 320x240 and stretches it twice across, so text and pictures keep their shape on the tube, as the emulators do.</p>
 <h2 id="ES-DE-and-Pegasus-es-de">ES-DE</h2>
 <ul>
-<li><strong>Systems:</strong> the Setup writes every games folder to <code>~/ES-DE/custom_systems/es_systems.xml</code> (folder, extensions, command, theme). Pick ES-DE again in <strong>Setup &gt; Games &gt; Frontend</strong> whenever a folder gets its first games.</li>
+<li><strong>Systems:</strong> the Setup writes every games folder to <code>~/ES-DE/custom_systems/es_systems.xml</code> (folder, extensions, command, theme). Pick ES-DE again in <strong>Setup &gt; Frontend</strong> whenever a folder gets its first games.</li>
 <li><strong>New games</strong> in a folder that is already a system show the next time ES-DE opens, or at once with <strong>Main menu &gt; Utilities &gt; Rescan ROM directory</strong>.</li>
 <li><strong>Names:</strong> in the arcade systems (<code>mame</code>, <code>model2</code>, <code>model3</code>, the RetroArch MAME cores) ES-DE shows each MAME set's full name from its own list. Everything else shows the file name until it is scraped: <strong>Setup &gt; Games &gt; Scraper</strong> writes names, descriptions and art to <code>~/ES-DE/gamelists/&lt;system&gt;/gamelist.xml</code>. ES-DE's own scraper (<strong>Main menu &gt; Scraper</strong>) works too, and saves to the same places.</li>
 <li><strong>Art:</strong> ES-DE reads it from <code>~/media/.es-de/&lt;system&gt;/&lt;type&gt;</code>, where each type is a link to the right folder in <code>~/media</code>. With <code>~/media</code> on a FAT, exFAT or NTFS disk (no links there), the same folders live in <code>~/.local/share/fliperos/media-links/.es-de</code> and ES-DE's <code>MediaDirectory</code> points there.</li>
@@ -5823,7 +5819,7 @@ system               arcade
 <li><code>&lt;theme&gt;</code> is the system's folder in the themes, which gives its logo and background.</li>
 <li>A system can have more than one <code>&lt;command&gt;</code>, with different labels: ES-DE lets you pick one per game (<strong>Edit this game's metadata &gt; Alternative emulator</strong>).</li>
 </ul>
-<p><strong>Setup &gt; Games &gt; Frontend rewrites the whole <code>es_systems.xml</code></strong> every time ES-DE is picked, so a system added by hand disappears. Keep a copy of your blocks and paste them back afterwards.</p>
+<p><strong>Setup &gt; Frontend rewrites the whole <code>es_systems.xml</code></strong> every time ES-DE is picked, so a system added by hand disappears. Keep a copy of your blocks and paste them back afterwards.</p>
 <h2 id="ES-DE-and-Pegasus-pegasus">Pegasus</h2>
 <ul>
 <li><strong>Folders:</strong> the list is <code>~/.config/pegasus-frontend/game_dirs.txt</code>, which the Setup rewrites with the folders it knows; add your own folders again after using it.</li>
@@ -6867,7 +6863,7 @@ launch: /opt/fliperos/bin/fliperos-x11-run myemu-run &quot;{file.path}&quot;
 </tr>
 <tr>
 <td><strong>ES-DE</strong>, <strong>Pegasus</strong></td>
-<td>Pick the frontend again in <strong>Setup &gt; Games &gt; Frontend</strong> when a folder gets its first games</td>
+<td>Pick the frontend again in <strong>Setup &gt; Frontend</strong> when a folder gets its first games</td>
 </tr>
 </tbody>
 </table>
@@ -6937,7 +6933,7 @@ Each frontend opens a game with one command, through FliperOS's wrappers: <code>
 <p>An emulator FliperOS doesn't ship, opened from every frontend in four steps: <a href="#Adding-an-emulator">Adding an emulator</a>.</p>
 <h2 id="Adding-games-quick-checks">Quick checks</h2>
 <ul>
-<li><strong>The system doesn't show up:</strong> the folder must have at least one game file, and ES-DE or Pegasus must be picked again in <strong>Setup &gt; Games &gt; Frontend</strong>.</li>
+<li><strong>The system doesn't show up:</strong> the folder must have at least one game file, and ES-DE or Pegasus must be picked again in <strong>Setup &gt; Frontend</strong>.</li>
 <li><strong>The game doesn't open:</strong> its log is in the web panel's <strong>System &gt; Processes and logs</strong>, or in <code>/opt/fliperos/logs</code>; with debug mode on (<strong>Setup &gt; System &gt; Debug mode</strong>) the emulator's output shows on the screen. Try the same command in the console (<strong>Exit to shell</strong> in the FliperOS menu).</li>
 <li><strong>A BIOS is missing:</strong> <strong>Setup &gt; Games &gt; Downloader &gt; Download BIOS &gt; See the list</strong> says which (<a href="#BIOS">BIOS</a>).</li>
 <li><strong>No artwork:</strong> check the name (exactly the ROM's, without the extension, case included) and the folder (the games folder's name inside the type).</li>
@@ -7700,7 +7696,7 @@ myemu-run           320x240@60      640x480@60
 </code></pre>
 <p>Without a line, the program gets 320x240@60. Use 640x240 at 15 kHz for systems that draw 448 or 480 lines, and the system's own refresh rate when it isn't 60 Hz (Model 2 and 3: 57.524).</p>
 <h2 id="Adding-an-emulator-step-4-one-folder-and-the-command-in-each-frontend">Step 4: one folder and the command in each frontend</h2>
-<p>Create the game folder, for example <code>~/roms/myemu</code>. <strong>Setup &gt; Games &gt; Frontend</strong> only creates the systems FliperOS knows, so a new emulator is added by hand in each frontend you use. The command is the same everywhere; only the placeholders change:</p>
+<p>Create the game folder, for example <code>~/roms/myemu</code>. <strong>Setup &gt; Frontend</strong> only creates the systems FliperOS knows, so a new emulator is added by hand in each frontend you use. The command is the same everywhere; only the placeholders change:</p>
 <table>
 <thead>
 <tr>
@@ -7760,7 +7756,7 @@ launch: /opt/fliperos/bin/fliperos-x11-run myemu-run &quot;{file.path}&quot;
 <li><strong>ES-DE:</strong> use the <code>&lt;platform&gt;</code> the scraper should search as (<a href="#ES-DE-and-Pegasus-a-system-by-hand">ES-DE and Pegasus</a>).</li>
 <li><strong>Pegasus:</strong> add the folder to <code>~/.config/pegasus-frontend/game_dirs.txt</code>.</li>
 </ul>
-<p><strong>What the Setup keeps and what it rewrites.</strong> A <code>.cfg</code> you created yourself, without the <code># Criado pelo FliperOS Setup</code> line, is never touched, and neither is a <code>metadata.pegasus.txt</code> that already exists. <strong>Setup &gt; Games &gt; Frontend</strong> does rewrite ES-DE's <code>es_systems.xml</code> and Pegasus's <code>game_dirs.txt</code> with only the folders it knows, so add your system again after using it.</p>
+<p><strong>What the Setup keeps and what it rewrites.</strong> A <code>.cfg</code> you created yourself, without the <code># Criado pelo FliperOS Setup</code> line, is never touched, and neither is a <code>metadata.pegasus.txt</code> that already exists. <strong>Setup &gt; Frontend</strong> does rewrite ES-DE's <code>es_systems.xml</code> and Pegasus's <code>game_dirs.txt</code> with only the folders it knows, so add your system again after using it.</p>
 <h2 id="Adding-an-emulator-how-it-works">How it works</h2>
 <ul>
 <li>The wrappers are <code>fliperos-x11-run</code> (its own Xorg, with the Switchres mode, for that program alone) and <code>fliperos-kms-run</code> (straight on the console). They also bring the flicker filter and on-screen menu, the controls, the marquee, the achievements and the cloud backup, so a game opened through them gets everything the shipped emulators get (<a href="#Emulators">Emulators</a>).</li>
@@ -8824,7 +8820,7 @@ media=DVD
 <p><a href="https://github.com/vornoff/neogeo-launcher">Neo Geo Launcher</a> (by vornoff, MIT) runs Neo Geo games with their 68000 code <strong>recompiled to native code</strong>; the video and sound chips are still emulated. It plays the cartridge games (home AES and arcade MVS) and the Neo Geo CD. Its games go in <strong><code>~/roms/neogeolauncher</code></strong>: MAME or FBNeo <code>.zip</code> sets (<code>mslug.zip</code>, <code>kof98.zip</code>...) and <code>.neo</code> files for the cartridges, <code>.chd</code> or <code>.cue</code> (with its <code>.bin</code>) for the CDs. FliperOS's other Neo Geo folders (the FBNeo and MAME ones) stay as they are.</p>
 <ul>
 <li><strong>It installs itself.</strong> It does not come in the image. The <code>neogeolauncher</code> folder exists from the installation; when the first game is in it and you open it in the frontend, a bar installs it (the official AppImage, in a FliperOS package) and the game opens. By hand: <strong>Setup &gt; Games &gt; Emulators &amp; Games &gt; Neo Geo Launcher</strong>. It is a system of its own in every frontend (Neo Geo).</li>
-<li><strong>It is also a frontend.</strong> Its library has filters, favourites, play time and ten save slots per game: <strong>Setup &gt; Games &gt; Frontend &gt; Neo Geo Launcher</strong> opens it at boot (it lists only the games of its folder). <strong>Start</strong> opens its menu; <strong>Quit launcher</strong> goes back to the FliperOS menu.</li>
+<li><strong>It is also a frontend.</strong> Its library has filters, favourites, play time and ten save slots per game: <strong>Setup &gt; Frontend &gt; Neo Geo Launcher</strong> opens it at boot (it lists only the games of its folder). <strong>Start</strong> opens its menu; <strong>Quit launcher</strong> goes back to the FliperOS menu.</li>
 <li><strong>First run of each game.</strong> The first time a game opens, it plays in the interpreter while the launcher translates it to C and compiles it in the background (python3 and gcc come with the package); the next time it is native. <em>Translate all games</em> in its main menu does them all at once. The translations live in <code>~/.cache/neogeo-launcher</code>.</li>
 <li><strong>Updates.</strong> The project releases a new version almost every day, so what runs is a copy of the AppImage in <code>~/.local/share/fliperos-neogeo-launcher</code>, which three things bring up to date: its own <strong>Main menu &gt; Updates</strong> (it replaces that copy in place), FliperOS once a day in the background after it closes (<code>neogeo_launcher_update=0</code> in <code>/etc/fliperos/fliperos.conf</code> turns that off; <code>fliperos-neogeo-launcher update</code> does it now), and <strong>Setup &gt; Games &gt; Emulators &amp; Games</strong>, which shows the newest release and brings it. A FliperOS update that carries a newer package replaces the copy only when the package is newer than it.</li>
 <li><strong>Art and videos.</strong> The folder is scraped like MAME's: the Arcade Database brings the screen, marquee, flyer and info by set name, and the MAME art packs by torrent (Setup &gt; Games &gt; Scraper &gt; Art packs by torrent: <em>Arcade videos (MAME)</em> and <em>Arcade logos (MAME)</em>) fill it too.</li>
@@ -8845,7 +8841,7 @@ media=DVD
 <p><a href="https://www.fightcade.com">Fightcade 2</a> is online arcade and console matches, with rollback. It is closed-source freeware with no clear permission to redistribute, so <strong>it isn't in the image</strong>: the Setup downloads it from its site.</p>
 <p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/gui/extras.webp" width="480" alt="Setup > Games &gt; Extras with Wine"&gt;</p>
 <h2 id="Fightcade-2-installing">Installing</h2>
-<p><strong>Setup &gt; Games &gt; Emulators &amp; Games &gt; Fightcade 2</strong>, or pick it in <strong>Setup &gt; Games &gt; Frontend</strong>, where it shows as <em>Fightcade 2 (not installed)</em>. The Setup downloads the official Linux package (about 160 MB) with a progress bar, and Wine, which its emulators need.</p>
+<p><strong>Setup &gt; Games &gt; Emulators &amp; Games &gt; Fightcade 2</strong>, or pick it in <strong>Setup &gt; Frontend</strong>, where it shows as <em>Fightcade 2 (not installed)</em>. The Setup downloads the official Linux package (about 160 MB) with a progress bar, and Wine, which its emulators need.</p>
 <p>Once installed it can be the boot launcher, and it shows in the desktop's <strong>Games &gt; Fightcade 2</strong>. Choosing it again in Emulators &amp; Games downloads it again on top, which repairs it: the ROMs and settings stay.</p>
 <h2 id="Fightcade-2-roms">ROMs</h2>
 <p>The ROMs are Fightcade's own sets, in <code>~/roms/fightcade</code>, one folder per emulator:</p>
@@ -38362,7 +38358,7 @@ More players than one cabinet has controls, on 2 to 4 cabinets: RetroArch's net 
 <h2 id="Matchmaker-opening-it">Opening it</h2>
 <ul>
 <li><strong>Start Matchmaker</strong> in the FliperOS menu (the menu the Setup opens on), right after Start frontend. It goes back to that menu when it closes.</li>
-<li>Or make it the frontend in <strong>Setup &gt; Games &gt; Frontend</strong>, like Fightcade and the others: then it is what opens at boot.</li>
+<li>Or make it the frontend in <strong>Setup &gt; Frontend</strong>, like Fightcade and the others: then it is what opens at boot.</li>
 </ul>
 <p>It is the same program as the FliperOS frontend, opened in its Matchmaker mode: the choice in the Setup only sets which of the two you land on. From the frontend, the <strong>ONLINE</strong> tile and a held radar notice switch to the Matchmaker inside the same program, without starting another one: the game lists are already read, and after the first time the Matchmaker stays ready in the background (only the connection to the server is made again).</p>
 <p>It needs update 124 or the 0.31 ISO, and the internet. When it opens it checks the internet and the server; without one of them it says so, with TRY AGAIN and BACK.</p>
@@ -39755,7 +39751,7 @@ docker run --rm -v &quot;${PWD}:/w&quot; -w /w fliperos-tests python3 tests/test
 </tbody>
 </table>
 <h3 id="Architecture-from-the-boot-to-the-launcher">From the boot to the launcher</h3>
-<p><code>fliperos-tty1</code> is the only entry point. At boot it runs <code>fliperos-session</code> with no argument, which opens the launcher chosen in <strong>Setup &gt; Games &gt; Frontend</strong> (<code>/etc/fliperos/session</code>); when that closes, it enters the menu loop.</p>
+<p><code>fliperos-tty1</code> is the only entry point. At boot it runs <code>fliperos-session</code> with no argument, which opens the launcher chosen in <strong>Setup &gt; Frontend</strong> (<code>/etc/fliperos/session</code>); when that closes, it enters the menu loop.</p>
 <p>In the loop the Setup never opens anything itself: <strong>Start frontend</strong> and <strong>Start desktop</strong> write the launcher's name to <code>/run/fliperos/launch</code> and exit with code 20, and <code>fliperos-tty1</code> then calls <code>fliperos-session &lt;name&gt;</code> from the login shell, where tty1 is the controlling terminal (<a href="#Installed-system">Installed system</a> explains why). <code>fliperos-menu</code> is the same loop without the boot part.</p>
 <p><code>fliperos-session</code> looks the name up in <code>/etc/fliperos/sessions.conf</code> (and in <code>sessions.custom.conf</code>, the frontends you registered), one launcher per line as <code>name|backend|binary|package|description</code>. The backend decides how it opens:</p>
 <ul>
