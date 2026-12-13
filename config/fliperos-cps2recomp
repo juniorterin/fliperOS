@@ -137,7 +137,8 @@ runs() {
   for f in "$1"/*; do
     id=${f##*/}
     [[ -f $f && -x $f && $id != cps2recomp-launcher && $id != *.* ]] || continue
-    timeout 10 "$f" --help 2> /dev/null | grep -q 'the ROM set (' && return 0
+    # O --help sai na saida de erro.
+    grep -q 'the ROM set (' <<< "$(timeout 10 "$f" --help 2>&1)" && return 0
     return 1
   done
   return 1
@@ -207,7 +208,7 @@ sets() {
   local key cache=$app/sets.tsv f id set tmp
   [[ -x $launcher ]] || return 1
   key="# $(folder_version "$dir") $(stat -c '%Y' -- "$launcher" 2> /dev/null)"
-  if [[ $(head -n 1 "$cache" 2> /dev/null) == "$key" ]]; then
+  if [[ $(head -n 1 "$cache" 2> /dev/null) == "$key" && -n $(sed -n 2p "$cache") ]]; then
     tail -n +2 "$cache"
     return 0
   fi
@@ -218,10 +219,15 @@ sets() {
     for f in "$dir"/*; do
       id=${f##*/}
       [[ -f $f && -x $f && $id != cps2recomp-launcher && $id != *.* ]] || continue
-      set=$(timeout 10 "$f" --help 2> /dev/null | sed -n 's/.*--rom PATH.*the ROM set (\([a-z0-9_]*\)).*/\1/p' | head -n 1)
+      set=$(timeout 10 "$f" --help 2>&1 | sed -n 's/.*--rom PATH.*the ROM set (\([a-z0-9_]*\)).*/\1/p' | head -n 1)
       [[ -n $set ]] && printf '%s\t%s\n' "$set" "$id"
     done
   } | awk -F'\t' '!seen[$1]++' > "$tmp.main"
+  # Nenhum set: nada vai para o cache (na proxima vez tenta de novo).
+  if [[ ! -s $tmp.main ]]; then
+    rm -f -- "$tmp.main"
+    return 0
+  fi
   # O pai de cada set (o zip que leva os arquivos do clone num acervo merged), se o
   # GroovyMAME o conhece e ele nao e o set de outro programa.
   : > "$tmp.parents"

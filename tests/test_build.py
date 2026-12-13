@@ -4002,7 +4002,7 @@ class NeoGeoLauncherTests(unittest.TestCase):
 
 def fake_cps2recomp(folder, version, games=None):
     """Uma pasta CPS2Recomp de mentira: o launcher imprime os argumentos; cada jogo responde o --help com o set dele
-    (como os de verdade: "the ROM set (sfa2u)"); o SOURCE.txt diz a versao."""
+    na saida de erro (como os de verdade: "the ROM set (sfa2u)"); o SOURCE.txt diz a versao."""
     games = {'sfa2': 'sfa2u', 'vampire_savior': 'vsavj', 'vsav_definitive': 'vsavj'} if games is None else games
     folder.mkdir(parents=True, exist_ok=True)
     (folder / 'cps2recomp-launcher').write_text('#!/bin/sh\necho "launcher $*"\n')
