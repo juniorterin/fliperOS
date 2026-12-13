@@ -109,6 +109,13 @@ if [[ -z $mode ]]; then
     esac
   fi
   mode=$(awk -v p="$name" -v c="$column" '!/^[[:space:]]*#/ && $1 == p { print $c; exit }' "$MODES" 2> /dev/null)
+  # Sem argumento (sem jogo), a linha NOME:library, se a tabela tiver: a
+  # biblioteca de um launcher (Neo Geo Launcher, CPS-2 Recomp) e uma pagina de
+  # desktop, que no modo do jogo (224 linhas) saia enorme e cortada.
+  if (($# == 1)); then
+    library=$(awk -v p="$name:library" -v c="$column" '!/^[[:space:]]*#/ && $1 == p { print $c; exit }' "$MODES" 2> /dev/null)
+    [[ -n $library ]] && mode=$library
+  fi
   # Um jogo PAL do DuckStation (pelo nome: "(Europe)", "(Germany)"...) no
   # tubo de 15 kHz abre a 50 Hz, como na TV PAL: os 50 quadros num modo de
   # 60 Hz repetiam um a cada cinco, e o que pisca a cada quadro (sombras,

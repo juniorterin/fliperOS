@@ -18892,7 +18892,8 @@ class EmulatorModeTests(unittest.TestCase):
                                            'echo "SCREEN=${FLIPEROS_X11_SCREEN:-}"\n'
                                            'echo "FIT=${FLIPEROS_X11_FIT:-}"\n')
             for prog in ('flycast', 'dolphin-emu', 'pcsx2', 'pcsx2x6', 'myprog', 'hypseus',
-                         'fightcade', 'sm2-emu', 'keisho', 'fliperos-model3', 'duckstation', 'openbor'):
+                         'fightcade', 'sm2-emu', 'keisho', 'fliperos-model3', 'duckstation', 'openbor',
+                         'fliperos-cps2recomp', 'fliperos-neogeo-launcher'):
                 (bin_dir / prog).write_text('#!/bin/sh\n')
             for p in bin_dir.iterdir():
                 p.chmod(0o755)
@@ -19189,8 +19190,10 @@ echo "Switchres: Modeline \"${w}x${h}_60 ${khz}KHz 60.000000Hz\" $clock $w 664 7
             if line.strip() and not line.startswith('#'):
                 height = int(line.split()[1].split('x')[1].split('@')[0])
                 # So o Fightcade (a sala de jogos e uma pagina de desktop) e o Odin (a janela
-                # dele tem minimo de 640x480: a 15 kHz abre em 480i).
-                self.assertLessEqual(height, 480 if line.split()[0] in ('fightcade', 'fliperos-odin', 'odin', 'fliperos-chihiro', 'xemu-chihiro') else 240, line)
+                # dele tem minimo de 640x480: a 15 kHz abre em 480i), e a biblioteca
+                # dos launchers dos recomps (NOME:library, sem jogo).
+                self.assertLessEqual(height, 480 if line.split()[0] in ('fightcade', 'fliperos-odin', 'odin', 'fliperos-chihiro', 'xemu-chihiro')
+                                     or line.split()[0].endswith(':library') else 240, line)
         out = self.run_x11(['fliperos-model3', 'game.zip']).stdout
         self.assertIn('MODE=640 240 57.524', out)
         self.assertIn('MODE=496 384 57.524', self.run_x11(['fliperos-model3'], frequency='31k').stdout)
@@ -19266,6 +19269,14 @@ echo "Switchres: Modeline \"${w}x${h}_60 ${khz}KHz 60.000000Hz\" $clock $w 664 7
             self.assertIn('MODE=' + mode, out, freq)
             self.assertNotIn('-nocursor', out)
         self.assertIn('-nocursor', self.run_x11(['myprog']).stdout)
+
+    def test_a_recomp_launcher_without_a_game_opens_its_library_at_480_lines(self):
+        # A biblioteca e uma pagina de desktop: no modo do jogo (224 linhas)
+        # saia enorme e cortada no tubo. Com o jogo, o modo da placa.
+        for prog, game_mode in (('fliperos-cps2recomp', '384 224 59.637'), ('fliperos-neogeo-launcher', '320 224 60')):
+            for freq in ('15k', '31k'):
+                self.assertIn('MODE=640 480 60', self.run_x11([prog], frequency=freq).stdout, (prog, freq))
+            self.assertIn('MODE=' + game_mode, self.run_x11([prog, '/roms/game.zip'], frequency='15k').stdout, prog)
 
     def test_other_monitors_keep_480(self):
         out = self.run_x11(['flycast'], frequency='31k').stdout
