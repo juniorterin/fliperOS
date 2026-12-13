@@ -734,7 +734,20 @@ class Backend:
                 "flow": self.flow.snapshot(), "media": self.flow.devices_state(), "link": self.flow.link_state(),
                 # (a primeira vez que o frontend abre: o Frontend controls antes do guia)
                 "controls_first": self.part != "matchmaker" and not self.controls.controls_seen,
-                "controls": self.controls.snapshot(), "radar": self.sonar.state()}
+                "controls": self.controls.snapshot(), "radar": self.sonar.state(),
+                "intro": self.intro_call({"op": "state"})}
+
+    # ── Tab > Frontend options > INTRO VIDEO (gui/feintro.py) ──
+    def intro_call(self, a):
+        """state: a escolha (off, random ou o video), o valor da linha e se o
+        tema tem o proprio video; step {d}: a proxima ou a anterior, gravada
+        no fliperos.conf pelo Setup (o mesmo do Setup > Frontend > Intro video)."""
+        import feintro
+        if a.get("op") == "step":
+            d = -1 if a.get("d") == -1 else 1
+            choice = feintro.step(feintro.current(), d)
+            feintro.save(choice, wait=True)
+        return feintro.state(self.part, tool=self.themes, web=True)
 
     # ── Tab > Frontend options > Frontend sounds (o do frontend classico) ──
     SOUND_KEYS = ("move", "enter", "back", "open", "close", "alert", "music", "music_volume", "music_pause",
@@ -1314,7 +1327,8 @@ class Backend:
     STORE_MAX = 64 << 10           # settings e state, em JSON
     LOG_PER_MINUTE = 120
     NEED_PRESS = {"launch", "edit", "hide", "frontend", "theme", "exit"}
-    NEED_PRESS_OPS = {"link": ("host", "join"), "radar": ("answer", "play"), "media": ("open",), "sounds": ("apply", "pick", "play_file", "reset", "volume")}
+    NEED_PRESS_OPS = {"link": ("host", "join"), "radar": ("answer", "play"), "media": ("open",), "sounds": ("apply", "pick", "play_file", "reset", "volume"),
+                      "intro": ("step",)}
     # Onde o cursor esta e os filtros de cada sistema: o tema guarda sozinho.
     FRONTEND_FREE = {"category", "game", "positions", "filters", "control_filters", "mode"}
 
@@ -1381,6 +1395,8 @@ class Backend:
             return True
         if call == "sounds":
             return self.sounds_call(a)
+        if call == "intro":
+            return self.intro_call(a)
         if call == "favourite":
             g = self.find(a.get("id", ""))
             if not g:

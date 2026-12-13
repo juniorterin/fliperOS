@@ -133,6 +133,12 @@ if [[ $_name != game && -x $INTRO ]] &&
   sdl=()
   kms_sdl=${FLIPEROS_SDL2_KMS:-/usr/local/lib/fliperos/sdl2-kms}
   [[ -f $kms_sdl/libSDL2-2.0.so.0 ]] && sdl=("LD_LIBRARY_PATH=$kms_sdl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
+  # A parte do tema que vai abrir: um tema em HTML com o proprio video (o
+  # "intro" do theme.json) toca o dele no lugar do da pasta.
+  case $_name in
+    fliperos | physical) sdl+=(FLIPEROS_INTRO_PART=frontend) ;;
+    matchmaker) sdl+=(FLIPEROS_INTRO_PART=matchmaker) ;;
+  esac
   intro_log=$LOGS/fliperos-intro.log
   { : >> "$intro_log"; } 2> /dev/null || intro_log=/dev/null
   env "${sdl[@]}" SDL_VIDEODRIVER=kmsdrm SDL_AUDIODRIVER=alsa "$INTRO" >> "$intro_log" 2>&1 || true

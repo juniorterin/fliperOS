@@ -3751,6 +3751,8 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <li>The video fills the screen without stretching, with black bars where its shape differs from the screen's.</li>
 <li>Any key or button skips it.</li>
 <li>The same three settings are in the web panel, under Setup &gt; Frontend.</li>
+<li>In the FliperOS frontend, <strong>Tab &gt; Frontend options &gt; INTRO VIDEO</strong> (right under FRONTEND SOUNDS) goes through Off, Random and each video of the folder with left and right.</li>
+<li>An HTML theme can bring its own intro video (the <code>intro</code> field of its <code>theme.json</code>, see <a href="#Themes">Themes</a>). While that theme is in use and the intro video is on, the theme's video plays instead of the folder's, and the INTRO VIDEO row says THEME.</li>
 </ul>
 <h2 id="Frontends-marquee-and-led-displays">Marquee and LED displays</h2>
 <p><a id="Frontends-pixelcade-marquee"></a><strong>Pixelcade marquee:</strong> the Pixelcade LED or LCD marquee follows the game you pick and open: <a href="#Pixelcade">Pixelcade</a>.</p>
@@ -4135,6 +4137,7 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
   &quot;sounds&quot;: { &quot;move&quot;: &quot;snd/move.wav&quot; },
   &quot;music&quot;: [&quot;music/a.ogg&quot;],
   &quot;music_loop&quot;: false,
+  &quot;intro&quot;: &quot;intro.mp4&quot;,
   &quot;preview&quot;: &quot;preview.png&quot;,
   &quot;description&quot;: { &quot;en&quot;: &quot;Bright and loud.&quot;, &quot;pt&quot;: &quot;Claro e barulhento.&quot; }
 }
@@ -4182,6 +4185,10 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <tr>
 <td><code>music_loop</code></td>
 <td><code>true</code>: the track that starts plays over and over (a theme with one looping song), and the <code>music</code> event, the NOW PLAYING bar, comes only once, not each time it starts again. Default <code>false</code>: one track after another, NOW PLAYING for each.</td>
+</tr>
+<tr>
+<td><code>intro</code></td>
+<td>The theme's intro video (WebM or MP4). When the <strong>Intro video</strong> is on (Setup &gt; Frontend, or <strong>Tab &gt; Frontend options &gt; INTRO VIDEO</strong>), this video plays before the frontend opens, instead of the one from the <code>media/fliperos-intro</code> folder. The INTRO VIDEO row then says THEME. Any button skips it.</td>
 </tr>
 <tr>
 <td><code>preview</code></td>

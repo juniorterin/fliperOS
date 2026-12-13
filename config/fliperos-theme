@@ -8,7 +8,12 @@ Um tema e uma pasta com um theme.json na raiz:
    "parts": {"frontend": "frontend/index.html"},
    "screen": "320x240" | "native", "vertical": false,
    "sounds": {"move": "snd/move.wav", ...}, "music": ["music/a.ogg"], "music_loop": false,
+   "intro": "intro.mp4",
    "preview": "preview.png", "description": {"pt": "...", "en": "..."}}
+
+"intro" e o video de abertura do tema (webm ou mp4): com o Intro video ligado
+(Setup > Frontend, Tab > Frontend options), toca antes do frontend no lugar do
+da pasta da pessoa (gui/feintro.py).
 
 So o id, o nome, a api e pelo menos uma parte sao obrigatorios. A parte que
 o tema nao traz vem do tema padrao (fliperos).
@@ -267,6 +272,15 @@ def validate(data, exists, reserved=True):
     music_loop = data.get("music_loop", False)
     if not isinstance(music_loop, bool):
         raise Bad("field", "music_loop (true or false)")
+    # O video de abertura do tema (Setup > Frontend > Intro video, gui/feintro.py):
+    # com ele ligado, toca este no lugar do da pasta da pessoa.
+    intro = data.get("intro")
+    if intro is not None:
+        intro = clean_rel(intro)
+        if not intro or ext_of(intro) not in VIDEO_EXTS:
+            raise Bad("field", "intro (a video: %s)" % ", ".join(sorted(VIDEO_EXTS)))
+        if not exists(intro):
+            raise Bad("missing", intro)
     preview = data.get("preview")
     if preview is not None:
         preview = clean_rel(preview)
@@ -282,7 +296,7 @@ def validate(data, exists, reserved=True):
     text = lambda key, size: str(data.get(key, ""))[:size] if isinstance(data.get(key, ""), (str, int, float)) else ""
     return {"id": tid, "name": name.strip(), "version": text("version", 20), "author": text("author", 60),
             "api": api, "parts": out_parts, "screen": screen, "vertical": vertical, "sounds": out_sounds,
-            "music": out_music, "music_loop": music_loop, "preview": preview,
+            "music": out_music, "music_loop": music_loop, "intro": intro, "preview": preview,
             "description": {k[:5]: v[:500] for k, v in desc.items()}}
 
 

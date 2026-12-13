@@ -330,7 +330,7 @@ class ProgramTests(unittest.TestCase):
         mm = self.make()
         self.assertFalse(mm.commercial)
         self.assertEqual(mm.fe_options(), [fe.OPT_TRANSITION, fe.OPT_CLONES, fe.OPT_HIDDEN, fe.OPT_CONTROLS,
-                                           fe.OPT_SOUNDS, fe.OPT_POWER])
+                                           fe.OPT_SOUNDS, fe.OPT_INTRO, fe.OPT_POWER])
         mm.cursor = self.row_of(mm, "mame:garou", online=False)
         mm.act("tab")
         for _ in range(11):
@@ -351,9 +351,11 @@ class ProgramTests(unittest.TestCase):
         # The frontend itself keeps every row (the minutes per coin with the commercial mode on).
         plain = types.SimpleNamespace(commercial=True)
         plain.option_count = types.MethodType(fe.Frontend.option_count, plain)
-        self.assertEqual(fe.Frontend.fe_options(plain), list(range(fe.OPT_MODE, fe.OPT_COIN + 1)))
+        # (INTRO VIDEO right under FRONTEND SOUNDS)
+        under = lambda rows: rows[:rows.index(fe.OPT_SOUNDS) + 1] + [fe.OPT_INTRO] + rows[rows.index(fe.OPT_SOUNDS) + 1:]
+        self.assertEqual(fe.Frontend.fe_options(plain), under(list(range(fe.OPT_MODE, fe.OPT_COIN + 1))))
         plain.commercial = False
-        self.assertEqual(fe.Frontend.fe_options(plain), list(range(fe.OPT_MODE, fe.OPT_COIN)))
+        self.assertEqual(fe.Frontend.fe_options(plain), under(list(range(fe.OPT_MODE, fe.OPT_COIN))))
 
     def test_the_tab_has_a_matchmaker_options_area(self):
         fe = self.prog.fefront
@@ -394,7 +396,9 @@ class ProgramTests(unittest.TestCase):
         plain = types.SimpleNamespace(commercial=False)
         plain.option_count = types.MethodType(fe.Frontend.option_count, plain)
         plain.fe_options = types.MethodType(fe.Frontend.fe_options, plain)
-        self.assertEqual(fe.Frontend.tab_rows(plain), list(range(fe.OPT_COIN)))
+        rows = list(range(fe.OPT_COIN))
+        rows.insert(rows.index(fe.OPT_SOUNDS) + 1, fe.OPT_INTRO)
+        self.assertEqual(fe.Frontend.tab_rows(plain), rows)
 
     def test_the_player_picks_a_nickname_up_to_12(self):
         mm = self.make()

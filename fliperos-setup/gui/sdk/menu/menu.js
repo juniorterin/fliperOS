@@ -24,7 +24,7 @@
   const REPEATS = ["classify", "rename", "sndpick"];   // the screens where up/down repeat (the classic one's tick)
   const FIRST = 0.4;
   const COIN_MINUTES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 45, 50, 60];
-  const OPT = { clones: 7, folders: 8, hidden: 9, controls: 10, sounds: 11, power: 12, commercial: 13, coin: 14, tsounds: 15, theme: 16, radar: 17 };
+  const OPT = { clones: 7, folders: 8, hidden: 9, controls: 10, sounds: 11, power: 12, commercial: 13, coin: 14, tsounds: 15, theme: 16, radar: 17, intro: 18 };
   const EVENTS = ["move", "enter", "back", "open", "close", "alert"];
 
   let sdk = null, m = null, canvas = null, back = null, bg = null, done = null, repeat = {}, heard = null;
@@ -73,6 +73,8 @@
       // The SONAR (Tab > SONAR, and the game menu's ONLINE tile): FliperOS's online radar.
       radar_available: !!(boot.radar && boot.radar.available), radar_on: !!(boot.radar && boot.radar.on),
       online_tile: null,
+      // The intro video (Tab > INTRO VIDEO, gui/feintro.py): off, random or a video of the folder.
+      intro: boot.intro || { choice: "off", label: "OFF", theme: false },
       hidden_count: null, status: null, status_at: -9,
       result: { action: null, changed: {}, frontend: {}, refresh: false, keep: null, say: null },
       // The game menu (fliperos.menu.game): what the popup drawing reads.
@@ -530,6 +532,16 @@
       sdk.call("radar", { op: "answer", on: m.radar_on }).then(st => {
         if (st && sdk.boot) sdk.boot.radar = st;
         if (m && st) m.radar_on = !!st.on;
+      }).catch(() => {});
+    } else if (sel === OPT.intro && toggle) {
+      // (FliperOS saves it, as Setup > Frontend > Intro video; INTRO VIDEO OFF or its name)
+      sdk.call("intro", { op: "step", d: a === "left" ? -1 : 1 }).then(st => {
+        if (!st) return;
+        if (sdk.boot) sdk.boot.intro = st;
+        if (m) {
+          m.intro = st;
+          m.say(st.choice === "off" ? "INTRO VIDEO OFF" : "INTRO VIDEO: " + (st.theme ? "THEME" : st.label), 2.2);
+        }
       }).catch(() => {});
     } else if (sel === OPT.coin && (a === "left" || a === "right")) {
       const i = COIN_MINUTES.indexOf(m.coin_minutes) + (a === "right" ? 1 : -1);

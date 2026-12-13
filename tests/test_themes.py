@@ -821,7 +821,7 @@ class SonarTests(unittest.TestCase):
         self.assertIn('self.sonar.tick(now)', ui)
         self.assertIn('"radar": ("answer", "play")', ui)
         menu = (GUI / 'sdk/menu/menu.js').read_text()
-        self.assertIn('radar: 17 }', menu)
+        self.assertIn('radar: 17, intro: 18 }', menu)
         self.assertIn('else if (o === "onlinepick") V.draw_onlinepick(m, top, t);', menu)
         self.assertIn('sdk.call("radar", { op: "play", gid, ft })', menu)
         app = (GUI / 'themes/fliperos/frontend/app.js').read_text()

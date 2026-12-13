@@ -3283,10 +3283,14 @@ class LauncherTests(Base):
                       (ROOT / "config/web/setup.js").read_text())
 
     def test_intro_video_player_and_session(self):
-        # gui/fliperos-intro: o video escolhido, ou um ao acaso que nao repete o
-        # ultimo; cabe na tela sem esticar (4:3 no CRT, mesmo em 640x240).
+        # gui/feintro.py: o video escolhido, ou um ao acaso que nao repete o
+        # ultimo; a ordem do Tab (desligado, ao acaso, os da pasta) e o que
+        # vai para o --setting. gui/fliperos-intro: cabe na tela sem esticar
+        # (4:3 no CRT, mesmo em 640x240).
         import importlib.machinery
         import importlib.util
+        sys.path.insert(0, str(SETUP / "gui"))
+        import feintro
         loader = importlib.machinery.SourceFileLoader("fliperos_intro", str(SETUP / "gui" / "fliperos-intro"))
         spec = importlib.util.spec_from_loader("fliperos_intro", loader)
         intro = importlib.util.module_from_spec(spec)
@@ -3294,23 +3298,42 @@ class LauncherTests(Base):
         folder = self.env.dir / "intro"
         folder.mkdir()
         last = self.env.dir / "cache" / "last"
-        self.assertIsNone(intro.pick({}, str(folder), str(last)))
-        for name in ("a.mp4", "b.webm", "c.txt"):
+        self.assertIsNone(feintro.pick({}, str(folder), str(last)))
+        for name in ("a.mp4", "b;x.webm", "c.txt"):
             (folder / name).write_text("")
-        self.assertEqual(intro.pick({"intro_video_file": "b.webm"}, str(folder), str(last)), str(folder / "b.webm"))
-        first = intro.pick({}, str(folder), str(last))
+        self.assertEqual(feintro.pick({"intro_video_file": "b;x.webm"}, str(folder), str(last)),
+                         str(folder / "b;x.webm"))
+        first = feintro.pick({}, str(folder), str(last))
         for _ in range(5):
-            second = intro.pick({}, str(folder), str(last))
+            second = feintro.pick({}, str(folder), str(last))
             self.assertNotEqual(first, second)
             first = second
-        self.assertEqual(intro.volume({"intro_video_volume": "250"}), 100)
-        self.assertEqual(intro.volume({"intro_video_volume": "x"}), 100)
+        self.assertEqual(feintro.volume({"intro_video_volume": "250"}), 100)
+        self.assertEqual(feintro.volume({"intro_video_volume": "x"}), 100)
+        self.assertEqual(feintro.choices(str(folder)), ["off", "random", "a.mp4", "b;x.webm"])
+        self.assertEqual(feintro.step("off", -1, str(folder)), "b;x.webm")
+        self.assertEqual(feintro.step("b;x.webm", 1, str(folder)), "off")
+        self.assertEqual(feintro.current({"intro_video": "on", "intro_video_file": "a.mp4"}, str(folder)), "a.mp4")
+        self.assertEqual(feintro.current({"intro_video": "on", "intro_video_file": "z.mp4"}, str(folder)), "random")
+        self.assertEqual(feintro.current({"intro_video_file": "a.mp4"}, str(folder)), "off")
+        self.assertEqual(feintro.settings_for("off"), [("intro_video", "off")])
+        self.assertEqual(feintro.settings_for("b;x.webm"), [("intro_video", "on"), ("intro_video_file", "b_x.webm")])
+        self.assertEqual(feintro.label("a.mp4"), "A")
+        # O video do tema: so nas telas em HTML, e so se o tema tem um.
+        theme = self.env.dir / "theme"
+        theme.mkdir()
+        (theme / "op.mp4").write_text("")
+        tool = type("Tool", (), {"resolve": staticmethod(lambda part: ({"path": str(theme), "intro": "op.mp4"}, "x"))})
+        self.assertEqual(feintro.theme_video("frontend", tool, web=True), str(theme / "op.mp4"))
+        self.assertIsNone(feintro.theme_video("frontend", tool, web=False))
+        self.assertIsNone(feintro.theme_video("", tool, web=True))
+        plain = type("Tool", (), {"resolve": staticmethod(lambda part: ({"path": str(theme), "intro": None}, "x"))})
+        self.assertIsNone(feintro.theme_video("frontend", plain, web=True))
         self.assertIn("scale=320:240:force_original_aspect_ratio=decrease", intro.fit_filter(640, 240))
         self.assertTrue(intro.fit_filter(640, 240).endswith("scale=640:240,setsar=1"))
         self.assertIn("scale=240:320:", intro.fit_filter(240, 320))
         self.assertIn("scale=1920:1080:", intro.fit_filter(1920, 1080))
-        cmd = intro.command("v.mp4", 640, 240, 0)
-        self.assertNotIn("alsa", cmd)
+        self.assertNotIn("alsa", intro.command("v.mp4", 640, 240, 0))
         self.assertIn("volume=0.50", intro.command("v.mp4", 640, 240, 50))
         # Desligado: sai na hora, sem abrir a tela.
         conf = self.env.dir / "fliperos.conf"
@@ -3318,11 +3341,47 @@ class LauncherTests(Base):
         r = subprocess.run([sys.executable, str(SETUP / "gui" / "fliperos-intro")], capture_output=True, text=True,
                            env=dict(os.environ, FLIPEROS_CONF=str(conf), FLIPEROS_INTRO_DIR=str(folder)))
         self.assertEqual(r.returncode, 0)
-        # A sessao toca antes do frontend, menos no jogo direto no boot.
+        # A sessao toca antes do frontend, menos no jogo direto no boot, e diz a parte do tema.
         session = (ROOT / "config" / "fliperos-session").read_text()
         self.assertIn("if [[ $_name != game && -x $INTRO ]]", session)
+        self.assertIn("fliperos | physical) sdl+=(FLIPEROS_INTRO_PART=frontend) ;;", session)
         self.assertLess(session.index('"$INTRO"'), session.index("case $backend in"))
         self.assertIn("gui/fliperos-intro", (ROOT / "fliperos-rootfs.sh").read_text())
+        self.assertIn('PART = os.environ.get("FLIPEROS_INTRO_PART", "")', (SETUP / "gui" / "fliperos-intro").read_text())
+
+    def test_intro_video_in_the_tab_and_the_theme(self):
+        # Tab > Frontend options > INTRO VIDEO: no classico e no SDK dos temas,
+        # logo abaixo do FRONTEND SOUNDS; o "intro" do theme.json.
+        gui = SETUP / "gui"
+        front = (gui / "fliperos-frontend").read_text()
+        self.assertIn("OPT_INTRO = 16", front)
+        self.assertIn("rows.insert(rows.index(OPT_SOUNDS) + 1, OPT_INTRO)", front)
+        self.assertIn("elif sel == OPT_INTRO and a in (\"left\", \"right\", \"b1\"):", front)
+        feview = (gui / "feview.py").read_text()
+        self.assertIn('("intro", "INTRO VIDEO")]', feview)
+        view = (gui / "sdk/pixel/view.js").read_text()
+        self.assertIn('["intro", "INTRO VIDEO"]]', view)
+        self.assertIn("[16, 7, 8, 9, 10, 11, 18, 12]", view)
+        menu = (gui / "sdk/menu/menu.js").read_text()
+        self.assertIn("radar: 17, intro: 18 }", menu)
+        self.assertIn('sdk.call("intro", { op: "step"', menu)
+        ui = (gui / "fliperos-ui").read_text()
+        self.assertIn('if call == "intro":', ui)
+        self.assertIn('"intro": ("step",)', ui)
+        # O theme.json: o intro e um video do tema.
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader("fliperos_theme_t", str(ROOT / "config" / "fliperos-theme"))
+        spec = importlib.util.spec_from_loader("fliperos_theme_t", loader)
+        tool = importlib.util.module_from_spec(spec)
+        loader.exec_module(tool)
+        base = {"id": "neon", "name": "Neon", "parts": {"frontend": "f/index.html"}}
+        have = {"f/index.html", "intro.mp4", "intro.txt"}
+        self.assertIsNone(tool.validate(dict(base), have.__contains__)["intro"])
+        self.assertEqual(tool.validate(dict(base, intro="intro.mp4"), have.__contains__)["intro"], "intro.mp4")
+        for bad in ("intro.txt", "nada.mp4", "../x.mp4"):
+            with self.assertRaises(tool.Bad):
+                tool.validate(dict(base, intro=bad), have.__contains__)
 
     def test_a_frontend_the_card_cannot_run_is_marked_not_supported(self):
         # O ES-DE pede OpenGL 3.3 ou ES 3.0 e uma Intel HD de 1a geracao so da

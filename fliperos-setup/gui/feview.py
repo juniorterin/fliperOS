@@ -5475,7 +5475,8 @@ FE_HINTS = {"mode": "HOW THE GAMES SHOW: A LIST, FULL SCREEN ART OR A GRID",
             "power": "ON: THE POWER BUTTON CLOSES THE GAME. OFF: IT DOES NOTHING IN GAMES",
             "radar": "YOUR BRIDGE TO THE MATCHMAKER: CASUAL MATCHES ONLINE FROM HERE",
             "commercial": "GAMES NEED A COIN: EACH COIN BUYS MINUTES OF PLAY",
-            "coin": "HOW MANY MINUTES OF PLAY EACH COIN BUYS"}
+            "coin": "HOW MANY MINUTES OF PLAY EACH COIN BUYS",
+            "intro": "A VIDEO BEFORE THE FRONTEND OPENS: OFF, AT RANDOM OR ONE OF YOURS"}
 HINT_ROW = 7            # cada linha da descricao embaixo do rotulo (a fonte pequena e o espaco)
 CARD_HINT = 10          # o que ela soma ao cartao do jogo do Matchmaker (as vagas descem)
 
@@ -5558,7 +5559,13 @@ def fe_options(fe):
     que nao valem nele); sem ela, todas, e os minutos por ficha so com o modo
     comercial ligado."""
     f = getattr(fe, "fe_options", None)
-    return list(f()) if f else list(range(5, 5 + len(FE_OPTIONS) - (0 if fe.commercial else 1)))
+    if f:
+        return list(f())
+    # (o INTRO VIDEO, o ultimo da conta, vem logo abaixo do FRONTEND SOUNDS)
+    keys = [k for k, _ in FE_OPTIONS]
+    rows = [5 + i for i, k in enumerate(keys) if k != "intro" and (k != "coin" or fe.commercial)]
+    rows.insert(rows.index(5 + keys.index("sounds")) + 1, 5 + keys.index("intro"))
+    return rows
 
 
 def draw_options(fe, ui, now):
@@ -5697,7 +5704,8 @@ def chip(ui, right, y, text, lit, on):
 # comercial ligado.
 FE_OPTIONS = [("mode", "VIEW"), ("transition", "TRANSITION"), ("clones", "SHOW CLONES"),
               ("folders", "GROUP BY FOLDER"), ("hidden", "HIDDEN GAMES"), ("controls", "FRONTEND CONTROLS"), ("sounds", "FRONTEND SOUNDS"), ("power", "POWER CLOSES GAME"),
-              ("radar", "SONAR"), ("commercial", "COMMERCIAL MODE"), ("coin", "MINUTES PER COIN")]
+              ("radar", "SONAR"), ("commercial", "COMMERCIAL MODE"), ("coin", "MINUTES PER COIN"),
+              ("intro", "INTRO VIDEO")]
 
 
 def draw_option(fe, ui, opt, rect, on, right, now):
@@ -5729,6 +5737,15 @@ def draw_option(fe, ui, opt, rect, on, right, now):
         tiny.text(ui, ">", T.PINK if on else T.COMMENT, right, y + 6, right=True)
     elif what == "power":
         chip(ui, right, y, "ON" if fe.power_exit else "OFF", fe.power_exit, on)
+    elif what == "intro":
+        # Desligado, ao acaso ou o video (gui/feintro.py), entre setas.
+        import feintro
+        choice = getattr(fe, "intro_video", "off")
+        room = right - 10 - (x + 8 + W.width(label) + 16)
+        cx = chip(ui, right - 10, y, tiny.fit(feintro.label(choice), max(16, room - 8)), choice != "off", on)
+        if on:
+            arrow(ui, cx - 5, y + 8, (-1, 0), T.PINK, 3)
+            arrow(ui, right - 4, y + 8, (1, 0), T.PINK, 3)
     elif what == "radar":
         lit = getattr(fe, "radar_cfg", None) is True
         chip(ui, right, y, "ON" if lit else "OFF", lit, on)

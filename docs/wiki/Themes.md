@@ -106,6 +106,7 @@ To share it, zip the folder. The zip may have `theme.json` at the top or everyth
   "sounds": { "move": "snd/move.wav" },
   "music": ["music/a.ogg"],
   "music_loop": false,
+  "intro": "intro.mp4",
   "preview": "preview.png",
   "description": { "en": "Bright and loud.", "pt": "Claro e barulhento." }
 }
@@ -122,6 +123,7 @@ To share it, zip the folder. The zip may have `theme.json` at the top or everyth
 | `sounds` | Your sounds for the events `move`, `enter`, `back`, `open`, `close` and `alert`. With the theme's **Theme sounds** option on (the default) they play instead of the frontend sounds, at the volume set in Frontend sounds. |
 | `music` | Background music: with **Theme sounds** on, the folder of these files plays instead of the frontend music. |
 | `music_loop` | `true`: the track that starts plays over and over (a theme with one looping song), and the `music` event, the NOW PLAYING bar, comes only once, not each time it starts again. Default `false`: one track after another, NOW PLAYING for each. |
+| `intro` | The theme's intro video (WebM or MP4). When the **Intro video** is on (Setup > Frontend, or **Tab > Frontend options > INTRO VIDEO**), this video plays before the frontend opens, instead of the one from the `media/fliperos-intro` folder. The INTRO VIDEO row then says THEME. Any button skips it. |
 | `preview` | A picture of the theme (PNG, JPEG, GIF or WebP, ideally 320x240), shown in the web panel. |
 | `description` | A line or two, per language. |
 

@@ -4126,6 +4126,7 @@
     radar: "YOUR BRIDGE TO THE MATCHMAKER: CASUAL MATCHES ONLINE FROM HERE",
     commercial: "GAMES NEED A COIN: EACH COIN BUYS MINUTES OF PLAY",
     coin: "HOW MANY MINUTES OF PLAY EACH COIN BUYS",
+    intro: "A VIDEO BEFORE THE FRONTEND OPENS: OFF, AT RANDOM OR ONE OF YOURS",
     tsounds: "ON: THE THEME'S OWN SOUNDS AND MUSIC TAKE THE FRONTEND'S PLACE",
     theme: "THE LOOK OF THE FRONTEND: LEFT AND RIGHT PICK ONE, THE GREEN BUTTON SWITCHES" };
   Object.assign(V, { GAME_HINTS, FE_HINTS });
@@ -4214,7 +4215,7 @@
   V.FE_OPTIONS = [["mode", "VIEW"], ["transition", "TRANSITION"], ["clones", "SHOW CLONES"], ["folders", "GROUP BY FOLDER"],
     ["hidden", "HIDDEN GAMES"], ["controls", "FRONTEND CONTROLS"], ["sounds", "FRONTEND SOUNDS"], ["power", "POWER CLOSES GAME"],
     ["commercial", "COMMERCIAL MODE"], ["coin", "MINUTES PER COIN"], ["tsounds", "THEME SOUNDS"], ["theme", "THEME"],
-    ["radar", "SONAR"]];
+    ["radar", "SONAR"], ["intro", "INTRO VIDEO"]];
   // The frontend's (FRONTEND OPTIONS) and the theme's (THEME OPTIONS: its
   // view, animation and sounds, kept in the theme's settings); minutes per
   // coin only with commercial mode on.
@@ -4222,7 +4223,8 @@
   // "t1"...) and THEME SOUNDS (15), which is FliperOS's and holds in every theme.
   V.theme_options = fe => (fe.theme_items || []).map((_, i) => "t" + i).concat([15]);
   // (SONAR, 17, after POWER CLOSES GAME as in the classic one, where FliperOS has it: fe.radar_available)
-  V.fe_options = fe => [16, 7, 8, 9, 10, 11, 12].concat(fe.radar_available ? [17] : [], [13], fe.commercial ? [14] : []);
+  // (INTRO VIDEO, 18, right under FRONTEND SOUNDS as in the classic one)
+  V.fe_options = fe => [16, 7, 8, 9, 10, 11, 18, 12].concat(fe.radar_available ? [17] : [], [13], fe.commercial ? [14] : []);
 
   function chip(ui, right, y, text, lit, on) {
     const w = tiny.width(text) + 8;
@@ -4278,6 +4280,14 @@
     else if (what === "hidden") tiny.text(ui, (fe.hidden_count == null ? "" : fe.hidden_count) + "  >", on ? T.PINK : T.COMMENT, right, y + 6, true);
     else if (what === "controls" || what === "sounds") tiny.text(ui, ">", on ? T.PINK : T.COMMENT, right, y + 6, true);
     else if (what === "power") onoff(fe.power_exit);
+    else if (what === "intro") {
+      // Off, random or the video, between arrows; THEME when the theme brings its own.
+      const st = fe.intro || { choice: "off", label: "OFF" };
+      const text = st.theme ? "THEME" : tiny.upper(st.label || "OFF");
+      const room = right - 10 - (x + 8 + W.width(label) + 16);
+      const cx = chip(ui, right - 10, y, tiny.fit(text, Math.max(16, room - 8)), st.choice !== "off", on);
+      if (on) { arrow(ui, cx - 5, y + 8, [-1, 0], T.PINK, 3); arrow(ui, right - 4, y + 8, [1, 0], T.PINK, 3); }
+    }
     else if (what === "radar") onoff(fe.radar_on === true);
     else if (what === "commercial") onoff(fe.commercial);
     else if (what === "theme") {

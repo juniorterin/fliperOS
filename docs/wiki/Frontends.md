@@ -38,6 +38,8 @@ Picking a frontend also puts every games folder into it. Your favourites, play s
 - The video fills the screen without stretching, with black bars where its shape differs from the screen's.
 - Any key or button skips it.
 - The same three settings are in the web panel, under Setup > Frontend.
+- In the FliperOS frontend, **Tab > Frontend options > INTRO VIDEO** (right under FRONTEND SOUNDS) goes through Off, Random and each video of the folder with left and right.
+- An HTML theme can bring its own intro video (the `intro` field of its `theme.json`, see [Themes](Themes.md)). While that theme is in use and the intro video is on, the theme's video plays instead of the folder's, and the INTRO VIDEO row says THEME.
 
 ## Marquee and LED displays
 

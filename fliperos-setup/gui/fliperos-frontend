@@ -96,6 +96,9 @@ COLS = 3                     # as colunas da grade (o GRID_COLS do feview.py)
 # com o modo comercial ligado). A ordem e a do feview.FE_OPTIONS.
 (OPT_MODE, OPT_TRANSITION, OPT_CLONES, OPT_FOLDERS, OPT_HIDDEN, OPT_CONTROLS, OPT_SOUNDS, OPT_POWER,
  OPT_RADAR, OPT_COMMERCIAL, OPT_COIN) = range(5, 16)
+# O video de abertura (gui/feintro.py): depois dos minutos por ficha na conta
+# (o FE_OPTIONS), mas no Tab logo abaixo do FRONTEND SOUNDS (fe_options).
+OPT_INTRO = 16
 # O radar online (gui/feradar.py): o Matchmaker aberto por ele (--join) e o
 # START segurado no jogo, lido pelo fliperos-buttons watch.
 MATCHMAKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fliperos-matchmaker")
@@ -529,6 +532,9 @@ class Frontend:
         # osd_key do fliperos.conf, que a OSD le (config/fliperos-osd).
         self.osd_key, self.osd_combo = self.osd_shortcut(fedata.web.conf_values())
         self.power_exit = cfg.get("power_exit", True) is not False
+        # O video de abertura (Tab > INTRO VIDEO): off, random ou um da pasta.
+        import feintro
+        self.intro_video = feintro.current()
         self.commercial = cfg.get("commercial") is True
         if self.commercial:
             # No modo comercial a ficha soma tempo: atalho com ela, nenhum.
@@ -1659,8 +1665,11 @@ class Frontend:
     def fe_options(self):
         """As linhas das opcoes do frontend no Tab (OPT_*), na ordem: todas, e
         os minutos por ficha so com o modo comercial ligado. Quem herda o
-        frontend tira as que nao valem nele (feview.draw_options desenha estas)."""
-        return list(range(OPT_MODE, self.option_count()))
+        frontend tira as que nao valem nele (feview.draw_options desenha estas).
+        O INTRO VIDEO vem logo abaixo do FRONTEND SOUNDS."""
+        rows = list(range(OPT_MODE, self.option_count()))
+        rows.insert(rows.index(OPT_SOUNDS) + 1, OPT_INTRO)
+        return rows
 
     def tab_rows(self):
         """Todas as linhas do Tab, na ordem em que cima e baixo andam: as cinco
@@ -1920,6 +1929,13 @@ class Frontend:
                 self.say("POWER BUTTON CLOSES THE GAME" if self.power_exit else "POWER BUTTON OFF IN GAMES", 2.2)
             elif sel == OPT_RADAR and a in ("left", "right", "b1"):
                 self.radar_answer(self.radar_cfg is not True)
+            elif sel == OPT_INTRO and a in ("left", "right", "b1"):
+                # Desligado, ao acaso ou um video da pasta, em volta; grava no
+                # fliperos.conf pelo Setup (o mesmo do Setup > Frontend > Intro video).
+                import feintro
+                self.intro_video = feintro.step(self.intro_video, -1 if a == "left" else 1)
+                feintro.save(self.intro_video)
+                self.say(feintro.say(self.intro_video), 2.2)
             elif sel == OPT_COMMERCIAL and a in ("left", "right", "b1"):
                 self.commercial = not self.commercial
                 self.say("COMMERCIAL MODE ON" if self.commercial else "COMMERCIAL MODE OFF")

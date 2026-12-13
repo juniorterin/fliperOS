@@ -12,10 +12,10 @@
 # (-re), e manda o som para o ALSA. O video cabe inteiro na tela, sem esticar
 # (barras pretas onde sobra): o CRT e 4:3 mesmo num modo de pixel largo
 # (640x240), e so uma tela de 600 linhas ou mais tem pixel quadrado.
+# O tema em HTML escolhido pode trazer o proprio video (gui/feintro.py).
 # Qualquer tecla ou botao pula. Sem o ffmpeg, sem video ou desligado: sai na
 # hora, e o frontend abre como sempre.
 import os
-import random
 import shutil
 import subprocess
 import sys
@@ -25,65 +25,15 @@ import time
 GUI = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, GUI)
 
-CONF = os.environ.get("FLIPEROS_CONF", "/etc/fliperos/fliperos.conf")
-FOLDER = os.environ.get("FLIPEROS_INTRO_DIR", os.path.expanduser("~/media/fliperos-intro"))
-LAST = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "fliperos-intro.last")
+import feintro  # noqa: E402  (a pasta do gui primeiro)
+
 FFMPEG = os.environ.get("FLIPEROS_FFMPEG", "ffmpeg")
-EXTS = (".mp4", ".mkv", ".webm", ".avi", ".mov", ".flv", ".mpg", ".mpeg", ".m4v")
 NO_FRAME = 10.0       # s sem nenhum quadro: o video nao abre, desiste
 SKIP_GUARD = 0.3      # s do comeco em que um botao ainda apertado nao pula
-
-
-def read_conf(path=CONF):
-    cfg = {}
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            for line in f:
-                line = line.strip()
-                if line and not line.startswith("#") and "=" in line:
-                    key, value = line.split("=", 1)
-                    cfg[key.strip()] = value.strip()
-    except OSError:
-        pass
-    return cfg
-
-
-def videos(folder=FOLDER):
-    try:
-        names = os.listdir(folder)
-    except OSError:
-        return []
-    return sorted(n for n in names if n.lower().endswith(EXTS) and os.path.isfile(os.path.join(folder, n)))
-
-
-def pick(cfg, folder=FOLDER, last_file=LAST):
-    """O caminho do video a tocar, ou None (pasta vazia)."""
-    found = videos(folder)
-    if not found:
-        return None
-    name = cfg.get("intro_video_file", "")
-    if name not in found:
-        try:
-            with open(last_file, encoding="utf-8") as f:
-                last = f.read().strip()
-        except OSError:
-            last = ""
-        pool = [n for n in found if n != last] or found
-        name = random.choice(pool)
-        try:
-            os.makedirs(os.path.dirname(last_file), exist_ok=True)
-            with open(last_file, "w", encoding="utf-8") as f:
-                f.write(name + "\n")
-        except OSError:
-            pass
-    return os.path.join(folder, name)
-
-
-def volume(cfg):
-    try:
-        return max(0, min(100, int(cfg.get("intro_video_volume", "100"))))
-    except ValueError:
-        return 100
+# A parte do tema (frontend ou matchmaker) do frontend que vai abrir: o
+# config/fliperos-session diz. Um tema em HTML com o proprio video (o "intro"
+# do theme.json) toca o dele no lugar do da pasta.
+PART = os.environ.get("FLIPEROS_INTRO_PART", "")
 
 
 def fit_filter(w, h):
@@ -156,7 +106,8 @@ class Stream:
 
 
 def play(path, vol):
-    os.environ.setdefault("SDL_RENDER_VSYNC", "1")     # theme.request_vsync, sem o resto do tema
+    import theme
+    theme.request_vsync()       # a troca de quadro espera a volta vertical (sem tearing)
     import pygame as pg
     pg.display.init()
     flags = 0
@@ -219,18 +170,18 @@ def play(path, vol):
 
 
 def main():
-    cfg = read_conf()
+    cfg = feintro.read_conf()
     if cfg.get("intro_video") != "on":
         return 0
     try:
-        os.makedirs(FOLDER, exist_ok=True)
+        os.makedirs(feintro.FOLDER, exist_ok=True)
     except OSError:
         pass
-    path = pick(cfg)
+    path = feintro.theme_video(PART) or feintro.pick(cfg)
     if not path or not shutil.which(FFMPEG):
         return 0
     try:
-        play(path, volume(cfg))
+        play(path, feintro.volume(cfg))
     except Exception as e:               # o video nunca segura o frontend
         print("fliperos-intro: %s" % e, file=sys.stderr)
     return 0
