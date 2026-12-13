@@ -80,7 +80,8 @@ PY
   say 85 "Installing"
   chmod 755 "$image"
   # O AppImage monta a si mesmo pelo fusermount (o fuse3 vem na imagem).
-  if ! type -P fusermount3 fusermount > /dev/null; then
+  # (um nome so por type -P: com dois, ele falha se faltar qualquer um)
+  if ! type -P fusermount3 > /dev/null && ! type -P fusermount > /dev/null; then
     DEBIAN_FRONTEND=noninteractive apt-get install -y fuse3 >&2 || fail "FUSE is missing (apt-get install fuse3)"
   fi
   # O --appimage-extract do runtime do AppImage cria squashfs-root na pasta

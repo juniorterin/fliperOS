@@ -18712,7 +18712,7 @@ class EmulatorMenuTests(unittest.TestCase):
         names = {p.stem.replace('fliperos-', '') for p in self.APPS}
         self.assertEqual(names, {'retroarch', 'groovymame', 'hbgroovymame', 'flycast', 'pcsx2', 'pcsx2x6', 'model3',
                                  'dolphin', 'openbor', 'model2', 'odin', 'chihiro', 'fightcade', 'duckstation', 'kof',
-                                 'neogeo-launcher'})
+                                 'neogeo-launcher', 'cps2recomp'})
 
     def test_entries_go_through_the_launcher(self):
         launcher = (ROOT / 'config/fliperos-launch').read_text()
@@ -25839,10 +25839,10 @@ class OnDemandFrontendTests(unittest.TestCase):
         # O anybor, o hbgroovymame, o neogeo-launcher, o odin e o xemu-chihiro sao opcionais: compilados (ou baixados)
         # e publicados, fora da ISO e da compilacao no gabinete.
         self.assertEqual(self.list_recipes('--list-optional'),
-                         ['fliperos-anybor', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher', 'fliperos-odin',
-                          'fliperos-xemu-chihiro'])
+                         ['fliperos-anybor', 'fliperos-cps2recomp', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher',
+                          'fliperos-odin', 'fliperos-xemu-chihiro'])
         self.assertEqual(sorted(self.list_recipes('--list')),
-                         sorted(iso + self.ON_DEMAND + ('fliperos-anybor', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher',
+                         sorted(iso + self.ON_DEMAND + ('fliperos-anybor', 'fliperos-cps2recomp', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher',
                                                         'fliperos-odin', 'fliperos-xemu-chihiro')))
         self.assertIn('build-deb.sh --list-iso', (ROOT / '.github/workflows/release.yml').read_text())
 
@@ -28985,7 +28985,7 @@ class EmulatorsMenuTests(unittest.TestCase):
             rows = [r.split('|') for r in self.run_cmd('fliperos-emulators', 'list', env=env).stdout.splitlines()]
             # Os do menu do desktop (config/applications), na ordem dele, e o KOF.
             self.assertEqual([r[0] for r in rows], ['retroarch', 'groovymame', 'hbgroovymame', 'odin', 'xemu-chihiro',
-                                                    'neogeo-launcher', 'anybor', 'flycast', 'pcsx2', 'pcsx2x6', 'dolphin', 'openbor',
+                                                    'neogeo-launcher', 'cps2recomp', 'anybor', 'flycast', 'pcsx2', 'pcsx2x6', 'dolphin', 'openbor',
                                                     'keisho', 'fightcade', 'duckstation', 'kof'])
             state = {r[0]: (r[1], r[2]) for r in rows}
             self.assertEqual(state['retroarch'], ('1', 'image'))
