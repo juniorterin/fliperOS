@@ -57,6 +57,8 @@ emulators=${FLIPEROS_EMULATORS:-/opt/fliperos/bin/fliperos-emulators}
 mame=${FLIPEROS_MAME:-/usr/local/bin/groovymame}
 buttons=${FLIPEROS_BUTTONS:-/opt/fliperos/bin/fliperos-buttons}
 conf=${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}
+modes=${FLIPEROS_MODES:-/etc/fliperos/emulator-modes.conf}
+switchres_ini=${SWITCHRES_INI:-/etc/switchres.ini}
 api=${FLIPEROS_CPS2_API:-https://api.github.com/repos/tmcleroy/cps2recomp/releases/latest}
 asset=CPS2Recomp-linux-x86_64.tar.gz
 # De quanto em quanto tempo ele pergunta sozinho pelo release novo (segundos).
@@ -401,8 +403,63 @@ game_setup() {
   [[ ! -x $buttons ]] || "$buttons" cps2 "${files[@]}" > /dev/null 2>&1 || true
 }
 
+# table_mode PROGRAMA: o modo da linha do programa na tabela, na coluna do monitor (como o
+# fliperos-x11-run e o fliperos-fightcade).
+table_mode() {
+  local column=3
+  [[ $(sed -n 's/^frequency=//p' "$conf" 2> /dev/null) == 15* ]] && column=2
+  if ((column == 2)); then
+    case $(awk -F= -v k="mode480_$1" '$1 == k { v = $2 } END { print v }' "$conf" 2> /dev/null) in
+      filter | pure) column=3 ;;
+    esac
+  fi
+  awk -v p="$1" -v c="$column" '!/^[[:space:]]*#/ && $1 == p { print $c; exit }' "$modes" 2> /dev/null
+}
+
+# game_pid: o jogo que a biblioteca abriu (um programa da pasta, sem ser o launcher nem as
+# perguntas dele aos programas, --list-features e --help).
+game_pid() {
+  pgrep -u "$(id -u)" -af "^$dir/" 2> /dev/null |
+    awk -v l="$launcher" '$2 != l && !/ --(list-features|help|version)( |$)/ { print $1; exit }'
+}
+
+# game_watch: a biblioteca abre em 640x480 (480i no tubo, a linha cps2recomp:library); um
+# jogo aberto por ela troca a tela para o modo da placa (a linha cps2recomp, 384x224 a
+# 59,637 Hz no tubo) e, fechado, volta. Como as partidas do Fightcade: o jogo para
+# (SIGSTOP) enquanto o modo troca, o Switchres calcula o modeline e o xrandr troca.
+game_watch() {
+  local output lobby want name line pid
+  want=$(table_mode cps2recomp)
+  [[ $want =~ ^([0-9]+)x([0-9]+)@([0-9.]+)$ ]] || return 0
+  output=$(xrandr --query 2> /dev/null |
+    awk '$2 == "connected" && / [0-9]+x[0-9]+\+[0-9]+\+[0-9]+ / { print $1; exit }')
+  lobby=$(xrandr --verbose 2> /dev/null | awk -v o="$output" '
+    /^[^ \t]/ { inside = ($1 == o) }
+    inside && /\*current/ { gsub(/[()]/, "", $2); print $2; exit }')
+  [[ -n $output && -n $lobby ]] || return 0
+  name="fliperos-$want"
+  if ! xrandr --query 2> /dev/null | awk -v n="$name" '$1 == n { found = 1 } END { exit !found }'; then
+    line=$(switchres "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" --ini "$switchres_ini" --calc 2>&1 |
+      grep -m1 'Modeline "') || return 0
+    # shellcheck disable=SC2086 # os campos do modeline, um por argumento
+    xrandr --newmode "$name" ${line##*\" } 2> /dev/null
+  fi
+  xrandr --addmode "$output" "$name" 2> /dev/null
+  while sleep "${FLIPEROS_CPS2_POLL:-0.1}"; do
+    pid=$(game_pid)
+    [[ -n $pid ]] || continue
+    kill -STOP "$pid" 2> /dev/null || continue
+    xrandr --output "$output" --mode "$name" 2> /dev/null
+    kill -CONT "$pid" 2> /dev/null
+    while kill -0 "$pid" 2> /dev/null; do sleep 0.3; done
+    # Outro jogo logo depois (Multi game, Restart) segue no modo da placa.
+    sleep 0.5
+    [[ -n $(game_pid) ]] || xrandr --output "$output" --mode "$lobby" 2> /dev/null
+  done
+}
+
 library() {
-  local f set id ids
+  local f set id ids want
   ini_set "$player/launcher.ini" launcher fullscreen 1 --if-missing
   # O jeito do FliperOS, so na primeira vez (o que a pessoa muda nele fica): sem a
   # pergunta ao GitHub a cada abertura (a copia ja se atualiza pelo FliperOS, que so
@@ -411,7 +468,13 @@ library() {
   ini_set "$player/launcher.ini" update check 0 --if-missing
   ini_set "$player/launcher.ini" games installed_only 1 --if-missing
   ini_set "$player/launcher.ini" games pictures cover --if-missing
-  # Os jogos que a biblioteca pode abrir (um programa por jogo) ja no jeito do FliperOS.
+  # Os jogos que a biblioteca pode abrir (um programa por jogo) ja no jeito do FliperOS, para
+  # a tela em que eles jogam: a do modo da placa (game_watch), nao a da biblioteca.
+  want=$(table_mode cps2recomp)
+  if [[ -z ${FLIPEROS_CPS2_SCREEN:-} && $want =~ ^[0-9]+x([0-9]+)@ ]]; then
+    FLIPEROS_CPS2_SCREEN=31
+    ((BASH_REMATCH[1] <= 288)) && FLIPEROS_CPS2_SCREEN=15
+  fi
   sets > /dev/null
   mapfile -t ids < <(cut -f1 "$app/titles.tsv" 2> /dev/null)
   ((${#ids[@]} == 0)) || game_setup "${ids[@]}"
@@ -505,7 +568,16 @@ if [[ -n $id ]]; then
   "$launcher" --play "$id" -- --fullscreen
 else
   library
+  watch=""
+  if [[ -n ${DISPLAY:-} ]] && type -P xrandr > /dev/null; then
+    game_watch < /dev/null > /dev/null 2>&1 &
+    watch=$!
+  fi
   "$launcher" "$@"
+  rc=$?
+  [[ -z $watch ]] || kill "$watch" 2> /dev/null
+  auto_update
+  exit "$rc"
 fi
 rc=$?
 auto_update

@@ -4287,6 +4287,44 @@ class CPS2RecompTests(unittest.TestCase):
             self.assertIn('[launcher]\nfullscreen = 0\n', ini.read_text())
             self.assertIn('pictures = \n', ini.read_text())
 
+    def test_a_game_opened_from_the_library_plays_in_the_boards_mode(self):
+        # A biblioteca abre em 640x480 (480i no tubo); o jogo que ela abre troca a tela para o modo
+        # da placa (a linha cps2recomp) e, fechado, ela volta. O settings.ini dele e o do tubo.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '2.5.0')
+            self.run_cps2(tmp, 'version')
+            copy = tmp / 'data/fliperos-cps2recomp/CPS2Recomp'
+            os.symlink('/bin/sleep', copy / 'fakegame')
+            (copy / 'cps2recomp-launcher').write_text('#!/bin/sh\nsleep 0.5\n"$(dirname "$0")/fakegame" 1.5\nsleep 1.5\n')
+            fake = tmp / 'fakebin'
+            fake.mkdir()
+            log = tmp / 'xrandr.log'
+            (fake / 'xrandr').write_text(
+                '#!/bin/sh\necho "$*" >> "%s"\ncase "$1" in\n'
+                '  --query) echo "VGA-1 connected 640x480+0+0 (normal)"; echo "   640x480 60.00*" ;;\n'
+                '  --verbose) echo "VGA-1 connected 640x480+0+0 (0x47) normal"; '
+                'echo "  640x480 (0x50) 12.587MHz -HSync -VSync *current" ;;\nesac\n' % log)
+            (fake / 'switchres').write_text('#!/bin/sh\necho \'Switchres: Modeline "384x224_59 15.7KHz 59.6Hz" 7.0 384 400 '
+                                            '436 448 224 235 238 263 -hsync -vsync\'\n')
+            for f in fake.iterdir():
+                f.chmod(0o755)
+            modes = tmp / 'modes.conf'
+            modes.write_text('cps2recomp          384x224@59.637  640x480@60\n'
+                             'cps2recomp:library  640x480@60      640x480@60\n')
+            conf = tmp / 'tube.conf'
+            conf.write_text('cps2recomp_update=0\nfrequency=15k\n')
+            run = self.run_cps2(tmp, DISPLAY=':9', FLIPEROS_MODES=str(modes), FLIPEROS_CPS2_POLL='0.05',
+                                FLIPEROS_CONF=str(conf),
+                                PATH='%s:%s' % (fake, os.environ['PATH']))
+            self.assertEqual(run.returncode, 0, run.stderr)
+            calls = log.read_text().splitlines()
+            self.assertIn('--newmode fliperos-384x224@59.637 7.0 384 400 436 448 224 235 238 263 -hsync -vsync', calls)
+            switched = [c for c in calls if c.startswith('--output VGA-1 --mode')]
+            self.assertEqual(switched, ['--output VGA-1 --mode fliperos-384x224@59.637', '--output VGA-1 --mode 0x50'])
+            # O CRT output do tubo, mesmo com a biblioteca a 480 linhas.
+            self.assertIn('crt_output=2', (tmp / 'data/sfa2/settings.ini').read_text())
+
     def test_a_newer_package_replaces_the_copy_and_the_table_follows_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
