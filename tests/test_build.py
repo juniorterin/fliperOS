@@ -13127,6 +13127,11 @@ class WebSetupTests(WebSetupBase):
         self.assertNotIn('multi-user.target.wants/fliperos-zedmd-emu', rootfs)
         for f in ('zedmd-emu.py', 'shim.c', 'viewer.html'):
             self.assertTrue((ROOT / 'config/zedmd-emu' / f).is_file(), f)
+        # Com o emulado ligado o OSD > Marquee aparece (fliperos-marquee connected).
+        marquee = (ROOT / 'config/fliperos-marquee').read_text()
+        connected = marquee[marquee.index('\n  connected)\n'):]
+        connected = connected[:connected.index('\n    ;;\n')]
+        self.assertIn('systemctl is-active --quiet fliperos-zedmd-emu.service 2> /dev/null && exit 0', connected)
 
     def test_the_panel_tree_is_the_setup_tree(self):
         # Os itens de cada grupo do Setup no painel (config/web/setup.js) sao

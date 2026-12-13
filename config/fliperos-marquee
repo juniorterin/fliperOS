@@ -1458,9 +1458,12 @@ case $cmd in
     ;;
   # connected: um marquee ligado agora (o OSD > Marquee so aparece com ele): o
   # ZeDMD (/dev/zedmd) ou o Pixelcade (/dev/pixelcade*, o LCD pela rede USB),
-  # com o programa dele instalado.
+  # com o programa dele instalado. O ZeDMD emulado (fliperos-zedmd-emu, aberto
+  # pelo painel) conta tambem: o dmdserver dele fala com um pty, sem o
+  # /dev/zedmd, e os eventos chegam nele como na placa.
   connected)
     if zedmd_installed && [[ -e $zedmd_device ]]; then exit 0; fi
+    systemctl is-active --quiet fliperos-zedmd-emu.service 2> /dev/null && exit 0
     if installed; then
       compgen -G "${PIXELCADE_DEV:-/dev}/pixelcade*" > /dev/null && exit 0
       systemctl list-units --state=active --no-legend 'fliperos-pixelcade-lcd@*' 2> /dev/null | grep -q . && exit 0
