@@ -889,6 +889,19 @@ scraper_arcade() {
   esac
 }
 
+# scraper_arcade_board CHAVE: a pasta e de uma placa de arcade, para a lista
+# "Arcade" do frontend e do painel (o "|1" do --systems). As de sets do MAME
+# (scraper_arcade) e as placas cujos jogos nao sao sets do MAME: o Namco
+# System 246/256 (.acgame) e a Sega Chihiro (discos do TOSEC). Estas ficam
+# fora do scraper_arcade: a ROM List e a arte do MAME as tratariam como sets.
+scraper_arcade_board() {
+  scraper_arcade "$1" && return 0
+  case $1 in
+    namco2x6 | chihiro) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # ── Fontes e contas ───────────────────────────────────────────────
 # De onde o Scraper busca (Setup > Games > Scraper > Scraper provider): os
 # modulos do Skyscraper e o progetto-SNAPS. A escolha fica no fliperos.conf

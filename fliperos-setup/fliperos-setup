@@ -396,7 +396,8 @@ main() {
     --systems)
       # As pastas com jogos e o comando de cada uma (lib/frontends.sh): o
       # painel web (config/fliperos-web, Games), com "|1" no fim das de
-      # arcade (sets do MAME: o painel busca as informacoes pelo nome do set)
+      # arcade (scraper_arcade_board: a lista "Arcade" do frontend; nas de
+      # sets do MAME o painel busca as informacoes pelo nome do set)
       # e, depois, a chave do que abre os jogos: a de um console do Batocera
       # filesystem (batocera/snes) e a escolha dele (retroarch/mesen-s), as
       # outras a propria. O net play, o link e o Matchmaker decidem por ela.
@@ -404,7 +405,7 @@ main() {
       while IFS= read -r line; do
         emu=${line%%|*}
         [[ $emu == batocera/* ]] && emu=$(batocera_resolve "$emu" 2> /dev/null || printf '%s\n' "$emu")
-        if scraper_arcade "${line%%|*}"; then printf '%s|1|%s\n' "$line" "$emu"; else printf '%s|0|%s\n' "$line" "$emu"; fi
+        if scraper_arcade_board "${line%%|*}"; then printf '%s|1|%s\n' "$line" "$emu"; else printf '%s|0|%s\n' "$line" "$emu"; fi
       done < <(frontends_systems)
       return 0
       ;;

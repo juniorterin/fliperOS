@@ -12582,6 +12582,17 @@ class RomCleanerTests(Base):
         self.assertIn('chihiro) systems="sega chihiro|chihiro|arcade" ;;',
                       (SETUP / "lib/frontends.sh").read_text(encoding="utf-8"))
 
+    def test_arcade_boards_without_mame_sets_join_the_arcade_list_but_not_the_mame_tools(self):
+        # O Namco System 246/256 (.acgame) e a Chihiro (discos do TOSEC) entram na lista "Arcade" do
+        # frontend (o "|1" do --systems), mas nao na ROM List e na arte do MAME (scraper_arcade).
+        for key in ("namco2x6", "chihiro"):
+            self.assertEqual(self.env.run("scraper_arcade_board %s" % key).returncode, 0, key)
+            self.assertEqual(self.env.run("scraper_arcade %s" % key).returncode, 1, key)
+        self.assertEqual(self.env.run("scraper_arcade_board mame").returncode, 0)
+        self.assertEqual(self.env.run("scraper_arcade_board ps2").returncode, 1)
+        self.assertIn('if scraper_arcade_board "${line%%|*}"; then',
+                      (SETUP / "fliperos-setup").read_text(encoding="utf-8"))
+
     def test_neogeolauncher_folder_opens_its_games_in_the_neo_geo_launcher_command(self):
         # A pasta neogeolauncher (o pacote opcional fliperos-neogeo-launcher, baixado quando chega o primeiro jogo):
         # cartuchos (sets do MAME/FBNeo, .neo) e discos do Neo Geo CD, com os nomes dos sets do MAME.
