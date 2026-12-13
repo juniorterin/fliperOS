@@ -3757,7 +3757,7 @@ class Frontend:
     def radar_genre(self, gid):
         """O genero de um jogo pelo id (o da tela de info: "Fighter"), ou ""."""
         g = self.game_of(gid)
-        return self.view.category(g).strip() if g is not None else ""
+        return (g.get("Category") or "").split(" / ")[0].strip() if g is not None else ""
 
     def radar_wanted(self, gid, scope):
         """Um aviso de fora dos favoritos (pouca gente online): so de um jogo

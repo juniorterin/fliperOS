@@ -705,7 +705,7 @@ class SonarTests(unittest.TestCase):
         self.events, self.notices = [], []
         self.be = types.SimpleNamespace(
             pg=None, cfg={}, part='frontend', headless=False, fedata=types.SimpleNamespace(), sfx=None,
-            lib=types.SimpleNamespace(systems=[{'key': 'mame'}]), input=None,
+            lib=types.SimpleNamespace(systems=[{'key': 'mame'}], games=lambda s: []), input=None,
             flow=types.SimpleNamespace(link_game=None, overlay=None),
             event=lambda name, **d: self.events.append((name, d)),
             notice=lambda text, seconds=None: self.notices.append(text))
@@ -730,6 +730,22 @@ class SonarTests(unittest.TestCase):
             self.assertFalse(self.sonar.ask())
             self.be.headless = True
             self.assertFalse(self.ur.Sonar(self.be, self.fe).ask())
+
+    def test_every_borrowed_method_finds_what_it_calls(self):
+        # Um metodo do classico usado aqui (BORROW) que chama outro do
+        # Frontend: esse outro tem de estar aqui tambem (o radar_genre fora do
+        # BORROW derrubou o frontend em HTML ao ligar o SONAR).
+        import inspect
+        own = set(vars(self.sonar)) | {n for n in dir(self.ur.Sonar)}
+        for name in self.ur.BORROW:
+            code = inspect.getsource(getattr(self.fe.Frontend, name))
+            for called in set(re.findall(r'self\.([a-z_][a-z0-9_]*)\(', code)):
+                if hasattr(self.fe.Frontend, called):
+                    self.assertIn(called, own, '%s chama self.%s' % (name, called))
+        self.sonar.radar_start()
+        self.assertIsNotNone(self.sonar.radar)
+        self.assertEqual(self.sonar.radar_genre('mame:sf2ce'), '')
+        self.sonar.radar.stop()
 
     def test_no_sonar_in_the_matchmaker(self):
         self.be.part = 'matchmaker'

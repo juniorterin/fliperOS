@@ -15,7 +15,7 @@ import time
 
 BORROW = ("radar_answer", "radar_start", "radar_in_game", "radar_game_tick", "radar_game_end", "online_id",
           "radar_tick", "radar_spec", "game_title", "online_tile", "ft_ok", "last_ft", "play_online",
-          "open_matchmaker")
+          "open_matchmaker", "game_of", "radar_genre", "radar_wanted")
 
 
 class Sonar:
