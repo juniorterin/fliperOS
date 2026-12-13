@@ -1,6 +1,7 @@
 'use client';
 
-import { GitBranch, GitFork, MessagesSquare, Send, Star, Tag } from 'lucide-react';
+import { GitBranch, GitFork, Send, Star, Tag } from 'lucide-react';
+import { DiscordIcon } from '@/components/DiscordIcon';
 import { GithubIcon } from '@/components/GithubIcon';
 import { Reveal } from '@/components/Reveal';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -60,9 +61,9 @@ export function OpenSource({ stats }: { stats: RepoStats | null }) {
                   href={LINKS.discord}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2.5 rounded-xl border border-orange/60 bg-orange/10 px-6 py-3 font-semibold text-fg transition hover:-translate-y-0.5 hover:border-orange hover:bg-orange/20"
+                  className="inline-flex items-center gap-2.5 rounded-xl border border-discord/60 bg-discord/10 px-6 py-3 font-semibold text-fg transition hover:-translate-y-0.5 hover:border-discord hover:bg-discord/20"
                 >
-                  <MessagesSquare className="size-5 text-orange" aria-hidden="true" />
+                  <DiscordIcon className="size-5 text-discord" />
                   {o.discordCta}
                   <span className="sr-only">{t.a11y.external}</span>
                 </a>

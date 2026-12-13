@@ -1,6 +1,7 @@
 'use client';
 
-import { BookOpen, BookText, Menu, MessagesSquare, Send, Share2, X } from 'lucide-react';
+import { BookOpen, BookText, Menu, Send, Share2, X } from 'lucide-react';
+import { DiscordIcon } from '@/components/DiscordIcon';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { localePath, pagePath } from '@/i18n';
@@ -140,9 +141,9 @@ export function Header() {
           href={LINKS.discord}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center justify-center gap-2 rounded-lg border border-orange/60 bg-orange/10 px-3.5 py-2 text-sm font-medium text-fg transition hover:border-orange hover:bg-orange/20 hover:shadow-[0_0_20px_-6px] hover:shadow-orange"
+          className="inline-flex items-center justify-center gap-2 rounded-lg border border-discord/60 bg-discord/10 px-3.5 py-2 text-sm font-medium text-fg transition hover:border-discord hover:bg-discord/20 hover:shadow-[0_0_20px_-6px] hover:shadow-discord"
         >
-          <MessagesSquare className="size-4" aria-hidden="true" />
+          <DiscordIcon className="size-4" />
           {t.nav.discord}
           <span className="sr-only">{t.a11y.external}</span>
         </a>
@@ -267,9 +268,9 @@ export function Header() {
           href={LINKS.discord}
           target="_blank"
           rel="noopener noreferrer"
-          className="mt-2 flex items-center justify-center gap-2 rounded-lg border border-orange/60 bg-orange/10 px-4 py-3 font-medium text-fg"
+          className="mt-2 flex items-center justify-center gap-2 rounded-lg border border-discord/60 bg-discord/10 px-4 py-3 font-medium text-fg"
         >
-          <MessagesSquare className="size-4" aria-hidden="true" />
+          <DiscordIcon className="size-4" />
           {t.nav.discord}
           <span className="sr-only">{t.a11y.external}</span>
         </a>

@@ -116,7 +116,7 @@ svg.g { width: 16px; height: 16px; flex: none; }
 .menu-item:has(svg.l) { display: inline-flex; align-items: center; gap: 8px; }
 .side-link.pink { --c: 255,121,198; } .side-link.green { --c: 80,250,123; }
 .side-link.purple { --c: 189,147,249; } .side-link.cyan { --c: 139,233,253; }
-.side-link.orange { --c: 255,184,108; }
+.side-link.discord { --c: 88,101,242; } /* o blurple da marca, #5865f2 */
 .side-link[class*=" "] { border-color: rgba(var(--c), .6); background: rgba(var(--c), .1); }
 .side-link[class*=" "]:hover { border-color: rgb(var(--c)); background: rgba(var(--c), .2); box-shadow: 0 0 20px -6px rgb(var(--c)); }
 .side-power .chip-btn, .menu-item:has(svg) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
