@@ -485,7 +485,7 @@ done
 # Os temas das telas em HTML (docs/wiki/Themes.md). Um NOME.fliperos-theme.zip
 # largado aqui se instala sozinho (o fliperos-themes.path); os da imagem nao
 # ficam aqui (Copy to edit os traz).
-folder "$themes" "FliperOS themes (HTML+CSS+JS). Drop a NAME.fliperos-theme.zip here and it installs by itself (the zip is deleted; a zip with a problem stays, with a .erro.txt beside it). One folder per theme, with its theme.json. Choose one in Setup > Frontend > Themes. Delete a folder to uninstall. How to make one: docs/wiki/Themes.md."
+folder "$themes" "FliperOS themes (HTML+CSS+JS). Drop a NAME.fliperos-theme.zip here and it installs by itself (the zip is deleted; a zip with a problem stays, with a .erro.txt beside it). One folder per theme, with its theme.json. Choose one in Setup > Frontend > FliperOS frontend > HTML themes. Delete a folder to uninstall. How to make one: docs/wiki/Themes.md."
 
 # ── ~/config ────────────────────────────────────────────────────────
 folder "$config" "Shortcuts to the settings of each installed emulator and frontend. They appear at login once the program has created its settings; a deleted one comes back."

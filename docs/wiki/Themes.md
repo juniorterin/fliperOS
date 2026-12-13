@@ -15,9 +15,9 @@ Any of these installs it:
 - **Drop the zip in the `themes` folder.** Over the network it is the `themes` share (`\\fliperos\themes`), or `~/themes` on the cabinet. It installs by itself in a few seconds, into `themes/<id>/`, and the zip goes away. A zip still being copied is left alone until it is complete.
 - **Send it from the web panel**, in Setup > Games > Themes: send or drag the zip, and it installs at once.
 - **Double-click it on the [desktop](Desktop.md).**
-- The **Install** button of the theme gallery (**Setup > Frontend > Themes**) does the drop at once.
+- The **Install** button of the theme gallery (**Setup > Frontend > FliperOS frontend > HTML themes**) does the drop at once.
 
-Installing does not switch to the theme. Choose it in the frontend, in **Tab > Frontend options > Theme** (left and right go through the installed themes, button 1 switches), in the theme gallery of **Setup > Frontend > Themes** (each theme with its picture, version, author and description; FliperOS first) or in the web panel. Choosing a theme there turns the HTML engine on. A new version of a theme replaces the old folder whole; the theme's settings stay.
+Installing does not switch to the theme. Choose it in the frontend, in **Tab > Frontend options > Theme** (left and right go through the installed themes, button 1 switches), in the theme gallery of **Setup > Frontend > FliperOS frontend > HTML themes** (each theme with its picture, version, author and description; FliperOS first) or in the web panel. Choosing a theme there turns the HTML engine on. A new version of a theme replaces the old folder whole; the theme's settings stay.
 
 ## The Tab menu
 
@@ -35,7 +35,7 @@ To uninstall, delete the theme's folder in `themes`, or use the **Delete** butto
 
 **New to themes?** The [Theme tutorial](Theme-tutorial.md) builds a handheld-style theme from an empty folder, step by step: a home screen of systems with a SETTINGS gear, and the games in a row of pictures.
 
-The quickest start: the **Copy** button of the theme gallery (**Setup > Frontend > Themes**), pick Esqueleto and give it a name. The copy goes to `themes/<your-name>/`, and you can edit it over the network with any text editor. Choose it in the same gallery.
+The quickest start: the **Copy** button of the theme gallery (**Setup > Frontend > FliperOS frontend > HTML themes**), pick Esqueleto and give it a name. The copy goes to `themes/<your-name>/`, and you can edit it over the network with any text editor. Choose it in the same gallery.
 
 While your theme is on screen, **saving a file reloads it** on the cabinet in a few seconds, at the same place in the list.
 

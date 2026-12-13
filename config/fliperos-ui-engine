@@ -1,7 +1,7 @@
 #!/bin/bash
 # O motor do frontend do FliperOS: imprime "web" (as telas em HTML, gui/fliperos-ui)
 # ou "pygame" (o classico). O ui_engine do fliperos.conf, quando a pessoa escolheu
-# (Setup > Frontend > Themes, o painel web); sem ele, o padrao: o HTML, e o
+# (Setup > Frontend > FliperOS frontend > HTML themes, o painel web); sem ele, o padrao: o HTML, e o
 # classico numa maquina de ate 2 GB de memoria, onde o Qt WebEngine pesa demais.
 # Sem o Qt WebEngine, sempre o classico. O config/fliperos-session, o Setup e o
 # painel perguntam aqui, para o padrao ser o mesmo nos tres.

@@ -3346,6 +3346,8 @@ class LauncherTests(Base):
         menu = (SETUP / "screens" / "setup-menu.sh").read_text()
         themes = menu.split("screen_frontend_themes() {")[1].split("\n}\n")[0]
         self.assertNotIn('"engine|', themes)
+        # Nem um item de temas sozinho no menu Frontend: a galeria vem pelo FliperOS frontend.
+        self.assertNotIn("+themes", menu.split("screen_frontend() {")[1].split("\n}\n")[0])
         self.assertNotIn("screen_frontend_engine", themes)
         self.assertIn("ui_gallery ", themes)
 

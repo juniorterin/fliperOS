@@ -390,7 +390,7 @@ settings_list() {
   fi
   printf 'launcher|System|What starts when the cabinet turns on|choice|%s|%s|The default launcher (Setup > Frontend). To open one game, use Open at power on on its page in Frontend. Counts from the next boot.\n' \
     "$(launcher_current)" "$opts"
-  # O motor do frontend do FliperOS (Setup > Frontend > Themes): o
+  # O motor do frontend do FliperOS (Setup > Frontend > FliperOS frontend > HTML themes): o
   # classico ou as telas em HTML, so com o Qt WebEngine instalado.
   if [[ -e ${THEME_ENGINE:-$UI_ENGINE_LIB} ]]; then
     value=$(ui_engine_current)

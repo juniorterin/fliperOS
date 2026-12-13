@@ -1839,7 +1839,7 @@ for _alias, _name in {
     "auto": "reset",
     # (push, pull e autosync tem desenho proprio: um icone por item.)
     "sync": "cloud", "what": "filter", "forget": "remove",
-    # Setup > Frontend > Themes: a galeria (instalar os zips da
+    # Setup > Frontend > FliperOS frontend > HTML themes: a galeria (instalar os zips da
     # pasta agora, copiar e apagar um tema).
     "+themes": "frontend", "engine": "video", "+scan": "scan", "+copy": "dest",
     # O motor do FliperOS frontend: as telas em HTML (a placa desenha) e o classico (leve).

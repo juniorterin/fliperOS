@@ -771,16 +771,11 @@ screen_frontend() {
       entries+=("$name|$desc (not available yet)")
     fi
   done < <(launcher_all)
-  entries+=("+themes|Themes of the FliperOS frontend (HTML)")
   entries+=("+add|Add a custom frontend")
   [[ -n $(launcher_custom_list) ]] && entries+=("+edit|Edit or delete a custom frontend")
   choice=$(ui_menu "Frontend" "Choose what starts when the computer turns on. Now: $(launcher_label "$current").$warning" \
     "$current" "${entries[@]}") || return 0
   case $choice in
-    +themes)
-      screen_frontend_themes
-      return 0
-      ;;
     +add)
       screen_frontend_custom
       return 0
@@ -937,7 +932,7 @@ screen_theme_install() {
   ui_info "$title" "Installing $(basename "$1")..."
   if out=$(python3 "$THEME_TOOL" install --keep "$1" 2> /dev/null); then
     name=$(python3 -c 'import json, sys; d = json.loads(sys.stdin.read()); print(d["name"], d["version"])' <<< "$out" 2> /dev/null)
-    ui_msg "$title" "Theme installed: ${name:-$(basename "$1")}." "" "Choose it in Setup > Frontend > Themes."
+    ui_msg "$title" "Theme installed: ${name:-$(basename "$1")}." "" "Choose it in Setup > Frontend > FliperOS frontend > HTML themes."
     return 0
   fi
   text=$(python3 -c 'import json, sys; print(json.loads(sys.stdin.read()).get("text", ""))' <<< "$out" 2> /dev/null)

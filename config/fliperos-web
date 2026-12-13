@@ -4459,7 +4459,7 @@ def stage_clean():
             pass
 
 
-# ── Os temas do frontend do FliperOS (Setup > Frontend > Themes) ──
+# ── Os temas do frontend do FliperOS (Setup > Frontend > FliperOS frontend > HTML themes) ──
 # O config/fliperos-theme faz tudo: como modulo, so para ler (a lista e a
 # previa); o que grava roda pelo comando, que passa para o usuario do gabinete
 # (os arquivos de ~/themes e ~/.config/fliperos sao dele).
@@ -6835,7 +6835,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(500 if done.returncode != 1 else 400,
                          {"error": out[-300:] or (done.stderr or "").strip()[-300:] or "failed"})
 
-    # ── Os temas do frontend (Setup > Frontend > Themes) ──
+    # ── Os temas do frontend (Setup > Frontend > FliperOS frontend > HTML themes) ──
 
     def themes_get(self, url):
         """/api/themes: os temas, os zips recusados e o motor; /api/themes/preview?id=: a previa de um."""

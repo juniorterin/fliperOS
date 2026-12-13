@@ -406,7 +406,7 @@ Each kind of screen also has fields of its own (the seats of the waiting room, t
 
 ## Try it, then share it
 
-- **On the cabinet**: choose Pocket in **Tab > Frontend options > Theme** (left and right, then button 1), or in **Setup > Frontend > Themes**.
+- **On the cabinet**: choose Pocket in **Tab > Frontend options > Theme** (left and right, then button 1), or in **Setup > Frontend > FliperOS frontend > HTML themes**.
 - **In the theme simulator**: pick Pocket. Its switches show the cases you cannot easily make on purpose: games without pictures, a vertical monitor, another cabinet on the network, each FliperOS screen.
 - **To share it**, zip the `pocket` folder (right-click, compress), or run `/opt/fliperos/bin/fliperos-theme pack ~/themes/pocket` on the cabinet, which also checks it the way the installer does. Anyone installs it by dropping the zip in their `themes` folder.
 
@@ -419,7 +419,7 @@ Each kind of screen also has fields of its own (the seats of the waiting room, t
 | A vertical monitor | `vertical` in theme.json, and `boot.screen.vertical` ([Starting](Themes.md#starting)) |
 | Filters, favourites, clones, achievements, the game's info | [The games](Themes.md#the-games) and [The Tab menu](Themes.md#the-tab-menu) |
 | Your own look for the game menu | `fliperos.menu.items` in [The Tab menu](Themes.md#the-tab-menu) |
-| A complete theme to learn from | Esqueleto: copy it in the **Copy** button of **Setup > Frontend > Themes** and read its `README.md`, a tour with recipes |
+| A complete theme to learn from | Esqueleto: copy it in the **Copy** button of **Setup > Frontend > FliperOS frontend > HTML themes** and read its `README.md`, a tour with recipes |
 | Claude to write it with you | [With Claude](Themes.md#with-claude) |
 
 ## The whole main.js
