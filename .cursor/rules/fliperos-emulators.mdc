@@ -135,6 +135,9 @@ alwaysApply: false
 - Pasta `~/roms/cps2recomp` (.zip/.7z/.rar) = sistema "CPS-2" (arcade, etiqueta RECOMP). O `_info.txt` do
   `fliperos-roms` tem a lista da versao do pacote e o MESMO texto do `info` do comando (teste confere), que o refaz
   a cada versao. Modo 384x224@59.637 no 15 kHz, 640x480@60 nos outros (o "CRT output" dele so faz modo no Windows).
+  launcher.ini, so se faltar (library()): `[update] check = 0` (o FliperOS atualiza a copia), `[games]
+  installed_only = 1` (Only mine) e `pictures = cover` (flyers). Chaves no recomp-common (launcher/src/app.cpp,
+  prefs_.get). A abertura confere todos os arquivos de cada set, sem cache (~30 s no i7-870). MENU_KEYS: F1.
   Sem jogo (a biblioteca), a linha `cps2recomp:library` da tabela: 640x480, 480i no tubo (o fliperos-x11-run
   usa NOME:library quando o programa vem sem argumento; o Neo Geo Launcher tem a mesma linha).
 - `settings.ini` de cada jogo em `~/.local/share/<nome do jogo>` (1a linha do `--help`, guardada no

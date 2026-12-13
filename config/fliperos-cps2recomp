@@ -404,6 +404,13 @@ game_setup() {
 library() {
   local f set id ids
   ini_set "$player/launcher.ini" launcher fullscreen 1 --if-missing
+  # O jeito do FliperOS, so na primeira vez (o que a pessoa muda nele fica): sem a
+  # pergunta ao GitHub a cada abertura (a copia ja se atualiza pelo FliperOS, que so
+  # troca de versao quando os jogos abrem), so os jogos com set na pasta (Only mine)
+  # e os flyers nos cards (Pictures > Cover) no lugar dos blocos de cor.
+  ini_set "$player/launcher.ini" update check 0 --if-missing
+  ini_set "$player/launcher.ini" games installed_only 1 --if-missing
+  ini_set "$player/launcher.ini" games pictures cover --if-missing
   # Os jogos que a biblioteca pode abrir (um programa por jogo) ja no jeito do FliperOS.
   sets > /dev/null
   mapfile -t ids < <(cut -f1 "$app/titles.tsv" 2> /dev/null)

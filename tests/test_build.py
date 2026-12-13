@@ -4279,9 +4279,13 @@ class CPS2RecompTests(unittest.TestCase):
             self.assertIn('[game.sfa2]\nrom = /mine/sfa2u.zip\n', text)
             self.assertIn('[game.vampire_savior]\nrom = %s\n' % (roms / 'vsavj.7z'), text)
             self.assertIn('[launcher]\nfullscreen = 1\n', text)
-            ini.write_text(text.replace('fullscreen = 1', 'fullscreen = 0'))
+            # Sem a pergunta ao GitHub (o FliperOS atualiza), so os jogos com set e os flyers.
+            self.assertIn('[update]\ncheck = 0\n', text)
+            self.assertIn('[games]\ninstalled_only = 1\npictures = cover\n', text)
+            ini.write_text(text.replace('fullscreen = 1', 'fullscreen = 0').replace('pictures = cover', 'pictures = '))
             self.run_cps2(tmp)
             self.assertIn('[launcher]\nfullscreen = 0\n', ini.read_text())
+            self.assertIn('pictures = \n', ini.read_text())
 
     def test_a_newer_package_replaces_the_copy_and_the_table_follows_it(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -29865,6 +29869,8 @@ class ButtonMappingTests(unittest.TestCase):
                          [59, 15, 15, 1, 1, 68])
         self.assertIsNone(rc.menu_key('supermodel'))
         self.assertIsNone(rc.menu_key('fliperos-kof'))
+        # O menu do jogo do CPS-2 Recomp abre com F1 (ou Esc).
+        self.assertEqual(rc.menu_key('/usr/local/bin/fliperos-cps2recomp'), 59)
         with tempfile.TemporaryDirectory() as home:
             ini = Path(home) / '.config/keisho/keisho.ini'
             ini.parent.mkdir(parents=True)
