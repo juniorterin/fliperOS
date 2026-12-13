@@ -471,6 +471,46 @@ game_watch() {
   done
 }
 
+# challengers: os argumentos do jogo para esperar desafiantes de fora (uma linha cada),
+# ou nada. Com o SONAR ligado (o fliperos-radar.json do frontend, {"on": true}), o jogo
+# aberto pelo FliperOS se hospeda no lobby do CPS-2 Recomp (o servico online do autor,
+# o mesmo da pagina Online do launcher dele) e segue sozinho, como no fliperama: quem
+# esta no launcher, no Windows ou no Linux, ve a partida na lista e entra no jogo como
+# ele esta, e aperta START para desafiar (--net-arcade; o rodape do jogo diz WAITING FOR
+# A CHALLENGER). O lobby: GET /v1/lobby?protocol=N do servico (online/ no repo dele). O nome na lista e o apelido do Matchmaker
+# (matchmaker.json nick) ou o do gabinete (cabinet_name). cps2recomp_challengers=0 no
+# fliperos.conf desliga.
+challengers() {
+  local run=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+  grep -qx 'cps2recomp_challengers=0' "$conf" 2> /dev/null && return 0
+  python3 - "$run/fliperos-radar.json" "${FLIPEROS_MM_CONFIG:-$HOME/.config/fliperos/matchmaker.json}" "$conf" << 'EOF' 2> /dev/null
+import json, re, sys
+radar, mm, conf = sys.argv[1:4]
+try:
+    if json.load(open(radar)).get("on") is not True:
+        sys.exit(0)
+except (OSError, ValueError, AttributeError):
+    sys.exit(0)
+name = ""
+try:
+    nick = json.load(open(mm)).get("nick")
+    name = nick.strip() if isinstance(nick, str) else ""
+except (OSError, ValueError, AttributeError):
+    pass
+if not name:
+    try:
+        for line in open(conf, encoding="utf-8", errors="replace"):
+            key, _, value = line.rstrip("\n").partition("=")
+            if key == "cabinet_name":
+                name = value.strip()
+    except OSError:
+        pass
+# Sem nome a partida nao entra no lobby (so pelo codigo).
+name = re.sub(r"[^\w .\-]", "", name)[:24].strip() or "FliperOS"
+print("\n".join(["--host", "--net-list", "--net-arcade", "--net-name", name]))
+EOF
+}
+
 library() {
   local f set id ids want
   ini_set "$player/launcher.ini" launcher fullscreen 1 --if-missing
@@ -578,7 +618,8 @@ if [[ -n $id ]]; then
   # O set desse jogo e o deste arquivo; o --play o abre direto, em tela cheia.
   ini_set "$player/launcher.ini" "game.$id" rom "$rom"
   game_setup "$id"
-  "$launcher" --play "$id" -- --fullscreen
+  mapfile -t online < <(challengers)
+  "$launcher" --play "$id" -- --fullscreen "${online[@]}"
 else
   library
   watch=""

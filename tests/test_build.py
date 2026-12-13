@@ -4179,7 +4179,8 @@ class CPS2RecompTests(unittest.TestCase):
         env = dict(os.environ, HOME=str(tmp / 'home'), XDG_DATA_HOME=str(tmp / 'data'),
                    FLIPEROS_CPS2_SEED=str(tmp / 'seed'), FLIPEROS_CONF=str(tmp / 'etc/fliperos.conf'),
                    FLIPEROS_CPS2_NO_X='1', FLIPEROS_MAME=str(mame),
-                   FLIPEROS_CPS2_API='file://%s' % (tmp / 'no-api.json'))
+                   FLIPEROS_CPS2_API='file://%s' % (tmp / 'no-api.json'),
+                   XDG_RUNTIME_DIR=str(tmp / 'run'), FLIPEROS_MM_CONFIG=str(tmp / 'matchmaker.json'))
         env.pop('DISPLAY', None)
         env.pop('WAYLAND_DISPLAY', None)
         env.update(extra)
@@ -4222,6 +4223,37 @@ class CPS2RecompTests(unittest.TestCase):
             self.assertIn('\n\nSets: sfa2u vsavj. Vampire Savior Definitive', info)
             self.assertEqual(self.run_cps2(tmp, 'sets').stdout.splitlines(),
                              ['sfa2u\tsfa2', 'vsavj\tvampire_savior', 'sfa2\tsfa2\tparent', 'vsav\tvampire_savior\tparent'])
+
+    def test_with_the_sonar_on_the_game_waits_for_challengers_in_its_lobby(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '2.5.0')
+            (tmp / 'home/roms/cps2recomp').mkdir(parents=True)
+            rom = str(tmp / 'home/roms/cps2recomp/sfa2u.zip')
+            run_dir = tmp / 'run'
+            run_dir.mkdir()
+            radar = run_dir / 'fliperos-radar.json'
+            play = 'launcher --play sfa2 -- --fullscreen'
+            # SONAR desligado (ou o frontend nunca o ligou): o jogo so, como sempre.
+            radar.write_text('{"on": false}')
+            self.assertEqual(self.run_cps2(tmp, rom).stdout.splitlines(), [play])
+            # Ligado: hospeda no lobby do CPS-2 Recomp, jogando enquanto espera, com o nome do gabinete...
+            radar.write_text('{"on": true}')
+            (tmp / 'own.conf').write_text('cps2recomp_update=0\ncabinet_name=BIGBLUE\n')
+            env = {'FLIPEROS_CONF': str(tmp / 'own.conf')}
+            self.assertEqual(self.run_cps2(tmp, rom, **env).stdout.splitlines(),
+                             [play + ' --host --net-list --net-arcade --net-name BIGBLUE'])
+            # ... ou o apelido do Matchmaker, sem o que nao cabe num nome.
+            (tmp / 'matchmaker.json').write_text('{"nick": " Junior; $(rm) "}')
+            self.assertEqual(self.run_cps2(tmp, rom, **env).stdout.splitlines(),
+                             [play + ' --host --net-list --net-arcade --net-name Junior rm'])
+            # Sem nome nenhum a partida nao entraria no lobby: FliperOS.
+            (tmp / 'matchmaker.json').unlink()
+            self.assertEqual(self.run_cps2(tmp, rom).stdout.splitlines(),
+                             [play + ' --host --net-list --net-arcade --net-name FliperOS'])
+            # cps2recomp_challengers=0 desliga.
+            (tmp / 'own.conf').write_text('cps2recomp_challengers=0\n')
+            self.assertEqual(self.run_cps2(tmp, rom, **env).stdout.splitlines(), [play])
 
     def test_each_game_gets_the_crt_picture_and_the_fliperos_controls(self):
         # O settings.ini do jogo (~/.local/share/<nome>, a 1a linha do --help): Fill (o modo do CRT ja e 4:3 no

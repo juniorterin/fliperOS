@@ -143,6 +143,11 @@ alwaysApply: false
   ele fecha; o settings.ini dos jogos leva o CRT output do modo da placa (FLIPEROS_CPS2_SCREEN pela tabela).
   O launcher (pai do jogo) fica parado (SIGSTOP) durante o jogo: ele seguia desenhando em Vulkan e gravando o
   FPS, e a OSD via o PID trocar e fechava. O jogo fechado fica zumbi ate o launcher voltar (ps stat Z).
+  Desafiante de fora (challengers()): com o SONAR ligado ($XDG_RUNTIME_DIR/fliperos-radar.json {"on": true}),
+  o jogo aberto pelo frontend leva `--host --net-list --net-arcade --net-name NOME` (NOME: matchmaker.json nick,
+  senao cabinet_name, senao FliperOS; sem nome nao entra no lobby): hospeda no lobby publico do servico do autor
+  (cps2recomp-online.tmcleroy.workers.dev, `GET /v1/lobby?protocol=30`, codigo em online/ do repo dele) jogando
+  enquanto espera; quem esta no launcher (Windows/Linux) entra e aperta Start. `cps2recomp_challengers=0` desliga.
   Sem jogo (a biblioteca), a linha `cps2recomp:library` da tabela: 640x480, 480i no tubo (o fliperos-x11-run
   usa NOME:library quando o programa vem sem argumento; o Neo Geo Launcher tem a mesma linha).
 - `settings.ini` de cada jogo em `~/.local/share/<nome do jogo>` (1a linha do `--help`, guardada no
