@@ -5058,7 +5058,7 @@ RIBBON_STEP = 112        # entre os centros (o do meio, largo, mais um vao)
 
 # Os sistemas que rodam jogos recompilados (o codigo do processador traduzido
 # para nativo, nao emulado): o azulejo da fileira leva a etiqueta RECOMP.
-RECOMP_SYSTEMS = {"neogeolauncher"}
+RECOMP_SYSTEMS = {"neogeolauncher", "cps2recomp"}
 
 
 def recomp_tag(alpha=None):

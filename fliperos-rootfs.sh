@@ -189,6 +189,10 @@ install -Dm755 "$src/config/fliperos-chihiro-input" "$root/opt/fliperos/bin/flip
 # procura la para instalar.
 install -Dm755 "$src/config/fliperos-neogeo-launcher" "$root/usr/local/bin/fliperos-neogeo-launcher"
 ln -sfn /usr/local/bin/fliperos-neogeo-launcher "$root/opt/fliperos/bin/fliperos-neogeo-launcher"
+# CPS-2 Recomp (pacote opcional fliperos-cps2recomp, o release oficial): como o Neo
+# Geo Launcher, o comando vem com o sistema e o programa so com o pacote.
+install -Dm755 "$src/config/fliperos-cps2recomp" "$root/usr/local/bin/fliperos-cps2recomp"
+ln -sfn /usr/local/bin/fliperos-cps2recomp "$root/opt/fliperos/bin/fliperos-cps2recomp"
 rm -rf "$root/usr/local/share/fliperos/chihiro"
 install -d "$root/usr/local/share/fliperos/chihiro"
 install -m644 "$src"/config/chihiro/* "$root/usr/local/share/fliperos/chihiro/"

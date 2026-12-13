@@ -239,7 +239,8 @@ DOC_EXTS = (".txt", ".pdf", ".nfo", ".md", ".htm", ".html", ".url", ".jpg", ".jp
 
 # As pastas de sets do MAME (o scraper_arcade de lib/scraper.sh): os filtros do
 # MAME (genero, jogadores, botoes, controle, clones) so valem nelas.
-ARCADE_KEYS = ("mame", "hbmame", "naomi", "naomi2", "atomiswave", "model2", "model3", "odin")
+ARCADE_KEYS = ("mame", "hbmame", "naomi", "naomi2", "atomiswave", "model2", "model3", "odin", "neogeolauncher",
+               "cps2recomp")
 ARCADE_SYSTEMIDS = ("mame", "hbmame", "fb_alpha")
 # Os arcades do Flycast, uma pasta cada (config/fliperos-roms).
 FLYCAST_ARCADES = (("naomi", "Sega Naomi"), ("naomi2", "Sega Naomi 2"), ("atomiswave", "Sammy Atomiswave"))
@@ -263,10 +264,12 @@ def target(tid, label, roms, **kw):
     # samples/artwork: as pastas dos samples (os sons) e da artwork (as molduras, os
     # paineis dos jogos de LCD) de cada set, <set>.zip ou <set>/, que o emulador le.
     # devices: os dispositivos do XML (device_ref) vao como dependencia; flycast: o
-    # sistema do Flycast da pasta (so os sets dele).
+    # sistema do Flycast da pasta (so os sets dele). beside: o emulador so acha o pai
+    # de um set ao lado dele (os recompilados), nunca no ~/roms/mame.
     t = {"id": tid, "label": label, "roms": roms, "bios": [], "bios_files": [], "bios_globs": [], "deps": "",
          "nvram": [], "save": [], "save_all": [], "cheats": [], "config": [], "companions": [], "depth": 1,
-         "samples": [], "artwork": [], "config_depth": None, "save_depth": None, "devices": True, "flycast": ""}
+         "samples": [], "artwork": [], "config_depth": None, "save_depth": None, "devices": True, "flycast": "",
+         "beside": False}
     t.update(kw)
     return t
 
@@ -316,6 +319,13 @@ def all_targets(home):
                bios_globs=["bios/scph*", "bios/SCPH*", "bios/ps[0-9x]*.bin", "bios/PS[0-9X]*.BIN", "bios/psxonpsp*"]),
         target("dolphin", "Dolphin (GameCube, Wii)", ["roms/dolphin"]),
         target("chihiro", "xemu (Sega Chihiro)", ["roms/chihiro"], bios_files=["bios/chihiro"]),
+        # Os recompilados: sets do MAME, com o pai de um clone (um acervo split) pelo
+        # XML, sem os dispositivos (o qsound.zip, que o CPS-2 Recomp nao le). A BIOS do
+        # Neo Geo (neogeo.zip) e o pai dos sets dele.
+        target("neogeolauncher", "Neo Geo Launcher (Neo Geo)", ["roms/neogeolauncher"], deps="groovymame", beside=True,
+               devices=False),
+        target("cps2recomp", "CPS-2 Recomp (Capcom CPS-2)", ["roms/cps2recomp"], deps="groovymame", devices=False,
+               beside=True),
         target("hypseus", "Hypseus Singe (laserdisc)", ["roms/hypseus/roms"],
                companions=["roms/hypseus/vldp", "roms/hypseus/singe"], nvram=["nvram/hypseus"]),
     ]
@@ -1169,7 +1179,8 @@ def dependency_files(home, t, deps):
     clone vai como ROM) ou nas de BIOS (vai como BIOS). O Flycast so as acha
     na pasta do jogo e na das BIOS dele, nunca na do MAME."""
     roms, bios = [], []
-    places = [(d, roms) for d in t["roms"]] + [(d, bios) for d in t["bios"] + ([] if t["flycast"] else ["roms/mame"])]
+    places = [(d, roms) for d in t["roms"]] + [(d, bios) for d in t["bios"] + ([] if t["flycast"] or t["beside"]
+                                                                              else ["roms/mame"])]
     for dep in sorted(deps):
         for d, where in places:
             hit = [e.name for e in listdir(real(home, t, d))
@@ -1291,7 +1302,8 @@ def launch_argv(key, stem, path):
     by_name = {"mame": "groovymame", "hbmame": "hbgroovymame", "model2": "fliperos-model2", "odin": "fliperos-odin"}
     by_file = {"dreamcast": ["flycast"], "naomi": ["flycast"], "naomi2": ["flycast"], "atomiswave": ["flycast"],
                "model3": ["fliperos-model3"], "chihiro": ["fliperos-chihiro"], "ps2": ["pcsx2"], "namco2x6": ["pcsx2x6"],
-               "ps1": ["duckstation"], "dolphin": ["dolphin-emu", "-e"]}
+               "ps1": ["duckstation"], "dolphin": ["dolphin-emu", "-e"],
+               "neogeolauncher": ["fliperos-neogeo-launcher"], "cps2recomp": ["fliperos-cps2recomp"]}
     if key in by_name:
         return [X11, by_name[key], stem]
     if key in by_file:

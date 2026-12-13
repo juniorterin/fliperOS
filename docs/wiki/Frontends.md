@@ -21,6 +21,7 @@ A frontend is the game list: it shows your games with their art and opens each o
 | **Pegasus** | Built on the cabinet | FliperOS 240p theme | No event hooks for the marquee |
 | **Fightcade 2** | Downloaded from its site | — | Online matches ([Fightcade 2](Fightcade-2.md)) |
 | **Neo Geo Launcher** | Installed when chosen | — | Only the Neo Geo games, recompiled to native code ([More emulators](More-emulators.md#neo-geo-launcher-neo-geo-and-neo-geo-cd)) |
+| **CPS-2 Recomp** | Installed when chosen | — | Only the Capcom CPS-2 games, recompiled to native code ([More emulators](More-emulators.md#cps-2-recomp-capcom-cps-2-and-cps-1)) |
 
 ## Choosing the boot frontend
 

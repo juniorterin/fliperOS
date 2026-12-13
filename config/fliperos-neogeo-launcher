@@ -30,7 +30,8 @@
 #                           lado dos cartuchos, neocd_z.rom ao lado dos discos.
 #   ~/.config/neogeo-launcher        launcher.ini e games/<set>.ini
 #   ~/.local/share/neogeo-launcher   save states, cartoes de memoria, backup das placas
-#   ~/.cache/neogeo-launcher         as traducoes e o launcher.log
+#   ~/.cache/neogeo-launcher         as traducoes (recomp/, descartadas a cada versao
+#                                    nova: discard_recomps) e o launcher.log
 set -uo pipefail
 
 seed_dir=${FLIPEROS_NGL_SEED:-/usr/local/lib/fliperos-neogeo-launcher}
@@ -39,6 +40,7 @@ app=${FLIPEROS_NGL_APP:-$data/fliperos-neogeo-launcher}
 image=$app/NeoGeoLauncher.AppImage
 roms=${FLIPEROS_NGL_ROMS:-$HOME/roms/neogeolauncher}
 config=${XDG_CONFIG_HOME:-$HOME/.config}/neogeo-launcher
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/neogeo-launcher
 x11run=${FLIPEROS_X11_RUN:-/opt/fliperos/bin/fliperos-x11-run}
 emulators=${FLIPEROS_EMULATORS:-/opt/fliperos/bin/fliperos-emulators}
 buttons=${FLIPEROS_BUTTONS:-/opt/fliperos/bin/fliperos-buttons}
@@ -224,6 +226,21 @@ setup_ini() {
   [[ ! -x $buttons ]] || "$buttons" neogeo "$ini" > /dev/null 2>&1 || true
 }
 
+# discard_recomps: as traducoes dos jogos (o C e os .o de cada um, em
+# ~/.cache/neogeo-launcher/recomp) sao de uma versao do launcher: numa versao nova,
+# vindas de qualquer dos tres caminhos (o Updates dele, o update daqui, um pacote),
+# saem todas antes de ele abrir, e cada jogo e traduzido de novo, por ela, na primeira
+# vez que abre (ou pelo Translate all games). O recomp-version guarda a versao que fez
+# as que estao la; sem ele (as de antes desta regra), saem tambem.
+discard_recomps() {
+  local v made
+  v=$(current_version) || return 0
+  made=$(cat "$app/recomp-version" 2> /dev/null)
+  [[ $made == "$v" ]] && return 0
+  rm -rf -- "$cache/recomp"
+  printf '%s\n' "$v" > "$app/recomp-version"
+}
+
 # pad_order: o jogador N do launcher e o N-esimo controle que o SDL lista (os com
 # fio antes dos Bluetooth), nao o do Setup. A biblioteca config/fliperos-sdl-order.c
 # troca a ordem pela dos jogadores: os GUIDs dela vem do fliperos-buttons list
@@ -284,6 +301,7 @@ if [[ -z ${DISPLAY:-} && -z ${WAYLAND_DISPLAY:-} && -x $x11run && -z ${FLIPEROS_
 fi
 
 dir=$(extracted) || { echo "Could not unpack $image" >&2; exit 1; }
+discard_recomps
 setup_ini
 pad_order
 args=("$@")

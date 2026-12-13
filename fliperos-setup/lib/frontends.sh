@@ -350,6 +350,7 @@ frontends_system_names() {
       odin) systems="sega hikaru|hikaru|arcade" ;;
       chihiro) systems="sega chihiro|chihiro|arcade" ;;
       neogeolauncher) systems="neo geo|neogeo|arcade" ;;
+      cps2recomp) systems="capcom cps-2|cps2|cps-2|arcade" ;;
       naomi2) systems="naomi 2" ;;
       dolphin) systems=gamecube ;;
       retroarch/*)
@@ -963,6 +964,11 @@ frontends_hint() {
     neogeolauncher)
       printf '%s\n' "" "It lists only the Neo Geo games, from $ROMS_DIR/neogeolauncher." \
         "Start opens its menu; Quit launcher closes it. Main menu > Updates brings a new version."
+      ;;
+    # O CPS-2 Recomp so mostra os jogos de CPS-2 (e os de CPS-1 dele), da pasta dele.
+    cps2recomp)
+      printf '%s\n' "" "It lists only the Capcom CPS-2 games, from $ROMS_DIR/cps2recomp." \
+        "It updates itself; each new version brings its games already recompiled."
       ;;
   esac
   return 0

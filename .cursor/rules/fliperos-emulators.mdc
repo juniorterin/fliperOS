@@ -116,6 +116,28 @@ alwaysApply: false
   pelo `fliperos-x11-run`, como o Fightcade. `CAROUSEL_MAX` subiu para 15 por ele.
 - `api.github.com` nao responde do Docker nem do Git Bash neste Windows (responde do WSL): teste o `update` real no WSL.
 
+## CPS-2 Recomp (Capcom CPS-2 e CPS-1 recompilados)
+- Pacote **opcional** `fliperos-cps2recomp` (`PKG_OPTIONAL=1`), NAO compila: baixa o `CPS2Recomp-linux-x86_64.tar.gz` do
+  release oficial (`github.com/tmcleroy/cps2recomp`, GPL-3.0; `CPS2_VERSION` + `CPS2_SHA256`) e poe a pasta `CPS2Recomp`
+  como SEMENTE em `/usr/local/lib/fliperos-cps2recomp`. Um programa por jogo (`sfa2`, `vampire_savior`...), ja
+  recompilado pelo projeto: NADA se traduz nem compila no gabinete (diferente do Neo Geo Launcher). O SDL 3 esta DENTRO
+  de cada programa (ldd: so libz/libm/libc; o resto por dlopen): o Depends e a lista do dlopen, e o LD_PRELOAD do
+  `libfliperos-sdl-order` (SDL 2) NAO pega nele.
+- Comando `config/fliperos-cps2recomp`: COPIA em `~/.local/share/fliperos-cps2recomp/CPS2Recomp` (o atualizador do
+  launcher troca os arquivos dela, conferidos pelo `update-linux-x86_64.txt` do release). Versao = `SOURCE.txt`
+  (`.../tree/vX`). `update` (sha256 do GitHub; a versao nova so entra se um jogo responder ao `--help`), sozinho 1x/dia
+  ao fechar (`cps2recomp_update=0` desliga), `version`, `latest`, `fetch`, `sets`, `info`.
+- Set -> programa: o `--help` de cada programa diz "the ROM set (sfa2u)"; tabela em `sets.tsv`, refeita quando muda a
+  versao/data do launcher; o pai (merged) vem do `groovymame -listclones` (coluna `parent`). O jogo abre por
+  `cps2recomp-launcher --play ID -- --fullscreen`, com `[game.ID] rom = ZIP` escrito no `~/.local/share/CPS-2 Recomp/
+  launcher.ini` (saves, regiao e sets extras como na biblioteca). A biblioteca (frontend) ganha os sets da pasta nos
+  jogos sem set e `[launcher] fullscreen = 1` so se faltar.
+- Pasta `~/roms/cps2recomp` (.zip/.7z/.rar) = sistema "CPS-2" (arcade, etiqueta RECOMP). O `_info.txt` do
+  `fliperos-roms` tem a lista da versao do pacote e o MESMO texto do `info` do comando (teste confere), que o refaz
+  a cada versao. Modo 384x224@59.637 no 15 kHz, 640x480@60 nos outros (o "CRT output" dele so faz modo no Windows).
+- Pendente (ver no gabinete): ordem dos jogadores (`[controllers]` dele) e botoes do painel (`[gamepadN]` no
+  `settings.ini` de cada jogo: `lp = x`...), imagem (Fill/Sharp, vsync) no tubo.
+
 ## RetroArch
 - Pacote `fliperos-retroarch` (commit fixado, patches em `packaging/patches/retroarch`). Padrões:
   `glcore` + áudio `sdl2`, fallback `gl` em placas GL 2.x; **Vulkan em amdgpu** com o patch

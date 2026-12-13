@@ -329,6 +329,11 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
 <td>Neo Geo Launcher</td>
 </tr>
 <tr>
+<td><code>cps2recomp</code></td>
+<td>Capcom CPS-2 and CPS-1: MAME <code>.zip</code>, <code>.7z</code> or <code>.rar</code> sets</td>
+<td>CPS-2 Recomp</td>
+</tr>
+<tr>
 <td><code>namco2x6</code></td>
 <td>Namco System 246 and 256</td>
 <td>PCSX2x6</td>
@@ -3368,8 +3373,8 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 </table>
 <p>The App Store downloads no updates by itself and has no welcome screen: disk and network activity in the middle of a game hurts latency.</p>
 <h3 id="Desktop-emulators-in-the-menu">Emulators in the menu</h3>
-<p><strong>Games</strong> has RetroArch, GroovyMAME, HBMAME (HBGroovyMAME), Flycast, PCSX2, PCSX2x6, Dolphin, DuckStation, OpenBOR, Odin, Sega Chihiro (xemu), Neo Geo Launcher, Model 2, Model 3, KOF Final Attack and, once downloaded through the Setup, Fightcade 2, with the projects' own icons. PortProton (Windows games) and Hook Of The Reaper (light guns) have their own entries.</p>
-<p>HBMAME, Odin, xemu (Sega Chihiro) and Neo Geo Launcher are optional packages (<a href="#Packages">Packages</a>): they are installed when the first game of their folder opens from a frontend, so open one there first; the desktop entries only run what is already installed.</p>
+<p><strong>Games</strong> has RetroArch, GroovyMAME, HBMAME (HBGroovyMAME), Flycast, PCSX2, PCSX2x6, Dolphin, DuckStation, OpenBOR, Odin, Sega Chihiro (xemu), Neo Geo Launcher, CPS-2 Recomp, Model 2, Model 3, KOF Final Attack and, once downloaded through the Setup, Fightcade 2, with the projects' own icons. PortProton (Windows games) and Hook Of The Reaper (light guns) have their own entries.</p>
+<p>HBMAME, Odin, xemu (Sega Chihiro), Neo Geo Launcher and CPS-2 Recomp are optional packages (<a href="#Packages">Packages</a>): they are installed when the first game of their folder opens from a frontend, so open one there first; the desktop entries only run what is already installed.</p>
 <p>None of them runs inside the desktop: choosing one closes the desktop (asking first if there are open windows), the emulator opens on the CRT in its own video mode, and when it closes <strong>the desktop comes back</strong>.</p>
 <p>Model 2 always shows: the first click downloads and builds it (<a href="#Emulators">Emulators</a>). Steam and Heroic (GOG), once installed through <strong>Setup &gt; Games &gt; Extras</strong>, also live in Games, but open inside the desktop itself.</p>
 <h2 id="Desktop-disks">Disks</h2>
@@ -3726,6 +3731,12 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <td>Installed when chosen</td>
 <td>—</td>
 <td>Only the Neo Geo games, recompiled to native code (<a href="#More-emulators-neo-geo-launcher-neo-geo-and-neo-geo-cd">More emulators</a>)</td>
+</tr>
+<tr>
+<td><strong>CPS-2 Recomp</strong></td>
+<td>Installed when chosen</td>
+<td>—</td>
+<td>Only the Capcom CPS-2 games, recompiled to native code (<a href="#More-emulators-cps-2-recomp-capcom-cps-2-and-cps-1">More emulators</a>)</td>
 </tr>
 </tbody>
 </table>
@@ -4266,7 +4277,7 @@ fliperos.input.on(ev =&gt; {
 </tr>
 <tr>
 <td><code>radar</code></td>
-<td>The SONAR, FliperOS's online radar (the frontend's bridge to the Matchmaker): <code>available</code>, <code>on</code>, <code>lit</code> (the online ids of the games someone is playing online now) and <code>notice</code> (a party opened in one of the person's favourites, or <code>null</code>); the <code>radar</code> event brings it again when it changes. FliperOS asks the question and draws the notice bar over any theme (see <a href="#Themes-the-sonar">The SONAR</a>); FliperOS reads START held on the notice and opens the Matchmaker in that party. The default theme also draws gloves on the games that play online</td>
+<td>The SONAR, FliperOS's online radar (the frontend's bridge to the Matchmaker): <code>available</code>, <code>on</code>, <code>lit</code> (the online ids of the games someone is playing online now), <code>players</code> (<code>{online id: people playing it now}</code>, for the lit ones), <code>notice</code> (a party opened in one of the person's favourites, or <code>null</code>) and <code>local</code> (a party opened by a cabinet on the local network, or <code>null</code>); the <code>radar</code> event brings it again when it changes. FliperOS asks the question and draws the notice bar over any theme (see <a href="#Themes-the-sonar">The SONAR</a>); FliperOS reads START held on the notice and opens the Matchmaker in that party. The gloves on the games that play online are the theme's: <code>fliperos.sonar.marks()</code></td>
 </tr>
 <tr>
 <td><code>controls_first</code></td>
@@ -4347,7 +4358,7 @@ fliperos.input.on(ev =&gt; {
 <p><code>fliperos.input.held("b1")</code> says for how many seconds a button has been held (or <code>null</code>). <code>fliperos.input.off(fn)</code> stops a function from getting them. <code>fliperos.input.repeat</code> holds the numbers of the repeat (<code>{first: 0.4, rate0: 6, rate1: 30, fast: 3}</code>: it starts after <code>first</code> seconds, at <code>rate0</code> a second, faster up to <code>rate1</code> at <code>fast</code> seconds; the same as the classic frontend), for a theme that repeats by itself. <code>fliperos.input.text(true)</code> turns typing on: the keyboard's letters come as <code>char:X</code>. <code>fliperos.input.press("down")</code> fakes a press on your page only, to try the theme in a PC browser without the cabinet's controls. Holding Esc on a keyboard for 3 seconds always closes the frontend, whatever the theme does.</p>
 <h3 id="Themes-the-games">The games</h3>
 <ul>
-<li><code>fliperos.library.categories()</code>: the systems, <code>[{key, name, arcade, platform, count, icon, logo, system}]</code>. <code>key</code> is the system's folder (<code>mame</code>, <code>batocera/snes</code>...), <code>count</code> its number of games (<code>null</code> until it was counted once), <code>icon</code> the name of its emulator's icon and <code>logo</code> the name of its written logo (both drawn by FliperOS: see <a href="#Themes-fliperos-pictures-fonts-and-libraries">FliperOS pictures</a>). <code>system</code> is what FliperOS knows about it (<code>null</code> for a group of your own games): <code>type</code> (<code>arcade</code>, <code>console</code>, <code>computer</code>, <code>handheld</code>, <code>pinball</code>, <code>collection</code>, <code>other</code>), <code>maker</code> (who made the hardware), <code>year</code>, <code>label</code> (its full name), <code>short</code>, <code>display</code> (<code>crt</code> or <code>lcd</code>), <code>resolution</code>, <code>vertical</code>, <code>media</code> (<code>rom</code>, <code>disc</code>, <code>folder</code>, <code>file</code>), <code>control</code> and <code>controllers</code>. Esqueleto's <code>js/catalog.js</code> and README show what a theme can make of it: kinds of system, its own logos, every tag of a game, logos for the companies.</li>
+<li><code>fliperos.library.categories()</code>: the systems, <code>[{key, name, arcade, platform, count, icon, logo, logo_key, system, emulator, recomp}]</code>. <code>key</code> is the system's folder (<code>mame</code>, <code>batocera/snes</code>...), <code>count</code> its number of games (<code>null</code> until it was counted once), <code>icon</code> the name of its emulator's icon (<code>null</code> when FliperOS has none for it: draw your own or nothing) and <code>logo</code> the name of its written logo (both drawn by FliperOS: see <a href="#Themes-fliperos-pictures-fonts-and-libraries">FliperOS pictures</a>); <code>logo_key</code> is the default theme's own logo file for it, only for that theme. <code>emulator</code> is the program that opens its games, <code>{key, name, core}</code>: <code>{key: "retroarch", name: "RetroArch", core: "snes9x"}</code>, <code>{key: "groovymame", name: "GroovyMAME", core: null}</code> (<code>core</code> only for RetroArch; <code>null</code> for a group of your own games or a program FliperOS does not know). <code>recomp</code> is <code>true</code> for a system whose games are recompiled to native code rather than emulated (Neo Geo Launcher, CPS-2 Recomp): the default theme puts a RECOMP tag on its tile. <code>system</code> is what FliperOS knows about it (<code>null</code> for a group of your own games): <code>type</code> (<code>arcade</code>, <code>console</code>, <code>computer</code>, <code>handheld</code>, <code>pinball</code>, <code>collection</code>, <code>other</code>), <code>maker</code> (who made the hardware), <code>year</code>, <code>label</code> (its full name), <code>short</code>, <code>display</code> (<code>crt</code> or <code>lcd</code>), <code>resolution</code>, <code>vertical</code>, <code>media</code> (<code>rom</code>, <code>disc</code>, <code>folder</code>, <code>file</code>), <code>control</code> and <code>controllers</code>. Esqueleto's <code>js/catalog.js</code> and README show what a theme can make of it: kinds of system, its own logos, every tag of a game, logos for the companies.</li>
 <li><code>fliperos.library.games(key, filter, ctrl)</code>: <code>{key, generation, items, recent}</code>, without the hidden games. <code>filter</code> is a filter's name and <code>ctrl</code> a control type, both from <code>fliperos.library.filtersOf(key)</code> (leave them out for all the games). <code>recent</code> lists the ids of the last games played; <code>generation</code> changes whenever the lists change.</li>
 <li><code>fliperos.library.filtersOf(key)</code>: the filter menu of a system, <code>{items, present, ctrls}</code>: all the filters, the ones that have games in this system, and the control types of its games (joystick, lightgun, wheel...). <code>fliperos.library.filters()</code> gives only the names of all the filters.</li>
 <li><code>fliperos.library.game(id)</code>: one game, plus <code>text</code>, its history (the start of the arcade-history the scrape saved, or <code>~/media/texto</code>).</li>
@@ -4418,6 +4429,10 @@ fliperos.input.on(ev =&gt; {
 <tr>
 <td><code>status</code></td>
 <td>MAME's emulation status: <code>good</code>, <code>imperfect</code>, <code>preliminary</code></td>
+</tr>
+<tr>
+<td><code>dmd</code></td>
+<td><code>true</code> when the game has a live score for the DMD (an ArcadeDMD scene): the default theme shows a DMD chip on it. Not the same as the <code>dmd</code> picture below</td>
 </tr>
 </tbody>
 </table>
@@ -4520,6 +4535,7 @@ const was = boot.state;   // what the provider returned last time
 <ul>
 <li><strong>A button or link:</strong> <code>await fliperos.sonar.open()</code> shows FliperOS's question at any time (YES turns it on, NO off) and gives <code>{on}</code>.</li>
 <li><strong>A toggle:</strong> <code>await fliperos.sonar.set(on)</code> turns it on or off at once and gives the new state (<code>{available, on, ...}</code>, also in the <code>radar</code> event). Draw the toggle as you like; Esqueleto has <strong>SONAR: ON/OFF</strong> at the end of its game menu.</li>
+<li><strong>The gloves:</strong> <code>await fliperos.sonar.marks(key)</code> gives the system's games that play online, <code>{id: online id}</code> (empty with the SONAR off: ask again after it is turned on). Show a glove on them; it is lit when the online id is in <code>boot.radar.lit</code>, with <code>boot.radar.players[online id]</code> people in it now. The <code>radar</code> event brings <code>lit</code> and <code>players</code> again when they change. FliperOS's glove is <code>/sys/icon?path=matchmaker/gloves_10.png</code>; Esqueleto draws its own, with the number of players.</li>
 </ul>
 <p><strong>Without the question at the start.</strong> A theme with a SONAR toggle or button may leave out the question at the start: <code>fliperos.sonar.startup = false</code> before <code>fliperos.ready()</code>. Only then: the toggle or button must be on a screen the person reaches without knowing about it (the home screen, the game menu, a settings screen), or the person never finds the SONAR. The Tab menu's SONAR row is always there too.</p>
 <p><code>fliperos.menu.game({game})</code> is the game menu, for button 1 on a game: the same in every theme (PLAY, FAVOURITE, ACHIEVEMENTS and MORE, with the game's page and its achievements list). When it closes, <code>r.action</code> is <code>"play"</code> if the game was chosen, and <code>r.frame</code> a picture of the menu at that moment: the animation of opening the game is yours (the default theme turns the TV off over its screen and the menu; Esqueleto grows into the picture and goes dark), and then you call <code>fliperos.launch(id)</code>. <code>r.favourite</code> says the star changed.</p>
@@ -4555,6 +4571,14 @@ const was = boot.state;   // what the provider returned last time
 <tr>
 <td><code>/sys/pad?name=PAD</code></td>
 <td>The joypad drawing of the controls guide (<code>fliperos.controls().pad.url</code>)</td>
+</tr>
+<tr>
+<td><code>/sys/card?title=TITLE&amp;key=NAME</code></td>
+<td>The card of a game without a logo, as the classic frontend draws it (the title in its font, the colours picked from <code>key</code>, the game's <code>name</code>): the default theme's wheel uses it when <code>art</code> has no <code>l</code></td>
+</tr>
+<tr>
+<td><code>/sys/icon?path=matchmaker/gloves_10.png</code></td>
+<td>The SONAR's glove, for the games that play online (see <a href="#Themes-the-sonar">The SONAR</a>); the default theme draws it grey when nobody is playing</td>
 </tr>
 <tr>
 <td><code>/fonts/PressStart2P-Regular.ttf</code>, <code>/fonts/DejaVuSans-Bold.ttf</code></td>
@@ -4692,6 +4716,22 @@ const was = boot.state;   // what the provider returned last time
 <tr>
 <td>Systems, with their logos and icons</td>
 <td><code>library.categories()</code>, <code>systemLogo()</code>, <code>systemIcon()</code>, <code>system</code> facts</td>
+</tr>
+<tr>
+<td>The emulator of each system (its icon, name and RetroArch core), the RECOMP tag</td>
+<td><code>icon</code>, <code>emulator</code>, <code>recomp</code> of <code>categories()</code></td>
+</tr>
+<tr>
+<td>A game without a logo: its card</td>
+<td><code>/sys/card</code></td>
+</tr>
+<tr>
+<td>Gloves on the games that play online, lit with the people playing</td>
+<td><code>sonar.marks()</code>, <code>boot.radar.lit</code> and <code>players</code>, the <code>radar</code> event</td>
+</tr>
+<tr>
+<td>The DMD chip (a live score for the DMD)</td>
+<td><code>dmd</code> of the game</td>
 </tr>
 <tr>
 <td>Switching systems, with the marquee following</td>
@@ -5999,6 +6039,11 @@ launch: /opt/fliperos/bin/fliperos-x11-run myemu-run &quot;{file.path}&quot;
 <td><code>neogeolauncher</code></td>
 <td>Neo Geo: MAME/FBNeo <code>.zip</code> sets and <code>.neo</code> files (cartridge), <code>.chd</code> and <code>.cue</code> (Neo Geo CD)</td>
 <td>Neo Geo Launcher, installed when its first game is opened (<a href="#More-emulators-neo-geo-launcher-neo-geo-and-neo-geo-cd">More emulators</a>)</td>
+</tr>
+<tr>
+<td><code>cps2recomp</code></td>
+<td>Capcom CPS-2 and CPS-1: MAME <code>.zip</code>, <code>.7z</code> or <code>.rar</code> sets, nothing else (the <code>_info.txt</code> lists the sets)</td>
+<td>CPS-2 Recomp, installed when its first game is opened (<a href="#More-emulators-cps-2-recomp-capcom-cps-2-and-cps-1">More emulators</a>)</td>
 </tr>
 <tr>
 <td><code>dreamcast</code></td>
@@ -7832,7 +7877,7 @@ launch: /opt/fliperos/bin/fliperos-x11-run myemu-run &quot;{file.path}&quot;
 </tr>
 <tr>
 <td><a href="#More-emulators">More emulators</a></td>
-<td>Dolphin, DuckStation, Hypseus Singe (laserdisc), KOF Final Attack, Odin (Sega Hikaru), xemu (Sega Chihiro), Neo Geo Launcher</td>
+<td>Dolphin, DuckStation, Hypseus Singe (laserdisc), KOF Final Attack, Odin (Sega Hikaru), xemu (Sega Chihiro), Neo Geo Launcher, CPS-2 Recomp</td>
 </tr>
 <tr>
 <td><a href="#Fightcade-2">Fightcade 2</a></td>
@@ -7940,6 +7985,12 @@ launch: /opt/fliperos/bin/fliperos-x11-run myemu-run &quot;{file.path}&quot;
 <td>Neo Geo and Neo Geo CD, recompiled to native code (<code>~/roms/neogeolauncher</code>)</td>
 <td>Downloads itself when you open its first game; updates itself</td>
 <td>320x224</td>
+</tr>
+<tr>
+<td><a href="#More-emulators-cps-2-recomp-capcom-cps-2-and-cps-1">CPS-2 Recomp</a></td>
+<td>Capcom CPS-2 and CPS-1, recompiled to native code (<code>~/roms/cps2recomp</code>)</td>
+<td>Downloads itself when you open its first game; updates itself</td>
+<td>384x224</td>
 </tr>
 <tr>
 <td><a href="#More-emulators-kof-final-attack-ikemen-go-43">KOF Final Attack</a></td>
@@ -8845,7 +8896,7 @@ media=DVD
 <ul>
 <li><strong>It installs itself.</strong> It does not come in the image. The <code>neogeolauncher</code> folder exists from the installation; when the first game is in it and you open it in the frontend, a bar installs it (the official AppImage, in a FliperOS package) and the game opens. By hand: <strong>Setup &gt; Games &gt; Emulators &amp; Games &gt; Neo Geo Launcher</strong>. It is a system of its own in every frontend (Neo Geo).</li>
 <li><strong>It is also a frontend.</strong> Its library has filters, favourites, play time and ten save slots per game: <strong>Setup &gt; Frontend &gt; Neo Geo Launcher</strong> opens it at boot (it lists only the games of its folder). <strong>Start</strong> opens its menu; <strong>Quit launcher</strong> goes back to the FliperOS menu.</li>
-<li><strong>First run of each game.</strong> The first time a game opens, it plays in the interpreter while the launcher translates it to C and compiles it in the background (python3 and gcc come with the package); the next time it is native. <em>Translate all games</em> in its main menu does them all at once. The translations live in <code>~/.cache/neogeo-launcher</code>.</li>
+<li><strong>First run of each game.</strong> The first time a game opens, it plays in the interpreter while the launcher translates it to C and compiles it in the background (python3 and gcc come with the package); the next time it is native. <em>Translate all games</em> in its main menu does them all at once. The translations live in <code>~/.cache/neogeo-launcher/recomp</code>, and they belong to the version that made them: when a new version arrives (by any of the three ways under <strong>Updates</strong>), FliperOS discards them all before it next opens, and each game is translated again by the new version the first time it runs.</li>
 <li><strong>Updates.</strong> The project releases a new version almost every day, so what runs is a copy of the AppImage in <code>~/.local/share/fliperos-neogeo-launcher</code>, which three things bring up to date: its own <strong>Main menu &gt; Updates</strong> (it replaces that copy in place), FliperOS once a day in the background after it closes (<code>neogeo_launcher_update=0</code> in <code>/etc/fliperos/fliperos.conf</code> turns that off; <code>fliperos-neogeo-launcher update</code> does it now), and <strong>Setup &gt; Games &gt; Emulators &amp; Games</strong>, which shows the newest release and brings it. A FliperOS update that carries a newer package replaces the copy only when the package is newer than it.</li>
 <li><strong>Art and videos.</strong> The folder is scraped like MAME's: the Arcade Database brings the screen, marquee, flyer and info by set name, and the MAME art packs by torrent (Setup &gt; Games &gt; Scraper &gt; Art packs by torrent: <em>Arcade videos (MAME)</em> and <em>Arcade logos (MAME)</em>) fill it too.</li>
 <li><strong>BIOS (optional).</strong> It never runs BIOS code, only reads the logo and tables from it: <code>neogeo.zip</code> beside the cartridge sets, <code>neocd_z.rom</code> beside the CD images. Without them it uses its own.</li>
@@ -8854,6 +8905,20 @@ media=DVD
 <li><strong>Controls.</strong> It reads the keyboard and SDL game controllers on its own (A/B/C/D, Start, Select; coin <code>5</code> and <code>6</code>); change them in its <strong>Settings &gt; Controls</strong>, globally or per game.</li>
 </ul>
 <p>Tested on the cabinet (Core i7-870, Radeon R7 240, 15 kHz tube) with Metal Slug: 59.96 frames per second with VSync, the sound queue steady, and the scrolling the same as in GroovyMAME.</p>
+<h2 id="More-emulators-cps-2-recomp-capcom-cps-2-and-cps-1">CPS-2 Recomp (Capcom CPS-2 and CPS-1)</h2>
+<p><a href="https://github.com/tmcleroy/cps2recomp">CPS-2 Recomp</a> (by tmcleroy, GPL-3.0) runs Capcom's CPS-2 arcade games, and a few CPS-1 ones, as <strong>native programs</strong>: each game's 68000 and Z80 code was translated to C++ and compiled by the project, one program per game (Street Fighter Alpha 2 and 3, Vampire Savior, Marvel vs. Capcom, Super Puzzle Fighter II Turbo, Progear, 19XX, Dungeons &amp; Dragons, Final Fight and others, more than 60 in all). Its games go in <strong><code>~/roms/cps2recomp</code></strong>: the MAME sets as <code>.zip</code>, <code>.7z</code> or <code>.rar</code>, without unzipping. FliperOS's other CPS-2 folders (MAME, FBNeo) stay as they are.</p>
+<ul>
+<li><strong>What it needs.</strong> Only the game's set. No BIOS, no <code>qsound.zip</code> (the QSound chip is done in code, not with the chip's ROM) and no separate <code>.key</code> file (MAME's current sets carry it inside the zip). With split sets, put the parent's zip beside the clone's (<code>sfa2.zip</code> beside <code>sfa2u.zip</code>); merged sets work with the parent's zip alone. Each program is made from one revision of its set, mostly the USA one: other regions of that revision work for many games, other revisions don't, and the game says which file is missing or different. Vampire Savior Definitive needs both <code>vsavj</code> and <code>vsav2</code>. The <code>_info.txt</code> in the folder lists the sets of the version you have, and is rewritten when a new version brings new games.</li>
+<li><strong>It installs itself.</strong> It does not come in the image. When the first game is in the folder and you open it in the frontend, a bar installs it (the official release, in a FliperOS package) and the game opens. By hand: <strong>Setup &gt; Games &gt; Emulators &amp; Games &gt; CPS-2 Recomp</strong>. It is a system of its own in every frontend (CPS-2), with the RECOMP tag on its tile.</li>
+<li><strong>How a game opens.</strong> FliperOS finds the program by the set's name (<code>sfa2u.zip</code> → <code>sfa2</code>, <code>vsavj.zip</code> → <code>vampire_savior</code>), writes the set in its <code>launcher.ini</code> and starts it through the launcher's own <code>--play</code>, so the saves, the region and the extra sets a game reads are the same as when it is opened from its library. The table of sets comes from the programs themselves and is rebuilt when the version changes; <code>fliperos-cps2recomp sets</code> prints it.</li>
+<li><strong>It is also a frontend.</strong> <strong>Setup &gt; Games &gt; Frontend &gt; CPS-2 Recomp</strong> opens its library at boot. Each time, the sets of the FliperOS folder are given to the games that have none chosen yet; a set you chose in it stays.</li>
+<li><strong>Updates.</strong> The project releases a new version almost every day, and each one brings its games <strong>already recompiled</strong>: nothing is translated or compiled on the cabinet. What runs is a copy of the release in <code>~/.local/share/fliperos-cps2recomp</code>, which three things bring up to date: the launcher's own <strong>Updates</strong> (it replaces the files of that copy in place, checked against the release's list), FliperOS once a day in the background after it closes (<code>cps2recomp_update=0</code> in <code>/etc/fliperos/fliperos.conf</code> turns that off; <code>fliperos-cps2recomp update</code> does it now), and <strong>Setup &gt; Games &gt; Emulators &amp; Games</strong>, which shows the newest release and brings it. A FliperOS update that carries a newer package replaces the copy only when the package is newer than it.</li>
+<li><strong>Video.</strong> It opens in its own Xorg at <strong>384x224 at 59.637 Hz</strong> on a 15 kHz tube (the board's own size and refresh, one pixel per pixel) and 640x480 on 25/31 kHz monitors and LCDs. Its own <em>CRT output</em> setting makes the mode only on Windows; on FliperOS the mode comes from the table, like every emulator's.</li>
+<li><strong>Art and videos.</strong> The folder is scraped like MAME's (the sets have MAME's names), and the MAME art packs by torrent fill it too.</li>
+<li><strong>Files.</strong> <code>~/.local/share/CPS-2 Recomp</code> (reachable from the <code>config</code> folder) has the <code>launcher.ini</code> and one folder per game with its <code>settings.ini</code> (buttons, picture) and saves.</li>
+<li><strong>Controls.</strong> It reads the keyboard and SDL game controllers on its own. A pad is laid out like a six-button panel (punches on the top row: West, North, right shoulder; kicks below: South, East, right trigger; Start; Back puts a coin in); change them in its Controllers page or in the game's menu, per player and per game.</li>
+</ul>
+<p>Not yet seen on the cabinet: on a CRT, the panel's buttons and the order of the players.</p>
 <h2 id="More-emulators-how-it-works">How it works</h2>
 <ul>
 <li><strong>DuckStation</strong> is unpacked in <code>/opt/duckstation</code> (<code>config/fliperos-duckstation</code>); a <code>~/roms/duckstation</code> or <code>~/roms/psx</code> from before moves to <code>~/roms/ps1</code>, with its art. Its settings are <code>[Cheevos]</code>, <code>AspectRatio</code> and the BIOS path in its <code>settings.ini</code>, written at each launch by <code>fliperos-x11-run</code>; <code>-batch</code> closes it with the game.</li>
@@ -38855,7 +38920,7 @@ tools/publish-changed-packages.sh --run --bump NAME…    # rebuilds the named o
 </ul>
 <p>After the push, an update has to carry the new list to the machines: see <a href="#Publishing-updates">Publishing updates</a> and <a href="#Making-a-release">Making a release</a>.</p>
 <h2 id="Packages-optional-packages">Optional packages</h2>
-<p>A recipe with <code>PKG_OPTIONAL=1</code> (<code>fliperos-hbgroovymame</code>: HBMAME with Switchres, which takes hours to compile; <code>fliperos-odin</code>: the Sega Hikaru and Gaelco 3D emulator; <code>fliperos-xemu-chihiro</code>: xemu with the Sega Chihiro board; <code>fliperos-neogeo-launcher</code>: the official Neo Geo Launcher AppImage, downloaded rather than compiled, which then updates itself from its own releases; <code>fliperos-anybor</code>: the AnyBOR core, which opens OpenBOR paks in RetroArch) is <strong>not in the ISO</strong> and not built on the cabinet: it is compiled and published like the others (<code>tools/publish-changed-packages.sh</code> builds it, and it enters <code>updates/packages.list</code> as <code>installed</code>, so no cabinet gets it by itself), and the cabinet downloads the finished <code>.deb</code>. <code>bash packaging/build-deb.sh --list-optional</code> lists them, and the Release workflow leaves them out of the image's repository.</p>
+<p>A recipe with <code>PKG_OPTIONAL=1</code> (<code>fliperos-hbgroovymame</code>: HBMAME with Switchres, which takes hours to compile; <code>fliperos-odin</code>: the Sega Hikaru and Gaelco 3D emulator; <code>fliperos-xemu-chihiro</code>: xemu with the Sega Chihiro board; <code>fliperos-neogeo-launcher</code>: the official Neo Geo Launcher AppImage, downloaded rather than compiled, which then updates itself from its own releases; <code>fliperos-cps2recomp</code>: the official CPS-2 Recomp release, its games already recompiled by the project, which updates itself the same way; <code>fliperos-anybor</code>: the AnyBOR core, which opens OpenBOR paks in RetroArch) is <strong>not in the ISO</strong> and not built on the cabinet: it is compiled and published like the others (<code>tools/publish-changed-packages.sh</code> builds it, and it enters <code>updates/packages.list</code> as <code>installed</code>, so no cabinet gets it by itself), and the cabinet downloads the finished <code>.deb</code>. <code>bash packaging/build-deb.sh --list-optional</code> lists them, and the Release workflow leaves them out of the image's repository.</p>
 <p>The Setup installs it when the person asks: <strong>Setup &gt; Games &gt; Emulators &amp; Games</strong>, or the frontend, when a game of its folder is opened and the program is missing (<code>config/fliperos-emulators install NAME</code>, kind <code>package</code>: it reads the row of the list, downloads the file from the <code>packages</code> release, checks the sha256 and installs it with <code>apt-get</code>). From then on the cabinet has the package, and the updates raise its version like any other.</p>
 <h2 id="Packages-programs-built-on-demand">Programs built on demand</h2>
 <p>A recipe with <code>PKG_ON_DEMAND=1</code> is not in the ISO and not in the list: the Setup builds the program on the cabinet when someone chooses it (<code>config/fliperos-frontend-build</code>). EmulationStation (ES-DE) and Pegasus are like that. Their <code>.deb</code> is still kept on the release as a copy.</p>

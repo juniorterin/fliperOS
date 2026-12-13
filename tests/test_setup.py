@@ -3911,7 +3911,7 @@ class OscrFirmwareTests(Base):
             hexfile = (ROOT / "config" / "oscr" / name).read_text()
             self.assertTrue(hexfile.startswith(":") and hexfile.rstrip().endswith(":00000001FF"), name)
         self.assertIn('install -m644 "$src"/config/oscr/*.hex', (ROOT / "fliperos-rootfs.sh").read_text())
-        self.assertIn(" avrdude \\", (ROOT / "fliperos-mkiso.sh").read_text())
+        self.assertRegex((ROOT / "fliperos-mkiso.sh").read_text(), r"\n  [^\n#]* avrdude[ \\]")
         self.assertIn("packages+=(avrdude)", (ROOT / "tools" / "cabinet-update.sh").read_text())
         menu = (SETUP / "screens" / "setup-menu.sh").read_text()
         self.assertIn("      oscr) screen_oscr_firmware ;;", menu)
@@ -16171,14 +16171,14 @@ class BatoceraTests(Base):
     def test_the_fliperos_only_folders_come_from_the_table_and_the_script(self):
         # As pastas fixas do fliperos-roms que nenhum console da tabela abre; o custom (os .sh do gabinete) fica de fora.
         self.assertEqual(self.env.out("batocera_extras", self.vars).split(),
-                         ["hbmame", "namco2x6", "odin", "chihiro", "neogeolauncher", "hypseus", "fightcade",
+                         ["hbmame", "namco2x6", "odin", "chihiro", "neogeolauncher", "cps2recomp", "hypseus", "fightcade",
                           "custom-packages"])
 
     def test_use_links_the_siblings_and_the_fliperos_only_folders_and_unuse_undoes_it(self):
         out = self.ok('batocera_cli use "%s"' % self.disk)
         self.assertIn("systems=5", out)
         self.assertIn("linked=bios,save", out)
-        self.assertIn("extras=hbmame,namco2x6,odin,chihiro,neogeolauncher,hypseus,fightcade,custom-packages", out)
+        self.assertIn("extras=hbmame,namco2x6,odin,chihiro,neogeolauncher,cps2recomp,hypseus,fightcade,custom-packages", out)
         self.assertEqual(os.readlink(self.home / "bios"), str(self.root / "bios"))
         self.assertEqual(os.readlink(self.home / "save"), str(self.root / "saves"))
         self.assertTrue((self.home / "old-bios").is_dir())

@@ -372,6 +372,8 @@ scraper_platform() {
     chihiro) echo arcade ;;
     # O Neo Geo Launcher: os sets do MAME/FBNeo (e os discos do Neo Geo CD).
     neogeolauncher) echo neogeo ;;
+    # O CPS-2 Recomp: os sets do MAME.
+    cps2recomp) echo arcade ;;
     dreamcast) echo dreamcast ;;
     # Os arcades do Flycast, uma pasta por sistema (MAME ROM Cleaner).
     naomi | naomi2 | atomiswave) echo "$1" ;;
@@ -603,6 +605,11 @@ scraper_attract_emulator() {
     # (.zip do MAME/FBNeo, .neo) e discos do Neo Geo CD (.chd, .cue).
     neogeolauncher)
       echo "Neo Geo Launcher|$FLIPEROS_BIN/fliperos-x11-run|fliperos-neogeo-launcher \"[romfilename]\"|.zip;.neo;.chd;.cue" ;;
+    # A pasta cps2recomp: o CPS-2 Recomp (os jogos de CPS-2 ja recompilados),
+    # instalado quando chega o primeiro jogo (fliperos-emulators, tipo package). O
+    # comando acha o programa do jogo pelo nome do set.
+    cps2recomp)
+      echo "CPS-2 Recomp|$FLIPEROS_BIN/fliperos-x11-run|fliperos-cps2recomp \"[romfilename]\"|.zip;.7z;.rar" ;;
     ps2)
       echo "PCSX2|$FLIPEROS_BIN/fliperos-x11-run|pcsx2 \"[romfilename]\"|.iso;.chd;.cso;.bin;.gz" ;;
     # O jogo e o .acgame (o fork abre o jogo por ele); a pasta e a imagem
@@ -876,7 +883,7 @@ scraper_arcade() {
     declare -F batocera_resolve > /dev/null && key=$(batocera_resolve "$key") && [[ $key != batocera/* ]] || return 1
   fi
   case $key in
-    mame | hbmame | naomi | naomi2 | atomiswave | model2 | model3 | odin | neogeolauncher) return 0 ;;
+    mame | hbmame | naomi | naomi2 | atomiswave | model2 | model3 | odin | neogeolauncher | cps2recomp) return 0 ;;
     retroarch/*) [[ $(scraper_core_info "${key#retroarch/}" systemid) =~ ^(mame|hbmame|fb_alpha)$ ]] ;;
     *) return 1 ;;
   esac

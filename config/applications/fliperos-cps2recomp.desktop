@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=CPS-2 Recomp
+GenericName=Capcom CPS-2 and CPS-1, recompiled to native code
+Comment=Opens on the CRT; the desktop comes back when it closes
+Exec=/opt/fliperos/bin/fliperos-launch cps2recomp
+TryExec=/usr/local/bin/cps2recomp
+Icon=/usr/local/share/pixmaps/cps2recomp.png
+Terminal=false
+Categories=Game;Emulator;

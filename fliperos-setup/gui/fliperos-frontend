@@ -260,7 +260,8 @@ def missing_core(argv):
 EMULATOR_OF = {"groovymame": "groovymame", "hbgroovymame": "hbgroovymame", "flycast": "flycast", "pcsx2": "pcsx2", "pcsx2x6": "pcsx2x6",
                "dolphin-emu": "dolphin", "openbor": "openbor",
                "fliperos-model2": "keisho", "fliperos-model3": "keisho", "keisho": "keisho", "fliperos-odin": "odin", "odin": "odin", "fliperos-chihiro": "xemu-chihiro", "xemu-chihiro": "xemu-chihiro",
-               "fliperos-neogeo-launcher": "neogeo-launcher", "neogeo-launcher": "neogeo-launcher", "duckstation": "duckstation", "fightcade": "fightcade",
+               "fliperos-neogeo-launcher": "neogeo-launcher", "neogeo-launcher": "neogeo-launcher",
+               "fliperos-cps2recomp": "cps2recomp", "cps2recomp": "cps2recomp", "duckstation": "duckstation", "fightcade": "fightcade",
                "retroarch": "retroarch"}
 
 

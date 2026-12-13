@@ -289,6 +289,7 @@ Use only games you have the right to use (your own dumps, or the free homebrew f
 | `odin` | Sega Hikaru and Gaelco 3D sets | Odin |
 | `chihiro` | Sega Chihiro: the game disc (`.7z`, `.cue`, `.gdi`, `.chd`), converted on first open, or a netboot `.bin` | xemu |
 | `neogeolauncher` | Neo Geo: `.zip` sets and `.neo` (cartridge), `.chd` and `.cue` (Neo Geo CD) | Neo Geo Launcher |
+| `cps2recomp` | Capcom CPS-2 and CPS-1: MAME `.zip`, `.7z` or `.rar` sets | CPS-2 Recomp |
 | `namco2x6` | Namco System 246 and 256 | PCSX2x6 |
 | `openbor/Paks` | OpenBOR games (`.pak`); `openbor` is a shortcut to `retroarch/anybor` | AnyBOR core in RetroArch |
 

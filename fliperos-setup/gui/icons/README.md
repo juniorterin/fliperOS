@@ -17,6 +17,7 @@ QMamehook has no icon of its own and keeps its initial.
 | `hotr.png` | Hook Of The Reaper, `hotr.6bolt.com/hotrIcon32.ico` |
 | `ledspicer.png` | LEDSpicer, the logo of its README |
 | `neogeolauncher.png`, `neogeo-launcher.png` | Neo Geo Launcher, `packaging/neogeo-launcher.png` of github.com/vornoff/neogeo-launcher (MIT); the frontend item and the Emulators & Games item |
+| `cps2recomp.png` | CPS-2 Recomp, `icon.png` of the github.com/tmcleroy/cps2recomp release (GPL-3.0), 64x64; the frontend item and the Emulators & Games item |
 | `batocera.png` | Batocera, the avatar of its GitHub organization (github.com/batocera-linux), the joystick on the gradient triangle; the item and the card of the Batocera filesystem (Setup > Games > Folders > External storage) |
 
 The emulators and frontends use the icons of the website

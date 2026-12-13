@@ -17,7 +17,7 @@
 #                                              para ~/config-backup/NOME-DATA)
 #
 # tipo: image (compilado na imagem: nao se instala depois), package (um .deb
-# pronto, fora da imagem: o hbgroovymame, o odin, o xemu-chihiro e o neogeo-launcher; baixado do release
+# pronto, fora da imagem: o hbgroovymame, o odin, o xemu-chihiro, o neogeo-launcher e o cps2recomp; baixado do release
 # "packages" pela updates/packages.list), fetch (baixado do
 # site de quem o faz: o Fightcade, config/fliperos-fightcade, e o DuckStation,
 # config/fliperos-duckstation) e source (um jogo convertido: config/
@@ -36,6 +36,7 @@ fightcade=${FLIPEROS_FIGHTCADE:-/opt/fliperos/bin/fliperos-fightcade}
 duckstation=${FLIPEROS_DUCKSTATION:-/opt/fliperos/bin/fliperos-duckstation}
 kof=${FLIPEROS_KOF:-/usr/local/bin/fliperos-kof}
 ngl=${FLIPEROS_NGL:-$root/usr/local/bin/fliperos-neogeo-launcher}
+cps2=${FLIPEROS_CPS2:-$root/usr/local/bin/fliperos-cps2recomp}
 
 # nome|tipo|o arquivo que diz que esta instalado|descricao. Os caminhos sao
 # os do TryExec de config/applications: o que o menu do desktop mostra.
@@ -47,6 +48,7 @@ hbgroovymame|package|$root/usr/local/libexec/hbgroovymame|HBMAME with Switchres 
 odin|package|$root/usr/local/bin/odin|Odin (Sega Hikaru and Gaelco 3D arcades)
 xemu-chihiro|package|$root/usr/local/bin/xemu-chihiro|xemu (Sega Chihiro arcades)
 neogeo-launcher|package|$root/usr/local/bin/neogeo-launcher|Neo Geo Launcher (Neo Geo and Neo Geo CD, recompiled)
+cps2recomp|package|$root/usr/local/bin/cps2recomp|CPS-2 Recomp (Capcom CPS-2 and CPS-1, recompiled)
 anybor|package|$root/opt/fliperos/retroarch/cores/anybor_libretro.so|AnyBOR (OpenBOR core for RetroArch)
 flycast|image|$root/usr/local/bin/flycast|Flycast (Dreamcast, Naomi, Atomiswave)
 pcsx2|image|$root/usr/local/bin/pcsx2|PCSX2 (PlayStation 2)
@@ -88,12 +90,24 @@ metainfo_version() {
   sed -n 's/.*<release [^>]*version="v\{0,1\}\([^"]*\)".*/\1/p' "$1"/usr/share/metainfo/*.xml 2> /dev/null | head -n 1
 }
 
+# own_copy NOME: o comando de um programa que roda de uma copia na pasta da pessoa
+# (o Neo Geo Launcher, o CPS-2 Recomp): o atualizador dele e o "COMANDO update"
+# sobem essa copia alem da versao do pacote, sem esperar um pacote novo.
+own_copy() {
+  local cmd
+  case $1 in
+    neogeo-launcher) cmd=$ngl ;;
+    cps2recomp) cmd=$cps2 ;;
+    *) return 1 ;;
+  esac
+  [[ -x $cmd ]] && printf '%s\n' "$cmd"
+}
+
 emulator_version() {
-  local name=$1 v=""
-  # O Neo Geo Launcher roda da copia na pasta da pessoa, que o atualizador dele e o
-  # fliperos-neogeo-launcher update sobem alem da versao do pacote (a do arquivo).
-  if [[ $name == neogeo-launcher && -x $ngl ]]; then
-    v=$(as_user "$ngl" version 2> /dev/null | head -n 1)
+  local name=$1 v="" cmd
+  # A versao da copia que roda, quando ha (a do arquivo e a da semente do pacote).
+  if cmd=$(own_copy "$name"); then
+    v=$(as_user "$cmd" version 2> /dev/null | head -n 1)
   fi
   [[ -z $v && -f $versions_dir/$name ]] && v=$(head -n 1 "$versions_dir/$name")
   [[ -n $v ]] || v=$(awk -F= -v n="$name" '$1 == n { sub(/^[^=]*=/, ""); print; exit }' "$versions_file" 2> /dev/null)
@@ -159,7 +173,10 @@ emulator_latest() {
     duckstation) remote_head https://github.com/stenzek/duckstation refs/tags/latest ;;
     # O ultimo release do projeto (sai quase todo dia): o install o traz para a copia
     # que roda, sem esperar um pacote novo do FliperOS.
-    neogeo-launcher) [[ -x $ngl ]] && timeout "$((net_timeout * 4))" "$ngl" latest 2> /dev/null ;;
+    neogeo-launcher | cps2recomp)
+      local cmd
+      cmd=$(own_copy "$name") && timeout "$((net_timeout * 4))" "$cmd" latest 2> /dev/null
+      ;;
   esac
 }
 
@@ -248,12 +265,13 @@ emulator_install() {
     image) fail "it comes compiled in the FliperOS image, and this image was built without it" ;;
     package)
       package_install "$name"
-      # O Neo Geo Launcher: o pacote traz uma versao fixada; o ultimo release do
-      # projeto vai para a copia que roda (sem rede, fica a do pacote).
-      if [[ $name == neogeo-launcher && -x $ngl ]]; then
-        say 90 "Getting the newest Neo Geo Launcher release"
-        if as_user "$ngl" update --quiet >&2; then
-          say 100 "$label installed ($(as_user "$ngl" version 2> /dev/null))"
+      # O Neo Geo Launcher e o CPS-2 Recomp: o pacote traz uma versao fixada; o
+      # ultimo release do projeto vai para a copia que roda (sem rede, fica a do pacote).
+      local cmd
+      if cmd=$(own_copy "$name"); then
+        say 90 "Getting the newest release of ${label%% (*}"
+        if as_user "$cmd" update --quiet >&2; then
+          say 100 "$label installed ($(as_user "$cmd" version 2> /dev/null))"
         else
           say 100 "$label installed (the newest release comes when there is network)"
         fi
@@ -418,6 +436,7 @@ restore_paths() {
     odin) printf '%s\n' .local/share/odin/odin.ini ;;
     xemu-chihiro) printf '%s\n' .local/share/xemu-chihiro/xemu.toml ;;
     neogeo-launcher) printf '%s\n' .config/neogeo-launcher ;;
+    cps2recomp) printf '%s\n' '.local/share/CPS-2 Recomp' ;;
   esac
 }
 

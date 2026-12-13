@@ -1918,7 +1918,7 @@ class RomFoldersTests(unittest.TestCase):
             run()
             for kind in ('snap', 'preview', 'logo', 'box', 'marquee', 'dmd', 'texto'):
                 names = sorted(p.name for p in (tmp / 'media' / kind).iterdir())
-                self.assertEqual(names, ['_info.txt', 'atomiswave', 'chihiro', 'dolphin', 'dreamcast', 'hbmame', 'mame', 'model2',
+                self.assertEqual(names, ['_info.txt', 'atomiswave', 'chihiro', 'cps2recomp', 'dolphin', 'dreamcast', 'hbmame', 'mame', 'model2',
                                          'model3', 'namco2x6', 'naomi', 'naomi2', 'neogeolauncher', 'odin', 'ps1', 'ps2',
                                          'retroarch'], kind)
                 self.assertEqual([p.name for p in (tmp / 'media' / kind / 'retroarch').iterdir()], ['mame2010'], kind)
@@ -3886,6 +3886,34 @@ class NeoGeoLauncherTests(unittest.TestCase):
             run = self.run_ngl(tmp, str(game))
             self.assertEqual(run.stdout.splitlines(), ['APPIMAGE=%s' % copy, str(game), '--fullscreen'])
 
+    def test_a_new_version_discards_every_translation_before_it_opens(self):
+        # As traducoes (C e .o de cada jogo) sao da versao que as fez: numa versao nova, venha de onde vier, saem
+        # todas e cada jogo e traduzido de novo ao abrir. O launcher.log e o resto da pasta ficam.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '0.18')
+            cache = tmp / 'home/.cache/neogeo-launcher'
+            game = cache / 'recomp/312feacd/gen/m0'
+            game.mkdir(parents=True)
+            (game / 'm0_recomp_00.o').write_text('old')
+            (cache / 'launcher.log').write_text('log')
+            # As de antes desta regra (sem a marca) saem na primeira abertura.
+            self.assertEqual(self.run_ngl(tmp).returncode, 0)
+            self.assertFalse((cache / 'recomp').exists())
+            self.assertEqual((cache / 'launcher.log').read_text(), 'log')
+            # Na mesma versao, as feitas por ela ficam.
+            game.mkdir(parents=True)
+            (game / 'm0_recomp_00.o').write_text('0.18')
+            self.run_ngl(tmp)
+            self.assertTrue((game / 'm0_recomp_00.o').is_file())
+            # O Updates dele trocou a copia: na proxima abertura, saem.
+            copy = tmp / 'data/fliperos-neogeo-launcher/NeoGeoLauncher.AppImage'
+            fake_neogeo_appimage(copy, '0.19')
+            os.utime(copy, (1, 1))
+            self.run_ngl(tmp)
+            self.assertFalse((cache / 'recomp').exists())
+            self.assertEqual((tmp / 'data/fliperos-neogeo-launcher/recomp-version').read_text(), '0.19\n')
+
     def test_without_the_package_it_says_where_to_install_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = self.run_ngl(tmp, 'mslug')
@@ -3950,7 +3978,7 @@ class NeoGeoLauncherTests(unittest.TestCase):
         modes = (ROOT / 'config/fliperos-emulator-modes.conf').read_text()
         for name in ('fliperos-neogeo-launcher', 'neogeo-launcher'):
             self.assertRegex(modes, r'(?m)^%s +320x224@60 +640x480@60$' % name)
-        self.assertIn('| fliperos-neogeo-launcher | neogeo-launcher) ;;', (ROOT / 'config/fliperos-x11-run').read_text())
+        self.assertIn('| fliperos-neogeo-launcher | neogeo-launcher |', (ROOT / 'config/fliperos-x11-run').read_text())
         self.assertIn('neogeolauncher) label="Neo Geo Launcher" run=("$x11" fliperos-neogeo-launcher',
                       (ROOT / 'config/fliperos-launch').read_text())
         for name in ('neogeolauncher', 'neogeo-launcher'):
@@ -3970,6 +3998,259 @@ class NeoGeoLauncherTests(unittest.TestCase):
             self.assertIn('Neo Geo Launcher is downloaded', (tmp / 'roms/neogeolauncher/_info.txt').read_text())
             for folder in ('media/snap/neogeolauncher', 'media/logo/neogeolauncher'):
                 self.assertTrue((tmp / folder).is_dir(), folder)
+
+
+def fake_cps2recomp(folder, version, games=None):
+    """Uma pasta CPS2Recomp de mentira: o launcher imprime os argumentos; cada jogo responde o --help com o set dele
+    (como os de verdade: "the ROM set (sfa2u)"); o SOURCE.txt diz a versao."""
+    games = {'sfa2': 'sfa2u', 'vampire_savior': 'vsavj', 'vsav_definitive': 'vsavj'} if games is None else games
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'cps2recomp-launcher').write_text('#!/bin/sh\necho "launcher $*"\n')
+    for game, rom_set in games.items():
+        (folder / game).write_text('#!/bin/sh\necho "%s"\necho "  --rom PATH             the ROM set (%s): a folder '
+                                   'with its files, or its zip, 7z or rar"\n' % (game, rom_set))
+    for f in folder.iterdir():
+        f.chmod(0o755)
+    (folder / 'librashader.so').write_text('')
+    (folder / 'librashader.so').chmod(0o755)
+    (folder / 'SOURCE.txt').write_text('Source for this version (GPL-3.0): '
+                                       'https://github.com/tmcleroy/cps2recomp/tree/v%s\n' % version)
+    return folder
+
+
+class CPS2RecompTests(unittest.TestCase):
+    """CPS-2 Recomp (github.com/tmcleroy/cps2recomp): o pacote opcional traz a pasta do release como semente, e o
+    config/fliperos-cps2recomp (vem com o sistema) abre uma copia dela na pasta da pessoa, que o atualizador do launcher,
+    o comando update e os pacotes novos sobem de versao. Um programa por jogo, achado pelo nome do set."""
+
+    def env(self, tmp, **extra):
+        tmp = Path(tmp)
+        (tmp / 'etc').mkdir(exist_ok=True)
+        (tmp / 'etc/fliperos.conf').write_text('cps2recomp_update=0\n')
+        mame = tmp / 'groovymame'
+        mame.write_text('#!/bin/sh\n[ "$1" = -listclones ] || exit 1\nprintf "Name:     Clone of:\\n'
+                        'sfa2u    sfa2\\nvsavj    vsav\\nsfa2ur1  sfa2\\n"\n')
+        mame.chmod(0o755)
+        env = dict(os.environ, HOME=str(tmp / 'home'), XDG_DATA_HOME=str(tmp / 'data'),
+                   FLIPEROS_CPS2_SEED=str(tmp / 'seed'), FLIPEROS_CONF=str(tmp / 'etc/fliperos.conf'),
+                   FLIPEROS_CPS2_NO_X='1', FLIPEROS_MAME=str(mame),
+                   FLIPEROS_CPS2_API='file://%s' % (tmp / 'no-api.json'))
+        env.pop('DISPLAY', None)
+        env.pop('WAYLAND_DISPLAY', None)
+        env.update(extra)
+        return env
+
+    def seed(self, tmp, version, games=None):
+        fake_cps2recomp(Path(tmp) / 'seed/CPS2Recomp', version, games)
+
+    def run_cps2(self, tmp, *args, **extra):
+        return subprocess.run(['bash', str(ROOT / 'config/fliperos-cps2recomp'), *args], env=self.env(tmp, **extra),
+                              capture_output=True, text=True, timeout=60)
+
+    def test_a_set_opens_its_game_through_the_launchers_play(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '2.5.0')
+            roms = tmp / 'home/roms/cps2recomp'
+            roms.mkdir(parents=True)
+            ini = tmp / 'data/CPS-2 Recomp/launcher.ini'
+            ini.parent.mkdir(parents=True)
+            ini.write_text('[launcher]\nlanguage = pt_br\n\n[game.sfa2]\nrom = /old/sfa2u.zip\nrom_version = sfa2u\n')
+            run = self.run_cps2(tmp, str(roms / 'sfa2u.zip'))
+            self.assertEqual(run.returncode, 0, run.stderr)
+            # O --play do launcher (os saves e a regiao dele), em tela cheia; o set do arquivo no launcher.ini, o resto fica.
+            self.assertEqual(run.stdout.splitlines(), ['launcher --play sfa2 -- --fullscreen'])
+            self.assertEqual(ini.read_text(), '[launcher]\nlanguage = pt_br\n\n[game.sfa2]\nrom = %s\nrom_version = sfa2u\n'
+                             % (roms / 'sfa2u.zip'))
+            # Um set que dois programas leem fica com o primeiro pelo nome; o pai (num acervo merged) tambem abre.
+            self.assertEqual(self.run_cps2(tmp, str(roms / 'VSAVJ.zip')).stdout.splitlines(),
+                             ['launcher --play vampire_savior -- --fullscreen'])
+            self.assertEqual(self.run_cps2(tmp, str(roms / 'sfa2.7z')).stdout.splitlines(),
+                             ['launcher --play sfa2 -- --fullscreen'])
+            self.assertIn('[game.vampire_savior]\nrom = %s\n' % (roms / 'VSAVJ.zip'), ini.read_text())
+            # Um set de nenhum jogo: diz onde esta a lista.
+            run = self.run_cps2(tmp, str(roms / 'mslug.zip'))
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('no game for the set mslug', run.stderr)
+            # O _info.txt com os sets desta versao (sem os pais).
+            info = (roms / '_info.txt').read_text()
+            self.assertIn('\n\nSets: sfa2u vsavj. Vampire Savior Definitive', info)
+            self.assertEqual(self.run_cps2(tmp, 'sets').stdout.splitlines(),
+                             ['sfa2u\tsfa2', 'vsavj\tvampire_savior', 'sfa2\tsfa2\tparent', 'vsav\tvampire_savior\tparent'])
+
+    def test_the_library_gets_the_folders_sets_and_full_screen_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '2.5.0')
+            roms = tmp / 'home/roms/cps2recomp'
+            roms.mkdir(parents=True)
+            for name in ('sfa2u.zip', 'vsavj.7z', 'mslug.zip'):
+                (roms / name).write_text('')
+            ini = tmp / 'data/CPS-2 Recomp/launcher.ini'
+            ini.parent.mkdir(parents=True)
+            ini.write_text('[game.sfa2]\nrom = /mine/sfa2u.zip\n')
+            run = self.run_cps2(tmp)
+            self.assertEqual(run.stdout.splitlines(), ['launcher '])
+            text = ini.read_text()
+            # Um set ja escolhido nele fica; o jogo sem set ganha o da pasta; a tela cheia so se nao estava la.
+            self.assertIn('[game.sfa2]\nrom = /mine/sfa2u.zip\n', text)
+            self.assertIn('[game.vampire_savior]\nrom = %s\n' % (roms / 'vsavj.7z'), text)
+            self.assertIn('[launcher]\nfullscreen = 1\n', text)
+            ini.write_text(text.replace('fullscreen = 1', 'fullscreen = 0'))
+            self.run_cps2(tmp)
+            self.assertIn('[launcher]\nfullscreen = 0\n', ini.read_text())
+
+    def test_a_newer_package_replaces_the_copy_and_the_table_follows_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '2.5.0')
+            self.assertEqual(self.run_cps2(tmp, 'version').stdout.strip(), '2.5.0')
+            # O atualizador do launcher trocou os arquivos da copia, com um jogo novo: a versao e a tabela seguem.
+            copy = tmp / 'data/fliperos-cps2recomp/CPS2Recomp'
+            fake_cps2recomp(copy, '2.6.0', {'sfa2': 'sfa2u', 'mvsc': 'mvsc'})
+            os.utime(copy / 'cps2recomp-launcher', (1, 1))
+            self.assertEqual(self.run_cps2(tmp, 'version').stdout.strip(), '2.6.0')
+            self.assertIn('mvsc\tmvsc', self.run_cps2(tmp, 'sets').stdout.splitlines())
+            # Um pacote com a semente 2.5.9 nao volta a copia; um com a 2.7.0, sim.
+            self.seed(tmp, '2.5.9')
+            self.assertEqual(self.run_cps2(tmp, 'version').stdout.strip(), '2.6.0')
+            shutil.rmtree(tmp / 'seed')
+            self.seed(tmp, '2.7.0')
+            self.assertEqual(self.run_cps2(tmp, 'version').stdout.strip(), '2.7.0')
+            self.assertFalse(any(p.name.startswith('.') for p in (tmp / 'data/fliperos-cps2recomp').iterdir()))
+
+    def test_update_brings_the_newest_release_checked_against_its_sha256(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '2.5.0')
+            build = fake_cps2recomp(tmp / 'build/CPS2Recomp', '2.6.0', {'sfa2': 'sfa2u', 'mvsc': 'mvsc'})
+            tarball = tmp / 'dl/CPS2Recomp-linux-x86_64.tar.gz'
+            tarball.parent.mkdir()
+            with tarfile.open(tarball, 'w:gz') as tar:
+                tar.add(build, 'CPS2Recomp')
+            data = tarball.read_bytes()
+
+            def api(digest):
+                (tmp / 'api.json').write_text(json.dumps({
+                    'tag_name': 'v2.6.0', 'draft': False, 'prerelease': False,
+                    'assets': [{'name': 'CPS2Recomp-windows-x64.zip', 'digest': 'sha256:' + '0' * 64, 'size': 9,
+                                'browser_download_url': 'file:///nowhere.zip'},
+                               {'name': tarball.name, 'digest': 'sha256:' + digest, 'size': len(data),
+                                'browser_download_url': 'file://%s' % tarball}]}))
+            api('f' * 64)
+            api_env = {'FLIPEROS_CPS2_API': 'file://%s' % (tmp / 'api.json')}
+            self.assertEqual(self.run_cps2(tmp, 'latest', **api_env).stdout.strip(), '2.6.0')
+            run = self.run_cps2(tmp, 'update', '--progress', **api_env)
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('@fail CPS-2 Recomp|the download does not match the sha256', run.stdout)
+            self.assertEqual(self.run_cps2(tmp, 'version').stdout.strip(), '2.5.0')
+            api(hashlib.sha256(data).hexdigest())
+            run = self.run_cps2(tmp, 'update', '--progress', **api_env)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn('@step 100 CPS-2 Recomp 2.6.0 installed', run.stdout)
+            self.assertEqual(self.run_cps2(tmp, 'version').stdout.strip(), '2.6.0')
+            # A versao nova ja traz o jogo novo recompilado: a lista da pasta o mostra.
+            self.assertIn('Sets: mvsc sfa2u.', (tmp / 'home/roms/cps2recomp/_info.txt').read_text())
+            self.assertIn('CPS-2 Recomp 2.6.0 is the newest', self.run_cps2(tmp, 'update', **api_env).stdout)
+            self.assertIn('@fail CPS-2 Recomp|could not reach GitHub', self.run_cps2(tmp, 'update', '--progress').stdout)
+
+    def test_a_release_whose_games_do_not_start_leaves_the_copy(self):
+        # O update e sozinho, todo dia: um release cujos jogos nao abrem aqui nao entra no lugar da copia.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '2.5.0')
+            build = fake_cps2recomp(tmp / 'build/CPS2Recomp', '2.6.0', {'sfa2': 'sfa2u'})
+            (build / 'sfa2').write_text('#!/bin/sh\necho "error while loading shared libraries" >&2\nexit 127\n')
+            tarball = tmp / 'dl/CPS2Recomp-linux-x86_64.tar.gz'
+            tarball.parent.mkdir()
+            with tarfile.open(tarball, 'w:gz') as tar:
+                tar.add(build, 'CPS2Recomp')
+            data = tarball.read_bytes()
+            (tmp / 'api.json').write_text(json.dumps({
+                'tag_name': 'v2.6.0', 'draft': False, 'prerelease': False,
+                'assets': [{'name': tarball.name, 'digest': 'sha256:' + hashlib.sha256(data).hexdigest(),
+                            'size': len(data), 'browser_download_url': 'file://%s' % tarball}]}))
+            run = self.run_cps2(tmp, 'update', '--progress', FLIPEROS_CPS2_API='file://%s' % (tmp / 'api.json'))
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('@fail CPS-2 Recomp|CPS-2 Recomp 2.6.0 does not start on this machine; 2.5.0 stays', run.stdout)
+            self.assertEqual(self.run_cps2(tmp, 'version').stdout.strip(), '2.5.0')
+            self.assertFalse(any(p.name.startswith('.') for p in (tmp / 'data/fliperos-cps2recomp').iterdir()))
+
+    def test_without_the_package_it_says_where_to_install_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self.run_cps2(tmp, 'sfa2u.zip')
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('Setup > Games > Emulators & Games', run.stderr)
+
+    def test_the_installer_knows_it_as_a_package_and_reads_the_running_version(self):
+        label = 'CPS-2 Recomp (Capcom CPS-2 and CPS-1, recompiled)'
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            fake = tmp / 'cps2'
+            fake.write_text('#!/bin/sh\n[ "$1" = version ] && echo 2.6.0\n[ "$1" = latest ] && echo 2.7.0\nexit 0\n')
+            fake.chmod(0o755)
+            env = dict(os.environ, FLIPEROS_EMULATORS_ROOT=str(tmp / 'root'), FLIPEROS_HOME=str(tmp / 'home'),
+                       FLIPEROS_PACKAGES_LIST_URL='file://%s' % (tmp / 'list'), FLIPEROS_CPS2=str(fake),
+                       FLIPEROS_USER=subprocess.run(['id', '-un'], capture_output=True, text=True).stdout.strip())
+            (tmp / 'list').write_text('# a list\n')
+
+            def emulators(*args):
+                return subprocess.run(['bash', str(ROOT / 'config/fliperos-emulators'), *args], capture_output=True,
+                                      text=True, env=env, timeout=60)
+            self.assertIn('cps2recomp|0|package|%s' % label, emulators('list').stdout.splitlines())
+            link = tmp / 'root/usr/local/bin/cps2recomp'
+            link.parent.mkdir(parents=True)
+            link.symlink_to(fake)
+            self.assertEqual(emulators('installed', 'cps2recomp').returncode, 0)
+            self.assertIn('cps2recomp|2.6.0', emulators('versions').stdout.splitlines())
+            self.assertEqual(emulators('latest', 'cps2recomp').stdout.strip(), '2.6.0|2.7.0|new')
+            link.unlink()
+            run = emulators('install', 'cps2recomp', '--progress')
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('@fail %s|%s is not published yet' % (label, label), run.stdout)
+
+    def test_the_recipe_and_the_wiring(self):
+        recipe = (ROOT / 'packaging/packages/fliperos-cps2recomp.sh').read_text()
+        self.assertRegex(recipe, r'(?m)^PKG_NAME="fliperos-cps2recomp"$')
+        self.assertRegex(recipe, r'(?m)^PKG_OPTIONAL=1$')
+        self.assertRegex(recipe, r'(?m)^PKG_VERSION="[0-9]+\.[0-9]+(\.[0-9]+)?"$')
+        self.assertRegex(recipe, r'(?m)^CPS2_SHA256="[0-9a-f]{64}"$')
+        self.assertRegex(recipe, r'(?m)^CPS2_VERSION="\$PKG_VERSION"$')
+        self.assertIn('sha256sum -c', recipe)
+        self.assertIn('ln -s /usr/local/bin/fliperos-cps2recomp "$STAGING/usr/local/bin/cps2recomp"', recipe)
+        self.assertIn('emulator-versions.d/cps2recomp', recipe)
+        self.assertIn('install -Dm755 "$src/config/fliperos-cps2recomp" "$root/usr/local/bin/fliperos-cps2recomp"', ROOTFS)
+        self.assertIn('ln -sfn /usr/local/bin/fliperos-cps2recomp "$root/opt/fliperos/bin/fliperos-cps2recomp"', ROOTFS)
+        self.assertIn('\ncps2recomp|kms|/usr/local/bin/cps2recomp|fetch:fliperos-cps2recomp|CPS-2 Recomp\n',
+                      (ROOT / 'config/fliperos-sessions.conf').read_text())
+        desktop = (ROOT / 'config/applications/fliperos-cps2recomp.desktop').read_text()
+        self.assertIn('TryExec=/usr/local/bin/cps2recomp', desktop)
+        self.assertIn('Exec=/opt/fliperos/bin/fliperos-launch cps2recomp', desktop)
+        frontend = (ROOT / 'fliperos-setup/gui/fliperos-frontend').read_text()
+        self.assertIn('"fliperos-cps2recomp": "cps2recomp", "cps2recomp": "cps2recomp"', frontend)
+        modes = (ROOT / 'config/fliperos-emulator-modes.conf').read_text()
+        for name in ('fliperos-cps2recomp', 'cps2recomp'):
+            self.assertRegex(modes, r'(?m)^%s +384x224@59\.637 +640x480@60$' % name)
+        self.assertIn('| fliperos-cps2recomp | cps2recomp) ;;', (ROOT / 'config/fliperos-x11-run').read_text())
+        self.assertIn('cps2recomp) label="CPS-2 Recomp" run=("$x11" fliperos-cps2recomp',
+                      (ROOT / 'config/fliperos-launch').read_text())
+        self.assertTrue((ROOT / 'fliperos-setup/gui/icons/cps2recomp.png').is_file())
+        for path in ('fliperos-setup/gui/feview.py', 'fliperos-setup/gui/sdk/pixel/view.js'):
+            self.assertRegex((ROOT / path).read_text(), r'RECOMP_SYSTEMS = (new Set\(\[|\{)"neogeolauncher", "cps2recomp"')
+
+    def test_the_folder_text_is_the_commands_with_the_packages_sets(self):
+        # O fliperos-roms escreve o primeiro _info.txt (sem o programa); o comando o refaz com o mesmo texto e a lista
+        # da versao que roda: com a lista da versao do pacote, os dois sao iguais.
+        roms_text = (ROOT / 'config/fliperos-roms').read_text()
+        first = re.search(r'(?s)folder "\$roms/cps2recomp" "(.*?)"\n', roms_text).group(1)
+        sets = re.search(r'Sets: ([a-z0-9_ ]+)\.', first).group(1).split()
+        self.assertEqual(sets, sorted(sets))
+        self.assertIn('sfa2u', sets)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '2.5.0', {'game%02d' % i: s for i, s in enumerate(sets)})
+            self.run_cps2(tmp, 'info')
+            self.assertEqual((tmp / 'home/roms/cps2recomp/_info.txt').read_text(), first + '\n')
 
 
 class ChihiroPrepareTests(unittest.TestCase):
@@ -10135,7 +10416,7 @@ class SessionTableTests(unittest.TestCase):
         # O ES-DE e o Pegasus tambem: o comando os COMPILA no gabinete
         # (config/fliperos-frontend-build, instalado com o nome de cada pacote).
         # O Neo Geo Launcher: o comando instala o pacote opcional e traz o ultimo release.
-        self.assertEqual(sorted(fetched), ['emulationstation', 'fightcade', 'neogeolauncher', 'pegasus'])
+        self.assertEqual(sorted(fetched), ['cps2recomp', 'emulationstation', 'fightcade', 'neogeolauncher', 'pegasus'])
         for name, row in fetched.items():
             command = row[3][len('fetch:'):]
             source = 'fliperos-frontend-build' if name in ('emulationstation', 'pegasus') else command
@@ -36247,6 +36528,57 @@ class RomPackTests(unittest.TestCase):
             self.assertEqual((dst / 'roms/naomi/old.zip').read_text(), 'old')
 
     def test_the_installer_refuses_paths_outside_the_game_folders(self):
+    def test_the_recompiled_games_make_packages_with_the_parent_beside_them(self):
+        # 2026-12-13 (pedido do usuario: um pacote de ROM para o CPS-2 Recomp com os sets do gabinete): o CPS-2 Recomp e o
+        # Neo Geo Launcher sao alvos, arcades (os filtros do MAME). O pai de um clone vai junto so da pasta do jogo: eles
+        # o procuram ao lado do set, entao o do ~/roms/mame (que iria para la) nao serve e nao entra; nem o dispositivo.
+        with tempfile.TemporaryDirectory() as tmp:
+            home, cache = Path(tmp) / 'home', Path(tmp) / 'cache'
+            for rel in ('roms/cps2recomp/sfa2u.zip', 'roms/cps2recomp/sfa2.zip', 'roms/cps2recomp/vsavj.zip',
+                        'roms/mame/vsav.zip', 'roms/mame/qsound.zip', 'roms/neogeolauncher/mslug.zip',
+                        'roms/neogeolauncher/neogeo.zip', 'media/snap/mame/sfa2u.png'):
+                self.put(home, rel, rel)
+            game = {'cloneof': '', 'romof': '', 'isbios': False, 'isdevice': False, 'devices': []}
+            machines = {'sfa2': dict(game, devices=['qsound']), 'qsound': dict(game, isdevice=True),
+                        'sfa2u': dict(game, cloneof='sfa2', romof='sfa2', devices=['qsound']),
+                        'vsav': dict(game), 'vsavj': dict(game, cloneof='vsav', romof='vsav'),
+                        'neogeo': dict(game, isbios=True), 'mslug': dict(game, romof='neogeo')}
+            fmt = re.search(r'^CACHE_FORMAT = (\d+)', (ROOT / 'config/fliperos-romclean').read_text(), re.M).group(1)
+            cache.mkdir()
+            (cache / 'romclean-groovymame-0.289.json').write_text(json.dumps({'format': int(fmt), 'machines': machines}))
+            xml = {'FLIPEROS_ROMCLEAN': str(ROOT / 'config/fliperos-romclean'), 'ROMCLEAN_CACHE': str(cache)}
+            targets = {t['id']: t for t in json.loads(self.run_tool(home, 'targets', extra_env=xml).stdout)}
+            self.assertEqual(targets['cps2recomp']['label'], 'CPS-2 Recomp (Capcom CPS-2)')
+            self.assertEqual(targets['neogeolauncher']['label'], 'Neo Geo Launcher (Neo Geo)')
+            self.assertTrue(targets['cps2recomp']['arcade'])
+
+            def packed(target, title, *games):
+                argv = ['create', '--target', target, '--title', title]
+                for g in games:
+                    argv += ['--game', g]
+                done = self.run_tool(home, *argv, extra_env=xml)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                with zipfile.ZipFile(home / 'pk' / ('%s.fliperos-%s.zip' % (title, target))) as zf:
+                    return set(zf.namelist()) - {'fliperos-package.cfg'}
+
+            # O pai ao lado vai; a arte do MAME vai com a chave da pasta.
+            self.assertEqual(packed('cps2recomp', 'Alpha', 'sfa2u'),
+                             {'roms/cps2recomp/sfa2u.zip', 'roms/cps2recomp/sfa2.zip', 'media/snap/cps2recomp/sfa2u.png'})
+            # O pai so no ~/roms/mame nao vai (o recomp nao o leria la), nem o qsound.
+            self.assertEqual(packed('cps2recomp', 'Vampire', 'vsavj'), {'roms/cps2recomp/vsavj.zip'})
+            self.assertEqual(packed('neogeolauncher', 'Slug', 'mslug'),
+                             {'roms/neogeolauncher/mslug.zip', 'roms/neogeolauncher/neogeo.zip'})
+            # O grupo proprio abre cada jogo pelo comando dele.
+            done = self.run_tool(home, 'create', '--target', 'cps2recomp', '--title', 'Capcom', '--group', 'Capcom',
+                                 '--game', 'sfa2u', extra_env=xml)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            dst = Path(tmp) / 'dst'
+            done = self.run_tool(dst, 'install', str(home / 'pk/Capcom.fliperos-cps2recomp.zip'))
+            self.assertEqual(done.returncode, 0, done.stderr)
+            script = next((dst / 'roms/custom').rglob('*.sh')).read_text()
+            self.assertIn('fliperos-cps2recomp', script)
+            self.assertIn('roms/cps2recomp/sfa2u.zip', script)
+
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             (home / 'pk').mkdir()

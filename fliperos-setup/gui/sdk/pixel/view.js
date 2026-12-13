@@ -2281,7 +2281,7 @@
   }
 
   // The systems whose games are recompiled (feview.RECOMP_SYSTEMS): their tile gets the RECOMP tag.
-  const RECOMP_SYSTEMS = new Set(["neogeolauncher"]);
+  const RECOMP_SYSTEMS = new Set(["neogeolauncher", "cps2recomp"]);
 
   function recomp_tag(alpha) {
     const label = "RECOMP";
