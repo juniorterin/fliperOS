@@ -21963,6 +21963,32 @@ class ArcadeDMDTests(unittest.TestCase):
         p.wait()
         return p.pid
 
+    def test_started_before_the_login_it_moves_to_the_session(self):
+        # O servico sobe no boot, antes do /run/user/UID existir: o /tmp ia
+        # para o XDG_RUNTIME_DIR e o motor o herdava para sempre, sem ver o
+        # jogo aberto (o .last fica na sessao): o ArcadeDMD nunca desenhava.
+        users = self.tmp / 'user'
+        env = {k: v for k, v in self.env.items() if k != 'XDG_RUNTIME_DIR'}
+        env['FLIPEROS_USER_RUN'] = str(users)
+        probe = ('import importlib.machinery, importlib.util, os, sys\n'
+                 'loader = importlib.machinery.SourceFileLoader("admd", sys.argv[1])\n'
+                 'spec = importlib.util.spec_from_loader("admd", loader)\n'
+                 'm = importlib.util.module_from_spec(spec)\n'
+                 'loader.exec_module(m)\n'
+                 'print(m.RUN, os.environ.get("XDG_RUNTIME_DIR", "-"), m.waiting_for_session())\n')
+        run = lambda: subprocess.run([sys.executable, '-c', probe, str(self.TOOL)], env=env, capture_output=True,
+                                     text=True, timeout=30, check=True).stdout.split()
+        self.assertEqual(run(), ['/tmp', '-', 'False'])
+        session = users / str(os.getuid())
+        session.mkdir(parents=True)
+        # O daemon ainda no /tmp ve a sessao e recomeca; recomecado, usa a dela.
+        probe = probe.replace('print(m.RUN', 'm.RUN = "/tmp"; os.environ.pop("XDG_RUNTIME_DIR"); print(m.RUN')
+        self.assertEqual(run(), ['/tmp', '-', 'True'])
+        probe = probe.replace('m.RUN = "/tmp"; os.environ.pop("XDG_RUNTIME_DIR"); ', '')
+        self.assertEqual(run(), [str(session), str(session), 'False'])
+        self.assertIn("os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), 'daemon'])",
+                      self.TOOL.read_text())
+
     def test_wanted_only_with_a_panel_and_outside_the_matchmaker_and_first_to(self):
         self.assertEqual(self.cli('wanted').returncode, 1)          # nada baixado ainda
         self.assertEqual(self.cli('version').returncode, 1)

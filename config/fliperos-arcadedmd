@@ -82,18 +82,33 @@ OVERRIDES = {
 }
 
 
+def user_run():
+    """O /run/user/UID da sessao do gabinete (o logind o cria no login)."""
+    return os.path.join(os.environ.get('FLIPEROS_USER_RUN', '/run/user'), str(os.getuid()))
+
+
 def run_dir():
     """O XDG_RUNTIME_DIR da sessao do gabinete: o servico roda sem ele, e os
-    arquivos da partida, do Matchmaker e do fliperos-dmd ficam la."""
+    arquivos da partida, do Matchmaker e do fliperos-dmd ficam la. Antes do
+    login (o servico sobe no boot) ele ainda nao existe: o /tmp, so ate ele
+    aparecer (o daemon recomeca, waiting_for_session)."""
     env = os.environ.get('XDG_RUNTIME_DIR')
     if env:
         return env
-    path = '/run/user/%d' % os.getuid()
+    path = user_run()
     return path if os.path.isdir(path) else '/tmp'
 
 
 RUN = run_dir()
-os.environ['XDG_RUNTIME_DIR'] = RUN
+# So a pasta da sessao vai para o motor: o /tmp de antes do login, herdado,
+# o deixava para sempre sem ver o jogo aberto (o .last fica na sessao).
+if RUN != '/tmp':
+    os.environ['XDG_RUNTIME_DIR'] = RUN
+
+
+def waiting_for_session():
+    """O daemon subiu antes do login (RUN no /tmp) e a pasta da sessao ja existe."""
+    return RUN == '/tmp' and not os.environ.get('XDG_RUNTIME_DIR') and os.path.isdir(user_run())
 DMD_PIDFILE = os.path.join(RUN, 'fliperos-dmd.pid')
 OWNER = os.path.join(RUN, 'fliperos-arcadedmd.owner')
 LAST = os.path.join(RUN, 'fliperos-pixelcade.last')
@@ -725,6 +740,10 @@ def daemon():
         except OSError as e:
             say('ArcadeDMD: game list: %s' % e)
     while True:
+        if waiting_for_session():
+            # A sessao do gabinete abriu: de novo, com os arquivos dela.
+            stop_child()
+            os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), 'daemon'])
         on = enabled() and panel_installed()
         now = time.monotonic()
         if on and now >= next_check:
