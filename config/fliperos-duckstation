@@ -3,10 +3,16 @@
 #
 # A licenca dele (CC BY-NC-ND 4.0) nao deixa redistribuir: nao vem na imagem
 # nem no repositorio do FliperOS. O Setup > Games > Emulators & Games baixa o
-# AppImage oficial do GitHub dele (fetch, a versao "latest") e o extrai em
-# /opt/duckstation, como o PCSX2 da imagem: extraido, roda sem FUSE e sem o
-# atualizador e o atalho que o proprio DuckStation cria quando e AppImage.
-# Instalar de novo atualiza.
+# AppImage oficial do GitHub dele (fetch, a versao "latest") e o guarda inteiro
+# em /opt/duckstation/duckstation, que roda pelo FUSE. Desde a build de
+# 2026-12-12 o DuckStation oficial se recusa a abrir fora do AppImage montado
+# (Core::ProcessStartup confere o $APPIMAGE e o statfs da pasta): extraido,
+# como era antes, ele parava num "Process Startup Failed" vazio, atras da
+# tela cheia (relatado por dois usuarios e visto no gabinete). Da extracao,
+# numa pasta temporaria, ficam so o icone e o metainfo (a versao, para o
+# fliperos-emulators). O atalho e o atualizador dele o fliperos-x11-run
+# desliga no settings.ini (NoDesktopFile, CheckAtStartup). Instalar de novo
+# atualiza.
 #
 #   fliperos-duckstation fetch [--progress]   baixa e instala (como root)
 #
@@ -71,21 +77,28 @@ for attempt in range(3):
         if attempt == 2:
             sys.exit(1)
 PY
-  say 85 "Unpacking"
+  say 85 "Installing"
   chmod 755 "$image"
+  # O AppImage monta a si mesmo pelo fusermount (o fuse3 vem na imagem).
+  if ! type -P fusermount3 fusermount > /dev/null; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y fuse3 >&2 || fail "FUSE is missing (apt-get install fuse3)"
+  fi
   # O --appimage-extract do runtime do AppImage cria squashfs-root na pasta
-  # atual, sem FUSE.
+  # atual, sem FUSE: so para conferir o arquivo e tirar o icone e o metainfo.
   (cd "$work" && "$image" --appimage-extract > /dev/null 2>&1)
   [[ -x $work/squashfs-root/AppRun ]] || fail "the downloaded file is not the DuckStation AppImage"
-  mkdir -p "${dir%/*}" && rm -rf "$dir.new" && mv "$work/squashfs-root" "$dir.new" ||
+  mkdir -p "${dir%/*}" && rm -rf "$dir.new" && mkdir -p "$dir.new" && mv "$image" "$dir.new/duckstation" ||
     fail "could not write to ${dir%/*}"
+  if [[ -d $work/squashfs-root/usr/share/metainfo ]]; then
+    mkdir -p "$dir.new/usr/share" && cp -r "$work/squashfs-root/usr/share/metainfo" "$dir.new/usr/share/"
+  fi
   chmod -R a+rX "$dir.new"
   rm -rf "$dir" && mv "$dir.new" "$dir" || fail "could not write $dir"
-  mkdir -p "${bin%/*}" && printf '#!/bin/sh\nexec %s/AppRun "$@"\n' "$dir" > "$bin" && chmod 755 "$bin" ||
+  mkdir -p "${bin%/*}" && printf '#!/bin/sh\nexec %s/duckstation "$@"\n' "$dir" > "$bin" && chmod 755 "$bin" ||
     fail "could not write $bin"
   # O icone do menu do desktop (config/applications/fliperos-duckstation.desktop).
   local png
-  png=$(find "$dir" -maxdepth 1 -name '*.png' -print -quit)
+  png=$(find "$work/squashfs-root" -maxdepth 1 -name '*.png' -print -quit)
   [[ -z $png ]] || install -Dm644 "$(readlink -f "$png")" "$icon" 2> /dev/null || true
   say 95 "ROM folder in ~/roms/ps1"
   if [[ -x $folders ]]; then

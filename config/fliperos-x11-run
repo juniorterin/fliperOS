@@ -548,6 +548,11 @@ INI
       # perguntar ao fechar, a BIOS em ~/bios (a mesma do RetroArch) e a
       # imagem esticada no modo (640x240 e 8:3 em pixels; o tubo o mostra 4:3).
       "$iniset" "$ini" Main SetupWizardIncomplete false
+      # Rodando como AppImage (config/fliperos-duckstation) ele perguntaria
+      # se cria o atalho no menu e procuraria versao nova a cada abertura, em
+      # janelas atras da tela cheia: o atalho e o update sao os do FliperOS.
+      "$iniset" "$ini" Main NoDesktopFile true
+      "$iniset" "$ini" AutoUpdater CheckAtStartup false
       "$iniset" "$ini" Main StartFullscreen true
       cheevos_ini duckstation "$ini"
       "$iniset" "$ini" Main HideCursorInFullscreen true

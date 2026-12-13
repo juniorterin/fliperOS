@@ -19106,6 +19106,7 @@ echo "Switchres: Modeline \"${w}x${h}_60 ${khz}KHz 60.000000Hz\" $clock $w 664 7
             ini = ini_path.read_text()
             for section, line in (('Main', 'SetupWizardIncomplete = false'), ('Main', 'StartFullscreen = true'),
                                   ('Main', 'ConfirmPowerOff = false'), ('BIOS', 'SearchDirectory = %s/bios' % home),
+                                  ('Main', 'NoDesktopFile = true'), ('AutoUpdater', 'CheckAtStartup = false'),
                                   ('Logging', 'LogToConsole = true'),
                                   ('Display', 'AspectRatio = Stretch To Fill'), ('Display', 'Scaling = Nearest'),
                                   ('GameList', 'RecursivePaths = %s/roms/ps1' % home),
@@ -28669,27 +28670,40 @@ class EmulatorsMenuTests(unittest.TestCase):
         x11 = (ROOT / 'config/fliperos-x11-run').read_text()
         self.assertLess(x11.index('"$sm2emu" --migrate'), x11.index('cfg=${XDG_CONFIG_HOME:-$HOME/.config}/keisho'))
 
-    def test_duckstation_fetch_extracts_the_appimage(self):
+    def test_duckstation_fetch_keeps_the_appimage(self):
         # A licenca do DuckStation nao deixa redistribuir: o AppImage oficial
-        # vem do GitHub dele na instalacao e e extraido (sem FUSE).
+        # vem do GitHub dele na instalacao. Ele roda inteiro, pelo FUSE (a
+        # build oficial se recusa a abrir extraida); da extracao ficam o icone
+        # e o metainfo.
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             image = tmp / 'DuckStation-x64.AppImage'
-            image.write_text('#!/bin/sh\n[ "$1" = --appimage-extract ] || exit 1\nmkdir -p squashfs-root\n'
+            image.write_text('#!/bin/sh\n[ "$1" = --appimage-extract ] || exit 1\nmkdir -p squashfs-root/usr/share/metainfo\n'
                              'printf "#!/bin/sh\\n" > squashfs-root/AppRun\nchmod 755 squashfs-root/AppRun\n'
+                             'echo xml > squashfs-root/usr/share/metainfo/org.duckstation.DuckStation.metainfo.xml\n'
                              'echo png > squashfs-root/org.duckstation.DuckStation.png\n')
+            original = image.read_text()
             folders = tmp / 'roms.sh'
             folders.write_text('#!/bin/sh\necho ran > "%s/roms.ran"\n' % tmp)
             folders.chmod(0o755)
+            fakebin = tmp / 'fakebin'
+            fakebin.mkdir()
+            (fakebin / 'fusermount3').write_text('#!/bin/sh\n')
+            (fakebin / 'fusermount3').chmod(0o755)
             env = {'DUCKSTATION_DIR': str(tmp / 'opt/duckstation'), 'DUCKSTATION_BIN': str(tmp / 'bin/duckstation'),
                    'DUCKSTATION_ICON': str(tmp / 'pixmaps/duckstation.png'), 'DUCKSTATION_URL': image.as_uri(),
-                   'FLIPEROS_ROMS_SCRIPT': str(folders), 'FLIPEROS_USER': 'root'}
+                   'FLIPEROS_ROMS_SCRIPT': str(folders), 'FLIPEROS_USER': 'root',
+                   'PATH': '%s:%s' % (fakebin, os.environ['PATH'])}
             run = self.run_cmd('fliperos-duckstation', 'fetch', '--progress', env=env)
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertIn('@step 100 DuckStation installed', run.stdout)
-            self.assertTrue(os.access(tmp / 'opt/duckstation/AppRun', os.X_OK))
+            installed = tmp / 'opt/duckstation/duckstation'
+            self.assertTrue(os.access(installed, os.X_OK))
+            self.assertEqual(installed.read_text(), original)
+            self.assertFalse((tmp / 'opt/duckstation/AppRun').exists())
+            self.assertTrue((tmp / 'opt/duckstation/usr/share/metainfo/org.duckstation.DuckStation.metainfo.xml').exists())
             self.assertEqual((tmp / 'bin/duckstation').read_text(),
-                             '#!/bin/sh\nexec %s/AppRun "$@"\n' % (tmp / 'opt/duckstation'))
+                             '#!/bin/sh\nexec %s/duckstation "$@"\n' % (tmp / 'opt/duckstation'))
             self.assertEqual((tmp / 'pixmaps/duckstation.png').read_text(), 'png\n')
             self.assertTrue((tmp / 'roms.ran').exists())
             # Outro arquivo no lugar do AppImage: falha, e o instalado fica.
@@ -28697,7 +28711,7 @@ class EmulatorsMenuTests(unittest.TestCase):
             run = self.run_cmd('fliperos-duckstation', 'fetch', '--progress', env=env)
             self.assertEqual(run.returncode, 1)
             self.assertIn('@fail DuckStation|the downloaded file is not the DuckStation AppImage', run.stdout)
-            self.assertTrue((tmp / 'opt/duckstation/AppRun').exists())
+            self.assertEqual(installed.read_text(), original)
         # Os atalhos: o menu do desktop, o fliperos-launch e o modo do X.
         desktop = (ROOT / 'config/applications/fliperos-duckstation.desktop').read_text()
         self.assertIn('Exec=/opt/fliperos/bin/fliperos-launch duckstation\n', desktop)
