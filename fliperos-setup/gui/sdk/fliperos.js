@@ -159,6 +159,7 @@
   // with the same drawing (V.draw_radarask, V.draw_radar_notice). The radar
   // event keeps boot.radar up to date.
   let sonarSpec = null, sonarFlow = false, sonarAsked = false;
+  const sonarHolds = [];      // sonar.after: what the startup question waits for (the theme's guide)
   const sonarDefault = () => !!(boot && boot.theme && boot.theme.id === "fliperos");
   const sonarOn = () => !!(boot && boot.radar && boot.radar.on);
   // The question: at the start only if FliperOS still has it to ask (force
@@ -394,9 +395,17 @@
       setTimeout(() => loadMenu().catch(() => {}), 1500);
       // The SONAR's question at the start, in every theme (the default one asks
       // it itself, after its guide; one with its own SONAR toggle may leave it
-      // out: sonar.startup = false): FliperOS says whether it is still to be asked.
-      setTimeout(() => {
-        if (!sonarAsked && !sonarDefault() && fliperos.sonar.startup !== false) { sonarAsked = true; sonarQuestion(false).catch(() => {}); }
+      // out: sonar.startup = false), in order: after what the theme opens at
+      // the start (its guide: sonar.after), never over it. FliperOS says
+      // whether it is still to be asked.
+      setTimeout(async () => {
+        if (sonarAsked || sonarDefault() || fliperos.sonar.startup === false) return;
+        sonarAsked = true;
+        for (let n = -1; n !== sonarHolds.length;) {   // (one handed in while waiting counts too)
+          n = sonarHolds.length;
+          await Promise.all(sonarHolds);
+        }
+        sonarQuestion(false).catch(() => {});
       }, 2000);
       sonarNotice();
       return call("ready");
@@ -621,6 +630,12 @@
      * frontend opens with a network, as the classic one) and shows the notice
      * bar of a party (START held joins it) by itself, over any theme, with its
      * own text: a theme can neither draw them nor change them.
+     * after(promise): the order at the start. A theme that opens something
+     * first (its controls guide, a welcome screen) hands in a promise that
+     * resolves when it closes: the question waits for it, as in the default
+     * theme (Frontend controls, then the guide, then the SONAR). Call it
+     * right after ready(). (FliperOS's own Frontend controls, menu.controls(),
+     * is waited for by itself.)
      * open(): the same question at any time, for the theme's SONAR button or
      * link (YES turns it on, NO off); gives {on}.
      * set(on): turns it on or off at once, for the theme's own SONAR toggle
@@ -632,6 +647,9 @@
      * The Tab menu's SONAR row turns it on and off too. */
     sonar: {
       startup: true,
+      after(promise) {
+        sonarHolds.push(Promise.resolve(promise).catch(() => {}));
+      },
       async open() {
         const r = await sonarQuestion(true);
         return { on: r.on };

@@ -129,6 +129,8 @@ internet or the home network; FliperOS gives it the data and does the work.
 | what FliperOS does in the background | `boxes.js` | `fliperos.status()` |
 | come back where it was after a game | `main.js` | `fliperos.state.provider`, `boot.state`, `boot.returned`, `boot.frontend` |
 | show the controls guide on the first open | `main.js` | `boot.first` |
+| the SONAR question waits for the guide to close (one thing at a time at the start) | `main.js`, `boxes.js` openControls | `fliperos.sonar.after(promise)` |
+| the SONAR: ON/OFF toggle (the question and the notice bar are FliperOS's, never the theme's) | `boxes.js` openGameMenu | `fliperos.sonar.set(on)`, `boot.radar`, `fliperos.on("radar")` |
 | commercial mode | `fx.js` drawCredit, `main.js` | `boot.commercial`, `boot.credit`, `fliperos.on("credit")` |
 | news from FliperOS | `main.js` | `fliperos.on("notice" / "library" / "art" / "scraped" / "credit" / "music")` |
 | leave | `boxes.js` | `fliperos.exit()` |
@@ -344,7 +346,8 @@ opening the game is yours.
 
 List them in `theme.json`: `"sounds": {"move": "sounds/move.wav", ...}` (any of
 move, enter, back, open, close, alert) and `"music": ["music/a.ogg"]` (its folder
-plays). With **Theme sounds** on (Tab > Theme options, on by default) they play
+plays). One song that should play over and over: add `"music_loop": true`, and
+the NOW PLAYING bar shows once instead of at each new start. With **Theme sounds** on (Tab > Theme options, on by default) they play
 instead of the FliperOS ones, at the volumes of Frontend sounds; Frontend sounds
 shows which ones the theme replaces. Esqueleto's are made by
 `tools/themes/esqueleto-audio.py`: change an instrument or the melody there and

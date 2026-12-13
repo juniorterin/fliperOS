@@ -300,6 +300,8 @@ With the SONAR on, the game menu has an **ONLINE** tile after PLAY on the games 
 
 FliperOS asks **TURN ON THE SONAR?** each time the frontend opens on a cabinet with a network, 2 s after `fliperos.ready()` (after the Tab menu closes, if it is open). While the SONAR is on, a notice bar at the bottom of the screen shows when a party opens in one of the person's favourites (or a cabinet on the local network opens one); START held on it joins. FliperOS draws both on its own layer over the page (the bar not while the Tab menu or a FliperOS screen is open), with the same text in every theme: a theme cannot change them or hide them.
 
+**The order at the start.** The question never comes over something the person has to read first. In the default theme the order is: Frontend controls (the first time), the controls guide, then the SONAR question, then the NOW PLAYING of the music. FliperOS's own Frontend controls (`fliperos.menu.controls()`) is waited for by itself. If your theme opens something of its own at the start (its controls guide, a welcome screen), hand FliperOS a promise that resolves when it closes, right after `fliperos.ready()`: `fliperos.sonar.after(guideClosed)`. The question comes only after every promise handed in. Esqueleto does it with its CONTROLS page: `fliperos.sonar.after(openControls())`.
+
 The SONAR in your interface, on a button press (hide it where `boot.radar.available` is false):
 
 - **A button or link:** `await fliperos.sonar.open()` shows FliperOS's question at any time (YES turns it on, NO off) and gives `{on}`.

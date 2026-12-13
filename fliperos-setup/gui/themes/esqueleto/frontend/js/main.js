@@ -293,14 +293,15 @@ fliperos.start().then(async boot => {
   if (boot.returned && boot.returned.message) notice(boot.returned.message);
   // The first screen is drawn: FliperOS stops waiting (without this, in 8 s
   // it opens the default theme instead).
-  // (FliperOS asks "TURN ON THE SONAR?" by itself 2 s after this and shows its
+  // (FliperOS asks "TURN ON THE SONAR?" by itself after this and shows its
   // notice bar, the same in every theme. This theme also has a SONAR toggle,
   // the SONAR: ON/OFF line in the game menu: boxes.js, fliperos.sonar.set.
   // With it, fliperos.sonar.startup = false here would leave out the question;
   // Esqueleto keeps it.)
   fliperos.ready();
   // The controls guide, the first time the frontend opens (not after a game).
-  if (boot.first && !boot.returned) openControls();
+  // The SONAR's question waits for it to close: first the guide, then the question.
+  if (boot.first && !boot.returned) fliperos.sonar.after(openControls());
   setInterval(tick, 1000);
   // Where the person is, for the next time (this theme's own settings).
   setInterval(() => {

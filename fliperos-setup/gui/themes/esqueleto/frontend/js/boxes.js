@@ -26,6 +26,8 @@ import { linkItems, linkLabel, linkPick, openDrives as drivesBox, drivesAct } fr
 
 function show(id, title) {
   stopVideo();
+  // (another box over the page: the page is gone, whoever waited for it goes on)
+  if (S.box === "page" && id !== "page" && pageClosed) { const done = pageClosed; pageClosed = null; done(); }
   S.box = id;
   const box = $(id);
   if (title != null) {
@@ -39,10 +41,14 @@ function show(id, title) {
   if (title != null) runIfLong(box.querySelector(".box-title"), box.querySelector(".box-title span"));
 }
 
+// Who waits for the page to close (openControls: the SONAR's question comes after it).
+let pageClosed = null;
+
 function hide(then) {
   const id = S.box;
   S.box = null;
   if (!id) return;
+  if (id === "page" && pageClosed) { const done = pageClosed; pageClosed = null; setTimeout(done, 120); }
   const box = $(id);
   box.classList.remove("opening");
   box.classList.add("closing");
@@ -331,6 +337,8 @@ export async function openControls() {
     return !p ? "-" : /^(b\d|start|tab|coin)$/.test(p) ? button(p) : up(p);
   };
   openTextPage("CONTROLS", FUNCTIONS.map(([f, label]) => [label, name(guide && guide.binds ? guide.binds[f] : null)]));
+  // (resolves when the page closes: main.js hands it to fliperos.sonar.after)
+  return new Promise(resolve => { pageClosed = resolve; });
 }
 
 function pageAct(a) {
