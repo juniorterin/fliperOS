@@ -609,12 +609,15 @@
           this.big = null;
         }
         if (this.cached < 0 || Math.abs(t - this.cached) >= 1 / 30 || !this.big) {
-          gl.uniform1f(this.uT, t);
-          gl.uniform1f(this.uTime, t * 0.45 + 23 + this.offset);
-          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-          this.cached = t;
-          if (!this.big) { this.big = new Surface(w, h, true); this.read = new Uint8Array(w * h * 4); }
+          // The picture read is the one asked for a step ago (the GPU has
+          // finished it): reading the one just asked waits for the GPU.
+          const first = !this.big;
+          if (first) { this.big = new Surface(w, h, true); this.read = new Uint8Array(w * h * 4); }
+          const ask = at => { gl.uniform1f(this.uT, at); gl.uniform1f(this.uTime, at * 0.45 + 23 + this.offset); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.flush(); };
+          if (first) ask(t);
           gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, this.read);
+          ask(t + 1 / 30);
+          this.cached = t;
           // (WebGL's rows go from the bottom up)
           const d = this.big.px();
           for (let y = 0; y < h; y++) d.set(this.read.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
@@ -639,12 +642,15 @@
       this.rnd = rnd;
       this.heat = new Int32Array((this.GH + 1) * this.GW);
       this.step = 0;
-      this.small = new Surface(this.GW, this.GH, true);
-      this.palette = [];
-      for (let i = 0; i < 64; i++) {
-        const f = i / 63;
-        this.palette.push([Math.trunc(Math.min(1, f * 1.6) * 205), Math.trunc(Math.max(0, f - 0.35) * 195), Math.trunc(f * 20)]);
+      // The heat's colours, four steps to each heat (the heat is stretched, then coloured).
+      this.palette = new Uint8Array(256 * 3);
+      for (let i = 0; i < 256; i++) {
+        const f = Math.min(1, i / 4 / 63);
+        this.palette[i * 3] = Math.trunc(Math.min(1, f * 1.6) * 205);
+        this.palette[i * 3 + 1] = Math.trunc(Math.max(0, f - 0.35) * 195);
+        this.palette[i * 3 + 2] = Math.trunc(f * 20);
       }
+      this.field = new Float32Array(this.GW * this.GH);
       this.name = "fire";
     }
     advance() {
@@ -663,14 +669,10 @@
       while (this.step < target) { this.advance(); this.step++; }
       if (this.step !== this.shown || !this.big || this.big.w !== T.WIDTH) {
         this.shown = this.step;
-        const d = this.small.px();
-        for (let i = 0; i < this.GW * this.GH; i++) {
-          const c = this.palette[Math.min(63, this.heat[i])];
-          d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
-        }
-        this.small.changed();
+        const F = this.field;
+        for (let i = 0; i < F.length; i++) F[i] = Math.min(63, this.heat[i]) * 4;
         if (!this.big || this.big.w !== T.WIDTH) this.big = new Surface(T.WIDTH, this.GH * 4, true);
-        stretch(d, this.GW, this.GH, this.big.px(), T.WIDTH, this.GH * 4);
+        stretchPal(F, this.GW, this.GH, this.big.px(), T.WIDTH, this.GH * 4, this.palette);
         this.big.changed();
       }
       surf.fill([0, 0, 0], [0, 0, T.WIDTH, T.HEIGHT - this.GH * 4]);
@@ -734,6 +736,39 @@
     }
   }
 
+  // A field of values F (sw x sh, 0..255) made screen-sized D (dw x dh) and
+  // coloured by a palette P (RGB, 256): the value interpolated (the rows
+  // first, once each), then one look-up a pixel; a third of stretch's sums.
+  const fieldRows = { key: "", xs: null, rows: null };
+  function stretchPal(F, sw, sh, D, dw, dh, P) {
+    const key = `${sw} ${sh} ${dw}`, C = fieldRows;
+    if (C.key !== key) {
+      C.key = key;
+      C.xs = new Float32Array(dw * 3);
+      for (let x = 0; x < dw; x++) {
+        const f = Math.min(sw - 1, Math.max(0, (x + 0.5) * sw / dw - 0.5)), x0 = Math.floor(f);
+        C.xs[x * 3] = x0; C.xs[x * 3 + 1] = Math.min(sw - 1, x0 + 1); C.xs[x * 3 + 2] = f - x0;
+      }
+      C.rows = new Float32Array(sh * dw);
+    }
+    const xs = C.xs, R = C.rows;
+    for (let sy = 0, o = 0; sy < sh; sy++) {
+      const r = sy * sw;
+      for (let x = 0; x < dw; x++, o++) {
+        const a = F[r + xs[x * 3]], w = xs[x * 3 + 2];
+        R[o] = a + (F[r + xs[x * 3 + 1]] - a) * w;
+      }
+    }
+    for (let y = 0, o = 0; y < dh; y++) {
+      const f = Math.min(sh - 1, Math.max(0, (y + 0.5) * sh / dh - 0.5)), y0 = Math.floor(f), wy = f - y0;
+      const r0 = y0 * dw, r1 = Math.min(sh - 1, y0 + 1) * dw;
+      for (let x = 0; x < dw; x++, o += 4) {
+        const a = R[r0 + x], p = ((a + (R[r1 + x] - a) * wy) | 0) * 3;
+        D[o] = P[p]; D[o + 1] = P[p + 1]; D[o + 2] = P[p + 2]; D[o + 3] = 255;
+      }
+    }
+  }
+
   function gradient(top, bottom) {
     const s = new Surface(T.WIDTH, T.HEIGHT, true);
     for (let y = 0; y < T.HEIGHT; y++) {
@@ -769,11 +804,21 @@
       }
       return out;
     }
+    // A gradient: made once per size and colours, copied after (a frame's fill was 1/4 ms).
+    const fills = new Map();
     function fill(d, W, H, top, bottom, y0 = 0, y1 = H) {
-      for (let y = y0; y < y1; y++) {
-        const c = lerp3(top, bottom, (y - y0) / Math.max(1, y1 - y0 - 1));
-        for (let x = 0, o = y * W * 4; x < W; x++, o += 4) { d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255; }
+      const key = `${W} ${y0} ${y1} ${top} ${bottom}`;
+      let band = fills.get(key);
+      if (!band) {
+        band = new Uint8ClampedArray(Math.max(0, y1 - y0) * W * 4);
+        for (let y = y0; y < y1; y++) {
+          const c = lerp3(top, bottom, (y - y0) / Math.max(1, y1 - y0 - 1));
+          for (let x = 0, o = (y - y0) * W * 4; x < W; x++, o += 4) { band[o] = c[0]; band[o + 1] = c[1]; band[o + 2] = c[2]; band[o + 3] = 255; }
+        }
+        if (fills.size > 32) fills.clear();
+        fills.set(key, band);
       }
+      d.set(band, y0 * W * 4);
     }
     function add(d, W, H, x, y, r, g, b) {
       if (x < 0 || y < 0 || x >= W || y >= H) return;
@@ -811,6 +856,14 @@
           { base: 88, amp: 26, len: 90, c0: [60, 220, 200], c1: [200, 70, 200], ph: 2.1, sp: 0.27 },
           { base: 140, amp: 18, len: 70, c0: [90, 255, 170], c1: [60, 60, 200], ph: 4.0, sp: 0.21 },
         ];
+        // The colour down a curtain (its fall-off included), a table of 256 steps.
+        for (const c of this.curtains) {
+          const tab = c.tab = new Float32Array(256 * 3);
+          for (let q = 0; q < 256; q++) {
+            const k = q / 256, fall = (k < 0.08 ? k / 0.08 : 1) * (1 - k) * Math.sqrt(1 - k);
+            for (let j = 0; j < 3; j++) tab[q * 3 + j] = mix(c.c0[j], c.c1[j], k) * fall;
+          }
+        }
       }
       draw(d, W, H, t) {
         fill(d, W, H, [4, 6, 18], [14, 10, 34]);
@@ -824,11 +877,12 @@
             const top = c.base + c.amp * Math.sin(u * 1.3 + t * c.sp + c.ph) + 8 * Math.sin(u * 3.7 - t * c.sp * 1.7);
             const glow = 0.33 + 0.27 * Math.sin(u * 5 + t * 1.1 + c.ph) * Math.sin(u * 1.7 - t * 0.6);
             const len = c.len * (0.7 + 0.3 * Math.sin(u * 2.3 + t * 0.4));
+            const tab = c.tab, step = 256 / len, two = x + 1 < W;
             for (let y = Math.max(0, Math.trunc(top)), y1 = Math.min(H, top + len); y < y1; y++) {
-              const k = (y - top) / len, fall = (k < 0.08 ? k / 0.08 : 1) * (1 - k) * Math.sqrt(1 - k) * glow;
-              const o = (y * W + x) * 4, R = mix(c.c0[0], c.c1[0], k) * fall, G = mix(c.c0[1], c.c1[1], k) * fall, B = mix(c.c0[2], c.c1[2], k) * fall;
+              const q = Math.max(0, ((y - top) * step) | 0) * 3, o = (y * W + x) * 4;
+              const R = (tab[q] * glow) | 0, G = (tab[q + 1] * glow) | 0, B = (tab[q + 2] * glow) | 0;
               d[o] += R; d[o + 1] += G; d[o + 2] += B;
-              if (x + 1 < W) { d[o + 4] += R; d[o + 5] += G; d[o + 6] += B; }
+              if (two) { d[o + 4] += R; d[o + 5] += G; d[o + 6] += B; }
             }
           }
         }
@@ -865,6 +919,7 @@
         this.pal = ramp([[0, [6, 3, 24]], [0.25, [32, 16, 88]], [0.45, [144, 32, 128]], [0.55, [204, 96, 112]],
           [0.7, [48, 24, 112]], [1, [6, 3, 24]]]);
       }
+      predim(lut) { this.pal = this.pal.map(v => lut[v]); }
       draw(d, W, H, t) {
         if (!this.rad || this.rad.length !== W * H) {
           this.rad = new Float32Array(W * H);
@@ -887,30 +942,37 @@
 
     // Flying down a turning tunnel of neon rings (depth and angle from tables).
     class Tunnel {
+      predim(lut, dim) { this.dim = dim; this.lut = null; }
       draw(d, W, H, t) {
+        // Per pixel, once: depth, angle, the fog (squared) and the light at
+        // the end; the darkening (dim) goes into the fog and the light.
         if (!this.lut || this.lw !== W || this.lh !== H) {
+          const dim = this.dim || 1;
           this.lw = W; this.lh = H;
           this.lut = new Int32Array(W * H * 2);
           this.fog = new Float32Array(W * H);
+          this.glow = new Float32Array(W * H * 3);
           for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
             const dx = x - W / 2, dy = y - H / 2, r = Math.hypot(dx, dy) + 0.5, i = y * W + x;
             this.lut[i * 2] = (5200 / r) | 0;
             this.lut[i * 2 + 1] = ((Math.atan2(dy, dx) / Math.PI + 1) * 128) | 0;
-            this.fog[i] = clamp((r - 4) / 90, 0, 1);
+            const F = clamp((r - 4) / 90, 0, 1), gl = 1 - F;
+            this.fog[i] = F * F * dim;
+            if (gl > 0.25) {
+              const q = (gl - 0.25) * 1.33, q2 = q * q * dim;
+              this.glow[i * 3] = 120 * q2; this.glow[i * 3 + 1] = 60 * q2; this.glow[i * 3 + 2] = 220 * q2;
+            }
           }
         }
-        const depth = (t * 60) | 0, turn = (t * 18) | 0, L = this.lut, F = this.fog;
+        const depth = (t * 60) | 0, turn = (t * 18) | 0, L = this.lut, F = this.fog, G = this.glow;
         for (let i = 0, o = 0; i < W * H; i++, o += 4) {
-          const u = (L[i * 2] + depth) & 255, v = (L[i * 2 + 1] + turn + (u >> 2)) & 255;
-          const f = F[i] * F[i];
+          const u = (L[i * 2] + depth) & 255, v = (L[i * 2 + 1] + turn + (u >> 2)) & 255, f = F[i];
           let r, g, b;
           if ((u & 15) < 2) { r = 70; g = 230; b = 255; }
           else if ((v & 15) < 1) { r = 180; g = 60; b = 255; }
-          else { const k = ((u >> 4) + (v >> 4)) & 1 ? 34 : 16; r = k * 0.7; g = k * 0.4; b = k * 1.8; }
-          r *= f; g *= f; b *= f;
-          const gl = 1 - F[i];
-          if (gl > 0.25) { const q = (gl - 0.25) * 1.33, q2 = q * q; r += 120 * q2; g += 60 * q2; b += 220 * q2; }
-          d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
+          else if (((u >> 4) + (v >> 4)) & 1) { r = 23.8; g = 13.6; b = 61.2; }
+          else { r = 11.2; g = 6.4; b = 28.8; }
+          d[o] = r * f + G[i * 3]; d[o + 1] = g * f + G[i * 3 + 1]; d[o + 2] = b * f + G[i * 3 + 2]; d[o + 3] = 255;
         }
       }
     }
@@ -928,7 +990,13 @@
         if (!this.buf || this.buf.length !== out.length) this.buf = new Uint8ClampedArray(out.length);
         const d = this.buf, dt = this.last == null ? 0 : Math.min(0.1, Math.max(0, t - this.last));
         this.last = t;
-        for (let o = 0; o < d.length; o += 4) { d[o] = d[o] * 0.8 + 1; d[o + 1] = d[o + 1] * 0.8 + 1; d[o + 2] = d[o + 2] * 0.8 + 4; d[o + 3] = 255; }
+        if (!this.fade) {     // (the trail fading: a table, not three sums a pixel)
+          const f = new Uint8ClampedArray(512);
+          for (let v = 0; v < 256; v++) { f[v] = v * 0.8 + 1; f[256 + v] = v * 0.8 + 4; }
+          this.fade = f;
+        }
+        const fd = this.fade;
+        for (let o = 0; o < d.length; o += 4) { d[o] = fd[d[o]]; d[o + 1] = fd[d[o + 1]]; d[o + 2] = fd[256 + d[o + 2]]; d[o + 3] = 255; }
         const speed = 0.35 + 0.15 * Math.sin(t * 0.5);
         for (const s of this.stars) {
           const px = W / 2 + s[0] / s[2] * W * 0.5, py = H / 2 + s[1] / s[2] * H * 0.5;
@@ -949,18 +1017,22 @@
         for (let i = 0; i < 7; i++) this.blobs.push([rnd.uniform(0.12, 0.88), rnd.uniform(0, 6.28), rnd.uniform(0.15, 0.35), rnd.uniform(4.5, 7.5)]);
         this.pal = ramp([[0, [12, 4, 20]], [0.45, [34, 8, 44]], [0.5, [150, 30, 80]], [0.66, [220, 80, 60]], [1, [255, 150, 80]]]);
       }
+      predim(lut) { this.pal = this.pal.map(v => lut[v]); }
       draw(d, W, H, t) {
         const GW = Math.round(W / 4), GH = Math.round(H / 4);
-        if (!this.small || this.small.length !== GW * GH * 4) this.small = new Uint8ClampedArray(GW * GH * 4);
-        const S = this.small, P = this.pal, k = GW / 80;
-        const b = this.blobs.map(([x, p, s, r]) => [x * GW + 8 * k * Math.sin(t * s * 2 + p), GH / 2 + GH * 0.57 * Math.sin(t * s + p), r * r * k * k]);
-        for (let y = 0, o = 0; y < GH; y++) for (let x = 0; x < GW; x++, o += 4) {
+        if (!this.small || this.small.length !== GW * GH) this.small = new Float32Array(GW * GH);
+        const S = this.small, k = GW / 80, n = this.blobs.length;
+        if (!this.b) this.b = new Float32Array(n * 3);
+        const b = this.b;
+        this.blobs.forEach(([x, p, s, r], j) => {
+          b[j * 3] = x * GW + 8 * k * Math.sin(t * s * 2 + p); b[j * 3 + 1] = GH / 2 + GH * 0.57 * Math.sin(t * s + p); b[j * 3 + 2] = r * r * k * k;
+        });
+        for (let y = 0, o = 0; y < GH; y++) for (let x = 0; x < GW; x++, o++) {
           let f = 0;
-          for (let j = 0; j < b.length; j++) { const dx = x - b[j][0], dy = (y - b[j][1]) * 1.1; f += b[j][2] / (dx * dx + dy * dy + 1); }
-          const v = Math.min(255, (f * 107) | 0) * 3;
-          S[o] = P[v]; S[o + 1] = P[v + 1]; S[o + 2] = P[v + 2]; S[o + 3] = 255;
+          for (let j = 0; j < n * 3; j += 3) { const dx = x - b[j], dy = (y - b[j + 1]) * 1.1; f += b[j + 2] / (dx * dx + dy * dy + 1); }
+          S[o] = Math.min(255, f * 107);
         }
-        stretch(S, GW, GH, d, W, H);
+        stretchPal(S, GW, GH, d, W, H, this.pal);
       }
     }
 
@@ -1116,11 +1188,12 @@
       const lut = new Uint8Array(256);
       for (let v = 0; v < 256; v++) lut[v] = Math.round(v * DIM[name]);
       out[name] = class {
-        constructor(rnd) { this.k = new K(rnd); this.name = name; }
+        // (one that darkens its own colours, predim, skips the pass over every pixel)
+        constructor(rnd) { this.k = new K(rnd); this.name = name; if (this.k.predim) this.k.predim(lut, DIM[name]); }
         draw(surf, t) {
           const d = surf.px();
           this.k.draw(d, surf.w, surf.h, t);
-          for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
+          if (!this.k.predim) for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
           surf.changed();
         }
       };
