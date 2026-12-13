@@ -3600,6 +3600,10 @@ class Frontend:
             threading.Thread(target=read, daemon=True).start()
             ready.wait(2)
             argv = self.menu_argv(argv)
+        # O SONAR so aparece na OSD (e o CPS-2 Recomp so espera desafiantes) num
+        # jogo que joga online: antes de ele abrir, o status diz se este joga.
+        if self.radar is not None:
+            self.radar.set_game(bool(game) and self.radar_capable(game))
         try:
             env = game_env()
             if game:
@@ -3650,6 +3654,8 @@ class Frontend:
                     pass
             if radar is not None:
                 self.radar_game_end(radar)
+            if self.radar is not None:
+                self.radar.set_game(False)
         return "TIME IS UP - INSERT COIN" if state.get("time") else None
 
     # ── O radar online (gui/feradar.py) ──
@@ -3768,6 +3774,17 @@ class Frontend:
             except subprocess.TimeoutExpired:
                 watch.kill()
         radar.playing(None)
+
+    def radar_capable(self, game):
+        """O jogo joga online: um do Matchmaker (online_id) ou um do CPS-2
+        Recomp (o lobby dele: config/fliperos-cps2recomp challengers). Na
+        party do link, nao (o SONAR nao entra nela)."""
+        system = game.get("_system") or {}
+        if not system or self.in_link_party():
+            return False
+        if (system.get("emu") or system.get("key") or "").split("/")[0] == "cps2recomp":
+            return True
+        return self.online_id(game) is not None
 
     def online_id(self, game):
         """O id online de um jogo da lista ("mame:sf2ce"), ou None (guardado)."""

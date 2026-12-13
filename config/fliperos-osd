@@ -582,9 +582,25 @@ def read_match(runtime):
 
 def read_radar(runtime):
     """O radar online do frontend de quem esta na tela: True (ligado), False,
-    ou None (sem o frontend com o radar: o item nao aparece)."""
+    ou None: o item nao aparece sem o frontend do FliperOS vivo (o pid do
+    status: um que sobrou de um frontend fechado a forca, ou o jogo aberto
+    por outro frontend ou pela biblioteca do CPS-2 Recomp, nao vale) e num
+    jogo que nao joga online (game: o Matchmaker ou o lobby do CPS-2 Recomp)."""
     data = read_user_json(runtime, RADAR_STATUS) if runtime else None
-    return None if data is None or not isinstance(data.get("on"), bool) else data["on"]
+    if data is None or not isinstance(data.get("on"), bool) or data.get("game") is not True:
+        return None
+    return data["on"] if radar_alive(data.get("pid")) else None
+
+
+def radar_alive(pid):
+    """O pid e de um frontend do FliperOS rodando (o fliperos-ui frontend)."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+        return False
+    try:
+        with open("/proc/%d/cmdline" % pid, "rb") as f:
+            return b"fliperos" in f.read()
+    except OSError:
+        return False
 
 
 def online_command(runtime, word, name=RADAR_COMMAND):

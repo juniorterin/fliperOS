@@ -4234,11 +4234,19 @@ class CPS2RecompTests(unittest.TestCase):
             run_dir.mkdir()
             radar = run_dir / 'fliperos-radar.json'
             play = 'launcher --play sfa2 -- --fullscreen'
-            # SONAR desligado (ou o frontend nunca o ligou): o jogo so, como sempre.
-            radar.write_text('{"on": false}')
-            self.assertEqual(self.run_cps2(tmp, rom).stdout.splitlines(), [play])
+            frontend = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', 'fliperos-frontend'])
+            self.addCleanup(frontend.wait)
+            self.addCleanup(frontend.kill)
+            dead = subprocess.Popen([sys.executable, '-c', '', 'fliperos-frontend'])
+            dead.wait()
+            status = {'on': True, 'pid': frontend.pid, 'game': True}
+            # SONAR desligado, o frontend do FliperOS morto (o status que sobrou: o jogo aberto pela biblioteca
+            # ou por outro frontend), ou um status de antes, sem pid: o jogo so, como sempre.
+            for other in ({'on': False}, {'pid': dead.pid}, {'pid': None}, {'game': False}):
+                radar.write_text(json.dumps(dict(status, **other)))
+                self.assertEqual(self.run_cps2(tmp, rom).stdout.splitlines(), [play], other)
             # Ligado: hospeda no lobby do CPS-2 Recomp, jogando enquanto espera, com o nome do gabinete...
-            radar.write_text('{"on": true}')
+            radar.write_text(json.dumps(status))
             (tmp / 'own.conf').write_text('cps2recomp_update=0\ncabinet_name=BIGBLUE\n')
             env = {'FLIPEROS_CONF': str(tmp / 'own.conf')}
             self.assertEqual(self.run_cps2(tmp, rom, **env).stdout.splitlines(),
@@ -32941,13 +32949,29 @@ class OsdTests(unittest.TestCase):
     def test_menu_switches_the_online_radar_of_the_frontend(self):
         # Com o frontend no radar (o fliperos-radar.json dele), o menu liga e
         # desliga: o pedido vai no fliperos-radar.cmd, o menu fica aberto com
-        # o valor novo. Sem o arquivo, o item nao aparece.
+        # o valor novo. Sem o arquivo, o item nao aparece; nem com o frontend
+        # morto (o status que sobrou de um fechado a forca: o jogo aberto pela
+        # biblioteca do CPS-2 Recomp, por outro frontend) nem num jogo que nao
+        # joga online (game).
         run = Path(self.tmp.name) / 'run' / '1000'
         run.mkdir(parents=True)
         self.assertIsNone(self.osd.read_radar(str(run)))
-        (run / self.osd.RADAR_STATUS).write_text(json.dumps({'on': True}))
+        frontend = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', 'fliperos-frontend'])
+        self.addCleanup(frontend.wait)
+        self.addCleanup(frontend.kill)
+        status = {'on': True, 'pid': frontend.pid, 'game': True}
+        (run / self.osd.RADAR_STATUS).write_text(json.dumps(status))
         self.assertIs(self.osd.read_radar(str(run)), True)
-        (run / self.osd.RADAR_STATUS).write_text(json.dumps({'on': 'yes'}))
+        (run / self.osd.RADAR_STATUS).write_text(json.dumps(dict(status, on=False)))
+        self.assertIs(self.osd.read_radar(str(run)), False)
+        for other in ({'on': 'yes'}, {'game': False}, {'pid': None}, {'pid': os.getpid()}, {'pid': True}):
+            (run / self.osd.RADAR_STATUS).write_text(json.dumps(dict(status, **other)))
+            self.assertIsNone(self.osd.read_radar(str(run)), other)
+        (run / self.osd.RADAR_STATUS).write_text(json.dumps({'on': True}))
+        self.assertIsNone(self.osd.read_radar(str(run)))
+        dead = subprocess.Popen([sys.executable, '-c', '', 'fliperos-frontend'])
+        dead.wait()
+        (run / self.osd.RADAR_STATUS).write_text(json.dumps(dict(status, pid=dead.pid)))
         self.assertIsNone(self.osd.read_radar(str(run)))
         worker = self.osd.Worker()
         screen = {'program': 'groovymame', 'core': '', 'runtime': str(run)}

@@ -2091,7 +2091,13 @@ class ProgramTests(unittest.TestCase):
             return made[-1]
         clock = [100.0]
         radar = feradar.Radar("FLIPEROS", make_online=make, clock=lambda: clock[0])
-        self.assertEqual(read_json(os.path.join(run, feradar.STATUS)), {"on": True})
+        # O status diz o frontend (o pid: um que sobrou de um fechado a forca nao
+        # vale) e se o jogo aberto joga online (so com ele a OSD mostra o SONAR).
+        self.assertEqual(read_json(os.path.join(run, feradar.STATUS)), {"on": True, "pid": os.getpid(), "game": False})
+        radar.set_game(True)
+        self.assertEqual(read_json(os.path.join(run, feradar.STATUS))["game"], True)
+        radar.set_game(False)
+        self.assertEqual(read_json(os.path.join(run, feradar.STATUS))["game"], False)
         radar.set_favourites(["mame:sf2ce", "mame:xmen"])
         radar.tick()
         online = made[0]
@@ -2135,7 +2141,7 @@ class ProgramTests(unittest.TestCase):
             f.write("radar off\n")
         radar.tick()
         self.assertIsNone(radar.online)
-        self.assertEqual(read_json(os.path.join(run, feradar.STATUS)), {"on": False})
+        self.assertEqual(read_json(os.path.join(run, feradar.STATUS)), {"on": False, "pid": os.getpid(), "game": False})
         with open(os.path.join(run, feradar.COMMAND), "w") as f:
             f.write("radar on\n")
         radar.tick()
@@ -2322,6 +2328,11 @@ class ProgramTests(unittest.TestCase):
         fe.radar = feradar.Radar("X", make_online=lambda n: online)
         fe.radar.tick()
         g = next(g for g in fe.lib.games(fe.lib.systems[0]) if g["Name"] == "sf2ce")
+        # O SONAR na OSD so num jogo que joga online: um do Matchmaker ou do CPS-2 Recomp.
+        self.assertTrue(fe.radar_capable(g))
+        self.assertTrue(fe.radar_capable({"Name": "sfa2u", "_system": {"key": "cps2recomp"}}))
+        self.assertFalse(fe.radar_capable({"Name": "x", "_system": {"key": "ports"}}))
+        self.assertFalse(fe.radar_capable({"Name": "x"}))
         radar = fe.radar_in_game(g)
         self.assertEqual(online.sent[-1][1]["game"], "mame:sf2ce")
         online.inbox = [{"t": "party", "op": "favourite", "party": "p1", "game": "mame:kof98", "ft": None,
@@ -2338,6 +2349,7 @@ class ProgramTests(unittest.TestCase):
         # O jogo de uma party do link (a rede local): sem radar nele.
         fe.link_game = g
         self.assertIsNone(fe.radar_in_game(g))
+        self.assertFalse(fe.radar_capable(g))
         fe.link_game = None
         # De volta ao frontend: o Matchmaker abre com --join no aviso.
         opened = []

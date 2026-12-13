@@ -104,6 +104,7 @@ class Radar:
         self.notice = None          # {"msg", "since", "fill"}
         self.joined = None          # o aviso em que START foi segurado: o frontend abre o Matchmaker
         self.counts, self.counts_at = {}, 0.0
+        self.in_game = False        # o jogo aberto joga online (set_game)
         self.write_status()
 
     # -- o que o frontend chama
@@ -112,6 +113,13 @@ class Radar:
         self.write_status()
         if not self.on:
             self.drop()
+
+    def set_game(self, capable):
+        """Um jogo que joga online abrindo (True) ou nenhum (False): so com ele a
+        OSD mostra o SONAR (e o CPS-2 Recomp espera desafiantes)."""
+        if bool(capable) != self.in_game:
+            self.in_game = bool(capable)
+            self.write_status()
 
     def set_favourites(self, ids):
         self.favs = [g for g in ids if isinstance(g, str)][:feonline.FAV_MAX]
@@ -257,7 +265,9 @@ class Radar:
         path = os.path.join(self.folder or onlinebar.runtime(), STATUS)
         try:
             with open(path + ".tmp", "w") as f:
-                json.dump({"on": self.on}, f)
+                # pid: o frontend vivo (um status que sobrou de um frontend
+                # fechado a forca nao vale); game: o jogo aberto joga online.
+                json.dump({"on": self.on, "pid": os.getpid(), "game": self.in_game}, f)
             os.replace(path + ".tmp", path)
         except OSError:
             pass

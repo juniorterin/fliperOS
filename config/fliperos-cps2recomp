@@ -472,8 +472,8 @@ game_watch() {
 }
 
 # challengers: os argumentos do jogo para esperar desafiantes de fora (uma linha cada),
-# ou nada. Com o SONAR ligado (o fliperos-radar.json do frontend, {"on": true}), o jogo
-# aberto pelo FliperOS se hospeda no lobby do CPS-2 Recomp (o servico online do autor,
+# ou nada. Com o SONAR ligado (o fliperos-radar.json do frontend do FliperOS: on, o pid
+# dele vivo e game), o jogo aberto por ele se hospeda no lobby do CPS-2 Recomp (o servico online do autor,
 # o mesmo da pagina Online do launcher dele) e segue sozinho, como no fliperama: quem
 # esta no launcher, no Windows ou no Linux, ve a partida na lista e entra no jogo como
 # ele esta, e aperta START para desafiar (--net-arcade; o rodape do jogo diz WAITING FOR
@@ -486,8 +486,14 @@ challengers() {
   python3 - "$run/fliperos-radar.json" "${FLIPEROS_MM_CONFIG:-$HOME/.config/fliperos/matchmaker.json}" "$conf" << 'EOF' 2> /dev/null
 import json, re, sys
 radar, mm, conf = sys.argv[1:4]
+# O SONAR ligado num frontend do FliperOS vivo (o pid: um status que sobrou de um
+# frontend fechado a forca nao vale) que abriu um jogo que joga online (game).
 try:
-    if json.load(open(radar)).get("on") is not True:
+    status = json.load(open(radar))
+    pid = status.get("pid")
+    if status.get("on") is not True or status.get("game") is not True or type(pid) is not int:
+        sys.exit(0)
+    if b"fliperos" not in open("/proc/%d/cmdline" % pid, "rb").read():
         sys.exit(0)
 except (OSError, ValueError, AttributeError):
     sys.exit(0)
