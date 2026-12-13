@@ -581,13 +581,20 @@ class Backend:
             # o do frontend classico); logo: o nome do logotipo escrito (/sys/logo);
             # logo_key: o dele em logos/ do tema padrao (logo_key()).
             # system: o que a tabela dos sistemas sabe dele (system_facts).
-            return {"generation": self.lib.generation,
-                    "items": [{"key": c["key"], "name": c["name"], "arcade": bool(c.get("arcade")),
-                               "platform": c.get("platform", ""), "count": counts.get(c["key"]),
-                               "icon": self.feview.system_icon(c), "logo": self.feview.cat_logo(c),
-                               "logo_key": self.logo_key(self.feview.cat_logo(c)),
-                               "system": self.system_facts(c)}
-                              for c in self.lib.categories()]}
+            # emulator: o programa que abre os jogos (feview.emulator_of: key,
+            # name, core do RetroArch, icon, recomp); recomp: a etiqueta RECOMP.
+            items = []
+            for c in self.lib.categories():
+                emu = self.feview.emulator_of(c) if not str(c["key"]).startswith(("@", "custom/")) else None
+                items.append({"key": c["key"], "name": c["name"], "arcade": bool(c.get("arcade")),
+                              "platform": c.get("platform", ""), "count": counts.get(c["key"]),
+                              "icon": self.feview.system_icon(c), "logo": self.feview.cat_logo(c),
+                              "logo_key": self.logo_key(self.feview.cat_logo(c)),
+                              "system": self.system_facts(c),
+                              "emulator": {k: emu[k] for k in ("key", "name", "core")} if emu else None,
+                              "recomp": bool((emu and emu["recomp"])
+                                             or c["key"] in getattr(self.feview, "RECOMP_SYSTEMS", ()))})
+            return {"generation": self.lib.generation, "items": items}
         if name == "games":
             return self.games(q.get("cat", ""), q.get("filter", ""), q.get("ctrl", ""))
         if name == "game":
@@ -1552,6 +1559,9 @@ class Backend:
             elif op == "ids":
                 names = a.get("names") if isinstance(a.get("names"), list) else []
                 return self.sonar.ids(str(a.get("key", "")), names)
+            elif op == "marks":
+                # fliperos.sonar.marks(key): os jogos do sistema que jogam online
+                return self.sonar.marks(self.listing(str(a.get("key", "")))[0])
             elif op == "tile":
                 g = self.find(str(a.get("id", "")))
                 return self.sonar.tile(g)

@@ -18,7 +18,7 @@
  * SDK: marquee (the system's logo on the marquee, its screensaver), sound,
  * launch.
  */
-import { S, $, el, up, category, now, wrap } from "./state.js";
+import { S, $, el, up, category, now, wrap, runIfLong } from "./state.js";
 import { openSystem } from "./data.js";
 import { systemBadge, systemLine } from "./catalog.js";
 
@@ -67,9 +67,11 @@ export function switchSystem(step, after) {
   const target = S.cats[wrap(S.cat + S.pick, S.cats.length)];
   const banner = $("banner");
   systemBadge(target, banner.querySelector(".badge"), S.settings.logos);
-  $("banner-info").textContent = systemLine(target);
+  const info = $("banner-info"), line = el("span", null, systemLine(target));
+  info.replaceChildren(line);
   $("banner-count").textContent = target.count + " GAMES";
   banner.hidden = false;
+  runIfLong(info, line);         // the emulator and its core can make it longer than the box
   banner.dataset.side = step > 0 ? "right" : "left";
   banner.classList.remove("in");
   void banner.offsetWidth;

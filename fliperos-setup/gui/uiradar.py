@@ -83,6 +83,20 @@ class Sonar:
             return {}
         return {n: self.online_id({"Name": n, "_system": system}) for n in names[:400] if isinstance(n, str)}
 
+    def marks(self, games):
+        """A luvinha (fliperos.sonar.marks): os jogos da lista que jogam online,
+        {id do jogo: id online}; vazio com o SONAR desligado (o tema padrao so
+        desenha as luvas com ele ligado). Aceso e quantos jogam vem no estado
+        (lit, players)."""
+        if self.radar_cfg is not True or not self.RADAR:
+            return {}
+        out = {}
+        for g in games:
+            gid = self.online_id(g)
+            if gid:
+                out["%s:%s" % (g["_system"]["key"], g["Name"])] = gid
+        return out
+
     def tile(self, g):
         """O azulejo ONLINE do menu do jogo, com o FT quando ele tem placar."""
         t = self.online_tile(g) if g else None
@@ -103,8 +117,11 @@ class Sonar:
         # local: o aviso da party de outro gabinete da rede local (uiflow, a
         # mesma barra; ele espera o do SONAR sair).
         lan_spec = getattr(getattr(self.be, "flow", None), "lan_spec", None)
+        # players: quantos jogam agora cada jogo aceso (o numero ao lado da luvinha).
+        players = {g: int((c or {}).get("players", 0)) for g, c in (r.counts or {}).items()
+                   if (c or {}).get("players", 0) > 0} if on else {}
         return {"available": bool(self.RADAR), "on": self.radar_cfg is True,
-                "lit": sorted(g for g, c in (r.counts or {}).items() if (c or {}).get("players", 0) > 0) if on else [],
+                "lit": sorted(players), "players": players,
                 "notice": spec, "local": lan_spec() if lan_spec is not None and not self.shot else None}
 
     def tick(self, now):

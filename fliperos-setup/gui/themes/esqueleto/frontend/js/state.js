@@ -32,7 +32,9 @@ export const S = {
   net: null,           // the network: {available, others, players, parties [...]} (js/link.js)
   marks: {},           // game id -> {kind: "link" or "net"}: the games that play with other cabinets
   devices: [],         // the CD/DVD drives and cartridge readers (js/link.js)
-  radar: null,         // the SONAR: {available, on, ...} (boot.radar and the "radar" event)
+  radar: null,         // the SONAR: {available, on, lit, players, ...} (boot.radar and the "radar" event)
+  online: {},          // game id -> online id: the games of this system that play online (the gloves, js/link.js)
+  onOnline: null,      // redraws when the gloves change (set by main.js)
   flow: null,          // the FliperOS screen open (the waiting room, a disc's card...), or null
 
   box: null,           // the open box: "ctx", "versions", "filter", "page", "ask", "drives" (js/boxes.js)

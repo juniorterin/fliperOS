@@ -5,7 +5,7 @@ description: Make or change a FliperOS frontend theme (HTML, CSS and JavaScript 
 
 # Making a FliperOS theme
 
-Skill version: 2026-12-13.1
+Skill version: 2026-12-13.2
 
 A FliperOS theme is a folder (`theme.json` plus a `frontend/` page) that draws the game frontend of an arcade cabinet on a CRT. The page talks to the cabinet only through the SDK, `/sdk/fliperos.js`. You help the person build theirs: they describe the look, you write the files, they look at the tube or at the web panel's theme simulator.
 
@@ -47,6 +47,8 @@ If the fetched `SKILL.md` has a different `Skill version:` line than this file, 
 - **The Tab menu and the game menu are FliperOS's** (`fliperos.menu.open`, `fliperos.menu.game`): a theme adds its own lines to Theme options and draws its own launch animation, and keeps every button meaning the same as the table in the reference.
 - **The guide shows the person's buttons**: the controls guide and every button on screen come from `fliperos.controls()`, in the layout the person chose (panel or joypad, `panel`/`count`, `where`, `binds`, `pad`), never a fixed picture or a fixed "B1".
 - **The SONAR is FliperOS's** (the reference, "The SONAR"): its question TURN ON THE SONAR? and its party notice bar come over the theme by themselves, with FliperOS's text. Never draw, restyle or hide them. The theme may add a SONAR button (`fliperos.sonar.open()`, the same question) or an ON/OFF toggle (`fliperos.sonar.set(on)`), both on a button press and hidden where `boot.radar.available` is false. Only a theme with one of them on a screen the person reaches without looking for it may leave out the question at the start (`fliperos.sonar.startup = false` before `ready()`).
+- **The glove is the theme's to draw**: the games that play online come from `fliperos.sonar.marks(key)` (only while the SONAR is on, so ask again on the `radar` event when `on` changes), and how many play each one now from `boot.radar.players` and the `radar` event. Never a fixed list of online games.
+- **What the system says about itself comes from the SDK**: each system in `categories` brings `emulator` (`{key, name, core}`, or null), `recomp` and `icon` (null when the emulator has no picture: draw nothing, or the system's name); each game brings `dmd` (a live score on the DMD). The card picture is `/sys/card?title=&key=`. Never a fixed list of emulators, RECOMP systems or DMD games in the theme.
 - **One thing at a time at the start**, in this order: Frontend controls (the first time, FliperOS's own), the theme's controls guide, the SONAR question, then the NOW PLAYING of the music. The question waits for FliperOS's screens by itself, but not for the theme's: a theme that opens its guide, a welcome screen or anything else at the start hands FliperOS a promise that resolves when it closes, right after `ready()`: `fliperos.sonar.after(guideClosed)`. Without it the question lands on top of the guide. Esqueleto: `fliperos.sonar.after(openControls())`, where `openControls()` resolves when its CONTROLS page closes (also when another box replaces it).
 - **Security** (the reference, "Security"): the installer refuses `eval`, `new Function`, timers with a text, `import()` of a variable, WebAssembly, workers loading scripts, WebSocket and other connections, `document.cookie`, any address outside the cabinet and scripts inside SVG pictures. Calls that change the cabinet (open a game, rename, hide, change options, switch theme, leave) work only right after a real button press; deleting a game opens FliperOS's own question. Write the theme so each of those follows a button press.
 
@@ -60,6 +62,7 @@ If the fetched `SKILL.md` has a different `Skill version:` line than this file, 
 - The controls guide follows `fliperos.controls()`: change Buttons layout or the panel layout on the cabinet and the guide changes with it.
 - The start is in order: whatever the theme opens at the start is handed to `fliperos.sonar.after()`, and every promise handed in resolves when that screen closes, by any way out (button 2, another box over it). A promise that never resolves leaves the person without the SONAR question.
 - Nothing in the theme draws or hides the SONAR question or its bar; a SONAR button or toggle, if any, only appears where `boot.radar.available` is true; `fliperos.sonar.startup = false` only together with one of them.
+- Online gloves, the emulator, RECOMP and DMD come from `sonar.marks`, `boot.radar.players`, `categories` and the game's `dmd`, with no list of names in the theme; the gloves go away when the SONAR is turned off.
 - New files have allowed extensions (the reference lists them) and new fonts or sounds have their licence file.
 - Each animation uses steps or whole pixels; each long text runs.
 - Every picture box has a placeholder (a video or a picture) for a game without a picture and for an `<img>` that fires `error`.

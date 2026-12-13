@@ -2357,7 +2357,7 @@
           badges.push([badge, [bx, y + size - pyround(badge.h * 0.65)]]);
           right = bx - 1;
         }
-        if (RECOMP_SYSTEMS.has(c.key)) {
+        if (c.recomp || RECOMP_SYSTEMS.has(c.key)) {
           const tag = recomp_tag(alpha);
           badges.push([tag, [right - tag.w, y + size - 5]]);
         }
@@ -2367,7 +2367,7 @@
       if (!icon) continue;
       if (alpha != null) { icon = icon.copy(); icon.set_alpha(alpha); }
       ui.blit(icon, [pyround(cx - icon.w / 2), pyround(cy - icon.h / 2)]);
-      if (RECOMP_SYSTEMS.has(c.key)) {
+      if (c.recomp || RECOMP_SYSTEMS.has(c.key)) {
         const tag = recomp_tag(alpha);
         badges.push([tag, [x + w - 2 - tag.w, y + size - 5]]);
       }

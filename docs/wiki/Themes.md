@@ -184,7 +184,7 @@ fliperos.input.on(ev => {
 | `state` | What the theme saved before the last game (see below) |
 | `returned` | The id of the game that just closed, or `null` |
 | `first` | `true` on the first page of this frontend session, `false` when coming back from a game: the default theme shows the controls guide only then |
-| `radar` | The SONAR, FliperOS's online radar (the frontend's bridge to the Matchmaker): `available`, `on`, `lit` (the online ids of the games someone is playing online now) and `notice` (a party opened in one of the person's favourites, or `null`); the `radar` event brings it again when it changes. FliperOS asks the question and draws the notice bar over any theme (see [The SONAR](#the-sonar)); FliperOS reads START held on the notice and opens the Matchmaker in that party. The default theme also draws gloves on the games that play online |
+| `radar` | The SONAR, FliperOS's online radar (the frontend's bridge to the Matchmaker): `available`, `on`, `lit` (the online ids of the games someone is playing online now), `players` (`{online id: people playing it now}`, for the lit ones), `notice` (a party opened in one of the person's favourites, or `null`) and `local` (a party opened by a cabinet on the local network, or `null`); the `radar` event brings it again when it changes. FliperOS asks the question and draws the notice bar over any theme (see [The SONAR](#the-sonar)); FliperOS reads START held on the notice and opens the Matchmaker in that party. The gloves on the games that play online are the theme's: `fliperos.sonar.marks()` |
 | `controls_first` | `true` until the person has gone through **Frontend controls** once: the default theme opens it (`fliperos.menu.controls()`) before the guide, the first time, as the classic frontend does |
 | `frontend` | What the classic frontend keeps in `frontend.json`, so a theme can open where it was and follow the Frontend options: `mode` (the view), `category` and `game` (where the cursor was), `positions` (the cursor in each system), `filters` and `control_filters` (each system's filter and control type), `clones` (show clones), `folders` (group by folder), `transitions`, `power_exit`, `coin_minutes` |
 | `commercial`, `credit` | Commercial mode is on, and the seconds of credit left (`null` when it is off) |
@@ -216,7 +216,7 @@ The screen is always the same 320x240 page, whatever the tube shows (240p, 480i,
 
 ### The games
 
-- `fliperos.library.categories()`: the systems, `[{key, name, arcade, platform, count, icon, logo, system}]`. `key` is the system's folder (`mame`, `batocera/snes`...), `count` its number of games (`null` until it was counted once), `icon` the name of its emulator's icon and `logo` the name of its written logo (both drawn by FliperOS: see [FliperOS pictures](#fliperos-pictures-fonts-and-libraries)). `system` is what FliperOS knows about it (`null` for a group of your own games): `type` (`arcade`, `console`, `computer`, `handheld`, `pinball`, `collection`, `other`), `maker` (who made the hardware), `year`, `label` (its full name), `short`, `display` (`crt` or `lcd`), `resolution`, `vertical`, `media` (`rom`, `disc`, `folder`, `file`), `control` and `controllers`. Esqueleto's `js/catalog.js` and README show what a theme can make of it: kinds of system, its own logos, every tag of a game, logos for the companies.
+- `fliperos.library.categories()`: the systems, `[{key, name, arcade, platform, count, icon, logo, logo_key, system, emulator, recomp}]`. `key` is the system's folder (`mame`, `batocera/snes`...), `count` its number of games (`null` until it was counted once), `icon` the name of its emulator's icon (`null` when FliperOS has none for it: draw your own or nothing) and `logo` the name of its written logo (both drawn by FliperOS: see [FliperOS pictures](#fliperos-pictures-fonts-and-libraries)); `logo_key` is the default theme's own logo file for it, only for that theme. `emulator` is the program that opens its games, `{key, name, core}`: `{key: "retroarch", name: "RetroArch", core: "snes9x"}`, `{key: "groovymame", name: "GroovyMAME", core: null}` (`core` only for RetroArch; `null` for a group of your own games or a program FliperOS does not know). `recomp` is `true` for a system whose games are recompiled to native code rather than emulated (Neo Geo Launcher, CPS-2 Recomp): the default theme puts a RECOMP tag on its tile. `system` is what FliperOS knows about it (`null` for a group of your own games): `type` (`arcade`, `console`, `computer`, `handheld`, `pinball`, `collection`, `other`), `maker` (who made the hardware), `year`, `label` (its full name), `short`, `display` (`crt` or `lcd`), `resolution`, `vertical`, `media` (`rom`, `disc`, `folder`, `file`), `control` and `controllers`. Esqueleto's `js/catalog.js` and README show what a theme can make of it: kinds of system, its own logos, every tag of a game, logos for the companies.
 - `fliperos.library.games(key, filter, ctrl)`: `{key, generation, items, recent}`, without the hidden games. `filter` is a filter's name and `ctrl` a control type, both from `fliperos.library.filtersOf(key)` (leave them out for all the games). `recent` lists the ids of the last games played; `generation` changes whenever the lists change.
 - `fliperos.library.filtersOf(key)`: the filter menu of a system, `{items, present, ctrls}`: all the filters, the ones that have games in this system, and the control types of its games (joystick, lightgun, wheel...). `fliperos.library.filters()` gives only the names of all the filters.
 - `fliperos.library.game(id)`: one game, plus `text`, its history (the start of the arcade-history the scrape saved, or `~/media/texto`).
@@ -241,6 +241,7 @@ The screen is always the same 320x240 page, whatever the tube shows (240p, 480i,
 | `folder` | The subfolder it is in (with Group by folder) |
 | `series` | The series it belongs to |
 | `status` | MAME's emulation status: `good`, `imperfect`, `preliminary` |
+| `dmd` | `true` when the game has a live score for the DMD (an ArcadeDMD scene): the default theme shows a DMD chip on it. Not the same as the `dmd` picture below |
 
 **Media.** `fliperos.library.media(game, kind)` gives the address of a game's picture, video or text, for an `<img>` or `<video>`, or `null` when `art` says the game does not have it. A clone without its own uses its parent's. Each kind has a folder per system, named after the game's file (`~/media/snap/mame/sf2.png`; pictures may be PNG, JPEG, WebP or GIF).
 
@@ -306,6 +307,7 @@ The SONAR in your interface, on a button press (hide it where `boot.radar.availa
 
 - **A button or link:** `await fliperos.sonar.open()` shows FliperOS's question at any time (YES turns it on, NO off) and gives `{on}`.
 - **A toggle:** `await fliperos.sonar.set(on)` turns it on or off at once and gives the new state (`{available, on, ...}`, also in the `radar` event). Draw the toggle as you like; Esqueleto has **SONAR: ON/OFF** at the end of its game menu.
+- **The gloves:** `await fliperos.sonar.marks(key)` gives the system's games that play online, `{id: online id}` (empty with the SONAR off: ask again after it is turned on). Show a glove on them; it is lit when the online id is in `boot.radar.lit`, with `boot.radar.players[online id]` people in it now. The `radar` event brings `lit` and `players` again when they change. FliperOS's glove is `/sys/icon?path=matchmaker/gloves_10.png`; Esqueleto draws its own, with the number of players.
 
 **Without the question at the start.** A theme with a SONAR toggle or button may leave out the question at the start: `fliperos.sonar.startup = false` before `fliperos.ready()`. Only then: the toggle or button must be on a screen the person reaches without knowing about it (the home screen, the game menu, a settings screen), or the person never finds the SONAR. The Tab menu's SONAR row is always there too.
 
@@ -336,6 +338,8 @@ A theme may use these from the cabinet without bringing its own copy:
 | `fliperos.library.systemLogo(cat)` → `/sys/logo?name=NAME` | The system's written logo, as the classic frontend draws it (a transparent PNG) |
 | `fliperos.library.systemIcon(cat)` → `/sys/icon?path=NAME.png` | The icon of the system's emulator (a PNG); also any picture of FliperOS's `gui/icons`, such as Arcadeflow's genre icons in `metapics/` |
 | `/sys/pad?name=PAD` | The joypad drawing of the controls guide (`fliperos.controls().pad.url`) |
+| `/sys/card?title=TITLE&key=NAME` | The card of a game without a logo, as the classic frontend draws it (the title in its font, the colours picked from `key`, the game's `name`): the default theme's wheel uses it when `art` has no `l` |
+| `/sys/icon?path=matchmaker/gloves_10.png` | The SONAR's glove, for the games that play online (see [The SONAR](#the-sonar)); the default theme draws it grey when nobody is playing |
 | `/fonts/PressStart2P-Regular.ttf`, `/fonts/DejaVuSans-Bold.ttf` | The fonts of the classic frontend, for `@font-face` |
 | `/sdk/pixel/` | The default theme's drawing library: pygame's drawing on a canvas (`pg.js`), the pixel fonts and icons (`assets.js`, `theme.js`), the animated backgrounds, and the whole default frontend drawing (`view.js`) |
 | `/sdk/menu/menu.js` | The Tab menu and the game menu (loaded by `fliperos.menu`, never by hand) |
@@ -411,6 +415,10 @@ What the classic frontend shows, and where a theme gets it. Both themes that com
 | Feature | How |
 | --- | --- |
 | Systems, with their logos and icons | `library.categories()`, `systemLogo()`, `systemIcon()`, `system` facts |
+| The emulator of each system (its icon, name and RetroArch core), the RECOMP tag | `icon`, `emulator`, `recomp` of `categories()` |
+| A game without a logo: its card | `/sys/card` |
+| Gloves on the games that play online, lit with the people playing | `sonar.marks()`, `boot.radar.lit` and `players`, the `radar` event |
+| The DMD chip (a live score for the DMD) | `dmd` of the game |
 | Switching systems, with the marquee following | `left`/`right`, `marquee("logo")` |
 | The game list, by system, filter and control type | `library.games(key, filter, ctrl)`, `filtersOf()` |
 | RECENT and FAVOURITES groups | `recent` of `games()`, `favourite` of each game |

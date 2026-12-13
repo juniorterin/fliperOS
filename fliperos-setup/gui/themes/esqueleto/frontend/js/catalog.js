@@ -126,6 +126,11 @@ export function systemLine(c) {
   // The label only when it says something the name does not ("Hikaru"
   // under ODIN, but not "Chihiro" under SEGA CHIHIRO).
   if (s.label && !up(c.name).includes(up(s.label))) parts.push(s.label);
+  // The emulator that opens its games (RETROARCH SNES9X, GROOVYMAME) and,
+  // for one whose games are recompiled to native code, RECOMP.
+  const emu = c && c.emulator;
+  if (emu) parts.push(emu.name + (emu.core ? " " + emu.core : ""));
+  if (c && c.recomp) parts.push("RECOMP");
   return up(parts.filter(Boolean).join(" - "));
 }
 
@@ -136,7 +141,8 @@ export function systemLine(c) {
 //   icon   its picture, icons/ICON.svg (or a function of the game)
 //   text   (game, ctx) -> its text, or null when the game has none
 // ctx gives what is not in the game itself: ctx.recent (the ids of the last
-// games played) and ctx.cheevos(game) ({have, total} or null).
+// games played), ctx.cheevos(game) ({have, total} or null) and
+// ctx.online(game) (the SONAR's glove: {lit, players} or null, js/link.js).
 // The game's fields come from fliperos.library.games(): title, name (the
 // file), year, manufacturer, players, category, cloneof, buttons, control,
 // rotation, folder, series, status, favourite, played, playtime (seconds),
@@ -191,6 +197,11 @@ export const TAGS = [
   { id: "played", icon: "played", text: g => (g.played ? "PLAYED " + g.played + "X" : null) },
   { id: "time", icon: "time", text: g => (g.playtime > 30 ? hours(g.playtime) : null) },
   { id: "trophies", icon: "cheevos", text: (g, ctx) => { const c = ctx.cheevos(g); return c && c.total ? c.have + "/" + c.total : null; } },
+  // The SONAR's glove (fliperos.sonar.marks, with the SONAR on): how many play it online now.
+  { id: "online", icon: "glove", text: (g, ctx) => { const o = ctx.online ? ctx.online(g) : null;
+    return !o ? null : o.lit ? o.players + " PLAYING ONLINE" : "PLAYS ONLINE"; } },
+  // A live score on the DMD (an ArcadeDMD scene: the game's dmd field).
+  { id: "dmd", icon: "dmd", text: g => (g.dmd ? "DMD SCORE" : null) },
   { id: "video", icon: "video", text: g => ((g.art || "").includes("v") ? "VIDEO" : null) },
   { id: "history", icon: "text", text: g => ((g.art || "").includes("t") ? "HISTORY" : null) },
 ];

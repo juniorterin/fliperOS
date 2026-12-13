@@ -16,7 +16,7 @@ import { rowGames } from "./data.js";
 import { drawSide, picture, video, rest, fillTags, stopVideo, showPicture, smallPicture } from "./side.js";
 import { makers, makerBadge } from "./catalog.js";
 import { drawTitle } from "./fx.js";
-import { markOf } from "./link.js";
+import { markOf, onlineOf } from "./link.js";
 
 export const VIEWS = ["list", "tiles", "showcase"];
 
@@ -80,6 +80,9 @@ function drawList() {
       li.className = cls.filter(Boolean).join(" ");
       span.textContent = (r.clones && r.clones.length && !r.group ? (S.open.has(g.name) ? "- " : "+ ") : "") + g.title;
       li.appendChild(span);
+      // The SONAR's glove: a game that plays online, lit when someone plays it now.
+      const online = onlineOf(g);
+      if (online) { li.classList.add("online"); li.appendChild(el("i", "glove" + (online.lit ? " lit" : ""))); }
     }
     if (i === S.at) li.classList.add("on");
     list.appendChild(li);

@@ -20,7 +20,7 @@ import { loadSystems, openSystem, build, toggleRow, closeOne } from "./data.js";
 import { VIEWS, draw, notice, page, lineStep, tilesOnScreen } from "./views.js";
 import { scraped, stopVideo } from "./side.js";
 import { boxAct, openGameMenu, openVersions, openFilters, openPage, openAchievements, openControls, openAsk, openDrives } from "./boxes.js";
-import { refreshMarks, drawFlow } from "./link.js";
+import { refreshMarks, refreshOnline, drawFlow } from "./link.js";
 import {
   switchSystem, pickSystem, cancelPick, picking, letter, toast, musicBar, attractTick, attractStop, applyLook,
   drawCredit, TRANSITIONS, TRANSITION_NAMES, COLORS, BACKGROUNDS,
@@ -282,7 +282,15 @@ fliperos.start().then(async boot => {
   S.net = boot.link || null;
   S.devices = boot.media || [];
   S.radar = boot.radar || null;
-  fliperos.on("radar", st => { S.radar = st; });
+  // The SONAR: its state, and the gloves (js/link.js) asked again when it is
+  // turned on or off; lit and players come in every radar event.
+  S.onOnline = () => { if (!S.box) draw(); };
+  fliperos.on("radar", st => {
+    const was = S.radar && S.radar.on;
+    S.radar = st;
+    if (!!st.on !== !!was) refreshOnline().then(S.onOnline).catch(() => {});
+    else S.onOnline();
+  });
   await openSystem(Math.max(0, S.cats.findIndex(c => c.key === keepCat)), keepId);
   await refreshMarks();
   drawFlow(boot.flow);

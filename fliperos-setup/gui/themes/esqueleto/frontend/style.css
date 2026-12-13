@@ -361,6 +361,14 @@ span.run { display: inline-block; animation: run var(--run-time, 4s) linear infi
   background: url(../icons/link.svg) no-repeat; opacity: 0.45;
 }
 #list li.mark-net > span::after { background-image: url(../icons/party.svg); }
+/* The SONAR's glove (js/link.js onlineOf): a game that plays online, dim;
+   lit, and swaying, while someone plays it online now. */
+#list li.online { padding-right: 14px; }
+#list li i.glove {
+  position: absolute; right: 3px; top: calc((var(--row) - 9px) / 2); width: 9px; height: 9px;
+  background: url(../icons/glove.svg) no-repeat; opacity: 0.35;
+}
+#list li i.glove.lit { opacity: 1; animation: sway 0.6s steps(2, end) infinite; }
 #list li.mark-playing > span::after { opacity: 1; animation: sway 0.6s steps(2, end) infinite; }
 #drives { width: 250px; }
 #drives .box-list li b, #flow .box-list li b { margin-left: auto; color: var(--dim); font-weight: normal; }
@@ -446,7 +454,7 @@ span.run { display: inline-block; animation: run var(--run-time, 4s) linear infi
 #banner.in[data-side="left"] { animation: in-left 0.14s steps(4, end); }
 @keyframes in-right { from { transform: translate(-10%, -50%); opacity: 0.4; } }
 @keyframes in-left { from { transform: translate(-90%, -50%); opacity: 0.4; } }
-#banner-info { color: var(--text); font-size: 8px; }
+#banner-info { color: var(--text); font-size: 8px; max-width: 280px; overflow: hidden; white-space: nowrap; }
 #banner-count { color: var(--dim); }
 /* The big letter of letter mode. */
 #letter {

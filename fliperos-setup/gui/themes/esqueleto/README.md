@@ -131,6 +131,8 @@ internet or the home network; FliperOS gives it the data and does the work.
 | show the controls guide on the first open | `main.js` | `boot.first` |
 | the SONAR question waits for the guide to close (one thing at a time at the start) | `main.js`, `boxes.js` openControls | `fliperos.sonar.after(promise)` |
 | the SONAR: ON/OFF toggle (the question and the notice bar are FliperOS's, never the theme's) | `boxes.js` openGameMenu | `fliperos.sonar.set(on)`, `boot.radar`, `fliperos.on("radar")` |
+| the glove on the games that play online, lit with the number of players | `link.js` refreshOnline/onlineOf, `views.js`, `style.css` `i.glove` | `fliperos.sonar.marks(key)`, `boot.radar.players` |
+| the emulator (and its core) and RECOMP in the system banner | `catalog.js` systemLine, `fx.js` | `categories` `emulator {key, name, core}`, `recomp` |
 | commercial mode | `fx.js` drawCredit, `main.js` | `boot.commercial`, `boot.credit`, `fliperos.on("credit")` |
 | news from FliperOS | `main.js` | `fliperos.on("notice" / "library" / "art" / "scraped" / "credit" / "music")` |
 | leave | `boxes.js` | `fliperos.exit()` |
@@ -248,6 +250,8 @@ list of the last games played and `ctx.cheevos(game)` its RetroAchievements
 | `played` | `played` | `played` | PLAYED 12X | played at least once |
 | `time` | `time` | `playtime` (seconds) | 3H 25MIN | played more than 30 s |
 | `trophies` | `cheevos` | `ctx.cheevos()` | 12/40 | it has achievements |
+| `online` | `glove` | `ctx.online()` (`fliperos.sonar.marks`) | 3 PLAYING ONLINE | the SONAR is on and the game plays online |
+| `dmd` | `dmd` | `dmd` | DMD SCORE | it has a live score on the DMD (ArcadeDMD) |
 | `video` | `video` | `art` has `v` | VIDEO | it has a preview video |
 | `history` | `text` | `art` has `t` | HISTORY | it has a text |
 

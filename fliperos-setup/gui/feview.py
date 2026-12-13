@@ -5370,23 +5370,72 @@ def group_icon(cat):
     return seen[1]
 
 
+# O emulador de cada sistema, pelas palavras do comando que abre os jogos (o
+# nome do programa, sem a pasta): (chave, nome, palavras, ícone). O ícone é o
+# PNG de gui/icons; None: o da chave, se houver o arquivo (um emulador novo
+# com o seu gui/icons/CHAVE.png aparece sozinho). recomp: os jogos são
+# recompilados para código nativo, não emulados (a etiqueta RECOMP).
+EMULATORS = (
+    ("hbgroovymame", "HBGroovyMAME", ("hbgroovymame",), "groovymame"),
+    ("groovymame", "GroovyMAME", ("groovymame",), None),
+    ("pcsx2x6", "PCSX2x6", ("pcsx2x6",), None),
+    ("pcsx2", "PCSX2", ("pcsx2", "pcsx2-qt"), None),
+    ("duckstation", "DuckStation", ("duckstation", "duckstation-qt"), None),
+    ("dolphin", "Dolphin", ("dolphin-emu", "dolphin"), None),
+    ("keisho", "Keisho", ("keisho", "sm2-emu", "fliperos-model2", "fliperos-model3", "supermodel"), "model2"),
+    ("openbor", "OpenBOR", ("openbor", "anybor"), None),
+    ("neogeolauncher", "Neo Geo Launcher", ("fliperos-neogeo-launcher", "neogeo-launcher"), None),
+    ("cps2recomp", "CPS-2 Recomp", ("fliperos-cps2recomp", "cps2recomp"), None),
+    ("xemu", "xemu", ("xemu", "fliperos-chihiro"), None),
+    ("odin", "Odin", ("fliperos-odin", "odin"), None),
+    ("hypseus", "Hypseus Singe", ("hypseus",), None),
+    ("flycast", "Flycast", ("flycast", "fightcade-flycast"), None),
+    ("fightcade", "Fightcade", ("fightcade",), None),
+    ("retroarch", "RetroArch", ("retroarch",), None),
+)
+RECOMP_EMULATORS = {"neogeolauncher", "cps2recomp"}
+ICONS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")
+
+
+def _icon_file(name):
+    return bool(name) and os.path.isfile(os.path.join(ICONS_DIR, name + ".png"))
+
+
+def emulator_of(cat):
+    """O emulador da pasta: {key, name, core (o nucleo do RetroArch, -L
+    .../NUCLEO_libretro.so), icon (o PNG de gui/icons, ou None), recomp}, ou
+    None (um grupo custom, um programa que o FliperOS nao conhece)."""
+    words = (cat.get("exe", "") + " " + cat.get("args", "")).replace('"', " ").replace("'", " ").split()
+    names = [os.path.basename(w).lower() for w in words]
+    core = None
+    for i, w in enumerate(words[:-1]):
+        if w == "-L":
+            base = os.path.basename(words[i + 1])
+            core = base[:-len("_libretro.so")] if base.endswith("_libretro.so") else None
+    for key, name, needles, icon in EMULATORS:
+        if any(n in needles for n in names):
+            icon = icon or key
+            return {"key": key, "name": name, "core": core if key == "retroarch" else None,
+                    "icon": icon if _icon_file(icon) else None, "recomp": key in RECOMP_EMULATORS}
+    # Um programa que a tabela nao tem, com o seu PNG em gui/icons (o nome
+    # sem o fliperos- da frente): o icone vem do arquivo.
+    for n in names:
+        n = n[len("fliperos-"):] if n.startswith("fliperos-") else n
+        if _icon_file(n):
+            return {"key": n, "name": n, "core": None, "icon": n, "recomp": n in RECOMP_EMULATORS}
+    return None
+
+
 def system_icon(cat):
-    """O icone do programa da pasta (os de gui/icons); o de um grupo de jogos
-    custom e o que a pessoa escolheu."""
+    """O icone do programa da pasta (os de gui/icons, pelo emulator_of); o de
+    um grupo de jogos custom e o que a pessoa escolheu."""
     if cat.get("key") == "@arcade":
         return "frontend"         # (o joystick do FliperOS, nao o logo de um frontend)
     chosen = group_icon(cat)
     if chosen:
         return chosen
-    exe = (cat.get("exe", "") + " " + cat.get("args", "")).lower()
-    for name in ("groovymame", "flycast", "pcsx2x6", "pcsx2", "dolphin", "model2", "openbor", "retroarch", "fightcade"):
-        if name in exe:
-            return name
-    if "sm2" in exe or "keisho" in exe or "model3" in exe:
-        return "model2"
-    if "duckstation" in exe:
-        return "pcsx2"
-    return None
+    emu = emulator_of(cat)
+    return emu["icon"] if emu else None
 
 
 def eye(ui, cx, cy, c, crossed=False):

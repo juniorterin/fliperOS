@@ -15,7 +15,7 @@
  * header it is in), folder}.
  */
 import { S, wrap, category, frontend, up } from "./state.js";
-import { partiesOf, refreshMarks } from "./link.js";
+import { partiesOf, refreshMarks, refreshOnline } from "./link.js";
 
 let loading = 0;   // to drop the answer of a list that is no longer wanted
 
@@ -49,6 +49,8 @@ export async function openSystem(i, keepId) {
   build(keepId);
   // The link marks of the new system (js/link.js), without holding the list.
   refreshMarks().catch(() => {});
+  // The SONAR's gloves of the new system (S.onOnline redraws: main.js).
+  refreshOnline().then(() => { if (S.onOnline) S.onOnline(); }).catch(() => {});
 }
 
 // The rows of the screen, from S.all, the view and the Frontend options.

@@ -12,6 +12,7 @@
  */
 import { S, $, el, up, game, runIfLong } from "./state.js";
 import { gameTags } from "./catalog.js";
+import { onlineOf } from "./link.js";
 
 const VIDEO_AFTER = 1000;     // ms on a game before its video starts
 const AUTO_SCRAPE = 2000;     // ms resting on a game before its missing art is looked for
@@ -102,7 +103,7 @@ function chip(t, tag) {
 
 export function fillTags(list, g, only, rows) {
   list.textContent = "";
-  const tags = gameTags(g, { recent: S.recent, cheevos: trophies }, only);
+  const tags = gameTags(g, { recent: S.recent, cheevos: trophies, online: onlineOf }, only);
   if (!rows) {
     for (const t of tags) list.appendChild(chip(t, "li"));
     return;

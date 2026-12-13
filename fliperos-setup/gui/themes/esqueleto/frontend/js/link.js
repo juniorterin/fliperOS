@@ -34,6 +34,25 @@ export async function refreshMarks() {
   try { S.marks = (await fliperos.link.marks(c.key)) || {}; } catch (e) { S.marks = {}; }
 }
 
+// ── The SONAR's gloves ─────────────────────────────────────────────
+
+// The games of the system on screen that play online (fliperos.sonar.marks:
+// empty with the SONAR off). Asked again when the system or the SONAR changes.
+export async function refreshOnline() {
+  const c = category();
+  if (!c || !S.radar || !S.radar.on) { S.online = {}; return; }
+  try { S.online = (await fliperos.sonar.marks(c.key)) || {}; } catch (e) { S.online = {}; }
+}
+
+// A game's glove: null (it does not play online) or {lit, players}: lit when
+// someone is playing it online now (boot.radar.lit), with how many.
+export function onlineOf(g) {
+  const gid = g && S.online[g.id];
+  if (!gid) return null;
+  const players = (S.radar && S.radar.players && S.radar.players[gid]) || 0;
+  return { lit: players > 0, players };
+}
+
 // The parties of a game (its id here).
 export const partiesOf = g => (S.net && g ? (S.net.parties || []).filter(p => p.game === g.id) : []);
 

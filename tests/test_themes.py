@@ -846,6 +846,78 @@ class SonarTests(unittest.TestCase):
         self.assertIn('return new Promise(resolve => { pageClosed = resolve; });', esq)
         self.assertTrue((SYSTEM_THEMES / 'esqueleto/icons/sonar.svg').is_file())
 
+    def test_the_gloves_are_for_every_theme(self):
+        # A luvinha dos jogos online: so o tema padrao tinha (radar ids,
+        # interno). Agora fliperos.sonar.marks(key) da a qualquer tema os jogos
+        # que jogam online, e o estado traz quantos jogam cada um (players).
+        import types
+        games = [{'Name': 'sf2ce', '_system': {'key': 'mame'}}, {'Name': 'pacman', '_system': {'key': 'mame'}}]
+        with mock.patch.object(self.ur.Sonar, 'online_id', lambda s, g: 'mame:sf2ce' if g['Name'] == 'sf2ce' else None):
+            self.assertEqual(self.sonar.marks(games), {})                  # desligado: sem luvas
+            self.sonar.radar_cfg = True
+            self.assertEqual(self.sonar.marks(games), {'mame:sf2ce': 'mame:sf2ce'})
+        self.sonar.radar = types.SimpleNamespace(on=True, notice=None, counts={'mame:sf2ce': {'players': 3}, 'mame:mk': {'players': 0}})
+        st = self.sonar.state()
+        self.assertEqual((st['lit'], st['players']), (['mame:sf2ce'], {'mame:sf2ce': 3}))
+        ui = (GUI / 'fliperos-ui').read_text()
+        self.assertIn('elif op == "marks":', ui)
+        sdk = (GUI / 'sdk/fliperos.js').read_text()
+        self.assertIn('marks(key) { return call("radar", { op: "marks", key: String(key) }); }', sdk)
+        esq = esqueleto_js()
+        self.assertIn('fliperos.sonar.marks(', esq)
+        self.assertIn('online: onlineOf', esq)
+        for icon in ('glove', 'dmd'):
+            self.assertTrue((SYSTEM_THEMES / ('esqueleto/icons/%s.svg' % icon)).is_file())
+
+
+class EmulatorTests(unittest.TestCase):
+    """O emulador de cada sistema (feview.emulator_of), para o icone da faixa e
+    o categories() dos temas: pelo programa, nunca por uma lista de sistemas."""
+
+    @classmethod
+    def setUpClass(cls):
+        import feview
+        cls.fv = feview
+
+    def emu(self, exe, args=''):
+        return self.fv.emulator_of({'key': 'x', 'exe': exe, 'args': args})
+
+    def test_each_program_is_its_emulator(self):
+        e = self.emu('/usr/games/groovymame', '-rompath ~/roms/mame')
+        self.assertEqual((e['key'], e['name'], e['core'], e['icon'], e['recomp']), ('groovymame', 'GroovyMAME', None, 'groovymame', False))
+        self.assertEqual(self.emu('/opt/hbgroovymame/hbgroovymame')['icon'], 'groovymame')
+        ra = self.emu('/usr/bin/retroarch', '-L /usr/lib/libretro/snes9x_libretro.so')
+        self.assertEqual((ra['key'], ra['core']), ('retroarch', 'snes9x'))
+        self.assertEqual(self.emu('/opt/fliperos/bin/fliperos-model3')['icon'], 'model2')
+        self.assertEqual(self.emu('/opt/fliperos/bin/fliperos-model2')['key'], 'keisho')
+        self.assertTrue(self.emu('/opt/fliperos/bin/fliperos-neogeo-launcher')['recomp'])
+        self.assertEqual(self.emu('/opt/fliperos/bin/fliperos-odin')['key'], 'odin')
+        self.assertIsNone(self.emu('/bin/sh', '"Jogo.sh"'))
+
+    def test_duckstation_is_not_pcsx2(self):
+        # O "pcsx" no nome da pasta dava o icone do PCSX2 ao DuckStation.
+        e = self.emu('/opt/fliperos/bin/duckstation-qt')
+        self.assertEqual(e['key'], 'duckstation')
+        self.assertNotEqual(e['icon'], 'pcsx2')
+
+    def test_every_icon_named_exists(self):
+        for key, name, needles, icon in self.fv.EMULATORS:
+            if icon:
+                self.assertTrue((GUI / 'icons' / (icon + '.png')).is_file(), icon)
+
+    def test_themes_get_the_emulator_and_recomp(self):
+        ui = (GUI / 'fliperos-ui').read_text()
+        self.assertIn('"emulator": {k: emu[k] for k in ("key", "name", "core")} if emu else None,', ui)
+        self.assertIn('"recomp": bool((emu and emu["recomp"])', ui)
+        view = (GUI / 'sdk/pixel/view.js').read_text()
+        self.assertIn('if (c.recomp || RECOMP_SYSTEMS.has(c.key)) {', view)
+        doc = (ROOT / 'docs/wiki/Themes.md').read_text()
+        for word in ('`emulator`', '`recomp`', '`dmd`', '/sys/card', 'sonar.marks', '`logo_key`', '`local`'):
+            self.assertIn(word, doc)
+        esq = esqueleto_js()
+        self.assertIn('const emu = c && c.emulator;', esq)
+        self.assertIn('if (c && c.recomp) parts.push("RECOMP");', esq)
+
 
 class FlowTests(unittest.TestCase):
     """O link, a party, a midia fisica e as barras (gui/uiflow.py): a logica do
@@ -1229,10 +1301,10 @@ class MenuTests(unittest.TestCase):
             self.assertTrue((esq / rel).is_file(), rel)
         for kind in ('cabinet', 'board', 'console', 'disc', 'handheld', 'computer', 'pinball', 'pc', 'engine', 'group'):
             self.assertTrue((esq / 'icons' / ('sys-' + kind + '.svg')).is_file(), kind)
-        # O catalogo: os dez tipos, as 19 tags com os icones delas, os logos das empresas.
+        # O catalogo: os dez tipos, as 21 tags com os icones delas (online e dmd: a luvinha e o placar no DMD), os logos das empresas.
         cat = (esq / 'frontend/js/catalog.js').read_text()
         tags = re.findall(r'\{ id: "([a-z]+)", icon: (?:"([a-z]+)"|g =>)', cat)
-        self.assertEqual(len(tags), 19)
+        self.assertEqual(len(tags), 21)
         for tid, icon in tags:
             if icon:
                 self.assertTrue((esq / 'icons' / (icon + '.svg')).is_file(), icon)

@@ -659,6 +659,12 @@
         if (st && boot) boot.radar = st;
         return st;
       },
+      /* marks(key): the gloves. The system's games that play online, {id: gid}
+       * (gid: the game's online id); empty with the SONAR off. A game is lit
+       * when its gid is in boot.radar.lit, with boot.radar.players[gid] people
+       * in it now (the radar event brings both again when they change). Ask
+       * again when the SONAR is turned on. */
+      marks(key) { return call("radar", { op: "marks", key: String(key) }); },
     },
 
     /* Playing with other cabinets on the local network (docs/wiki/Themes.md,
