@@ -227,7 +227,7 @@ unpack() {
   if [[ -d $src/HardDrives/listings ]]; then
     rm -rf "$av/listings" && mv -f "$src/HardDrives/listings" "$av/listings"
   fi
-  [[ -d $src/HardDrives/Shared ]] && mkdir -p "$av/Shared" && cp -rn "$src/HardDrives/Shared/." "$av/Shared/"
+  [[ -d $src/HardDrives/Shared ]] && mkdir -p "$av/Shared" && cp -r --update=none "$src/HardDrives/Shared/." "$av/Shared/"
   rm -rf "$tmp"
 }
 

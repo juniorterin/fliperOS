@@ -42,6 +42,9 @@ saves=$HOME/save/amiberry
 nvram=$HOME/nvram/amiberry
 amigavision=${FLIPEROS_AMIGAVISION_DIR:-$HOME/roms/amigavision}
 x11run=${FLIPEROS_X11_RUN:-/opt/fliperos/bin/fliperos-x11-run}
+crt43=${FLIPEROS_CRT43:-/opt/fliperos/bin/fliperos-crt43}
+# As linhas do modo de 288 que o vidro mostra a 50 Hz, como no fliperos-copperline.
+visible=${FLIPEROS_CRT43_VISIBLE:-41:257}
 emulators=${FLIPEROS_EMULATORS:-/opt/fliperos/bin/fliperos-emulators}
 conf=${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}
 api=${FLIPEROS_AMIBERRY_API:-https://api.github.com/repos/BlitterStudio/amiberry/releases/latest}
@@ -217,7 +220,10 @@ paths_conf() {
 # amigavision_config: a config que o AmigaVision traz para o Amiberry (AmigaVision.uae),
 # com os caminhos daqui: ela usa ./ROMs e ./HardDrives (a pasta do pacote), e aqui a ROM
 # e as imagens estao soltas na pasta do AmigaVision. O shader de CRT dela sai: o
-# FliperOS ja esta num tubo (e no LCD o modo vem do fliperos-x11-run).
+# FliperOS ja esta num tubo (e no LCD o modo vem do fliperos-x11-run). O recorte
+# automatico tambem: ele tira a borda do Amiga e estica o conteudo ate a beira da
+# tela, que o tubo esconde (cortava em cima, embaixo e dos lados); com a borda a
+# imagem fica como a de um Amiga numa TV. O 4:3 no tubo e o fliperos-crt43.
 amigavision_config() {
   local cfg=$app/amigavision.uae src=$amigavision/AmigaVision.uae
   [[ -f $src && -f $amigavision/AmigaVision.hdf && -f $amigavision/AmigaVision.rom ]] || return 1
@@ -226,7 +232,8 @@ amigavision_config() {
     echo '; Feita pelo fliperos-amiberry a cada abertura, da AmigaVision.uae do pacote.'
     sed -e '/^amiberry\.shader=/d' -e '/^amiberry\.[a-z_]*_path=/d' \
       -e "s#\./ROMs/#$amigavision/#g" -e "s#\./HardDrives/Shared#$amigavision/Shared#g" \
-      -e "s#\./HardDrives/#$amigavision/#g" -e 's/\r$//' "$src"
+      -e "s#\./HardDrives/#$amigavision/#g" -e 's/\r$//' \
+      -e 's/^amiberry\.gfx_auto_crop=.*/amiberry.gfx_auto_crop=false/' "$src"
   } > "$cfg.part" && mv -f "$cfg.part" "$cfg" || return 1
   printf '%s\n' "$cfg"
 }
@@ -306,7 +313,11 @@ elif [[ $# -gt 0 && ${1:-} != -* ]]; then
 else
   args=("$@")
 fi
-AMIBERRY_HOME_DIR=$app/home APPIMAGE=$image APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1 "$dir/AppRun" "${args[@]}"
+# O Amiberry sempre encaixa a imagem guardando o aspecto com pixel quadrado: direto
+# em 640x288 ela ficava espremida no meio. No tubo, a tela 4:3 do fliperos-crt43.
+wrap=()
+[[ -x $crt43 ]] && wrap=(env FLIPEROS_CRT43_VISIBLE="$visible" "$crt43")
+AMIBERRY_HOME_DIR=$app/home APPIMAGE=$image APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1 "${wrap[@]}" "$dir/AppRun" "${args[@]}"
 rc=$?
 auto_update
 exit "$rc"

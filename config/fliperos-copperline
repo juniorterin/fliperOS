@@ -42,6 +42,12 @@ saves=$HOME/save/copperline
 nvram=$HOME/nvram/copperline
 amigavision=${FLIPEROS_AMIGAVISION_DIR:-$HOME/roms/amigavision}
 x11run=${FLIPEROS_X11_RUN:-/opt/fliperos/bin/fliperos-x11-run}
+crt43=${FLIPEROS_CRT43:-/opt/fliperos/bin/fliperos-crt43}
+# As linhas do modo de 288 (640x288 a 49,92 Hz, o do Amiga PAL) que o vidro mostra:
+# um tubo acertado para os 60 Hz dos arcades estica os 50 Hz, e no gabinete so as
+# linhas 41 a 256 aparecem (medido pela webcam com molduras na tela). O 4:3 do
+# Copperline vai para elas (o fliperos-crt43).
+visible=${FLIPEROS_CRT43_VISIBLE:-41:257}
 emulators=${FLIPEROS_EMULATORS:-/opt/fliperos/bin/fliperos-emulators}
 conf=${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}
 api=${FLIPEROS_COPPERLINE_API:-https://api.github.com/repos/LinuxJedi/Copperline/releases/latest}
@@ -222,6 +228,15 @@ paths_toml() {
     "$(toml_str "$media")" "$(toml_str "$media")" "$(toml_str "$media")"
 }
 
+# A imagem no tubo (a secao [display]): o que uma TV mostra do Amiga (overscan "tv"),
+# esticado ate encher a tela 4:3 do fliperos-crt43 (scaling "smooth"; o "integer"
+# deixava borda), sem o recorte automatico (ele estica o conteudo ate a beira, e o
+# vidro corta) nem shader de scanlines (ja e um tubo). Visto no gabinete pela webcam.
+DISPLAY_KEYS='overscan = "tv"
+scaling = "smooth"
+autocrop = false
+shader = "none"'
+
 # games_config: a config dos jogos (refeita a cada abertura).
 games_config() {
   local cfg=$app/fliperos.toml
@@ -229,19 +244,32 @@ games_config() {
     echo '# Feita pelo fliperos-copperline a cada abertura: as pastas do FliperOS.'
     paths_toml "$roms"
     printf '\n[whdload]\nkickstarts = %s\n' "$(toml_str "$bios")"
+    printf '\n[display]\n%s\n' "$DISPLAY_KEYS"
   } > "$cfg.part" && mv -f "$cfg.part" "$cfg" || return 1
   printf '%s\n' "$cfg"
 }
 
 # amigavision_config: a config que o AmigaVision traz para o Copperline (AmigaVision.toml,
 # a mesma em todo sistema), com as pastas daqui no lugar das do Copperline: a ROM e as
-# imagens estao na pasta do AmigaVision. Um [paths] que venha nela sai.
+# imagens estao na pasta do AmigaVision. Um [paths] que venha nela sai. Na [display]
+# dela (o inteiro, o recorte e as scanlines) entram as do tubo, DISPLAY_KEYS (como no
+# fliperos-amiberry); sem [display], ela ganha uma.
 amigavision_config() {
   local cfg=$app/amigavision.toml src=$amigavision/AmigaVision.toml
   [[ -f $src && -f $amigavision/AmigaVision.hdf && -f $amigavision/AmigaVision.rom ]] || return 1
   {
     echo '# Feita pelo fliperos-copperline a cada abertura, da AmigaVision.toml do pacote.'
-    awk '/^[[:space:]]*\[/ { skip = ($0 ~ /^[[:space:]]*\[paths\][[:space:]]*$/) } !skip' "$src"
+    awk -v keys="$DISPLAY_KEYS" '
+      /^[[:space:]]*\[/ {
+        section = $0; gsub(/[[:space:]]/, "", section)
+        skip = (section == "[paths]")
+        if (!skip) print
+        if (section == "[display]") { print keys; done = 1 }
+        next
+      }
+      section == "[display]" && /^[[:space:]]*(overscan|scaling|autocrop|shader)[[:space:]]*=/ { next }
+      !skip
+      END { if (!done) printf "\n[display]\n%s\n", keys }' "$src"
     echo
     paths_toml "$amigavision" "$amigavision"
   } > "$cfg.part" && mv -f "$cfg.part" "$cfg" || return 1
@@ -317,8 +345,9 @@ if [[ ${1:-} == amigavision ]]; then
     echo "AmigaVision is not installed in $amigavision. Install it in Setup > Games > Frontend > AmigaVision." >&2
     exit 1
   }
-  # A config dele ja abre a maquina (auto_launch), em tela cheia e sem a barra.
-  args=(-c "$cfg" --full-screen --hide-status-bar)
+  # A config dele ja abre a maquina (auto_launch), em tela cheia e sem a barra. O que
+  # vem depois de amigavision vai junto (fliperos-copperline amigavision --jit).
+  args=(-c "$cfg" --full-screen --hide-status-bar "${@:2}")
 else
   cfg=$(games_config) || { echo "Could not write the configuration in $app" >&2; exit 1; }
   args=(-c "$cfg")
@@ -329,7 +358,10 @@ else
     args+=("$@")
   fi
 fi
-APPIMAGE=$image APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1 "$dir/AppRun" "${args[@]}"
+# Ele supoe pixel quadrado: no tubo, a tela 4:3 do fliperos-crt43 (sem ele, direto).
+wrap=()
+[[ -x $crt43 ]] && wrap=(env FLIPEROS_CRT43_VISIBLE="$visible" "$crt43")
+APPIMAGE=$image APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1 "${wrap[@]}" "$dir/AppRun" "${args[@]}"
 rc=$?
 auto_update
 exit "$rc"

@@ -4161,6 +4161,92 @@ def fake_copperline_appimage(path, version):
     return path
 
 
+# A [display] que o fliperos-copperline poe nas configs: a imagem do tubo.
+COPPERLINE_DISPLAY = 'overscan = "tv"\nscaling = "smooth"\nautocrop = false\nshader = "none"\n'
+
+
+def fake_crt43(path):
+    """Um fliperos-crt43 de mentira: imprime "crt43" e as linhas visiveis que recebeu, e roda o programa."""
+    path.write_text('#!/bin/sh\necho "crt43 $FLIPEROS_CRT43_VISIBLE"\nexec "$@"\n')
+    path.chmod(0o755)
+    return path
+
+
+class Crt43Tests(unittest.TestCase):
+    """config/fliperos-crt43: os emuladores de Amiga supoem pixel quadrado. Num modo de tubo de 15 kHz eles rodam numa
+    tela 4:3 virtual (768x576 no 640x288), que a placa reduz para o modo; com FLIPEROS_CRT43_VISIBLE=TOPO:FIM o 4:3 vai so
+    para as linhas que o vidro mostra (no gabinete, 41 a 256 a 50 Hz), numa tela mais alta, com o monitor do RandR do
+    tamanho dela (o SDL abre a tela cheia nele)."""
+
+    XRANDR = ('Screen 0: minimum 320 x 200, current %s, maximum 16384 x 16384\n'
+              'HDMI-1 disconnected primary (normal left inverted right x axis y axis)\n'
+              'VGA-1 connected %s+0+0 (normal left inverted right x axis y axis) 0mm x 0mm\n')
+
+    def run_crt43(self, tmp, mode, visible=None, rc=0):
+        """Roda o fliperos-crt43 num X de mentira no MODO (640x288): devolve (o resultado, as chamadas do xrandr
+        que mudam a tela)."""
+        tmp = Path(tmp)
+        bin_dir = tmp / 'bin'
+        bin_dir.mkdir(exist_ok=True)
+        w, h = mode.split('x')
+        (tmp / 'current').write_text(self.XRANDR % ('%s x %s' % (w, h), mode))
+        log = tmp / 'xrandr.log'
+        log.write_text('')
+        xrandr = bin_dir / 'xrandr'
+        xrandr.write_text('#!/bin/sh\nif [ "$1" = --current ]; then cat "%s"; exit 0; fi\necho "$*" >> "%s"\n'
+                          % (tmp / 'current', log))
+        xrandr.chmod(0o755)
+        env = dict(os.environ, PATH='%s:%s' % (bin_dir, os.environ['PATH']))
+        env.pop('FLIPEROS_CRT43_VISIBLE', None)
+        if visible is not None:
+            env['FLIPEROS_CRT43_VISIBLE'] = visible
+        run = subprocess.run(['bash', str(ROOT / 'config/fliperos-crt43'), 'sh', '-c', 'echo ran; exit %d' % rc],
+                             env=env, capture_output=True, text=True, timeout=30)
+        return run, log.read_text().splitlines()
+
+    def test_the_tube_mode_becomes_a_4x3_screen_with_twice_the_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run, calls = self.run_crt43(tmp, '640x288', rc=7)
+            # O codigo de saida e o do programa.
+            self.assertEqual((run.returncode, run.stdout), (7, 'ran\n'))
+            self.assertEqual(calls, ['--fb 768x576 --output VGA-1 --transform 1.200000,0,0,0,2.000000,0.000000,0,0,1 '
+                                     '--filter bilinear',
+                                     '--setmonitor fliperos-crt43 768/203x576/152+0+0 VGA-1',
+                                     # A tela volta ao normal quando ele sai.
+                                     '--delmonitor fliperos-crt43',
+                                     '--fb 640x288 --output VGA-1 --transform none'])
+
+    def test_the_4x3_goes_only_to_the_lines_the_glass_shows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # O gabinete: as linhas 41 a 256 do 640x288 a 50 Hz. A tela fica 795 de altura e o programa
+            # centraliza o 4:3 (576) nela: o topo dele, 109,5, cai na linha 41 (2,67 da tela por linha).
+            run, calls = self.run_crt43(tmp, '640x288', '41:257')
+            self.assertEqual(run.returncode, 0)
+            self.assertEqual(calls[:2], ['--fb 768x795 --output VGA-1 --transform '
+                                         '1.200000,0,0,0,2.666667,0.000000,0,0,1 --filter bilinear',
+                                         '--setmonitor fliperos-crt43 768/203x795/210+0+0 VGA-1'])
+            # Linhas acima do meio do modo: a tela desce (o deslocamento do transform), o tubo mostra o meio dela.
+            run, calls = self.run_crt43(tmp, '640x288', '10:200')
+            sy = 576 / 190
+            c = sy * (288 - 200 - 10)
+            height = int(576 + 2 * (10 * sy + c) + 0.5)
+            self.assertEqual(calls[0], '--fb 768x%d --output VGA-1 --transform 1.200000,0,0,0,%.6f,%.6f,0,0,1 '
+                                       '--filter bilinear' % (height, sy, c))
+            self.assertAlmostEqual(((height - 576) / 2 - c) / sy, 10, delta=0.1)
+
+    def test_a_wrong_range_takes_the_whole_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for visible in ('41:300', '257:41', 'top', ''):
+                _, calls = self.run_crt43(tmp, '640x288', visible)
+                self.assertTrue(calls[0].startswith('--fb 768x576 '), (visible, calls))
+
+    def test_outside_the_tube_it_only_runs_the_program(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for mode in ('640x480', '1920x1080'):
+                run, calls = self.run_crt43(tmp, mode, '41:257')
+                self.assertEqual((run.returncode, run.stdout, calls), (0, 'ran\n', []), mode)
+
+
 class CopperlineTests(unittest.TestCase):
     """Copperline (github.com/LinuxJedi/Copperline): o pacote opcional traz o AppImage oficial como semente, e o
     config/fliperos-copperline (vem com o sistema) abre uma copia dele na pasta da pessoa, com uma config refeita a cada
@@ -4173,7 +4259,9 @@ class CopperlineTests(unittest.TestCase):
         (tmp / 'etc/fliperos.conf').write_text('copperline_update=0\n')
         env = dict(os.environ, HOME=str(tmp / 'home'), XDG_DATA_HOME=str(tmp / 'data'),
                    FLIPEROS_COPPERLINE_SEED=str(tmp / 'seed'), FLIPEROS_CONF=str(tmp / 'etc/fliperos.conf'),
-                   FLIPEROS_COPPERLINE_NO_X='1', FLIPEROS_COPPERLINE_API='file://%s' % (tmp / 'no-api.json'))
+                   FLIPEROS_COPPERLINE_NO_X='1', FLIPEROS_COPPERLINE_API='file://%s' % (tmp / 'no-api.json'),
+                   FLIPEROS_CRT43=str(tmp / 'no-crt43'))
+        env.pop('FLIPEROS_CRT43_VISIBLE', None)
         env.pop('DISPLAY', None)
         env.pop('WAYLAND_DISPLAY', None)
         env.update(extra)
@@ -4207,6 +4295,8 @@ class CopperlineTests(unittest.TestCase):
                          "states = '%s/save/copperline'" % home, "nvram = '%s/nvram/copperline'" % home,
                          "base = '%s/copperline'" % (tmp / 'data'), '[whdload]', "kickstarts = '%s/bios/amiga'" % home):
                 self.assertIn(line + '\n', text)
+            # A imagem do tubo: o que a TV mostra, esticado na tela 4:3, sem recorte nem scanlines.
+            self.assertIn('[display]\n' + COPPERLINE_DISPLAY, text)
             for folder in ('roms/copperline', 'bios/amiga', 'save/copperline', 'nvram/copperline'):
                 self.assertTrue((home / folder).is_dir(), folder)
             # Uma extracao so por versao do AppImage.
@@ -4241,9 +4331,11 @@ class CopperlineTests(unittest.TestCase):
             av.mkdir(parents=True)
             for name in ('AmigaVision.hdf', 'AmigaVision-Saves.hdf', 'AmigaVision.rom'):
                 (av / name).write_text('x')
-            # A do pacote (um [paths] nela sai: o daqui vai no fim).
+            # A do pacote (um [paths] nela sai: o daqui vai no fim). A [display] de 2026.12.12: inteiro,
+            # recorte automatico e scanlines.
             (av / 'AmigaVision.toml').write_text('rom = "AmigaVision.rom"\n\n[paths]\nroms = "roms"\n\n'
-                                                 '[copperhf]\nunit0 = "AmigaVision.hdf"\n\n[display]\nfull_screen = true\n')
+                                                 '[copperhf]\nunit0 = "AmigaVision.hdf"\n\n[display]\nscaling = "integer"\n'
+                                                 'autocrop = true\nshader = "scanlines"\nfull_screen = true\n')
             run = self.run_cl(tmp, 'amigavision', FLIPEROS_AMIGAVISION_DIR=str(av))
             self.assertEqual(run.returncode, 0, run.stderr)
             cfg = tmp / 'data/fliperos-copperline/amigavision.toml'
@@ -4251,11 +4343,37 @@ class CopperlineTests(unittest.TestCase):
             text = cfg.read_text()
             self.assertIn('rom = "AmigaVision.rom"\n', text)
             self.assertIn('[copperhf]\nunit0 = "AmigaVision.hdf"\n', text)
-            self.assertIn('[display]\nfull_screen = true\n', text)
+            # As do tubo no lugar das dela, uma vez so (o TOML nao aceita chave repetida).
+            self.assertIn('[display]\n' + COPPERLINE_DISPLAY + 'full_screen = true\n', text)
+            for key in ('[display]', 'scaling =', 'autocrop =', 'shader =', 'overscan ='):
+                self.assertEqual(text.count(key), 1, key)
             self.assertNotIn('roms = "roms"', text)
             self.assertEqual(text.count('[paths]'), 1)
             self.assertIn("roms = '%s'\n" % av, text)
             self.assertIn("harddrives = '%s'\n" % av, text)
+            # Uma sem [display] ganha a do tubo.
+            (av / 'AmigaVision.toml').write_text('rom = "AmigaVision.rom"\n')
+            self.assertEqual(self.run_cl(tmp, 'amigavision', FLIPEROS_AMIGAVISION_DIR=str(av)).returncode, 0)
+            text = cfg.read_text()
+            self.assertIn('[display]\n' + COPPERLINE_DISPLAY, text)
+            self.assertEqual(text.count('[display]'), 1)
+
+    def test_on_the_tube_it_runs_in_the_4x3_screen_of_the_visible_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '1.4.0')
+            crt43 = fake_crt43(tmp / 'crt43')
+            game = tmp / 'home/roms/copperline/Turrican II.adf'
+            # O fliperos-crt43 abre o Copperline, com as linhas que o vidro do gabinete mostra a 50 Hz.
+            out = self.run_cl(tmp, str(game), FLIPEROS_CRT43=str(crt43)).stdout.splitlines()
+            self.assertEqual(out[0], 'crt43 41:257')
+            self.assertEqual(out[2:], ['-c', str(tmp / 'data/fliperos-copperline/fliperos.toml'), '--full-screen',
+                                       '--hide-status-bar', str(game)])
+            out = self.run_cl(tmp, str(game), FLIPEROS_CRT43=str(crt43), FLIPEROS_CRT43_VISIBLE='30:270').stdout
+            self.assertEqual(out.splitlines()[0], 'crt43 30:270')
+            # Sem ele, o Copperline direto.
+            out = self.run_cl(tmp, str(game), FLIPEROS_CRT43=str(tmp / 'missing')).stdout.splitlines()
+            self.assertTrue(out[0].startswith('APPIMAGE='), out)
 
     def test_a_newer_package_replaces_the_copy_but_an_older_one_does_not(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -4322,7 +4440,7 @@ class CopperlineTests(unittest.TestCase):
         self.assertIn('emulator-versions.d/copperline', recipe)
         for dep in ('libasound2t64', 'libvulkan1', 'mesa-vulkan-drivers'):
             self.assertIn(dep, re.search(r'(?m)^PKG_RUNTIME_EXTRA="([^"]*)"', recipe, re.S).group(1))
-        for command in ('fliperos-copperline', 'fliperos-amigavision'):
+        for command in ('fliperos-copperline', 'fliperos-amigavision', 'fliperos-crt43'):
             self.assertIn('install -Dm755 "$src/config/%s" "$root/usr/local/bin/%s"' % (command, command), ROOTFS)
             self.assertIn('ln -sfn /usr/local/bin/%s "$root/opt/fliperos/bin/%s"' % (command, command), ROOTFS)
         self.assertIn('install -Dm644 "$src/config/fliperos-amigavision-link" "$root/usr/local/share/fliperos/amigavision-link"',
@@ -4333,7 +4451,7 @@ class CopperlineTests(unittest.TestCase):
         self.assertIn('"fliperos-copperline": "copperline"', frontend)
         modes = (ROOT / 'config/fliperos-emulator-modes.conf').read_text()
         for name in ('fliperos-copperline', 'copperline'):
-            self.assertRegex(modes, r'(?m)^%s +640x288@50 +640x576@50$' % name)
+            self.assertRegex(modes, r'(?m)^%s +640x288@49\.920410 +768x576@50$' % name)
             self.assertRegex(modes, r'(?m)^%s:library +640x480@60 +640x480@60$' % name)
         self.assertIn('| fliperos-copperline | copperline |', (ROOT / 'config/fliperos-x11-run').read_text())
         launch = (ROOT / 'config/fliperos-launch').read_text()
@@ -4389,7 +4507,9 @@ class AmiberryTests(unittest.TestCase):
         env = dict(os.environ, HOME=str(tmp / 'home'), XDG_DATA_HOME=str(tmp / 'data'),
                    XDG_CONFIG_HOME=str(tmp / 'config'),
                    FLIPEROS_AMIBERRY_SEED=str(tmp / 'seed'), FLIPEROS_CONF=str(tmp / 'etc/fliperos.conf'),
-                   FLIPEROS_AMIBERRY_NO_X='1', FLIPEROS_AMIBERRY_API='file://%s' % (tmp / 'no-api.json'))
+                   FLIPEROS_AMIBERRY_NO_X='1', FLIPEROS_AMIBERRY_API='file://%s' % (tmp / 'no-api.json'),
+                   FLIPEROS_CRT43=str(tmp / 'no-crt43'))
+        env.pop('FLIPEROS_CRT43_VISIBLE', None)
         env.pop('DISPLAY', None)
         env.pop('WAYLAND_DISPLAY', None)
         env.update(extra)
@@ -4484,6 +4604,22 @@ class AmiberryTests(unittest.TestCase):
             self.assertFalse([l for l in lines if l.startswith('amiberry.')], lines)
             self.assertNotIn('./', cfg.read_text())
             self.assertNotIn('\r', cfg.read_text())
+            # O recorte automatico dela sai: esticava o conteudo ate a beira, que o vidro corta.
+            (av / 'AmigaVision.uae').write_text('amiberry.gfx_auto_crop=true\nchipset=aga\n')
+            self.run_ab(tmp, 'amigavision', FLIPEROS_AMIGAVISION_DIR=str(av))
+            self.assertEqual(cfg.read_text().splitlines()[1:], ['amiberry.gfx_auto_crop=false', 'chipset=aga'])
+
+    def test_on_the_tube_it_runs_in_the_4x3_screen_of_the_visible_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '8.5.0')
+            game = tmp / 'home/roms/amiberry/Turrican II.adf'
+            # Como o Copperline: o fliperos-crt43 o abre, com as linhas que o vidro do gabinete mostra a 50 Hz.
+            out = self.run_ab(tmp, str(game), FLIPEROS_CRT43=str(fake_crt43(tmp / 'crt43'))).stdout.splitlines()
+            self.assertEqual(out[0], 'crt43 41:257')
+            self.assertEqual(out[3:], ['-G', '-s', 'gfx_fullscreen_amiga=fullwindow', str(game)])
+            out = self.run_ab(tmp, str(game)).stdout.splitlines()
+            self.assertTrue(out[0].startswith('APPIMAGE='), out)
 
     def test_update_brings_the_newest_release_checked_against_its_sha256(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -4528,7 +4664,7 @@ class AmiberryTests(unittest.TestCase):
         self.assertIn('"fliperos-amiberry": "amiberry"', (ROOT / 'fliperos-setup/gui/fliperos-frontend').read_text())
         modes = (ROOT / 'config/fliperos-emulator-modes.conf').read_text()
         for name in ('fliperos-amiberry', 'amiberry'):
-            self.assertRegex(modes, r'(?m)^%s +640x288@50 +640x576@50$' % name)
+            self.assertRegex(modes, r'(?m)^%s +640x288@49\.920410 +768x576@50$' % name)
             self.assertRegex(modes, r'(?m)^%s:library +640x480@60 +640x480@60$' % name)
         self.assertIn('| fliperos-amiberry | amiberry)', (ROOT / 'config/fliperos-x11-run').read_text())
         self.assertIn('amiberry) label=Amiberry run=("$x11" fliperos-amiberry', (ROOT / 'config/fliperos-launch').read_text())
@@ -18835,6 +18971,18 @@ class FightcadeTests(unittest.TestCase):
                 table = (root / 'etc/fliperos/emulator-modes.conf').read_text()
                 self.assertIn('fliperos-odin       %s\n' % new, table)
                 self.assertIn('odin                %s\n' % new, table)
+            # O Amiga de fabrica antigo (640x288@50, 640x576@50) passa aos 49,92 Hz dele e ao 4:3 de
+            # 768x576 a 31 kHz; um mudado pela pessoa fica.
+            amiga = ('fliperos-copperline', 'copperline', 'fliperos-amiberry', 'amiberry')
+            for old, new in (('640x288@50      640x576@50', '640x288@49.920410 768x576@50'),
+                             ('640x240@50      640x576@50', '640x240@50      640x576@50')):
+                (root / 'etc/fliperos/emulator-modes.conf').write_text(
+                    ''.join('%-19s %s\n' % (name, old) for name in amiga))
+                subprocess.run(['bash', str(ROOT / 'fliperos-rootfs.sh'), str(root)], check=True,
+                               capture_output=True, timeout=120)
+                table = (root / 'etc/fliperos/emulator-modes.conf').read_text()
+                for name in amiga:
+                    self.assertIn('%-19s %s\n' % (name, new), table)
             # O programa em si nao vem na imagem.
             self.assertFalse((root / 'opt/fliperos/fightcade').exists())
             self.assertTrue((root / 'usr/local/share/applications/fliperos-fightcade.desktop').is_file())

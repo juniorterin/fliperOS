@@ -159,6 +159,10 @@ sed -i -E -e 's/^fightcade-snes9x    320x240@60      640x480@60$/fightcade-snes9
 # quarto). Agora 640x480 (entrelacado no tubo). So muda a linha de fabrica.
 sed -i -E 's/^(fliperos-odin|odin)( +)320x240@60      640x480@60$/\1\2640x480@60      640x480@60/' \
   "$root/etc/fliperos/emulator-modes.conf"
+# O Amiga (Copperline, Amiberry) era 640x288@50 e 640x576@50: agora os 49,92 Hz dele
+# no tubo e 768x576 (4:3 de pixel quadrado) a 31 kHz. So muda a linha de fabrica.
+sed -i -E 's/^(fliperos-copperline|copperline|fliperos-amiberry|amiberry)( +)640x288@50      640x576@50$/\1\2640x288@49.920410 768x576@50/' \
+  "$root/etc/fliperos/emulator-modes.conf"
 # Uma tabela de antes de um programa (o Fightcade, o SM2-Emu, o DuckStation)
 # ganha a linha dele, a do config/: sem ela o fliperos-x11-run o abriria em
 # 320x240. A linha que ja existe, mudada pela pessoa ou nao, fica.
@@ -203,6 +207,10 @@ ln -sfn /usr/local/bin/fliperos-copperline "$root/opt/fliperos/bin/fliperos-copp
 # comando vem com o sistema e o programa so com o pacote; o AmigaVision roda num dos dois.
 install -Dm755 "$src/config/fliperos-amiberry" "$root/usr/local/bin/fliperos-amiberry"
 ln -sfn /usr/local/bin/fliperos-amiberry "$root/opt/fliperos/bin/fliperos-amiberry"
+# Os dois supoem pixel quadrado: no tubo, rodam numa tela 4:3 virtual (o 4:3 so nas
+# linhas que o vidro mostra).
+install -Dm755 "$src/config/fliperos-crt43" "$root/usr/local/bin/fliperos-crt43"
+ln -sfn /usr/local/bin/fliperos-crt43 "$root/opt/fliperos/bin/fliperos-crt43"
 install -Dm755 "$src/config/fliperos-amigavision" "$root/usr/local/bin/fliperos-amigavision"
 ln -sfn /usr/local/bin/fliperos-amigavision "$root/opt/fliperos/bin/fliperos-amigavision"
 install -Dm644 "$src/config/fliperos-amigavision-link" "$root/usr/local/share/fliperos/amigavision-link"

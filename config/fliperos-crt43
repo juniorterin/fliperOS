@@ -1,0 +1,58 @@
+#!/bin/bash
+# fliperos-crt43 PROGRAMA [ARGUMENTO...]: roda o programa numa tela 4:3 de pixel
+# quadrado quando o X esta num modo de tubo de 15 kHz (ate 300 linhas, como o
+# 640x288 do PAL): a placa mostra ao programa uma tela com o dobro das linhas e a
+# largura do 4:3 delas (768x576 para 288 linhas) e reduz para o modo do tubo
+# (xrandr --transform). Fora do tubo, ou sem xrandr, so roda o programa.
+#
+# Para emuladores que encaixam a imagem guardando o aspecto e supoem pixel quadrado
+# (Amiberry, Copperline): no 640x288 do tubo o pixel e estreito (0,6 da altura), e
+# eles poem a imagem 4:3 em uns 384 de largura no meio, com barras pretas dos lados.
+# Na tela 4:3 virtual o encaixe enche o tubo, como num Amiga ligado numa TV.
+#
+# FLIPEROS_CRT43_VISIBLE=TOPO:FIM (41:257): o tubo so mostra as linhas TOPO ate
+# FIM-1 do modo. Um tubo acertado para 60 Hz estica a imagem de 50 Hz: no gabinete,
+# 216 das 288 linhas do 640x288 cabem no vidro. O 4:3 vai so para essas linhas: a
+# tela do X fica mais alta que o 4:3 (o programa o centraliza nela), a placa mostra
+# no tubo a parte de cima dela, e o monitor do RandR (xrandr --setmonitor) do
+# tamanho da tela inteira faz o SDL e o openbox abrirem a tela cheia nela toda, nao
+# so no pedaco que o tubo mostra (como o --crop do fliperos-x11-client).
+#
+# A tela volta ao normal quando o programa sai; o codigo de saida e o dele.
+
+out=
+read -r w h < <(xrandr --current 2> /dev/null | sed -n 's/.* current \([0-9]*\) x \([0-9]*\),.*/\1 \2/p')
+if [[ $w =~ ^[0-9]+$ && $h =~ ^[0-9]+$ ]] && ((h > 0 && h <= 300 && w > h)); then
+  # A saida ligada com um modo (VGA-1 connected primary 640x288+0+0 ...).
+  out=$(xrandr --current 2> /dev/null | awk '/ connected/ && / [0-9]+x[0-9]+\+/ { print $1; exit }')
+fi
+if [[ -n $out ]]; then
+  top=0 end=$h
+  if [[ ${FLIPEROS_CRT43_VISIBLE:-} =~ ^([0-9]+):([0-9]+)$ ]] &&
+    ((BASH_REMATCH[1] < BASH_REMATCH[2] && BASH_REMATCH[2] <= h)); then
+    top=${BASH_REMATCH[1]} end=${BASH_REMATCH[2]}
+  fi
+  # A conta: o 4:3 de LxA (2 x linhas) vai para as linhas top..end; a tela tem a
+  # altura que poe o meio dele ali, e um deslocamento (c) para baixo quando a parte
+  # visivel fica acima do meio do modo. Imprime "TELA TRANSFORM".
+  read -r screen transform < <(awk -v w="$w" -v h="$h" -v top="$top" -v end="$end" 'BEGIN {
+    pw = int(h * 8 / 3); ph = h * 2
+    sx = pw / w; sy = ph / (end - top)
+    c = sy * (h - end - top); if (c < 0) c = 0
+    printf "%dx%d %.6f,0,0,0,%.6f,%.6f,0,0,1\n", pw, int(ph + 2 * (top * sy + c) + 0.5), sx, sy, c }')
+  if xrandr --fb "$screen" --output "$out" --transform "$transform" --filter bilinear 2> /dev/null; then
+    # Os milimetros a 96 dpi (o tubo nao diz o tamanho dele).
+    monitor=$(awk -v s="$screen" 'BEGIN { split(s, d, "x")
+      printf "%d/%dx%d/%d+0+0", d[1], d[1] * 25.4 / 96 + 0.5, d[2], d[2] * 25.4 / 96 + 0.5 }')
+    xrandr --setmonitor fliperos-crt43 "$monitor" "$out" 2> /dev/null || true
+  else
+    out=
+  fi
+fi
+"$@"
+rc=$?
+if [[ -n $out ]]; then
+  xrandr --delmonitor fliperos-crt43 2> /dev/null
+  xrandr --fb "${w}x$h" --output "$out" --transform none 2> /dev/null
+fi
+exit "$rc"

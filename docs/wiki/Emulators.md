@@ -35,8 +35,8 @@ The emulators FliperOS ships or installs, the systems they run and the video mod
 | [xemu](More-emulators.md#xemu-sega-chihiro) | Sega Chihiro arcades (`~/roms/chihiro`) | Downloads itself when you open its first game | 640x480 (interlaced at 15 kHz) |
 | [Neo Geo Launcher](More-emulators.md#neo-geo-launcher-neo-geo-and-neo-geo-cd) | Neo Geo and Neo Geo CD, recompiled to native code (`~/roms/neogeolauncher`) | Downloads itself when you open its first game; updates itself | 320x224 |
 | [CPS-2 Recomp](More-emulators.md#cps-2-recomp-capcom-cps-2-and-cps-1) | Capcom CPS-2 and CPS-1, recompiled to native code (`~/roms/cps2recomp`) | Downloads itself when you open its first game; updates itself | 384x224 |
-| [Copperline](More-emulators.md#copperline-commodore-amiga) | Commodore Amiga, CD32 and CDTV (`~/roms/copperline`) | Downloads itself when you open its first game; updates itself | 640x288 at 50 Hz |
-| [Amiberry](More-emulators.md#amiberry-commodore-amiga) | Commodore Amiga, CD32 and CDTV (`~/roms/amiberry`) | Downloads itself when you open its first game; updates itself | 640x288 at 50 Hz |
+| [Copperline](More-emulators.md#copperline-commodore-amiga) | Commodore Amiga, CD32 and CDTV (`~/roms/copperline`) | Downloads itself when you open its first game; updates itself | 640x288 at 49.92 Hz |
+| [Amiberry](More-emulators.md#amiberry-commodore-amiga) | Commodore Amiga, CD32 and CDTV (`~/roms/amiberry`) | Downloads itself when you open its first game; updates itself | 640x288 at 49.92 Hz |
 | [KOF Final Attack](More-emulators.md#kof-final-attack-ikemen-go-43) | One game, Ikemen GO | Downloaded or from your copy | 320x240 |
 | [Wine, Wine Staging](Windows-games.md) | Windows games | From the Extras | The game's video mode |
 | [Steam, Heroic](Windows-games.md#steam-and-gog) | PC games | From the Extras | Inside the desktop |
