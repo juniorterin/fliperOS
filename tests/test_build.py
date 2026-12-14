@@ -12175,6 +12175,13 @@ class WebSetupBase(unittest.TestCase):
             'case "$1" in\n'
             '  --setup-items) printf "item|driver|1\\ninfo|driver|radeon or amdgpu\\nitem|bluetooth|0\\n'
             'info|monitors|1\\n"; exit 0 ;;\n'
+            '  --menu-sounds) case "$2" in\n'
+            '      list) echo "dir|TMP/sounds"; echo "event|move|Browse|$(cat TMP/sound-move 2>/dev/null || echo DEFAULT)|60"\n'
+            '        echo "event|enter|Enter|OFF|80"; for f in TMP/sounds/*; do [ -f "$f" ] && echo "file|${f##*/}"; done ;;\n'
+            '      set) [ "$2 $3 $4" = "set move file" ] && [ -f "TMP/sounds/$5" ] && { echo "$5" > TMP/sound-move; exit 0; }\n'
+            '        [ "$4" = volume ] && [ "$5" -le 100 ] 2>/dev/null && exit 0; exit 2 ;;\n'
+            '      path) [ -f TMP/sound-move ] && echo "TMP/sounds/$(cat TMP/sound-move)" ;;\n'
+            '    esac; exit 0 ;;\n'
             '  --quirks) case "$2" in\n'
             '      list) echo "0x16c0:0x05e1:0x40|Xin-Mo" ;;\n'
             '      devices) echo "0x16c0:0x05e1|Free shared VID" ;;\n'
@@ -12188,6 +12195,8 @@ class WebSetupBase(unittest.TestCase):
             '    esac; exit 0 ;;\n'
             '  --frontends) case "$2" in\n'
             '      list) echo "custom-1|Pegasus|pegasus-fe --silent|1" ;;\n'
+            '      available) echo "emulationstation|ES-DE|fetch|needs OpenGL 3.3"; echo "attractplus|AttractPlus|package|" ;;\n'
+            '      install) echo "@step 50 Installing" ;;\n'
             '      save) case "$4" in *"|"*) exit 1 ;; esac; [ -z "$3" ] && echo custom-2 ;;\n'
             '      delete) [ "$3" = custom-1 ] || exit 2 ;;\n'
             '    esac; exit 0 ;;\n'
@@ -12259,7 +12268,7 @@ class WebSetupBase(unittest.TestCase):
                    FLIPEROS_SESSION_FILE=str(tmp / 'session'), FLIPEROS_WEB_STAGE=str(tmp / 'stage'),
                    FLIPEROS_CUSTOMGAME=str(ROOT / 'config/fliperos-customgame'),
                    FLIPEROS_TTY1=str(tmp / 'installed-fliperos-tty1'),
-                   FLIPEROS_OSD_PROFILES=str(tmp / 'osd-profiles.conf'), FLIPEROS_MENU_SOUNDS=str(tmp / 'sounds'),
+                   FLIPEROS_OSD_PROFILES=str(tmp / 'osd-profiles.conf'),
                    FLIPEROS_WEB_AVAHI_SERVICE=str(tmp / 'avahi.service'), FLIPEROS_AVAHI_BROWSE=str(tmp / 'none'),
                    FLIPEROS_LOGS=str(tmp / 'logs'),
                    # Os temas do frontend: o instalador de verdade, as pastas no tmp, sem o Qt WebEngine.
@@ -13667,6 +13676,21 @@ class WebSetupTests(WebSetupBase):
         self.assertEqual(self.call('POST', '/api/frontends', {'action': 'save', 'label': 'A|B', 'command': 'x'})[0], 400)
         self.assertEqual(self.call('POST', '/api/frontends', {'action': 'delete', 'name': 'custom-9'})[0], 400)
 
+    def test_frontends_not_installed_install_from_the_panel(self):
+        # Os do Setup > Frontend que ainda nao estao instalados: instalar daqui, numa tarefa.
+        status, data = self.call('GET', '/api/frontends')
+        self.assertEqual(data['available'], [
+            {'name': 'emulationstation', 'label': 'ES-DE', 'how': 'fetch', 'unsupported': 'needs OpenGL 3.3'},
+            {'name': 'attractplus', 'label': 'AttractPlus', 'how': 'package', 'unsupported': ''}])
+        self.assertEqual(self.call('POST', '/api/frontends', {'action': 'install', 'name': 'nope'})[0], 404)
+        status, data = self.call('POST', '/api/frontends', {'action': 'install', 'name': 'attractplus'})
+        self.assertEqual((status, data['name']), (200, 'Install AttractPlus'))
+        self.wait_task(data['id'])
+        self.assertIn('--frontends install attractplus\n', (self.dir / 'setup.log').read_text())
+        # O boot pela midia e a chave boot_media do --settings, no item Frontend.
+        self.assertIn('{ id: "frontend", keys: ["launcher", "boot_media"], box: "frontends" },',
+                      (ROOT / 'config/web/setup.js').read_text())
+
     def test_bluetooth(self):
         status, data = self.call('GET', '/api/bluetooth')
         self.assertEqual((data['powered'], data['adapter']), (True, 'hci0'))
@@ -13781,6 +13805,64 @@ class WebSetupTests(WebSetupBase):
         for screen in re.findall(r'cabinet: "([a-z0-9]+)"', tree):
             self.assertIn(screen, screens)
 
+    def test_the_setting_submenus_have_their_place_in_the_panel(self):
+        # Dentro dos itens: cada entrada dos submenus de ajuste do Setup tem o lugar
+        # dela no painel. k:CHAVE (um ajuste do --settings num item da arvore),
+        # i:ITEM (um item, ou a caixa dele), cab:TELA (Abrir no gabinete, so no
+        # tubo) e "-" (uma opcao de um seletor, ou so um aviso). Uma entrada nova
+        # no Setup sem nada aqui quebra o teste, como os sons do menu de antes.
+        submenus = {
+            ('setup-menu.sh', 'screen_audio'): {
+                'card': 'k:audio_card', 'volume': 'i:volume', 'output': 'k:audio_output', 'mixer': 'cab:mixer',
+                'latency': 'k:mame_latency', 'test': 'k:audio.test', 'sounds': 'i:sounds'},
+            ('sounds.sh', 'screen_menu_sounds'): {'master': 'k:menu_sounds', 'folder': '-'},
+            ('sounds.sh', 'screen_menu_sound_event'): {
+                'file': 'i:sounds', 'volume': 'i:sounds', 'snd-play': 'i:sounds', 'snd-default': 'i:sounds', 'off': 'i:sounds'},
+            ('setup-menu.sh', 'screen_frontend'): {
+                'game': 'k:launcher', 'physical': 'k:boot_media', '+add': 'i:frontend', '+edit': 'i:frontend',
+                '+intro': 'i:intro'},
+            ('setup-menu.sh', 'screen_intro_video'): {
+                'intro-on': 'k:intro_video', 'file': 'k:intro_video_file', 'volume': 'k:intro_video_volume',
+                'intro-random': '-', 'folder': '-'},
+            ('setup-menu.sh', 'screen_marquee'): {
+                'theme': 'k:marquee_theme', 'intro': 'k:marquee_intro', 'show': 'k:marquee_show',
+                'hiscores': 'k:marquee_hiscores', 'images': 'i:images', 'scoreboard': 'i:scoreboard',
+                'preview': 'k:marquee.preview', 'art': '-', 'title': '-', 'arcadedmd': '-'},
+            ('setup-menu.sh', 'screen_marquee_images'): {
+                'artsize': 'k:marquee_fit', 'colors': 'k:marquee_mode', 'monocolor': 'k:marquee_mono',
+                'saturation': 'k:marquee_logo', 'satmethod': 'k:marquee_sat_method',
+                'contain': '-', 'cover': '-', 'color': '-', 'mono': '-'},
+            ('setup-menu.sh', 'screen_marquee_scoreboard'): {
+                'scoreboard': 'k:marquee_scoreboard', 'ft': 'k:versus_ft', 'p1': 'k:versus_p1', 'p2': 'k:versus_p2'},
+            ('joysticks.sh', 'screen_controllers'): {
+                'map': 'cab:controllers', 'kbenc': 'k:kbenc', 'lpt': 'i:lpt', 'haptic': 'i:haptic', 'lights': 'k:padcolor'},
+            ('joysticks.sh', 'screen_keyboard_encoder'): {
+                'toggle': 'k:kbenc', 'layout': 'i:layout', 'visual': 'cab:controllers'},
+            ('joysticks.sh', 'screen_guncon'): {
+                'calibrate': 'cab:guncon', 'flash': 'k:gun_flash', 'values': 'k:gun.flash_ms',
+                'reload': 'k:gun_offscreen_reload', 'reset': 'k:gun.reset'},
+        }
+        js = (ROOT / 'config/web/setup.js').read_text()
+        tree = js[js.index('const SETUP_TREE = ['):js.index('\n];', js.index('const SETUP_TREE = ['))]
+        items = set(re.findall(r'^    \{ id: "([a-z_0-9]+)"', tree, re.M))
+        keys = [k for group in re.findall(r'keys: \[([^\]]*)\]', tree) for k in re.findall(r'"([a-z0-9_.]+)"', group)]
+        cabinet = set(re.findall(r'cabinet: "([a-z0-9]+)"', tree))
+        for (path, func), want in submenus.items():
+            text = (ROOT / 'fliperos-setup/screens' / path).read_text().split('\n' + func + '() {')[1].split('\n}\n')[0]
+            found = set(re.findall(r'"([+a-z][a-z_0-9-]*)\|', text)) - {'return'}
+            self.assertEqual(found, set(want), func)
+            for entry, where in want.items():
+                kind, _, name = where.partition(':')
+                if kind == 'k':
+                    self.assertTrue(any(name == k or (k.endswith('.') and name.startswith(k)) for k in keys),
+                                    (func, entry, name))
+                elif kind == 'i':
+                    self.assertIn(name, items, (func, entry))
+                elif kind == 'cab':
+                    self.assertIn(name, cabinet, (func, entry))
+                else:
+                    self.assertEqual(where, '-', (func, entry))
+
     def test_every_setting_has_its_item(self):
         # Toda chave do --settings (lib/system.sh) cai num item da arvore: nada
         # some do painel.
@@ -13856,26 +13938,45 @@ class WebSetupTests(WebSetupBase):
         self.assertEqual(conf.stat().st_mode & 0o777, 0o640)
         self.assertIn('api("/api/osd/profiles", { method: "POST"', (ROOT / 'config/web/setup.js').read_text())
 
-    def test_menu_sounds_upload_play_delete(self):
-        # Os dois sons do menu do Setup (sounds/menu): so WAV, ate 2 MB, do
-        # jogador como os da rede; ouvir no navegador e tirar.
+    def test_menu_sounds_the_six_events_of_the_setup(self):
+        # Os seis eventos do Setup e do frontend (fliperos-setup --menu-sounds):
+        # o arquivo de cada um (um da pasta dos sons, o padrao ou nenhum), o
+        # volume, ouvir no navegador e enviar um som novo para a pasta.
         sounds = self.dir / 'sounds'
         status, data = self.call('GET', '/api/sounds')
-        self.assertEqual((status, data['sounds']), (200, {'move': None, 'select': None}))
-        wav = b'RIFF\x24\x00\x00\x00WAVEfmt ' + b'\x00' * 24
-        self.assertEqual(self.call('POST', '/api/sounds/upload?which=move', b'not a wave file')[0], 400)
-        self.assertEqual(self.call('POST', '/api/sounds/upload?which=boom', wav)[0], 400)
-        status, data = self.call('POST', '/api/sounds/upload?which=move', wav)
         self.assertEqual(status, 200)
-        self.assertEqual(data['sounds']['move']['size'], len(wav))
-        self.assertIsNone(data['sounds']['select'])
-        self.assertEqual((sounds / 'move.wav').read_bytes(), wav)
-        self.assertEqual(self.call('GET', '/api/sounds/file?which=move'), (200, wav))
-        self.assertEqual(self.call('GET', '/api/sounds/file?which=select')[0], 404)
-        self.assertEqual(self.call('POST', '/api/sounds', {'action': 'delete', 'which': '../x'})[0], 400)
-        self.assertEqual(self.call('POST', '/api/sounds', {'action': 'delete', 'which': 'move'})[0], 200)
-        self.assertFalse((sounds / 'move.wav').exists())
-        self.assertIn('cgPostFile("/api/sounds/upload?which=" + which', (ROOT / 'config/web/setup.js').read_text())
+        self.assertEqual(data['sounds']['dir'], str(sounds))
+        self.assertEqual(data['sounds']['events'], [{'id': 'move', 'file': 'DEFAULT', 'volume': 60},
+                                                    {'id': 'enter', 'file': 'OFF', 'volume': 80}])
+        ogg = b'OggS' + b'\x00' * 40
+        # So WAV, OGG, MP3 ou FLAC, com um nome de arquivo, e um evento que existe.
+        for query in ('name=notes.txt', 'name=', 'name=.hidden.ogg', 'name=sub/', 'name=a.ogg&event=boom'):
+            self.assertEqual(self.call('POST', '/api/sounds/upload?' + query, ogg)[0], 400, query)
+        status, data = self.call('POST', '/api/sounds/upload?event=move&name=coin.ogg', ogg)
+        self.assertEqual(status, 200, data)
+        self.assertEqual((sounds / 'coin.ogg').read_bytes(), ogg)
+        self.assertEqual(data['sounds']['files'], ['coin.ogg'])
+        self.assertEqual(data['sounds']['events'][0]['file'], 'coin.ogg')
+        self.assertEqual(self.call('GET', '/api/sounds/file?event=move'), (200, ogg))
+        self.assertEqual(self.call('GET', '/api/sounds/file?event=boom')[0], 400)
+        # O arquivo e o volume de um evento; o que nao e da pasta nao entra.
+        self.assertEqual(self.call('POST', '/api/sounds', {'event': 'move', 'action': 'file', 'file': 'coin.ogg'})[0], 200)
+        self.assertEqual(self.call('POST', '/api/sounds', {'event': 'move', 'action': 'file', 'file': 'nope.wav'})[0], 400)
+        self.assertEqual(self.call('POST', '/api/sounds', {'event': 'move', 'action': 'volume', 'volume': 35})[0], 200)
+        self.assertEqual(self.call('POST', '/api/sounds', {'event': 'move', 'action': 'delete'})[0], 400)
+        self.assertEqual(self.call('POST', '/api/sounds', {'event': '../x', 'action': 'play'})[0], 400)
+        log = (self.dir / 'setup.log').read_text()
+        self.assertIn('--menu-sounds set move file coin.ogg\n', log)
+        self.assertIn('--menu-sounds set move volume 35\n', log)
+        # A caixa do painel: os seis, na ordem da tela do Setup, com rotulo e dica nas duas linguas.
+        js = (ROOT / 'config/web/setup.js').read_text()
+        self.assertIn('const SOUND_EVENTS = ["move", "enter", "back", "open", "close", "alert"];', js)
+        fesound = (ROOT / 'fliperos-setup/gui/fesound.py').read_text()
+        self.assertIn('EVENTS = ("move", "enter", "back", "open", "close", "alert")', fesound)
+        text = (ROOT / 'config/web/setup-text.js').read_text()
+        for event in ('move', 'enter', 'back', 'open', 'close', 'alert'):
+            for key in ('snd_ev_', 'snd_hint_'):
+                self.assertEqual(text.count(key + event + ':'), 2, key + event)
 
 
 class WebPanelTests(unittest.TestCase):
@@ -14082,6 +14183,7 @@ class WebPanelTests(unittest.TestCase):
                              '    echo "model2|0|build|Model 2 (SM2-Emu)" ;;\n'
                              '  versions) echo "duckstation|0.1-9"; echo "groovymame|0.289" ;;\n'
                              '  latest) echo "0.1-9|0.2|new" ;;\n'
+                             '  edge-list) echo "groovymame|"; echo "duckstation|abc1234def" ;;\n'
                              '  *) echo "$*" > %s/emulators.log; echo "@step 50 Downloading" ;;\nesac\n' % tmp)
         emulators.chmod(0o755)
         pixelcade = tmp / 'fake-pixelcade'
@@ -15794,8 +15896,24 @@ class WebPanelTests(unittest.TestCase):
         cookie, tmp = self.login(), Path(self.tmp.name)
         data = json.loads(self.request('GET', '/api/install', cookie=cookie)[2])
         # restore: o Restore FliperOS settings (None: o fliperos-emulators de mentira nao diz).
+        # edge: compila o mais novo aqui (o commit do build, "" com o pacote; None: nao compila).
         self.assertEqual(data['emulators'][1], {'name': 'duckstation', 'installed': True, 'kind': 'fetch',
-                                                'label': 'DuckStation', 'version': '0.1-9', 'restore': None})
+                                                'label': 'DuckStation', 'version': '0.1-9', 'restore': None,
+                                                'edge': 'abc1234def'})
+        self.assertEqual([e['edge'] for e in data['emulators']], ['', 'abc1234def', None])
+        # Build the newest e a volta ao pacote, como no Setup; o que nao compila, ou ja usa o pacote, nao.
+        for body in ({'name': 'model2', 'action': 'edge'}, {'name': 'groovymame', 'action': 'package'}):
+            self.assertEqual(self.request('POST', '/api/install', dict(body, group='emulators'), cookie=cookie)[0],
+                             400, body)
+        for action, title, line in (('edge', 'Build the newest GroovyMAME', 'edge groovymame --progress\n'),
+                                    ('package', 'Back to the DuckStation package', 'edge-off duckstation\n')):
+            name = 'groovymame' if action == 'edge' else 'duckstation'
+            status, _, out = self.request('POST', '/api/install', {'group': 'emulators', 'name': name,
+                                                                   'action': action}, cookie=cookie)
+            self.assertEqual(status, 200, out)
+            self.assertEqual(json.loads(out)['name'], title)
+            self.wait_task(cookie, out)
+            self.assertEqual((tmp / 'emulators.log').read_text(), line)
         self.assertEqual(data['extras'], [{'name': 'wine', 'installed': False, 'label': 'Wine'},
                                           {'name': 'pixelcade', 'installed': True,
                                            'label': 'Pixelcade (LED/LCD marquee)'}])
@@ -29043,6 +29161,10 @@ class EmulatorsMenuTests(unittest.TestCase):
             self.assertEqual((root / 'usr/local/bin/flycast').read_text(), 'edge %s\n' % head)
             self.assertEqual((root / 'usr/local/bin/flycast.fliperos-package').read_text(), 'package\n')
             self.assertEqual(self.run_cmd('fliperos-emulators', 'edge-status', 'flycast', env=env).stdout.strip(), head)
+            # O painel web le todos numa chamada: so os que compilam, com o commit.
+            listed = self.run_cmd('fliperos-emulators', 'edge-list', env=env).stdout.splitlines()
+            self.assertIn('flycast|%s' % head, listed)
+            self.assertFalse(any(line.startswith('retroarch|') for line in listed))
             # Compilar de novo nao perde o do pacote.
             self.assertEqual(self.run_cmd('fliperos-emulators', 'edge', 'flycast', env=env).returncode, 0)
             self.assertEqual((root / 'usr/local/bin/flycast.fliperos-package').read_text(), 'package\n')

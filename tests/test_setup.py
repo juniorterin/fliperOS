@@ -4067,6 +4067,17 @@ class BootMediaTests(Base):
         # O leitor de cartuchos.
         self.env.out("bootmedia_set oscr", env)
         self.assertEqual(self.env.out("bootmedia_label", env).strip(), "Cartridge reader")
+        # O painel web escolhe o drive tambem (boot_media do --settings), ja da primeira vez.
+        row = next(line.split("|") for line in self.env.out("settings_list", env).splitlines()
+                   if line.startswith("boot_media|"))
+        self.assertEqual(row[4:6], ["oscr", "off=Off;sr0=Drive 1 - HL-DT-ST DVDRAM GH24NSD1 (sr0);"
+                                            "sr1=Drive 2 - ASUS BW-16D1HT (sr1);oscr=Cartridge reader (OSCR)"])
+        self.env.out("settings_set boot_media off", env)
+        self.assertEqual(self.env.out("launcher_current", env).strip(), "fliperos")
+        self.env.out("settings_set boot_media sr0", env)
+        self.assertEqual(self.env.out("launcher_current", env).strip(), "physical")
+        self.assertIn("boot_media=sr0\n", (self.env.etc / "fliperos.conf").read_text())
+        self.assertEqual(self.env.run("settings_set boot_media sda", env).returncode, 2)
 
     def test_session_row_opens_the_frontend_with_media(self):
         table = (ROOT / "config" / "fliperos-sessions.conf").read_text()
@@ -7508,6 +7519,32 @@ class PanelSetupTests(Base):
         self.assertEqual(self.env.out("frontends_cli list", e).strip(), "")
         self.assertEqual(self.env.run("frontends_cli delete custom-1", e).returncode, 2)
 
+    def test_frontends_to_install_from_the_panel(self):
+        # Os que faltam do Setup > Frontend: baixados do site (fetch) ou do pacote; o
+        # instalado, os sem como instalar e os custom ficam de fora.
+        fake = ('launcher_all() { printf "%s\\n" "fliperos|FliperOS" "game|A game" "fightcade|Fightcade" '
+                '"attractplus|AttractPlus" "pegasus|Pegasus" "custom-1|Mine"; }; '
+                'launcher_custom() { [[ $1 == custom-* ]]; }; launcher_installed() { [[ $1 == fliperos ]]; }; '
+                'launcher_fetcher() { [[ $1 == fightcade || $1 == pegasus ]] && echo /bin/f-$1; }; '
+                'launcher_package_available() { [[ $1 == attractplus ]]; }; launcher_package() { echo fliperos-$1; }; '
+                'launcher_unsupported() { [[ $1 == pegasus ]] && echo "needs OpenGL 3.3"; }; '
+                'launcher_label() { echo "$1"; }; ')
+        self.assertEqual(self.env.out(fake + "frontends_cli available").splitlines(),
+                         ["fightcade|Fightcade|fetch|", "attractplus|AttractPlus|package|",
+                          "pegasus|Pegasus|fetch|needs OpenGL 3.3"])
+        log, done = self.env.dir / "fe.log", self.env.dir / "done"
+        doit = fake + ('launcher_fetch() { echo "fetch $1" >> %s; }; update_install_package() { echo "apt $1" >> %s; '
+                       'touch %s; }; launcher_installed() { [[ $1 == fliperos || ( $1 == attractplus && -e %s ) ]]; }; '
+                       % (log, log, done, done))
+        # Baixado, mas sem o programa depois: falha.
+        self.assertEqual(self.env.run(doit + "frontends_cli install fightcade").returncode, 1)
+        out = self.env.out(doit + "frontends_cli install attractplus")
+        self.assertIn("attractplus installed", out)
+        self.assertEqual(log.read_text().splitlines(), ["fetch fightcade", "apt fliperos-attractplus"])
+        done.unlink()
+        for bad in ("fliperos", "custom-1", "nope", "'; reboot'"):
+            self.assertEqual(self.env.run(doit + "frontends_cli install %s" % bad).returncode, 2, bad)
+
     def test_bluetooth_from_the_panel_checks_the_address(self):
         tool = self.env.dir / "bt-tool"
         tool.write_text('#!/bin/sh\necho "$*" >> %s/bt.log\n' % self.env.dir)
@@ -7518,6 +7555,20 @@ class PanelSetupTests(Base):
                          ["pair AA:BB:CC:DD:EE:FF", "power off", "scan 20"])
         for bad in ("pair nope", "remove 'AA:BB:CC:DD:EE:FF; reboot'", "power maybe", "scan 999", "rm -rf"):
             self.assertEqual(self.env.run("bluetooth_cli %s" % bad, e).returncode, 2, bad)
+
+    def test_keyboard_encoder_is_a_setting(self):
+        # Joysticks > Controllers > Keyboard encoder no painel: o mesmo set-keyboard
+        # e o buttons_apply da tela.
+        row = [l for l in self.env.out("settings_list").splitlines() if l.startswith("kbenc|")][0].split("|")
+        self.assertEqual(row[1:6], ["Joysticks", "MAME keyboard encoder", "choice", "off", "on=On;off=Off"])
+        log = self.env.dir / "kb.log"
+        fake = ('buttons_set_keyboard() { echo "set $*" >> %s; echo ok; }; buttons_apply() { echo apply >> %s; }; '
+                % (log, log))
+        self.env.out(fake + "settings_set kbenc on && settings_set kbenc off")
+        self.assertEqual(log.read_text().splitlines(), ["set mame on Keyboard encoder", "apply",
+                                                        "set mame off Keyboard encoder", "apply"])
+        self.assertEqual(self.env.run(fake + "settings_set kbenc maybe").returncode, 2)
+        self.assertEqual(self.env.run('buttons_set_keyboard() { echo error=x; }; settings_set kbenc on').returncode, 1)
 
     def test_controller_light_is_a_setting(self):
         row = [l for l in self.env.out("settings_list").splitlines() if l.startswith("padcolor|")][0].split("|")
@@ -10935,6 +10986,30 @@ class MenuSoundsTests(Base):
         # De volta ao padrao.
         self.env.out('menu_sound_set_file move ""', self.vars)
         self.assertEqual(self.rows()[0], "move|Browse|DEFAULT|30")
+
+    def test_the_web_panel_cli(self):
+        # fliperos-setup --menu-sounds (o painel web): a pasta, os seis eventos e
+        # os sons da pasta; um arquivo so pelo nome, de dentro da pasta.
+        self.wav("coin.wav")
+        (self.sounds / "notes.txt").write_text("x")
+        out = self.env.out("menu_sounds_cli list", self.vars).splitlines()
+        self.assertEqual(out[0], "dir|%s" % self.sounds)
+        self.assertEqual(out[1:7], ["event|" + r for r in self.rows()])
+        self.assertIn("file|coin.wav", out)
+        self.assertIn("file|browse.wav", out)          # os padroes, copiados para a pasta
+        self.assertNotIn("file|notes.txt", out)
+        self.env.out("menu_sounds_cli set move file coin.wav; menu_sounds_cli set move volume 40", self.vars)
+        self.assertEqual(self.rows()[0], "move|Browse|coin.wav|40")
+        self.assertEqual(self.env.out("menu_sounds_cli path move", self.vars).strip(), str(self.sounds / "coin.wav"))
+        self.env.out("menu_sounds_cli set move file off", self.vars)
+        self.assertEqual(self.rows()[0], "move|Browse|OFF|40")
+        self.assertEqual(self.env.run("menu_sounds_cli path move", self.vars).returncode, 1)
+        self.env.out("menu_sounds_cli set move file default", self.vars)
+        self.assertEqual(self.rows()[0], "move|Browse|DEFAULT|40")
+        for script in ("menu_sounds_cli set move file ../coin.wav", "menu_sounds_cli set move file notes.txt",
+                       "menu_sounds_cli set move file nope.wav", "menu_sounds_cli set nope file coin.wav",
+                       "menu_sounds_cli set move volume 101", "menu_sounds_cli path nope", "menu_sounds_cli boom"):
+            self.assertEqual(self.env.run(script, self.vars).returncode, 2, script)
 
     def test_only_the_six_events_and_a_volume_from_0_to_100(self):
         for script in ('menu_sound_set_volume move 101', 'menu_sound_set_volume move abc', 'menu_sound_set_volume move ""',

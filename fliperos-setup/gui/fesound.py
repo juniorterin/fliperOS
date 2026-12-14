@@ -979,6 +979,13 @@ def main(argv):
         if argv[2] == "file":
             return 0 if settings.set_file(argv[1], argv[3]) else 1
         return 0 if settings.set_volume(argv[1], argv[3]) else 1
+    if cmd == "path" and len(argv) == 2 and argv[1] in EVENTS:
+        # O arquivo que o evento toca (o painel web o toca no navegador).
+        path = resolve(argv[1], Shared().file(argv[1]), True)
+        if not path:
+            return 1
+        print(path)
+        return 0
     if cmd == "menu-env":
         for line in gum_env():
             print(line)

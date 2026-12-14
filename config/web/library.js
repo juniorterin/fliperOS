@@ -290,13 +290,40 @@ function restoreButton(item) {
   return b;
 }
 
+// Build the newest (config/fliperos-emulators edge): o ultimo commit do projeto
+// compilado no gabinete com os patches do FliperOS, e a volta ao pacote, como
+// em Emulators & Games no Setup. So nos que tem receita (item.edge nao e null).
+function edgeRow(item) {
+  const name = item.label.split(" (")[0];
+  const big = item.name === "groovymame";
+  const build = el("button", { type: "button", class: "ghost", "data-icon": "⚒" }, t("inst_edge").replace("%s", name));
+  build.addEventListener("click", () => {
+    if (confirm(t(big ? "inst_edge_ask_mame" : "inst_edge_ask").replace("%s", name)))
+      startTask("/api/install", { group: "emulators", name: item.name, action: "edge" });
+  });
+  const row = el("div", { class: "row start" }, build);
+  if (item.edge) {
+    const back = el("button", { type: "button", class: "ghost", "data-icon": "↩" }, t("inst_package"));
+    back.addEventListener("click", () => {
+      if (confirm(t("inst_package_ask").replace("%s", name)))
+        startTask("/api/install", { group: "emulators", name: item.name, action: "package" });
+    });
+    row.append(back);
+  }
+  row.append(el("span", { class: "dim" }, item.edge ? t("inst_edge_on").replace("%s", item.edge.slice(0, 7))
+    : t(big ? "inst_edge_hint_mame" : "inst_edge_hint")));
+  return row;
+}
+
 function installBox(group, item) {
   const state = item.installed ? t("inst_installed") + (item.version ? " · " + item.version : "") : t("inst_not");
   const box = el("div", { class: "dl-kind" }, el("div", { class: "row" }, el("strong", {}, item.label),
     el("span", { class: "dim" }, state)));
+  const edge = group === "emulators" && item.installed && item.edge != null;
   if (item.kind === "image") {
     box.append(el("div", { class: "dim" }, t(item.installed ? "inst_image" : "inst_image_missing")));
     if (group === "emulators" && item.restore) box.append(el("div", { class: "row start" }, restoreButton(item)));
+    if (edge) box.append(edgeRow(item));
     return box;
   }
   const go = el("button", { type: "button", "data-icon": item.installed ? "↻" : "⬇" },
@@ -319,6 +346,7 @@ function installBox(group, item) {
     if (item.restore) actions.append(restoreButton(item));
   }
   box.append(actions);
+  if (edge) box.append(edgeRow(item));
   if (item.kind === "source") box.append(el("div", { class: "dim" }, t("inst_kof")));
   // O ZeDMD so conecta com o firmware 5.1 ou mais novo (docs/wiki/Frontends.md).
   if (group === "extras" && item.name === "zedmd") {

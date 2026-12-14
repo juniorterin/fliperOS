@@ -11,6 +11,7 @@
 #   fliperos-emulators edge NOME [--progress]  compila o mais novo (como root)
 #   fliperos-emulators edge-off NOME           volta ao pacote (como root)
 #   fliperos-emulators edge-status NOME        o commit do mais novo instalado
+#   fliperos-emulators edge-list               nome|commit dos que compilam o mais novo
 #   fliperos-emulators restorable              nome|1 se tem configuracao para restaurar
 #   fliperos-emulators restore NOME [--progress]  as configuracoes originais do
 #                                              FliperOS (como root; as de agora vao
@@ -538,6 +539,14 @@ case ${1:-} in
     emulator_restore "$name"
     ;;
   edge-available) edge_recipe "${2:?name}" > /dev/null ;;
+  edge-list)
+    # "nome|commit" de cada um que compila o mais novo (commit vazio: o do
+    # pacote): o painel web, numa chamada so.
+    while IFS='|' read -r name _; do
+      edge_recipe "$name" > /dev/null || continue
+      printf '%s|%s\n' "$name" "$(cat "$edge_state/$name.commit" 2> /dev/null)"
+    done < <(table)
+    ;;
   edge-status)
     # O commit do build mais novo instalado (vazio: o do pacote).
     cat "$edge_state/${2:?name}.commit" 2> /dev/null

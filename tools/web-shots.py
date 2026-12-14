@@ -59,6 +59,7 @@ SHOTS = [
     ("setup-jogos-pc", "#system/setup/games", 1440, 900, 1, False, True, ""),
     ("setup-controles-celular", "#system/setup/joysticks", 390, 844, 2, True, True, ""),
     ("setup-sistema-pc", "#system/setup/system", 1440, 900, 1, False, True, ""),
+    ("setup-frontend-pc", "#system/setup/frontend", 1440, 900, 1, False, True, ""),
     ("setup-versao-pc", "#system/setup/system/version", 1440, 900, 1, False, False, ""),
     ("setup-busca-pc", "#system/setup/video", 1440, 900, 1, False, True, "search"),
     ("setup-gabinete-pc", "#system/setup/video", 1440, 900, 1, False, False, "cabinet"),
@@ -376,7 +377,8 @@ def demo(tmp):
           "groovymame|1|image|GroovyMAME (arcade)\\nflycast|1|image|Flycast (Dreamcast, Naomi, Atomiswave)\\n"
           "duckstation|1|fetch|DuckStation (PlayStation)\\nfightcade|0|fetch|Fightcade 2 (online arcade)\\n' ;;\n"
           "  versions) printf 'retroarch|1.22.2\\ngroovymame|0.284\\nflycast|2.5\\nduckstation|0.1-9000\\n' ;;\n"
-          "  restorable) printf 'retroarch|1\\ngroovymame|1\\nflycast|0\\nduckstation|1\\n' ;;\nesac\nexit 0\n", mode=0o755)
+          "  restorable) printf 'retroarch|1\\ngroovymame|1\\nflycast|0\\nduckstation|1\\n' ;;\n"
+          "  edge-list) printf 'groovymame|\\nflycast|\\nduckstation|abc1234def\\n' ;;\nesac\nexit 0\n", mode=0o755)
     # Os pacotes de ~/roms/custom-packages (a aba Instalar pacotes): novos, um
     # que mudou, um instalado e um que nao serve.
     pkgs = "/home/fliperos/roms/custom-packages/"
@@ -429,10 +431,11 @@ def demo(tmp):
           " DuckStation:240p PPSSPP:240p; do k=${p%%%%:*}; v=${p#*:};"
           " echo \"mode480.$k|Interlaced hacks|$k|choice|$v|240p=640x240;filter=Interlaced filter;pure=Interlaced pure|How $k draws.\";"
           " echo \"deflicker.$k|Interlaced hacks|$k: filter level|choice|medium|light=Light;powervr=Naomi anti-flicker;medium=Medium;strong=Strong|The level.\"; done\n"
-          "    echo 'menu_sounds|Audio|Menu sounds|choice|on|on=On;off=Off|The WAV files in sounds/menu.'\n"
+          "    echo 'menu_sounds|Audio|Menu sounds|choice|on|on=On;off=Off|The sounds of the menu, one per event.'\n"
           "    echo 'gun_flash|GunCon 2|Screen flash|choice|pulse|pulse=Pulse (two light frames on each shot);hold=Hold;off=Off|The flash.'\n"
           "    echo 'gun.flash_level|GunCon 2|Flash brightness (%%)|number|100|10..100:10|Lower is calmer.'\n"
           "    echo 'gun_offscreen_reload|GunCon 2|Off-screen reload button|choice|on|on=On;off=Off|Off the screen the trigger reloads.'\n"
+          "    echo 'kbenc|Joysticks|MAME keyboard encoder|choice|off|on=On;off=Off|The panel is a keyboard encoder (I-PAC).'\n"
           "    echo 'padcolor|Joysticks|Controller light|choice|fliperos|fliperos=FliperOS (roulette, game colours);7a00ff=Purple;"
           "ff0080=Pink;off=Off|The light colour of DualSense.'\n"
           "    echo 'stream_audio|Live screen|Live screen sound|choice|on|off=Off;on=On|A copy of the sound for the live screen.'\n"
@@ -440,6 +443,7 @@ def demo(tmp):
           "max=Maximum (network cable)|The picture of the live screen.'\n"
           "    echo 'launcher|System|What starts when the cabinet turns on|choice|fliperos|fliperos=FliperOS frontend;"
           "attractplus=Attract-Mode Plus;esde=ES-DE;menu=FliperOS menu|The default launcher.'\n"
+          "    echo 'boot_media|System|Boot from media|choice|off|off=Off;sr0=DVD drive (sr0);sdb=USB stick (sdb)|A disc or stick in this drive starts its game.'\n"
           "    echo 'debug|System|Debug mode|choice|off|off=Off;on=On (show all text)|Frontends and emulators follow it now.'\n"
           "    echo 'splash|System|Boot splash|choice|fliperos|fliperos=FliperOS;arcade=Arcade;neon=Neon|The picture while the cabinet boots.'\n"
           "    echo 'audio_card|Audio|Sound card|choice|1_0|0_3=HDMI 0;1_0=HD-Audio Generic - ALC887 Analog|The card used by the system.'\n"
@@ -464,7 +468,12 @@ def demo(tmp):
           "  --setup-items) printf 'item|driver|1\\ninfo|driver|radeon (tested on the CRT) or amdgpu (with Vulkan).\\n"
           "item|bluetooth|1\\nitem|romlist|1\\ninfo|buttons|Player 1: arcade panel (V-USB Mame Panel). Player 2: 8BitDo Pro 2.\\n"
           "info|lpt|\\n' ;;\n"
-          "  --frontends) [ \"$2\" = list ] && echo 'custom-1|Pegasus|pegasus-fe --silent|1' ;;\n"
+          "  --frontends) case \"$2\" in list) echo 'custom-1|Pegasus|pegasus-fe --silent|1' ;;\n"
+          "    available) echo 'esde|ES-DE|fetch|'; echo 'attractplus|Attract-Mode Plus|package|'; echo 'retrobat|RetroBat|fetch|Windows only' ;;\n"
+          "    install) echo '@step 50 Installing'; sleep 1; echo '@step 100 Installed' ;; esac ;;\n"
+          "  --menu-sounds) case \"$2\" in list) echo 'dir|%s/sounds'; echo 'event|move|Browse|move.wav|80'; echo 'event|enter|Enter|DEFAULT|100';"
+          " echo 'event|back|Back|OFF|100'; echo 'event|open|Open|DEFAULT|100'; echo 'event|close|Close|DEFAULT|100'; echo 'event|alert|Alert|move.wav|60';"
+          " echo 'file|move.wav' ;; path) echo %s/sounds/move.wav ;; esac ;;\n"
           "  --folders) [ \"$2\" = list ] && printf 'roms|custom|/media/fliperos/USB/ROMs|1|The games: one folder per emulator.\\n"
           "bios|default||1|The BIOS files of RetroArch and of the other emulators.\\nmedia|default||1|The art the frontends show.\\n"
           "start|/media/fliperos\\n' ;;\n"
@@ -472,7 +481,7 @@ def demo(tmp):
           "    devices) echo '0x16c0:0x05e1|Van Ooijen Technische Informatica Free shared VID'; echo '0x2dc8:0x6101|8BitDo Pro 2' ;; esac ;;\n"
           "  --bluetooth) case \"$2\" in status) printf 'installed=yes\\nadapter=hci0\\npowered=yes\\n' ;;\n"
           "    devices) echo 'E4:17:D8:00:11:22|8BitDo Pro 2|input-gaming|yes|yes' ;; esac ;;\n"
-          "esac\nexit 0\n" % (tmp, tmp), mode=0o755)
+          "esac\nexit 0\n" % (tmp, tmp, tmp, tmp), mode=0o755)
     write(os.path.join(tmp, "systems"), "\n".join(lines) + "\n")
     # O jogo aberto: um processo "groovymame" com o set na linha de comando.
     sleeper = os.path.join(tmp, "game")

@@ -41,6 +41,7 @@
 #   --scraper ... e --bios ... (o Scraper e o Download BIOS do painel web),
 #   --bootgame, --geometry, --wifi status|scan|connect, --password (na
 #   entrada), --whatsnew, --customgames ..., --setup-items, --quirks ...,
+#   --menu-sounds list|set|path|play (os seis sons do menu, lib/audio.sh),
 #   --folders ..., --storage list|prepare|use|unuse|offer|answer|auto|format (o disco secundario),
 #   --batocera detect|scan|list|cores|set|unset|auto|use|unuse|repair (o Batocera filesystem, lib/batocera.sh),
 #   --netshare list|shares|add|remove|layout (as pastas da rede guardadas, lib/netshare.sh),
@@ -444,6 +445,10 @@ main() {
       ;;
     --quirks)
       quirks_cli "${@:2}"
+      return
+      ;;
+    --menu-sounds)
+      menu_sounds_cli "${@:2}"
       return
       ;;
     --folders)

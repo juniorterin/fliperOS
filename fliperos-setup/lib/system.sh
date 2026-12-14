@@ -353,6 +353,9 @@ settings_list() {
   value=$(padcolor_get)
   # Uma cor fora da tabela (#RRGGBB digitado a mao) continua escolhida.
   [[ ";$opts;" == *";$value="* || $value == off ]] || opts="$value=#$value;$opts"
+  # Joysticks > Controllers / Arcade panel > Keyboard encoder (screen_keyboard_encoder).
+  printf 'kbenc|Joysticks|MAME keyboard encoder|choice|%s|on=On;off=Off|An arcade encoder that acts as a USB keyboard and sends the MAME keys of two players (player 1: arrows, Ctrl, Alt, Space, Shift, Z, X, 1 start, 5 coin). On, nothing needs mapping: players 1 and 2 use the MAME keys in all the emulators, and a controller that was player 1 or 2 moves to the next free player.\n' \
+    "$(buttons_keyboard_on && echo on || echo off)"
   printf 'padcolor|Joysticks|Controller light|choice|%s|%s;off=Off|The light colour of DualSense, DualShock 4 and 8BitDo Ultimate 2 (an 8BitDo on Bluetooth saves it once plugged in by USB cable). Off: the controller keeps its own.\n' \
     "$value" "$opts"
   # ── Joysticks > Haptic events (lib/buttons.sh) ──
@@ -390,6 +393,13 @@ settings_list() {
   fi
   printf 'launcher|System|What starts when the cabinet turns on|choice|%s|%s|The default launcher (Setup > Frontend). To open one game, use Open at power on on its page in Frontend. Counts from the next boot.\n' \
     "$(launcher_current)" "$opts"
+  # O boot pela midia (Setup > Frontend > Boot from media, screen_bootmedia): o
+  # drive escolhido ja vira o que abre ao ligar.
+  opts=$(bootmedia_drives | settings_opts)
+  value=off
+  [[ $(launcher_current) == physical ]] && { value=$(conf_get boot_media) || value=sr0; }
+  printf 'boot_media|System|Boot from media|choice|%s|off=Off;%s|The FliperOS frontend opens on the disc in this drive, or the cartridge in the OSCR; with none, the screen asks for one. Choosing a drive makes it what starts when the cabinet turns on; Off goes back to the FliperOS frontend.\n' \
+    "$value" "$opts"
   # O motor do frontend do FliperOS (Setup > Frontend > FliperOS frontend > HTML themes): o
   # classico ou as telas em HTML, so com o Qt WebEngine instalado.
   if [[ -e ${THEME_ENGINE:-$UI_ENGINE_LIB} ]]; then
@@ -702,6 +712,15 @@ settings_set() {
     gun_offscreen_reload)
       gun_reload_set "$value" || return 2
       ;;
+    boot_media)
+      [[ $value == off ]] || bootmedia_drives | cut -d'|' -f1 | grep -qxF -- "$value" || return 2
+      bootmedia_set "$value" || return 1
+      ;;
+    kbenc)
+      [[ $value == on || $value == off ]] || return 2
+      [[ $(buttons_set_keyboard mame "$value" "Keyboard encoder") == ok ]] || return 1
+      buttons_apply || return 1
+      ;;
     padcolor)
       padcolor_set "$value" || return 2
       ;;
@@ -975,6 +994,38 @@ frontends_cli() {
     delete)
       launcher_custom "${2:-}" || return 2
       launcher_custom_delete "$2"
+      ;;
+    available)
+      # Os da lista do Setup > Frontend que ainda nao estao instalados:
+      # "NOME|ROTULO|package ou fetch|MOTIVO de nao abrir nesta placa".
+      local how reason
+      while IFS='|' read -r name label; do
+        [[ $name == game || $name == physical ]] && continue
+        launcher_custom "$name" && continue
+        launcher_installed "$name" && continue
+        if [[ -n $(launcher_fetcher "$name") ]]; then
+          how=fetch
+        elif launcher_package_available "$name"; then
+          how=package
+        else
+          continue
+        fi
+        reason=$(launcher_unsupported "$name") || reason=""
+        printf '%s|%s|%s|%s\n' "$name" "$label" "$how" "$reason"
+      done < <(launcher_all)
+      ;;
+    install)
+      # Instala (o pacote do repositorio do FliperOS) ou baixa do site dele,
+      # como o Setup > Frontend; os eventos da barra saem na saida.
+      name=${2:-}
+      frontends_cli available | cut -d'|' -f1 | grep -qxF -- "$name" || return 2
+      if [[ -n $(launcher_fetcher "$name") ]]; then
+        launcher_fetch "$name" || return 1
+      else
+        update_install_package "$(launcher_package "$name")" || return 1
+      fi
+      launcher_installed "$name" || { ev_fail "$(launcher_label "$name") was not found after the installation"; return 1; }
+      ev_step 100 "$(launcher_label "$name") installed"
       ;;
     *) return 2 ;;
   esac

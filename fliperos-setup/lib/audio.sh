@@ -514,3 +514,54 @@ menu_sounds_env() {
   sounds_helper menu-env 2> /dev/null
   return 0
 }
+
+# menu_sounds_cli list|set EVENTO file NOME|set EVENTO volume N|path EVENTO|play
+# EVENTO (o Audio > Menu sounds no painel web, fliperos-setup --menu-sounds):
+# list imprime "dir|PASTA", "event|ID|ARQUIVO|VOLUME" (ARQUIVO: o nome, DEFAULT
+# ou OFF, como na tela) e "file|NOME" dos sons da pasta. O NOME do set e um
+# arquivo da pasta, default ou off. Status 2: pedido errado.
+menu_sounds_cli() {
+  local name dir
+  dir=$(sounds_dir)
+  case ${1:-} in
+    list)
+      sounds_seed
+      printf 'dir|%s\n' "$dir"
+      menu_sound_rows | sed 's/^/event|/'
+      for name in "$dir"/*; do
+        [[ -f $name ]] || continue
+        name=${name##*/}
+        [[ ${name,,} =~ \.(wav|ogg|mp3|flac)$ && $name != .* ]] && printf 'file|%s\n' "$name"
+      done
+      return 0
+      ;;
+    set)
+      menu_sound_valid_event "${2:-}" || return 2
+      case ${3:-} in
+        volume) menu_sound_set_volume "$2" "${4:-}" || return 2 ;;
+        file)
+          case ${4:-} in
+            default) menu_sound_set_file "$2" "" ;;
+            off) menu_sound_set_file "$2" off ;;
+            *)
+              name=${4:-}
+              [[ -n $name && $name != */* && $name != .* && -f $dir/$name && ${name,,} =~ \.(wav|ogg|mp3|flac)$ ]] ||
+                return 2
+              menu_sound_set_file "$2" "$dir/$name"
+              ;;
+          esac
+          ;;
+        *) return 2 ;;
+      esac
+      ;;
+    path)
+      menu_sound_valid_event "${2:-}" || return 2
+      sounds_helper path "$2"
+      ;;
+    play)
+      menu_sound_valid_event "${2:-}" || return 2
+      menu_sound_play "$2"
+      ;;
+    *) return 2 ;;
+  esac
+}

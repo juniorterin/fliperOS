@@ -70,7 +70,7 @@ const SETUP_TREE = [
   ] },
   // Setup > Frontend: o que abre ao ligar o gabinete, e os temas.
   { id: "frontend", icon: "px-frontend", items: [
-    { id: "frontend", keys: ["launcher"], box: "frontends" },
+    { id: "frontend", keys: ["launcher", "boot_media"], box: "frontends" },
     // Setup > Frontend > Intro video: o video antes do frontend.
     { id: "intro", keys: ["intro_video", "intro_video_file", "intro_video_volume"], extra: true, title: true },
     // Setup > Frontend > FliperOS frontend no Setup: o motor (classico ou HTML) e os temas.
@@ -97,6 +97,7 @@ const SETUP_TREE = [
     // botoes dos jogos, a luz e a vibracao dos joypads, o LPT do painel de arcade);
     // o painel os mostra aqui, cada um no seu lugar de sempre.
     { id: "layout", cabinet: "layout", extra: true },
+    { id: "kbenc", keys: ["kbenc"], extra: true },
     { id: "padcolor", keys: ["padcolor"], extra: true },
     { id: "haptic", keys: ["haptic", "haptic."], extra: true },
     { id: "lpt", cabinet: "lpt", info: "lpt", extra: true },
@@ -128,7 +129,7 @@ const SETUP_ICON = { monitor: "px-video", geometry_reset: "px-reset", monitors: 
   lowdot: "px-outputs", osd: "px-layout", card: "px-system", volume: "px-audio", output: "px-audio", test: "px-audio", sounds: "px-audio",
   wifi: "px-network", live: "px-outputs", extras: "px-freeroms", custom: "px-customgames", folders: "px-dest",
   downloader: "px-install", cleaner: "px-filter", update: "px-reset", version: "px-reset", whatsnew: "px-romlist",
-  splash: "px-video", storage: "px-disk", images: "px-colour", scoreboard: "px-achievements", zedmdemu: "px-marquee", themes: "px-frontend", intro: "px-video", controllers: "px-joysticks", other: "px-setup" };
+  splash: "px-video", storage: "px-disk", images: "px-colour", scoreboard: "px-achievements", zedmdemu: "px-marquee", themes: "px-frontend", intro: "px-video", controllers: "px-joysticks", kbenc: "px-keyboard", other: "px-setup" };
 // Os grupos do --settings, para um ajuste novo que nenhum item pega (ele vai
 // para "Outros ajustes" do grupo dele: nada some).
 const SETUP_ROW_GROUP = { Video: "video", Colour: "video", Scanlines: "video", "Interlaced hacks": "video",
@@ -594,58 +595,77 @@ function zedmdEmuRow(label, st, send) {
   return uiRow({ label, sub: t(st.running ? "zd_on" : "zd_off"), control: controls });
 }
 
-// ── Audio > Menu sounds: os dois .wav ──
-// O arquivo enviado (ouvir, trocar, tirar) ou o vazio; um .wav arrastado
-// para a linha tambem vale.
+// ── Audio > Menu sounds: os seis eventos ──
+// Os mesmos do Setup e do frontend (fliperos-setup --menu-sounds): o arquivo
+// de cada evento (um da pasta dos sons, o padrao ou nenhum), o volume, ouvir
+// no navegador e enviar um som novo para a pasta (arrastar para a linha vale).
+
+const SOUND_EVENTS = ["move", "enter", "back", "open", "close", "alert"];
+const SOUND_EXT = /\.(wav|ogg|mp3|flac)$/i;
 
 async function menuSoundRows() {
   const data = await (await api("/api/sounds")).json();
-  return ["move", "select"].map((which) => menuSoundRow(which, (data.sounds || {})[which]));
+  const box = [];
+  const draw = (sounds) => {
+    const rows = SOUND_EVENTS.map((id) => (sounds.events || []).find((e) => e.id === id)).filter(Boolean)
+      .map((ev) => menuSoundRow(ev, sounds, draw));
+    if (box.length) box.forEach((old, i) => old.replaceWith(rows[i] || el("span")));
+    box.splice(0, box.length, ...rows);
+    return rows;
+  };
+  return draw(data.sounds || {});
 }
 
-function menuSoundRow(which, have) {
-  const file = which + ".wav";
-  const input = el("input", { type: "file", accept: ".wav,audio/wav,audio/x-wav", hidden: "" });
-  let row = null;
-  const redraw = (sounds) => row.replaceWith(menuSoundRow(which, (sounds || {})[which]));
+function menuSoundRow(ev, sounds, draw) {
+  const label = t("snd_ev_" + ev.id);
+  const files = sounds.files || [];
+  const value = ev.file === "DEFAULT" ? "default" : ev.file === "OFF" ? "off" : ev.file;
+  const options = [{ value: "default", label: t("snd_default") }, { value: "off", label: t("snd_off") }]
+    .concat(files.map((f) => ({ value: f, label: f })));
+  if (!options.some((o) => o.value === value)) options.push({ value, label: value });
+  const post = async (body) => {
+    const res = await api("/api/sounds", { method: "POST", body: JSON.stringify(Object.assign({ event: ev.id }, body)) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) { toast(out.error || res.statusText, "bad"); return false; }
+    draw(out.sounds || {});
+    return true;
+  };
+  const pick = uiSelect(options, value, label, (v) => post({ action: "file", file: v }));
+  const volume = el("input", { type: "number", class: "fld num", min: "0", max: "100", step: "5", value: String(ev.volume),
+    "aria-label": t("snd_volume").replace("%s", label), title: t("snd_volume").replace("%s", label) });
+  volume.addEventListener("change", () => {
+    const n = Math.max(0, Math.min(100, Math.round(Number(volume.value) || 0)));
+    post({ action: "volume", volume: n }).catch(() => {});
+  });
+  const input = el("input", { type: "file", accept: ".wav,.ogg,.mp3,.flac,audio/*", hidden: "" });
   const send = async (f) => {
     if (!f) return;
-    if (!/\.wav$/i.test(f.name) || f.size > 2 << 20) return toast(t("snd_only_wav"), "bad");
-    const res = await cgPostFile("/api/sounds/upload?which=" + which, f, null, true);
-    if (res.status !== 200) return toast((res.data && res.data.error) || t("snd_only_wav"), "bad");
-    toast(t("snd_sent").replace("%s", file), "ok");
-    redraw(res.data.sounds);
+    if (!SOUND_EXT.test(f.name) || f.size > 20 << 20) return toast(t("snd_only"), "bad");
+    const res = await cgPostFile("/api/sounds/upload?event=" + ev.id + "&name=" + encodeURIComponent(f.name), f, null, true);
+    if (res.status !== 200) return toast((res.data && res.data.error) || t("snd_only"), "bad");
+    toast(t("snd_sent").replace("%s", f.name).replace("%e", label), "ok");
+    draw(res.data.sounds || {});
   };
   input.addEventListener("change", () => {
     const f = input.files[0];
     input.value = "";
     send(f).catch(() => {});
   });
-  const controls = [input];
-  if (have) {
-    controls.push(uiIconButton("g-play", t("snd_play").replace("%s", file), async () => {
-      await new Audio("/api/sounds/file?which=" + which + "&t=" + have.mtime).play().catch(() => {});
-    }));
-  }
-  controls.push(uiButton(t(have ? "snd_swap" : "snd_send"), () => input.click()));
-  if (have) {
-    controls.push(uiIconButton("g-close", t("snd_remove").replace("%s", file), async () => {
-      if (!(await ask({ title: file, text: t("snd_remove_ask").replace("%s", file), yes: t("fe_delete"), danger: true }))) return;
-      const r = await api("/api/sounds", { method: "POST", body: JSON.stringify({ action: "delete", which }) });
-      const out = await r.json().catch(() => ({}));
-      if (!r.ok) return toast(out.error || r.statusText, "bad");
-      toast(t("snd_removed").replace("%s", file), "ok");
-      redraw(out.sounds);
-    }));
-  }
-  const sub = have ? el("span", {}, el("span", { class: "wav" }, "WAV"), " " + file + " · " + bytes(have.size)) : t("snd_none");
-  row = uiRow({ label: t("snd_" + which), sub, control: controls, cls: "snd" });
-  row.addEventListener("dragover", (ev) => { ev.preventDefault(); row.classList.add("drop-on"); });
+  const controls = [input, pick, el("span", { class: "snd-vol" }, volume, "%")];
+  const play = uiIconButton("g-play", t("snd_play").replace("%s", label), async () => {
+    await new Audio("/api/sounds/file?event=" + ev.id + "&t=" + Date.now()).play().catch(() => toast(t("snd_cant_play"), "bad"));
+  });
+  // Sem som: o botao some mas guarda o lugar (as colunas ficam alinhadas).
+  if (value === "off") play.style.visibility = "hidden";
+  controls.push(play);
+  controls.push(uiIconButton("g-upload", t("snd_send").replace("%s", label), () => input.click()));
+  const row = uiRow({ label, sub: t("snd_hint_" + ev.id), control: controls, cls: "snd" });
+  row.addEventListener("dragover", (e) => { e.preventDefault(); row.classList.add("drop-on"); });
   row.addEventListener("dragleave", () => row.classList.remove("drop-on"));
-  row.addEventListener("drop", (ev) => {
-    ev.preventDefault();
+  row.addEventListener("drop", (e) => {
+    e.preventDefault();
     row.classList.remove("drop-on");
-    send(ev.dataTransfer.files[0]).catch(() => {});
+    send(e.dataTransfer.files[0]).catch(() => {});
   });
   return row;
 }
@@ -749,6 +769,27 @@ async function frontendsRows() {
   const add = form(null);
   rows.push(uiRow({ label: t("fe_add"), sub: rows.length ? "" : t("fe_none"), after: [add],
     control: uiButton(t("fe_add_go"), () => { add.hidden = !add.hidden; }) }));
+  // Os da lista do Setup > Frontend que ainda nao estao instalados: instalar
+  // daqui (o pacote do FliperOS, ou baixado do site dele), como no Setup.
+  for (const fe of data.available || []) {
+    const sub = t(fe.how === "fetch" ? "fe_fetch" : "fe_package") + (fe.unsupported ? " · " + t("fe_unsupported")
+      .replace("%s", fe.unsupported) : "");
+    rows.push(uiRow({ label: fe.label, sub, control: uiButton(t("fe_install"), async (b) => {
+      const text = t(fe.unsupported ? "fe_install_bad" : "fe_install_ask").replace("%s", fe.label)
+        .replace("%r", fe.unsupported || "");
+      if (!(await ask({ title: fe.label, text, yes: t("fe_install") }))) return;
+      const res = await api("/api/frontends", { method: "POST", body: JSON.stringify({ action: "install", name: fe.name }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) return toast(out.error || res.statusText, "bad");
+      toast(t("task_started").replace("%s", fe.label));
+      taskNext = 0;
+      b.disabled = true;
+      const task = await waitTask(out.id);
+      if (task && task.rc === 0) toast(t("fe_installed").replace("%s", fe.label), "ok");
+      else if (task) toast(t("task_failed").replace("%s", fe.label).replace("%s", task.error || task.last || task.rc), "bad");
+      loadSettings().catch(() => {});
+    }) }));
+  }
   return rows;
 }
 

@@ -4256,11 +4256,13 @@ def tool_lines(argv, fields):
 OSD_PROFILES = ENV("FLIPEROS_OSD_PROFILES", "/etc/fliperos/osd-profiles.conf")
 OSD_KINDS = (("game:", "game"), ("core:", "core"), ("emu:", "emulator"), ("res:", "resolution"))
 OSD_ORDER = ("game", "core", "emulator", "resolution", "default")
-# Os sons do menu do Setup (lib/audio.sh, o gum do FliperOS): move.wav e
-# select.wav, que na rede ficam no compartilhamento FliperOS, sounds/menu.
-MENU_SOUNDS = ENV("FLIPEROS_MENU_SOUNDS", "/opt/fliperos/sounds/menu")
-MENU_SOUND_NAMES = ("move", "select")
-MENU_SOUND_MAX = 2 << 20
+# Os seis sons do menu (Setup > Audio > Menu sounds, o mesmo conjunto do
+# frontend): o arquivo e o volume de cada evento, pelo fliperos-setup
+# --menu-sounds (lib/audio.sh). Os arquivos ficam em ~/media/fliperos-sounds.
+MENU_SOUND_EVENTS = ("move", "enter", "back", "open", "close", "alert")
+MENU_SOUND_TYPES = {".wav": "audio/wav", ".ogg": "audio/ogg", ".mp3": "audio/mpeg", ".flac": "audio/flac"}
+MENU_SOUND_MAX = 20 << 20
+MENU_SOUND_NAME = re.compile(r"^[^/\\\0.][^/\\\0]{0,99}$")
 
 
 def osd_profile_lines():
@@ -4308,19 +4310,22 @@ def osd_profile_delete(scope):
     return True
 
 
-def menu_sound_path(which):
-    return os.path.join(MENU_SOUNDS, which + ".wav") if which in MENU_SOUND_NAMES else None
-
-
 def menu_sounds():
-    """{move: {size, mtime} ou None, select: ...}."""
-    out = {}
-    for which in MENU_SOUND_NAMES:
-        try:
-            st = os.stat(menu_sound_path(which))
-            out[which] = {"size": st.st_size, "mtime": int(st.st_mtime)}
-        except OSError:
-            out[which] = None
+    """{dir, events: [{id, file, volume}], files: [nome]}: o que a tela do
+    Setup mostra (file: o nome, DEFAULT ou OFF)."""
+    out = {"dir": "", "events": [], "files": []}
+    for line in setup_out("--menu-sounds", "list").splitlines():
+        kind, _, rest = line.partition("|")
+        if kind == "dir":
+            out["dir"] = rest
+        elif kind == "event":
+            parts = rest.split("|")
+            if len(parts) == 4 and parts[0] in MENU_SOUND_EVENTS:
+                out["events"].append({"id": parts[0], "file": parts[2],
+                                      "volume": int(parts[3]) if parts[3].isdigit() else 0})
+        elif kind == "file" and rest:
+            out["files"].append(rest)
+    out["files"].sort(key=str.lower)
     return out
 
 
@@ -4911,8 +4916,12 @@ def installables():
     # restore: tem configuracao para voltar a original do FliperOS (null: o
     # emulador nao tem o que restaurar; false: ainda nao foi aberto).
     restorable = {r["name"]: r["has"] == "1" for r in tool_lines([EMULATORS_TOOL, "restorable"], ("name", "has"))}
+    # edge: compila aqui o mais novo do projeto (o commit do build instalado, ou
+    # "" com o pacote do FliperOS); None: nao compila.
+    edge = {r["name"]: r["commit"] for r in tool_lines([EMULATORS_TOOL, "edge-list"], ("name", "commit"))}
     emulators = [{"name": r["name"], "installed": r["installed"] == "1", "kind": r["kind"], "label": r["label"],
-                  "version": versions.get(r["name"], ""), "restore": restorable.get(r["name"])}
+                  "version": versions.get(r["name"], ""), "restore": restorable.get(r["name"]),
+                  "edge": edge.get(r["name"])}
                  for r in tool_lines([EMULATORS_TOOL, "list"], ("name", "installed", "kind", "label"))]
     extras = [{"name": r["name"], "installed": r["installed"] == "1", "label": r["label"]}
               for r in tool_lines([EXTRAS, "list"], ("name", "installed", "label"))]
@@ -6442,6 +6451,22 @@ class Handler(BaseHTTPRequestHandler):
                 if not task:
                     return self.send(409, {"error": "another installation is running"})
                 return self.send(200, task.info())
+            if data.get("action") in ("edge", "package"):
+                # O mais novo do projeto, compilado aqui com os patches do FliperOS
+                # (Emulators & Games > Build the newest), ou de volta ao pacote.
+                if row.get("edge") is None or not row["installed"]:
+                    return self.send(400, {"error": "it can't be built here"})
+                short = row["label"].split(" (")[0]
+                if data["action"] == "package":
+                    if not row["edge"]:
+                        return self.send(400, {"error": "it already uses the FliperOS package"})
+                    argv, title = [EMULATORS_TOOL, "edge-off", name], "Back to the %s package" % short
+                else:
+                    argv, title = [EMULATORS_TOOL, "edge", name, "--progress"], "Build the newest %s" % short
+                task = self.panel.tasks.start(title, argv, "extras")
+                if not task:
+                    return self.send(409, {"error": "another installation is running"})
+                return self.send(200, task.info())
             if row["kind"] == "image":
                 return self.send(400, {"error": "it comes with the FliperOS image and updates with it"})
             argv, label = [EMULATORS_TOOL, "install", name, "--progress"], row["label"]
@@ -6652,50 +6677,72 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"profiles": osd_profiles()})
         if url.path == "/api/sounds":
             return self.send(200, {"sounds": menu_sounds()})
-        # O som para ouvir no navegador.
-        path = menu_sound_path((parse_qs(url.query).get("which") or [""])[0])
+        # O som que o evento toca, para ouvir no navegador.
+        event = (parse_qs(url.query).get("event") or [""])[0]
+        if event not in MENU_SOUND_EVENTS:
+            return self.send(400, {"error": "bad event"})
+        path = setup_out("--menu-sounds", "path", event).strip()
+        kind = MENU_SOUND_TYPES.get(os.path.splitext(path)[1].lower())
         try:
             with open(path, "rb") as f:
                 data = f.read(MENU_SOUND_MAX + 1)
         except (OSError, TypeError):
-            return self.send(404, {"error": "no such sound"})
-        return self.send(200, data, "audio/wav")
+            return self.send(404, {"error": "no sound"})
+        if not kind or len(data) > MENU_SOUND_MAX:
+            return self.send(404, {"error": "no sound"})
+        return self.send(200, data, kind)
 
     def osd_sounds_post(self, url):
         if url.path == "/api/sounds/upload":
-            # O corpo e o .wav (ate 2 MB): conferido (RIFF/WAVE) antes de
-            # trocar o de agora, e do jogador, como os da rede.
-            path = menu_sound_path((parse_qs(url.query).get("which") or [""])[0])
+            # O corpo e o arquivo (WAV, OGG, MP3 ou FLAC, ate 20 MB), gravado na
+            # pasta dos sons com o nome dele, do jogador como os da rede; com
+            # event, ja vira o som desse evento.
+            query = parse_qs(url.query)
+            name = os.path.basename((query.get("name") or [""])[0].strip())
+            event = (query.get("event") or [""])[0]
             try:
                 size = int(self.headers.get("Content-Length") or -1)
             except ValueError:
                 size = -1
-            if not path or not 12 <= size <= MENU_SOUND_MAX:
+            if (not MENU_SOUND_NAME.match(name) or os.path.splitext(name)[1].lower() not in MENU_SOUND_TYPES
+                    or not 12 <= size <= MENU_SOUND_MAX or (event and event not in MENU_SOUND_EVENTS)):
                 self.close_connection = True
-                return self.send(400, {"error": "a .wav file up to %d MB" % (MENU_SOUND_MAX >> 20)})
+                return self.send(400, {"error": "a WAV, OGG, MP3 or FLAC file up to %d MB" % (MENU_SOUND_MAX >> 20)})
             data = self.rfile.read(size)
-            if len(data) != size or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
-                return self.send(400, {"error": "not a WAV file"})
+            if len(data) != size:
+                return self.send(400, {"error": "the file did not arrive whole"})
+            folder = menu_sounds()["dir"]
+            if not folder:
+                return self.send(500, {"error": "no sounds folder"})
+            path = os.path.join(folder, name)
             try:
-                os.makedirs(MENU_SOUNDS, exist_ok=True)
+                os.makedirs(folder, exist_ok=True)
+                give_to_player(folder)
                 with open(path + ".part", "wb") as f:
                     f.write(data)
                 os.replace(path + ".part", path)
             except OSError as exc:
                 return self.send(500, {"error": str(exc)})
             give_to_player(path)
+            if event and subprocess.run([SETUP, "--menu-sounds", "set", event, "file", name],
+                                        capture_output=True, timeout=30).returncode != 0:
+                return self.send(400, {"error": "saved, but not set for the event"})
             return self.send(200, {"sounds": menu_sounds()})
         data = self.body()
         if url.path == "/api/sounds":
-            path = menu_sound_path(str(data.get("which", "")))
-            if data.get("action") != "delete" or not path:
+            event, action = str(data.get("event", "")), data.get("action")
+            if event not in MENU_SOUND_EVENTS:
+                return self.send(400, {"error": "bad event"})
+            if action == "file":
+                args = ["set", event, "file", str(data.get("file", ""))]
+            elif action == "volume":
+                args = ["set", event, "volume", str(data.get("volume", ""))]
+            elif action == "play":
+                args = ["play", event]
+            else:
                 return self.send(400, {"error": "bad request"})
-            try:
-                os.unlink(path)
-            except FileNotFoundError:
-                pass
-            except OSError as exc:
-                return self.send(500, {"error": str(exc)})
+            if subprocess.run([SETUP, "--menu-sounds", *args], capture_output=True, timeout=30).returncode != 0:
+                return self.send(400, {"error": "not saved"})
             return self.send(200, {"sounds": menu_sounds()})
         scope = str(data.get("scope", ""))
         if data.get("action") != "delete" or not scope or scope == "default":
@@ -6730,8 +6777,12 @@ class Handler(BaseHTTPRequestHandler):
                                         "inner": parts[3] == "1", "about": parts[4]})
                 return self.send(200, {"folders": folders, "start": start, "path": path})
             if url.path == "/api/frontends":
+                # available: os da lista do Setup > Frontend que ainda nao estao
+                # instalados (o pacote do FliperOS, ou baixado do site dele).
                 return self.send(200, {"frontends": [dict(r, installed=r["installed"] == "1") for r in setup_lines(
-                    "--frontends", "list", fields=("name", "label", "command", "installed"))]})
+                    "--frontends", "list", fields=("name", "label", "command", "installed"))],
+                    "available": setup_lines("--frontends", "available", fields=("name", "label", "how", "unsupported"),
+                                             timeout=90)})
             if url.path == "/api/netshare":
                 # As pastas da rede guardadas (lib/netshare.sh) e o que cada uma
                 # tem (batocera, fliperos, other; offline com o servidor desligado).
@@ -6823,8 +6874,20 @@ class Handler(BaseHTTPRequestHandler):
                 args = ["--frontends", "save", field("name", 64), field("label", 80), field("command", 1024)]
             elif action == "delete":
                 args = ["--frontends", "delete", field("name", 64)]
+            elif action == "install":
+                # Instalar um da lista (minutos; o ES-DE e o Pegasus compilam): uma tarefa.
+                name = field("name", 64)
+                row = next((r for r in setup_lines("--frontends", "available", fields=("name", "label", "how", "unsupported"),
+                                                   timeout=90) if r["name"] == name), None)
+                if not row:
+                    return self.send(404, {"error": "no such frontend to install"})
+                task = self.panel.tasks.start("Install %s" % row["label"], [SETUP, "--frontends", "install", name],
+                                              "extras")
+                if not task:
+                    return self.send(409, {"error": "another installation is running"})
+                return self.send(200, task.info())
             else:
-                return self.send(400, {"error": "action save or delete"})
+                return self.send(400, {"error": "action save, delete or install"})
             return self.setup_answer(args, {1: (400, "the name and the command cannot be empty or have a | character")})
         # Bluetooth: parear leva ate meio minuto.
         mac = field("mac", 32)
