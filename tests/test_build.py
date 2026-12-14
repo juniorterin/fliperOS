@@ -20791,6 +20791,20 @@ class NewEmulatorBuildTests(unittest.TestCase):
             self.assertIn('removed libold.so', out.stdout)
             # De novo, nada a fazer.
             self.assertEqual(run().stdout, '')
+            # O que cada binario cita fica no cache: com o tamanho e a data iguais
+            # ele nao e lido de novo (os pacotes passam de 2 GB e cada update roda
+            # isto); mudado, e.
+            self.assertTrue((root / 'var/cache/fliperos/dlopen-links.json').is_file())
+            (lib / 'libpng16.so.16').write_bytes(elf(2))
+            (lib / 'libz.so.1').write_bytes(elf(2))
+            gm = root / 'usr/local/libexec/groovymame'
+            st = gm.stat()
+            gm.write_bytes(elf(2, names.replace(b'libnone.so', b'libz.so\0\0\0')))
+            os.utime(gm, ns=(st.st_atime_ns, st.st_mtime_ns))
+            self.assertEqual(run().stdout, '')
+            emu = root / 'usr/local/libexec/emu'
+            emu.write_bytes(elf(2, b'\0libpng16.so\0'))
+            self.assertEqual(run().stdout, 'libpng16.so -> /usr/lib/x86_64-linux-gnu/libpng16.so.16\n')
 
     def test_openbor_starts_fullscreen(self):
         # Em janela ele abria em 2x de tamanho fixo (640x480 num modo de
