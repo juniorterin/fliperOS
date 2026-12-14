@@ -52,14 +52,11 @@ Ubuntu 24.04 (amd64) para gabinetes de fliperama com monitor CRT, no estilo do G
 
 Em desenvolvimento: a 0.33 é testada no QEMU e num gabinete com CRT de 15 kHz. Documentação completa na **[wiki](https://github.com/juniorterin/fliperOS/wiki)** (em inglês). Site: **[fliperos.juniorter.in](https://fliperos.juniorter.in)** (código em [`website/`](website)). No **[grupo do Telegram](https://t.me/fliperos15khz)** e no **[servidor do Discord](https://discord.gg/cTmuAKZnht)** tem dúvidas, fotos de gabinetes e ajuda de outros usuários (no Discord as mensagens são traduzidas entre português, inglês, espanhol e italiano); cada release é postado nos dois, com fotos e a explicação de como as novidades funcionam.
 
-## Novo: FliperOS Matchmaker, jogo online (beta)
+## Novo: FliperOS Matchmaker, jogo online
 
 <p align="center">
   <a href="https://fliperos.juniorter.in/pt/matchmaker"><img src="website/public/screenshots/anim/matchmaker-tour.webp" width="640" alt="O FliperOS Matchmaker numa tela de 320x240: a lista de jogos com o ONLINE NOW, o lobby do Street Fighter II, uma carta de duelo passada para a direita, DUEL! com dois punhos se encontrando, o jogo copiado do outro gabinete, YOU WIN de 5 a 3 e uma sala de party do X-Men na contagem"></a>
 </p>
-
-> [!WARNING]
-> **Beta.** O Matchmaker chegou no update 124 e está sendo testado entre gabinetes de verdade agora. Um duelo que perde a sincronia não conta nada, e algum jogo ou emulador ainda pode se comportar mal online. Conte no [grupo do Telegram](https://t.me/fliperos15khz) ou no [Discord](https://discord.gg/cTmuAKZnht) o que funcionou e o que não, com o jogo e o horário.
 
 Um frontend feito para jogar online com gabinetes de qualquer lugar. Ele tem a cara da lista do frontend do FliperOS, com o **ONLINE NOW** no alto: os jogos que o pessoal está jogando agora, quem procura duelo e as parties abertas. O gabinete só fica online com ele aberto.
 

@@ -52,14 +52,11 @@ Ubuntu 24.04 (amd64) for arcade cabinets with a CRT monitor, in the style of Gro
 
 In development: 0.33 is tested in QEMU and on a 15 kHz CRT cabinet. Full documentation in the **[wiki](https://github.com/juniorterin/fliperOS/wiki)**. Website: **[fliperos.juniorter.in](https://fliperos.juniorter.in)** (source in [`website/`](website)). The **[Telegram group](https://t.me/fliperos15khz)** and the **[Discord server](https://discord.gg/cTmuAKZnht)** have questions, photos of cabinets and help from other users (on Discord, messages are translated between Portuguese, English, Spanish and Italian); each release is posted in both, with pictures and how the new features work.
 
-## New: FliperOS Matchmaker, online play (beta)
+## New: FliperOS Matchmaker, online play
 
 <p align="center">
   <a href="https://fliperos.juniorter.in/en/matchmaker"><img src="website/public/screenshots/anim/matchmaker-tour.webp" width="640" alt="The FliperOS Matchmaker on a 320x240 screen: the game list with ONLINE NOW, the lobby of Street Fighter II, a duel card swiped to the right, DUEL! with two fists meeting, the game copied from the other cabinet, YOU WIN 5 to 3 and an X-Men party room counting down"></a>
 </p>
-
-> [!WARNING]
-> **Beta.** The Matchmaker came in update 124 and is being tested between real cabinets now. A duel that loses sync counts nothing, and a game or emulator may still misbehave online. Tell us in the [Telegram group](https://t.me/fliperos15khz) or on [Discord](https://discord.gg/cTmuAKZnht) what worked and what didn't, with the game and the time.
 
 A frontend made for playing online with cabinets anywhere. It looks like the FliperOS frontend's list, with **ONLINE NOW** on top: the games people are playing right now, the players looking for a duel and the open parties. The cabinet is online only while it is open.
 

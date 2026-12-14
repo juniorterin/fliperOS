@@ -1,8 +1,5 @@
 <img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/anim/matchmaker-tour.webp" width="640" alt="The FliperOS Matchmaker: the game list with ONLINE NOW, a lobby, a duel card swiped to the right, DUEL!, the game copied over, the result and a party room">
 
-> [!WARNING]
-> **Beta.** The Matchmaker came in update 124 and is being tested between real cabinets now. A duel that loses sync counts nothing, and a game or emulator may still misbehave online. Tell us in the [Telegram group](https://t.me/fliperos15khz) or on [Discord](https://discord.gg/cTmuAKZnht) what worked and what didn't, with the game and the time.
-
 The **FliperOS Matchmaker** plays online with cabinets anywhere: duels by swiping cards, open parties, and the game copied from the other cabinet when you don't have it. It is a frontend of its own, with the look of the [FliperOS frontend](FliperOS-frontend.md)'s list, so the same controls work in it ([Frontend controls](Frontend-controls.md)). The cabinet is online only while the Matchmaker is open, or while you play from the frontend with the [sonar](#the-sonar) on.
 
 On the network cable at home, the [party and net play](Net-play.md) of the frontend and the [linked cabinets](Linked-cabinets.md) still work with no internet at all.

@@ -57,7 +57,7 @@ const enUS = {
       },
       {
         q: 'Can I play online with FliperOS?',
-        a: 'Yes, with the FliperOS Matchmaker, in beta since update 124: a frontend for online duels and parties between cabinets anywhere. Players looking for a fight show as cards to swipe, two fists that meet start a first-to duel with a signed record, and open parties take up to ten players. GroovyMAME and HBGroovyMAME play online with rollback, Flycast with GGPO (Naomi, Atomiswave and Dreamcast), and RetroArch with its net play cores. A cabinet without the game gets it straight from the other one.',
+        a: 'Yes, with the FliperOS Matchmaker, available since update 124: a frontend for online duels and parties between cabinets anywhere. Players looking for a fight show as cards to swipe, two fists that meet start a first-to duel with a signed record, and open parties take up to ten players. GroovyMAME and HBGroovyMAME play online with rollback, Flycast with GGPO (Naomi, Atomiswave and Dreamcast), and RetroArch with its net play cores. A cabinet without the game gets it straight from the other one.',
       },
       {
         q: 'Is FliperOS free?',
@@ -362,7 +362,7 @@ const enUS = {
     items: {
       matchmaker: {
         title: 'FliperOS Matchmaker: play online',
-        text: 'Duels and parties with cabinets anywhere, from a frontend made for it. Swipe the cards of who is looking for a fight: left passes, right sends a fist, and two fists that meet start a first-to duel. GroovyMAME and HBGroovyMAME play with rollback, Flycast with GGPO (Dreamcast too), and the game comes from the other cabinet when you don’t have it. Still in beta: tell us how it goes.',
+        text: 'Duels and parties with cabinets anywhere, from a frontend made for it. Swipe the cards of who is looking for a fight: left passes, right sends a fist, and two fists that meet start a first-to duel. GroovyMAME and HBGroovyMAME play with rollback, Flycast with GGPO (Dreamcast too), and the game comes from the other cabinet when you don’t have it.',
       },
       recomp: {
         title: 'Recomp: Neo Geo and CPS-2 in native code',
@@ -729,15 +729,11 @@ const enUS = {
     matchmaker: {
       meta: {
         title: 'FliperOS Matchmaker: online duels and parties for arcade cabinets, with rollback',
-        description: 'Play online from a CRT cabinet: swipe duel cards, first-to duels with a signed record, open parties of up to ten players, rollback in GroovyMAME and HBGroovyMAME, Flycast GGPO with Naomi, Atomiswave and Dreamcast, and the game copied from the other cabinet. In beta.',
+        description: 'Play online from a CRT cabinet: swipe duel cards, first-to duels with a signed record, open parties of up to ten players, rollback in GroovyMAME and HBGroovyMAME, Flycast GGPO with Naomi, Atomiswave and Dreamcast, and the game copied from the other cabinet.',
       },
-      kicker: 'Matchmaker · beta',
+      kicker: 'Matchmaker',
       title: 'Your cabinet, online. Find a fight.',
       intro: 'The FliperOS Matchmaker is a frontend made for playing online: the games people are playing now, the players looking for a duel, open parties, and the game copied from the other cabinet when you don’t have it. It looks like the frontend you already know, and the cabinet is online only while it is open.',
-      notice: {
-        title: 'Beta: still being tested',
-        text: 'The Matchmaker came in update 124 and is being tested between real cabinets now. Expect rough edges: a duel that loses sync counts nothing, and a game or emulator may still misbehave online. Tell us in the Telegram group what worked and what didn’t, with the game and the time, so we can fix it.',
-      },
       rows: [
         { shot: 'anim/matchmaker-tour', title: 'From the list to the duel', text: 'Open the Matchmaker and it checks the internet and the server, then shows the list. Pick a game, see who is looking for a fight, swipe a card to the right, and when the other player does the same, DUEL! The game opens on both cabinets, and the result screen shows who won. The animation runs through a whole duel and a party room.', points: ['Real Matchmaker screens', 'Fake online players'] },
         { shot: 'matchmaker/home', title: 'ONLINE NOW: where the people are', text: 'The list opens with ONLINE NOW on top: the games being played right now, with red and blue fists for the players waiting for a duel and a person for everyone online in that game. Then RECENT and every game of the page. A game someone plays that this cabinet doesn’t have shows dimmed, with a download arrow: open it, and it comes from the other cabinet.', points: ['Live counts', 'Fists = looking for a duel', 'Games you don’t have'] },

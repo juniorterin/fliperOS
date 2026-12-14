@@ -60,7 +60,7 @@ const ptBR: Messages = {
       },
       {
         q: 'Dá para jogar online com o FliperOS?',
-        a: 'Dá, com o FliperOS Matchmaker, em beta desde o update 124: um frontend para duelos e parties online entre gabinetes de qualquer lugar. Quem procura briga aparece em cartas para passar, dois punhos que se encontram começam um duelo first to com placar assinado, e as parties abertas recebem até dez jogadores. O GroovyMAME e o HBGroovyMAME jogam online com rollback, o Flycast com GGPO (Naomi, Atomiswave e Dreamcast) e o RetroArch com os cores de net play. Um gabinete sem o jogo recebe direto do outro.',
+        a: 'Dá, com o FliperOS Matchmaker, que chegou no update 124: um frontend para duelos e parties online entre gabinetes de qualquer lugar. Quem procura briga aparece em cartas para passar, dois punhos que se encontram começam um duelo first to com placar assinado, e as parties abertas recebem até dez jogadores. O GroovyMAME e o HBGroovyMAME jogam online com rollback, o Flycast com GGPO (Naomi, Atomiswave e Dreamcast) e o RetroArch com os cores de net play. Um gabinete sem o jogo recebe direto do outro.',
       },
       {
         q: 'O FliperOS é gratuito?',
@@ -363,7 +363,7 @@ const ptBR: Messages = {
     items: {
       matchmaker: {
         title: 'FliperOS Matchmaker: jogue online',
-        text: 'Duelos e parties com gabinetes de qualquer lugar, num frontend feito para isso. Passe as cartas de quem procura briga: esquerda passa, direita manda um punho, e dois punhos que se encontram começam um duelo first to. O GroovyMAME e o HBGroovyMAME jogam com rollback, o Flycast com GGPO (Dreamcast também), e o jogo vem do outro gabinete quando você não tem. Ainda em beta: conte como foi.',
+        text: 'Duelos e parties com gabinetes de qualquer lugar, num frontend feito para isso. Passe as cartas de quem procura briga: esquerda passa, direita manda um punho, e dois punhos que se encontram começam um duelo first to. O GroovyMAME e o HBGroovyMAME jogam com rollback, o Flycast com GGPO (Dreamcast também), e o jogo vem do outro gabinete quando você não tem.',
       },
       recomp: {
         title: 'Recomp: Neo Geo e CPS-2 em código nativo',
@@ -730,15 +730,11 @@ const ptBR: Messages = {
     matchmaker: {
       meta: {
         title: 'FliperOS Matchmaker: duelos e parties online para gabinetes de fliperama, com rollback',
-        description: 'Jogue online num gabinete com CRT: cartas de duelo para passar, duelos first to com placar assinado, parties abertas de até dez jogadores, rollback no GroovyMAME e no HBGroovyMAME, GGPO do Flycast com Naomi, Atomiswave e Dreamcast, e o jogo copiado do outro gabinete. Em beta.',
+        description: 'Jogue online num gabinete com CRT: cartas de duelo para passar, duelos first to com placar assinado, parties abertas de até dez jogadores, rollback no GroovyMAME e no HBGroovyMAME, GGPO do Flycast com Naomi, Atomiswave e Dreamcast, e o jogo copiado do outro gabinete.',
       },
-      kicker: 'Matchmaker · beta',
+      kicker: 'Matchmaker',
       title: 'Seu gabinete online. Ache uma briga.',
       intro: 'O FliperOS Matchmaker é um frontend feito para jogar online: os jogos que o pessoal está jogando agora, quem procura duelo, as parties abertas, e o jogo copiado do outro gabinete quando você não tem. Ele tem a cara do frontend que você já conhece, e o gabinete só fica online com ele aberto.',
-      notice: {
-        title: 'Beta: ainda em teste',
-        text: 'O Matchmaker chegou no update 124 e está sendo testado entre gabinetes de verdade agora. Espere arestas: um duelo que perde a sincronia não conta nada, e algum jogo ou emulador ainda pode se comportar mal online. Conte no grupo do Telegram o que funcionou e o que não, com o jogo e o horário, para a gente corrigir.',
-      },
       rows: [
         { shot: 'anim/matchmaker-tour', title: 'Da lista ao duelo', text: 'Abra o Matchmaker e ele confere a internet e o servidor, depois mostra a lista. Escolha um jogo, veja quem procura briga, passe uma carta para a direita e, quando o outro jogador fizer o mesmo, DUEL! O jogo abre nos dois gabinetes, e a tela do resultado mostra quem ganhou. A animação passa por um duelo inteiro e por uma sala de party.', points: ['Telas reais do Matchmaker', 'Jogadores online de mentira'] },
         { shot: 'matchmaker/home', title: 'ONLINE NOW: onde está o pessoal', text: 'A lista abre com o ONLINE NOW no alto: os jogos sendo jogados agora, com punhos vermelho e azul para quem espera um duelo e uma pessoa para cada um online naquele jogo. Depois vêm o RECENT e todos os jogos da página. Um jogo que alguém joga e este gabinete não tem aparece apagado, com uma seta de download: abra, e ele vem do outro gabinete.', points: ['Contagem ao vivo', 'Punhos = procurando duelo', 'Jogos que você não tem'] },

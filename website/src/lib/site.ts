@@ -120,7 +120,7 @@ export const FRONTEND_VIDEOS: { id: 'frontend' | 'transitions'; video: string; c
 // O carrossel do hero: poucas telas, as que mais mostram.
 export const HERO_SHOTS = [
   'anim/frontend-list',
-  // O Matchmaker (beta): a carta arrastada para a direita e o DUEL!
+  // O Matchmaker: a carta arrastada para a direita e o DUEL!
   'anim/matchmaker-duel',
   // O menu do jogo num jogo de link e de party, e a pagina "+": o frontend de verdade
   // com a rede de mentira (tools/video/frontend_motion.py). Logo depois da primeira.
@@ -156,7 +156,7 @@ export type HighlightId =
   | 'rollback' | 'recomp' | 'themes' | 'nas' | 'onecable' | 'packages';
 export const HIGHLIGHT_WIDE: HighlightId[] = ['matchmaker'];
 export const HOME_HIGHLIGHTS: { id: HighlightId; page: PageSlug; shot: string; extra?: string; since?: string; beta?: boolean }[] = [
-  { id: 'matchmaker', page: 'matchmaker', shot: 'anim/matchmaker-tour', since: '0.31', beta: true },
+  { id: 'matchmaker', page: 'matchmaker', shot: 'anim/matchmaker-tour', since: '0.31' },
   // Os mais novos primeiro, depois dos que já estavam.
   { id: 'recomp', page: 'recomp', shot: 'recomp/neogeo-launcher' },
   { id: 'rollback', page: 'matchmaker', shot: 'anim/matchmaker-duel', since: '0.31' },

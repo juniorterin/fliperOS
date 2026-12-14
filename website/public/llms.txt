@@ -56,7 +56,7 @@ The current version is 0.33, with the system updates up to 155. Each version is 
 - Web panel at http://fliperos.local: pick a game and play it on the tube, watch the cabinet live, put the live screen (with sound) and the marquee in OBS, the controller on the stream as an OBS Browser Source, change colour and interlace settings while playing, upload games, BIOS and artwork, filter a MAME romset, check the system (video mode, modeline, temperatures, logs), preview the marquee without hardware, open a terminal, and run the whole Setup.
 - Linked cabinets on the local network: the four-cabinet Street Fighter tournament, races of up to eight, Model 2/3 link games.
 - Party play on the local network: GroovyMAME (every MAME game, up to 10 players, lockstep), Flycast (Naomi, Naomi 2, Atomiswave, GGPO), RetroArch net play cores and Dolphin.
-- FliperOS Matchmaker (online, beta): duel cards to swipe, first-to duels (FT3 to FT15) with a record signed by the server, open parties of up to ten, rollback, a WireGuard tunnel per match, FairPlay (same build, no cheats or save states), the game copied from the other cabinet when you don't have it, a NICK#tag kept in the cloud backup.
+- FliperOS Matchmaker (online): duel cards to swipe, first-to duels (FT3 to FT15) with a record signed by the server, open parties of up to ten, rollback, a WireGuard tunnel per match, FairPlay (same build, no cheats or save states), the game copied from the other cabinet when you don't have it, a NICK#tag kept in the cloud backup.
 - Lab mode: a temporary internet address to the web panel for remote help. Cloud backup of settings and saves. An anonymous daily usage report that can be turned off.
 
 ## Cabinet hardware
@@ -78,7 +78,7 @@ The current version is 0.33, with the system updates up to 155. Each version is 
 - [Emulators](https://fliperos.juniorter.in/en/emulators): every emulator and system
 - [Neo Geo Launcher](https://fliperos.juniorter.in/en/recomp): Neo Geo games recompiled to native code
 - [Linked cabinets and net play](https://fliperos.juniorter.in/en/link): link games and local parties
-- [Matchmaker](https://fliperos.juniorter.in/en/matchmaker): online play, beta
+- [Matchmaker](https://fliperos.juniorter.in/en/matchmaker): online play
 - [Hardware](https://fliperos.juniorter.in/en/hardware): DIY cabinet hardware
 - [Install and updates](https://fliperos.juniorter.in/en/install): from the ISO to the first game
 - [Controls and light gun](https://fliperos.juniorter.in/en/controls): controllers, GunCon 2, wheels
@@ -147,7 +147,7 @@ Network:
 
 - [Web panel](https://github.com/juniorterin/fliperOS/wiki/Web-panel): every page of the panel, with [Frontend](https://github.com/juniorterin/fliperOS/wiki/Web-panel-Frontend), [Live](https://github.com/juniorterin/fliperOS/wiki/Web-panel-Live), [Library](https://github.com/juniorterin/fliperOS/wiki/Web-panel-Library) and [System](https://github.com/juniorterin/fliperOS/wiki/Web-panel-System)
 - [Controller on the stream](https://github.com/juniorterin/fliperOS/wiki/Controller-overlay): the OBS input display and its CSS
-- [Linked cabinets](https://github.com/juniorterin/fliperOS/wiki/Linked-cabinets), [Party and net play](https://github.com/juniorterin/fliperOS/wiki/Net-play), [Matchmaker (online, beta)](https://github.com/juniorterin/fliperOS/wiki/Matchmaker)
+- [Linked cabinets](https://github.com/juniorterin/fliperOS/wiki/Linked-cabinets), [Party and net play](https://github.com/juniorterin/fliperOS/wiki/Net-play), [Matchmaker (online)](https://github.com/juniorterin/fliperOS/wiki/Matchmaker)
 
 ## Optional
 
