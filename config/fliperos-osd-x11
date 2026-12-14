@@ -29,8 +29,16 @@ papel da camada nesses casos:
     gabinete de usuario em 2026-11-28).
 
 Com uma camada viva (um jogo em OpenGL ou Vulkan neste X), fica escondido e nao
-grava nada: a OSD e o flash sao dela. Sai junto com o X (a conexao cai) ou com o
-xinit.
+grava nada: a OSD e o flash sao dela. Mas a camada so desenha quando o jogo troca
+o quadro, e um programa que so troca quando a imagem dele muda (o Copperline: numa
+tela parada ele guarda o ultimo quadro) mostrava a OSD segundos depois, ou nunca.
+Entao, a cada mudanca do arquivo da OSD (abrir, cada desenho, fechar), e de novo
+FOLLOW s depois, este programa pede ao X um Expose para a janela do jogo (Poker):
+o programa redesenha, e a camada poe a OSD de agora. E com o FPS da camada parado
+ha STILL s (a imagem parada), um Expose a cada STILL s: ela segue gravando, e a OSD
+continua com ela, sem este programa tomar o lugar (o menu fechava quando o jogo
+voltava a desenhar, com outro pid no arquivo do FPS). Sai junto com o X (a conexao
+cai) ou com o xinit.
 
     fliperos-osd-x11
 
@@ -58,6 +66,10 @@ FPS_FRESH = 3.0
 BEAT = 1.0
 POLL = 0.04
 RAISE = 1.0
+# O Expose de novo depois de uma mudanca da OSD (o jogo pode ter trocado o quadro
+# no meio de uma gravacao dela), e o FPS parado que pede um Expose (ver o comeco).
+FOLLOW = 0.15
+STILL = 1.5
 
 
 def fps_path():
@@ -125,6 +137,48 @@ def read_screen(path):
     if again != seq or len(pixels) < WIDTH * HEIGHT * 4:
         return None
     return seq, True, pixels
+
+
+def read_head(path):
+    """O que muda no arquivo da OSD a cada desenho, abertura ou fechamento:
+    (inode, seq, visivel); None sem ele ou com outro formato."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(HEADER.size)
+            inode = os.fstat(f.fileno()).st_ino
+    except OSError:
+        return None
+    if len(head) < HEADER.size:
+        return None
+    magic, seq, visible, _, _ = HEADER.unpack(head)
+    return (inode, seq, visible) if magic == MAGIC else None
+
+
+def fps_age(path, now):
+    """Ha quantos segundos o FPS foi gravado (None sem o arquivo)."""
+    try:
+        return now - os.path.getmtime(path)
+    except (OSError, TypeError):
+        return None
+
+
+class Poker:
+    """Quando pedir o Expose para o jogo, com a camada viva (ver o comeco): na
+    mudanca do arquivo da OSD, FOLLOW s depois dela, e a cada STILL s com o FPS
+    parado ha mais de STILL s."""
+
+    def __init__(self):
+        self.head, self.follow, self.last = None, 0.0, 0.0
+
+    def due(self, now, head, age):
+        if head != self.head:
+            self.head, self.follow = head, now + FOLLOW
+        elif self.follow and now >= self.follow:
+            self.follow = 0.0
+        elif age is None or age <= STILL or now - self.last < STILL:
+            return False
+        self.last = now
+        return True
 
 
 def to_bgrx(rgba):
@@ -392,6 +446,12 @@ class Overlay:
         x11.XStoreName(self.dpy, self.flash_win, b"fliperos-gun-flash")
         ext.XShapeCombineRectangles(self.dpy, self.flash_win, SHAPE_INPUT, 0, 0, None, 0, SHAPE_SET, 0)
         self.flash_level = 0.0
+        # O Expose para o jogo (poke): 1x1 no canto (fora do vidro no tubo), sem
+        # fundo, entao o X nao pinta nada nela.
+        attrs = XSetWindowAttributes(override_redirect=1)
+        self.poke_win = x11.XCreateWindow(self.dpy, self.root, 0, 0, 1, 1, 0, 0, INPUT_OUTPUT, None,
+                                          CW_OVERRIDE_REDIRECT, ctypes.byref(attrs))
+        x11.XStoreName(self.dpy, self.poke_win, b"fliperos-osd-poke")
 
     def root_size(self):
         """A tela de agora (muda a cada modo do Switchres ou xrandr --scale)."""
@@ -485,6 +545,14 @@ class Overlay:
             self.x11.XFlush(self.dpy)
             self.mapped = False
 
+    def poke(self):
+        """O Expose para a janela que esta no canto (0, 0), o jogo: a janela de
+        1x1 posta e tirada (como o xrefresh -none). O programa redesenha e troca
+        o quadro (o winit do Copperline pede o desenho no Expose)."""
+        self.x11.XMapRaised(self.dpy, self.poke_win)
+        self.x11.XUnmapWindow(self.dpy, self.poke_win)
+        self.x11.XFlush(self.dpy)
+
 
 def main():
     try:
@@ -502,6 +570,7 @@ def main():
     except ValueError:
         hz = 60.0
     gun = GunFlash(hz)
+    poker = Poker()
     shown_seq, shown_size, last_beat, last_raise = None, None, 0.0, 0.0
     while True:
         # O X caindo, o Xlib fecha o programa; o xinit saindo, sai aqui.
@@ -515,7 +584,10 @@ def main():
             gun.close()
             overlay.flash(0.0)
             shown_seq = None
-            time.sleep(0.5)
+            # O jogo troca o quadro quando a OSD muda (ver o comeco).
+            if poker.due(now, read_head(screen), fps_age(fps, now)):
+                overlay.poke()
+            time.sleep(POLL)
             continue
         if now - last_beat >= BEAT:
             write_beat(fps, own_pid, app)

@@ -18,9 +18,14 @@
 # tamanho da tela inteira faz o SDL e o openbox abrirem a tela cheia nela toda, nao
 # so no pedaco que o tubo mostra (como o --crop do fliperos-x11-client).
 #
+# A OSD (config/fliperos-osd) e esticada na tela inteira pela camada: com linhas
+# escondidas, $XDG_RUNTIME_DIR/fliperos-visible diz a ela a faixa que o tubo mostra,
+# "PID X0 Y0 X1 Y1" em fracoes da tela (o pid deste, enquanto o programa roda), e o
+# menu fica so nela.
+#
 # A tela volta ao normal quando o programa sai; o codigo de saida e o dele.
 
-out=
+out= mark=
 read -r w h < <(xrandr --current 2> /dev/null | sed -n 's/.* current \([0-9]*\) x \([0-9]*\),.*/\1 \2/p')
 if [[ $w =~ ^[0-9]+$ && $h =~ ^[0-9]+$ ]] && ((h > 0 && h <= 300 && w > h)); then
   # A saida ligada com um modo (VGA-1 connected primary 640x288+0+0 ...).
@@ -34,23 +39,33 @@ if [[ -n $out ]]; then
   fi
   # A conta: o 4:3 de LxA (2 x linhas) vai para as linhas top..end; a tela tem a
   # altura que poe o meio dele ali, e um deslocamento (c) para baixo quando a parte
-  # visivel fica acima do meio do modo. Imprime "TELA TRANSFORM".
-  read -r screen transform < <(awk -v w="$w" -v h="$h" -v top="$top" -v end="$end" 'BEGIN {
+  # visivel fica acima do meio do modo. Imprime "TELA TRANSFORM Y0 Y1", com a faixa
+  # das linhas visiveis em fracoes da altura da tela.
+  read -r screen transform y0 y1 < <(awk -v w="$w" -v h="$h" -v top="$top" -v end="$end" 'BEGIN {
     pw = int(h * 8 / 3); ph = h * 2
     sx = pw / w; sy = ph / (end - top)
     c = sy * (h - end - top); if (c < 0) c = 0
-    printf "%dx%d %.6f,0,0,0,%.6f,%.6f,0,0,1\n", pw, int(ph + 2 * (top * sy + c) + 0.5), sx, sy, c }')
+    H = int(ph + 2 * (top * sy + c) + 0.5)
+    printf "%dx%d %.6f,0,0,0,%.6f,%.6f,0,0,1 %.4f %.4f\n", pw, H, sx, sy, c, (top * sy + c) / H, (end * sy + c) / H }')
   if xrandr --fb "$screen" --output "$out" --transform "$transform" --filter bilinear 2> /dev/null; then
     # Os milimetros a 96 dpi (o tubo nao diz o tamanho dele).
     monitor=$(awk -v s="$screen" 'BEGIN { split(s, d, "x")
       printf "%d/%dx%d/%d+0+0", d[1], d[1] * 25.4 / 96 + 0.5, d[2], d[2] * 25.4 / 96 + 0.5 }')
     xrandr --setmonitor fliperos-crt43 "$monitor" "$out" 2> /dev/null || true
+    if ((top > 0 || end < h)) && [[ -n ${XDG_RUNTIME_DIR:-} ]]; then
+      mark=$XDG_RUNTIME_DIR/fliperos-visible
+      { printf '%d 0 %s 1 %s\n' "$$" "$y0" "$y1" > "$mark.$$" && mv -f "$mark.$$" "$mark"; } 2> /dev/null || mark=
+    fi
   else
     out=
   fi
 fi
 "$@"
 rc=$?
+# O aviso so se ainda e deste (outro programa pode ter posto o dele depois).
+if [[ -n $mark ]] && read -r owner _ < "$mark" 2> /dev/null && [[ $owner == "$$" ]]; then
+  rm -f "$mark"
+fi
 if [[ -n $out ]]; then
   xrandr --delmonitor fliperos-crt43 2> /dev/null
   xrandr --fb "${w}x$h" --output "$out" --transform none 2> /dev/null

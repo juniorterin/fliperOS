@@ -4182,12 +4182,15 @@ class Crt43Tests(unittest.TestCase):
               'HDMI-1 disconnected primary (normal left inverted right x axis y axis)\n'
               'VGA-1 connected %s+0+0 (normal left inverted right x axis y axis) 0mm x 0mm\n')
 
-    def run_crt43(self, tmp, mode, visible=None, rc=0):
+    def run_crt43(self, tmp, mode, visible=None, rc=0, program='', runtime=True):
         """Roda o fliperos-crt43 num X de mentira no MODO (640x288): devolve (o resultado, as chamadas do xrandr
-        que mudam a tela)."""
+        que mudam a tela). O programa escreve "ran" e o aviso da faixa para a OSD, se houver
+        ($XDG_RUNTIME_DIR/fliperos-visible, em TMP/run; runtime=False: sem a variavel); program: o que ele faz
+        antes de sair."""
         tmp = Path(tmp)
         bin_dir = tmp / 'bin'
         bin_dir.mkdir(exist_ok=True)
+        (tmp / 'run').mkdir(exist_ok=True)
         w, h = mode.split('x')
         (tmp / 'current').write_text(self.XRANDR % ('%s x %s' % (w, h), mode))
         log = tmp / 'xrandr.log'
@@ -4196,11 +4199,14 @@ class Crt43Tests(unittest.TestCase):
         xrandr.write_text('#!/bin/sh\nif [ "$1" = --current ]; then cat "%s"; exit 0; fi\necho "$*" >> "%s"\n'
                           % (tmp / 'current', log))
         xrandr.chmod(0o755)
-        env = dict(os.environ, PATH='%s:%s' % (bin_dir, os.environ['PATH']))
+        env = dict(os.environ, PATH='%s:%s' % (bin_dir, os.environ['PATH']), XDG_RUNTIME_DIR=str(tmp / 'run'))
+        if not runtime:
+            env.pop('XDG_RUNTIME_DIR')
         env.pop('FLIPEROS_CRT43_VISIBLE', None)
         if visible is not None:
             env['FLIPEROS_CRT43_VISIBLE'] = visible
-        run = subprocess.run(['bash', str(ROOT / 'config/fliperos-crt43'), 'sh', '-c', 'echo ran; exit %d' % rc],
+        script = 'echo ran; cat "$XDG_RUNTIME_DIR/fliperos-visible" 2> /dev/null; %s exit %d' % (program, rc)
+        run = subprocess.run(['bash', str(ROOT / 'config/fliperos-crt43'), 'sh', '-c', script],
                              env=env, capture_output=True, text=True, timeout=30)
         return run, log.read_text().splitlines()
 
@@ -4233,6 +4239,33 @@ class Crt43Tests(unittest.TestCase):
             self.assertEqual(calls[0], '--fb 768x%d --output VGA-1 --transform 1.200000,0,0,0,%.6f,%.6f,0,0,1 '
                                        '--filter bilinear' % (height, sy, c))
             self.assertAlmostEqual(((height - 576) / 2 - c) / sy, 10, delta=0.1)
+
+    def test_the_osd_learns_the_band_the_glass_shows(self):
+        # A camada estica a OSD na tela inteira (768x795): sem o aviso, o menu ia ate as linhas que o tubo
+        # esconde (no gabinete, o Quit e os botoes Save/Back sumiam embaixo). Enquanto o programa roda, a faixa
+        # visivel em fracoes da tela, com o pid deste; ao sair, o aviso some.
+        with tempfile.TemporaryDirectory() as tmp:
+            mark = Path(tmp) / 'run' / 'fliperos-visible'
+            # As linhas 41 e 257 do tubo sao as 109,3 e 685,3 da tela de 795.
+            run, _ = self.run_crt43(tmp, '640x288', '41:257')
+            self.assertRegex(run.stdout, r'\Aran\n\d+ 0 0\.1375 1 0\.8621\n\Z')
+            self.assertFalse(mark.exists())
+            self.assertEqual(sorted(p.name for p in (Path(tmp) / 'run').iterdir()), [])
+            # O 4:3 no meio da tela mais alta (10:200): a faixa e o meio dela.
+            run, _ = self.run_crt43(tmp, '640x288', '10:200')
+            fields = run.stdout.split()
+            self.assertEqual((fields[2], fields[4]), ('0', '1'))
+            self.assertAlmostEqual(float(fields[3]), 267 / 1110, delta=0.0005)
+            self.assertAlmostEqual(float(fields[5]), (267 + 576) / 1110, delta=0.0005)
+            # Sem linhas escondidas, sem $XDG_RUNTIME_DIR ou fora do tubo: nenhum aviso.
+            for visible, runtime, mode in ((None, True, '640x288'), ('0:288', True, '640x288'),
+                                           ('41:257', False, '640x288'), ('41:257', True, '640x480')):
+                run, _ = self.run_crt43(tmp, mode, visible, runtime=runtime)
+                self.assertEqual((run.returncode, run.stdout), (0, 'ran\n'), (visible, runtime, mode))
+            # O aviso de outro programa, posto enquanto este rodava, fica.
+            run, _ = self.run_crt43(tmp, '640x288', '41:257',
+                                    program='echo "4194001 0 0 1 1" > "$XDG_RUNTIME_DIR/fliperos-visible";')
+            self.assertEqual(mark.read_text(), '4194001 0 0 1 1\n')
 
     def test_a_wrong_range_takes_the_whole_mode(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -11825,6 +11858,143 @@ class OsdX11Tests(unittest.TestCase):
             self.assertEqual(m.read_screen(str(path)), (10, False, b''))
             path.write_bytes(m.HEADER.pack(0, 10, 1, m.WIDTH, m.HEIGHT) + pixels)
             self.assertIsNone(m.read_screen(str(path)))
+
+    def test_pokes_the_game_when_the_osd_changes_with_the_layer_alive(self):
+        # O Copperline so troca o quadro quando a imagem dele muda: a OSD da camada aparecia segundos depois (no
+        # gabinete, 1,7 s para o cursor andar numa tela de jogo quase parada) ou nunca. Com a camada viva, um Expose
+        # para o jogo a cada mudanca do arquivo da OSD e FOLLOW s depois; e um a cada STILL s com o FPS parado, para
+        # a camada seguir viva (sem este programa tomar o lugar dela).
+        m = self.m
+        poker, fresh = m.Poker(), 0.5
+        self.assertFalse(poker.due(100.0, None, fresh))                    # sem OSD, o jogo desenhando
+        self.assertTrue(poker.due(100.0, (7, 10, 1), fresh))               # abriu
+        self.assertFalse(poker.due(100.04, (7, 10, 1), fresh))
+        self.assertTrue(poker.due(100.0 + m.FOLLOW, (7, 10, 1), fresh))    # de novo, um pouco depois
+        self.assertFalse(poker.due(100.5, (7, 10, 1), fresh))
+        self.assertTrue(poker.due(101.0, (7, 12, 1), fresh))               # um desenho novo
+        self.assertTrue(poker.due(101.04, (7, 13, 1), fresh))              # (no meio de uma gravacao tambem)
+        self.assertTrue(poker.due(102.0, (7, 14, 0), fresh))               # o aviso de fechar
+        self.assertTrue(poker.due(102.04, None, fresh))                    # o arquivo some
+        self.assertTrue(poker.due(102.04 + m.FOLLOW, None, fresh))
+        # A imagem parada: um Expose a cada STILL s enquanto a camada nao grava de novo.
+        self.assertFalse(poker.due(103.0, None, m.STILL))
+        self.assertTrue(poker.due(104.0, None, m.STILL + 0.1))
+        self.assertFalse(poker.due(104.0 + m.STILL / 2, None, m.STILL + 0.5))
+        self.assertTrue(poker.due(104.0 + m.STILL, None, m.STILL + 0.1))
+        self.assertFalse(poker.due(108.0, None, None))                     # sem o arquivo do FPS
+        # O cabecalho do arquivo (inode, seq, visivel) e a idade do FPS.
+        with tempfile.TemporaryDirectory() as tmp:
+            path, fps = Path(tmp) / 'screen', Path(tmp) / 'fps'
+            self.assertIsNone(m.read_head(str(path)))
+            path.write_bytes(m.HEADER.pack(m.MAGIC, 8, 1, m.WIDTH, m.HEIGHT))
+            self.assertEqual(m.read_head(str(path)), (path.stat().st_ino, 8, 1))
+            for data in (m.HEADER.pack(0, 8, 1, m.WIDTH, m.HEIGHT), b'FO'):
+                path.write_bytes(data)
+                self.assertIsNone(m.read_head(str(path)))
+            self.assertIsNone(m.fps_age(str(fps), time.time()))
+            self.assertIsNone(m.fps_age(None, time.time()))
+            fps.write_text('1 2.0 x - 0\n')
+            os.utime(fps, (1000, 1000))
+            self.assertEqual(m.fps_age(str(fps), 1002.5), 2.5)
+
+        # O Expose: a janela de 1x1 no canto, sem fundo, posta e tirada; o laco a usa com a camada viva.
+        class FakeX:
+            def __init__(self):
+                self.calls = []
+
+            def __getattr__(self, name):
+                return lambda *args: self.calls.append((name,) + args[1:]) or 1
+
+        o = object.__new__(m.Overlay)
+        o.x11, o.dpy, o.poke_win = FakeX(), None, 5
+        o.poke()
+        self.assertEqual(o.x11.calls, [('XMapRaised', 5), ('XUnmapWindow', 5), ('XFlush',)])
+        source = (ROOT / 'config/fliperos-osd-x11').read_text()
+        self.assertIn('self.poke_win = x11.XCreateWindow(self.dpy, self.root, 0, 0, 1, 1, 0, 0, INPUT_OUTPUT, None,\n'
+                      '                                          CW_OVERRIDE_REDIRECT, ctypes.byref(attrs))', source)
+        self.assertIn('            if poker.due(now, read_head(screen), fps_age(fps, now)):\n'
+                      '                overlay.poke()\n            time.sleep(POLL)\n            continue\n', source)
+        # As camadas procuram o arquivo a cada quadro: o primeiro quadro depois do Expose ja traz a OSD.
+        for layer in ('fliperos-deflicker.c', 'fliperos-vkfps.c'):
+            text = (ROOT / 'config' / layer).read_text()
+            body = text[text.index('static int osd_visible(void)'):]
+            body = body[:body.index('\n}\n')]
+            self.assertNotIn('% 15', body, layer)
+            self.assertIn('int have = !stat(', body, layer)
+
+    @unittest.skipUnless(shutil.which('Xvfb'), 'sem Xvfb')
+    def test_the_game_window_gets_an_expose_when_the_osd_changes_in_xvfb(self):
+        # De verdade, num Xvfb: uma janela de jogo na tela toda, uma camada viva (o FPS gravado por este processo),
+        # e o fliperos-osd-x11 rodando. O jogo recebe Expose quando o arquivo da OSD aparece e quando o FPS para, e
+        # nenhum com o FPS em dia e a OSD fechada.
+        import ctypes
+        m = self.m
+        x11 = ctypes.CDLL('libX11.so.6')
+        vp, ul, i, ui = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_uint
+        x11.XOpenDisplay.restype, x11.XOpenDisplay.argtypes = vp, [ctypes.c_char_p]
+        x11.XDefaultRootWindow.restype, x11.XDefaultRootWindow.argtypes = ul, [vp]
+        x11.XCreateSimpleWindow.restype = ul
+        x11.XCreateSimpleWindow.argtypes = [vp, ul, i, i, ui, ui, ui, ul, ul]
+        x11.XSelectInput.argtypes = [vp, ul, ctypes.c_long]
+        x11.XMapWindow.argtypes = [vp, ul]
+        x11.XSync.argtypes = [vp, i]
+        x11.XPending.restype, x11.XPending.argtypes = i, [vp]
+        x11.XNextEvent.argtypes = [vp, vp]
+        x11.XCloseDisplay.argtypes = [vp]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            read_fd, write_fd = os.pipe()
+            xvfb = subprocess.Popen(['Xvfb', '-displayfd', str(write_fd), '-screen', '0', '320x240x24', '-nolisten',
+                                     'tcp'], pass_fds=(write_fd,), stderr=subprocess.DEVNULL)
+            os.close(write_fd)
+            osd = None
+            try:
+                display = ':' + os.read(read_fd, 16).decode().strip()
+                os.close(read_fd)
+                dpy = x11.XOpenDisplay(display.encode())
+                self.assertTrue(dpy)
+                game = x11.XCreateSimpleWindow(dpy, x11.XDefaultRootWindow(dpy), 0, 0, 320, 240, 0, 0, 0)
+                x11.XSelectInput(dpy, game, m.EXPOSURE_MASK)
+                x11.XMapWindow(dpy, game)
+                x11.XSync(dpy, 0)
+                event = ctypes.create_string_buffer(m.XEVENT_SIZE)
+
+                def exposes(seconds):
+                    count, end = 0, time.time() + seconds
+                    while time.time() < end:
+                        while x11.XPending(dpy):
+                            x11.XNextEvent(dpy, ctypes.addressof(event))
+                            count += struct.unpack_from('i', event, 0)[0] == m.EXPOSE
+                        time.sleep(0.01)
+                    return count
+
+                fps, osd_dir = tmp / 'fps', tmp / 'osd'
+                osd_dir.mkdir()
+                fps.write_text('%d 49.9 copperline - 0\n' % os.getpid())
+                # O pid do "xinit": outro processo vivo (o Xvfb), nao o que grava o FPS.
+                env = dict(os.environ, DISPLAY=display, FLIPEROS_GAME_PID=str(xvfb.pid), FLIPEROS_FPS_FILE=str(fps),
+                           FLIPEROS_OSD_DIR=str(osd_dir), FLIPEROS_CONF='/dev/null', FLIPEROS_GUN_DEVICES='')
+                osd = subprocess.Popen(['python3', str(ROOT / 'config/fliperos-osd-x11')], env=env)
+                exposes(0.6)   # o mapa da janela do jogo
+                fps.touch()
+                self.assertEqual(exposes(0.5), 0)
+                # O FPS parado ha mais de STILL s (e menos que os 3 s da camada viva): Expose sem a OSD.
+                stale = time.time() - m.STILL - 0.1
+                os.utime(fps, (stale, stale))
+                self.assertGreaterEqual(exposes(0.5), 1)
+                # A OSD abre: Expose na hora.
+                fps.touch()
+                exposes(0.2)
+                screen = osd_dir / 'screen'
+                screen.write_bytes(m.HEADER.pack(m.MAGIC, 8, 1, m.WIDTH, m.HEIGHT) + bytes(m.WIDTH * m.HEIGHT * 4))
+                self.assertGreaterEqual(exposes(0.5), 1)
+                x11.XCloseDisplay(dpy)
+            finally:
+                if osd:
+                    osd.terminate()
+                    osd.wait(timeout=10)
+                xvfb.terminate()
+                xvfb.wait(timeout=10)
 
     def test_scales_and_cuts_the_transparent_part(self):
         m = self.m
@@ -32574,6 +32744,72 @@ class OsdTests(unittest.TestCase):
         self.assertGreaterEqual(box.left, 40 - 1)
         self.assertLessEqual(box.right, 280 + 1)
         self.assertGreater(full.get_bounding_rect().width, box.width)
+
+    def test_the_band_the_tube_shows_comes_from_a_live_program(self):
+        # O fliperos-crt43 (o Amiga no tubo) diz em $XDG_RUNTIME_DIR a faixa da tela que o tubo mostra,
+        # "PID X0 Y0 X1 Y1", enquanto o pid dele vive.
+        osd = self.osd
+        run_user = Path(self.tmp.name) / 'run-visible'
+        (run_user / '1000').mkdir(parents=True)
+        mark = run_user / '1000' / osd.VISIBLE_MARK
+        old = osd.RUN_USER
+        osd.RUN_USER = str(run_user)
+        try:
+            self.assertIsNone(osd.visible_area({'uid': 1000}))
+            mark.write_text('%d 0 0.1375 1 0.8621\n' % os.getpid())
+            self.assertEqual(osd.visible_area({'uid': 1000}), (0.0, 0.1375, 1.0, 0.8621))
+            # Fora de 0 a 1: o limite.
+            mark.write_text('%d -1 0.1 2 0.9\n' % os.getpid())
+            self.assertEqual(osd.visible_area({'uid': 1000}), (0.0, 0.1, 1.0, 0.9))
+            # O programa ja fechou, a tela toda, uma faixa estreita demais ou o arquivo estragado: a tela toda.
+            for text in ('4194000 0 0.1375 1 0.8621\n', '%d 0 0 1 1\n' % os.getpid(),
+                         '%d 0 0.5 1 0.6\n' % os.getpid(), '%d 0 0.1 1\n' % os.getpid(),
+                         '%d 0 0.1 1 0.9 5\n' % os.getpid(), 'x 0 0.1 1 0.9\n', '\n'):
+                mark.write_text(text)
+                self.assertIsNone(osd.visible_area({'uid': 1000}), text)
+            self.assertIsNone(osd.visible_area(None))
+        finally:
+            osd.RUN_USER = old
+
+    def test_painter_draws_only_in_the_band_the_tube_shows(self):
+        # No gabinete, o tubo acertado para 60 Hz so mostra as linhas 41 a 256 do 640x288 do Amiga, as 109 a 685
+        # da tela de 768x795 do fliperos-crt43, onde a camada estica a OSD: o menu ia ate o pe da imagem, e o Quit e
+        # os botoes Save/Back sumiam embaixo do vidro. Com a faixa, tudo fica nas linhas 33 a 206 da imagem de 240,
+        # cada linha do desenho numa da imagem (a camada aumenta a imagem: nenhuma e pulada).
+        if not importlib.util.find_spec('pygame'):
+            self.skipTest('pygame')
+        os.environ['SDL_VIDEODRIVER'] = 'dummy'
+        osd = self.osd
+        osd.GUI = str(ROOT / 'fliperos-setup/gui')
+        painter = osd.Painter()
+        mode = {'clock': 12480, 'h': [640, 659, 718, 800], 'v': [288, 292, 295, 313], 'interlace': False}
+        band = (0.0, 0.1375, 1.0, 0.8621)
+        for page in ('main', 'config'):
+            menu, _ = self.menu(mode=mode)
+            if page == 'config':
+                menu.open_page('config')
+            full = painter.rgba(menu)
+            menu.visible_area = band
+            inside = painter.rgba(menu)
+            alpha = lambda rgba, y: any(rgba[(y * 320 + x) * 4 + 3] for x in range(320))
+            rows = [y for y in range(240) if alpha(inside, y)]
+            self.assertTrue(rows, page)
+            self.assertGreaterEqual(min(rows), 33, page)
+            self.assertLessEqual(max(rows), 206, page)
+            # Sem a faixa o menu passava dela (e o que o tubo escondia).
+            self.assertGreater(max(y for y in range(240) if alpha(full, y)), 206, page)
+            self.assertEqual((painter.crop, painter.visible), (False, band))
+        self.assertEqual([round(240 * band[1]), round(240 * (band[3] - band[1]))], [33, 174])
+        # O 16:9 crop e a faixa juntos: as duas partes.
+        menu, _ = self.menu(mode=mode)
+        menu.crop_running, menu.visible_area = True, band
+        both = painter.rgba(menu)
+        cols = [x for x in range(320) if any(both[(y * 320 + x) * 4 + 3] for y in range(240))]
+        rows = [y for y in range(240) if any(both[(y * 320 + x) * 4 + 3] for x in range(320))]
+        self.assertGreaterEqual(min(cols), 40 - 1)
+        self.assertLessEqual(max(cols), 280)
+        self.assertGreaterEqual(min(rows), 33)
+        self.assertLessEqual(max(rows), 206)
 
     def test_a_custom_game_without_keys_opens_the_controller_configuration(self):
         # O .key quase nunca vem pronto (a pessoa o faz pela OSD): um jogo

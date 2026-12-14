@@ -953,33 +953,33 @@ static void osd_refuse(void)
     }
 }
 
-/* osd_visible: a OSD esta aberta? O arquivo e procurado a cada 15 quadros;
- * com ele aberto, o aviso de fechar vale no quadro seguinte. */
+/* osd_visible: a OSD esta aberta? O arquivo e procurado a cada quadro (um stat):
+ * um programa que so troca o quadro quando a imagem muda (o Copperline, que o
+ * fliperos-osd-x11 faz redesenhar quando a OSD muda) a mostra no primeiro quadro
+ * depois de ela abrir, e nao 15 quadros (segundos) depois. Com ele aberto, o aviso
+ * de fechar vale no quadro seguinte. */
 static int osd_visible(void)
 {
-    static int frames;
-    if (!(frames++ % 15)) {
-        const char *env = getenv("FLIPEROS_OSD_FILE");
-        struct stat st;
-        int have = !stat(env && *env ? env : "/run/fliperos-osd/screen", &st);
-        if (osd_map && (!have || st.st_ino != osd_ino || !osd_map->visible)) {
-            munmap((void *)osd_map, osd_size);
-            osd_map = NULL;
-        }
-        if (!osd_map && have && st.st_size >= (off_t)(sizeof(struct osd_file) + OSD_W * OSD_H * 4)) {
-            int fd = open(env && *env ? env : "/run/fliperos-osd/screen", O_RDONLY | O_CLOEXEC);
-            void *map = fd < 0 ? MAP_FAILED : mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_SHARED, fd, 0);
-            if (fd >= 0)
-                close(fd);
-            if (map != MAP_FAILED) {
-                const struct osd_file *f = map;
-                if (f->magic == OSD_MAGIC && f->width == OSD_W && f->height == OSD_H) {
-                    osd_map = map;
-                    osd_size = (size_t)st.st_size;
-                    osd_ino = st.st_ino;
-                } else {
-                    munmap(map, (size_t)st.st_size);
-                }
+    const char *env = getenv("FLIPEROS_OSD_FILE");
+    struct stat st;
+    int have = !stat(env && *env ? env : "/run/fliperos-osd/screen", &st);
+    if (osd_map && (!have || st.st_ino != osd_ino || !osd_map->visible)) {
+        munmap((void *)osd_map, osd_size);
+        osd_map = NULL;
+    }
+    if (!osd_map && have && st.st_size >= (off_t)(sizeof(struct osd_file) + OSD_W * OSD_H * 4)) {
+        int fd = open(env && *env ? env : "/run/fliperos-osd/screen", O_RDONLY | O_CLOEXEC);
+        void *map = fd < 0 ? MAP_FAILED : mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_SHARED, fd, 0);
+        if (fd >= 0)
+            close(fd);
+        if (map != MAP_FAILED) {
+            const struct osd_file *f = map;
+            if (f->magic == OSD_MAGIC && f->width == OSD_W && f->height == OSD_H) {
+                osd_map = map;
+                osd_size = (size_t)st.st_size;
+                osd_ino = st.st_ino;
+            } else {
+                munmap(map, (size_t)st.st_size);
             }
         }
     }

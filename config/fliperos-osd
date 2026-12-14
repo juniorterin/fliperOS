@@ -480,6 +480,32 @@ def crop_running(screen):
         return False
 
 
+# ── A parte da imagem que o tubo mostra ──
+# O fliperos-crt43 (o Amiga no tubo) roda o emulador numa tela do X mais alta que
+# o 4:3 dele, e o tubo mostra so uma faixa dela: enquanto o pid dele vive, o
+# arquivo em $XDG_RUNTIME_DIR do jogador diz qual, "PID X0 Y0 X1 Y1" em fracoes da
+# tela. A camada espalha a imagem da OSD na tela inteira, entao o menu e
+# desenhado so nessa parte (Painter.fit), como no 16:9 crop.
+VISIBLE_MARK = "fliperos-visible"
+# Menos que isso nao e o que o tubo mostra (um arquivo estragado): a tela toda.
+VISIBLE_LEAST = 0.25
+
+
+def visible_area(screen):
+    """(x0, y0, x1, y1): a parte da tela do jogo que o tubo mostra, do aviso de
+    um programa vivo; None sem aviso (a tela toda)."""
+    try:
+        with open(os.path.join(RUN_USER, str(screen["uid"]), VISIBLE_MARK), encoding="utf-8") as f:
+            fields = f.readline().split()
+        pid = int(fields[0])
+        x0, y0, x1, y1 = (min(1.0, max(0.0, float(value))) for value in fields[1:])
+    except (OSError, KeyError, TypeError, ValueError, IndexError):
+        return None
+    if x1 - x0 < VISIBLE_LEAST or y1 - y0 < VISIBLE_LEAST or (x0, y0, x1, y1) == (0.0, 0.0, 1.0, 1.0):
+        return None
+    return (x0, y0, x1, y1) if os.path.isdir("/proc/%d" % pid) else None
+
+
 def cfg_value(path, key):
     """O valor de key num .cfg de chave=valor ("" sem a chave ou sem o arquivo)."""
     try:
@@ -1245,6 +1271,9 @@ class Menu:
         # O jogo abriu com o 16:9 crop (crop_running do servico): o menu e
         # desenhado so na parte que o tubo mostra (Painter.crop).
         self.crop_running = False
+        # A faixa que o tubo mostra, do aviso do programa (visible_area do
+        # servico; Painter.visible).
+        self.visible_area = None
         self.osk = None
         # direct: a OSD abriu sozinha no Controller configuration (um jogo
         # custom sem o .key); Back nele fecha o menu.
@@ -2117,6 +2146,9 @@ class Painter:
     # O jogo roda com o 16:9 crop: o tubo mostra so o meio (CROP_VISIBLE) da
     # imagem, entao o desenho vai so nesse meio (o servico poe antes de desenhar).
     crop = False
+    # A parte da imagem que o tubo mostra, do aviso do programa (visible_area:
+    # o fliperos-crt43 esconde linhas em cima e embaixo); None: toda.
+    visible = None
 
     def area(self):
         t = self.theme
@@ -2148,12 +2180,16 @@ class Painter:
         pg, t = self.pg, self.theme
         fw, fh = self.frame_size(mode)
         w, h = min(WIDTH, fw), min(HEIGHT, fh)
-        # Com o 16:9 crop (so deitado): o desenho cabe nos 3/4 do meio da imagem
-        # (span colunas, a partir de left), o que o tubo mostra.
-        crop = self.crop and not t.VERTICAL
-        span, left = (round(WIDTH * CROP_VISIBLE), (WIDTH - round(WIDTH * CROP_VISIBLE)) // 2) if crop else (WIDTH, 0)
-        if crop:
-            w = max(1, round(w * CROP_VISIBLE))
+        # O desenho cabe na parte da imagem que o tubo mostra (span colunas a
+        # partir de left, vspan linhas a partir de top), com o quadro reduzido na
+        # mesma proporcao: com o 16:9 crop (so deitado), os 3/4 do meio; com o
+        # aviso do programa (visible), a faixa dele.
+        x0, y0, x1, y1 = self.visible or (0.0, 0.0, 1.0, 1.0)
+        if self.crop and not t.VERTICAL:
+            x0, x1 = max(x0, (1 - CROP_VISIBLE) / 2), min(x1, (1 + CROP_VISIBLE) / 2)
+        left, span = round(WIDTH * x0), max(1, round(WIDTH * (x1 - x0)))
+        top, vspan = round(HEIGHT * y0), max(1, round(HEIGHT * (y1 - y0)))
+        w, h = max(1, round(w * span / WIDTH)), max(1, round(h * vspan / HEIGHT))
         if (w, h) == (WIDTH, HEIGHT):
             self.size = None
             return t.upright(draw())
@@ -2164,8 +2200,8 @@ class Painter:
         finally:
             self.size = None
         rows = pg.Surface((w, HEIGHT), pg.SRCALPHA)
-        for y, src in enumerate(self.sources(h, HEIGHT)):
-            rows.blit(small, (0, y), (0, src, w, 1), special_flags=pg.BLEND_RGBA_ADD)
+        for y, src in enumerate(self.sources(h, vspan)):
+            rows.blit(small, (0, top + y), (0, src, w, 1), special_flags=pg.BLEND_RGBA_ADD)
         out = pg.Surface((WIDTH, HEIGHT), pg.SRCALPHA)
         for x, src in enumerate(self.sources(w, span)):
             out.blit(rows, (left + x, 0), (src, 0, 1, HEIGHT), special_flags=pg.BLEND_RGBA_ADD)
@@ -2668,7 +2704,7 @@ class Painter:
 
     def rgba(self, menu):
         self.theme.set_orientation(read_conf().get("orientation", ""))
-        self.crop = menu.crop_running
+        self.crop, self.visible = menu.crop_running, menu.visible_area
         return self.pg.image.tobytes(self.fit(lambda: self.panel(menu), menu.mode), "RGBA")
 
     def bar_rgba(self, percent, muted, mode):
@@ -3059,7 +3095,8 @@ class Service:
             return
         if self.painter is None:
             self.painter = Painter()
-        self.painter.crop = crop_running(on_screen())
+        screen = on_screen()
+        self.painter.crop, self.painter.visible = crop_running(screen), visible_area(screen)
         self.screen_file.show(self.painter.bar_rgba(*state, current_mode()))
         self.bar_until = time.monotonic() + BAR_SECONDS
 
@@ -3088,7 +3125,7 @@ class Service:
                 if not self.online_on:
                     self.painter.theme.set_orientation(read_conf().get("orientation", ""))
                     self.online_t0 = now
-                self.painter.crop = crop_running(screen)
+                self.painter.crop, self.painter.visible = crop_running(screen), visible_area(screen)
                 self.screen_file.show(self.painter.online_rgba(self.online, now - self.online_t0, current_mode()))
             elif self.online_on and not self.bar_until:
                 self.screen_file.hide()
@@ -3122,7 +3159,8 @@ class Service:
                 self.painter = Painter()
             self.painter.theme.set_orientation(read_conf().get("orientation", ""))
             self.cheevo = {"title": title, "born": born, "start": now, "last": now, "mode": current_mode(),
-                           "kind": kind[0] if kind else "cheevo", "crop": crop_running(on_screen())}
+                           "kind": kind[0] if kind else "cheevo", "crop": crop_running(on_screen()),
+                           "visible": visible_area(on_screen())}
         cheevo = self.cheevo
         if self.bar_until or self.online_on:
             cheevo["start"] += now - cheevo["last"]
@@ -3136,7 +3174,7 @@ class Service:
             self.screen_file.hide()
             return
         extra = () if kind == "cheevo" else (kind,)
-        self.painter.crop = cheevo.get("crop", False)
+        self.painter.crop, self.painter.visible = cheevo.get("crop", False), cheevo.get("visible")
         self.screen_file.show(self.painter.achievement_rgba(cheevo["title"], elapsed, cheevo["mode"], *extra))
 
     # O menu.
@@ -3185,6 +3223,7 @@ class Service:
                     match=read_match(screen.get("runtime")))
         self.online_on = False
         menu.crop_running = crop_running(screen)
+        menu.visible_area = visible_area(screen)
         # O que demora para abrir roda a parte, e o menu segue desenhando o
         # indicador de espera.
         menu.threaded = True

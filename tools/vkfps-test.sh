@@ -110,7 +110,7 @@ printf 'deflicker=off\ndeflicker_vkfps_test=light\n' > $b/conf
 run conf 178 76 FLIPEROS_VK_FPS=1 FLIPEROS_DEFLICKER_FORCE=1 FLIPEROS_CONF=$b/conf FLIPEROS_FPS_FILE=$b/fps
 echo "fps: $(cat $b/fps 2> /dev/null || echo none)"
 case $(cat $b/fps 2> /dev/null) in
-  *" vkfps_test - 1") ;;
+  *" vkfps_test - 1 "*) ;;
   *) echo "FPS line without the filter column"; fail=1 ;;
 esac
 # A saturacao por software (a placa sem CTM), mesmo sem modo entrelacado: o
