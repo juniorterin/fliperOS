@@ -423,6 +423,7 @@ async function showPlayer(id) {
     p.ban ? el('button', { class: 'btn', type: 'button', onclick: async () => {
       if (await confirmBox('Desbanir?', `${p.nick}#${p.tag} volta a poder entrar no Matchmaker.`, 'Desbanir', false)) { await act('unban', { who: String(p.id) }, 'Desbanido.'); reload(); }
     } }, 'Desbanir') : el('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await banDialog(p)) reload(); } }, 'Banir'),
+    el('a', { class: 'btn', href: '#partidas/' + p.id }, 'Partidas e ping'),
     el('button', { class: 'btn', type: 'button', onclick: async () => { if (await nickDialog(p)) reload(); } }, 'Forçar apelido'),
     p.nick_lock ? el('button', { class: 'btn', type: 'button', onclick: async () => { await act('nick_free', { who: String(p.id) }, 'Apelido liberado.'); reload(); } }, 'Liberar apelido') : null,
     p.reports.some((r) => r.closed === null) ? el('button', { class: 'btn', type: 'button', onclick: async () => { await act('close_reports', { who: String(p.id) }, 'Denúncias fechadas.'); reload(); } }, 'Fechar denúncias') : null);
@@ -659,6 +660,63 @@ async function showJogos() {
   load();
 }
 
+// Partidas: the party games played, with the ping between the cabinets (each one's netstats, 30 days).
+const ms = (v) => (v === null || v === undefined ? '–' : Math.round(v) + ' ms');
+const pingPill = (v) => (v === null || v === undefined ? el('span', { class: 'sub' }, 'sem dados') : pill(ms(v), v < 60 ? 'green' : v < 120 ? 'orange' : 'red'));
+const PATHS = { direct: 'direto', relay: 'relay', lan: 'rede local', v6: 'IPv6', map: 'porta aberta', stun: 'STUN' };
+const pathName = (p) => (p ? p.split('/').map((x) => PATHS[x] || x).join(' · ') : '–');
+async function showPartidas(id) {
+  const pick = el('select', {}, [7, 30, 90, 365].map((d) => el('option', { value: String(d), selected: d === (state.partyDays || 30) }, d + ' dias')));
+  const who = el('input', { type: 'text', placeholder: 'apelido, NICK#tag ou id', value: id ? String(id) : '' });
+  const body = el('div', {}, el('div', { class: 'empty' }, 'Carregando…'));
+  page('parties', 'Histórico de partidas',
+    el('div', { class: 'toolbar' }, el('label', { class: 'check' }, 'Período', pick), el('label', { class: 'check' }, 'Jogador', who)),
+    body,
+    el('p', { class: 'kicker' }, 'ping = mediana do ping no jogo, medida por cada gabinete; o da partida é a média dos dois. A rede de cada partida fica 30 dias no servidor.'));
+  const load = async () => {
+    state.partyDays = Number(pick.value);
+    const args = { days: state.partyDays };
+    if (who.value.trim()) args.who = who.value.trim();
+    let s;
+    try { s = await ask('parties', args); } catch (e) { body.replaceChildren(el('div', { class: 'alert' }, ERRORS[e.message] || e.message)); return; }
+    const list = s.parties;
+    const pings = list.map((p) => p.ping).filter((v) => v !== null);
+    const worst = list.map((p) => p.worst).filter((v) => v !== null);
+    const paths = list.flatMap((p) => p.players.map((x) => x.path)).filter(Boolean);
+    const relay = paths.filter((x) => x.startsWith('relay')).length;
+    const rows = list.map((p) => {
+      const waits = p.players.reduce((a, x) => a + x.waits, 0), frames = p.players.reduce((a, x) => a + x.frames, 0);
+      const result = p.results.length
+        ? p.results.map((r) => el('div', {}, el('span', { class: 'mono' }, r.score.join(' – ')), ' ',
+          el('span', { class: 'sub' }, (p.players.find((x) => x.id === r.winner) || { nick: '?' }).nick + ' venceu'), r.forfeit ? [' ', pill('saiu no meio', 'orange')] : null))
+        : el('span', { class: 'sub' }, p.ft ? 'FT ' + p.ft + ': não contou' : 'jogo livre');
+      return el('tr', {},
+        el('td', {}, when(p.opened)),
+        el('td', { class: 'mono' }, p.game, p.emu ? el('div', { class: 'sub' }, p.emu) : null),
+        el('td', {}, p.players.map((x) => el('div', {}, nick(x), ' ',
+          el('span', { class: 'sub' }, [x.games ? ms(x.ping) : 'sem dados', x.conn ? conn(x.conn) : null, x.id === p.host ? 'host' : null].filter(Boolean).join(' · '))))),
+        el('td', {}, result),
+        el('td', { class: 'num' }, pingPill(p.ping)),
+        el('td', { class: 'num' }, ms(p.worst)),
+        el('td', {}, [...new Set(p.players.map((x) => x.path).filter(Boolean))].map(pathName).join(', ') || '–'),
+        el('td', { class: 'num' }, frames ? (100 * waits / frames).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%' : '–'),
+        el('td', { class: 'num' }, p.closed ? dur(p.closed - p.opened) : pill('aberta', 'green')));
+    });
+    body.replaceChildren(
+      el('div', { class: 'kpis' },
+        kpi('Partidas', n(list.length), `em ${state.partyDays} dias${list.length >= 300 ? ' (as 300 mais novas)' : ''}`),
+        kpi('Ping médio', pings.length ? ms(pings.reduce((a, v) => a + v, 0) / pings.length) : '–', `de ${n(pings.length)} partidas com rede medida`),
+        kpi('Pior ping', worst.length ? ms(Math.max(...worst)) : '–', 'o maior pico numa partida'),
+        kpi('Pelo relay', paths.length ? Math.round(100 * relay / paths.length) + '%' : '–', 'dos gabinetes que mandaram o caminho')),
+      el('section', { class: 'card' },
+        table(['Quando', 'Jogo', 'Jogadores (ping de cada um)', 'Resultado', '#Ping médio', '#Pior ping', 'Caminho', '#Quadros esperando', '#Duração'], rows,
+          'Nenhuma partida jogada no período.')));
+  };
+  pick.addEventListener('change', load);
+  who.addEventListener('change', load);
+  load();
+}
+
 async function showComunidade() {
   page('community', 'Comunidade', el('div', { class: 'empty' }, 'Carregando…'));
   let s;
@@ -680,7 +738,7 @@ async function showComunidade() {
 
 // ── Router and the live push ──
 const PAGES = { visao: showVisao, gabinetes: showGabinetes, jogos: showJogos, comunidade: showComunidade,
-  aovivo: showAoVivo, jogadores: showJogadores, denuncias: showDenuncias, moderacao: showModeracao };
+  aovivo: showAoVivo, partidas: showPartidas, jogadores: showJogadores, denuncias: showDenuncias, moderacao: showModeracao };
 function route() {
   const [name, arg] = (location.hash.slice(1) || 'visao').split('/');
   const show = PAGES[name] || showVisao;

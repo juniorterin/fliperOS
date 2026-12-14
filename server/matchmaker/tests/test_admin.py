@@ -276,6 +276,41 @@ class AdminServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(o["hours"][-1]["max"], 2)
 
 
+    async def test_the_parties_played_with_the_ping_between_the_two(self):
+        _, a = await self.cabinet("MANGO")
+        _, b = await self.cabinet("KIWI")
+        _, c = await self.cabinet("LIMA")
+        a, b, c = a["id"], b["id"], c["id"]
+        store = self.server.store
+        duel = store.party_opened("mame:sf2ce", "groovymame", 3, 2, a)
+        store.party_members(duel, [a, b])
+        store.party_played(duel)
+        store.add_netstats(a, "mame:sf2ce", duel, {"net": {"rtt_med": 40, "rtt_max": 90, "waits": 5, "frames": 100},
+                                                  "paths": [["direct", "stun", 41.5]], "conn": "cable"})
+        store.add_netstats(b, "mame:sf2ce", duel, {"net": {"rtt_med": 50, "rtt_max": 70, "waits": 15, "frames": 100},
+                                                  "paths": [["relay", None, 60]], "conn": "wifi"})
+        store.add_match("mame:sf2ce", b, a, b, 3, 1)
+        free = store.party_opened("mame:kof98", None, 0, 4, c)       # one of LIMA's, no network heard
+        store.party_members(free, [c, a])
+        store.party_played(free)
+        store.party_opened("mame:mslug", None, 0, 2, c)              # never played: not in the history
+        ws = await self.admin()
+        got = (await self.ask(ws, "parties", days=30))["data"]["parties"]
+        self.assertEqual([p["game"] for p in got], ["mame:kof98", "mame:sf2ce"])
+        sf2 = got[1]
+        self.assertEqual(sf2["ping"], 45.0)
+        self.assertEqual(sf2["worst"], 90)
+        mango, kiwi = sf2["players"]
+        self.assertEqual((mango["nick"], mango["ping"], mango["path"], mango["conn"]), ("MANGO", 40, "direct/stun", "cable"))
+        self.assertEqual((kiwi["path"], kiwi["waits"]), ("relay", 15))
+        self.assertEqual(sf2["results"][0]["score"], [1, 3])        # in the order of the party's players
+        self.assertEqual(sf2["results"][0]["winner"], b)
+        self.assertIsNone(got[0]["ping"])
+        self.assertEqual(got[0]["players"][0]["games"], 0)
+        only = (await self.ask(ws, "parties", who=str(b)))["data"]["parties"]
+        self.assertEqual([p["id"] for p in only], [duel])
+
+
 class AdminClosedTests(unittest.IsolatedAsyncioTestCase):
     async def test_without_the_settings_the_admin_port_says_403(self):
         loop = asyncio.get_running_loop()

@@ -14,7 +14,8 @@ does goes over its WebSocket:
     server -> page  {"t": "live", "data": {...}}            (every LIVE_EVERY s: who is online now)
 
 Reading: overview, live, players, player, reports, bans, words, audit, ledger, games
-(online), installs, played (the cabinets' usage report, usage.py), community.
+(online), installs, played (the cabinets' usage report, usage.py), community,
+parties (the party games played and the ping between the cabinets, stats.parties).
 Doing (each one goes to admin_log with the admin's e-mail): ban, unban, kick,
 nick, nick_free, close_reports, close_party, word_add, word_del.
 
@@ -207,6 +208,9 @@ class Admin:
             return await self.query(stats.installs, time.time(), tz)
         if op == "played":
             return await self.query(stats.played, time.time(), num(msg.get("days"), 1, 400, 30))
+        if op == "parties":
+            cab = self.row(msg)["id"] if msg.get("who") else None
+            return await self.query(stats.parties, time.time(), num(msg.get("days"), 1, 400, 30), cab)
         if op == "community":
             return await self.query(stats.community, time.time())
         if op == "live":

@@ -196,3 +196,83 @@ def community(db, now):
     rows = [dict(r) for r in db.execute("SELECT day, members FROM telegram_days ORDER BY day DESC LIMIT 120")]
     rows.reverse()
     return {"telegram": rows}
+
+
+def _mean(values):
+    values = [v for v in values if isinstance(v, (int, float))]
+    return round(sum(values) / len(values), 1) if values else None
+
+
+def parties(db, now, days=30, cab=None, limit=300):
+    """The party games played (party_log with played = 1), the newest first:
+    who played, the FT results between the two, and each cabinet's network
+    in it (its netstats, kept store.NETSTATS_DAYS). A cabinet's ping is the
+    mean of its games' median ping (rtt_med; the path's ping when the game
+    gave none); the party's is the mean of its cabinets'. cab: only those
+    it played."""
+    since = now - days * DAY
+    where, args = "played = 1 AND opened >= ?", [since]
+    if cab is not None:
+        where += " AND EXISTS (SELECT 1 FROM json_each(members) WHERE value = ?)"
+        args.append(cab)
+    rows = [dict(r) for r in db.execute("SELECT id, game, emu, ft, host, members, opened, closed FROM party_log WHERE "
+                                        + where + " ORDER BY opened DESC LIMIT ?", args + [limit])]
+    if not rows:
+        return {"days": days, "parties": []}
+    ids = [r["id"] for r in rows]
+    nets = {}
+    for i in range(0, len(ids), 500):
+        part = ids[i:i + 500]
+        for n in db.execute("SELECT party, cabinet_id, data FROM netstats WHERE party IN (%s) ORDER BY at"
+                            % ",".join("?" * len(part)), part):
+            nets.setdefault((n["party"], n["cabinet_id"]), []).append(json.loads(n["data"]))
+    cabs = set()
+    for r in rows:
+        r["members"] = [m for m in json.loads(r["members"]) if isinstance(m, int)]
+        cabs.update(r["members"])
+    names = {}
+    cab_list = sorted(cabs)
+    for i in range(0, len(cab_list), 500):
+        part = cab_list[i:i + 500]
+        for c in db.execute("SELECT id, nick, tag FROM cabinets WHERE id IN (%s)" % ",".join("?" * len(part)), part):
+            names[c["id"]] = {"nick": c["nick"], "tag": c["tag"]}
+    out = []
+    for r in rows:
+        players = []
+        for m in r["members"]:
+            games = nets.get((r["id"], m), [])
+            meds, worst, waits, frames, paths, conn, mode, delay = [], [], 0, 0, [], None, None, None
+            for d in games:
+                net = d.get("net") or {}
+                path = (d.get("paths") or [None])[0]
+                med = net.get("rtt_med")
+                if med is None and path:
+                    med = path[2]
+                meds.append(med)
+                worst.append(net.get("rtt_max"))
+                waits += net.get("waits") or 0
+                frames += net.get("frames") or 0
+                if path:
+                    paths.append(path[0] + ("/" + path[1] if path[1] else ""))
+                conn = d.get("conn") or conn
+                mode = net.get("mode") or mode
+                delay = d.get("delay", net.get("delay", delay))
+            worst = [w for w in worst if isinstance(w, (int, float))]
+            players.append(dict({"id": m}, **names.get(m, {"nick": "?", "tag": ""}), games=len(games),
+                                ping=_mean(meds), worst=max(worst) if worst else None, waits=waits, frames=frames,
+                                path=paths[-1] if paths else None, conn=conn, mode=mode, delay=delay))
+        results = []
+        if len(r["members"]) == 2 and r["ft"]:
+            a, b = r["members"]
+            end = (r["closed"] or now) + 600
+            for x in db.execute("SELECT p1, p2, winner, score1, score2, forfeit, at FROM matches WHERE game = ? AND "
+                                "((p1 = ? AND p2 = ?) OR (p1 = ? AND p2 = ?)) AND at BETWEEN ? AND ? ORDER BY at",
+                                (r["game"], a, b, b, a, r["opened"], end)):
+                score = [x["score1"], x["score2"]] if x["p1"] == a else [x["score2"], x["score1"]]
+                results.append({"score": score, "winner": x["winner"], "forfeit": x["forfeit"], "at": x["at"]})
+        heard = [p for p in players if p["games"]]
+        out.append({"id": r["id"], "game": r["game"], "emu": r["emu"], "ft": r["ft"], "host": r["host"],
+                    "opened": r["opened"], "closed": r["closed"], "players": players, "results": results,
+                    "ping": _mean([p["ping"] for p in heard]),
+                    "worst": max([p["worst"] for p in heard if p["worst"] is not None], default=None)})
+    return {"days": days, "parties": out}
