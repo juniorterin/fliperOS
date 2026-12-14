@@ -20751,6 +20751,33 @@ class NewEmulatorBuildTests(unittest.TestCase):
         self.assertIn('/opt/fliperos/bin/fliperos-dlopen-links', (ROOT / 'tools/cabinet-update.sh').read_text())
         self.assertIn('usr/local/lib/$lib ->', (ROOT / 'tools/verify-iso.sh').read_text())
 
+    def test_cabinet_update_prunes_old_leftovers(self):
+        # 127 backups em /root (3,2 GB) e 73 arvores em work/ (9,8 GB) num gabinete:
+        # ficam os 5 mais novos de cada, e nunca a arvore do update que esta rodando.
+        text = (ROOT / 'tools/cabinet-update.sh').read_text()
+        block = text[text.index('# As sobras dos updates'):]
+        block = block[:block.index('\nfi\n') + 4]
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / 'root').mkdir()
+            for i in range(8):
+                f = t / 'root' / ('fliperos-backup-2026120%d-000000.tgz' % i)
+                f.write_text('x')
+                os.utime(f, (1_000_000 + i, 1_000_000 + i))
+            (t / 'root/other.tgz').write_text('x')
+            work = t / 'work'
+            for n in (1, 2, 3, 9, 10, 11, 12, 13):
+                (work / ('%04d' % n)).mkdir(parents=True)
+            (work / '0014.tmp').mkdir()
+            script = block.replace('/root/', str(t / 'root') + '/').replace('/var/lib/fliperos/update/work', str(work))
+            out = subprocess.run(['bash', '-euo', 'pipefail', '-c', script], capture_output=True, text=True,
+                                 env=dict(os.environ, src=str(work / '0002')), timeout=30)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertEqual(sorted(p.name for p in (t / 'root').iterdir()),
+                             ['fliperos-backup-2026120%d-000000.tgz' % i for i in range(3, 8)] + ['other.tgz'])
+            self.assertEqual(sorted(p.name for p in work.iterdir()),
+                             ['0002', '0009', '0010', '0011', '0012', '0013', '0014.tmp'])
+
     def test_dlopen_links_restore_the_unversioned_names(self):
         # A imagem sem os -dev vinha sem libX11.so, libXrandr.so e libdrm.so, que
         # o Switchres abre por dlopen: o GroovyMAME fechava na interface.

@@ -36,6 +36,22 @@ tar czf "$backup" --ignore-failed-read \
   /etc/resolv.conf /home/fliperos/.config /home/fliperos/.zshrc /boot/efi/limine/limine.conf 2> /dev/null || true
 echo "== Backup: $backup"
 
+# As sobras dos updates nao eram apagadas: em 2026-12-14 o gabinete tinha 127
+# backups em /root (3,2 GB) e a arvore de 73 updates em work/ (9,8 GB). Ficam
+# os 5 mais novos de cada. A arvore que falta, o fliperos-update baixa de novo
+# (uma volta de versao); as copias de backup/NNNN-* (o restore) ficam.
+keep=5
+mapfile -t old < <(find /root/ -maxdepth 1 -name 'fliperos-backup-*.tgz' | sort -r | tail -n +$((keep + 1)))
+((${#old[@]} == 0)) || rm -f -- "${old[@]}"
+work=/var/lib/fliperos/update/work
+if [[ -d $work ]]; then
+  mapfile -t old < <(find "$work" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9][0-9][0-9][0-9]' -printf '%f\n' |
+    sort -n | head -n -$keep)
+  for d in "${old[@]}"; do
+    [[ $work/$d -ef $src ]] || rm -rf -- "${work:?}/$d"
+  done
+fi
+
 # Os arquivos do tema do boot antes e depois: o Plymouth do boot le o tema
 # do initramfs, entao um tema mudado so aparece com o initramfs refeito.
 splash_sum() {
