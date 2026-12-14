@@ -15270,13 +15270,27 @@ class WebPanelTests(unittest.TestCase):
         fake = Path(self.tmp.name) / 'flycast'
         sh.copy('/bin/sleep', fake)
         game = subprocess.Popen([str(fake), '60'])
+        # E o frontend do FliperOS nas telas em HTML (python3 .../fliperos-ui frontend): fecha
+        # tambem, senao o tty1 nunca chega ao pedido.
+        ui = Path(self.tmp.name) / 'fliperos-ui'
+        ui.write_text('import time\ntime.sleep(60)\n')
+        frontend = subprocess.Popen([sys.executable, str(ui), 'frontend'])
+        # Recolhidos assim que saem, como o pai de cada um faz no gabinete (um zumbi
+        # seguraria o stop() do painel ate o fim da espera).
+        reapers = [threading.Thread(target=p.wait, daemon=True) for p in (game, frontend)]
+        for r in reapers:
+            r.start()
         try:
             status, _, data = self.request('POST', '/api/launch', {'system': 'naomi', 'game': 'vf4.zip'}, cookie=cookie)
             self.assertEqual(status, 200, data)
             self.assertEqual(json.loads(data), {'back': 'menu', 'via': 'tty1'})
-            self.assertIsNotNone(game.wait(timeout=10))
+            for r in reapers:
+                r.join(timeout=10)
+            self.assertIsNotNone(game.returncode)
+            self.assertIsNotNone(frontend.returncode)
         finally:
             game.kill()
+            frontend.kill()
         request = (self.runtime / 'fliperos-web-launch').read_text().splitlines()
         self.assertEqual(request, ['return=menu', '/opt/fliperos/bin/fliperos-x11-run', 'flycast',
                                    str(self.roms / 'vf4.zip')])

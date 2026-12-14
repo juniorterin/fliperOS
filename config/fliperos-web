@@ -242,8 +242,11 @@ GUI = ENV("FLIPEROS_WEB_GUI", "/usr/local/lib/fliperos-setup/gui")
 FIGHTCADE_EMULATORS = ("fcadefbneo.exe", "fcv39.exe", "ggpofba-ng.exe", "fcadesnes9x.exe", "flycast.elf", "flycast-dojo")
 EMULATORS = ("retroarch", "groovymame", "hbgroovymame", "mame", "flycast", "pcsx2", "pcsx2-qt", "pcsx2x6", "duckstation", "duckstation-qt",
              "dolphin-emu", "keisho", "sm2-emu", "odin", "hypseus", "singe", "openbor") + FIGHTCADE_EMULATORS
+# O frontend do FliperOS nas telas em HTML (ui_engine=web) e o gui/fliperos-ui:
+# sem ele aqui, o Jogar do painel gravava o pedido e o tty1 nunca o abria (o
+# frontend nao fechava).
 FRONTENDS = ("attractplus", "attract", "emulationstation", "es-de", "pegasus-fe", "fliperos-gui",
-             "fliperos-frontend")
+             "fliperos-frontend", "fliperos-ui")
 
 
 def read(path, default=""):
