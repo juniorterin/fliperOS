@@ -4182,12 +4182,14 @@ class Crt43Tests(unittest.TestCase):
               'HDMI-1 disconnected primary (normal left inverted right x axis y axis)\n'
               'VGA-1 connected %s+0+0 (normal left inverted right x axis y axis) 0mm x 0mm\n')
 
-    def run_crt43(self, tmp, mode, visible=None, rc=0, program='', runtime=True):
+    def run_crt43(self, tmp, mode, visible=None, rc=0, program='', runtime=True, frequency=None):
         """Roda o fliperos-crt43 num X de mentira no MODO (640x288): devolve (o resultado, as chamadas do xrandr
         que mudam a tela). O programa escreve "ran" e o aviso da faixa para a OSD, se houver
         ($XDG_RUNTIME_DIR/fliperos-visible, em TMP/run; runtime=False: sem a variavel); program: o que ele faz
-        antes de sair."""
+        antes de sair. frequency: a do monitor no fliperos.conf (15k, 31k, lcd; None: sem a linha)."""
         tmp = Path(tmp)
+        conf = tmp / 'fliperos.conf'
+        conf.write_text('frequency=%s\n' % frequency if frequency else '')
         bin_dir = tmp / 'bin'
         bin_dir.mkdir(exist_ok=True)
         (tmp / 'run').mkdir(exist_ok=True)
@@ -4199,7 +4201,8 @@ class Crt43Tests(unittest.TestCase):
         xrandr.write_text('#!/bin/sh\nif [ "$1" = --current ]; then cat "%s"; exit 0; fi\necho "$*" >> "%s"\n'
                           % (tmp / 'current', log))
         xrandr.chmod(0o755)
-        env = dict(os.environ, PATH='%s:%s' % (bin_dir, os.environ['PATH']), XDG_RUNTIME_DIR=str(tmp / 'run'))
+        env = dict(os.environ, PATH='%s:%s' % (bin_dir, os.environ['PATH']), XDG_RUNTIME_DIR=str(tmp / 'run'),
+                   FLIPEROS_CONF=str(conf))
         if not runtime:
             env.pop('XDG_RUNTIME_DIR')
         env.pop('FLIPEROS_CRT43_VISIBLE', None)
@@ -4275,9 +4278,41 @@ class Crt43Tests(unittest.TestCase):
 
     def test_outside_the_tube_it_only_runs_the_program(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for mode in ('640x480', '1920x1080'):
-                run, calls = self.run_crt43(tmp, mode, '41:257')
-                self.assertEqual((run.returncode, run.stdout, calls), (0, 'ran\n', []), mode)
+            for mode, frequency in (('640x480', None), ('1920x1080', None), ('768x512', 'lcd'),
+                                    ('1920x1080', 'lcd'), ('768x512', None)):
+                run, calls = self.run_crt43(tmp, mode, '41:257', frequency=frequency)
+                self.assertEqual((run.returncode, run.stdout, calls), (0, 'ran\n', []), (mode, frequency))
+
+    def test_a_31khz_tube_mode_that_is_not_4x3_becomes_4x3_with_its_own_lines(self):
+        # A 50 Hz um monitor de 31 kHz so tem 512 linhas: o Switchres faz 768x512 do 768x576 pedido, e no vidro
+        # 4:3 o pixel nao e quadrado (o Copperline punha o 4:3 em 683 de largura, a imagem ~11% estreita). A
+        # tela vira 682x512 (as linhas do modo, sem dobrar), e a faixa medida no 640x288 nao vale nela.
+        with tempfile.TemporaryDirectory() as tmp:
+            for frequency in ('31k', '25k'):
+                run, calls = self.run_crt43(tmp, '768x512', '288:41:257', frequency=frequency)
+                self.assertEqual((run.returncode, run.stdout), (0, 'ran\n'))
+                self.assertEqual(calls, ['--fb 682x512 --output VGA-1 --transform '
+                                         '0.888021,0,0,0,1.000000,0.000000,0,0,1 --filter bilinear',
+                                         '--setmonitor fliperos-crt43 682/180x512/135+0+0 VGA-1',
+                                         '--delmonitor fliperos-crt43',
+                                         '--fb 768x512 --output VGA-1 --transform none'], frequency)
+            # Um modo que ja e 4:3 (ou a menos de 1% dele, como o 1066x800 do Switchres) fica como esta.
+            for mode in ('640x480', '1066x800', '1024x768'):
+                _, calls = self.run_crt43(tmp, mode, frequency='31k')
+                self.assertEqual(calls, [], mode)
+
+    def test_the_band_says_which_mode_it_belongs_to(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # LINHAS:TOPO:FIM vale so no modo dessa altura; TOPO:FIM em qualquer um.
+            _, with_lines = self.run_crt43(tmp, '640x288', '288:41:257')
+            _, without = self.run_crt43(tmp, '640x288', '41:257')
+            self.assertEqual(with_lines, without)
+            self.assertTrue(with_lines[0].startswith('--fb 768x795 '), with_lines)
+            _, calls = self.run_crt43(tmp, '640x288', '240:41:200')
+            self.assertTrue(calls[0].startswith('--fb 768x576 '), calls)
+            # Num tubo de 15 kHz o 640x288 e 4:3 de 15 kHz como antes, com ou sem a frequency.
+            _, calls = self.run_crt43(tmp, '640x288', frequency='15k')
+            self.assertTrue(calls[0].startswith('--fb 768x576 '), calls)
 
 
 class CopperlineTests(unittest.TestCase):
@@ -4399,7 +4434,7 @@ class CopperlineTests(unittest.TestCase):
             game = tmp / 'home/roms/copperline/Turrican II.adf'
             # O fliperos-crt43 abre o Copperline, com as linhas que o vidro do gabinete mostra a 50 Hz.
             out = self.run_cl(tmp, str(game), FLIPEROS_CRT43=str(crt43)).stdout.splitlines()
-            self.assertEqual(out[0], 'crt43 41:257')
+            self.assertEqual(out[0], 'crt43 288:41:257')
             self.assertEqual(out[2:], ['-c', str(tmp / 'data/fliperos-copperline/fliperos.toml'), '--full-screen',
                                        '--hide-status-bar', str(game)])
             out = self.run_cl(tmp, str(game), FLIPEROS_CRT43=str(crt43), FLIPEROS_CRT43_VISIBLE='30:270').stdout
@@ -4649,7 +4684,7 @@ class AmiberryTests(unittest.TestCase):
             game = tmp / 'home/roms/amiberry/Turrican II.adf'
             # Como o Copperline: o fliperos-crt43 o abre, com as linhas que o vidro do gabinete mostra a 50 Hz.
             out = self.run_ab(tmp, str(game), FLIPEROS_CRT43=str(fake_crt43(tmp / 'crt43'))).stdout.splitlines()
-            self.assertEqual(out[0], 'crt43 41:257')
+            self.assertEqual(out[0], 'crt43 288:41:257')
             self.assertEqual(out[3:], ['-G', '-s', 'gfx_fullscreen_amiga=fullwindow', str(game)])
             out = self.run_ab(tmp, str(game)).stdout.splitlines()
             self.assertTrue(out[0].startswith('APPIMAGE='), out)
@@ -4757,17 +4792,17 @@ class AmigaVisionTests(unittest.TestCase):
             'print("@file " + dest + "/AmigaVision-Emulators-2026.12.12.7z", flush=True)\n'
             % (str(tmp / 'downloader-args'), bool(fail), fail or '', str(package or '')))
 
-    def test_the_emulator_is_amiberry_until_another_is_chosen(self):
+    def test_the_emulator_is_copperline_until_another_is_chosen(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
-            self.assertEqual(self.run_av(tmp, 'emulator').stdout, 'amiberry\n')
-            self.assertEqual(self.run_av(tmp, 'emulator', 'copperline').returncode, 0)
             self.assertEqual(self.run_av(tmp, 'emulator').stdout, 'copperline\n')
             self.assertEqual(self.run_av(tmp, 'emulator', 'amiberry').returncode, 0)
-            self.assertEqual((tmp / 'etc/fliperos.conf').read_text().count('amigavision_emulator='), 1)
             self.assertEqual(self.run_av(tmp, 'emulator').stdout, 'amiberry\n')
+            self.assertEqual(self.run_av(tmp, 'emulator', 'copperline').returncode, 0)
+            self.assertEqual((tmp / 'etc/fliperos.conf').read_text().count('amigavision_emulator='), 1)
+            self.assertEqual(self.run_av(tmp, 'emulator').stdout, 'copperline\n')
             self.assertEqual(self.run_av(tmp, 'emulator', 'winuae').returncode, 1)
-            self.assertIn('amiberry', (tmp / 'etc/fliperos.conf').read_text())
+            self.assertIn('copperline', (tmp / 'etc/fliperos.conf').read_text())
 
     def test_the_torrent_is_kept_and_the_page_comes_from_the_image(self):
         with tempfile.TemporaryDirectory() as tmp:

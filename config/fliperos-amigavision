@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # AmigaVision (amiga.vision) pelo FliperOS: o launcher de jogos e demos de Amiga do
 # projeto AmigaVision, uma imagem de disco rigido que boota direto nele. Roda no
-# emulador que a pessoa escolhe para ele: o Amiberry (config/fliperos-amiberry, o que o
-# time do AmigaVision recomenda) ou o Copperline (config/fliperos-copperline), cada um
+# emulador que a pessoa escolhe para ele: o Copperline (config/fliperos-copperline, o
+# padrao) ou o Amiberry (config/fliperos-amiberry, o que o time do AmigaVision
+# recomenda), cada um
 # com a config que o proprio pacote do AmigaVision traz para ele. E um frontend: a
 # linha amigavision do config/fliperos-sessions.conf.
 #
@@ -76,13 +77,13 @@ as_user() {
   fi
 }
 
-# emulator: o emulador escolhido (o Amiberry sem escolha: o que o AmigaVision recomenda).
+# emulator: o emulador escolhido (o Copperline sem escolha, o padrao do FliperOS).
 emulator() {
   local v
   v=$(sed -n 's/^amigavision_emulator=//p' "$conf" 2> /dev/null | tail -n 1)
   case $v in
-    copperline) echo copperline ;;
-    *) echo amiberry ;;
+    amiberry) echo amiberry ;;
+    *) echo copperline ;;
   esac
 }
 

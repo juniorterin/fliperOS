@@ -44,7 +44,7 @@ amigavision=${FLIPEROS_AMIGAVISION_DIR:-$HOME/roms/amigavision}
 x11run=${FLIPEROS_X11_RUN:-/opt/fliperos/bin/fliperos-x11-run}
 crt43=${FLIPEROS_CRT43:-/opt/fliperos/bin/fliperos-crt43}
 # As linhas do modo de 288 que o vidro mostra a 50 Hz, como no fliperos-copperline.
-visible=${FLIPEROS_CRT43_VISIBLE:-41:257}
+visible=${FLIPEROS_CRT43_VISIBLE:-288:41:257}
 emulators=${FLIPEROS_EMULATORS:-/opt/fliperos/bin/fliperos-emulators}
 conf=${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}
 api=${FLIPEROS_AMIBERRY_API:-https://api.github.com/repos/BlitterStudio/amiberry/releases/latest}

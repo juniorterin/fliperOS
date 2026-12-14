@@ -47,7 +47,7 @@ crt43=${FLIPEROS_CRT43:-/opt/fliperos/bin/fliperos-crt43}
 # um tubo acertado para os 60 Hz dos arcades estica os 50 Hz, e no gabinete so as
 # linhas 41 a 256 aparecem (medido pela webcam com molduras na tela). O 4:3 do
 # Copperline vai para elas (o fliperos-crt43).
-visible=${FLIPEROS_CRT43_VISIBLE:-41:257}
+visible=${FLIPEROS_CRT43_VISIBLE:-288:41:257}
 emulators=${FLIPEROS_EMULATORS:-/opt/fliperos/bin/fliperos-emulators}
 conf=${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}
 api=${FLIPEROS_COPPERLINE_API:-https://api.github.com/repos/LinuxJedi/Copperline/releases/latest}

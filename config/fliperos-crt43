@@ -1,17 +1,22 @@
 #!/bin/bash
 # fliperos-crt43 PROGRAMA [ARGUMENTO...]: roda o programa numa tela 4:3 de pixel
-# quadrado quando o X esta num modo de tubo de 15 kHz (ate 300 linhas, como o
-# 640x288 do PAL): a placa mostra ao programa uma tela com o dobro das linhas e a
-# largura do 4:3 delas (768x576 para 288 linhas) e reduz para o modo do tubo
-# (xrandr --transform). Fora do tubo, ou sem xrandr, so roda o programa.
+# quadrado quando o pixel do modo do tubo nao e quadrado: a placa mostra ao programa
+# uma tela da largura do 4:3 das linhas e reduz para o modo (xrandr --transform).
+# Num modo de 15 kHz (ate 300 linhas, como o 640x288 do PAL) a tela tem o dobro das
+# linhas (768x576 para 288); num de 25/31 kHz, as linhas do modo (682x512 para o
+# 768x512 que o Switchres faz a 50 Hz num monitor de 31 kHz, onde o 768x576 pedido
+# nao cabe). Um modo que ja e 4:3 (640x480) fica como esta; numa tela que nao e tubo
+# (frequency=lcd no fliperos.conf, ou mais de 300 linhas sem a frequency) tambem.
+# Sem xrandr, so roda o programa.
 #
 # Para emuladores que encaixam a imagem guardando o aspecto e supoem pixel quadrado
 # (Amiberry, Copperline): no 640x288 do tubo o pixel e estreito (0,6 da altura), e
 # eles poem a imagem 4:3 em uns 384 de largura no meio, com barras pretas dos lados.
 # Na tela 4:3 virtual o encaixe enche o tubo, como num Amiga ligado numa TV.
 #
-# FLIPEROS_CRT43_VISIBLE=TOPO:FIM (41:257): o tubo so mostra as linhas TOPO ate
-# FIM-1 do modo. Um tubo acertado para 60 Hz estica a imagem de 50 Hz: no gabinete,
+# FLIPEROS_CRT43_VISIBLE=[LINHAS:]TOPO:FIM (288:41:257): o tubo so mostra as linhas
+# TOPO ate FIM-1 do modo (com LINHAS, so num modo dessa altura: a faixa medida no
+# 640x288 nao vale no 768x512 de um monitor de 31 kHz). Um tubo acertado para 60 Hz estica a imagem de 50 Hz: no gabinete,
 # 216 das 288 linhas do 640x288 cabem no vidro. O 4:3 vai so para essas linhas: a
 # tela do X fica mais alta que o 4:3 (o programa o centraliza nela), a placa mostra
 # no tubo a parte de cima dela, e o monitor do RandR (xrandr --setmonitor) do
@@ -26,23 +31,36 @@
 # A tela volta ao normal quando o programa sai; o codigo de saida e o dele.
 
 out= mark=
+conf=${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}
+freq=$(sed -n 's/^frequency=//p' "$conf" 2> /dev/null | tail -n 1)
 read -r w h < <(xrandr --current 2> /dev/null | sed -n 's/.* current \([0-9]*\) x \([0-9]*\),.*/\1 \2/p')
-if [[ $w =~ ^[0-9]+$ && $h =~ ^[0-9]+$ ]] && ((h > 0 && h <= 300 && w > h)); then
+tube=0
+if [[ $w =~ ^[0-9]+$ && $h =~ ^[0-9]+$ ]] && ((h > 0 && w > h)); then
+  if ((h <= 300)); then
+    tube=1
+  # Um tubo de 25/31 kHz num modo mais de 1% fora do 4:3.
+  elif [[ $freq =~ ^(15|25|31) ]] && ((100 * (3 * w - 4 * h) > 4 * h || 100 * (4 * h - 3 * w) > 4 * h)); then
+    tube=1
+  fi
+fi
+if ((tube)); then
   # A saida ligada com um modo (VGA-1 connected primary 640x288+0+0 ...).
   out=$(xrandr --current 2> /dev/null | awk '/ connected/ && / [0-9]+x[0-9]+\+/ { print $1; exit }')
 fi
 if [[ -n $out ]]; then
   top=0 end=$h
-  if [[ ${FLIPEROS_CRT43_VISIBLE:-} =~ ^([0-9]+):([0-9]+)$ ]] &&
-    ((BASH_REMATCH[1] < BASH_REMATCH[2] && BASH_REMATCH[2] <= h)); then
-    top=${BASH_REMATCH[1]} end=${BASH_REMATCH[2]}
+  if [[ ${FLIPEROS_CRT43_VISIBLE:-} =~ ^(([0-9]+):)?([0-9]+):([0-9]+)$ ]] &&
+    [[ -z ${BASH_REMATCH[2]} || ${BASH_REMATCH[2]} == "$h" ]] &&
+    ((BASH_REMATCH[3] < BASH_REMATCH[4] && BASH_REMATCH[4] <= h)); then
+    top=${BASH_REMATCH[3]} end=${BASH_REMATCH[4]}
   fi
-  # A conta: o 4:3 de LxA (2 x linhas) vai para as linhas top..end; a tela tem a
+  # A conta: o 4:3 de LxA (2 x linhas ate 300, senao as linhas) vai para as linhas
+  # top..end; a tela tem a
   # altura que poe o meio dele ali, e um deslocamento (c) para baixo quando a parte
   # visivel fica acima do meio do modo. Imprime "TELA TRANSFORM Y0 Y1", com a faixa
   # das linhas visiveis em fracoes da altura da tela.
   read -r screen transform y0 y1 < <(awk -v w="$w" -v h="$h" -v top="$top" -v end="$end" 'BEGIN {
-    pw = int(h * 8 / 3); ph = h * 2
+    ph = h <= 300 ? h * 2 : h; pw = int(ph * 4 / 3)
     sx = pw / w; sy = ph / (end - top)
     c = sy * (h - end - top); if (c < 0) c = 0
     H = int(ph + 2 * (top * sy + c) + 0.5)

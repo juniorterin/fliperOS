@@ -2370,8 +2370,8 @@ screen_amigavision() {
   [[ -x $cmd ]] || return 1
   emu=$(ui_menu_hints "$title" "Which emulator runs AmigaVision? Each has its own folders; the AmigaVision images are the same for both." \
     "$("$cmd" emulator 2> /dev/null)" \
-    "amiberry|Amiberry|The one the AmigaVision team recommends. Its games: ~/roms/amiberry." \
-    "copperline|Copperline|Cycle-exact, newer. Its games: ~/roms/copperline.") || return 1
+    "copperline|Copperline|The default: cycle-exact, newer. Its games: ~/roms/copperline." \
+    "amiberry|Amiberry|The one the AmigaVision team recommends. Its games: ~/roms/amiberry.") || return 1
   if ! "$cmd" emulator "$emu" 2>> "$FLIPEROS_LOG"; then
     ui_msg "$title" "$(ui_bad "Could not save the choice.")" "Details in $FLIPEROS_LOG."
     return 1
