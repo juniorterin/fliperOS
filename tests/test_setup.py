@@ -3362,6 +3362,21 @@ class LauncherTests(Base):
         # A trilha so depois do video: espera desde o boot da pagina com video, e para se ja tocava.
         self.assertIn("self.intro_until = time.monotonic() + 120", ui)
         self.assertIn("self.music.hold(on)", ui)
+        # O Matchmaker como o frontend: o video depois da ampulheta, a trilha
+        # DELE espera, os botoes do controle (que vao direto ao Matchmaker em
+        # Python) pulam o video e nao chegam embaixo, e aberto pelo frontend
+        # nao toca de novo.
+        mmpage = (SETUP / "gui" / "themes" / "fliperos" / "matchmaker" / "index.html").read_text()
+        self.assertIn("fliperos.intro.auto = false", mmpage)
+        self.assertIn("fliperos.intro.play().catch(() => {}).then(", mmpage)
+        self.assertIn("V.hourglass(back, now - loadingSince)", mmpage)
+        self.assertIn("self.intro_mm_hold(True)", ui)
+        self.assertIn("self.intro_mm_hold(on)", ui)
+        polled = ui.split("        def polled():")[1].split("        mm.input.poll = polled")[0]
+        self.assertIn('self.send({"ev": "input", "type": "press", "action": a})', polled)
+        self.assertIn('return [a for a in acts if a == "quit"]', polled)
+        self.assertIn('env=dict(os.environ, FLIPEROS_INTRO_DONE="1")', ui)
+        self.assertIn('not os.environ.get("FLIPEROS_INTRO_DONE")', ui)
 
     def test_opening_in_one_colour_from_the_menu(self):
         # Do Enter no menu ao frontend, uma cor so (o preto do FliperOS,

@@ -293,6 +293,7 @@ class Backend:
         # primeira pagina (/sys/intro), e enquanto toca a trilha espera.
         self.intro_path = None
         self.intro_until = 0.0
+        self.intro_playing = False # o video esta na tela (os botoes sao dele)
         self.failed = set()        # os temas que nao abriram nesta sessao
         self.theme = None
         self.page = None
@@ -761,15 +762,20 @@ class Backend:
             # que acabou); uma que ja tocava para.
             on = bool(a.get("on"))
             self.intro_until = time.monotonic() + 600 if on else 0.0
+            self.intro_playing = on
             if self.music:
                 self.music.hold(on)
+            self.intro_mm_hold(on)
             return True
         st = feintro.state(self.part, tool=self.themes, web=True)
         if op == "boot":
             # So na primeira pagina da sessao (nao na volta de um jogo nem ao
             # trocar de tema): o video escolhido agora, servido em /sys/intro.
             self.intro_path = None
-            if not self.shown and not self.returned and not os.environ.get("FLIPEROS_UI_DEV"):
+            # (o Matchmaker aberto pelo frontend, FLIPEROS_INTRO_DONE: o video
+            # ja foi na abertura do frontend, nao toca de novo no meio)
+            if not self.shown and not self.returned and not os.environ.get("FLIPEROS_UI_DEV") \
+                    and not os.environ.get("FLIPEROS_INTRO_DONE"):
                 cfg = feintro.read_conf()
                 self.intro_path = feintro.chosen(self.part, cfg, tool=self.themes, web=True)
                 if self.intro_path:
@@ -779,7 +785,18 @@ class Backend:
                     # depois do loader, e ela comecava antes dele (no maximo
                     # 2 minutos, se o video nunca vier).
                     self.intro_until = time.monotonic() + 120
+                    self.intro_mm_hold(True)
         return st
+
+    def intro_mm_hold(self, on):
+        """A trilha do Matchmaker (a dele, nao a do backend) espera o video
+        como a do frontend: parada desde o boot ate o video acabar."""
+        music = getattr(getattr(self, "mm", None), "music", None)
+        if music is not None:
+            try:
+                music.hold(on)
+            except Exception as e:
+                log("intro music:", e)
 
     # ── Tab > Frontend options > Frontend sounds (o do frontend classico) ──
     SOUND_KEYS = ("move", "enter", "back", "open", "close", "alert", "music", "music_volume", "music_pause",
@@ -1762,8 +1779,9 @@ class Backend:
         if self.harvest:
             self.harvest.paused = True
         try:
+            # (o video de abertura ja foi aqui: o Matchmaker nao o toca de novo)
             rc = subprocess.call([sys.executable, os.path.abspath(__file__), "matchmaker"] + list(argv),
-                                 stdin=subprocess.DEVNULL)
+                                 stdin=subprocess.DEVNULL, env=dict(os.environ, FLIPEROS_INTRO_DONE="1"))
             if rc not in (0, 143):
                 log("matchmaker:", rc)
         except OSError as e:
@@ -1947,6 +1965,18 @@ class Backend:
             acts = poll()
             if self.mm_keys:
                 acts, self.mm_keys = list(acts) + self.mm_keys, []
+            if self.intro_until:
+                if time.monotonic() >= self.intro_until:
+                    # (a pagina nunca disse que acabou: nada fica preso nele)
+                    self.intro_until, self.intro_playing = 0.0, False
+                    self.intro_mm_hold(False)
+                elif self.intro_playing:
+                    # O video de abertura: os botoes sao dele (qualquer um
+                    # pula, no fliperos.js); nada chega ao Matchmaker embaixo.
+                    for a in acts:
+                        if a in ACTIONS:
+                            self.send({"ev": "input", "type": "press", "action": a})
+                    return [a for a in acts if a == "quit"]
             return acts
         mm.input.poll = polled
         return mm

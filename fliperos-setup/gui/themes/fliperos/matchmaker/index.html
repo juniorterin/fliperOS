@@ -48,10 +48,33 @@
   fliperos.input.on(ev => { if (ev.type === "press") fliperos.call("matchmaker", { op: "key", action: ev.action }).catch(() => {}); });
   await T.load_logos();
   await MMV.preload();
+  // The intro video as in the frontend (app.js settleTick): the hourglass on
+  // the black screen until the page settles (the Matchmaker drawn underneath),
+  // then the video, and only after it the Matchmaker shows.
+  const SETTLE_FRAMES = 20, SETTLE_MIN = 0.8, SETTLE_MAX = 5, SETTLE_DT = 0.04;
+  let loadingSince = boot.intro && boot.intro.play ? performance.now() / 1000 : null;
+  let introPending = false, settleLast = 0, settleRun = 0;
+  if (loadingSince != null) fliperos.intro.auto = false;
+  function settleTick(now) {
+    if (loadingSince == null || introPending) return;
+    settleRun = settleLast && now - settleLast < SETTLE_DT ? settleRun + 1 : 0;
+    settleLast = now;
+    const age = now - loadingSince;
+    if ((settleRun >= SETTLE_FRAMES && age >= SETTLE_MIN) || age >= SETTLE_MAX) {
+      introPending = true;
+      fliperos.intro.play().catch(() => {}).then(() => { introPending = false; loadingSince = null; });
+    }
+  }
   let readySent = false;
   function frame() {
     if (got) {
       MM.draw(mm, mm.clock());
+      if (loadingSince != null) {
+        const now = performance.now() / 1000;
+        settleTick(now);
+        back.fill(T.SPACE);
+        V.hourglass(back, now - loadingSince);
+      }
       if (!readySent) { readySent = true; fliperos.ready(); }
     }
     requestAnimationFrame(frame);
