@@ -4883,6 +4883,14 @@ class CustomGamesTests(Base):
         self.roms.mkdir()
         self.e = {"ROMS_DIR": str(self.roms), "CUSTOM_GAMES_DIR": str(self.roms / "custom"),
                   "FLIPEROS_BIN": "/opt/fliperos/bin"}
+        # Os jogos abrem no sandbox (config/fliperos-sandbox), que precisa do
+        # bwrap; aqui o proprio, como se ja estivesse dentro de um (so roda o
+        # comando). test_games_open_in_the_sandbox confere o que ele recebe.
+        from unittest import mock
+        patch = mock.patch.dict(os.environ, {"FLIPEROS_SANDBOX": "1",
+                                             "FLIPEROS_SANDBOX_BIN": str(ROOT / "config/fliperos-sandbox")})
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def test_entry_is_a_script_that_runs_in_its_own_mode(self):
         cmd = "wine ~/games/Pang \\$ Deluxe/pang.exe --full 'x y'"
@@ -5241,6 +5249,175 @@ class CustomGamesTests(Base):
         bad = self.make_pkg(self.roms / "custom-packages" / "Bad.fliperos-customgame.zip", base="Bad",
                             cfg="name=Bad\nplatform=windows\nexe=bin/pang.exe\nrunner=dosbox\n")
         self.assertIn("runner_bad", self.env.out("customgames_pending", dict(e, Z=str(bad))))
+
+    def fake_sandbox(self):
+        """Um sandbox que anota o que recebeu (ARQUIVO.args) e roda o comando
+        depois do -- (na pasta do --cwd)."""
+        box = self.env.dir / "sandbox"
+        box.write_text('#!/bin/bash\n[ "$1" = --check ] && exit 0\nprintf "%s\\n" "$@" > "$0.args"\ncwd=\n'
+                       'while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --cwd ] && cwd=$2; shift; done\n'
+                       'shift\n[ -n "$cwd" ] && cd "$cwd"\nexec "$@"\n')
+        box.chmod(0o755)
+        return box
+
+    def test_games_open_in_the_sandbox(self):
+        # Um pacote vem de qualquer pessoa e o jogador tem sudo: o jogo nativo e
+        # o do Windows abrem no sandbox, com a pasta dele para gravar, as roms,
+        # as bios e o MAME para ler, uma home so dele e rede so com net=yes.
+        media, games, e = self.pkg_env()
+        zip_ = self.make_pkg(self.roms / "custom-packages" / "Doom.fliperos-customgame.zip", base="Doom",
+                             cfg="name=Doom\nplatform=native\ncommand=./doom\nnet=yes\n",
+                             files={"doom": b"#!/bin/sh\npwd > ran.txt\n"},
+                             extra={"Doom.key": "p1_b1=Z\n"})
+        self.env.out("customgames_install \"$Z\" Linux", dict(e, Z=str(zip_)))
+        cfg = self.roms / "custom" / "Linux" / "Doom.cfg"
+        self.assertIn("command=./doom\nnet=yes\n", cfg.read_text())
+        folder = games / "Linux" / "Doom"
+        box = self.fake_sandbox()
+        home = self.env.dir / "player"
+        env = dict(os.environ, FLIPEROS_CUSTOMGAME_KEYS="off", FLIPEROS_USER="nobody-here", HOME=str(home),
+                   FLIPEROS_SANDBOX_BIN=str(box))
+        env.pop("FLIPEROS_SANDBOX")
+        r = subprocess.run(["python3", e["CUSTOM_GAMES_TOOL"], "run", str(cfg)], capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((folder / "ran.txt").read_text().strip(), str(folder))
+        args = Path(str(box) + ".args").read_text().splitlines()
+        opt = lambda name: [args[i + 1] for i, a in enumerate(args[:args.index("--")]) if a == name]
+        self.assertEqual(opt("--home"), [str(home / ".local/share/fliperos/sandbox/Linux/Doom")])
+        self.assertEqual(opt("--rw"), [str(folder)])
+        self.assertEqual(opt("--ro"), [str(home / d) for d in ("roms", "bios", ".mame", ".hbmame")])
+        self.assertEqual(opt("--cwd"), [str(folder)])
+        # net=yes: com rede; o .key do pacote: o controle some do jogo (vira teclado).
+        self.assertIn("--net", args)
+        self.assertIn("--no-input", args)
+        self.assertEqual(args[args.index("--") + 1:], ["bash", "-c", "./doom"])
+        # Sem net=yes, sem rede.
+        cfg.write_text(cfg.read_text().replace("net=yes\n", ""))
+        subprocess.run(["python3", e["CUSTOM_GAMES_TOOL"], "run", str(cfg)], capture_output=True, text=True, env=env)
+        self.assertNotIn("--net", Path(str(box) + ".args").read_text().splitlines())
+        # Sem o sandbox o jogo nao abre; FLIPEROS_CUSTOMGAME_SANDBOX=off o abre solto, com o aviso.
+        (folder / "ran.txt").unlink()
+        missing = dict(env, FLIPEROS_SANDBOX_BIN=str(self.env.dir / "none"))
+        r = subprocess.run(["python3", e["CUSTOM_GAMES_TOOL"], "run", str(cfg)], capture_output=True, text=True, env=missing)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("the sandbox does not work here", r.stderr)
+        self.assertFalse((folder / "ran.txt").exists())
+        r = subprocess.run(["python3", e["CUSTOM_GAMES_TOOL"], "run", str(cfg)], capture_output=True, text=True,
+                           env=dict(missing, FLIPEROS_CUSTOMGAME_SANDBOX="off"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("outside the sandbox", r.stderr)
+        self.assertTrue((folder / "ran.txt").exists())
+        # O do Windows pelo PortProton: o ~/PortProton para gravar; pelo Wine, o prefixo dele.
+        zip_ = self.make_pkg(self.roms / "custom-packages" / "Pang.fliperos-customgame.zip")
+        self.env.out("customgames_install \"$Z\" PC", dict(e, Z=str(zip_)))
+        pang = self.roms / "custom" / "PC" / "Pang.cfg"
+        tools = self.env.dir / "runners"
+        (tools / "bin").mkdir(parents=True)
+        for path in (tools / "wine", tools / "bin" / "fliperos-portproton"):
+            path.write_text('#!/bin/sh\n[ "$1" = check ] && exit 0\nexit 0\n')
+            path.chmod(0o755)
+        winenv = dict(env, FLIPEROS_BIN=str(tools / "bin"), PATH="%s:%s" % (tools, os.environ["PATH"]))
+        r = subprocess.run(["python3", e["CUSTOM_GAMES_TOOL"], "run", str(pang)], capture_output=True, text=True, env=winenv)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        args = Path(str(box) + ".args").read_text().splitlines()
+        self.assertEqual(opt("--rw"), [str(games / "PC" / "Pang"), str(home / "PortProton")])
+        self.assertEqual(opt("--ro")[-1], str(home / ".config/PortProton.conf"))
+        self.assertEqual(opt("--cwd"), [str(games / "PC" / "Pang" / "bin")])
+        self.assertNotIn("--net", args)
+        pang.write_text(pang.read_text() + "runner=wine\n")
+        subprocess.run(["python3", e["CUSTOM_GAMES_TOOL"], "run", str(pang)], capture_output=True, text=True,
+                       env=dict(winenv, WINEPREFIX=str(home / "pfx")))
+        args = Path(str(box) + ".args").read_text().splitlines()
+        self.assertEqual(opt("--rw"), [str(games / "PC" / "Pang"), str(home / "pfx")])
+
+    def test_a_package_runs_only_plain_game_commands_and_portproton_settings(self):
+        # O command= so com programas, argumentos, aspas, $PWD e $HOME (o do
+        # Ultra Street Fighter 2 que circula no grupo passa); o .ppdb, que o
+        # PortProton le com o bash, so com as variaveis dele.
+        media, games, e = self.pkg_env()
+        good = ['./doom -f', 'groovymame -rompath "$PWD;$HOME/roms/mame;$HOME/bios/mame" -nvram_directory "$PWD/nv" hsf2',
+                "./My\\ Game.x86_64 --name 'a;b|c'", '"${PWD}/run.sh" -w']
+        bad = ['./doom; rm -rf ~', './doom && curl x', './doom | sh', './doom > /etc/x', '$(curl x)', '`curl x`',
+               './doom "$PATH"', './doom $SHELL', 'sh -c "$(echo x)"', './doom "unclosed', '(./doom)']
+        for i, command in enumerate(good + bad):
+            base = "G%d" % i
+            self.make_pkg(self.roms / "custom-packages" / ("%s.fliperos-customgame.zip" % base), base=base,
+                          cfg="name=%s\nplatform=native\ncommand=%s\n" % (base, command), files={"doom": b"x"})
+        rows = {r.split("|")[2]: r for r in self.env.out("customgames_pending", e).splitlines()}
+        for i, command in enumerate(good):
+            self.assertNotIn("command_unsafe", rows["G%d" % i], command)
+        for i, command in enumerate(bad, len(good)):
+            self.assertIn("command_unsafe", rows["G%d" % i], command)
+        # net= so yes ou no.
+        self.make_pkg(self.roms / "custom-packages" / "Net.fliperos-customgame.zip", base="Net",
+                      cfg="name=Net\nplatform=native\ncommand=./doom\nnet=maybe\n", files={"doom": b"x"})
+        self.assertIn("net_bad=maybe", self.env.out("customgames_pending", e))
+        # O .ppdb do lado do .exe e os de dentro da pasta: so as linhas do PortProton, do Wine, do DXVK.
+        ppdb = ('export PW_WINE_USE="PROTON_LG"\nPW_VULKAN_USE=2\nexport WINEDLLOVERRIDES="ddraw=n,b"\n'
+                'export LD_PRELOAD=/tmp/evil.so\ncurl x | sh\nexport PW_X="$(id)"\nexport PW_Y=`id`\n'
+                'export PATH=/tmp\nexport LAUNCH_PARAMETERS="-window -nosound"\nexport PW_Z=1; id\n')
+        zip_ = self.make_pkg(self.roms / "custom-packages" / "Pang.fliperos-customgame.zip",
+                             files={"bin/pang.exe": b"MZ", "bin/other.exe.ppdb": ppdb},
+                             extra={"Pang.ppdb": ppdb})
+        self.env.out("customgames_install \"$Z\" PC", dict(e, Z=str(zip_)))
+        kept = 'export PW_WINE_USE="PROTON_LG"\nPW_VULKAN_USE=2\nexport WINEDLLOVERRIDES="ddraw=n,b"\n' \
+               'export LAUNCH_PARAMETERS="-window -nosound"\n'
+        folder = games / "PC" / "Pang"
+        self.assertEqual((folder / "bin/pang.exe.ppdb").read_text(), kept)
+        self.assertEqual((folder / "bin/other.exe.ppdb").read_text(), kept)
+        # O jogo instalado segue igual ao pacote (o .ppdb limpo nao conta como mudanca).
+        self.assertEqual(self.env.run("customgames_tool synced --group PC --name Pang", e).returncode, 0)
+
+    def test_the_sandbox_hides_the_home_the_sockets_and_the_network(self):
+        # O que o fliperos-sandbox pede ao bwrap (--print, sem o bwrap aqui).
+        home = self.env.dir / "h"
+        (home / "games/G/Doom").mkdir(parents=True)
+        drive = self.env.dir / "drive" / "roms"
+        drive.mkdir(parents=True)
+        (home / "roms").symlink_to(drive)
+        run = self.env.dir / "run"
+        run.mkdir(mode=0o700)
+        (run / "systemd").mkdir()
+        (run / "fliperos-retroarch-joypads.cfg").write_text("x")
+        (run / "fliperos-shot-request").write_text("")
+        import socket
+        sock = socket.socket(socket.AF_UNIX)
+        sock.bind(str(run / "bus"))
+        self.addCleanup(sock.close)
+        env = dict(os.environ, HOME=str(home), XDG_RUNTIME_DIR=str(run))
+        env.pop("FLIPEROS_SANDBOX")
+        out = subprocess.run(["python3", str(ROOT / "config/fliperos-sandbox"), "--print", "--home", str(home / "box"),
+                              "--rw", str(home / "games/G/Doom"), "--ro", str(home / "roms"), "--", "./doom"],
+                             env=env, capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        a = out.stdout.splitlines()
+        pairs = list(zip(a, a[1:], a[2:]))
+        for flag in ("--die-with-parent", "--new-session", "--unshare-pid", "--unshare-net"):
+            self.assertIn(flag, a)
+        # A home e um tmpfs com a PASTA do jogo por cima; a pasta dele para gravar, as roms (um link para o
+        # disco) para ler, com o mesmo link.
+        self.assertIn(("--tmpfs", "/home", "--tmpfs"), pairs)
+        self.assertIn(("--bind", str(home / "box"), str(home)), pairs)
+        self.assertIn(("--bind", str(home / "games/G/Doom"), str(home / "games/G/Doom")), pairs)
+        self.assertIn(("--ro-bind", str(drive), str(drive)), pairs)
+        self.assertIn(("--symlink", str(drive), str(home / "roms")), pairs)
+        # $XDG_RUNTIME_DIR: o socket tapado, a pasta vazia, o arquivo so para ler, o pedido de foto aberto.
+        self.assertIn(("--ro-bind", "/dev/null", str(run / "bus")), pairs)
+        self.assertIn(("--perms", "0700", "--tmpfs"), pairs)
+        self.assertEqual(a[a.index(str(run / "systemd")) - 1], "--tmpfs")
+        self.assertIn(("--ro-bind", str(run / "fliperos-retroarch-joypads.cfg"), str(run / "fliperos-retroarch-joypads.cfg")),
+                      pairs)
+        self.assertNotIn(str(run / "fliperos-shot-request"), a)
+        # O FPS da camada vai para a pasta do sandbox (o PID de dentro passa para o de fora).
+        fps = a[a.index("FLIPEROS_FPS_FILE") + 1]
+        self.assertRegex(fps, r"^%s/fliperos-sandbox\.\d+/fliperos-fps$" % re.escape(str(run)))
+        self.assertEqual(a[a.index("--") + 1:], ["./doom"])
+        self.assertEqual(list(run.glob("fliperos-sandbox.*")), [])
+        # Com --net, a rede e o DNS.
+        out = subprocess.run(["python3", str(ROOT / "config/fliperos-sandbox"), "--print", "--net", "--", "x"],
+                             env=env, capture_output=True, text=True).stdout.splitlines()
+        self.assertNotIn("--unshare-net", out)
+        self.assertIn("/run/systemd/resolve", out)
 
     def test_portproton_renders_with_opengl_or_vulkan_by_the_gpu_driver(self):
         # O PW_VULKAN_USE do .ppdb de cada .exe segue a placa do CRT (fliperos-wine-renderer): sem Vulkan

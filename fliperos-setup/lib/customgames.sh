@@ -704,6 +704,8 @@ customgames_install() {
   fi
   name=$(sed -n 's/^name=//p' <<< "$info")
   cfg=$(customgames_cfg "$group" "$name")
+  # O jogo roda no sandbox sem rede; net=yes no cfg do pacote a abre para ele.
+  grep -qx 'net=yes' <<< "$info" && ev_msg "$name uses the internet (net=yes): only install it if you trust who made the package."
   if [[ -n $replace ]]; then
     opts+=(--replace)
     # A pasta de antes, empacotada, sai antes (o zip a traz de novo).

@@ -928,7 +928,7 @@ function cgPackageCard(p) {
   }
   const card = cgCard({ name: p.name, file: p.file, platform: p.platform, mode: p.mode, category: p.category, controls: p.controls,
     year: p.year, developer: p.developer, buttons: p.buttons, players: p.players, snap: media("snap"), logo: media("logo"), video: media("preview"), text: media("texto"),
-    size: p.bytes || p.size, key: p.key, ppdb: p.ppdb, tag, problems: p.state === "bad" ? cgProblems(p) : [] }, actions);
+    size: p.bytes || p.size, key: p.key, ppdb: p.ppdb, net: p.net === "yes", tag, problems: p.state === "bad" ? cgProblems(p) : [] }, actions);
   card.dataset.key = p.zip;
   return card;
 }
@@ -984,6 +984,8 @@ function cgCard(info, actions = []) {
   if (ctrl) facts.append(ctrl);
   if (info.key) facts.append(el("span", { class: "tag on", title: t("cg_tree_key") }, ".key"));
   if (info.ppdb) facts.append(el("span", { class: "tag on", title: t("cg_tree_ppdb") }, ".ppdb"));
+  // net=yes: o jogo sai para a internet (no sandbox ele nao tem rede sem isso).
+  if (info.net) facts.append(el("span", { class: "tag off", title: t("cg_net_title") }, t("cg_net")));
   const body = el("div", { class: "cg-cbody" }, head, facts);
   const made = [info.year, info.developer].filter(Boolean).join(" ");
   if (made) body.append(el("div", { class: "cg-cmade" }, made));
@@ -1017,7 +1019,7 @@ function cgCard(info, actions = []) {
 const CG_PROBLEM_CODES = ["not_zip", "unsafe", "encrypted", "misnamed", "cfg_missing", "cfg_many", "cfg_text", "folder_missing",
   "stranger", "strangers_more", "two_files", "name_missing", "name_bad", "platform_missing", "platform_bad", "exe_missing",
   "exe_not_found", "command_missing", "mode_bad", "category_long", "controls_bad", "buttons_bad", "players_bad", "runner_bad",
-  "crop169_bad", "year_bad", "developer_long"];
+  "crop169_bad", "year_bad", "developer_long", "command_unsafe", "net_bad"];
 
 function cgProblems(p) {
   const base = p.name || cgBaseName(p).replace(/\.fliperos-customgame\.zip$|\.zip$/i, "");

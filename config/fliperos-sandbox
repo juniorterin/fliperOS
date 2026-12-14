@@ -1,0 +1,342 @@
+#!/usr/bin/env python3
+"""O sandbox dos jogos custom e do PortProton (bwrap).
+
+  fliperos-sandbox [--home PASTA] [--rw CAMINHO]... [--ro CAMINHO]...
+                   [--net] [--no-input] [--cwd PASTA] -- COMANDO [ARGUMENTOS]
+      roda COMANDO preso: ele ve o sistema so para ler (/usr, /etc, /opt...),
+      a tela (o X), o som, a placa de video e os controles, e da home so o
+      que vier em --rw e --ro. A home dele e PASTA (criada se falta: o que o
+      jogo grava na home fica ali de uma vez para a outra); sem --home, uma
+      vazia que some no fim. Sem --net, sem rede nenhuma. O status e o do
+      COMANDO
+  fliperos-sandbox --check
+      status 0: o bwrap existe e abre um sandbox neste computador
+
+Por que: um pacote de jogo vem de qualquer pessoa, e o jogador fliperos tem
+sudo (com a senha padrao; o fliperos-setup nem pede). Um jogo solto e root.
+No sandbox:
+  - sudo nao funciona (no_new_privs, que o bwrap sempre liga);
+  - a home de verdade nao existe: nada de ~/.bashrc, ~/.config/autostart,
+    ~/.ssh ou ~/PortProton fora do --rw e do --ro;
+  - os outros processos nao existem (um espaco de PIDs so dele: pelo
+    /proc/PID/root de um processo de fora se chegaria ao disco todo);
+  - o D-Bus, o systemd do usuario e os outros sockets e pastas de
+    $XDG_RUNTIME_DIR ficam tapados (por eles um programa sai do sandbox), e
+    os arquivos que ja estao la, so para ler;
+  - /dev so com o que um jogo usa: sem /dev/uinput (digitar em outro
+    programa) e sem os discos;
+  - sem rede, a nao ser com --net (o net=yes do cfg do jogo).
+
+A camada do filtro de flicker (config/fliperos-deflicker.c e fliperos-vkfps.c)
+roda dentro do jogo e grava o FPS e o "a OSD nao desenha aqui" com o PID do
+processo, que no sandbox e o de dentro. Ela grava numa pasta do sandbox
+($XDG_RUNTIME_DIR/fliperos-sandbox.PID); daqui de fora, este programa passa
+o PID para o de fora e grava os arquivos de sempre (a OSD, o painel e o
+fliperos-playlog fecham, fotografam e acham o jogo por ele). O screenshot do
+painel (fliperos-shot-request e fliperos-shot.ppm, sem PID) vai direto.
+
+Um SIGTERM (o frontend fechando o jogo) vai para os processos do sandbox, e
+este programa espera o jogo sair: ele grava o que tem de gravar. Se este
+programa morre, o bwrap mata o sandbox inteiro (--die-with-parent).
+
+Dentro dele, FLIPEROS_SANDBOX=1: um fliperos-sandbox chamado la dentro so
+roda o comando (o sandbox ja esta em volta).
+"""
+
+import argparse
+import glob
+import os
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import time
+
+ENV = os.environ.get
+# O que vem do sistema, so para ler (os que sao links, como /bin -> usr/bin no
+# Ubuntu, viram o mesmo link).
+SYSTEM = ("usr", "etc", "opt", "var", "bin", "sbin", "lib", "lib32", "lib64", "libx32")
+# Os aparelhos de um jogo: a placa de video, o som e a NVIDIA.
+DEVICES = ("/dev/dri", "/dev/snd")
+NVIDIA = "/dev/nvidia*"
+INPUT = "/dev/input"
+# Do /run, so o que o jogo le: o udev (os controles no SDL, a pistola na camada
+# do filtro) e a imagem da OSD (config/fliperos-deflicker.c).
+RUN_RO = ("/run/udev", "/run/fliperos-osd")
+# O DNS, so com --net (o /etc/resolv.conf do Ubuntu aponta para ca).
+RUN_NET = ("/run/systemd/resolve", "/run/NetworkManager")
+# Os arquivos de $XDG_RUNTIME_DIR que a camada e o painel trocam sem PID: ficam
+# abertos para gravar (um pedido de foto que o painel cria e a camada apaga).
+SHARED = ("fliperos-shot-request", "fliperos-shot.ppm")
+# Os que levam o PID: dentro, na pasta do sandbox; fora, com o PID de fora.
+FPS, REFUSED = "fliperos-fps", "fliperos-osd-refused"
+POLL = 0.25
+
+
+def bwrap():
+    return shutil.which("bwrap", path="/usr/bin:/bin:/usr/local/bin")
+
+
+def check():
+    exe = bwrap()
+    if not exe:
+        return False
+    try:
+        return subprocess.run([exe, "--ro-bind", "/", "/", "--unshare-all", "--die-with-parent", "--", "true"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def home_link(path, home):
+    """O link da home no caminho (~/roms -> /media/.../roms), (link, alvo),
+    ou None: o mesmo link no sandbox, para o caminho de sempre funcionar."""
+    if not (path + "/").startswith(home + "/"):
+        return None
+    cur = home
+    for part in os.path.relpath(path, home).split(os.sep):
+        cur = os.path.join(cur, part)
+        if os.path.islink(cur):
+            return cur, os.path.realpath(cur)
+    return None
+
+
+def build(args, home, runtime, private):
+    """O comando do bwrap (sem o COMANDO). private: a pasta do sandbox em
+    $XDG_RUNTIME_DIR (ou None)."""
+    a = [bwrap() or "bwrap", "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-uts", "--unshare-cgroup-try"]
+    if not args.net:
+        a.append("--unshare-net")
+    for top in SYSTEM:
+        path = "/" + top
+        if os.path.islink(path):
+            a += ["--symlink", os.readlink(path), path]
+        elif os.path.isdir(path):
+            a += ["--ro-bind", path, path]
+    a += ["--proc", "/proc", "--ro-bind", "/sys", "/sys", "--dev", "/dev"]
+    for dev in DEVICES + tuple(sorted(glob.glob(NVIDIA))) + (() if args.no_input else (INPUT,)):
+        a += ["--dev-bind-try", dev, dev]
+    a += ["--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/home", "--tmpfs", "/media", "--tmpfs", "/mnt"]
+    for path in RUN_RO + (RUN_NET if args.net else ()):
+        a += ["--ro-bind-try", path, path]
+    # A tela: o socket do X (e o Xauthority; o do xvfb-run fica no /tmp).
+    a += ["--ro-bind-try", "/tmp/.X11-unix", "/tmp/.X11-unix"]
+    xauth = ENV("XAUTHORITY", "")
+    if xauth and os.path.isfile(xauth):
+        a += ["--ro-bind", xauth, xauth]
+    # A home: a PASTA do jogo (fica de uma vez para a outra) ou uma vazia.
+    if args.home:
+        os.makedirs(args.home, mode=0o700, exist_ok=True)
+        a += ["--bind", os.path.realpath(args.home), home]
+    else:
+        a += ["--dir", home]
+    for flag, paths in (("--bind", args.rw), ("--ro-bind", args.ro)):
+        for p in paths:
+            p = os.path.abspath(os.path.expanduser(p))
+            if not os.path.exists(p):
+                continue
+            real = os.path.realpath(p)
+            a += [flag, real, real]
+            link = home_link(p, home)
+            if link:
+                a += ["--symlink", link[1], link[0]]
+            elif real != p:
+                a += [flag, real, p]
+    if runtime:
+        a += ["--bind", runtime, runtime]
+        for name in sorted(os.listdir(runtime)):
+            path = os.path.join(runtime, name)
+            if name in SHARED or path == private:
+                continue
+            try:
+                mode = os.lstat(path).st_mode
+            except OSError:
+                continue
+            if stat.S_ISDIR(mode):
+                # Vazia, e so do jogador (o wineserver recusa uma pasta que
+                # outros podem ler: /run/user/UID/wine).
+                a += ["--perms", "0700", "--tmpfs", path]
+            elif stat.S_ISREG(mode):
+                a += ["--ro-bind", path, path]
+            else:
+                a += ["--ro-bind", "/dev/null", path]
+        a += ["--bind", private, private, "--bind", os.path.join(private, REFUSED), os.path.join(runtime, REFUSED),
+              "--setenv", "FLIPEROS_FPS_FILE", os.path.join(private, FPS)]
+    if args.cwd:
+        a += ["--chdir", os.path.abspath(args.cwd)]
+    a += ["--setenv", "FLIPEROS_SANDBOX", "1"]
+    for name in ("DBUS_SESSION_BUS_ADDRESS", "SSH_AUTH_SOCK", "SUDO_ASKPASS"):
+        a += ["--unsetenv", name]
+    return a
+
+
+# ── O PID de dentro para o de fora ──────────────────────────────────
+
+def descendants(root):
+    """Os PIDs (de fora) dos processos abaixo de root."""
+    children = {}
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            with open("/proc/%s/stat" % d) as f:
+                ppid = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            continue
+        children.setdefault(ppid, []).append(int(d))
+    out, todo = [], [root]
+    while todo:
+        for c in children.get(todo.pop(), []):
+            out.append(c)
+            todo.append(c)
+    return out
+
+
+def outer_pid(inner, root):
+    """O PID de fora do processo que no sandbox e inner (o NSpid do status), ou None."""
+    for pid in descendants(root):
+        try:
+            with open("/proc/%d/status" % pid) as f:
+                for line in f:
+                    if line.startswith("NSpid:"):
+                        ids = line.split()[1:]
+                        if len(ids) > 1 and ids[-1] == str(inner):
+                            return pid
+                        break
+        except OSError:
+            continue
+    return None
+
+
+def write_atomic(path, text):
+    tmp = "%s.%d" % (path, os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+class Relay:
+    """Passa o FPS e o "OSD recusada" da pasta do sandbox para $XDG_RUNTIME_DIR,
+    com o PID de fora."""
+
+    def __init__(self, runtime, private, root):
+        self.runtime, self.private, self.root = runtime, private, root
+        self.seen = {}
+        self.cache = {}
+
+    def translate(self, text):
+        fields = text.split(None, 1)
+        if not fields or not fields[0].isdigit():
+            return None
+        inner = int(fields[0])
+        pid = self.cache.get(inner)
+        if pid is None or not os.path.exists("/proc/%d" % pid):
+            pid = outer_pid(inner, self.root)
+            if pid is None:
+                return None
+            self.cache[inner] = pid
+        return str(pid) + (" " + fields[1] if len(fields) > 1 else "\n")
+
+    def tick(self):
+        for name in (FPS, REFUSED):
+            src = os.path.join(self.private, name)
+            try:
+                st = os.stat(src)
+            except OSError:
+                continue
+            if self.seen.get(name) == st.st_mtime_ns or not st.st_size:
+                continue
+            self.seen[name] = st.st_mtime_ns
+            try:
+                with open(src, encoding="utf-8", errors="replace") as f:
+                    text = self.translate(f.read())
+            except OSError:
+                continue
+            if text is not None:
+                write_atomic(os.path.join(self.runtime, name), text)
+
+
+def run(argv, runtime, private):
+    proc = subprocess.Popen(argv)
+
+    def term(sig, _frame):
+        # Para os processos do sandbox, nao para o bwrap: ele so morreria e
+        # levaria o jogo junto (SIGKILL), sem o jogo gravar nada.
+        for pid in descendants(proc.pid):
+            try:
+                os.kill(pid, sig)
+            except OSError:
+                pass
+
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, term)
+    relay = Relay(runtime, private, proc.pid) if private else None
+    while True:
+        try:
+            rc = proc.wait(POLL)
+            break
+        except subprocess.TimeoutExpired:
+            if relay:
+                relay.tick()
+    if private:
+        shutil.rmtree(private, ignore_errors=True)
+    return rc
+
+
+def main():
+    p = argparse.ArgumentParser(prog="fliperos-sandbox")
+    p.add_argument("--check", action="store_true")
+    p.add_argument("--home")
+    p.add_argument("--rw", action="append", default=[])
+    p.add_argument("--ro", action="append", default=[])
+    p.add_argument("--net", action="store_true")
+    p.add_argument("--no-input", action="store_true")
+    p.add_argument("--cwd")
+    p.add_argument("--print", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("command", nargs="*")
+    args = p.parse_args()
+    inside = ENV("FLIPEROS_SANDBOX") == "1"
+    if args.check:
+        return 0 if inside or check() else 1
+    if not args.command:
+        p.error("no command")
+    if inside and not args.print:
+        if args.cwd:
+            os.chdir(args.cwd)
+        os.execvp(args.command[0], args.command)
+    if not bwrap() and not args.print:
+        print("fliperos-sandbox: bwrap is not installed (apt install bubblewrap)", file=sys.stderr)
+        return 125
+    home = os.path.realpath(os.path.expanduser("~"))
+    runtime = ENV("XDG_RUNTIME_DIR", "")
+    private = None
+    if runtime and os.path.isdir(runtime) and os.stat(runtime).st_uid == os.getuid():
+        runtime = os.path.realpath(runtime)
+        private = os.path.join(runtime, "fliperos-sandbox.%d" % os.getpid())
+        shutil.rmtree(private, ignore_errors=True)
+        os.mkdir(private, 0o700)
+        open(os.path.join(private, REFUSED), "w").close()
+    else:
+        runtime = ""
+    argv = build(args, home, runtime, private) + ["--"] + args.command
+    if args.print:
+        if private:
+            shutil.rmtree(private, ignore_errors=True)
+        print("\n".join(argv))
+        return 0
+    try:
+        return run(argv, runtime, private)
+    except OSError as exc:
+        print("fliperos-sandbox: %s" % exc, file=sys.stderr)
+        return 125
+
+
+if __name__ == "__main__":
+    sys.exit(main())

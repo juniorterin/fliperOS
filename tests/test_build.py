@@ -21359,12 +21359,25 @@ class NewEmulatorBuildTests(unittest.TestCase):
             (home / 'PortProton/data/tmp/libs_v5').mkdir(parents=True)
             start = home / 'PortProton/data/scripts/start.sh'
             start.write_text('echo "start $*" > "$HOME/ran"\n')
+            # O PortProton so roda no sandbox (config/fliperos-sandbox): aqui um
+            # que anota o que recebeu e roda o comando depois do --.
+            box = home / 'sandbox'
+            box.write_text('#!/bin/bash\nprintf "%s\\n" "$@" > "${0}.args"\n'
+                           'while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n')
+            box.chmod(0o755)
             env = dict(os.environ, FLIPEROS_PORTPROTON_HOME=str(home), FLIPEROS_USER=subprocess.run(['id', '-un'], capture_output=True, text=True).stdout.strip(),
-                       FLIPEROS_PORTPROTON_CURL=tmp + '/none')
+                       FLIPEROS_PORTPROTON_CURL=tmp + '/none', FLIPEROS_SANDBOX_BIN=str(box))
             out = subprocess.run(['bash', str(ROOT / 'config/fliperos-portproton'), 'gui'], env=env,
                                  capture_output=True, text=True)
             self.assertEqual(out.returncode, 0, out.stderr)
             self.assertEqual((home / 'ran').read_text().strip(), 'start')
+            args = (home / 'sandbox.args').read_text().splitlines()
+            # Com rede (ele baixa o Wine), ~/PortProton e ~/games para gravar, o desktop so para ler.
+            self.assertIn('--net', args)
+            self.assertEqual(args[args.index('--rw') + 1], str(home / 'PortProton'))
+            self.assertIn(str(home / 'games'), args)
+            self.assertEqual(args[args.index(str(home / 'Desktop')) - 1], '--ro')
+            self.assertEqual(args[args.index('--') + 1:], ['bash', str(start)])
             shutil.rmtree(home / 'PortProton/data/tmp')
             out = subprocess.run(['bash', str(ROOT / 'config/fliperos-portproton'), 'gui'], env=env,
                                  capture_output=True, text=True)

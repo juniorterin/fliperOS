@@ -155,8 +155,8 @@ MODE_RE = re.compile(r"^[1-9][0-9]{1,3}x[1-9][0-9]{1,3}@[1-9][0-9]{0,2}(\.[0-9]+
 KEY_CONTROLS = ("up", "down", "left", "right", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "start", "coin")
 KEY_LINE = re.compile(r"^p([1-8])_(%s)=([A-Z0-9_]{1,24})$" % "|".join(KEY_CONTROLS))
 # A ordem das chaves no cfg gravado.
-CFG_ORDER = ("format", "name", "platform", "exe", "runner", "command", "mode", "crop169", "category", "controls", "buttons", "players",
-             "year", "developer", "folder", "package", "package_stamp")
+CFG_ORDER = ("format", "name", "platform", "exe", "runner", "command", "net", "mode", "crop169", "category", "controls", "buttons",
+             "players", "year", "developer", "folder", "package", "package_stamp")
 # O ano (quatro digitos) e a desenvolvedora (um texto curto) de um jogo: o
 # frontend os mostra na lista e na pagina dele (Year e Manufacturer).
 YEAR_RE = re.compile(r"^(19|20)[0-9]{2}$")
@@ -292,6 +292,77 @@ def key_lines(text):
     return out
 
 
+# ── O que um pacote poe para rodar (docs/wiki/Custom-games.md "Security") ──
+#
+# O command= de um jogo nativo roda no bash, dentro da pasta dele e no sandbox
+# (config/fliperos-sandbox). Ainda assim, so o que um comando de jogo precisa:
+# programas, argumentos, aspas e $PWD/$HOME. Nada de ; & | < > ( ) fora das
+# aspas, nada de `...` ou $(...) e nenhuma outra variavel: um comando que
+# encadeia outros nao e o de abrir um jogo.
+COMMAND_VAR = re.compile(r"\$(?:\{(?:PWD|HOME)\}|(?:PWD|HOME)(?![A-Za-z0-9_]))")
+
+
+def command_problem(command):
+    """O que nao pode no command= (um texto curto em ingles), ou None."""
+    if any(c in command for c in "\n\r\0`"):
+        return "no line breaks or `...`"
+    quote, i, n = None, 0, len(command)
+    while i < n:
+        c = command[i]
+        if quote == "'":
+            quote = None if c == "'" else quote
+        elif c == "\\":
+            i += 2
+            continue
+        elif c == "$":
+            m = COMMAND_VAR.match(command, i)
+            if not m:
+                return "$ only as $PWD or $HOME"
+            i = m.end()
+            continue
+        elif quote == '"':
+            quote = None if c == '"' else quote
+        elif c in "'\"":
+            quote = c
+        elif c in ";&|<>()":
+            return "%s outside quotes" % c
+        i += 1
+    return "an unclosed quote" if quote else None
+
+
+# O .ppdb (o do PortProton, ao lado do .exe) e um script do bash: o PortProton
+# o le com source. Do pacote so ficam as linhas export NOME="valor" das
+# variaveis do PortProton, do Wine, do DXVK e do VKD3D, com o valor sem $, `,
+# \ nem aspas. O resto (um comando, LD_PRELOAD, PATH...) cai.
+PPDB_NAME = re.compile(r"^(?:PW_[A-Z0-9_]+|WINEDLLOVERRIDES|WINEDEBUG|WINEESYNC|WINEFSYNC|WINE_[A-Z0-9_]+|DXVK_[A-Z0-9_]+|"
+                       r"VKD3D_[A-Z0-9_]+|PROTON_[A-Z0-9_]+|PORTPROTON_NAME|FILE_DESCRIPTION|FILE_SHA256SUM|LAUNCH_PARAMETERS)$")
+PPDB_LINE = re.compile(r"""^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(?:"([^"$`\\]*)"|'([^'$`\\]*)'|([A-Za-z0-9_.,:=/+@%-]*))\s*$""")
+
+
+def clean_ppdb(data):
+    """O .ppdb so com as linhas que podem ficar, como vieram (bytes)."""
+    out = []
+    for line in data.decode("utf-8", "replace").splitlines():
+        m = PPDB_LINE.match(line)
+        if m and PPDB_NAME.match(m.group(1)):
+            out.append(line.strip())
+    return ("\n".join(out) + "\n").encode("utf-8") if out else b""
+
+
+def clean_ppdb_tree(folder):
+    """Os .ppdb de dentro da pasta de um jogo (os que vieram nos arquivos dele)
+    limpos como o do lado do .exe."""
+    for top, _dirs, names in os.walk(folder):
+        for name in names:
+            path = os.path.join(top, name)
+            if name.lower().endswith(".ppdb") and os.path.isfile(path) and not os.path.islink(path):
+                with open(path, "rb") as f:
+                    data = f.read(1 << 20)
+                clean = clean_ppdb(data)
+                if clean != data:
+                    write_file(path, clean)
+
+
 def check_cfg(cfg, base, game_files, problems=None):
     """O cfg do pacote conferido e normalizado. game_files: os caminhos dos
     arquivos da pasta do jogo (relativos a ela). Todos os problemas vao para
@@ -328,7 +399,15 @@ def check_cfg(cfg, base, game_files, problems=None):
         command = cfg.get("command", "")
         if not command.strip():
             bad("command_missing", "", "%s.cfg: no command= (what opens the game, run in its folder)" % base)
+        elif command_problem(command):
+            bad("command_unsafe", command_problem(command),
+                "%s.cfg: command= is not a plain game command: %s" % (base, command_problem(command)))
         out["command"] = command
+    net = cfg.get("net", "").strip().lower()
+    if net in NET_ON:
+        out["net"] = "yes"
+    elif net not in NET_OFF:
+        bad("net_bad", net, "%s.cfg: net must be yes or no, not %r" % (base, net))
     mode = mode_of(cfg.get("mode") or DEFAULT_MODE)
     if not mode:
         bad("mode_bad", cfg.get("mode"), "%s.cfg: invalid mode %r (240p, 240p-hack, 480i or WIDTHxHEIGHT@HZ)" % (base, cfg.get("mode")))
@@ -590,7 +669,8 @@ def package_info(path, done):
         stem = base[:-len(SUFFIX)]
     row = {"zip": path, "file": base, "size": st.st_size, "mtime": int(st.st_mtime), "state": "", "group": "",
            "name": stem, "platform": "", "mode": "", "crop169": "", "category": "", "controls": "", "buttons": "",
-           "players": "", "year": "", "developer": "", "bytes": 0, "media": {}, "key": False, "ppdb": False, "problems": []}
+           "players": "", "year": "", "developer": "", "net": "", "bytes": 0, "media": {}, "key": False, "ppdb": False,
+           "problems": []}
     problems = []
     if misnamed:
         problems.append(("misnamed", stem + SUFFIX, "rename it to %s%s (packages always end in %s)" % (stem, SUFFIX, SUFFIX)))
@@ -602,7 +682,7 @@ def package_info(path, done):
         problems += exc.problems
     else:
         row.update({k: pkg.cfg.get(k, "") for k in ("name", "platform", "mode", "crop169", "category", "controls",
-                                                    "buttons", "players", "year", "developer")})
+                                                    "buttons", "players", "year", "developer", "net")})
         row.update(bytes=pkg.bytes, key="key" in pkg.extra, ppdb="ppdb" in pkg.extra,
                    media={kind: pkg.extra[kind][0].filename for kind, _ in MEDIA if kind in pkg.extra})
         stamped, group, name = done.get(path, ("", "", ""))
@@ -719,7 +799,7 @@ def package_in_sync(args, group, name):
         ppdb = os.path.join(cfg.get("folder", ""), cfg.get("exe", "") + ".ppdb") if cfg.get("platform") == "windows" else ""
         if ppdb and os.path.isfile(ppdb) != ("ppdb" in pkg.extra):
             return False
-        if ppdb and os.path.isfile(ppdb) and open(ppdb, "rb").read() != pkg.read("ppdb"):
+        if ppdb and os.path.isfile(ppdb) and clean_ppdb(open(ppdb, "rb").read()) != clean_ppdb(pkg.read("ppdb")):
             return False
     except (Bad, OSError, ValueError):
         return False
@@ -895,9 +975,10 @@ def cmd_install(args):
         progress.step(0.02, "Copying %s" % name)
         try:
             extract(pkg, tmp, Progress(progress.on, progress.pct(0.02), progress.pct(0.95)))
+            clean_ppdb_tree(tmp)
             if pkg.cfg["platform"] == "windows" and "ppdb" in pkg.extra:
                 # O do PortProton fica ao lado do .exe, onde ele o procura.
-                write_file(os.path.join(tmp, *(pkg.cfg["exe"] + ".ppdb").split("/")), pkg.read("ppdb"))
+                write_file(os.path.join(tmp, *(pkg.cfg["exe"] + ".ppdb").split("/")), clean_ppdb(pkg.read("ppdb")))
             give_tree(tmp)
             if os.path.lexists(folder):
                 shutil.rmtree(folder)
@@ -1255,9 +1336,10 @@ def cmd_add(args):
         progress.step(0.01, "Copying %s" % name)
         try:
             copy_tree(source, tmp, Progress(progress.on, progress.pct(0.01), progress.pct(0.95)))
+            clean_ppdb_tree(tmp)
             if ppdb is not None:
                 # O do PortProton ao lado do .exe, como o de um pacote.
-                write_file(os.path.join(tmp, *(cfg["exe"] + ".ppdb").split("/")), ppdb)
+                write_file(os.path.join(tmp, *(cfg["exe"] + ".ppdb").split("/")), clean_ppdb(ppdb))
             give_tree(tmp)
             if os.path.lexists(folder):
                 shutil.rmtree(folder)
@@ -1682,6 +1764,54 @@ def hide_pad_wrapper():
     return argv if ok else []
 
 
+# O sandbox do jogo (config/fliperos-sandbox, docs/wiki/Custom-games.md
+# "Security"): o pacote vem de qualquer pessoa e o jogador tem sudo. O jogo ve
+# a pasta dele (para gravar), as roms e as bios e a configuracao do MAME (para
+# ler; um jogo nativo chama o groovymame), o Wine dele (o ~/PortProton ou o
+# prefixo do Wine) e uma home so dele, em ~/.local/share/fliperos/sandbox/GRUPO/
+# NOME, onde fica o que ele grava na home. Rede so com net=yes no cfg. Sem o
+# sandbox o jogo nao abre; FLIPEROS_CUSTOMGAME_SANDBOX=off o abre solto (para
+# achar um problema, nunca com um pacote de quem voce nao conhece).
+NET_ON = ("yes", "1", "on", "true")
+NET_OFF = ("", "no", "0", "off", "false")
+SANDBOX_RO = ("roms", "bios", ".mame", ".hbmame")
+
+
+def sandbox_tool():
+    return ENV("FLIPEROS_SANDBOX_BIN") or os.path.join(BIN, "fliperos-sandbox")
+
+
+def sandbox_command(cfg, cfg_path, argv, exe, cwd, hide_pad):
+    """O comando do sandbox em volta de argv (e o cwd), ou None sem ele."""
+    tool = sandbox_tool()
+    if not os.access(tool, os.X_OK):
+        return None
+    try:
+        if subprocess.run([tool, "--check"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, timeout=30).returncode:
+            return None
+    except (OSError, subprocess.SubprocessError):
+        return None
+    home = player_home()
+    group = os.path.basename(os.path.dirname(cfg_path))
+    name = os.path.basename(cfg_path)[:-4]
+    box = [tool, "--home", os.path.join(home, ".local", "share", "fliperos", "sandbox", group, name),
+           "--rw", cfg.get("folder", ""), "--cwd", cwd]
+    for sub in SANDBOX_RO:
+        box += ["--ro", os.path.join(home, sub)]
+    if cfg.get("platform") == "windows":
+        if os.path.basename(argv[0]) == "fliperos-portproton":
+            pp = ENV("FLIPEROS_PORTPROTON_HOME") or home
+            box += ["--rw", os.path.join(pp, "PortProton"), "--ro", os.path.join(pp, ".config", "PortProton.conf")]
+        else:
+            box += ["--rw", wine_prefix(argv, exe)]
+    if cfg.get("net", "").strip().lower() in NET_ON:
+        box.append("--net")
+    if hide_pad:
+        box.append("--no-input")
+    return box + ["--"] + argv
+
+
 def runner_command(runner, exe):
     """O comando de um runner instalado, ou None."""
     if runner == "portproton":
@@ -2056,9 +2186,24 @@ def cmd_run(args):
         portproton_mod_loaders(argv, exe, dlls)
     elif dlls:
         env = dict(os.environ, WINEDLLOVERRIDES=dll_overrides(os.environ.get("WINEDLLOVERRIDES", ""), dlls))
-    if has_keymap(path) and ENV("FLIPEROS_CUSTOMGAME_HIDE_PAD") != "off":
-        argv = hide_pad_wrapper() + argv
+    hide_pad = has_keymap(path) and ENV("FLIPEROS_CUSTOMGAME_HIDE_PAD") != "off"
+    if hide_pad:
         env = dict(env or os.environ, **HIDE_PAD_ENV)
+    if platform == "command":
+        # O comando que a propria pessoa escreveu no Setup (nao vem de pacote).
+        if hide_pad:
+            argv = hide_pad_wrapper() + argv
+    elif ENV("FLIPEROS_CUSTOMGAME_SANDBOX") == "off":
+        print("fliperos-customgame: FLIPEROS_CUSTOMGAME_SANDBOX=off, %s runs outside the sandbox" % path, file=sys.stderr)
+        if hide_pad:
+            argv = hide_pad_wrapper() + argv
+    else:
+        boxed = sandbox_command(cfg, path, argv, exe if platform == "windows" else "", cwd, hide_pad)
+        if not boxed:
+            print("fliperos-customgame: the sandbox does not work here (bubblewrap missing?): %s does not open "
+                  "(FLIPEROS_CUSTOMGAME_SANDBOX=off opens it outside the sandbox)" % path, file=sys.stderr)
+            return 1
+        argv = boxed
     keys = mapper(path)
     become_subreaper()
     crop = crop_mark()

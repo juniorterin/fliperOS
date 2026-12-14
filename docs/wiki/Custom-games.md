@@ -25,6 +25,7 @@ The [web panel](Web-panel-System.md#custom-games) has the same page in **System 
 - [Pictures, video and text](#pictures-video-and-text)
 - [Packing a game folder (squashfs)](#packing-a-game-folder-squashfs)
 - [Opening a custom game from another frontend](#opening-a-custom-game-from-another-frontend)
+- [Security](#security)
 - [Where everything is](#where-everything-is)
 - [Under the hood](#under-the-hood)
 - [Problems](#problems)
@@ -429,10 +430,44 @@ exec /opt/fliperos/bin/fliperos-x11-run --mode 640x240@60 --app custom_pc_games_
 
 Changing the video mode or the information in the Setup rewrites the script, so call the `.sh` rather than a copy of its line.
 
+## Security
+
+A package can come from anyone, and the `fliperos` user can become root (`sudo`). So a custom game never runs loose: it runs in a **sandbox** (`fliperos-sandbox`, made with [bubblewrap](https://github.com/containers/bubblewrap), the same tool Flatpak uses).
+
+Inside the sandbox the game sees:
+
+| What | How |
+|---|---|
+| its own folder (`~/games/<group>/<name>`) | read and write |
+| `~/roms`, `~/bios`, `~/.mame`, `~/.hbmame` | read only (a native game can open `groovymame`) |
+| PortProton (`~/PortProton`) or the Wine prefix (`~/.wine`), for Windows games | read and write |
+| its own home: `~/.local/share/fliperos/sandbox/<group>/<name>` | whatever the game saves in "the home" lands here, and stays for the next time |
+| the system (`/usr`, `/etc`, `/opt`...) | read only |
+| the screen, the sound, the video card and the controllers | yes |
+
+And it does not see:
+
+- the rest of your home: `.bashrc`, `.config`, `.ssh`, the other games' homes;
+- `sudo`: it does not work in the sandbox (the *no new privileges* flag);
+- the other programs (its own process list), D-Bus, the user's systemd, `/dev/uinput` and the disks;
+- the network. A game that needs the internet says `net=yes` in its `.cfg`. The Setup and the web panel warn when you install one (the card shows **Internet**): only install it if you trust who made the package.
+
+Some things are checked when a package is installed:
+
+- `command=` (native games) is a plain command: programs, arguments, quotes, `$PWD` and `$HOME`. No `;`, `&`, `|`, `<`, `>`, `(`, `)` outside quotes, no `` `...` `` or `$(...)`, no other variables. Example: `groovymame -rompath "$PWD;$HOME/roms/mame" hsf2` is fine.
+- the `.ppdb` (PortProton runs it with bash) keeps only the lines `export NAME="value"` of PortProton, Wine, DXVK and VKD3D (`PW_*`, `WINE*`, `DXVK_*`, `VKD3D_*`, `PROTON_*`, `LAUNCH_PARAMETERS`...), with no `$`, `` ` `` or `\` in the value. Every other line is dropped. The same goes for any `.ppdb` inside the game folder.
+
+PortProton itself (its window on the desktop, `edit-db`, the first download) also runs in a sandbox: what a game writes in `~/PortProton` never runs outside of one.
+
+If a game does not open, the log says why (`/opt/fliperos/logs/custom_<group>_<name>.log`). Without bubblewrap the game does not open at all. `FLIPEROS_CUSTOMGAME_SANDBOX=off` opens it outside the sandbox, to find a problem: never with a package from someone you do not know.
+
+Entries [added by their command](#adding-a-game-by-its-command) are your own commands and run as they are, outside the sandbox.
+
 ## Where everything is
 
 | What | Where |
 |---|---|
+| a game's own home (sandbox) | `~/.local/share/fliperos/sandbox/<group>/<name>` |
 | groups and entries | `~/roms/custom/<group>/<name>.sh` |
 | settings | `~/roms/custom/<group>/<name>.cfg` |
 | controller map | `~/roms/custom/<group>/<name>.key` |
@@ -454,6 +489,7 @@ Changing the video mode or the information in the Setup rewrites the script, so 
 | `fliperos-customgame` | `inspect ZIP` (checks a package and prints its `.cfg`), `pending` (the packages waiting), `install ZIP --group G` (installs one), `pack` (makes one), `synced` (is the package of an installed game up to date with its settings, key map and art?), `stamp` (a zip's size and date), `add` (copies a game folder, the web panel), `scan` and `found` (the games of a folder and what came with them in the package's structure), `run CFG` (opens a game; when it ends, closes whatever the game left running: SIGTERM, then SIGKILL 3 s later) |
 | `fliperos-portproton` | `check`, `install` (as root, the Setup), `versions`, `edit-db EXE VAR=VALUE`, `run EXE` |
 | `fliperos-portproton-curl` | the curl of PortProton's downloads, over https |
+| `fliperos-sandbox` | the [sandbox](#security) (bubblewrap) of the games and of PortProton. `--check` says whether it works here. Inside, the flicker filter writes the FPS with the game's own process numbers: `fliperos-sandbox` turns them into the real ones for the on-screen menu and the web panel |
 | `fliperos-buttons gamekeys KEY` | the controller as a keyboard; its socket `$XDG_RUNTIME_DIR/fliperos-gamekeys/sock` answers the on-screen menu (`reload`, `mute`, `unmute`, `capture SECONDS`) and exits with the game |
 | `fliperos-squashgames` | `pack`, `unpack`, `remove`, `list`, `mount-all`, `umount-all` (as root) |
 | `fliperos-x11-run`, `fliperos-x11-client` | the game's own Xorg in its video mode, with the flicker filter and the on-screen menu. `fliperos-x11-run` asks Switchres (`--calc`, a copy of `/etc/switchres.ini` with `dotclock_min 0`) which mode the monitor gets, and passes the size the game expects (`FLIPEROS_X11_FIT`); after the switch, the client's `--fit` step reads the real mode with `xrandr` and scales a bigger screen down into it |

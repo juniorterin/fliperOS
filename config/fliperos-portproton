@@ -51,10 +51,19 @@ fail() {
   exit 1
 }
 
-# as_player COMANDO...: como o jogador, na home dele, com o curl daqui e sem
-# as atualizacoes sozinhas do PortProton.
+# O PortProton (os scripts, o Wine, o prefixo) so roda no sandbox
+# (config/fliperos-sandbox): o jogo tambem roda nele, com ~/PortProton aberto
+# para gravar, e o que um jogo gravasse ali nao pode rodar depois solto (o
+# jogador tem sudo). O sandbox daqui tem rede (o PortProton baixa o Wine e o
+# DXVK), ~/PortProton, a pasta de SANDBOX_RW (a do .exe) e uma home so dele.
+SANDBOX=${FLIPEROS_SANDBOX_BIN:-$BIN/fliperos-sandbox}
+SANDBOX_RW=() SANDBOX_RO=()
+
+# as_player [--sandbox] COMANDO...: como o jogador, na home dele, com o curl
+# daqui e sem as atualizacoes sozinhas do PortProton; com --sandbox, no sandbox.
 as_player() {
-  local shim_dir
+  local shim_dir sandbox=0
+  [[ ${1:-} == --sandbox ]] && { sandbox=1; shift; }
   shim_dir=$(mktemp -d)
   [[ -x $CURL_SHIM ]] && ln -s "$CURL_SHIM" "$shim_dir/curl"
   chmod 755 "$shim_dir"
@@ -63,7 +72,15 @@ as_player() {
   [[ -n ${DISPLAY:-} ]] && env+=(DISPLAY="$DISPLAY")
   [[ -n ${XAUTHORITY:-} ]] && env+=(XAUTHORITY="$XAUTHORITY")
   [[ -n ${XDG_RUNTIME_DIR:-} ]] && env+=(XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR")
-  local rc
+  local rc dir
+  if ((sandbox)); then
+    [[ -x $SANDBOX ]] || { rm -rf "$shim_dir"; fail "the sandbox is missing ($SANDBOX)"; }
+    local -a box=("$SANDBOX" --net --home "$home/.local/share/fliperos/sandbox/portproton" --rw "$PP"
+      --ro "$home/.config/PortProton.conf" --ro "$shim_dir")
+    for dir in "${SANDBOX_RW[@]}"; do box+=(--rw "$dir"); done
+    for dir in "${SANDBOX_RO[@]}"; do box+=(--ro "$dir"); done
+    set -- "${box[@]}" -- "$@"
+  fi
   if ((EUID == 0)) && [[ $(id -un) != "$user" ]]; then
     runuser -u "$user" -- env -i "${env[@]}" "$@"
   else
@@ -77,9 +94,9 @@ as_player() {
 # headless COMANDO...: sem X (o Setup), num X virtual.
 headless() {
   if [[ -n ${DISPLAY:-} ]]; then
-    as_player "$@"
+    as_player --sandbox "$@"
   else
-    as_player xvfb-run -a "$@"
+    as_player --sandbox xvfb-run -a "$@"
   fi
 }
 
@@ -143,6 +160,7 @@ cmd_install() {
   chmod 644 "$dummy"
   watch_size 25 95 &
   local watcher=$!
+  SANDBOX_RW=("$tmp")
   headless timeout 3000 bash "$START" cli --edit-db "$dummy" PW_WINE_USE=PROTON_LG >&2
   headless timeout 1200 bash "$START" cli --launch "$dummy" >&2
   kill "$watcher" 2> /dev/null
@@ -187,6 +205,7 @@ cmd_edit_db() {
   [[ -f $exe ]] || fail "no such .exe: $exe"
   cmd_check || fail "PortProton is not installed"
   shift
+  SANDBOX_RW=("$(dirname -- "$(readlink -f -- "$exe")")")
   headless timeout 600 bash "$START" cli --edit-db "$exe" "$@" >&2
   [[ -f $exe.ppdb ]] || fail "PortProton did not write $exe.ppdb"
   ((EUID == 0)) && chown "$user:" "$exe.ppdb" 2> /dev/null
@@ -197,7 +216,10 @@ cmd_run() {
   local exe=${1:-}
   [[ -f $exe ]] || fail "no such .exe: $exe"
   cmd_check || fail "PortProton is not installed"
-  as_player bash "$START" cli --launch "$exe"
+  # O fliperos-customgame ja abre isto no sandbox do jogo (sem rede, a home do
+  # jogo): la dentro o --sandbox so roda o comando.
+  SANDBOX_RW=("$(dirname -- "$(readlink -f -- "$exe")")")
+  as_player --sandbox bash "$START" cli --launch "$exe"
 }
 
 # cmd_gui [EXE]: a janela do PortProton (o menu do desktop, Jogos >
@@ -206,7 +228,12 @@ cmd_gui() {
   local exe
   cmd_check || fail "PortProton is not installed (Setup > Games > Extras > PortProton)"
   [[ -n ${1:-} ]] && exe=$(readlink -f "$1")
-  as_player bash "$START" ${exe:+"$exe"}
+  # A janela ve os jogos (~/games) e, so para ler, o desktop e os downloads,
+  # de onde se escolhe um .exe novo. O desktop nao fica aberto para gravar: um
+  # atalho .desktop ali roda fora do sandbox num duplo clique.
+  SANDBOX_RW=("$home/games") SANDBOX_RO=("$home/Desktop" "$home/downloads" "$home/Downloads")
+  [[ -n ${exe:-} && $(dirname -- "$exe") != "$(readlink -f "$home/Desktop")" ]] && SANDBOX_RW+=("$(dirname -- "$exe")")
+  as_player --sandbox bash "$START" ${exe:+"$exe"}
 }
 
 # desktop_icon: o atalho na area de trabalho do jogador, como o do instalador
