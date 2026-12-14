@@ -60,6 +60,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import shlex
 import sys
 import tempfile
 import time
@@ -973,9 +974,11 @@ def cmd_resume(args):
 
 def cmd_boot(args):
     """No boot (config/fliperos-downloader-boot.service): o download que um
-    desligamento parou continua sozinho, sem a pessoa pedir; o pausado fica."""
+    desligamento parou continua sozinho, sem a pessoa pedir; o pausado fica. Os
+    arquivos em segundo plano (fetch-file --background) tambem."""
     if not paused():
         cmd_resume(args)
+    fetch_resume()
 
 
 def cmd_finish(args):
@@ -1261,12 +1264,297 @@ def pick_file(files, exts):
     return best
 
 
+def fetch_prepare(rpc, args, exts, added):
+    """Poe o torrent de args.link no Transmission de rpc (em args.work) e marca so o maior
+    arquivo com uma das extensoes: devolve (hash, nome, tamanho, indice, bytes ja baixados).
+    O hash vai para `added` assim que o torrent entra (quem chama o tira se der errado). O
+    que ja estava na pasta (um download parado antes) o Transmission confere e nao baixa de
+    novo; sem espaco para o que falta mais args.room vezes o arquivo (a extracao), OSError."""
+    add = {'download-dir': args.work, 'paused': True}
+    if MAGNET.match(args.link):
+        add.update(filename=args.link, paused=False)
+    else:
+        add.update(metainfo=base64.b64encode(read_torrent(args.link)).decode())
+    got = rpc.call('torrent-add', **add)
+    new = got.get('torrent-added') or got.get('torrent-duplicate')
+    if not new:
+        raise OSError('Transmission did not take the torrent')
+    hash_ = new['hashString']
+    added.append(hash_)
+    rpc.call('torrent-set', ids=[hash_], seedRatioMode=UNLIMITED)
+    if 'torrent-duplicate' in got and not add['paused']:
+        rpc.call('torrent-start', ids=[hash_])
+    end = time.monotonic() + args.timeout
+    while True:
+        t = rpc.torrent(hash_, ['files', 'metadataPercentComplete', 'peersConnected'])
+        if t and t.get('files'):
+            break
+        if time.monotonic() > end:
+            raise OSError('no peer sent the file list in %d minutes (is the link alive? is the network up?)'
+                          % max(1, args.timeout // 60))
+        say(args.progress, '@step 1 Asking the peers for the file list (%d connected)'
+            % ((t or {}).get('peersConnected') or 0))
+        time.sleep(0.5)
+    files = t['files']
+    picked = pick_file(files, exts)
+    if picked is None:
+        raise OSError('this torrent has no %s file' % ' or '.join(exts))
+    name, length = files[picked]['name'], files[picked]['length']
+    others = [i for i in range(len(files)) if i != picked]
+    if others:
+        rpc.call('torrent-set', ids=[hash_], **{'files-unwanted': others})
+    rpc.call('torrent-set', ids=[hash_], **{'files-wanted': [picked]})
+    target = os.path.join(args.work, name)
+    if os.path.exists(target) or os.path.exists(target + '.part'):
+        say(args.progress, '@step 2 Checking what was already downloaded')
+        rpc.call('torrent-verify', ids=[hash_])
+        while True:
+            t = rpc.torrent(hash_, ['status', 'recheckProgress'])
+            if not t or t['status'] not in (1, 2):
+                break
+            say(args.progress, '@step 2 Checking what was already downloaded (%d%%)'
+                % int(100 * float(t.get('recheckProgress') or 0)))
+            time.sleep(1)
+    have = (rpc.torrent(hash_, ['files']) or {'files': files})['files'][picked]['bytesCompleted']
+    need = length - have + int(length * args.room) + (1 << 30)
+    free = free_space(args.work)
+    if free is not None and free < need:
+        raise OSError('it needs %s free in %s, and there are %s' % (human(need), args.work, human(free)))
+    return hash_, name, length, picked, have
+
+
+# ?? Arquivo em segundo plano (fetch-file --background) ????????????
+#
+# O mesmo arquivo do fetch-file, mas no Transmission do servico (o dos romsets e dos pacotes
+# de arte): o comando volta logo depois de o torrent comecar, e o download segue com o Setup
+# fechado, com jogo aberto e depois de um reboot (o cmd_boot). O estado fica em FETCHES:
+# ID.json enquanto baixa, ID.done quando o arquivo chegou ao --dest, ID.failed se nao chegou.
+# No fim do torrent (o Transmission chama este programa, main) o arquivo vai para o --dest e
+# roda o --then com o caminho dele, solto (um .7z de 9 GB demora para extrair), com a saida
+# em ID.log.
+FETCHES = os.environ.get('FLIPEROS_FETCH_STATE', '/var/lib/fliperos/fetch')
+FETCH_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]*$')
+
+
+def fetch_state(name):
+    return os.path.join(FETCHES, name)
+
+
+def fetch_write(name, text):
+    """Grava o estado de uma vez; o que o Setup (root) grava fica do dono da pasta (o servico
+    roda como o usuario e a reescreve no fim)."""
+    os.makedirs(FETCHES, exist_ok=True)
+    tmp = fetch_state('.%s.%d.tmp' % (name, os.getpid()))
+    with open(tmp, 'w', encoding='utf-8') as f:
+        f.write(text)
+    if os.geteuid() == 0:
+        st = os.stat(FETCHES)
+        try:
+            os.chown(tmp, st.st_uid, st.st_gid)
+        except OSError:
+            pass
+    os.replace(tmp, fetch_state(name))
+
+
+def fetch_forget(*names):
+    for name in names:
+        try:
+            os.remove(fetch_state(name))
+        except OSError:
+            pass
+
+
+def fetch_meta(fid):
+    try:
+        with open(fetch_state(fid + '.json'), encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def fetch_ids():
+    try:
+        return sorted(n[:-5] for n in os.listdir(FETCHES) if n.endswith('.json') and not n.startswith('.'))
+    except OSError:
+        return []
+
+
+def fetch_rpc(seconds=60):
+    """A RPC do servico, subindo-o se preciso (como root: o Setup, o boot)."""
+    if not FETCH_RPC and not service_up() and os.geteuid() == 0:
+        try:
+            subprocess.run(['systemctl', 'start', SERVICE], timeout=120)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    rpc = Rpc(FETCH_RPC or RPC)
+    rpc.wait(seconds)
+    return rpc
+
+
+def fetch_background(args, exts):
+    if not FETCH_ID.match(args.background):
+        sys.exit('fliperos-downloader: bad download id')
+    fid, label = args.background, args.label
+    try:
+        os.makedirs(args.work, exist_ok=True)
+        say(args.progress, '@step 0 Starting the torrent download')
+        rpc = fetch_rpc()
+        old = fetch_meta(fid)
+        if old and rpc.torrent(old['hash'], ['id']):
+            start_running(rpc, old['hash'])
+            say(args.progress, '@step 100 %s is already downloading' % label)
+            return
+        added = []
+        try:
+            hash_, name, length, _, have = fetch_prepare(rpc, args, exts, added)
+        except (OSError, ValueError, KeyError):
+            for h in added:
+                try:
+                    rpc.remove(h, delete=False)
+                except OSError:
+                    pass
+            raise
+        fetch_forget(fid + '.done', fid + '.failed')
+        fetch_write(fid + '.json', json.dumps({
+            'hash': hash_, 'name': name, 'length': length, 'dest': os.path.abspath(args.dest),
+            'work': os.path.abspath(args.work), 'then': args.then or '', 'label': label,
+            'when': time.strftime('%Y-%m-%d %H:%M:%S')}))
+        if have >= length:
+            fetch_finish(rpc, fid)
+        else:
+            start_running(rpc, hash_)
+        say(args.progress, '@step 100 Downloading %s in the background (%s of %s)'
+            % (label, human(have), human(length)))
+    except (OSError, ValueError, KeyError) as e:
+        say(args.progress, '@fail %s|%s' % (label, e))
+        sys.exit('fliperos-downloader: %s' % e)
+
+
+def fetch_finish(rpc, only=None):
+    """Cada download em segundo plano completo: o arquivo vai para o --dest, o torrent sai do
+    Transmission (sem apagar nada) e o --then roda com o caminho. Os outros ficam."""
+    for fid in [only] if only else fetch_ids():
+        meta = fetch_meta(fid)
+        if not meta:
+            continue
+        t = rpc.torrent(meta['hash'], ['files'])
+        if t is None or not t.get('files'):
+            continue
+        f = next((f for f in t['files'] if f['name'] == meta['name']), None)
+        if f is None or f['bytesCompleted'] < meta['length']:
+            continue
+        src = find_arrived(meta['work'], meta['name'], meta['length'])
+        if src is None:
+            fetch_write(fid + '.failed', 'the file %s did not arrive (found: %s)\n'
+                        % (meta['name'], listing(meta['work'])))
+            continue
+        try:
+            os.makedirs(meta['dest'], exist_ok=True)
+            final = os.path.join(meta['dest'], meta['name'].rsplit('/', 1)[-1])
+            shutil.move(src, final)
+        except OSError as e:
+            fetch_write(fid + '.failed', 'could not move %s to %s: %s\n' % (src, meta['dest'], e))
+            continue
+        try:
+            rpc.remove(meta['hash'], delete=False)
+        except OSError:
+            pass
+        shutil.rmtree(meta['work'], ignore_errors=True)
+        fetch_write(fid + '.done', 'file=%s\nwhen=%s\n' % (final, time.strftime('%Y-%m-%d %H:%M:%S')))
+        fetch_forget(fid + '.json', fid + '.failed')
+        if meta.get('then'):
+            with open(fetch_state(fid + '.log'), 'a', encoding='utf-8') as log:
+                try:
+                    subprocess.Popen(shlex.split(meta['then']) + [final], stdin=subprocess.DEVNULL,
+                                     stdout=log, stderr=log, start_new_session=True)
+                except OSError as e:
+                    log.write('could not run %s: %s\n' % (meta['then'], e))
+
+
+def cmd_fetch_status(args):
+    """O andamento de um download em segundo plano, "chave=valor" (state, pct, line), como o
+    do Downloader: none, downloading, stopped (o servico ou o torrent parado), done, failed.
+    Completo e ainda nao entregue (o Transmission nao chamou o fim), entrega agora."""
+    fid = args.id
+    out = {'state': 'none', 'pct': 0, 'line': 'Not downloading'}
+    meta = fetch_meta(fid)
+    if meta:
+        out.update(state='stopped', line='Stopped: it continues when the download service is back')
+        try:
+            rpc = Rpc(FETCH_RPC or RPC)
+            rpc.wait(3 if FETCH_RPC or service_up() else 0)
+            t = rpc.torrent(meta['hash'], ['files', 'status', 'rateDownload', 'eta', 'peersSendingToUs',
+                                           'webseedsSendingToUs', 'errorString'])
+        except OSError:
+            t = None
+        f = next((f for f in (t or {}).get('files') or [] if f['name'] == meta['name']), None)
+        if f is not None:
+            done, length = f['bytesCompleted'], meta['length']
+            if done >= length:
+                fetch_finish(rpc, fid)
+                meta = fetch_meta(fid)
+            if meta:
+                senders = (t.get('peersSendingToUs') or 0) + (t.get('webseedsSendingToUs') or 0)
+                eta = ', %s left' % duration(t['eta']) if (t.get('eta') or -1) > 0 else ''
+                text = '%s of %s, %s/s from %d%s' % (human(done), human(length), human(t.get('rateDownload') or 0),
+                                                     senders, eta)
+                if t.get('errorString'):
+                    text += ' (%s)' % t['errorString'][:40]
+                elif t.get('status') == 0:
+                    text += ' (paused)'
+                out.update(state='downloading' if t.get('status') != 0 else 'stopped',
+                           pct=done * 100 // max(1, length), line=text)
+    if not meta:
+        try:
+            with open(fetch_state(fid + '.failed'), encoding='utf-8') as f:
+                out.update(state='failed', pct=0, line=f.read().strip() or 'The download failed')
+        except OSError:
+            if os.path.exists(fetch_state(fid + '.done')):
+                out.update(state='done', pct=100, line='Downloaded')
+    for key, value in out.items():
+        print('%s=%s' % (key, value))
+
+
+def cmd_fetch_cancel(args):
+    """Para o download: o torrent sai do Transmission, o que baixou fica na pasta de trabalho
+    (o proximo fetch-file --background com o mesmo torrent continua dali)."""
+    meta = fetch_meta(args.id)
+    if meta:
+        try:
+            Rpc(FETCH_RPC or RPC).remove(meta['hash'], delete=False)
+        except OSError:
+            pass
+    fetch_forget(args.id + '.json', args.id + '.failed')
+    close_if_idle()
+
+
+def fetch_resume():
+    """No boot: os downloads em segundo plano pela metade continuam (o servico so sobe com
+    um deles, ou com um do Downloader)."""
+    if not fetch_ids():
+        return
+    try:
+        rpc = fetch_rpc()
+        for fid in fetch_ids():
+            meta = fetch_meta(fid)
+            t = rpc.torrent(meta['hash'], ['status', 'leftUntilDone', 'sizeWhenDone']) if meta else None
+            if t and t['sizeWhenDone'] and t['leftUntilDone'] and t['status'] == 0:
+                start_running(rpc, meta['hash'])
+        fetch_finish(rpc)
+    except OSError as e:
+        print('fliperos-downloader: %s' % e, file=sys.stderr)
+
+
 def cmd_fetch_file(args):
     """So o maior .7z/.zip (--ext) de um torrent, num Transmission proprio (private_daemon),
     para --dest. O que ja baixou fica em --work: parado (falha, Esc, sem pares), o proximo
     fetch-file com o mesmo torrent continua de onde parou (o Transmission confere o que ja
-    esta la). Nada do estado do Downloader muda. No fim imprime "@file CAMINHO"."""
+    esta la). Nada do estado do Downloader muda. No fim imprime "@file CAMINHO".
+    Com --background ID, no Transmission do servico e sem esperar (fetch_background)."""
     exts = tuple(e.strip().lower() for e in args.ext.split(',') if e.strip())
+    if args.background:
+        fetch_background(args, exts)
+        return
     label = args.label
     tmp = tempfile.mkdtemp(prefix='fliperos-fetch-')
     proc = hash_ = rpc = None
@@ -1288,56 +1576,11 @@ def cmd_fetch_file(args):
             rpc.wait(30)
         except OSError as e:
             raise OSError('the download service did not start: %s %s' % (e, daemon_tail(tmp)))
-        add = {'download-dir': args.work, 'paused': True}
-        if MAGNET.match(args.link):
-            add.update(filename=args.link, paused=False)
-        else:
-            add.update(metainfo=base64.b64encode(read_torrent(args.link)).decode())
-        got = rpc.call('torrent-add', **add)
-        added = got.get('torrent-added') or got.get('torrent-duplicate')
-        if not added:
-            raise OSError('Transmission did not take the torrent')
-        hash_ = added['hashString']
-        rpc.call('torrent-set', ids=[hash_], seedRatioMode=UNLIMITED)
-        end = time.monotonic() + args.timeout
-        while True:
-            t = rpc.torrent(hash_, ['files', 'metadataPercentComplete', 'peersConnected'])
-            if t and t.get('files'):
-                break
-            if time.monotonic() > end:
-                raise OSError('no peer sent the file list in %d minutes (is the link alive? is the network up?)'
-                              % max(1, args.timeout // 60))
-            say(args.progress, '@step 1 Asking the peers for the file list (%d connected)'
-                % ((t or {}).get('peersConnected') or 0))
-            time.sleep(0.5)
-        files = t['files']
-        picked = pick_file(files, exts)
-        if picked is None:
-            raise OSError('this torrent has no %s file' % ' or '.join(exts))
-        name, length = files[picked]['name'], files[picked]['length']
-        others = [i for i in range(len(files)) if i != picked]
-        if others:
-            rpc.call('torrent-set', ids=[hash_], **{'files-unwanted': others})
-        rpc.call('torrent-set', ids=[hash_], **{'files-wanted': [picked]})
-        # O que ja estava na pasta (um download parado antes): o Transmission confere os
-        # pedacos e so baixa o que falta.
-        target = os.path.join(args.work, name)
-        if os.path.exists(target) or os.path.exists(target + '.part'):
-            say(args.progress, '@step 2 Checking what was already downloaded')
-            rpc.call('torrent-verify', ids=[hash_])
-            while True:
-                t = rpc.torrent(hash_, ['status', 'recheckProgress'])
-                if not t or t['status'] not in (1, 2):
-                    break
-                say(args.progress, '@step 2 Checking what was already downloaded (%d%%)'
-                    % int(100 * float(t.get('recheckProgress') or 0)))
-                time.sleep(1)
-        # Espaco: o que falta e, se pedido, FATOR vezes o arquivo (a extracao).
-        have = (rpc.torrent(hash_, ['files']) or {'files': files})['files'][picked]['bytesCompleted']
-        need = length - have + int(length * args.room) + (1 << 30)
-        free = free_space(args.work)
-        if free is not None and free < need:
-            raise OSError('it needs %s free in %s, and there are %s' % (human(need), args.work, human(free)))
+        added = []
+        try:
+            _, name, length, picked, have = fetch_prepare(rpc, args, exts, added)
+        finally:
+            hash_ = added[0] if added else None
         start_running(rpc, hash_)
         last, since, speed_at, speed_bytes, speed = -1, time.monotonic(), time.monotonic(), have, 0
         while True:
@@ -1448,7 +1691,15 @@ def main():
     p.add_argument('--progress', action='store_true')
     p.add_argument('--timeout', type=int, default=600)
     p.add_argument('--stall', type=int, default=900)
+    p.add_argument('--background', metavar='ID', default='')
+    p.add_argument('--then', default='')
     p.set_defaults(func=cmd_fetch_file)
+    p = sub.add_parser('fetch-status')
+    p.add_argument('id')
+    p.set_defaults(func=cmd_fetch_status)
+    p = sub.add_parser('fetch-cancel')
+    p.add_argument('id')
+    p.set_defaults(func=cmd_fetch_cancel)
     args = parser.parse_args()
     try:
         args.func(args)
@@ -1456,6 +1707,11 @@ def main():
         if by_transmission:
             if os.path.exists(MEDIAPACKS):
                 subprocess.run([sys.executable, MEDIAPACKS, 'finish'])
+            if fetch_ids():
+                try:
+                    fetch_finish(Rpc(FETCH_RPC or RPC))
+                except OSError as e:
+                    print('fliperos-downloader: %s' % e, file=sys.stderr)
             close_if_idle()
 
 

@@ -136,10 +136,10 @@ folder "$roms/cps2recomp" "CPS-2 Recomp (Capcom CPS-2 and CPS-1 games recompiled
 
 Sets: 1941u 1944u 19xxu avspu captcomm cybots cybotsj daimakair dimahoou dino dinoj dstlk ffight ghouls gigawing hsf2 mbombrd mmatrix msh mshj mshvsf mshvsfj mvsc nwarr progearj progearu punisherj punisheru ringdest sf2 sf2ce sf2cejb sf2cejc sf2hf sf2hf_csl sf2hf_cslr sfa sfa2u sfa3u sfz2al sfz2alj sfz2j sfz3jr1 sgemf slammastu spf2t spf2tu ssf2 ssf2tur1 ssf2xjr1 vampj vhunt2 vhuntj vsav2 vsavj vsavu xmcota xmvsf xmvsfj xmvsfjr3. Vampire Savior Definitive needs vsavj and vsav2."
 # O Copperline e o Amiberry (Amiga, pacotes opcionais, cada um com a sua pasta) e o
-# AmigaVision (o frontend que roda no que a pessoa escolher).
+# AmigaVision (a imagem com o launcher e os jogos, um jogo da lista dos dois).
 folder "$roms/amiberry" "Amiberry (Commodore Amiga, CD32 and CDTV; the emulator the AmigaVision team recommends): floppy images (.adf .adz .dms .ipf; F12 opens its menu, where a game on several disks swaps them), WHDLoad packages (.lha .lzh), hard disk images (.hdf) and CD32/CDTV discs (.cue .iso .chd). A name with AGA opens in an Amiga 1200, one with CD32 or CDTV in those machines. The first time you open a game from here, Amiberry is downloaded and installed. Kickstart ROMs go in ~/bios/amiga (the same as Copperline); without them it boots the AROS that comes with it."
 folder "$roms/copperline" "Copperline (Commodore Amiga, CD32 and CDTV): floppy images (.adf .adz .dms .ipf; a game on several disks swaps them in the Copperline menu), WHDLoad packages (.lha .lzh .zip), hard disk images (.hdf) and CD32/CDTV discs (.cue .iso .chd). A name with AGA opens in an Amiga 1200, one with CD32 or CDTV in those machines. The first time you open a game from here, Copperline is downloaded and installed. Kickstart ROMs (kick*.rom, for WHDLoad and the games that want a real one) go in ~/bios/amiga; without them it boots the AROS that comes with it."
-folder "$roms/amigavision" "AmigaVision (thousands of Amiga games and demos on one disk image, with its own launcher), run in Amiberry or Copperline (the one chosen for it). It is installed by Setup > Games > Frontend > AmigaVision, which downloads it here by its torrent; an AmigaVision for Emulators .7z dropped here is used instead, without the network. AmigaVision-Saves.hdf holds your saves and favourites and is never replaced; Shared is a folder the Amiga sees as a disk."
+folder "$roms/amigavision" "AmigaVision (thousands of Amiga games and demos on one disk image, with its own launcher), run in Copperline or Amiberry: once installed it is a game, AmigaVision, in the list of each one. It is installed by Setup > Games > Emulators & Games > Copperline (or Amiberry) > AmigaVision, which downloads it here by its torrent, in the background; an AmigaVision for Emulators .7z dropped here is used instead, without the network. AmigaVision-Saves.hdf holds your saves and favourites and is never replaced; Shared is a folder the Amiga sees as a disk."
 folder "$roms/dolphin" "Dolphin: GameCube and Wii (.iso .gcm .rvz .wbfs .ciso)."
 # O OpenBOR roda no core AnyBOR do RetroArch (o pacote opcional fliperos-anybor,
 # instalado ao abrir o primeiro jogo): a pasta dele e ~/roms/retroarch/anybor, e
@@ -536,4 +536,8 @@ cfglink skyscraper "$HOME/.skyscraper"
 cfglink hotr "$HOME/hotr"
 # QMamehook: os .ini dos jogos.
 cfglink qmamehook "$HOME/qmamehook"
+# O AmigaVision instalado: o jogo AmigaVision na lista do emulador de Amiga instalado
+# depois dele (config/fliperos-amigavision entries).
+amigavision=${FLIPEROS_AMIGAVISION_CMD:-/opt/fliperos/bin/fliperos-amigavision}
+[[ -x $amigavision ]] && FLIPEROS_AMIGAVISION_ROMS=$roms "$amigavision" entries > /dev/null 2>&1
 exit 0

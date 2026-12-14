@@ -39,11 +39,13 @@ downloader_service_on() {
   systemctl start "$DOWNLOADER_SERVICE" >> "$FLIPEROS_LOG" 2>&1
 }
 
-# downloader_service_sync: sem nenhum link cadastrado nem pacote de arte
-# baixando (lib/mediapacks.sh), o servico sai.
+# downloader_service_sync: sem nenhum link cadastrado, pacote de arte
+# (lib/mediapacks.sh) nem arquivo em segundo plano (o AmigaVision: fetch-file
+# --background) baixando, o servico sai.
 downloader_service_sync() {
   compgen -G "$DOWNLOADER_STATE/*.json" > /dev/null && return 0
   compgen -G "${MEDIAPACKS_STATE:-/var/lib/fliperos/mediapacks}/*.json" > /dev/null && return 0
+  compgen -G "${FETCH_STATE:-/var/lib/fliperos/fetch}/*.json" > /dev/null && return 0
   systemctl stop "$DOWNLOADER_SERVICE" >> "$FLIPEROS_LOG" 2>&1 || true
 }
 

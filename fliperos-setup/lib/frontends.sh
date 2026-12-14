@@ -971,16 +971,6 @@ frontends_hint() {
       printf '%s\n' "" "It lists only the Capcom CPS-2 games, from $ROMS_DIR/cps2recomp." \
         "It updates itself; each new version brings its games already recompiled."
       ;;
-    # O AmigaVision: a imagem de disco com o launcher dele, no Amiberry ou no Copperline.
-    amigavision)
-      if [[ $(/opt/fliperos/bin/fliperos-amigavision emulator 2> /dev/null) == copperline ]]; then
-        printf '%s\n' "" "Amiga games and demos from its own disk image, in $ROMS_DIR/amigavision (about 16 GB), run in Copperline." \
-          "The menu button held, or Alt+Q, closes it; Alt+E opens the Copperline menu."
-      else
-        printf '%s\n' "" "Amiga games and demos from its own disk image, in $ROMS_DIR/amigavision (about 16 GB), run in Amiberry." \
-          "The menu button held closes it; F12 opens the Amiberry menu."
-      fi
-      ;;
   esac
   return 0
 }

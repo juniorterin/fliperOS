@@ -3,14 +3,27 @@
 # projeto AmigaVision, uma imagem de disco rigido que boota direto nele. Roda no
 # emulador que a pessoa escolhe para ele: o Copperline (config/fliperos-copperline, o
 # padrao) ou o Amiberry (config/fliperos-amiberry, o que o time do AmigaVision
-# recomenda), cada um
-# com a config que o proprio pacote do AmigaVision traz para ele. E um frontend: a
-# linha amigavision do config/fliperos-sessions.conf.
+# recomenda), cada um com a config que o proprio pacote do AmigaVision traz para ele.
+# Nao e um frontend (os jogos estao dentro da imagem, com o launcher dela): instalado,
+# ele e um jogo da lista de cada emulador de Amiga instalado, o AmigaVision.amigavision
+# da pasta dele (~/roms/copperline, ~/roms/amiberry), que abre o launcher no emulador da
+# pasta. Instala-se pela tela do Copperline ou do Amiberry no Setup (Emulators & Games).
 #
 #   fliperos-amigavision                     abre o AmigaVision
 #   fliperos-amigavision fetch [--progress]  instala: o emulador escolhido, se falta, e
-#                                            o AmigaVision (como root, pelo Setup)
-#   fliperos-amigavision download [--progress]   so o AmigaVision (como a pessoa)
+#                                            o AmigaVision (como root; espera o download)
+#   fliperos-amigavision download [--progress] [--background]   so o AmigaVision (como a
+#                                            pessoa). --background: o torrent vai para o
+#                                            Transmission do Downloader e o comando volta
+#                                            logo; no fim o Transmission chama o unpack-file
+#   fliperos-amigavision unpack-file ARQUIVO extrai o pacote baixado (como a pessoa), com o
+#                                            andamento em .download/unpack.log
+#   fliperos-amigavision status              o andamento, "chave=valor" (state: none,
+#                                            downloading, stopped, unpacking, done, failed;
+#                                            pct; line)
+#   fliperos-amigavision cancel              para o download (o que baixou fica)
+#   fliperos-amigavision entries             o AmigaVision na lista de cada emulador
+#                                            instalado (e, como root, o marcador)
 #   fliperos-amigavision emulator [amiberry|copperline]   o emulador dele (com um nome:
 #                                            troca, amigavision_emulator= no fliperos.conf)
 #   fliperos-amigavision torrent ARQUIVO|LINK   guarda o .torrent (ou o endereco dele,
@@ -26,11 +39,12 @@
 # (amiga.vision/download) aponta a busca "amigavision for emulators" do archive.org, a
 # pagina que vem na imagem (/usr/local/share/fliperos/amigavision-link, o
 # config/fliperos-amigavision-link do repositorio) e que o Setup mostra. Dali a pessoa
-# pega o .torrent do item e o abre no Setup (Setup > Games > Frontend > AmigaVision):
-# ele fica guardado em ~/roms/amigavision/.download e o Transmission do Downloader
-# (fliperos-downloader fetch-file) baixa so o .7z dele. Parado no meio, o proximo
-# fetch continua de onde parou. Um .7z do "AmigaVision for Emulators" largado em
-# ~/roms/amigavision tambem serve, sem rede.
+# pega o .torrent do item e o abre no Setup (na tela do Copperline ou do Amiberry): ele
+# fica guardado em ~/roms/amigavision/.download e o Transmission do Downloader
+# (fliperos-downloader fetch-file --background, o mesmo dos romsets) baixa so o .7z
+# dele, em segundo plano: com o Setup fechado, com jogo aberto e depois de um reboot.
+# Parado no meio, o proximo continua de onde parou. Um .7z do "AmigaVision for
+# Emulators" largado em ~/roms/amigavision tambem serve, sem rede.
 #
 # O pacote e grande (o de 2026.12.12: 8,6 GB comprimido, 15,9 GB a imagem): a pasta
 # precisa de espaco para os dois enquanto extrai; o arquivo baixado sai no fim. A
@@ -47,19 +61,23 @@ user=${FLIPEROS_USER:-fliperos}
 home=${FLIPEROS_HOME:-$(getent passwd "$user" 2> /dev/null | cut -d: -f6)}
 home=${home:-/home/$user}
 ((EUID == 0)) || home=$HOME
-av=${FLIPEROS_AMIGAVISION_DIR:-$home/roms/amigavision}
+# As pastas de jogos dos emuladores (a entrada AmigaVision.amigavision de cada uma).
+roms=${FLIPEROS_AMIGAVISION_ROMS:-$home/roms}
+av=${FLIPEROS_AMIGAVISION_DIR:-$roms/amigavision}
 bin=${FLIPEROS_AMIGAVISION_BIN:-/usr/local/bin}
 emulators=${FLIPEROS_EMULATORS:-/opt/fliperos/bin/fliperos-emulators}
 downloader=${FLIPEROS_DOWNLOADER:-/opt/fliperos/bin/fliperos-downloader}
 conf=${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}
 page_file=${FLIPEROS_AMIGAVISION_LINK_FILE:-/usr/local/share/fliperos/amigavision-link}
-# O arquivo que diz que esta instalado (a coluna do binario no sessions.conf).
+# O arquivo que diz que esta instalado (o TryExec do menu da area de trabalho).
 marker=${FLIPEROS_AMIGAVISION_MARKER:-/usr/local/bin/amigavision}
+# O estado dos downloads em segundo plano do fliperos-downloader (o servico grava ali).
+fetches=${FLIPEROS_FETCH_STATE:-/var/lib/fliperos/fetch}
 # Onde fica o .torrent (ou o link) e o que o Transmission ja baixou.
 dl=$av/.download
 self=$(readlink -f -- "${BASH_SOURCE[0]}")
 
-progress=0
+progress=0 background=0
 say() {
   if ((progress)); then printf '@step %s %s\n' "$1" "$2"; else printf '%s\n' "$2"; fi
 }
@@ -170,7 +188,7 @@ local_archive() {
 archive=""
 fetch_archive() {
   local lnk line pct text
-  lnk=$(source_link) || fail "there is no AmigaVision torrent: open its .torrent in Setup > Games > Frontend > AmigaVision"
+  lnk=$(source_link) || fail "there is no AmigaVision torrent: open its .torrent in Setup > Games > Emulators & Games > Copperline > AmigaVision"
   # O .part de antes (o download por HTTP de antes do torrent) nao serve ao Transmission.
   rm -f "$dl"/*.7z.part "$dl"/*.zip.part 2> /dev/null
   [[ -e $downloader ]] || fail "the downloader is missing ($downloader)"
@@ -242,21 +260,128 @@ download() {
   fi
   if archive=$(local_archive); then
     say 10 "Using $(basename -- "$archive")"
+  elif ((background)); then
+    fetch_background
+    return 0
   else
     fetch_archive
   fi
-  name=$(basename -- "$archive")
+  install_archive "$archive"
+}
+
+# install_archive ARQUIVO: extrai, marca a versao, tira o pacote (8 GB, ja extraido; o
+# .torrent fica: uma versao nova vem por outro torrent) e poe o AmigaVision nas listas.
+install_archive() {
+  local archive=$1
   unpack "$archive"
-  printf '%s\n' "$name" > "$av/.version"
-  # O pacote sai (8 GB), o baixado e o que a pessoa largou aqui: ja esta extraido. O
-  # .torrent fica (uma versao nova do pacote vem por outro torrent).
+  basename -- "$archive" > "$av/.version"
   rm -f -- "$archive"
+  entries
   say 100 "AmigaVision installed"
+}
+
+# fetch_background: o torrent no Transmission do Downloader, que segue sozinho; no fim
+# ele chama o unpack-file com o .7z (fliperos-downloader fetch-file --background).
+fetch_background() {
+  local lnk line pct text
+  lnk=$(source_link) || fail "there is no AmigaVision torrent: open its .torrent in Setup > Games > Emulators & Games > Copperline > AmigaVision"
+  rm -f "$dl"/*.7z.part "$dl"/*.zip.part "$dl/unpack.log" 2> /dev/null
+  [[ -e $downloader ]] || fail "the downloader is missing ($downloader)"
+  while IFS= read -r line; do
+    case $line in
+      '@step '*)
+        read -r _ pct text <<< "$line"
+        [[ $pct =~ ^[0-9]+$ ]] && say "$pct" "$text"
+        ;;
+      '@fail '*) fail "${line#*|}" ;;
+    esac
+  done < <(FLIPEROS_FETCH_STATE=$fetches python3 "$downloader" fetch-file "$lnk" --dest "$av" \
+    --work "$dl/torrent" --ext .7z,.zip --label AmigaVision --room 2 --progress \
+    --background amigavision --then "$self unpack-file" 2> /dev/null)
+}
+
+# unpack_file ARQUIVO: o fim do download em segundo plano (o Transmission o chama, com a
+# prioridade baixa dele): extrai com o andamento em unpack.log e o pid em .unpacking.
+unpack_file() {
+  local archive=$1
+  if ((EUID == 0)) && [[ $user != root ]]; then
+    as_user "$self" unpack-file "$archive"
+    exit
+  fi
+  mkdir -p "$dl" || exit 1
+  printf '%s\n' "$$" > "$av/.unpacking"
+  trap 'rm -f "$av/.unpacking"' EXIT
+  exec > "$dl/unpack.log" 2>&1
+  progress=1
+  [[ -f $archive ]] || fail "$archive is not there"
+  install_archive "$archive"
+}
+
+# entries: o AmigaVision instalado e um jogo da lista de cada emulador de Amiga instalado
+# (o AmigaVision.amigavision da pasta dele abre o launcher nele); como root, tambem o
+# marcador do menu da area de trabalho.
+entries() {
+  local emu entry
+  ready || return 0
+  for emu in copperline amiberry; do
+    [[ -x $bin/$emu ]] || continue
+    entry=$roms/$emu/AmigaVision.amigavision
+    [[ -f $entry ]] && continue
+    if ((EUID == 0)); then
+      as_user mkdir -p "$roms/$emu" &&
+        printf '%s\n' "# AmigaVision: its launcher, with the games inside its disk image (fliperos-amigavision)." |
+        as_user tee "$entry" > /dev/null
+    else
+      mkdir -p "$roms/$emu" &&
+        printf '%s\n' "# AmigaVision: its launcher, with the games inside its disk image (fliperos-amigavision)." > "$entry"
+    fi
+  done
+  ((EUID == 0)) && ln -sfn "$self" "$marker" 2> /dev/null
+  return 0
+}
+
+# unpacking: a extracao do fim do download esta rodando.
+unpacking() {
+  local pid
+  read -r pid 2> /dev/null < "$av/.unpacking" && [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2> /dev/null
+}
+
+# status: o andamento, "chave=valor" (state, pct, line), para o Setup.
+status() {
+  local last out state
+  if ready && ! unpacking; then
+    printf 'state=done\npct=100\nline=AmigaVision is installed\n'
+    return 0
+  fi
+  if unpacking; then
+    last=$(grep '^@step ' "$dl/unpack.log" 2> /dev/null | tail -n 1)
+    read -r _ pct text <<< "${last:-@step 0 Unpacking AmigaVision}"
+    printf 'state=unpacking\npct=%s\nline=%s\n' "${pct:-0}" "${text:-Unpacking AmigaVision}"
+    return 0
+  fi
+  out=$(FLIPEROS_FETCH_STATE=$fetches python3 "$downloader" fetch-status amigavision 2> /dev/null)
+  state=$(sed -n 's/^state=//p' <<< "$out")
+  last=$(grep '^@fail ' "$dl/unpack.log" 2> /dev/null | tail -n 1)
+  if [[ -n $last && $state != downloading && $state != stopped ]]; then
+    printf 'state=failed\npct=0\nline=%s\n' "${last#*|}"
+  elif [[ $state == done ]]; then
+    # Baixado e a extracao ainda vai comecar; passado um minuto sem ela, nao comecou: o
+    # .7z esta na pasta, e o download de novo o extrai.
+    if [[ -n $(find "$fetches/amigavision.done" -mmin -1 2> /dev/null) ]]; then
+      printf 'state=unpacking\npct=0\nline=Starting to unpack AmigaVision\n'
+    else
+      printf 'state=failed\npct=0\nline=Downloaded, but not unpacked: start it again to unpack it\n'
+    fi
+  elif [[ -n $out ]]; then
+    printf '%s\n' "$out"
+  else
+    printf 'state=none\npct=0\nline=Not downloading\n'
+  fi
 }
 
 case ${1:-} in
   about)
-    printf '%s\n' "AmigaVision is a launcher of over 3,000 Amiga games and 600 demos on one disk image, which runs in Amiberry or Copperline. It comes by torrent (about 9 GB, unpacked to 16 GB in ~/roms/amigavision: the disk needs about 26 GB free while it unpacks), and the emulator is installed if it is missing."
+    printf '%s\n' "AmigaVision is a launcher of over 3,000 Amiga games and 600 demos on one disk image, with its own launcher. It comes by torrent (about 9 GB, unpacked to 16 GB in ~/roms/amigavision: the disk needs about 26 GB free while it unpacks), and the download goes on in the background."
     ;;
   emulator)
     if [[ -n ${2:-} ]]; then
@@ -281,8 +406,32 @@ case ${1:-} in
     ! { ready && emulator_installed && [[ -e $marker ]]; }
     ;;
   download)
-    [[ ${2:-} == --progress ]] && progress=1
+    for arg in "${@:2}"; do
+      case $arg in
+        --progress) progress=1 ;;
+        --background) background=1 ;;
+      esac
+    done
+    # Como root (o Setup): a pasta do estado dos downloads e da pessoa (o servico grava
+    # nela no fim), e o download e dela.
+    if ((EUID == 0)) && [[ $user != root ]]; then
+      install -d -m 755 -o "$user" "$fetches" 2> /dev/null || true
+      as_user "$self" "$@"
+      exit
+    fi
     download
+    ;;
+  unpack-file)
+    unpack_file "${2:?the downloaded AmigaVision package}"
+    ;;
+  status)
+    status
+    ;;
+  cancel)
+    FLIPEROS_FETCH_STATE=$fetches python3 "$downloader" fetch-cancel amigavision
+    ;;
+  entries)
+    entries
     ;;
   fetch)
     [[ ${2:-} == --progress ]] && progress=1
@@ -308,10 +457,8 @@ case ${1:-} in
     else
       as_user "$self" download || exit 1
     fi
-    # Instalado: o arquivo que o Setup e o primeiro boot procuram.
-    if ((EUID == 0)); then
-      ln -sfn "$self" "$marker" 2> /dev/null || true
-    fi
+    # Instalado: nas listas dos emuladores e o marcador do menu.
+    entries
     ;;
   *)
     exec "$bin/fliperos-$(emulator)" amigavision

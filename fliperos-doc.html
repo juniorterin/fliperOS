@@ -59,15 +59,11 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
 
 <p>Ubuntu 24.04 (amd64) for arcade cabinets with a CRT monitor, in the style of GroovyArcade: a <strong>15 kHz kernel</strong>, Switchres, emulators and frontends ready to play, and a setup menu (<code>fliperos-setup</code>) made for the tube's screen. A PC alternative to GroovyArcade, Batocera, Recalbox, ReplayOS and RGB-Pi for 15 kHz arcade CRTs.</p>
 <p>In development: 0.33 is tested in QEMU and on a 15 kHz CRT cabinet. Full documentation in the <strong><a href="#Install">wiki</a></strong>. Website: <strong><a href="https://fliperos.juniorter.in">fliperos.juniorter.in</a></strong> (source in <a href="website"><code>website/</code></a>). The <strong><a href="https://t.me/fliperos15khz">Telegram group</a></strong> and the <strong><a href="https://discord.gg/cTmuAKZnht">Discord server</a></strong> have questions, photos of cabinets and help from other users (on Discord, messages are translated between Portuguese, English, Spanish and Italian); each release is posted in both, with pictures and how the new features work.</p>
-<h2 id="new-fliperos-matchmaker-online-play-beta">New: FliperOS Matchmaker, online play (beta)</h2>
+<h2 id="new-fliperos-matchmaker-online-play">New: FliperOS Matchmaker, online play</h2>
 <p align="center">
   <a href="https://fliperos.juniorter.in/en/matchmaker"><img src="website/public/screenshots/anim/matchmaker-tour.webp" width="640" alt="The FliperOS Matchmaker on a 320x240 screen: the game list with ONLINE NOW, the lobby of Street Fighter II, a duel card swiped to the right, DUEL! with two fists meeting, the game copied from the other cabinet, YOU WIN 5 to 3 and an X-Men party room counting down"></a>
 </p>
 
-<blockquote>
-<p>[!WARNING]
-<strong>Beta.</strong> The Matchmaker came in update 124 and is being tested between real cabinets now. A duel that loses sync counts nothing, and a game or emulator may still misbehave online. Tell us in the <a href="https://t.me/fliperos15khz">Telegram group</a> or on <a href="https://discord.gg/cTmuAKZnht">Discord</a> what worked and what didn't, with the game and the time.</p>
-</blockquote>
 <p>A frontend made for playing online with cabinets anywhere. It looks like the FliperOS frontend's list, with <strong>ONLINE NOW</strong> on top: the games people are playing right now, the players looking for a duel and the open parties. The cabinet is online only while it is open.</p>
 <ul>
 <li><strong>Duels by cards.</strong> Favourite a game with a scoreboard and pick the first to (FT3 to FT15). The players looking for a fight show as cards: left passes, right sends a fist, and two fists that meet start the duel. The result goes into a record signed by the server, with REMATCH (sides swapped) and REPORT.</li>
@@ -3749,12 +3745,6 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <td>—</td>
 <td>Only the Capcom CPS-2 games, recompiled to native code (<a href="#More-emulators-cps-2-recomp-capcom-cps-2-and-cps-1">More emulators</a>)</td>
 </tr>
-<tr>
-<td><strong>AmigaVision</strong></td>
-<td>By its torrent from archive.org, when chosen (~9 GB)</td>
-<td>—</td>
-<td>Amiga games and demos on one disk image, in Amiberry or Copperline (<a href="#More-emulators-amigavision-amiga-games-launcher">More emulators</a>)</td>
-</tr>
 </tbody>
 </table>
 <h2 id="Frontends-choosing-the-boot-frontend">Choosing the boot frontend</h2>
@@ -6082,8 +6072,8 @@ launch: /opt/fliperos/bin/fliperos-x11-run myemu-run &quot;{file.path}&quot;
 </tr>
 <tr>
 <td><code>amigavision</code></td>
-<td>Not a game folder: AmigaVision's disk images, put there by Setup &gt; Games &gt; Frontend &gt; AmigaVision</td>
-<td>Amiberry or Copperline (<a href="#More-emulators-amigavision-amiga-games-launcher">More emulators</a>)</td>
+<td>Not a game folder: AmigaVision's disk images, put there by Setup &gt; Games &gt; Emulators &amp; Games &gt; Copperline (or Amiberry) &gt; AmigaVision; it is a game in their lists</td>
+<td>Copperline or Amiberry (<a href="#More-emulators-amigavision-amiga-games-launcher">More emulators</a>)</td>
 </tr>
 <tr>
 <td><code>dreamcast</code></td>
@@ -8995,13 +8985,13 @@ media=DVD
 <li><strong>Updates.</strong> Like Copperline: a copy of the release in <code>~/.local/share/fliperos-amiberry</code>, brought up to the newest release once a day (<code>amiberry_update=0</code> in <code>/etc/fliperos/fliperos.conf</code> turns that off). FliperOS rewrites only its folder lines in <code>~/.config/amiberry/amiberry.conf</code> at each start; the rest of what you change on its screen stays.</li>
 </ul>
 <h2 id="More-emulators-amigavision-amiga-games-launcher">AmigaVision (Amiga games launcher)</h2>
-<p><a href="https://amiga.vision">AmigaVision</a> is a curated Amiga setup on one disk image: over 3,000 games and 600 demos with screenshots and details in its own launcher, controlled with the joystick. On FliperOS it is a <strong>frontend</strong> (<strong>Setup &gt; Games &gt; Frontend &gt; AmigaVision</strong>) and runs in the emulator you choose for it, with the configuration the AmigaVision package itself brings for each.</p>
+<p><a href="https://amiga.vision">AmigaVision</a> is a curated Amiga setup on one disk image: over 3,000 games and 600 demos with screenshots and details in its own launcher, controlled with the joystick. It is not a frontend: its games are inside the image, with their own launcher. On FliperOS it is installed from an Amiga emulator (<strong>Setup &gt; Games &gt; Emulators &amp; Games &gt; Copperline &gt; AmigaVision</strong>, or Amiberry's) and, once installed, it is <strong>a game in that emulator's list</strong>, called AmigaVision, which opens its launcher. It runs with the configuration the AmigaVision package itself brings for each emulator.</p>
 <ul>
-<li><strong>The emulator.</strong> Choosing AmigaVision in the Frontend menu first asks <strong>Copperline</strong> (the default) or <strong>Amiberry</strong> (the one the AmigaVision team recommends). Choosing it again later changes the emulator; the one missing is installed then. Each keeps its own folders; the AmigaVision images in <code>~/roms/amigavision</code> serve both.</li>
-<li><strong>Installing.</strong> The AmigaVision team does not distribute the package. Its site points to the archive.org search for <em>AmigaVision for Emulators</em> (<code>https://archive.org/details/software?query=amigavision+for+emulators</code>, which the Setup shows): open the item there and get its <strong>.torrent</strong> (TORRENT, under DOWNLOAD OPTIONS). In the Setup choose that <code>.torrent</code> file (from a USB disk, the network share or the home folder), or paste its address or a magnet link. FliperOS keeps a copy of it and downloads only the <code>.7z</code> of the torrent, with the Downloader's Transmission; a download that stops continues where it stopped the next time. An AmigaVision for Emulators <code>.7z</code> dropped in <code>~/roms/amigavision</code> is used instead, without the network.</li>
+<li><strong>The emulator.</strong> Copperline is the default; Amiberry is the one the AmigaVision team recommends. AmigaVision is a game in the list of each Amiga emulator installed (the <code>AmigaVision.amigavision</code> file in <code>~/roms/copperline</code> and <code>~/roms/amiberry</code>), and opens in the emulator of that list. Each keeps its own folders; the AmigaVision images in <code>~/roms/amigavision</code> serve both.</li>
+<li><strong>Installing.</strong> The AmigaVision team does not distribute the package. Its site points to the archive.org search for <em>AmigaVision for Emulators</em> (<code>https://archive.org/details/software?query=amigavision+for+emulators</code>, which the Setup shows): open the item there and get its <strong>.torrent</strong> (TORRENT, under DOWNLOAD OPTIONS). In the Setup choose that <code>.torrent</code> file (from a USB disk, the network share or the home folder), or paste its address or a magnet link. FliperOS keeps a copy of it and downloads only the <code>.7z</code> of the torrent <strong>in the background</strong>, with the Downloader's Transmission (the one of the MAME romsets): you can leave the Setup and play while it downloads, and it goes on after a restart. When it ends it is unpacked by itself and appears in the list. Its progress, and <strong>Stop the download</strong>, are in the same AmigaVision item; a download that stops continues where it stopped the next time. An AmigaVision for Emulators <code>.7z</code> dropped in <code>~/roms/amigavision</code> is used instead, without the network.</li>
 <li><strong>Size.</strong> The 2026.12.12 package is 8.6 GB and its disk image 15.9 GB: the disk needs about 26 GB free while it unpacks. At the end the package itself is deleted.</li>
 <li><strong>Files.</strong> <code>~/roms/amigavision</code> keeps <code>AmigaVision.hdf</code> (the games and the launcher), <code>AmigaVision-Saves.hdf</code> (your saves, favourites and settings), <code>AmigaVision.rom</code> (its own ROM: no Kickstart needed), <code>AmigaVision.uae</code> and <code>AmigaVision.toml</code> (its Amiberry and Copperline configurations), <code>listings</code> (the lists of its games and demos) and <code>Shared</code>, a folder the Amiga sees as a disk. Installing a newer package replaces the image, the ROM and the configurations, never <code>AmigaVision-Saves.hdf</code> nor your files in <code>Shared</code>.</li>
-<li><strong>Its games in the FliperOS frontend.</strong> They are inside the disk image and open from AmigaVision's own launcher: AmigaVision is one entry (a frontend), not a list of games in the other frontends.</li>
+<li><strong>Its games in the FliperOS frontend.</strong> They are inside the disk image and open from AmigaVision's own launcher: AmigaVision is one game in the Amiga list, not a list of its games.</li>
 <li><strong>Video and keys.</strong> As the emulator's: 640x288 at 49.92 Hz on the tube, in the 4:3 screen that fills the glass. In Copperline, FliperOS replaces the package's integer scaling, crop and scanlines with the same picture as its games (above). AmigaVision boots straight into its launcher; the pad's Menu button held closes it (in Copperline also Alt+Q; F12 opens Amiberry's menu, Alt+E Copperline's).</li>
 </ul>
 <h2 id="More-emulators-how-it-works">How it works</h2>
@@ -38522,12 +38512,8 @@ More players than one cabinet has controls, on 2 to 4 cabinets: RetroArch's net 
 </table>
 <p>Fightcade 2 has its own rollback (FBNeo, Flycast and others), but over the Internet with its own matchmaking: it is not part of the cabinets' link or net play.</p>
 <p>See also: <a href="#Linked-cabinets">Linked cabinets</a>, <a href="#FliperOS-frontend-the-game-menu">FliperOS frontend</a>.</p>
-<h1 id="Matchmaker">Matchmaker (online, beta)</h1>
+<h1 id="Matchmaker">Matchmaker (online)</h1>
 <p><img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/anim/matchmaker-tour.webp" width="640" alt="The FliperOS Matchmaker: the game list with ONLINE NOW, a lobby, a duel card swiped to the right, DUEL!, the game copied over, the result and a party room"></p>
-<blockquote>
-<p>[!WARNING]
-<strong>Beta.</strong> The Matchmaker came in update 124 and is being tested between real cabinets now. A duel that loses sync counts nothing, and a game or emulator may still misbehave online. Tell us in the <a href="https://t.me/fliperos15khz">Telegram group</a> or on <a href="https://discord.gg/cTmuAKZnht">Discord</a> what worked and what didn't, with the game and the time.</p>
-</blockquote>
 <p>The <strong>FliperOS Matchmaker</strong> plays online with cabinets anywhere: duels by swiping cards, open parties, and the game copied from the other cabinet when you don't have it. It is a frontend of its own, with the look of the <a href="#FliperOS-frontend">FliperOS frontend</a>'s list, so the same controls work in it (<a href="#Frontend-controls">Frontend controls</a>). The cabinet is online only while the Matchmaker is open, or while you play from the frontend with the <a href="#Matchmaker-the-sonar">sonar</a> on.</p>
 <p>On the network cable at home, the <a href="#Net-play">party and net play</a> of the frontend and the <a href="#Linked-cabinets">linked cabinets</a> still work with no internet at all.</p>
 <h2 id="Matchmaker-opening-it">Opening it</h2>

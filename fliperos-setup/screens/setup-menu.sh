@@ -809,14 +809,6 @@ screen_frontend() {
   if reason=$(launcher_unsupported "$choice"); then
     ui_yesno "Frontend" "$label will not open on this video card: ${reason}. Choose it anyway?" no || return 0
   fi
-  # O AmigaVision ja instalado: a escolha do emulador de novo; o que faltar (o pacote
-  # do outro emulador) vem pelo mesmo fetch.
-  if [[ $choice == amigavision ]] && launcher_installed "$choice"; then
-    screen_amigavision || return 0
-    if "$(launcher_fetcher "$choice")" needs 2> /dev/null; then
-      run_online "Installing $label" "" launcher_fetch "$choice" || return 0
-    fi
-  fi
   if launcher_custom "$choice" && ! launcher_installed "$choice"; then
     ui_msg "Frontend" "$label: the program $(launcher_custom_program "$(launcher_field "$choice" 3)") was not found." "" \
       "Fix its command in Edit or delete a custom frontend."
@@ -831,11 +823,6 @@ screen_frontend() {
       prompt="$label is not installed, and it does not come with FliperOS. Download it now from its own website?" verb=Downloading
     fi
     ui_yesno "Frontend" "$prompt" yes || return 0
-    # O AmigaVision: o emulador dele e o .torrent de onde ele vem (o time dele nao o
-    # distribui).
-    if [[ $choice == amigavision ]] && ! screen_amigavision; then
-      return 0
-    fi
     run_online "$verb $label" "" launcher_fetch "$choice" || return 0
     if ! launcher_installed "$choice"; then
       ui_msg "Frontend" "$label was downloaded, but it was not found afterwards (details in the log)."
@@ -2361,26 +2348,123 @@ screen_custom_games_refresh() {
   customgames_desktop
 }
 
-# screen_amigavision: o emulador do AmigaVision (Amiberry ou Copperline, cada um com as
-# pastas dele) e, se ele ainda nao esta na pasta nem ha de onde baixar, o .torrent dele
-# (config/fliperos-amigavision). Status 1: a pessoa desistiu.
+# O AmigaVision (config/fliperos-amigavision): a imagem de disco com o launcher e os
+# jogos de Amiga dentro. Nao e um frontend: instala-se pela tela do Copperline ou do
+# Amiberry (Emulators & Games) e, instalado, e um jogo da lista do emulador.
+AMIGAVISION_CMD=${AMIGAVISION_CMD:-/opt/fliperos/bin/fliperos-amigavision}
+
+# amigavision_hint: a descricao do item AmigaVision, com o estado dele.
+amigavision_hint() {
+  local status
+  status=$("$AMIGAVISION_CMD" status 2> /dev/null)
+  case $(romclean_value "$status" state) in
+    done) echo "Installed: in the list of games, as AmigaVision." ;;
+    downloading | stopped) echo "Downloading in the background: $(romclean_value "$status" pct)%." ;;
+    unpacking) echo "Unpacking: $(romclean_value "$status" pct)%." ;;
+    *) echo "3,000 Amiga games and 600 demos in one image, with its launcher." ;;
+  esac
+}
+
+# amigavision_start: o download em segundo plano (o torrent no Transmission do
+# Downloader); um .7z largado na pasta e extraido ja (eventos de progresso).
+amigavision_start() {
+  "$AMIGAVISION_CMD" download --background --progress 2>> "$FLIPEROS_LOG"
+}
+
+# screen_amigavision EMULADOR ROTULO (Emulators & Games > Copperline ou Amiberry >
+# AmigaVision): instalado, onde ele esta; baixando ou extraindo, o andamento (e parar o
+# download); senao, o .torrent dele e o download, que segue em segundo plano.
 screen_amigavision() {
-  local title=AmigaVision cmd emu link page rc start
-  cmd=$(launcher_fetcher amigavision)
-  [[ -x $cmd ]] || return 1
-  emu=$(ui_menu_hints "$title" "Which emulator runs AmigaVision? Each has its own folders; the AmigaVision images are the same for both." \
-    "$("$cmd" emulator 2> /dev/null)" \
-    "copperline|Copperline|The default: cycle-exact, newer. Its games: ~/roms/copperline." \
-    "amiberry|Amiberry|The one the AmigaVision team recommends. Its games: ~/roms/amiberry.") || return 1
-  if ! "$cmd" emulator "$emu" 2>> "$FLIPEROS_LOG"; then
-    ui_msg "$title" "$(ui_bad "Could not save the choice.")" "Details in $FLIPEROS_LOG."
-    return 1
-  fi
-  log_info "AmigaVision: emulador $emu"
-  "$cmd" ready 2> /dev/null && return 0
-  "$cmd" has-source 2> /dev/null && return 0
-  # O .torrent: o arquivo (de um pendrive, da rede ou da pasta pessoal) ou o endereco
-  # dele / um link magnetico colado no campo.
+  local emu=$1 label=$2 title=AmigaVision cmd=$AMIGAVISION_CMD status state line choice
+  [[ -x $cmd ]] || return 0
+  # O emulador da tela e o dele (o menu da area de trabalho o abre nele).
+  "$cmd" emulator "$emu" 2>> "$FLIPEROS_LOG" || true
+  while true; do
+    status=$("$cmd" status 2> /dev/null)
+    state=$(romclean_value "$status" state)
+    line=$(romclean_value "$status" line)
+    case $state in
+      done)
+        "$cmd" entries 2>> "$FLIPEROS_LOG"
+        ui_msg "$title" "AmigaVision is installed: it is in the list of $label games, as AmigaVision." "" \
+          "Its games and demos are inside it, in its own launcher. Its files: $ROMS_DIR/amigavision."
+        return 0
+        ;;
+      downloading | stopped | unpacking)
+        if [[ $state == unpacking ]]; then
+          choice=$(ui_menu_hints "$title" "Unpacking AmigaVision: $line" "" \
+            "watch|Show the progress|It goes on in the background; any key returns." \
+            "return|Return|Back to $label.") || return 0
+        else
+          choice=$(ui_menu_hints "$title" "Downloading AmigaVision in the background: $line" "" \
+            "watch|Show the progress|It goes on in the background; any key returns." \
+            "cancel|Stop the download|What was downloaded stays: downloading again goes on from there." \
+            "return|Return|Back to $label.") || return 0
+        fi
+        case $choice in
+          watch) screen_amigavision_watch ;;
+          cancel)
+            ui_yesno "$title" "Stop the AmigaVision download?" no || continue
+            "$cmd" cancel >> "$FLIPEROS_LOG" 2>&1
+            downloader_service_sync
+            return 0
+            ;;
+          *) return 0 ;;
+        esac
+        ;;
+      *)
+        if [[ $state == failed ]]; then
+          ui_msg "$title" "$(ui_bad "AmigaVision was not installed.")" "$line"
+        fi
+        ui_yesno "$title" "$("$cmd" about) Download it now?" yes || return 0
+        if ! "$cmd" has-source 2> /dev/null; then
+          screen_amigavision_torrent || return 0
+        fi
+        downloader_service_on
+        run_online "AmigaVision" "" amigavision_start || return 0
+        if [[ $(romclean_value "$("$cmd" status 2> /dev/null)" state) == done ]]; then
+          continue
+        fi
+        ui_msg "$title" "AmigaVision is downloading in the background (about 9 GB): it goes on with a game open, with the Setup closed and after a restart." "" \
+          "When it ends it is unpacked, and it appears in the list of $label games. Its progress: here, in $label > AmigaVision."
+        return 0
+        ;;
+    esac
+  done
+}
+
+# screen_amigavision_watch: a barra do download (ou da extracao), ate acabar ou ate uma
+# tecla (ele continua).
+screen_amigavision_watch() {
+  local status state pct line
+  ui_size
+  ui_clear
+  ui_topbar
+  stty -echo < /dev/tty 2> /dev/null
+  printf '\e[?25l' > /dev/tty
+  # shellcheck disable=SC2034 # lido pelo _progress_draw
+  PROGRESS_FOOTER="Any key returns to the menu; the download goes on."
+  while true; do
+    status=$("$AMIGAVISION_CMD" status 2> /dev/null)
+    state=$(romclean_value "$status" state)
+    pct=$(romclean_value "$status" pct)
+    line=$(romclean_value "$status" line)
+    _progress_draw "AmigaVision" "" "${pct:-0}" "$line"
+    [[ $state == downloading || $state == stopped || $state == unpacking ]] || break
+    ui_wait_key 2 && break
+  done
+  # shellcheck disable=SC2034
+  PROGRESS_FOOTER=""
+  printf '\e[?25h' > /dev/tty
+  stty echo < /dev/tty 2> /dev/null
+  ui_flush_input
+}
+
+# screen_amigavision_torrent: o .torrent do AmigaVision (o time dele nao o distribui): o
+# arquivo (de um pendrive, da rede ou da pasta pessoal) ou o endereco dele / um link
+# magnetico colado no campo. Status 1: a pessoa desistiu.
+screen_amigavision_torrent() {
+  local title=AmigaVision cmd=$AMIGAVISION_CMD link page rc start
   page=$("$cmd" page 2> /dev/null)
   link=$(ui_input "$title" "AmigaVision comes by torrent. Find \"AmigaVision for Emulators\" at ${page:-archive.org}, open it and get its .torrent (TORRENT, under DOWNLOAD OPTIONS). Choose that .torrent file below, or paste its address or a magnet link here." \
     "" long ".torrent file" "Choose the AmigaVision .torrent file on a USB disk, the network share or the home folder.")
@@ -2705,14 +2789,26 @@ screen_emulator_package() {
 # jogo original de novo).
 screen_emulator_update() {
   local name=$1 label=$2 kind=$3 entry choice line
+  local -a extra=()
   line=$(emulators_update_line "$name" "$label")
   case $kind in
     build) entry="update|Update|The newest source, built again: several minutes." ;;
     source) entry="update|Update|The newest game, 4:3 patch and Ikemen GO; converts again." ;;
     *) entry="update|Update|Download the newest version over this one." ;;
   esac
-  choice=$(ui_menu_hints "$label" "$line" "" "$entry" \
+  # Os emuladores de Amiga: o AmigaVision (a imagem com o launcher e os jogos), que
+  # instalado e um jogo da lista deles.
+  case $name in
+    copperline | amiberry)
+      extra=("amigavision|AmigaVision|$(amigavision_hint)")
+      ;;
+  esac
+  choice=$(ui_menu_hints "$label" "$line" "" "$entry" "${extra[@]}" \
     "return|Return|Back to Emulators & Games.") || return 0
+  if [[ $choice == amigavision ]]; then
+    screen_amigavision "$name" "$label"
+    return 0
+  fi
   [[ $choice == update ]] || return 0
   if [[ $kind == source ]]; then
     screen_emulators_kof "$name" "$label" 0

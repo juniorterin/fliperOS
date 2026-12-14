@@ -291,7 +291,7 @@ if [[ ! -x $image ]]; then
   exit 1
 fi
 
-# No console (a linha do frontend amigavision: fliperos-session pelo fliperos-kms-run),
+# No console (aberto de um terminal, sem X),
 # sobe num Xorg so para ele, no modo da tabela.
 if [[ -z ${DISPLAY:-} && -z ${WAYLAND_DISPLAY:-} && -x $x11run && -z ${FLIPEROS_AMIBERRY_NO_X:-} ]]; then
   exec "$x11run" "$self" "$@"
@@ -300,9 +300,9 @@ fi
 dir=$(extracted) || { echo "Could not unpack $image" >&2; exit 1; }
 paths_conf || { echo "Could not write $settings/amiberry.conf" >&2; exit 1; }
 args=()
-if [[ ${1:-} == amigavision ]]; then
+if [[ ${1:-} == amigavision || ${1:-} == *.amigavision ]]; then
   cfg=$(amigavision_config) || {
-    echo "AmigaVision is not installed in $amigavision. Install it in Setup > Games > Frontend > AmigaVision." >&2
+    echo "AmigaVision is not installed in $amigavision. Install it in Setup > Games > Emulators & Games > Amiberry > AmigaVision." >&2
     exit 1
   }
   # A config dele ja liga a maquina sem a tela do Amiberry (use_gui=no).
