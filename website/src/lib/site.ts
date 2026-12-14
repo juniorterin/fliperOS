@@ -102,8 +102,6 @@ export const PAGE_WIKI: Record<PageSlug, string> = {
 // O logotipo do assunto no topo da página (opcional); o texto alternativo
 // fica em pages.<slug>.logoAlt no src/i18n.
 export const PAGE_LOGO: Partial<Record<PageSlug, { src: string; width: number; height: number }>> = {
-  // O ícone do Neo Geo Launcher (vornoff, MIT): o projeto não tem outro logo.
-  recomp: { src: '/art/neogeo-launcher.png', width: 256, height: 256 },
 };
 
 // Os episódios da série no YouTube que mostram o frontend (o player só carrega

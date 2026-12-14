@@ -31,7 +31,7 @@ export function PageHero({ page, downloadUrl }: { page: PageSlug; downloadUrl: s
             </li>
           </ol>
         </nav>
-        {logo && 'logoAlt' in p ? (
+        {logo && 'logoAlt' in p && typeof p.logoAlt === 'string' ? (
           <Image
             src={logo.src}
             alt={p.logoAlt}

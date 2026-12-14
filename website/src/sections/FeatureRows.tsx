@@ -27,7 +27,8 @@ export function FeatureRows({ page, media }: { page: PageSlug; media: MediaMap }
               <h2 className="text-2xl font-semibold tracking-tight text-fg sm:text-3xl">{row.title}</h2>
               <p className="mt-4 text-lg leading-relaxed text-pretty text-muted">{row.text}</p>
               {row.list?.length ? (
-                <ul className="mt-5 grid gap-2.5">
+                // Uma lista longa de itens curtos vai em duas colunas.
+                <ul className={`mt-5 grid gap-2.5${row.list.length > 8 ? ' sm:grid-cols-2 sm:gap-x-6' : ''}`}>
                   {row.list.map((item) => (
                     <li key={item} className="flex gap-3 leading-relaxed text-pretty text-muted">
                       <span aria-hidden="true" className="mt-2.5 size-1.5 shrink-0 rounded-full bg-cyan" />
