@@ -22,8 +22,8 @@ import theme as T
 ROW = 14
 CONTENT_Y = 40
 # Ate quantos itens um menu vai no carrossel de azulejos (mais, na lista): o
-# Setup > Frontend inteiro cabe (os frontends, Add e Edit a custom).
-CAROUSEL_MAX = 16
+# Setup > Frontend inteiro cabe (os frontends, Add, Edit a custom e o Intro video).
+CAROUSEL_MAX = 18
 # Os menus principais (o do gabinete e o da midia de instalacao): so eles tem
 # a linha de placar (rede, disco) e o uso da rede. Um titulo que so comeca
 # com "FliperOS" ("FliperOS update") nao: o texto dele ia por cima.

@@ -334,6 +334,11 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
 <td>CPS-2 Recomp</td>
 </tr>
 <tr>
+<td><code>copperline</code></td>
+<td>Commodore Amiga: <code>.adf</code>, WHDLoad <code>.lha</code>, <code>.hdf</code>, CD32 <code>.cue</code>/<code>.chd</code> (Kickstarts in <code>~/bios/amiga</code>)</td>
+<td>Copperline</td>
+</tr>
+<tr>
 <td><code>namco2x6</code></td>
 <td>Namco System 246 and 256</td>
 <td>PCSX2x6</td>
@@ -3374,8 +3379,8 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 </table>
 <p>The App Store downloads no updates by itself and has no welcome screen: disk and network activity in the middle of a game hurts latency.</p>
 <h3 id="Desktop-emulators-in-the-menu">Emulators in the menu</h3>
-<p><strong>Games</strong> has RetroArch, GroovyMAME, HBMAME (HBGroovyMAME), Flycast, PCSX2, PCSX2x6, Dolphin, DuckStation, OpenBOR, Odin, Sega Chihiro (xemu), Neo Geo Launcher, CPS-2 Recomp, Model 2, Model 3, KOF Final Attack and, once downloaded through the Setup, Fightcade 2, with the projects' own icons. PortProton (Windows games) and Hook Of The Reaper (light guns) have their own entries.</p>
-<p>HBMAME, Odin, xemu (Sega Chihiro), Neo Geo Launcher and CPS-2 Recomp are optional packages (<a href="#Packages">Packages</a>): they are installed when the first game of their folder opens from a frontend, so open one there first; the desktop entries only run what is already installed.</p>
+<p><strong>Games</strong> has RetroArch, GroovyMAME, HBMAME (HBGroovyMAME), Flycast, PCSX2, PCSX2x6, Dolphin, DuckStation, OpenBOR, Odin, Sega Chihiro (xemu), Neo Geo Launcher, CPS-2 Recomp, Copperline, Model 2, Model 3, KOF Final Attack and, once downloaded through the Setup, Fightcade 2 and AmigaVision, with the projects' own icons. PortProton (Windows games) and Hook Of The Reaper (light guns) have their own entries.</p>
+<p>HBMAME, Odin, xemu (Sega Chihiro), Neo Geo Launcher, CPS-2 Recomp and Copperline are optional packages (<a href="#Packages">Packages</a>): they are installed when the first game of their folder opens from a frontend, so open one there first; the desktop entries only run what is already installed.</p>
 <p>None of them runs inside the desktop: choosing one closes the desktop (asking first if there are open windows), the emulator opens on the CRT in its own video mode, and when it closes <strong>the desktop comes back</strong>.</p>
 <p>Model 2 always shows: the first click downloads and builds it (<a href="#Emulators">Emulators</a>). Steam and Heroic (GOG), once installed through <strong>Setup &gt; Games &gt; Extras</strong>, also live in Games, but open inside the desktop itself.</p>
 <h2 id="Desktop-disks">Disks</h2>
@@ -3738,6 +3743,12 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 <td>Installed when chosen</td>
 <td>—</td>
 <td>Only the Capcom CPS-2 games, recompiled to native code (<a href="#More-emulators-cps-2-recomp-capcom-cps-2-and-cps-1">More emulators</a>)</td>
+</tr>
+<tr>
+<td><strong>AmigaVision</strong></td>
+<td>Downloaded from a link when chosen (~9 GB)</td>
+<td>—</td>
+<td>Amiga games and demos on one disk image, in Copperline (<a href="#More-emulators-amigavision-amiga-games-launcher">More emulators</a>)</td>
 </tr>
 </tbody>
 </table>
@@ -6055,6 +6066,16 @@ launch: /opt/fliperos/bin/fliperos-x11-run myemu-run &quot;{file.path}&quot;
 <td>CPS-2 Recomp, installed when its first game is opened (<a href="#More-emulators-cps-2-recomp-capcom-cps-2-and-cps-1">More emulators</a>)</td>
 </tr>
 <tr>
+<td><code>copperline</code></td>
+<td>Commodore Amiga: floppies (<code>.adf</code>, <code>.adz</code>, <code>.dms</code>, <code>.ipf</code>), WHDLoad (<code>.lha</code>, <code>.lzh</code>, <code>.zip</code>), <code>.hdf</code>, CD32/CDTV discs (<code>.cue</code>, <code>.iso</code>, <code>.chd</code>); Kickstarts in <code>~/bios/amiga</code></td>
+<td>Copperline, installed when its first game is opened (<a href="#More-emulators-copperline-commodore-amiga">More emulators</a>)</td>
+</tr>
+<tr>
+<td><code>amigavision</code></td>
+<td>Not a game folder: AmigaVision's disk images, put there by Setup &gt; Games &gt; Frontend &gt; AmigaVision</td>
+<td>Copperline (<a href="#More-emulators-amigavision-amiga-games-launcher">More emulators</a>)</td>
+</tr>
+<tr>
 <td><code>dreamcast</code></td>
 <td><code>.gdi</code>, <code>.cdi</code>, <code>.chd</code></td>
 <td>Flycast</td>
@@ -7886,7 +7907,7 @@ launch: /opt/fliperos/bin/fliperos-x11-run myemu-run &quot;{file.path}&quot;
 </tr>
 <tr>
 <td><a href="#More-emulators">More emulators</a></td>
-<td>Dolphin, DuckStation, Hypseus Singe (laserdisc), KOF Final Attack, Odin (Sega Hikaru), xemu (Sega Chihiro), Neo Geo Launcher, CPS-2 Recomp</td>
+<td>Dolphin, DuckStation, Hypseus Singe (laserdisc), KOF Final Attack, Odin (Sega Hikaru), xemu (Sega Chihiro), Neo Geo Launcher, CPS-2 Recomp, Copperline (Amiga), AmigaVision</td>
 </tr>
 <tr>
 <td><a href="#Fightcade-2">Fightcade 2</a></td>
@@ -8000,6 +8021,12 @@ launch: /opt/fliperos/bin/fliperos-x11-run myemu-run &quot;{file.path}&quot;
 <td>Capcom CPS-2 and CPS-1, recompiled to native code (<code>~/roms/cps2recomp</code>)</td>
 <td>Downloads itself when you open its first game; updates itself</td>
 <td>384x224</td>
+</tr>
+<tr>
+<td><a href="#More-emulators-copperline-commodore-amiga">Copperline</a></td>
+<td>Commodore Amiga, CD32 and CDTV (<code>~/roms/copperline</code>)</td>
+<td>Downloads itself when you open its first game; updates itself</td>
+<td>640x288 at 50 Hz</td>
 </tr>
 <tr>
 <td><a href="#More-emulators-kof-final-attack-ikemen-go-43">KOF Final Attack</a></td>
@@ -8928,6 +8955,26 @@ media=DVD
 <li><strong>Challengers from outside (online).</strong> With the <strong>SONAR</strong> on (Tab &gt; SONAR in the frontend, or the OSD menu), a game opened from the frontend also hosts a match in CPS-2 Recomp's own public lobby and goes on as usual while it waits: the bottom of the screen says WAITING FOR A CHALLENGER. Anyone with CPS-2 Recomp, on Windows or Linux, sees the match on the Online page of its launcher under your Matchmaker name (or the cabinet's name), joins your game as it is and presses Start to challenge you, as at the arcade. The match is played with the project's own rollback, through its online service (direct, or its relay when a network blocks that), and both sides need the same version (FliperOS keeps it up to date). <code>cps2recomp_challengers=0</code> in <code>/etc/fliperos/fliperos.conf</code> turns this off with the SONAR still on.</li>
 <li><strong>Files.</strong> <code>~/.local/share/CPS-2 Recomp</code> (reachable from the <code>config</code> folder) has the <code>launcher.ini</code>; each game has a folder of its own named after it (<code>~/.local/share/Marvel vs. Capcom</code>) with its <code>settings.ini</code> (picture, buttons, players) and saves.</li>
 <li><strong>Controls.</strong> The players are the ones in <strong>Setup &gt; Joysticks</strong>: player 1's panel or pad is player 1 in the game, and so on (its own order would be the order they were plugged in). On a panel the punches are buttons 1 2 3 and the kicks 4 5 6, as in MAME; on an 8-button panel, button 7 is the three punches together and 8 the three kicks. A pad keeps its own layout (punches on West, North and the right shoulder, kicks on South, East and the right trigger; Start; Back puts a coin in). A button you change in its Controllers page or the game's menu stays.</li>
+</ul>
+<h2 id="More-emulators-copperline-commodore-amiga">Copperline (Commodore Amiga)</h2>
+<p><a href="https://github.com/LinuxJedi/Copperline">Copperline</a> (by LinuxJedi, GPL-3.0) is a cycle-accurate Amiga emulator: OCS, ECS and AGA, from the A1000 and A500 to the A4000, plus the CDTV and CD32. Its games go in <strong><code>~/roms/copperline</code></strong>: floppy images (<code>.adf</code>, <code>.adz</code>, <code>.dms</code>, <code>.ipf</code>), WHDLoad packages (<code>.lha</code>, <code>.lzh</code>, <code>.zip</code>), hard disk images (<code>.hdf</code>) and CD32/CDTV discs (<code>.cue</code>, <code>.iso</code>, <code>.chd</code>).</p>
+<ul>
+<li><strong>It installs itself.</strong> It does not come in the image. When the first game is in the folder and you open it in the frontend, a bar installs it (the official AppImage, in a FliperOS package) and the game opens. By hand: <strong>Setup &gt; Games &gt; Emulators &amp; Games &gt; Copperline</strong>. It is the Commodore Amiga system in every frontend.</li>
+<li><strong>Kickstart.</strong> It boots with the AROS that comes with it, which runs part of the games. Kickstart ROMs go in <strong><code>~/bios/amiga</code></strong> (any file name: they are found by their checksum); WHDLoad games usually want Kickstart 3.1 (A1200) and, the older ones, 1.3 as well.</li>
+<li><strong>The machine.</strong> A floppy opens in Copperline's default Amiga 500 and a WHDLoad package in its A1200; a name with <strong>AGA</strong> as a word (<code>Banshee (AGA).adf</code>) opens in an A1200, one with <strong>CD32</strong> or <strong>CDTV</strong> in those machines, and a CD image in a CD32. A game on several floppies: put them all in the frontend list or swap them from its menu.</li>
+<li><strong>Video.</strong> It opens in its own Xorg at <strong>640x288 at 50 Hz</strong> on a 15 kHz tube (a PAL TV: the Amiga's own refresh) and 640x576 at 50 Hz on 25/31 kHz monitors and LCDs, with its integer scaling. Opened with no game it shows its configuration screen at 640x480.</li>
+<li><strong>Keys.</strong> <strong>Alt+Q</strong> closes it (a pad's Menu button held does too), <strong>Alt+E</strong> opens its menu, <strong>Alt+J</strong> switches the joystick port between the pad and the keyboard arrows.</li>
+<li><strong>Updates.</strong> What runs is a copy of the release in <code>~/.local/share/fliperos-copperline</code>, which FliperOS brings up to the project's newest release once a day in the background after it closes (<code>copperline_update=0</code> in <code>/etc/fliperos/fliperos.conf</code> turns that off; <code>fliperos-copperline update</code> does it now; <strong>Setup &gt; Games &gt; Emulators &amp; Games</strong> shows the newest). A release that does not start on the machine is not installed.</li>
+<li><strong>Files.</strong> FliperOS writes its configuration at each start (<code>~/.local/share/fliperos-copperline/fliperos.toml</code>) with the folders: save states in <code>~/save/copperline</code>, the machines' battery memory and the CD32's saves in <code>~/nvram/copperline</code>, the rest in <code>~/.local/share/copperline</code> (reachable from the <code>config</code> folder).</li>
+<li><strong>What it needs.</strong> Vulkan: the video card's own driver, or Mesa's software one (in the image) on older cards, which is slower.</li>
+</ul>
+<h2 id="More-emulators-amigavision-amiga-games-launcher">AmigaVision (Amiga games launcher)</h2>
+<p><a href="https://amiga.vision">AmigaVision</a> is a curated Amiga setup on one disk image: over 3,000 games and 600 demos with screenshots and details in its own launcher, controlled with the joystick. On FliperOS it is a <strong>frontend</strong> (<strong>Setup &gt; Games &gt; Frontend &gt; AmigaVision</strong>) and runs in Copperline, with the configuration the AmigaVision package itself brings for it.</p>
+<ul>
+<li><strong>Installing.</strong> The AmigaVision team does not distribute the package: FliperOS downloads the <em>AmigaVision for Emulators</em> package from a link. The first time you choose it, the Setup asks for that link (the address of its <code>.7z</code> or <code>.zip</code>, or the archive.org page of it), unless one comes with the image (<code>/usr/local/share/fliperos/amigavision-link</code>); the link you paste is kept as <code>amigavision_link</code> in <code>/etc/fliperos/fliperos.conf</code>. The Setup then installs Copperline if it is missing and downloads the package. An archive.org page gives its largest <code>.7z</code>/<code>.zip</code>, checked against the SHA-1 archive.org publishes. Without the network, an AmigaVision for Emulators <code>.7z</code> dropped in <code>~/roms/amigavision</code> is used instead.</li>
+<li><strong>Size.</strong> The 2026.12.12 package is 8.6 GB and its disk image 15.9 GB: the disk needs about 26 GB free while it unpacks. A stopped download continues where it stopped. At the end the package itself is deleted.</li>
+<li><strong>Files.</strong> <code>~/roms/amigavision</code> keeps <code>AmigaVision.hdf</code> (the games and the launcher), <code>AmigaVision-Saves.hdf</code> (your saves, favourites and settings), <code>AmigaVision.rom</code> (its own ROM: no Kickstart needed), <code>AmigaVision.toml</code> (its Copperline configuration) and <code>Shared</code>, a folder the Amiga sees as a disk. Installing a newer package replaces the image, the ROM and the configuration, never <code>AmigaVision-Saves.hdf</code> nor your files in <code>Shared</code>.</li>
+<li><strong>Video and keys.</strong> As Copperline's: 640x288 at 50 Hz on the tube. AmigaVision boots straight into its launcher; Alt+Q (or the pad's Menu button held) closes it.</li>
 </ul>
 <h2 id="More-emulators-how-it-works">How it works</h2>
 <ul>
@@ -38930,7 +38977,7 @@ tools/publish-changed-packages.sh --run --bump NAME…    # rebuilds the named o
 </ul>
 <p>After the push, an update has to carry the new list to the machines: see <a href="#Publishing-updates">Publishing updates</a> and <a href="#Making-a-release">Making a release</a>.</p>
 <h2 id="Packages-optional-packages">Optional packages</h2>
-<p>A recipe with <code>PKG_OPTIONAL=1</code> (<code>fliperos-hbgroovymame</code>: HBMAME with Switchres, which takes hours to compile; <code>fliperos-odin</code>: the Sega Hikaru and Gaelco 3D emulator; <code>fliperos-xemu-chihiro</code>: xemu with the Sega Chihiro board; <code>fliperos-neogeo-launcher</code>: the official Neo Geo Launcher AppImage, downloaded rather than compiled, which then updates itself from its own releases; <code>fliperos-cps2recomp</code>: the official CPS-2 Recomp release, its games already recompiled by the project, which updates itself the same way; <code>fliperos-anybor</code>: the AnyBOR core, which opens OpenBOR paks in RetroArch) is <strong>not in the ISO</strong> and not built on the cabinet: it is compiled and published like the others (<code>tools/publish-changed-packages.sh</code> builds it, and it enters <code>updates/packages.list</code> as <code>installed</code>, so no cabinet gets it by itself), and the cabinet downloads the finished <code>.deb</code>. <code>bash packaging/build-deb.sh --list-optional</code> lists them, and the Release workflow leaves them out of the image's repository.</p>
+<p>A recipe with <code>PKG_OPTIONAL=1</code> (<code>fliperos-hbgroovymame</code>: HBMAME with Switchres, which takes hours to compile; <code>fliperos-odin</code>: the Sega Hikaru and Gaelco 3D emulator; <code>fliperos-xemu-chihiro</code>: xemu with the Sega Chihiro board; <code>fliperos-neogeo-launcher</code>: the official Neo Geo Launcher AppImage, downloaded rather than compiled, which then updates itself from its own releases; <code>fliperos-cps2recomp</code>: the official CPS-2 Recomp release, its games already recompiled by the project, which updates itself the same way; <code>fliperos-copperline</code>: the official Copperline AppImage (Amiga), also updated from its own releases; <code>fliperos-anybor</code>: the AnyBOR core, which opens OpenBOR paks in RetroArch) is <strong>not in the ISO</strong> and not built on the cabinet: it is compiled and published like the others (<code>tools/publish-changed-packages.sh</code> builds it, and it enters <code>updates/packages.list</code> as <code>installed</code>, so no cabinet gets it by itself), and the cabinet downloads the finished <code>.deb</code>. <code>bash packaging/build-deb.sh --list-optional</code> lists them, and the Release workflow leaves them out of the image's repository.</p>
 <p>The Setup installs it when the person asks: <strong>Setup &gt; Games &gt; Emulators &amp; Games</strong>, or the frontend, when a game of its folder is opened and the program is missing (<code>config/fliperos-emulators install NAME</code>, kind <code>package</code>: it reads the row of the list, downloads the file from the <code>packages</code> release, checks the sha256 and installs it with <code>apt-get</code>). From then on the cabinet has the package, and the updates raise its version like any other.</p>
 <h2 id="Packages-programs-built-on-demand">Programs built on demand</h2>
 <p>A recipe with <code>PKG_ON_DEMAND=1</code> is not in the ISO and not in the list: the Setup builds the program on the cabinet when someone chooses it (<code>config/fliperos-frontend-build</code>). EmulationStation (ES-DE) and Pegasus are like that. Their <code>.deb</code> is still kept on the release as a copy.</p>

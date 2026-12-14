@@ -18,7 +18,7 @@
 #                                              para ~/config-backup/NOME-DATA)
 #
 # tipo: image (compilado na imagem: nao se instala depois), package (um .deb
-# pronto, fora da imagem: o hbgroovymame, o odin, o xemu-chihiro, o neogeo-launcher e o cps2recomp; baixado do release
+# pronto, fora da imagem: o hbgroovymame, o odin, o xemu-chihiro, o neogeo-launcher, o cps2recomp e o copperline; baixado do release
 # "packages" pela updates/packages.list), fetch (baixado do
 # site de quem o faz: o Fightcade, config/fliperos-fightcade, e o DuckStation,
 # config/fliperos-duckstation) e source (um jogo convertido: config/
@@ -38,6 +38,7 @@ duckstation=${FLIPEROS_DUCKSTATION:-/opt/fliperos/bin/fliperos-duckstation}
 kof=${FLIPEROS_KOF:-/usr/local/bin/fliperos-kof}
 ngl=${FLIPEROS_NGL:-$root/usr/local/bin/fliperos-neogeo-launcher}
 cps2=${FLIPEROS_CPS2:-$root/usr/local/bin/fliperos-cps2recomp}
+copperline=${FLIPEROS_COPPERLINE:-$root/usr/local/bin/fliperos-copperline}
 
 # nome|tipo|o arquivo que diz que esta instalado|descricao. Os caminhos sao
 # os do TryExec de config/applications: o que o menu do desktop mostra.
@@ -50,6 +51,7 @@ odin|package|$root/usr/local/bin/odin|Odin (Sega Hikaru and Gaelco 3D arcades)
 xemu-chihiro|package|$root/usr/local/bin/xemu-chihiro|xemu (Sega Chihiro arcades)
 neogeo-launcher|package|$root/usr/local/bin/neogeo-launcher|Neo Geo Launcher (Neo Geo and Neo Geo CD, recompiled)
 cps2recomp|package|$root/usr/local/bin/cps2recomp|CPS-2 Recomp (Capcom CPS-2 and CPS-1, recompiled)
+copperline|package|$root/usr/local/bin/copperline|Copperline (Commodore Amiga, CD32 and CDTV)
 anybor|package|$root/opt/fliperos/retroarch/cores/anybor_libretro.so|AnyBOR (OpenBOR core for RetroArch)
 flycast|image|$root/usr/local/bin/flycast|Flycast (Dreamcast, Naomi, Atomiswave)
 pcsx2|image|$root/usr/local/bin/pcsx2|PCSX2 (PlayStation 2)
@@ -99,6 +101,7 @@ own_copy() {
   case $1 in
     neogeo-launcher) cmd=$ngl ;;
     cps2recomp) cmd=$cps2 ;;
+    copperline) cmd=$copperline ;;
     *) return 1 ;;
   esac
   [[ -x $cmd ]] && printf '%s\n' "$cmd"
@@ -174,7 +177,7 @@ emulator_latest() {
     duckstation) remote_head https://github.com/stenzek/duckstation refs/tags/latest ;;
     # O ultimo release do projeto (sai quase todo dia): o install o traz para a copia
     # que roda, sem esperar um pacote novo do FliperOS.
-    neogeo-launcher | cps2recomp)
+    neogeo-launcher | cps2recomp | copperline)
       local cmd
       cmd=$(own_copy "$name") && timeout "$((net_timeout * 4))" "$cmd" latest 2> /dev/null
       ;;
@@ -438,6 +441,7 @@ restore_paths() {
     xemu-chihiro) printf '%s\n' .local/share/xemu-chihiro/xemu.toml ;;
     neogeo-launcher) printf '%s\n' .config/neogeo-launcher ;;
     cps2recomp) printf '%s\n' '.local/share/CPS-2 Recomp' ;;
+    copperline) printf '%s\n' .local/share/copperline ;;
   esac
 }
 

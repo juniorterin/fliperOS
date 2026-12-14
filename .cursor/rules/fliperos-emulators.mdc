@@ -1,5 +1,5 @@
 ---
-description: FliperOS — emuladores e frontends (GroovyMAME, RetroArch, Flycast, PCSX2/PCSX2x6, Dolphin, Supermodel, Odin, xemu (Chihiro), SM2-Emu, Fightcade 2, ROM cleaner). Use ao mexer em lançadores, configs de emuladores ou modos de vídeo por emulador.
+description: FliperOS — emuladores e frontends (GroovyMAME, RetroArch, Flycast, PCSX2/PCSX2x6, Dolphin, Supermodel, Odin, xemu (Chihiro), Copperline (Amiga) e AmigaVision, SM2-Emu, Fightcade 2, ROM cleaner). Use ao mexer em lançadores, configs de emuladores ou modos de vídeo por emulador.
 alwaysApply: false
 ---
 
@@ -158,6 +158,33 @@ alwaysApply: false
   `[gamepadN]` lp..hk = SDL_SLOTS b1..b6 (o padrao dele ja e esse), ppp/kkk no b7/b8 de painel de 8,
   `[controllers]` GUID(-2 para o segundo igual) = jogador do mapa; lado `settings.ini.fliperos-buttons`.
   O SDL 3 dele e estatico (o LD_PRELOAD do sdl-order nao pega), mas le o SDL_GAMECONTROLLERCONFIG_FILE.
+
+## Copperline (Amiga) e AmigaVision
+- Pacote **opcional** `fliperos-copperline` (`PKG_OPTIONAL=1`), NAO compila: o AppImage do release oficial
+  (`github.com/LinuxJedi/Copperline`, GPL-3.0; `COPPERLINE_VERSION` + `COPPERLINE_SHA256`) como SEMENTE em
+  `/usr/local/lib/fliperos-copperline`, igual ao Neo Geo Launcher. Depends a mao: o ldd so pede libasound; Vulkan,
+  X11/Wayland por dlopen (precisa de Vulkan: placa ou o lavapipe do mesa-vulkan-drivers). `/usr/local/bin/copperline` e
+  link para o comando.
+- Comando `config/fliperos-copperline`: copia em `~/.local/share/fliperos-copperline` (extraida por versao em `run/`),
+  `update` diario (`copperline_update=0` desliga; versao nova so entra se o `--version` responder), `version`, `latest`,
+  `fetch`. Cada abertura refaz `fliperos.toml` com `[paths]` (o TOML NAO expande `~`: caminhos inteiros, strings
+  literais com aspas simples) e `[whdload] kickstarts`; o jogo vai posicional com `--full-screen --hide-status-bar`
+  (o Copperline classifica .adf/.lha/.hdf/CD); `--model` pelo nome (AGA como palavra -> A1200, CD32/CDTV) ou CD -> CD32.
+  Kickstarts em `~/bios/amiga` (achados por checksum; sem eles, o AROS embutido). Saves `~/save/copperline`, NVRAM
+  `~/nvram/copperline`. Modo 640x288@50 no 15 kHz e 640x576@50 nos outros (PAL); sem jogo `copperline:library` 640x480.
+  Sair: Alt+Q ou o botao Menu do pad segurado.
+- AmigaVision = frontend `amigavision` do `sessions.conf`, roda NO COPPERLINE (o pacote "AmigaVision for Emulators"
+  traz `Copperline/configs/AmigaVision.toml`, mesma imagem do Amiberry; ROM propria `AmigaVision.rom`, sem Kickstart).
+  `config/fliperos-amigavision`: `fetch` (root, pelo Setup) instala o Copperline e roda `download` como a pessoa, depois
+  cria o marcador `/usr/local/bin/amigavision` (o binario da linha); `download` usa um .7z largado em
+  `~/roms/amigavision` ou o link (`amigavision_link=` no fliperos.conf, que o Setup pede; senao
+  `/usr/local/share/fliperos/amigavision-link` = `config/fliperos-amigavision-link`, VAZIO no repo: o time do
+  AmigaVision nao distribui). Link do archive.org -> metadata, maior .7z/.zip, sha1 conferido. O .7z de 2026.12.12 tem
+  8,6 GB, NAO e solido (um bloco por arquivo), a HDF tem 15,9 GB. Extrai sem WinUAE/instaladores; `AmigaVision-Saves.hdf`
+  e o que a pessoa pos em `Shared` nunca sao trocados. `fliperos-copperline amigavision` junta a toml do pacote (sem um
+  `[paths]` dela) com `[paths]` roms/harddrives = `~/roms/amigavision`.
+- Ler um .7z remoto sem baixar: os 32 bytes do inicio dao offset/tamanho do cabecalho do fim; um arquivo esparso com os
+  dois pedacos (curl -r) basta para o `7z l` (e, sendo nao solido, para extrair os arquivos pequenos).
 
 ## RetroArch
 - Pacote `fliperos-retroarch` (commit fixado, patches em `packaging/patches/retroarch`). Padrões:

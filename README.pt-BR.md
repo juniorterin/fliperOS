@@ -290,6 +290,7 @@ Use só jogos que você tem direito de usar (cópias dos seus originais, ou os j
 | `chihiro` | Sega Chihiro: o disco do jogo (`.7z`, `.cue`, `.gdi`, `.chd`), convertido na primeira abertura, ou um `.bin` de netboot | xemu |
 | `neogeolauncher` | Neo Geo: sets `.zip` e `.neo` (cartucho), `.chd` e `.cue` (Neo Geo CD) | Neo Geo Launcher |
 | `cps2recomp` | Capcom CPS-2 e CPS-1: sets do MAME `.zip`, `.7z` ou `.rar` | CPS-2 Recomp |
+| `copperline` | Commodore Amiga: `.adf`, WHDLoad `.lha`, `.hdf`, CD32 `.cue`/`.chd` (Kickstarts em `~/bios/amiga`) | Copperline |
 | `namco2x6` | Namco System 246 e 256 | PCSX2x6 |
 | `openbor/Paks` | Jogos do OpenBOR (`.pak`); `openbor` é um atalho para `retroarch/anybor` | Core AnyBOR no RetroArch |
 

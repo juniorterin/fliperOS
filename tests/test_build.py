@@ -1918,7 +1918,8 @@ class RomFoldersTests(unittest.TestCase):
             run()
             for kind in ('snap', 'preview', 'logo', 'box', 'marquee', 'dmd', 'texto'):
                 names = sorted(p.name for p in (tmp / 'media' / kind).iterdir())
-                self.assertEqual(names, ['_info.txt', 'atomiswave', 'chihiro', 'cps2recomp', 'dolphin', 'dreamcast', 'hbmame', 'mame', 'model2',
+                # (o amigavision nao: e um frontend numa imagem de disco, sem jogos para arte)
+                self.assertEqual(names, ['_info.txt', 'atomiswave', 'chihiro', 'copperline', 'cps2recomp', 'dolphin', 'dreamcast', 'hbmame', 'mame', 'model2',
                                          'model3', 'namco2x6', 'naomi', 'naomi2', 'neogeolauncher', 'odin', 'ps1', 'ps2',
                                          'retroarch'], kind)
                 self.assertEqual([p.name for p in (tmp / 'media' / kind / 'retroarch').iterdir()], ['mame2010'], kind)
@@ -4143,6 +4144,350 @@ class NeoGeoLauncherTests(unittest.TestCase):
             self.assertIn('Neo Geo Launcher is downloaded', (tmp / 'roms/neogeolauncher/_info.txt').read_text())
             for folder in ('media/snap/neogeolauncher', 'media/logo/neogeolauncher'):
                 self.assertTrue((tmp / folder).is_dir(), folder)
+
+
+def fake_copperline_appimage(path, version):
+    """Um AppImage de mentira do Copperline: o --appimage-extract cria o squashfs-root com o AppRun (imprime o APPIMAGE
+    e os argumentos, um por linha) e o usr/bin/copperline (o --version: "copperline X")."""
+    tree = path.parent / ('.tree-' + version)
+    (tree / 'usr/bin').mkdir(parents=True, exist_ok=True)
+    (tree / 'AppRun').write_text('#!/bin/sh\necho "APPIMAGE=$APPIMAGE"\nfor a in "$@"; do echo "$a"; done\n')
+    (tree / 'usr/bin/copperline').write_text('#!/bin/sh\necho "copperline %s"\n' % version)
+    for f in (tree / 'AppRun', tree / 'usr/bin/copperline'):
+        f.chmod(0o755)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('#!/bin/sh\n[ "$1" = --appimage-extract ] || exit 3\ncp -r "%s" squashfs-root\n' % tree)
+    path.chmod(0o755)
+    return path
+
+
+class CopperlineTests(unittest.TestCase):
+    """Copperline (github.com/LinuxJedi/Copperline): o pacote opcional traz o AppImage oficial como semente, e o
+    config/fliperos-copperline (vem com o sistema) abre uma copia dele na pasta da pessoa, com uma config refeita a cada
+    abertura com as pastas do FliperOS (o TOML nao expande o ~). Tambem abre o AmigaVision, com a config que o pacote
+    do AmigaVision traz para ele."""
+
+    def env(self, tmp, **extra):
+        tmp = Path(tmp)
+        (tmp / 'etc').mkdir(exist_ok=True)
+        (tmp / 'etc/fliperos.conf').write_text('copperline_update=0\n')
+        env = dict(os.environ, HOME=str(tmp / 'home'), XDG_DATA_HOME=str(tmp / 'data'),
+                   FLIPEROS_COPPERLINE_SEED=str(tmp / 'seed'), FLIPEROS_CONF=str(tmp / 'etc/fliperos.conf'),
+                   FLIPEROS_COPPERLINE_NO_X='1', FLIPEROS_COPPERLINE_API='file://%s' % (tmp / 'no-api.json'))
+        env.pop('DISPLAY', None)
+        env.pop('WAYLAND_DISPLAY', None)
+        env.update(extra)
+        return env
+
+    def seed(self, tmp, version):
+        tmp = Path(tmp)
+        fake_copperline_appimage(tmp / 'seed/Copperline.AppImage', version)
+        (tmp / 'seed/version').write_text(version + '\n')
+
+    def run_cl(self, tmp, *args, **extra):
+        return subprocess.run(['bash', str(ROOT / 'config/fliperos-copperline'), *args], env=self.env(tmp, **extra),
+                              capture_output=True, text=True, timeout=60)
+
+    def test_a_game_opens_full_screen_with_the_fliperos_folders_in_its_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '1.4.0')
+            game = tmp / 'home/roms/copperline/Turrican II.adf'
+            run = self.run_cl(tmp, str(game))
+            self.assertEqual(run.returncode, 0, run.stderr)
+            copy = tmp / 'data/fliperos-copperline/Copperline.AppImage'
+            cfg = tmp / 'data/fliperos-copperline/fliperos.toml'
+            self.assertEqual(run.stdout.splitlines(),
+                             ['APPIMAGE=%s' % copy, '-c', str(cfg), '--full-screen', '--hide-status-bar', str(game)])
+            text = cfg.read_text()
+            home = tmp / 'home'
+            # Caminhos inteiros, em strings literais (aspas simples: o espaco e a barra passam).
+            for line in ("roms = '%s/bios/amiga'" % home, "floppies = '%s/roms/copperline'" % home,
+                         "harddrives = '%s/roms/copperline'" % home, "cds = '%s/roms/copperline'" % home,
+                         "states = '%s/save/copperline'" % home, "nvram = '%s/nvram/copperline'" % home,
+                         "base = '%s/copperline'" % (tmp / 'data'), '[whdload]', "kickstarts = '%s/bios/amiga'" % home):
+                self.assertIn(line + '\n', text)
+            for folder in ('roms/copperline', 'bios/amiga', 'save/copperline', 'nvram/copperline'):
+                self.assertTrue((home / folder).is_dir(), folder)
+            # Uma extracao so por versao do AppImage.
+            self.run_cl(tmp, str(game))
+            self.assertEqual(len(list((tmp / 'data/fliperos-copperline/run').iterdir())), 1)
+
+    def test_the_machine_follows_the_name_and_the_extension(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '1.4.0')
+            roms = tmp / 'home/roms/copperline'
+            for name, model in (('Banshee (AGA).adf', 'A1200'), ('Microcosm.cue', 'CD32'), ('Akira (CD32).iso', 'CD32'),
+                                ('Lemmings (CDTV).iso', 'CDTV'), ('AlienBreed3D_AGA.lha', 'A1200'),
+                                ('Speedball2.lha', None), ('Agony.adf', None), ('Saga.adf', None)):
+                out = self.run_cl(tmp, str(roms / name)).stdout.splitlines()
+                if model:
+                    self.assertEqual(out[-3:], ['--model', model, str(roms / name)], name)
+                else:
+                    self.assertNotIn('--model', out, name)
+            # Sem jogo: o launcher dele, so com a config (sem tela cheia forcada).
+            run = self.run_cl(tmp)
+            self.assertEqual(run.stdout.splitlines()[1:], ['-c', str(tmp / 'data/fliperos-copperline/fliperos.toml')])
+
+    def test_amigavision_opens_its_own_config_with_the_fliperos_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '1.4.0')
+            av = tmp / 'home/roms/amiga vision'
+            run = self.run_cl(tmp, 'amigavision', FLIPEROS_AMIGAVISION_DIR=str(av))
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('AmigaVision is not installed', run.stderr)
+            av.mkdir(parents=True)
+            for name in ('AmigaVision.hdf', 'AmigaVision-Saves.hdf', 'AmigaVision.rom'):
+                (av / name).write_text('x')
+            # A do pacote (um [paths] nela sai: o daqui vai no fim).
+            (av / 'AmigaVision.toml').write_text('rom = "AmigaVision.rom"\n\n[paths]\nroms = "roms"\n\n'
+                                                 '[copperhf]\nunit0 = "AmigaVision.hdf"\n\n[display]\nfull_screen = true\n')
+            run = self.run_cl(tmp, 'amigavision', FLIPEROS_AMIGAVISION_DIR=str(av))
+            self.assertEqual(run.returncode, 0, run.stderr)
+            cfg = tmp / 'data/fliperos-copperline/amigavision.toml'
+            self.assertEqual(run.stdout.splitlines()[1:], ['-c', str(cfg), '--full-screen', '--hide-status-bar'])
+            text = cfg.read_text()
+            self.assertIn('rom = "AmigaVision.rom"\n', text)
+            self.assertIn('[copperhf]\nunit0 = "AmigaVision.hdf"\n', text)
+            self.assertIn('[display]\nfull_screen = true\n', text)
+            self.assertNotIn('roms = "roms"', text)
+            self.assertEqual(text.count('[paths]'), 1)
+            self.assertIn("roms = '%s'\n" % av, text)
+            self.assertIn("harddrives = '%s'\n" % av, text)
+
+    def test_a_newer_package_replaces_the_copy_but_an_older_one_does_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '1.4.0')
+            self.assertEqual(self.run_cl(tmp, 'version').stdout.strip(), '1.4.0')
+            copy = tmp / 'data/fliperos-copperline/Copperline.AppImage'
+            fake_copperline_appimage(copy, '1.5.0')
+            os.utime(copy, (1, 1))
+            self.assertEqual(self.run_cl(tmp, 'version').stdout.strip(), '1.5.0')
+            self.seed(tmp, '1.4.1')
+            self.assertEqual(self.run_cl(tmp, 'version').stdout.strip(), '1.5.0')
+            self.seed(tmp, '1.6.0')
+            self.assertEqual(self.run_cl(tmp, 'version').stdout.strip(), '1.6.0')
+
+    def test_update_brings_the_newest_release_checked_against_its_sha256(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '1.4.0')
+            new = fake_copperline_appimage(tmp / 'dl/Copperline-1.5.0-x86_64.AppImage', '1.5.0')
+            data = new.read_bytes()
+
+            def api(digest):
+                (tmp / 'api.json').write_text(json.dumps({
+                    'tag_name': 'v1.5.0', 'draft': False, 'prerelease': False,
+                    'assets': [{'name': 'Copperline-1.5.0-win-x64.zip', 'digest': 'sha256:' + '0' * 64, 'size': 9,
+                                'browser_download_url': 'file:///nowhere.zip'},
+                               {'name': new.name, 'digest': 'sha256:' + digest, 'size': len(data),
+                                'browser_download_url': 'file://%s' % new}]}))
+            api('f' * 64)
+            api_env = {'FLIPEROS_COPPERLINE_API': 'file://%s' % (tmp / 'api.json')}
+            self.assertEqual(self.run_cl(tmp, 'latest', **api_env).stdout.strip(), '1.5.0')
+            run = self.run_cl(tmp, 'update', '--progress', **api_env)
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('@fail Copperline|the download does not match the sha256', run.stdout)
+            self.assertEqual(self.run_cl(tmp, 'version').stdout.strip(), '1.4.0')
+            api(hashlib.sha256(data).hexdigest())
+            run = self.run_cl(tmp, 'update', '--progress', **api_env)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn('@step 100 Copperline 1.5.0 installed', run.stdout)
+            self.assertEqual(self.run_cl(tmp, 'version').stdout.strip(), '1.5.0')
+            self.assertIn('Copperline 1.5.0 is the newest', self.run_cl(tmp, 'update', **api_env).stdout)
+            # Um release que nao abre aqui nao entra.
+            bad = fake_copperline_appimage(tmp / 'dl2/Copperline-1.6.0-x86_64.AppImage', '1.6.0')
+            (tmp / 'dl2/.tree-1.6.0/usr/bin/copperline').write_text('#!/bin/sh\nexit 1\n')
+            (tmp / 'api.json').write_text(json.dumps({
+                'tag_name': 'v1.6.0', 'draft': False, 'prerelease': False,
+                'assets': [{'name': bad.name, 'digest': 'sha256:' + hashlib.sha256(bad.read_bytes()).hexdigest(),
+                            'size': len(bad.read_bytes()), 'browser_download_url': 'file://%s' % bad}]}))
+            run = self.run_cl(tmp, 'update', '--progress', **api_env)
+            self.assertIn('@fail Copperline|Copperline 1.6.0 does not start on this machine; 1.5.0 stays', run.stdout)
+            self.assertEqual(self.run_cl(tmp, 'version').stdout.strip(), '1.5.0')
+            # Sem rede: diz.
+            self.assertIn('@fail Copperline|could not reach GitHub', self.run_cl(tmp, 'update', '--progress').stdout)
+
+    def test_the_package_and_the_system_agree(self):
+        recipe = (ROOT / 'packaging/packages/fliperos-copperline.sh').read_text()
+        self.assertRegex(recipe, r'(?m)^PKG_OPTIONAL=1$')
+        self.assertRegex(recipe, r'(?m)^PKG_VERSION="[0-9]+\.[0-9]+(\.[0-9]+)?"$')
+        self.assertRegex(recipe, r'(?m)^COPPERLINE_SHA256="[0-9a-f]{64}"$')
+        self.assertRegex(recipe, r'(?m)^COPPERLINE_VERSION="\$PKG_VERSION"$')
+        self.assertIn('sha256sum -c', recipe)
+        self.assertIn('ln -s /usr/local/bin/fliperos-copperline "$STAGING/usr/local/bin/copperline"', recipe)
+        self.assertIn('emulator-versions.d/copperline', recipe)
+        for dep in ('libasound2t64', 'libvulkan1', 'mesa-vulkan-drivers'):
+            self.assertIn(dep, re.search(r'(?m)^PKG_RUNTIME_EXTRA="([^"]*)"', recipe, re.S).group(1))
+        for command in ('fliperos-copperline', 'fliperos-amigavision'):
+            self.assertIn('install -Dm755 "$src/config/%s" "$root/usr/local/bin/%s"' % (command, command), ROOTFS)
+            self.assertIn('ln -sfn /usr/local/bin/%s "$root/opt/fliperos/bin/%s"' % (command, command), ROOTFS)
+        self.assertIn('install -Dm644 "$src/config/fliperos-amigavision-link" "$root/usr/local/share/fliperos/amigavision-link"',
+                      ROOTFS)
+        self.assertIn('\namigavision|kms|/usr/local/bin/amigavision|fetch:fliperos-amigavision|AmigaVision\n',
+                      (ROOT / 'config/fliperos-sessions.conf').read_text())
+        frontend = (ROOT / 'fliperos-setup/gui/fliperos-frontend').read_text()
+        self.assertIn('"fliperos-copperline": "copperline"', frontend)
+        modes = (ROOT / 'config/fliperos-emulator-modes.conf').read_text()
+        for name in ('fliperos-copperline', 'copperline'):
+            self.assertRegex(modes, r'(?m)^%s +640x288@50 +640x576@50$' % name)
+            self.assertRegex(modes, r'(?m)^%s:library +640x480@60 +640x480@60$' % name)
+        self.assertIn('| fliperos-copperline | copperline)', (ROOT / 'config/fliperos-x11-run').read_text())
+        launch = (ROOT / 'config/fliperos-launch').read_text()
+        self.assertIn('copperline) label=Copperline run=("$x11" fliperos-copperline', launch)
+        self.assertIn('amigavision) label=AmigaVision run=("$x11" fliperos-copperline amigavision)', launch)
+        self.assertIn('copperline|package|$root/usr/local/bin/copperline|', (ROOT / 'config/fliperos-emulators').read_text())
+
+    def test_the_folders_exist_before_the_program_does(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            info = tmp / 'info'
+            info.mkdir()
+            env = dict(os.environ, FLIPEROS_ROMS=str(tmp / 'roms'), FLIPEROS_BIOS=str(tmp / 'bios'),
+                       FLIPEROS_MEDIA=str(tmp / 'media'), FLIPEROS_NVRAM=str(tmp / 'nvram'),
+                       FLIPEROS_SAVE=str(tmp / 'save'), FLIPEROS_CORE_INFO=str(info),
+                       FLIPEROS_CONFIG_LINKS=str(tmp / 'config'), FLIPEROS_ETC=str(tmp / 'etc'),
+                       FLIPEROS_SPLASH=str(tmp / 'splash'), HOME=str(tmp))
+            subprocess.run(['bash', str(ROOT / 'config/fliperos-roms')], env=env, check=True)
+            self.assertIn('Copperline is downloaded', (tmp / 'roms/copperline/_info.txt').read_text())
+            self.assertIn('Setup > Games > Frontend > AmigaVision', (tmp / 'roms/amigavision/_info.txt').read_text())
+            self.assertIn('Kickstart', (tmp / 'bios/amiga/_info.txt').read_text())
+            self.assertTrue((tmp / 'media/snap/copperline').is_dir())
+            self.assertFalse((tmp / 'media/snap/amigavision').exists())
+
+
+class AmigaVisionTests(unittest.TestCase):
+    """config/fliperos-amigavision: o AmigaVision vem do link salvo (o da pessoa, senao o da imagem) ou de um .7z largado
+    na pasta; o pacote e extraido para ~/roms/amigavision sem nunca trocar os saves da pessoa."""
+
+    def env(self, tmp, **extra):
+        tmp = Path(tmp)
+        (tmp / 'etc').mkdir(exist_ok=True)
+        conf = tmp / 'etc/fliperos.conf'
+        conf.touch()
+        env = dict(os.environ, HOME=str(tmp / 'home'), FLIPEROS_CONF=str(conf),
+                   FLIPEROS_AMIGAVISION_DIR=str(tmp / 'home/roms/amigavision'),
+                   FLIPEROS_AMIGAVISION_LINK_FILE=str(tmp / 'image-link'),
+                   FLIPEROS_AMIGAVISION_MARKER=str(tmp / 'marker'))
+        env.update(extra)
+        return env
+
+    def run_av(self, tmp, *args, **extra):
+        return subprocess.run(['bash', str(ROOT / 'config/fliperos-amigavision'), *args], env=self.env(tmp, **extra),
+                              capture_output=True, text=True, timeout=120)
+
+    def package(self, tmp, name='AmigaVision-Emulators-2026.12.12.7z', hdf='games'):
+        """Um pacote "AmigaVision for Emulators" de mentira, com o mesmo arranjo do de verdade."""
+        src = Path(tmp) / 'pkgsrc'
+        shutil.rmtree(src, ignore_errors=True)
+        for rel, text in (('Amiberry/HardDrives/AmigaVision.hdf', hdf), ('Amiberry/HardDrives/AmigaVision-Saves.hdf', 'new saves'),
+                          ('Amiberry/HardDrives/Shared/Disk.info', 'info'), ('Amiberry/HardDrives/Shared/readme', 'new'),
+                          ('Amiberry/HardDrives/listings/games.txt', 'list'), ('Amiberry/ROMs/AmigaVision.rom', 'rom'),
+                          ('Amiberry/Configurations/AmigaVision.uae', 'uae'), ('Copperline/configs/AmigaVision.toml', 'toml'),
+                          ('WinUAE/INSTALL.txt', 'win'), ('Install on Windows.exe', 'exe')):
+            (src / rel).parent.mkdir(parents=True, exist_ok=True)
+            (src / rel).write_text(text)
+        out = Path(tmp) / 'out' / name
+        out.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(['7z', 'a', '-bso0', str(out), '.'], cwd=src, check=True)
+        return out
+
+    def test_the_link_saved_in_the_setup_wins_over_the_one_in_the_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.assertEqual(self.run_av(tmp, 'link').stdout, '')
+            (tmp / 'image-link').write_text('# comentario\n\nhttps://archive.org/details/image-item\n')
+            self.assertEqual(self.run_av(tmp, 'link').stdout, 'https://archive.org/details/image-item\n')
+            self.env(tmp)
+            (tmp / 'etc/fliperos.conf').write_text('amigavision_link=https://example.org/AV.7z\n')
+            self.assertEqual(self.run_av(tmp, 'link').stdout, 'https://example.org/AV.7z\n')
+
+    def test_without_a_link_it_says_where_to_paste_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self.run_av(tmp, 'download', '--progress', PATH='/usr/bin:/bin:' + os.environ.get('PATH', ''))
+            if shutil.which('7z'):
+                self.assertIn('@fail AmigaVision|there is no AmigaVision link: paste it in Setup > Games > Frontend > AmigaVision',
+                              run.stdout)
+            self.assertEqual(run.returncode, 1)
+            self.assertEqual(self.run_av(tmp, 'ready').returncode, 1)
+            self.assertIn('Copperline', self.run_av(tmp, 'about').stdout)
+
+    @unittest.skipUnless(shutil.which('7z'), 'sem 7z (p7zip-full)')
+    def test_a_package_dropped_in_the_folder_is_unpacked_keeping_the_saves(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            av = tmp / 'home/roms/amigavision'
+            (av / 'Shared').mkdir(parents=True)
+            (av / 'AmigaVision-Saves.hdf').write_text('my saves')
+            (av / 'Shared/readme').write_text('mine')
+            dropped = av / 'AmigaVision-Emulators-2026.12.12.7z'
+            shutil.move(str(self.package(tmp)), dropped)
+            run = self.run_av(tmp, 'download', '--progress')
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertEqual(run.stdout.splitlines()[-1], '@step 100 AmigaVision installed')
+            self.assertEqual((av / 'AmigaVision.hdf').read_text(), 'games')
+            self.assertEqual((av / 'AmigaVision.rom').read_text(), 'rom')
+            self.assertEqual((av / 'AmigaVision.toml').read_text(), 'toml')
+            self.assertEqual((av / 'listings/games.txt').read_text(), 'list')
+            # Os saves e o que a pessoa pos em Shared ficam; o que falta em Shared chega.
+            self.assertEqual((av / 'AmigaVision-Saves.hdf').read_text(), 'my saves')
+            self.assertEqual((av / 'Shared/readme').read_text(), 'mine')
+            self.assertEqual((av / 'Shared/Disk.info').read_text(), 'info')
+            # O pacote ja extraido sai, e nada do Windows/WinUAE fica.
+            self.assertFalse(dropped.exists())
+            self.assertEqual(sorted(p.name for p in av.iterdir()),
+                             ['.version', 'AmigaVision-Saves.hdf', 'AmigaVision.hdf', 'AmigaVision.rom', 'AmigaVision.toml',
+                              'Shared', 'listings'])
+            self.assertEqual((av / '.version').read_text(), dropped.name + '\n')
+            self.assertEqual(self.run_av(tmp, 'ready').returncode, 0)
+
+    @unittest.skipUnless(shutil.which('7z'), 'sem 7z (p7zip-full)')
+    def test_an_archive_org_link_downloads_the_biggest_package_checked_by_its_sha1(self):
+        # O item do archive.org: o metadata diz os arquivos; o maior .7z/.zip e o pacote, conferido pelo sha1. O curl e
+        # de mentira (PATH): o metadata e o arquivo vem de pastas daqui.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pkg = self.package(tmp, name='AmigaVision Emulators.7z')
+            bin_dir = tmp / 'bin'
+            bin_dir.mkdir()
+
+            def meta(sha1):
+                (tmp / 'meta.json').write_text(json.dumps({'result': [
+                    {'name': 'AmigaVision.png', 'size': '53387', 'sha1': 'x'},
+                    {'name': 'old.zip', 'size': '10', 'sha1': 'y'},
+                    {'name': pkg.name, 'size': str(pkg.stat().st_size), 'sha1': sha1}]}))
+            (bin_dir / 'curl').write_text(
+                '#!/bin/sh\nout=""; url=""\n'
+                'while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; -H|-r|-m|--retry|--retry-delay|-C) shift ;; '
+                '-*) ;; *) url=$1 ;; esac; shift; done\n'
+                'echo "$url" >> "%s/urls"\n'
+                'case "$url" in */metadata/*) cat "%s/meta.json" ;; *) cp "%s" "$out" ;; esac\n' % (tmp, tmp, pkg))
+            (bin_dir / 'curl').chmod(0o755)
+            (tmp / 'etc').mkdir()
+            (tmp / 'etc/fliperos.conf').write_text('amigavision_link=https://archive.org/details/amigavision-emulators\n')
+            path = '%s:%s' % (bin_dir, os.environ['PATH'])
+            meta('0' * 40)
+            run = self.run_av(tmp, 'download', '--progress', PATH=path)
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('@fail AmigaVision|the download does not match the sha1 archive.org publishes', run.stdout)
+            meta(hashlib.sha1(pkg.read_bytes()).hexdigest())
+            run = self.run_av(tmp, 'download', '--progress', PATH=path)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            urls = (tmp / 'urls').read_text().splitlines()
+            self.assertEqual(urls[-2:], ['https://archive.org/metadata/amigavision-emulators/files',
+                                         'https://archive.org/download/amigavision-emulators/AmigaVision%20Emulators.7z'])
+            av = tmp / 'home/roms/amigavision'
+            self.assertEqual((av / 'AmigaVision.hdf').read_text(), 'games')
+            self.assertEqual((av / '.version').read_text(), 'AmigaVision_Emulators.7z\n')
+            self.assertFalse((av / 'AmigaVision_Emulators.7z').exists())
+            self.assertFalse((av / '.download').exists())
+            # A mesma versao ja instalada: nao baixa de novo.
+            run = self.run_av(tmp, 'download', '--progress', PATH=path)
+            self.assertEqual(run.stdout.splitlines()[-1], '@step 100 AmigaVision AmigaVision_Emulators is installed')
+            self.assertEqual(len((tmp / 'urls').read_text().splitlines()), len(urls) + 1)
 
 
 def fake_cps2recomp(folder, version, games=None):
@@ -10689,7 +11034,9 @@ class SessionTableTests(unittest.TestCase):
         # O ES-DE e o Pegasus tambem: o comando os COMPILA no gabinete
         # (config/fliperos-frontend-build, instalado com o nome de cada pacote).
         # O Neo Geo Launcher: o comando instala o pacote opcional e traz o ultimo release.
-        self.assertEqual(sorted(fetched), ['cps2recomp', 'emulationstation', 'fightcade', 'neogeolauncher', 'pegasus'])
+        # O AmigaVision: o comando instala o Copperline e baixa a imagem dele do link salvo.
+        self.assertEqual(sorted(fetched), ['amigavision', 'cps2recomp', 'emulationstation', 'fightcade', 'neogeolauncher',
+                                           'pegasus'])
         for name, row in fetched.items():
             command = row[3][len('fetch:'):]
             source = 'fliperos-frontend-build' if name in ('emulationstation', 'pegasus') else command
@@ -18938,7 +19285,7 @@ class EmulatorMenuTests(unittest.TestCase):
         names = {p.stem.replace('fliperos-', '') for p in self.APPS}
         self.assertEqual(names, {'retroarch', 'groovymame', 'hbgroovymame', 'flycast', 'pcsx2', 'pcsx2x6', 'model3',
                                  'dolphin', 'openbor', 'model2', 'odin', 'chihiro', 'fightcade', 'duckstation', 'kof',
-                                 'neogeo-launcher', 'cps2recomp'})
+                                 'neogeo-launcher', 'cps2recomp', 'copperline', 'amigavision'})
 
     def test_entries_go_through_the_launcher(self):
         launcher = (ROOT / 'config/fliperos-launch').read_text()
@@ -19415,11 +19762,13 @@ echo "Switchres: Modeline \"${w}x${h}_60 ${khz}KHz 60.000000Hz\" $clock $w 664 7
         for line in (ROOT / 'config/fliperos-emulator-modes.conf').read_text().splitlines():
             if line.strip() and not line.startswith('#'):
                 height = int(line.split()[1].split('x')[1].split('@')[0])
+                hz = float(line.split()[1].split('@')[1])
                 # So o Fightcade (a sala de jogos e uma pagina de desktop) e o Odin (a janela
                 # dele tem minimo de 640x480: a 15 kHz abre em 480i), e a biblioteca
-                # dos launchers dos recomps (NOME:library, sem jogo).
+                # dos launchers dos recomps (NOME:library, sem jogo). A 50 Hz (PAL: o
+                # Amiga) cabem 288 linhas progressivas.
                 self.assertLessEqual(height, 480 if line.split()[0] in ('fightcade', 'fliperos-odin', 'odin', 'fliperos-chihiro', 'xemu-chihiro')
-                                     or line.split()[0].endswith(':library') else 240, line)
+                                     or line.split()[0].endswith(':library') else 288 if hz <= 50 else 240, line)
         out = self.run_x11(['fliperos-model3', 'game.zip']).stdout
         self.assertIn('MODE=640 240 57.524', out)
         self.assertIn('MODE=496 384 57.524', self.run_x11(['fliperos-model3'], frequency='31k').stdout)
@@ -29226,8 +29575,8 @@ class EmulatorsMenuTests(unittest.TestCase):
             rows = [r.split('|') for r in self.run_cmd('fliperos-emulators', 'list', env=env).stdout.splitlines()]
             # Os do menu do desktop (config/applications), na ordem dele, e o KOF.
             self.assertEqual([r[0] for r in rows], ['retroarch', 'groovymame', 'hbgroovymame', 'odin', 'xemu-chihiro',
-                                                    'neogeo-launcher', 'cps2recomp', 'anybor', 'flycast', 'pcsx2', 'pcsx2x6', 'dolphin', 'openbor',
-                                                    'keisho', 'fightcade', 'duckstation', 'kof'])
+                                                    'neogeo-launcher', 'cps2recomp', 'copperline', 'anybor', 'flycast', 'pcsx2', 'pcsx2x6',
+                                                    'dolphin', 'openbor', 'keisho', 'fightcade', 'duckstation', 'kof'])
             state = {r[0]: (r[1], r[2]) for r in rows}
             self.assertEqual(state['retroarch'], ('1', 'image'))
             self.assertEqual(state['flycast'], ('0', 'image'))

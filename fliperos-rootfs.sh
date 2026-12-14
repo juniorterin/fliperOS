@@ -193,6 +193,15 @@ ln -sfn /usr/local/bin/fliperos-neogeo-launcher "$root/opt/fliperos/bin/fliperos
 # Geo Launcher, o comando vem com o sistema e o programa so com o pacote.
 install -Dm755 "$src/config/fliperos-cps2recomp" "$root/usr/local/bin/fliperos-cps2recomp"
 ln -sfn /usr/local/bin/fliperos-cps2recomp "$root/opt/fliperos/bin/fliperos-cps2recomp"
+# Copperline (pacote opcional fliperos-copperline, o AppImage oficial): como o Neo Geo
+# Launcher, o comando vem com o sistema e o programa so com o pacote. O AmigaVision
+# (o frontend amigavision) roda nele: o comando dele tambem vem com o sistema, e o
+# link de onde ele e baixado (vazio: o Setup pede).
+install -Dm755 "$src/config/fliperos-copperline" "$root/usr/local/bin/fliperos-copperline"
+ln -sfn /usr/local/bin/fliperos-copperline "$root/opt/fliperos/bin/fliperos-copperline"
+install -Dm755 "$src/config/fliperos-amigavision" "$root/usr/local/bin/fliperos-amigavision"
+ln -sfn /usr/local/bin/fliperos-amigavision "$root/opt/fliperos/bin/fliperos-amigavision"
+install -Dm644 "$src/config/fliperos-amigavision-link" "$root/usr/local/share/fliperos/amigavision-link"
 rm -rf "$root/usr/local/share/fliperos/chihiro"
 install -d "$root/usr/local/share/fliperos/chihiro"
 install -m644 "$src"/config/chihiro/* "$root/usr/local/share/fliperos/chihiro/"

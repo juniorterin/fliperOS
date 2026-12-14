@@ -3591,7 +3591,8 @@ class LauncherTests(Base):
         widgets = (ROOT / "fliperos-setup" / "gui" / "widgets.py").read_text()
         limit = int(re.search(r"(?m)^CAROUSEL_MAX = (\d+)$", widgets).group(1))
         self.assertIn("len(self.entries) <= CAROUSEL_MAX", widgets)
-        self.assertLessEqual(len(rows) + 2, limit)
+        # + Add, Intro video e Edit (este so com um frontend da pessoa).
+        self.assertLessEqual(len(rows) + 3, limit)
 
     def test_start_matchmaker_sits_next_to_start_frontend(self):
         # O menu do FliperOS: Start Matchmaker logo depois do Start frontend,
@@ -12793,6 +12794,18 @@ class RomCleanerTests(Base):
         self.assertIn('neogeolauncher) systems="neo geo|neogeo|arcade" ;;',
                       (SETUP / "lib/frontends.sh").read_text(encoding="utf-8"))
         self.assertIn("Quit launcher closes it", self.env.out("frontends_hint neogeolauncher"))
+
+    def test_copperline_folder_opens_its_games_in_the_copperline_command(self):
+        # A pasta copperline (o pacote opcional fliperos-copperline, baixado quando chega o primeiro jogo): o Amiga,
+        # disquetes, WHDLoad, discos rigidos e CDs do CD32. A pasta amigavision e um frontend, sem lista de jogos.
+        self.assertEqual(self.env.out("scraper_platform copperline; scraper_attract_emulator copperline").splitlines(),
+                         ["amiga", 'Copperline|/opt/fliperos/bin/fliperos-x11-run|fliperos-copperline '
+                                   '"[romfilename]"|.adf;.adz;.dms;.ipf;.lha;.lzh;.zip;.hdf;.cue;.iso;.chd'])
+        none = self.env.run("scraper_attract_emulator amigavision")
+        self.assertEqual((none.returncode, none.stdout), (1, ""))
+        self.assertIn('copperline) systems="commodore amiga|amiga" ;;',
+                      (SETUP / "lib/frontends.sh").read_text(encoding="utf-8"))
+        self.assertIn("run in Copperline", self.env.out("frontends_hint amigavision"))
 
     def test_bios_plan_asks_the_chihiro_board_files_and_names_the_eeprom_with_its_extension(self):
         # O xemu acha as EEPROMs e a flash pelo nome, ao lado da BIOS (chihiro_xbox_bios.bin); o RetroBIOS guarda

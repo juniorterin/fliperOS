@@ -135,6 +135,9 @@ folder "$roms/neogeolauncher" "Neo Geo Launcher (Neo Geo games recompiled to nat
 folder "$roms/cps2recomp" "CPS-2 Recomp (Capcom CPS-2 and CPS-1 games recompiled to native code): MAME ROM sets as .zip, .7z or .rar, without unzipping. Nothing else: no BIOS, no qsound.zip, no separate .key file. With split sets, put the parent set's zip beside the clone's (sfa2.zip beside sfa2u.zip). Each game takes one revision of its set (other regions of it work for many games); the game says which file is missing or different. It updates itself; a new version brings its games already recompiled. It can also be your frontend: Setup > Games > Frontend > CPS-2 Recomp.
 
 Sets: 1941u 1944u 19xxu avspu captcomm cybots cybotsj daimakair dimahoou dino dinoj dstlk ffight ghouls gigawing hsf2 mbombrd mmatrix msh mshj mshvsf mshvsfj mvsc nwarr progearj progearu punisherj punisheru ringdest sf2 sf2ce sf2cejb sf2cejc sf2hf sf2hf_csl sf2hf_cslr sfa sfa2u sfa3u sfz2al sfz2alj sfz2j sfz3jr1 sgemf slammastu spf2t spf2tu ssf2 ssf2tur1 ssf2xjr1 vampj vhunt2 vhuntj vsav2 vsavj vsavu xmcota xmvsf xmvsfj xmvsfjr3. Vampire Savior Definitive needs vsavj and vsav2."
+# O Copperline (Amiga, pacote opcional) e o AmigaVision (o frontend que roda nele).
+folder "$roms/copperline" "Copperline (Commodore Amiga, CD32 and CDTV): floppy images (.adf .adz .dms .ipf; a game on several disks swaps them in the Copperline menu), WHDLoad packages (.lha .lzh .zip), hard disk images (.hdf) and CD32/CDTV discs (.cue .iso .chd). A name with AGA opens in an Amiga 1200, one with CD32 or CDTV in those machines. The first time you open a game from here, Copperline is downloaded and installed. Kickstart ROMs (kick*.rom, for WHDLoad and the games that want a real one) go in ~/bios/amiga; without them it boots the AROS that comes with it."
+folder "$roms/amigavision" "AmigaVision (thousands of Amiga games and demos on one disk image, with its own launcher), run in Copperline. It is installed by Setup > Games > Frontend > AmigaVision, which downloads it here from the link saved for it; an AmigaVision for Emulators .7z dropped here is used instead, without the network. AmigaVision-Saves.hdf holds your saves and favourites and is never replaced; Shared is a folder the Amiga sees as a disk."
 folder "$roms/dolphin" "Dolphin: GameCube and Wii (.iso .gcm .rvz .wbfs .ciso)."
 # O OpenBOR roda no core AnyBOR do RetroArch (o pacote opcional fliperos-anybor,
 # instalado ao abrir o primeiro jogo): a pasta dele e ~/roms/retroarch/anybor, e
@@ -234,7 +237,8 @@ merge_old "$bios/namco256" "$bios/namco2x6"
 folder "$bios/namco2x6" "PCSX2x6: the Namco System 246, 256 and Super 256 arcade BIOS: 256.BIN, with its .nvm and .mec, serves all three boards."
 folder "$bios/mame" "GroovyMAME: BIOS and device sets (neogeo.zip, qsound.zip...). They also work from ~/roms/mame."
 folder "$bios/hbmame" "hbgroovymame (HBMAME): BIOS and device sets (neogeo.zip, qsound.zip...). The ones in ~/bios/mame also work for it, and they also work from ~/roms/hbmame."
-folder "$bios/chihiro" "Sega Chihiro (xemu): the board files. chihiro_xbox_bios.bin and, beside it, ic10_g24lc64.bin, ic11_24lc024.bin, pc20_g24lc64.bin and fpr21042_m29w160et.bin (the files inside MAME's chihiro.zip, not the zip); ver1305.bin (the network board firmware, from seganetw.zip) is only for the games played over a link. Setup > Games > Downloader > Download BIOS brings them."
+folder "$bios/amiga" "Copperline (Commodore Amiga): Kickstart ROMs (kick*.rom, any name: they are found by their checksum). WHDLoad games usually want Kickstart 3.1 (A1200) and, the older ones, 1.3 too. Without them Copperline boots its own AROS."
+folder "$bios/chihiro""Sega Chihiro (xemu): the board files. chihiro_xbox_bios.bin and, beside it, ic10_g24lc64.bin, ic11_24lc024.bin, pc20_g24lc64.bin and fpr21042_m29w160et.bin (the files inside MAME's chihiro.zip, not the zip); ver1305.bin (the network board firmware, from seganetw.zip) is only for the games played over a link. Setup > Games > Downloader > Download BIOS brings them."
 folder "$bios/odin" "Odin: the shared sets of the Sega Hikaru games (hikaru.zip, mie.zip; optional jvs13551, 18wheelr, srally2) and of some Gaelco games (tms320c31.zip). They also work from ~/bios/mame or from ~/roms/odin."
 
 # link_dir LINK PASTA faz de LINK um link para PASTA. Se LINK era uma pasta,
@@ -287,7 +291,7 @@ for type in snap preview logo box marquee dmd texto; do
     case ${name##*/} in old-* | old[0-9]*-*) continue ;; esac
     # A arte do OpenBOR fica em media/<tipo>/openbor (a chave do sistema), nao
     # na pasta do core AnyBOR, que so guarda o que o link de ~/roms/openbor mostra.
-    case $name in retroarch | retroarch/anybor | fightcade | openbor | hypseus | custom | custom-packages) continue ;; esac
+    case $name in retroarch | retroarch/anybor | fightcade | openbor | hypseus | custom | custom-packages | amigavision) continue ;; esac
     restore "$media/$type/$name"
     [[ -e $media/$type/$name || -L $media/$type/$name ]] || mkdir -p "$media/$type/$name" 2> /dev/null
   done
@@ -519,6 +523,7 @@ cfglink odin "$data/odin"
 cfglink chihiro "$data/xemu-chihiro"
 cfglink neogeolauncher "$HOME/.config/neogeo-launcher"
 cfglink cps2recomp "$data/CPS-2 Recomp"
+cfglink copperline "$data/copperline"
 cfglink attractmode "$HOME/.attract"
 cfglink es-de "$HOME/ES-DE"
 cfglink pegasus "$HOME/.config/pegasus-frontend"

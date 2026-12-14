@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Copperline
+GenericName=Commodore Amiga emulator
+Comment=Opens on the CRT; the desktop comes back when it closes
+Exec=/opt/fliperos/bin/fliperos-launch copperline
+TryExec=/usr/local/bin/copperline
+Icon=/usr/local/share/pixmaps/copperline.png
+Terminal=false
+Categories=Game;Emulator;

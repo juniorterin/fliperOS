@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=AmigaVision
+GenericName=Amiga games and demos launcher, in Copperline
+Comment=Opens on the CRT; the desktop comes back when it closes
+Exec=/opt/fliperos/bin/fliperos-launch amigavision
+TryExec=/usr/local/bin/amigavision
+Icon=/usr/local/share/pixmaps/copperline.png
+Terminal=false
+Categories=Game;Emulator;

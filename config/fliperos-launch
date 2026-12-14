@@ -16,7 +16,7 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: fliperos-launch retroarch|groovymame|hbgroovymame|flycast|pcsx2|pcsx2x6|duckstation|dolphin|openbor|model2|model3|odin|chihiro|neogeolauncher|cps2recomp|fightcade|kof" >&2
+  echo "Usage: fliperos-launch retroarch|groovymame|hbgroovymame|flycast|pcsx2|pcsx2x6|duckstation|dolphin|openbor|model2|model3|odin|chihiro|neogeolauncher|cps2recomp|copperline|amigavision|fightcade|kof" >&2
   echo "       fliperos-launch --mode WIDTHxHEIGHT@HZ program [arguments]" >&2
   echo "       fliperos-launch custom GAME.sh" >&2
   echo "       fliperos-launch setup [--install-package GAME.fliperos-customgame.zip...]" >&2
@@ -64,6 +64,10 @@ case ${1:-} in
   neogeolauncher) label="Neo Geo Launcher" run=("$x11" fliperos-neogeo-launcher "${@:2}") ;;
   # O CPS-2 Recomp (pacote opcional): sem jogo, abre a biblioteca dele.
   cps2recomp) label="CPS-2 Recomp" run=("$x11" fliperos-cps2recomp "${@:2}") ;;
+  # O Copperline (Amiga, pacote opcional): sem jogo, abre o launcher dele.
+  copperline) label=Copperline run=("$x11" fliperos-copperline "${@:2}") ;;
+  # O AmigaVision, no Copperline.
+  amigavision) label=AmigaVision run=("$x11" fliperos-copperline amigavision) ;;
   # O Fightcade se abre no Xorg dele sozinho, como na sessao de boot
   # (config/fliperos-fightcade).
   fightcade) label=Fightcade run=(/opt/fliperos/bin/fliperos-kms-run /opt/fliperos/fightcade/fightcade) ;;

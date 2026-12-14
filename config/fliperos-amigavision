@@ -1,0 +1,291 @@
+#!/usr/bin/env bash
+# AmigaVision (amiga.vision) pelo FliperOS: o launcher de jogos e demos de Amiga do
+# projeto AmigaVision, uma imagem de disco rigido que boota direto nele. Roda no
+# Copperline (config/fliperos-copperline), com a config que o proprio pacote do
+# AmigaVision traz para ele. E um frontend: a linha amigavision do
+# config/fliperos-sessions.conf.
+#
+#   fliperos-amigavision                     abre o AmigaVision
+#   fliperos-amigavision fetch [--progress]  instala: o Copperline, se falta, e o
+#                                            AmigaVision (como root, pelo Setup)
+#   fliperos-amigavision download [--progress]   so o AmigaVision (como a pessoa)
+#   fliperos-amigavision link                o link de onde ele vem (vazio: nenhum)
+#   fliperos-amigavision ready               status 0 se esta instalado
+#   fliperos-amigavision about               o aviso do Setup antes de instalar
+#
+# De onde vem: o time do AmigaVision nao distribui o pacote; o FliperOS baixa do link
+# que a pessoa salvou (Setup > Games > Frontend > AmigaVision: amigavision_link= no
+# fliperos.conf) ou, sem ele, do que vem na imagem (/usr/local/share/fliperos/
+# amigavision-link, o config/fliperos-amigavision-link do repositorio). O link pode ser
+# o endereco do arquivo (.7z ou .zip) ou o de um item do archive.org
+# (archive.org/details/ITEM: o arquivo e o maior .7z/.zip dele, conferido pelo sha1
+# que o archive.org publica). Um .7z do "AmigaVision for Emulators" largado em
+# ~/roms/amigavision tambem serve, sem rede.
+#
+# O pacote e grande (o de 2026.12.12: 8,6 GB comprimido, 15,9 GB a imagem): a pasta
+# precisa de espaco para os dois enquanto extrai; o arquivo baixado sai no fim. A
+# extracao deixa em ~/roms/amigavision:
+#   AmigaVision.hdf        a imagem com os jogos e o launcher (trocada numa versao nova)
+#   AmigaVision-Saves.hdf  os saves, favoritos e ajustes (NUNCA trocada depois de feita)
+#   AmigaVision.rom        a ROM dele (nao precisa de Kickstart)
+#   AmigaVision.toml       a config do Copperline que vem no pacote
+#   Shared/, listings/     a pasta compartilhada com o Amiga e as listas de jogos e demos
+set -uo pipefail
+
+user=${FLIPEROS_USER:-fliperos}
+home=${FLIPEROS_HOME:-$(getent passwd "$user" 2> /dev/null | cut -d: -f6)}
+home=${home:-/home/$user}
+((EUID == 0)) || home=$HOME
+av=${FLIPEROS_AMIGAVISION_DIR:-$home/roms/amigavision}
+copperline=${FLIPEROS_COPPERLINE:-/usr/local/bin/fliperos-copperline}
+# O link do pacote fliperos-copperline: so existe com ele instalado.
+copperline_bin=${FLIPEROS_COPPERLINE_BIN:-/usr/local/bin/copperline}
+emulators=${FLIPEROS_EMULATORS:-/opt/fliperos/bin/fliperos-emulators}
+conf=${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}
+image_link=${FLIPEROS_AMIGAVISION_LINK_FILE:-/usr/local/share/fliperos/amigavision-link}
+# O arquivo que diz que esta instalado (a coluna do binario no sessions.conf).
+marker=${FLIPEROS_AMIGAVISION_MARKER:-/usr/local/bin/amigavision}
+self=$(readlink -f -- "${BASH_SOURCE[0]}")
+
+progress=0
+say() {
+  if ((progress)); then printf '@step %s %s\n' "$1" "$2"; else printf '%s\n' "$2"; fi
+}
+fail() {
+  if ((progress)); then printf '@fail AmigaVision|%s\n' "$1"; else printf 'fliperos-amigavision: %s\n' "$1" >&2; fi
+  exit 1
+}
+
+# as_user COMANDO...: o que fica na pasta pessoal roda como a pessoa.
+as_user() {
+  if ((EUID == 0)) && [[ $user != root ]]; then
+    runuser -u "$user" -- env HOME="$home" "$@"
+  else
+    "$@"
+  fi
+}
+
+ready() {
+  [[ -f $av/AmigaVision.hdf && -f $av/AmigaVision-Saves.hdf && -f $av/AmigaVision.rom && -f $av/AmigaVision.toml ]]
+}
+
+# link: o link salvo pela pessoa, senao o da imagem (a primeira linha que nao e
+# comentario).
+link() {
+  local v
+  v=$(sed -n 's/^amigavision_link=//p' "$conf" 2> /dev/null | tail -n 1)
+  [[ -n $v ]] || v=$(grep -v '^[[:space:]]*\(#\|$\)' "$image_link" 2> /dev/null | head -n 1)
+  v=${v//[[:space:]]/}
+  [[ -n $v ]] && printf '%s\n' "$v"
+}
+
+# resolve LINK: "url tamanho sha1 nome". Um item do archive.org vira o maior .7z/.zip
+# dele (com o sha1 que ele publica); um endereco de arquivo vai como esta (tamanho do
+# cabecalho, sem sha1).
+resolve() {
+  local url=$1 item size name
+  if [[ $url =~ ^https?://(www\.)?archive\.org/(details|download)/([^/?#]+)/?([?#].*)?$ ]]; then
+    item=${BASH_REMATCH[3]}
+    timeout 60 curl -fsSL -H 'User-Agent: fliperos-amigavision' "https://archive.org/metadata/$item/files" 2> /dev/null |
+      python3 -c '
+import json, sys, urllib.parse
+item = sys.argv[1]
+files = [f for f in json.load(sys.stdin).get("result", [])
+         if f.get("name", "").lower().endswith((".7z", ".zip")) and str(f.get("size", "")).isdigit()]
+if not files:
+    sys.exit(1)
+f = max(files, key=lambda f: int(f["size"]))
+print("https://archive.org/download/%s/%s" % (item, urllib.parse.quote(f["name"])), f["size"], f.get("sha1") or "-",
+      f["name"].replace(" ", "_"))' "$item" 2> /dev/null
+    return
+  fi
+  [[ $url =~ ^https?:// ]] || return 1
+  name=${url%%[?#]*}
+  name=${name##*/}
+  name=$(printf '%b' "${name//%/\\x}")
+  name=${name// /_}
+  [[ $name == *.7z || $name == *.zip ]] || name=AmigaVision.7z
+  size=$(timeout 60 curl -fsSIL -H 'User-Agent: fliperos-amigavision' "$url" 2> /dev/null |
+    awk 'tolower($1) == "content-length:" { n = $2 + 0 } END { print n + 0 }')
+  printf '%s %s - %s\n' "$url" "${size:-0}" "$name"
+}
+
+# free_bytes PASTA: o espaco livre no disco da pasta.
+free_bytes() {
+  df -B1 --output=avail -- "$1" 2> /dev/null | tail -n 1 | tr -d ' '
+}
+
+gb() {
+  awk -v b="$1" 'BEGIN { printf "%.1f", b / 1073741824 }'
+}
+
+# local_archive: um .7z/.zip do AmigaVision largado na pasta pela pessoa.
+local_archive() {
+  local f
+  for f in "$av"/AmigaVision*.7z "$av"/AmigaVision*.zip "$av"/amigavision*.7z "$av"/amigavision*.zip; do
+    [[ -f $f ]] && { printf '%s\n' "$f"; return 0; }
+  done
+  return 1
+}
+
+# fetch_archive: baixa o pacote do link para a pasta (continua um download parado) e
+# poe o caminho dele em $archive (a mesma versao ja instalada: o nome em $installed).
+# Sem subshell: a barra (@step) vai para a saida.
+archive="" installed=""
+fetch_archive() {
+  local lnk url size sum name file part pid got need free
+  lnk=$(link) || fail "there is no AmigaVision link: paste it in Setup > Games > Frontend > AmigaVision"
+  say 10 "Looking up the AmigaVision download"
+  read -r url size sum name < <(resolve "$lnk") || true
+  [[ -n ${url:-} ]] || fail "could not find the AmigaVision file at $lnk (no network, or not a .7z/.zip link)"
+  file=$av/$name
+  part=$av/.download/$name.part
+  mkdir -p "$av/.download" || fail "could not write $av"
+  if [[ -f $file ]]; then
+    archive=$file
+    return 0
+  fi
+  if [[ -f $av/.version && $(cat "$av/.version") == "$name" ]] && ready; then
+    installed=$name
+    return 0
+  fi
+  got=$(stat -c %s "$part" 2> /dev/null || echo 0)
+  # O que falta baixar e a extracao (a imagem cresce quase 2x).
+  if ((size > 0)); then
+    need=$((size - got + size * 2 + 1073741824))
+    free=$(free_bytes "$av")
+    [[ -n $free ]] && ((free < need)) &&
+      fail "the download needs $(gb "$need") GB free in $av, and there are $(gb "$free") GB"
+  fi
+  say 10 "Downloading AmigaVision"
+  curl -fsSL -C - --retry 5 --retry-delay 10 -H 'User-Agent: fliperos-amigavision' -o "$part" "$url" &
+  pid=$!
+  while kill -0 "$pid" 2> /dev/null; do
+    sleep 2
+    got=$(stat -c %s "$part" 2> /dev/null || echo 0)
+    if ((size > 0)); then
+      say $((10 + got * 65 / size)) "Downloading AmigaVision ($(gb "$got") of $(gb "$size") GB)"
+    else
+      say 10 "Downloading AmigaVision ($(gb "$got") GB)"
+    fi
+  done
+  wait "$pid" || fail "the download stopped (it continues where it stopped next time)"
+  if [[ $sum != - ]]; then
+    say 76 "Checking the download"
+    if [[ $(sha1sum "$part" | cut -d' ' -f1) != "$sum" ]]; then
+      rm -f "$part"
+      fail "the download does not match the sha1 archive.org publishes; try again"
+    fi
+  fi
+  mv -f "$part" "$file" || fail "could not write $file"
+  rmdir "$av/.download" 2> /dev/null
+  archive=$file
+}
+
+# unpack ARQUIVO: tira do pacote o que o Copperline usa e poe na pasta. A imagem dos
+# jogos e a ROM sao trocadas; os saves e o que a pessoa pos em Shared ficam.
+unpack() {
+  local archive=$1 tmp=$av/.extract total free pct last=""
+  total=$(7z l -slt -- "$archive" 2> /dev/null | awk -F' = ' '$1 == "Size" { n += $2 } END { print n + 0 }')
+  ((total > 0)) || fail "$archive is not an AmigaVision package (7z cannot read it)"
+  free=$(free_bytes "$av")
+  [[ -n $free ]] && ((free < total + 536870912)) &&
+    fail "unpacking needs $(gb $((total + 536870912))) GB free in $av, and there are $(gb "$free") GB"
+  rm -rf "$tmp"
+  mkdir -p "$tmp" || fail "could not write $av"
+  say 77 "Unpacking AmigaVision"
+  # Os instaladores de Windows e Mac e o WinUAE nao servem aqui.
+  # (as opcoes antes do --: depois dele, tudo e nome de arquivo)
+  7z x -y -bso0 -bsp1 -o"$tmp" '-x!WinUAE' '-x!Install on *' -- "$archive" 2>&1 |
+    tr '\b\r' '\n' | grep --line-buffered -o '^ *[0-9]\{1,3\}%' | while read -r pct; do
+      pct=${pct%\%}
+      [[ $pct == "$last" ]] && continue
+      last=$pct
+      say $((77 + pct * 20 / 100)) "Unpacking AmigaVision ($pct%)"
+    done
+  local src=$tmp/Amiberry
+  if [[ ! -f $src/HardDrives/AmigaVision.hdf || ! -f $src/ROMs/AmigaVision.rom || ! -f $tmp/Copperline/configs/AmigaVision.toml ]]; then
+    rm -rf "$tmp"
+    fail "$archive does not have the AmigaVision images and the Copperline configuration (an AmigaVision for Emulators package from 2026 or later is needed)"
+  fi
+  say 98 "Putting AmigaVision in place"
+  mv -f "$src/HardDrives/AmigaVision.hdf" "$av/AmigaVision.hdf" &&
+    mv -f "$src/ROMs/AmigaVision.rom" "$av/AmigaVision.rom" &&
+    mv -f "$tmp/Copperline/configs/AmigaVision.toml" "$av/AmigaVision.toml" ||
+    fail "could not move the files into $av"
+  # Os saves: so a primeira vez (depois sao da pessoa).
+  [[ -f $av/AmigaVision-Saves.hdf ]] || mv -f "$src/HardDrives/AmigaVision-Saves.hdf" "$av/AmigaVision-Saves.hdf"
+  if [[ -d $src/HardDrives/listings ]]; then
+    rm -rf "$av/listings" && mv -f "$src/HardDrives/listings" "$av/listings"
+  fi
+  [[ -d $src/HardDrives/Shared ]] && mkdir -p "$av/Shared" && cp -rn "$src/HardDrives/Shared/." "$av/Shared/"
+  rm -rf "$tmp"
+}
+
+download() {
+  local name
+  mkdir -p "$av" || fail "could not write $av"
+  command -v 7z > /dev/null || fail "7z is missing (the p7zip-full package)"
+  if archive=$(local_archive); then
+    say 10 "Using $(basename -- "$archive")"
+  else
+    fetch_archive
+    if [[ -n $installed ]]; then
+      say 100 "AmigaVision ${installed%.*} is installed"
+      return 0
+    fi
+  fi
+  name=$(basename -- "$archive")
+  unpack "$archive"
+  printf '%s\n' "$name" > "$av/.version"
+  # O pacote sai (8 GB), o baixado e o que a pessoa largou aqui: ja esta extraido.
+  rm -f -- "$archive"
+  say 100 "AmigaVision installed"
+}
+
+case ${1:-} in
+  about)
+    printf '%s\n' "AmigaVision is a launcher of over 3,000 Amiga games and 600 demos on one disk image, which runs in the Copperline emulator. Installing downloads it from the link saved for it (about 9 GB, unpacked to 16 GB in ~/roms/amigavision: the disk needs about 26 GB free while it unpacks), and Copperline if it is missing."
+    ;;
+  link)
+    link
+    ;;
+  ready)
+    ready
+    ;;
+  download)
+    [[ ${2:-} == --progress ]] && progress=1
+    download
+    ;;
+  fetch)
+    [[ ${2:-} == --progress ]] && progress=1
+    # O Copperline primeiro (o pacote opcional), num pedaco da barra.
+    if [[ ! -x $copperline_bin ]]; then
+      say 0 "Installing Copperline"
+      "$emulators" install copperline --progress | while IFS= read -r line; do
+        case $line in
+          '@step '*)
+            read -r _ pct text <<< "$line"
+            [[ $pct =~ ^[0-9]+$ ]] && say $((pct / 10)) "$text"
+            ;;
+          '@fail '*) printf '%s\n' "$line" ;;
+        esac
+      done
+      [[ ${PIPESTATUS[0]} -eq 0 ]] || exit 1
+    fi
+    # O AmigaVision na pasta da pessoa, como ela. A barra dele comeca onde a do
+    # Copperline parou.
+    if ((progress)); then
+      as_user "$self" download --progress || exit 1
+    else
+      as_user "$self" download || exit 1
+    fi
+    # Instalado: o arquivo que o Setup e o primeiro boot procuram.
+    if ((EUID == 0)); then
+      ln -sfn "$self" "$marker" 2> /dev/null || true
+    fi
+    ;;
+  *)
+    exec "$copperline" amigavision
+    ;;
+esac

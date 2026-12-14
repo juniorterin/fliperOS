@@ -823,6 +823,11 @@ screen_frontend() {
       prompt="$label is not installed, and it does not come with FliperOS. Download it now from its own website?" verb=Downloading
     fi
     ui_yesno "Frontend" "$prompt" yes || return 0
+    # O AmigaVision vem do link que a pessoa salvou (o time dele nao o distribui):
+    # sem link salvo nem o da imagem, pede aqui.
+    if [[ $choice == amigavision ]] && ! screen_amigavision_link; then
+      return 0
+    fi
     run_online "$verb $label" "" launcher_fetch "$choice" || return 0
     if ! launcher_installed "$choice"; then
       ui_msg "Frontend" "$label was downloaded, but it was not found afterwards (details in the log)."
@@ -2348,6 +2353,24 @@ screen_custom_games_refresh() {
   customgames_desktop
 }
 
+# screen_amigavision_link: o link de onde o AmigaVision e baixado (config/
+# fliperos-amigavision). Com um ja salvo (o da pessoa ou o da imagem), segue sem
+# perguntar; senao pede e o salva (amigavision_link= no fliperos.conf). Status 1:
+# a pessoa desistiu.
+screen_amigavision_link() {
+  local cmd link
+  cmd=$(launcher_fetcher amigavision)
+  [[ -x $cmd ]] && [[ -n $("$cmd" link 2> /dev/null) ]] && return 0
+  link=$(ui_input "AmigaVision" "Paste the link of the AmigaVision for Emulators package: the address of its .7z (or .zip) file, or the archive.org page of it (archive.org/details/...). The AmigaVision team does not distribute it; FliperOS downloads it from this link." "" long) || return 1
+  link=${link//[[:space:]]/}
+  if [[ ! $link =~ ^https?://[^[:space:]]+$ ]]; then
+    ui_msg "AmigaVision" "That is not a web address (it must start with http:// or https://)."
+    return 1
+  fi
+  conf_set amigavision_link "$link"
+  log_info "AmigaVision: link salvo"
+}
+
 # screen_frontend_custom [NOME]: cadastra um frontend da pessoa (rotulo e
 # comando), ou edita o NOME.
 screen_frontend_custom() {
@@ -2497,7 +2520,7 @@ screen_emulators() {
     done < <(emulators_list)
     entries+=("+restore|Restore FliperOS settings" "return|Return")
     choice=$(ui_menu "$title" \
-      "Choose one to install it, or to update it when it is installed. HBMAME, Odin, xemu, Neo Geo Launcher, CPS-2 Recomp, Fightcade 2, DuckStation and KOF Final Attack don't come in the image and need the network." \
+      "Choose one to install it, or to update it when it is installed. HBMAME, Odin, xemu, Neo Geo Launcher, CPS-2 Recomp, Copperline, Fightcade 2, DuckStation and KOF Final Attack don't come in the image and need the network." \
       "$last" "${entries[@]}") || return 0
     last=$choice
     [[ $choice == return ]] && return 0

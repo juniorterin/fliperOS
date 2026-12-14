@@ -1,0 +1,335 @@
+#!/usr/bin/env bash
+# Copperline (github.com/LinuxJedi/Copperline) pelo FliperOS: o emulador de Amiga ciclo
+# a ciclo. Aberto por um frontend, via fliperos-x11-run (o modo de video do CRT); sem
+# jogo, abre a tela de configuracao dele (o launcher, com as paginas de WHDLoad).
+#
+#   fliperos-copperline [jogo]                  abre o jogo (sem jogo: o launcher dele)
+#   fliperos-copperline amigavision             abre o AmigaVision (config/fliperos-amigavision)
+#   fliperos-copperline fetch [--progress]      instala o pacote e o ultimo release (como root)
+#   fliperos-copperline update [--progress] [--quiet]   traz o ultimo release do GitHub
+#   fliperos-copperline version                 a versao que roda
+#   fliperos-copperline latest                  a do ultimo release (precisa da rede)
+#
+# O programa vem no pacote opcional fliperos-copperline: o AppImage oficial, em
+# /usr/local/lib/fliperos-copperline, que este comando trata como SEMENTE (como o
+# config/fliperos-neogeo-launcher). O que roda e uma copia na pasta da pessoa, extraida
+# uma vez por versao (sem FUSE na imagem), que sobe de versao pelo "update" (o Setup >
+# Emulators & Games tambem; sozinho, uma vez por dia, em segundo plano, depois que ele
+# fecha: copperline_update=0 no fliperos.conf desliga) ou por um pacote novo do
+# FliperOS (a semente so troca a copia quando e mais nova).
+#
+# As pastas:
+#   ~/roms/copperline     os jogos: disquetes (.adf .adz .dms .ipf), pacotes WHDLoad
+#                         (.lha .lzh .zip), discos rigidos (.hdf) e CDs do CD32/CDTV
+#                         (.cue .iso .chd). Um nome com "AGA" abre num A1200, com
+#                         "CD32"/"CDTV" nessas maquinas, um CD num CD32.
+#   ~/bios/amiga          os Kickstarts (kick*.rom), para o WHDLoad e quem pedir;
+#                         sem eles, o AROS que vem com o Copperline.
+#   ~/save/copperline     os save states; ~/nvram/copperline, a RAM das maquinas (os
+#                         saves do CD32).
+#   ~/roms/amigavision    o AmigaVision (as imagens, a ROM dele e a config).
+# A config que ele abre (-c) e refeita a cada abertura em ~/.local/share/
+# fliperos-copperline: o TOML nao expande o ~, entao as pastas vao com o caminho todo.
+set -uo pipefail
+
+seed_dir=${FLIPEROS_COPPERLINE_SEED:-/usr/local/lib/fliperos-copperline}
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+app=${FLIPEROS_COPPERLINE_APP:-$data/fliperos-copperline}
+image=$app/Copperline.AppImage
+roms=${FLIPEROS_COPPERLINE_ROMS:-$HOME/roms/copperline}
+bios=${FLIPEROS_COPPERLINE_BIOS:-$HOME/bios/amiga}
+saves=$HOME/save/copperline
+nvram=$HOME/nvram/copperline
+amigavision=${FLIPEROS_AMIGAVISION_DIR:-$HOME/roms/amigavision}
+x11run=${FLIPEROS_X11_RUN:-/opt/fliperos/bin/fliperos-x11-run}
+emulators=${FLIPEROS_EMULATORS:-/opt/fliperos/bin/fliperos-emulators}
+conf=${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}
+api=${FLIPEROS_COPPERLINE_API:-https://api.github.com/repos/LinuxJedi/Copperline/releases/latest}
+# De quanto em quanto tempo ele pergunta sozinho pelo release novo (segundos).
+every=${FLIPEROS_COPPERLINE_UPDATE_EVERY:-72000}
+self=$(readlink -f -- "${BASH_SOURCE[0]}")
+
+progress=0 quiet=0
+say() {
+  ((quiet)) && return 0
+  if ((progress)); then printf '@step %s %s\n' "$1" "$2"; else printf '%s\n' "$2"; fi
+}
+fail() {
+  if ((progress)); then printf '@fail Copperline|%s\n' "$1"; else printf 'fliperos-copperline: %s\n' "$1" >&2; fi
+  exit 1
+}
+
+# newer A B: status 0 se a versao A e mais nova que B (B vazia: sempre).
+newer() {
+  [[ -n $1 ]] || return 1
+  [[ -z $2 ]] && return 0
+  [[ $1 != "$2" && $(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1) == "$1" ]]
+}
+
+# stamp ARQUIVO: tamanho e data, para saber se o AppImage mudou desde a ultima vez.
+stamp() {
+  stat -c '%s-%Y' -- "$1" 2> /dev/null
+}
+
+# extracted [ARQUIVO]: a pasta extraida da copia de agora, ou do ARQUIVO (extrai se
+# ainda nao ha). As de versoes velhas saem, menos a anterior.
+extracted() {
+  local key dir tmp
+  key=$(stamp "${1:-$image}") || return 1
+  dir=$app/run/$key
+  if [[ ! -x $dir/AppRun ]]; then
+    tmp=$app/run/.extract.$$
+    rm -rf "$tmp"
+    mkdir -p "$tmp" || return 1
+    (cd "$tmp" && "$(readlink -f -- "${1:-$image}")" --appimage-extract > /dev/null 2>&1) && [[ -x $tmp/squashfs-root/AppRun ]] ||
+      { rm -rf "$tmp"; return 1; }
+    rm -rf "$dir"
+    mv "$tmp/squashfs-root" "$dir" && rmdir "$tmp" || return 1
+    touch "$dir"
+    # shellcheck disable=SC2012 # nomes nossos, sem espaco
+    ls -1dt "$app"/run/*/ 2> /dev/null | tail -n +3 | while IFS= read -r old; do rm -rf "$old"; done
+  fi
+  printf '%s\n' "$dir"
+}
+
+# version_of PASTA: a versao do programa extraido (o "copperline 1.4.0" do --version).
+version_of() {
+  timeout 30 "$1/usr/bin/copperline" --version 2> /dev/null | sed -n 's/^copperline \([0-9][0-9.]*\).*/\1/p' | head -n 1
+}
+
+# current_version: a versao da copia, guardada com o stamp do arquivo: so pergunta de
+# novo ao programa quando ele mudou.
+current_version() {
+  local key saved v dir
+  [[ -x $image ]] || return 1
+  key=$(stamp "$image")
+  saved=$(cat "$app/version" 2> /dev/null)
+  if [[ ${saved#* } == "$key" ]]; then
+    printf '%s\n' "${saved%% *}"
+    return 0
+  fi
+  dir=$(extracted) || return 1
+  v=$(version_of "$dir")
+  [[ -n $v ]] || return 1
+  printf '%s %s\n' "$v" "$key" > "$app/version"
+  printf '%s\n' "$v"
+}
+
+# sync_seed: a copia da pessoa vem da semente do pacote quando ainda nao ha copia,
+# ou quando a semente e mais nova que ela (um update do FliperOS).
+sync_seed() {
+  local seed=$seed_dir/Copperline.AppImage want have
+  [[ -x $seed ]] || return 0
+  want=$(head -n 1 "$seed_dir/version" 2> /dev/null)
+  if [[ -x $image ]]; then
+    have=$(current_version) || have=""
+    newer "$want" "$have" || return 0
+  fi
+  mkdir -p "$app" || return 1
+  cp -f -- "$seed" "$image.part" && chmod 755 "$image.part" && mv -f -- "$image.part" "$image" || return 1
+  printf '%s %s\n' "$want" "$(stamp "$image")" > "$app/version"
+}
+
+# release: "versao url sha256 tamanho" do ultimo release estavel (o AppImage de x86-64).
+release() {
+  timeout 30 curl -fsSL -H 'Accept: application/vnd.github+json' -H 'User-Agent: fliperos-copperline' "$api" 2> /dev/null |
+    python3 -c '
+import json, re, sys
+r = json.load(sys.stdin)
+tag = r.get("tag_name") or ""
+if r.get("draft") or r.get("prerelease") or not re.fullmatch(r"v[0-9]+(\.[0-9]+){1,2}", tag):
+    sys.exit(1)
+name = "Copperline-%s-x86_64.AppImage" % tag[1:]
+for a in r.get("assets", []):
+    d = a.get("digest") or ""
+    if a.get("name") == name and re.fullmatch(r"sha256:[0-9a-f]{64}", d) and 0 < a.get("size", 0) <= 512 << 20:
+        print(tag[1:], a["browser_download_url"], d[7:], a["size"])
+        sys.exit(0)
+sys.exit(1)' 2> /dev/null
+}
+
+# update: o ultimo release no lugar da copia (com o sha256 que o GitHub publica). A
+# versao nova so entra se abrir aqui (extraida e respondendo ao --version); senao a
+# copia de antes fica: o update e sozinho, todo dia, sem ninguem conferir o release.
+update() {
+  local version url sum size have part pid got dir checked=""
+  [[ -x $image ]] || sync_seed
+  [[ -x $image ]] || fail "it is not installed: install it in Setup > Games > Emulators & Games"
+  say 5 "Asking GitHub for the newest Copperline"
+  read -r version url sum size < <(release) || true
+  [[ -n ${version:-} ]] || fail "could not reach GitHub (no network?)"
+  mkdir -p "$app" && date +%s > "$app/checked"
+  have=$(current_version) || have=""
+  if ! newer "$version" "$have"; then
+    say 100 "Copperline ${have:-$version} is the newest"
+    return 0
+  fi
+  say 10 "Downloading Copperline $version"
+  part=$app/.download.part
+  rm -f "$part"
+  curl -fsSL -m 900 -H 'User-Agent: fliperos-copperline' -o "$part" "$url" &
+  pid=$!
+  while kill -0 "$pid" 2> /dev/null; do
+    sleep 1
+    got=$(stat -c %s "$part" 2> /dev/null || echo 0)
+    say $((10 + got * 80 / size)) "Downloading Copperline $version ($((got / 1048576)) of $((size / 1048576)) MB)"
+  done
+  wait "$pid" || { rm -f "$part"; fail "could not download $url"; }
+  [[ $(sha256sum "$part" | cut -d' ' -f1) == "$sum" ]] || { rm -f "$part"; fail "the download does not match the sha256 GitHub publishes"; }
+  say 92 "Checking Copperline $version"
+  chmod 755 "$part" || fail "could not write $part"
+  if dir=$(extracted "$part"); then
+    checked=$(version_of "$dir")
+    [[ -n $checked ]] || rm -rf "$dir"
+  fi
+  if [[ -z $checked ]]; then
+    rm -f "$part"
+    fail "Copperline $version does not start on this machine; ${have:-the installed one} stays"
+  fi
+  mv -f "$part" "$image" || fail "could not replace $image"
+  printf '%s %s\n' "$version" "$(stamp "$image")" > "$app/version"
+  say 100 "Copperline $version installed"
+}
+
+# auto_update: uma vez por dia, em segundo plano, se ligado (o padrao).
+auto_update() {
+  local last
+  grep -qx 'copperline_update=0' "$conf" 2> /dev/null && return 0
+  last=$(cat "$app/checked" 2> /dev/null) || last=0
+  [[ $last =~ ^[0-9]+$ ]] || last=0
+  (($(date +%s) - last >= every)) || return 0
+  setsid "$self" update --quiet < /dev/null > /dev/null 2>&1 &
+}
+
+# toml_str TEXTO: uma string literal do TOML (aspas simples: sem escapes, entao a
+# barra invertida e o espaco de um caminho passam como estao).
+toml_str() {
+  if [[ $1 == *"'"* ]]; then
+    local s=${1//\\/\\\\}
+    printf '"%s"' "${s//\"/\\\"}"
+  else
+    printf "'%s'" "$1"
+  fi
+}
+
+# paths_toml MIDIA: a secao [paths] com as pastas do FliperOS. MIDIA e onde ficam os
+# disquetes, discos e CDs (a pasta de jogos, ou a do AmigaVision); a ROM vem da
+# mesma pasta no AmigaVision, e dos Kickstarts nos jogos.
+paths_toml() {
+  local media=$1 rom=${2:-$bios}
+  printf '[paths]\nbase = %s\nstates = %s\nnvram = %s\nroms = %s\nfloppies = %s\nharddrives = %s\ncds = %s\n' \
+    "$(toml_str "$data/copperline")" "$(toml_str "$saves")" "$(toml_str "$nvram")" "$(toml_str "$rom")" \
+    "$(toml_str "$media")" "$(toml_str "$media")" "$(toml_str "$media")"
+}
+
+# games_config: a config dos jogos (refeita a cada abertura).
+games_config() {
+  local cfg=$app/fliperos.toml
+  {
+    echo '# Feita pelo fliperos-copperline a cada abertura: as pastas do FliperOS.'
+    paths_toml "$roms"
+    printf '\n[whdload]\nkickstarts = %s\n' "$(toml_str "$bios")"
+  } > "$cfg.part" && mv -f "$cfg.part" "$cfg" || return 1
+  printf '%s\n' "$cfg"
+}
+
+# amigavision_config: a config que o AmigaVision traz para o Copperline (AmigaVision.toml,
+# a mesma em todo sistema), com as pastas daqui no lugar das do Copperline: a ROM e as
+# imagens estao na pasta do AmigaVision. Um [paths] que venha nela sai.
+amigavision_config() {
+  local cfg=$app/amigavision.toml src=$amigavision/AmigaVision.toml
+  [[ -f $src && -f $amigavision/AmigaVision.hdf && -f $amigavision/AmigaVision.rom ]] || return 1
+  {
+    echo '# Feita pelo fliperos-copperline a cada abertura, da AmigaVision.toml do pacote.'
+    awk '/^[[:space:]]*\[/ { skip = ($0 ~ /^[[:space:]]*\[paths\][[:space:]]*$/) } !skip' "$src"
+    echo
+    paths_toml "$amigavision" "$amigavision"
+  } > "$cfg.part" && mv -f "$cfg.part" "$cfg" || return 1
+  printf '%s\n' "$cfg"
+}
+
+# model_of JOGO: a maquina pelo nome e pela extensao. O padrao do Copperline (A500, e
+# o A1200 do WHDLoad) serve a maioria; um jogo AGA nao abre num A500, e um CD so abre
+# num CD32 ou CDTV.
+model_of() {
+  local name=${1##*/}
+  name=${name,,}
+  case $name in
+    *cdtv*) echo CDTV ;;
+    *cd32*) echo CD32 ;;
+    *.cue | *.iso | *.chd | *.ccd | *.nrg) echo CD32 ;;
+    # AGA como palavra ("Banshee (AGA).adf", "Alien Breed 3D_AGA.lha"), nao no meio
+    # de outra ("Saga").
+    aga[!a-z0-9]* | *[!a-z0-9]aga[!a-z0-9]*) echo A1200 ;;
+  esac
+}
+
+case ${1:-} in
+  fetch)
+    [[ ${2:-} == --progress ]] && progress=1
+    # O pacote (como root) e, ja como a pessoa, o ultimo release.
+    if ((progress)); then
+      exec "$emulators" install copperline --progress
+    else
+      exec "$emulators" install copperline
+    fi
+    ;;
+  update)
+    shift
+    for arg in "$@"; do
+      case $arg in
+        --progress) progress=1 ;;
+        --quiet) quiet=1 ;;
+      esac
+    done
+    update
+    exit 0
+    ;;
+  version)
+    sync_seed
+    current_version
+    exit
+    ;;
+  latest)
+    read -r version _ < <(release) || exit 1
+    printf '%s\n' "$version"
+    exit 0
+    ;;
+esac
+
+sync_seed
+if [[ ! -x $image ]]; then
+  echo "Copperline is not installed. Install it in Setup > Games > Emulators & Games." >&2
+  exit 1
+fi
+
+# No console (a linha do frontend amigavision: fliperos-session pelo fliperos-kms-run),
+# sobe num Xorg so para ele, no modo da tabela.
+if [[ -z ${DISPLAY:-} && -z ${WAYLAND_DISPLAY:-} && -x $x11run && -z ${FLIPEROS_COPPERLINE_NO_X:-} ]]; then
+  exec "$x11run" "$self" "$@"
+fi
+
+dir=$(extracted) || { echo "Could not unpack $image" >&2; exit 1; }
+mkdir -p "$roms" "$bios" "$saves" "$nvram" 2> /dev/null || true
+args=()
+if [[ ${1:-} == amigavision ]]; then
+  cfg=$(amigavision_config) || {
+    echo "AmigaVision is not installed in $amigavision. Install it in Setup > Games > Frontend > AmigaVision." >&2
+    exit 1
+  }
+  # A config dele ja abre a maquina (auto_launch), em tela cheia e sem a barra.
+  args=(-c "$cfg" --full-screen --hide-status-bar)
+else
+  cfg=$(games_config) || { echo "Could not write the configuration in $app" >&2; exit 1; }
+  args=(-c "$cfg")
+  if [[ $# -gt 0 && ${1:-} != -* ]]; then
+    model=$(model_of "$1")
+    args+=(--full-screen --hide-status-bar ${model:+--model "$model"} "$@")
+  else
+    args+=("$@")
+  fi
+fi
+APPIMAGE=$image APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1 "$dir/AppRun" "${args[@]}"
+rc=$?
+auto_update
+exit "$rc"
