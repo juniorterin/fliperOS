@@ -2,6 +2,44 @@
 
 What changed in each ISO published in [Releases](https://github.com/juniorterin/fliperOS/releases), in the format of GroovyArcade's releases. Each version's section is the text of its release: `tools/release-publish.sh` doesn't publish an ISO without its section.
 
+## 0.34
+
+**The Amiga on the tube, CPS-2 Recomp, and updates 158 to 169**: 0.34 brings two new kinds of games. The Commodore Amiga, CD32 and CDTV play in Copperline (or Amiberry) at the Amiga's own 49.92 Hz, filling the tube in 4:3, and AmigaVision, Amiga games and demos with their own launcher, installs as a game in that list and downloads in the background like the MAME ROM sets. CPS-2 Recomp plays Capcom's CPS-2 games as native programs, made for the tube, with challengers from outside in its own online lobby. Also in this ISO: the SONAR in every theme, the theme gallery in the Setup, the intro video, one bar for every notice, the whole Setup in the web panel, faster updates and the Matchmaker out of beta. Cabinets already installed get everything from the updates.
+
+**System changes:**
+
+- **Commodore Amiga** (updates 165, 166 and 168): Copperline (the default) and Amiberry, optional, installed from Setup > Games > Emulators & Games or by the first game opened from `~/roms/copperline` or `~/roms/amiberry`; the machine comes from the game (CD32, CDTV, AGA); Kickstarts in `~/bios/amiga`, or the free AROS. The Amiga runs at 49.92 Hz in a 4:3 screen that fills the glass, on a 31 kHz monitor too, and the on-screen menu stays inside the lines the tube shows
+- **AmigaVision** (updates 165, 166 and 168): installed from the Copperline or Amiberry item in the Setup and listed as the game *AmigaVision*; its torrent (about 9 GB, checked against archive.org's SHA-1) goes to the Downloader, keeps going after you leave the Setup or restart, and is unpacked by itself at the end. Your AmigaVision saves are never overwritten
+- **CPS-2 Recomp** (updates 160, 161 and 162): Capcom's CPS-2 games as native programs, optional, installed with the first game from `~/roms/cps2recomp` and kept up to date by FliperOS; each game fills the tube in the board's own mode with VSync, buttons and players in the Setup's order; with the SONAR on, challengers from outside join your game in its own online lobby, with rollback (`cps2recomp_challengers=0` turns it off). It is also a frontend of its own
+- **Themes** (updates 158, 159, 160, 163 and 164): the SONAR and its question in every theme, with a theme's own SONAR switch; theme music on a loop; the theme gallery in Setup > Frontend (picture, author, Install, Copy, Delete) and the engine choice; one thing at a time when the frontend opens; the glove, online players, emulator, RECOMP tag and DMD score for custom themes; deleting a game keeps your place
+- **Intro video** (updates 160, 161 and 162): Setup > Frontend > Intro video, or Tab > Frontend options, plays a video from `~/media/fliperos-intro` (or a theme's own) before the frontend, any button skips it, with no grey console in between
+- **Notices** (updates 161 and 162): every short notice and the NOW PLAYING bar in one bar at the bottom, one at a time, in the classic look and the HTML themes; SONAR ON/OFF and TIME IS UP in the achievements bar; the SONAR shows only in games that play online
+- **Neo Geo Launcher** (updates 160 and 161): a game that was never recompiled shows a progress bar and starts when it is done; the daily update only replaces a copy that works; the CPS-2 Recomp and Neo Geo Launcher libraries open in 480i on a 15 kHz tube
+- **Web panel** (update 163): the whole Setup, with Menu sounds, the MAME keyboard encoder, missing frontends and building an emulator; the Recent filter; Play works with an HTML theme
+- **Updates** (update 167): about a minute and a half faster, and only the 5 newest backups and downloaded updates are kept (over 10 GB freed on a cabinet that followed every update)
+- **Matchmaker** (update 168): out of beta; its intro video works like the frontend's
+- **Also** (updates 159, 160 and 161): lighter animated backgrounds, DuckStation opens again (the whole AppImage), Namco 246/256 and Chihiro in the Arcade list
+
+**Package changes:**
+
+- `fliperos-copperline` 1.4.0 (new, optional): the Copperline Amiga emulator
+- `fliperos-amiberry` 8.5.0-1fliperos1 (new, optional): the Amiberry Amiga emulator
+- `fliperos-cps2recomp` 2.5.0-1fliperos1 (new, optional): CPS-2 Recomp
+
+**fliperos-setup changes:**
+
+- `screens/setup-menu.sh`: Copperline, Amiberry, AmigaVision and CPS-2 Recomp items, the theme gallery, the frontend engine and the intro video
+- `gui/feintro.py` (new): the intro video
+- `gui/uiradar.py`, `gui/uiflow.py`, `gui/widgets.py` and `gui/themes/`: the SONAR in every theme, the notice bar and the new theme data
+- `lib/audio.sh`, `lib/launcher.sh`, `lib/scraper.sh`, `lib/system.sh` and `lib/ui.sh`: menu sounds in the panel, the recomp launchers and the Amiga lists
+
+**Tool changes:**
+
+- `config/fliperos-copperline`, `config/fliperos-amiberry` and `config/fliperos-crt43` (new): the Amiga emulators and the 4:3 screen that fills the tube
+- `config/fliperos-amigavision` and `config/fliperos-amigavision-link` (new): AmigaVision, downloaded through the Downloader
+- `config/fliperos-cps2recomp` (new): CPS-2 Recomp and its online lobby
+- `config/fliperos-downloader`: `fetch-file --background`, `fetch-status` and `fetch-cancel`, a single-file download that goes on in the background
+
 ## 0.33
 
 **The consolidated rollback version, HTML themes for the frontend, the Neo Geo Launcher, and updates 132 to 157**: 0.33 closes the online play cycle. The Matchmaker plays with rollback only, GroovyMAME and HBGroovyMAME have GGPO's time sync, Flycast has Dojo's input delay and RetroArch a delay that adjusts to the connection; everyone online plays the same update, and the direct path between cabinets works more often, with the relay as the last resort. The FliperOS frontend can now be drawn by a theme made of HTML, CSS and JavaScript, and that is the default (the classic frontend opens on machines with 2 GB of memory or less, and whenever a theme does not open). The default theme is the classic frontend frame by frame, and Esqueleto is an example to start your own. Also in this ISO: the SONAR and online play straight from the frontend, the Matchmaker on the LED marquee, the Neo Geo Launcher with Neo Geo games recompiled to native code, real names for console games, console versions grouped like arcade clones, a PowerVR level in the flicker filter and the 8BitDo Ultimate 2 vibrating over Bluetooth, ten new animated backgrounds and the HTML frontend at 60 fps. Cabinets already installed get everything from the updates.

@@ -5368,7 +5368,7 @@ class CPS2RecompTests(unittest.TestCase):
         modes = (ROOT / 'config/fliperos-emulator-modes.conf').read_text()
         for name in ('fliperos-cps2recomp', 'cps2recomp'):
             self.assertRegex(modes, r'(?m)^%s +384x224@59\.637 +640x480@60$' % name)
-        self.assertIn('| fliperos-cps2recomp | cps2recomp) ;;', (ROOT / 'config/fliperos-x11-run').read_text())
+        self.assertIn('| fliperos-cps2recomp | cps2recomp |', (ROOT / 'config/fliperos-x11-run').read_text())
         self.assertIn('cps2recomp) label="CPS-2 Recomp" run=("$x11" fliperos-cps2recomp',
                       (ROOT / 'config/fliperos-launch').read_text())
         self.assertTrue((ROOT / 'fliperos-setup/gui/icons/cps2recomp.png').is_file())
@@ -27252,10 +27252,10 @@ class OnDemandFrontendTests(unittest.TestCase):
         # O anybor, o hbgroovymame, o neogeo-launcher, o odin e o xemu-chihiro sao opcionais: compilados (ou baixados)
         # e publicados, fora da ISO e da compilacao no gabinete.
         self.assertEqual(self.list_recipes('--list-optional'),
-                         ['fliperos-anybor', 'fliperos-cps2recomp', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher',
+                         ['fliperos-amiberry', 'fliperos-anybor', 'fliperos-copperline', 'fliperos-cps2recomp', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher',
                           'fliperos-odin', 'fliperos-xemu-chihiro'])
         self.assertEqual(sorted(self.list_recipes('--list')),
-                         sorted(iso + self.ON_DEMAND + ('fliperos-anybor', 'fliperos-cps2recomp', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher',
+                         sorted(iso + self.ON_DEMAND + ('fliperos-amiberry', 'fliperos-anybor', 'fliperos-copperline', 'fliperos-cps2recomp', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher',
                                                         'fliperos-odin', 'fliperos-xemu-chihiro')))
         self.assertIn('build-deb.sh --list-iso', (ROOT / '.github/workflows/release.yml').read_text())
 
@@ -27581,7 +27581,7 @@ class DocsTests(unittest.TestCase):
             linked = set(re.findall(re.escape(self.URL) + r'/(%s)' % self.PAGE, readme))
             self.assertLessEqual(self.top_pages(), linked)
             self.assertLessEqual(linked, self.pages())
-            for needed in ('dd if=fliperos-0.33.iso', 'fliperos-mkiso.sh', 'tests/test_setup.py',
+            for needed in ('dd if=fliperos-0.34.iso', 'fliperos-mkiso.sh', 'tests/test_setup.py',
                            'tools/wiki-publish.sh', 'openbor/Paks', 'Video Setup'):
                 self.assertIn(needed, readme)
         # O passo a passo tem os mesmos passos numerados nas duas linguas.

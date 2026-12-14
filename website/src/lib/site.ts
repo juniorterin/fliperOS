@@ -50,7 +50,7 @@ export const CONTRIBUTORS = [
   { name: 'vkiss', url: 'https://github.com/vkiss' },
 ] as const;
 
-export const FLIPEROS_VERSION = '0.33';
+export const FLIPEROS_VERSION = '0.34';
 
 // A ISO se chama fliperos-VERSAO.iso. Este endereco baixa o arquivo direto
 // no release mais recente; se o nome mudar, a API (github.ts) manda o certo.
@@ -189,6 +189,7 @@ export const HOME_STRIP = [
 // textos de cada uma estão em whatsNew.notes; um release novo entra aqui e lá,
 // junto com FLIPEROS_VERSION.
 export const RELEASES = [
+  { version: '0.34', date: '2026-12-14' },
   { version: '0.33', date: '2026-12-12' },
   { version: '0.32', date: '2026-12-04' },
   { version: '0.31', date: '2026-12-03' },

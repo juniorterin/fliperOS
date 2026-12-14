@@ -2398,7 +2398,7 @@ screen_amigavision() {
         else
           choice=$(ui_menu_hints "$title" "Downloading AmigaVision in the background: $line" "" \
             "watch|Show the progress|It goes on in the background; any key returns." \
-            "cancel|Stop the download|What was downloaded stays: downloading again goes on from there." \
+            "cancel|Stop the download|What came stays; starting again goes on from there." \
             "return|Return|Back to $label.") || return 0
         fi
         case $choice in

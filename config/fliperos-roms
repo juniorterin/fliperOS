@@ -240,7 +240,7 @@ folder "$bios/namco2x6" "PCSX2x6: the Namco System 246, 256 and Super 256 arcade
 folder "$bios/mame" "GroovyMAME: BIOS and device sets (neogeo.zip, qsound.zip...). They also work from ~/roms/mame."
 folder "$bios/hbmame" "hbgroovymame (HBMAME): BIOS and device sets (neogeo.zip, qsound.zip...). The ones in ~/bios/mame also work for it, and they also work from ~/roms/hbmame."
 folder "$bios/amiga" "Copperline and Amiberry (Commodore Amiga): Kickstart ROMs (kick*.rom, any name: they are found by their checksum). WHDLoad games usually want Kickstart 3.1 (A1200) and, the older ones, 1.3 too. Without them each emulator boots its own AROS."
-folder "$bios/chihiro""Sega Chihiro (xemu): the board files. chihiro_xbox_bios.bin and, beside it, ic10_g24lc64.bin, ic11_24lc024.bin, pc20_g24lc64.bin and fpr21042_m29w160et.bin (the files inside MAME's chihiro.zip, not the zip); ver1305.bin (the network board firmware, from seganetw.zip) is only for the games played over a link. Setup > Games > Downloader > Download BIOS brings them."
+folder "$bios/chihiro" "Sega Chihiro (xemu): the board files. chihiro_xbox_bios.bin and, beside it, ic10_g24lc64.bin, ic11_24lc024.bin, pc20_g24lc64.bin and fpr21042_m29w160et.bin (the files inside MAME's chihiro.zip, not the zip); ver1305.bin (the network board firmware, from seganetw.zip) is only for the games played over a link. Setup > Games > Downloader > Download BIOS brings them."
 folder "$bios/odin" "Odin: the shared sets of the Sega Hikaru games (hikaru.zip, mie.zip; optional jvs13551, 18wheelr, srally2) and of some Gaelco games (tms320c31.zip). They also work from ~/bios/mame or from ~/roms/odin."
 
 # link_dir LINK PASTA faz de LINK um link para PASTA. Se LINK era uma pasta,
