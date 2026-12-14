@@ -23,8 +23,10 @@ export async function loadSystems() {
   S.cats = (await fliperos.library.categories()).filter(c => c.count !== 0);
 }
 
-// Open system i, on the game keepId if it is there.
-export async function openSystem(i, keepId) {
+// Open system i, on the game keepId if it is there. keepAt: the row the
+// cursor was on, for when that game left the list (deleted, hidden): the
+// cursor stays there, on the game that came after it, not on the first one.
+export async function openSystem(i, keepId, keepAt) {
   S.cat = wrap(i, S.cats.length);
   const c = category();
   const ticket = ++loading;
@@ -44,7 +46,7 @@ export async function openSystem(i, keepId) {
   S.all = data.items || [];
   S.recent = data.recent || [];
   S.open.clear();
-  S.at = 0;
+  S.at = keepAt != null ? keepAt : 0;
   S.top = 0;
   build(keepId);
   // The link marks of the new system (js/link.js), without holding the list.

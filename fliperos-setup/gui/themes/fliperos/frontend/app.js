@@ -380,7 +380,10 @@
     return owner && owner.Folder ? "dir:" + owner.Folder : null;
   }
 
-  async function openCategory(i, keep) {
+  // keep: the game to put the cursor on; at: the row it was on, for when that
+  // game left the list (deleted, hidden): the cursor stays there, as in the
+  // classic one, on the game that came after it.
+  async function openCategory(i, keep, at) {
     fe.cat = (i + fe.cats.length) % fe.cats.length;
     const cat = fe.cats[fe.cat];
     const ticket = ++fe.loading;
@@ -392,7 +395,7 @@
     cat.count = tree(fe.games).length;     // (the ribbon's number, as the classic one's filtered(): the parents)
     fe.recount = null;
     fe.recent = data.recent || [];
-    fe.cursor = 0;            // (the top stays, as in the classic one: draw_list clamps it to the new list)
+    fe.cursor = at != null ? at : 0;            // (the top stays, as in the classic one: draw_list clamps it to the new list)
     rebuild(keep != null ? keep : fe.positions[cat.key]);   // ("": no game to keep)
     refreshMarks();
   }
@@ -722,7 +725,7 @@
       if (fe.sounds) fe.theme_sounds_on = fe.sounds.theme_sounds_on !== false;
       if (r.deleted) { stopVideo(); fe.media.clear(); }
       if (r.controls) refreshGuide();
-      if (r.refresh) openCategory(fe.cat, r.keep || (cur && !r.deleted ? cur.Name : null));
+      if (r.refresh) openCategory(fe.cat, r.keep || (cur && !r.deleted ? cur.Name : ""), fe.cursor);
       else if (again) rebuild(cur ? (cur.CloneOf && !fe.show_clones ? cur.CloneOf : cur.Name) : null);
       if (r.say) fe.say(r.say[0], r.say[1]);
     }).catch(() => { fe.overlay = null; fe.ov = null; });

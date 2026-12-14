@@ -110,7 +110,7 @@ async function openMenu() {
   if (!r) return;
   // The games changed (hidden, renamed, deleted, classified) or the
   // Frontend options did (SHOW CLONES, Group by folder).
-  if (r.refresh) await openSystem(S.cat, r.keep ? (S.all.find(x => x.name === r.keep) || {}).id : g && g.id);
+  if (r.refresh) await openSystem(S.cat, r.keep ? (S.all.find(x => x.name === r.keep) || {}).id : g && g.id, S.at);
   else if (r.frontend && ("clones" in r.frontend || "folders" in r.frontend)) build(g && g.id);
   if (r.say) notice(r.say[0], r.say[1]);
   draw();
