@@ -166,3 +166,4 @@
 163	a691cc29b44d62446c9f074ba38bfdb5b57c5d3e	6cb785e2f9b14b190ff0e44798122a09c42c819a2a2775035517fbbb68a2828d	no	Deleting a game keeps your place in HTML themes, the whole Setup in the web panel, the panel's Recent filter
 164	23fa53d4d3efa9b51ed9a12d93062d9016493635	3b5968d07c72e4ab8b7000d9cefcc1d1d9182e02f9e15a9400ad94ca594bb7ae	no	Games open again in the HTML themes
 165	d1a37959c7818fd2a87afe73df04f8adb989cae6	4800abd70e4d3e652ee95129141369133814fefbd035b4fefd937a9b8dd4f194	no	Commodore Amiga, CD32 and CDTV with Copperline, AmigaVision as a frontend
+166	88671b02a9ffd81c57fc364cc074e1d25ba85e8d	033dc0fb0ea26a6b6d94e95bb20ccc821da08d35f6d2948ec3bd9739eca07ac2	no	AmigaVision downloads without asking for a link
