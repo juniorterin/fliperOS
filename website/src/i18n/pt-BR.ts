@@ -101,6 +101,7 @@ const ptBR: Messages = {
       install: 'Instalar e atualizar',
       controls: 'Controles e pistola',
       cards: 'Placas de vídeo',
+      references: 'Referências',
     },
     guide: 'Guia de instruções',
     wiki: 'Wiki do projeto',
@@ -497,6 +498,13 @@ const ptBR: Messages = {
     backHome: 'Voltar ao início',
     breadcrumb: 'Caminho',
   },
+  references: {
+    search: 'Filtrar por nome ou uso',
+    groups: 'Grupos',
+    count: '{n} referências',
+    empty: 'Nada bate com este filtro.',
+    newTab: '(abre numa nova aba)',
+  },
   pages: {
     frontend: {
       meta: {
@@ -796,6 +804,16 @@ const ptBR: Messages = {
         { shot: '', title: 'Joysticks da porta paralela', text: 'Adaptadores de gamepad, adaptadores DB9 e TurboGraFX, pelos drivers do próprio kernel: NES, SNES, Mega Drive, Saturn, Atari e outros, até sete joysticks. Eles também movem os menus.', points: ['gamecon', 'db9', 'TurboGraFX'] },
         { shot: '', title: 'Controles que o SDL não conhece', text: 'No boot o FliperOS completa o mapa de encoders de arcade e painéis V-USB, para o direcional mover os jogos e os botões extras não se perderem. O RetroArch recebe um perfil para cada um, com os botões na ordem do painel.', points: ['SDL', 'Perfil do RetroArch'] },
       ],
+    },
+    references: {
+      meta: {
+        title: 'Referências do FliperOS: cada programa, biblioteca e fonte de que ele é feito',
+        description: 'Os projetos open source, bibliotecas, drivers, emuladores, fontes de dados e tipografias que o FliperOS compila, instala, baixa ou usa, cada um com o link e o que o FliperOS faz com ele.',
+      },
+      kicker: 'Referências',
+      title: 'Feito sobre o trabalho de muitos projetos.',
+      intro: 'Tudo de que o FliperOS é feito, que ele instala, baixa ou usa, do kernel às fontes, com o link de cada projeto e o que ele faz aqui. Obrigado a todos que estão por trás deles.',
+      rows: [],
     },
     cards: {
       meta: {

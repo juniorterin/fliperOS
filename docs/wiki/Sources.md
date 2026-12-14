@@ -1,3 +1,5 @@
+This page is where the code studied came from, commit by commit. The list of every project FliperOS uses, with a link to each, is [References](References.md).
+
 Current GroovyArcade code, on the `groovyarcade` group's GitLab:
 
 - `gasetup` `2dbaa5297c716b4f32b0b55d5439c1f08f8cedda` — `core/procedures/interactive` (isomainmenu, mainmenu, setup; audio: `worker_audio_menu`, `worker_set_volume`, `worker_audio_latency`), `core/libs/lib-video.sh`, `lib-install.sh`, `lib-network.sh`, `lib-troubleshoot.sh`; latency: `core/libs/lib-bootloaders.sh` (default kernel line), `core/configs/groovymame/groovymame.sh` and `core/configs/retroarch/retroarch.sh`

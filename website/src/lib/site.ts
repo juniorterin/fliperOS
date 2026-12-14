@@ -73,7 +73,7 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://fliperos.j
 
 // As páginas de detalhe, na ordem do menu e do "Próxima"; o slug é o mesmo
 // nos dois idiomas (/en/frontend, /pt/frontend).
-export const PAGE_SLUGS = ['frontend', 'setup', 'games', 'media', 'video', 'frontends', 'web-panel', 'emulators', 'recomp', 'link', 'matchmaker', 'hardware', 'install', 'controls', 'cards'] as const;
+export const PAGE_SLUGS = ['frontend', 'setup', 'games', 'media', 'video', 'frontends', 'web-panel', 'emulators', 'recomp', 'link', 'matchmaker', 'hardware', 'install', 'controls', 'cards', 'references'] as const;
 export type PageSlug = (typeof PAGE_SLUGS)[number];
 
 export function isPageSlug(value: string): value is PageSlug {
@@ -97,6 +97,7 @@ export const PAGE_WIKI: Record<PageSlug, string> = {
   install: 'Install',
   controls: 'Controls',
   cards: 'Video-cards',
+  references: 'References',
 };
 
 // O logotipo do assunto no topo da página (opcional); o texto alternativo
@@ -295,6 +296,7 @@ export const PAGE_SHOTS: Record<PageSlug, string[]> = {
   ],
   cards: [],
   recomp: [],
+  references: [],
 };
 
 // Telas usadas só nos blocos das páginas de detalhe.

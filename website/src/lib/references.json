@@ -1,0 +1,288 @@
+{
+  "groups": [
+    {
+      "id": "base",
+      "title": { "en": "Base system and boot", "pt": "Sistema base e boot" },
+      "items": [
+        { "name": "Ubuntu 24.04 LTS", "url": "https://ubuntu.com", "en": "The base of the image (debootstrap of noble) and its apt packages", "pt": "A base da imagem (debootstrap do noble) e os pacotes do apt" },
+        { "name": "Linux kernel", "url": "https://www.kernel.org", "en": "The LTS kernel the 15 kHz kernel is built from", "pt": "O kernel LTS de onde sai o kernel 15 kHz" },
+        { "name": "D0023R/linux_kernel_15khz", "url": "https://github.com/D0023R/linux_kernel_15khz", "en": "The 15 kHz patches applied to the kernel (video=640x480iS and the low dot clocks)", "pt": "Os patches 15 kHz aplicados no kernel (video=640x480iS e os dot clocks baixos)" },
+        { "name": "Limine", "url": "https://github.com/limine-bootloader/limine", "en": "The bootloader of the ISO and of the installed disk", "pt": "O bootloader da ISO e do disco instalado" },
+        { "name": "live-boot", "url": "https://salsa.debian.org/live-team/live-boot", "en": "Boots the ISO as a live system", "pt": "Faz a ISO dar boot como sistema live" },
+        { "name": "debootstrap", "url": "https://salsa.debian.org/installer-team/debootstrap", "en": "Builds the Ubuntu root filesystem of the image", "pt": "Monta o sistema de arquivos Ubuntu da imagem" },
+        { "name": "squashfs-tools", "url": "https://github.com/plougher/squashfs-tools", "en": "The compressed filesystem of the ISO and of the squashed game folders", "pt": "O sistema de arquivos comprimido da ISO e das pastas de jogos comprimidas" },
+        { "name": "xorriso", "url": "https://www.gnu.org/software/xorriso/", "en": "Writes the bootable ISO", "pt": "Grava a ISO bootável" },
+        { "name": "systemd", "url": "https://systemd.io", "en": "Services, timers and the automount of network folders", "pt": "Serviços, timers e a montagem automática das pastas de rede" },
+        { "name": "Plymouth", "url": "https://gitlab.freedesktop.org/plymouth/plymouth", "en": "The boot splash", "pt": "A tela de abertura do boot" },
+        { "name": "DKMS", "url": "https://github.com/dell/dkms", "en": "Builds the out-of-tree input drivers for each kernel", "pt": "Compila os drivers de controle de fora do kernel para cada kernel" },
+        { "name": "linux-firmware", "url": "https://gitlab.com/kernel-firmware/linux-firmware", "en": "Firmware for video cards, Wi-Fi and Bluetooth", "pt": "Firmware das placas de vídeo, do Wi-Fi e do Bluetooth" },
+        { "name": "usb-modeswitch", "url": "https://www.draisberghof.de/usb_modeswitch/", "en": "Switches USB Wi-Fi dongles that start as a CD-ROM", "pt": "Troca o modo dos adaptadores Wi-Fi USB que começam como CD-ROM" }
+      ]
+    },
+    {
+      "id": "video",
+      "title": { "en": "Video and CRT", "pt": "Vídeo e CRT" },
+      "items": [
+        { "name": "Switchres", "url": "https://github.com/antonioginer/switchres", "en": "Modelines, per-monitor EDIDs, the geometry tool and the grid test card", "pt": "Modelines, EDIDs por monitor, o ajuste de geometria e a grade de teste" },
+        { "name": "ATOM-15", "url": "https://github.com/antonioginer/ATOM-15", "en": "The 15 kHz firmware for AMD cards that FliperOS backs up and checks", "pt": "O firmware 15 kHz das placas AMD, com backup e conferência pelo FliperOS" },
+        { "name": "Mesa", "url": "https://mesa3d.org", "en": "OpenGL, Vulkan (RADV) and VA-API drivers", "pt": "Drivers de OpenGL, Vulkan (RADV) e VA-API" },
+        { "name": "X.Org Server", "url": "https://www.x.org", "en": "The X11 session of the desktop and of the X11 emulators, and Xvfb", "pt": "A sessão X11 do desktop e dos emuladores em X11, e o Xvfb" },
+        { "name": "SDL2", "url": "https://www.libsdl.org", "en": "Graphics and input of the emulators; FliperOS builds its own KMS SDL2 for GroovyMAME", "pt": "Gráficos e controles dos emuladores; o FliperOS compila o seu SDL2 em KMS para o GroovyMAME" },
+        { "name": "libdrm", "url": "https://gitlab.freedesktop.org/mesa/drm", "en": "KMS mode setting of the flicker filter, the OSD and the live screen", "pt": "A troca de modo em KMS do filtro de flicker, da OSD e da tela ao vivo" },
+        { "name": "edid-decode", "url": "https://git.linuxtv.org/edid-decode.git", "en": "Checks the EDIDs the build makes", "pt": "Confere os EDIDs que o build gera" },
+        { "name": "read-edid", "url": "https://packages.ubuntu.com/noble/read-edid", "en": "Reads EDIDs over DDC", "pt": "Lê EDIDs pelo DDC" },
+        { "name": "i2c-tools", "url": "https://packages.ubuntu.com/noble/i2c-tools", "en": "Tools for the monitor’s DDC bus", "pt": "Ferramentas do barramento DDC do monitor" },
+        { "name": "picom", "url": "https://github.com/yshui/picom", "en": "The interlace flicker filter on the desktop", "pt": "O filtro de flicker do entrelaçado no desktop" },
+        { "name": "FFmpeg", "url": "https://ffmpeg.org", "en": "Preview videos in the frontend, media capture and the live screen (kmsgrab, x264, Opus)", "pt": "Os vídeos de prévia do frontend, a captura de mídia e a tela ao vivo (kmsgrab, x264, Opus)" },
+        { "name": "slang-shaders", "url": "https://github.com/libretro/slang-shaders", "en": "RetroArch shaders, the scanlines for 31 kHz monitors", "pt": "Shaders do RetroArch, as scanlines para monitores de 31 kHz" }
+      ]
+    },
+    {
+      "id": "emulators",
+      "title": { "en": "Emulators and game engines", "pt": "Emuladores e motores de jogos" },
+      "items": [
+        { "name": "GroovyMAME", "url": "https://github.com/antonioginer/GroovyMAME", "en": "The arcade emulator, with Switchres, in KMS and X11 (fliperos-groovymame package)", "pt": "O emulador de arcade, com Switchres, em KMS e X11 (pacote fliperos-groovymame)" },
+        { "name": "MAME", "url": "https://github.com/mamedev/mame", "en": "GroovyMAME's upstream: software lists, plugins, hiscore.dat and chdman (mame-tools)", "pt": "A origem do GroovyMAME: software lists, plugins, hiscore.dat e o chdman (mame-tools)" },
+        { "name": "HBMAME", "url": "https://github.com/Robbbert/hbmame", "en": "Hacks and homebrews, built with Switchres as HBGroovyMAME (optional package)", "pt": "Hacks e homebrews, compilado com Switchres como HBGroovyMAME (pacote opcional)" },
+        { "name": "RetroArch", "url": "https://github.com/libretro/RetroArch", "en": "Consoles and arcade cores, in KMS, with Vulkan on amdgpu (fliperos-retroarch package)", "pt": "Consoles e cores de arcade, em KMS, com Vulkan na amdgpu (pacote fliperos-retroarch)" },
+        { "name": "FCEUmm", "url": "https://github.com/libretro/libretro-fceumm", "en": "NES core built into the image", "pt": "Core de NES compilado na imagem" },
+        { "name": "Snes9x", "url": "https://github.com/libretro/snes9x", "en": "Super Nintendo core built into the image", "pt": "Core de Super Nintendo compilado na imagem" },
+        { "name": "Genesis Plus GX", "url": "https://github.com/libretro/Genesis-Plus-GX", "en": "Mega Drive, Master System and Game Gear core built into the image", "pt": "Core de Mega Drive, Master System e Game Gear compilado na imagem" },
+        { "name": "mGBA", "url": "https://github.com/libretro/mgba", "en": "Game Boy Advance core built into the image", "pt": "Core de Game Boy Advance compilado na imagem" },
+        { "name": "PCSX ReARMed", "url": "https://github.com/libretro/pcsx_rearmed", "en": "PlayStation core built into the image", "pt": "Core de PlayStation compilado na imagem" },
+        { "name": "MAME 2010", "url": "https://github.com/libretro/mame2010-libretro", "en": "Arcade core for weaker machines, built into the image", "pt": "Core de arcade para máquinas mais fracas, compilado na imagem" },
+        { "name": "FBNeo", "url": "https://github.com/libretro/FBNeo", "en": "Arcade core built into the image; its DATs name the games", "pt": "Core de arcade compilado na imagem; os DATs dele dão nome aos jogos" },
+        { "name": "AnyBOR", "url": "https://github.com/retrodiv/AnyBOR-libretro", "en": "OpenBOR core for RetroArch (optional package)", "pt": "Core de OpenBOR para o RetroArch (pacote opcional)" },
+        { "name": "libretro-core-info", "url": "https://github.com/libretro/libretro-core-info", "en": "The cores' information files (systems, BIOS, savestates)", "pt": "Os arquivos de informação dos cores (sistemas, BIOS, savestates)" },
+        { "name": "retroarch-joypad-autoconfig", "url": "https://github.com/libretro/retroarch-joypad-autoconfig", "en": "Joypad profiles detected by vendor and product ID", "pt": "Perfis de controle detectados pelo vendor e product ID" },
+        { "name": "libretro buildbot", "url": "https://buildbot.libretro.com", "en": "Where RetroArch's Online Updater downloads other cores", "pt": "De onde o Online Updater do RetroArch baixa outros cores" },
+        { "name": "Flycast", "url": "https://github.com/flyinghead/flycast", "en": "Dreamcast, Naomi and Atomiswave, with GGPO online (fliperos-flycast package)", "pt": "Dreamcast, Naomi e Atomiswave, com GGPO online (pacote fliperos-flycast)" },
+        { "name": "Keisho", "url": "https://github.com/Keisho-Emu/Keisho", "en": "Sega Model 2 and Model 3, with gun outputs (fliperos-keisho package)", "pt": "Sega Model 2 e Model 3, com saídas para pistolas (pacote fliperos-keisho)" },
+        { "name": "Odin", "url": "https://github.com/Tovarichtch/Odin", "en": "Sega Hikaru and Gaelco 3D (optional package)", "pt": "Sega Hikaru e Gaelco 3D (pacote opcional)" },
+        { "name": "xemu (Chihiro fork)", "url": "https://github.com/Tovarichtch/xemu", "en": "Sega Chihiro arcades (optional package)", "pt": "Arcades Sega Chihiro (pacote opcional)" },
+        { "name": "chihiro-netboot", "url": "https://github.com/Tovarichtch/chihiro-netboot", "en": "How the Chihiro games are loaded", "pt": "Como os jogos do Chihiro são carregados" },
+        { "name": "Dolphin", "url": "https://github.com/dolphin-emu/dolphin", "en": "GameCube, Wii and Triforce, with a net play patch (fliperos-dolphin package)", "pt": "GameCube, Wii e Triforce, com um patch de net play (pacote fliperos-dolphin)" },
+        { "name": "PCSX2", "url": "https://github.com/PCSX2/pcsx2", "en": "PlayStation 2 (fliperos-pcsx2 package)", "pt": "PlayStation 2 (pacote fliperos-pcsx2)" },
+        { "name": "PCSX2x6", "url": "https://github.com/ps2homebrew-arcade/pcsx2x6", "en": "Namco System 246/256", "pt": "Namco System 246/256" },
+        { "name": "proverb", "url": "https://github.com/ps2homebrew-arcade/proverb", "en": "The boot.elf of the Namco 246/256 games", "pt": "O boot.elf dos jogos do Namco 246/256" },
+        { "name": "DuckStation", "url": "https://github.com/stenzek/duckstation", "en": "PlayStation, downloaded by the Setup", "pt": "PlayStation, baixado pelo Setup" },
+        { "name": "OpenBOR", "url": "https://github.com/DCurrent/openbor", "en": "Beat 'em ups (fliperos-openbor package)", "pt": "Beat 'em ups (pacote fliperos-openbor)" },
+        { "name": "Hypseus Singe", "url": "https://github.com/DirtBagXon/hypseus-singe", "en": "Laserdisc games, built into the image", "pt": "Jogos de laserdisc, compilado na imagem" },
+        { "name": "Neo Geo Launcher", "url": "https://github.com/vornoff/neogeo-launcher", "en": "Neo Geo and Neo Geo CD recompiled to native code (optional package)", "pt": "Neo Geo e Neo Geo CD recompilados para código nativo (pacote opcional)" },
+        { "name": "CPS-2 Recomp", "url": "https://github.com/tmcleroy/cps2recomp", "en": "Capcom CPS-2 and CPS-1 recompiled to native code (optional package)", "pt": "Capcom CPS-2 e CPS-1 recompilados para código nativo (pacote opcional)" },
+        { "name": "Ikemen GO", "url": "https://github.com/ikemen-engine/Ikemen-GO", "en": "The engine of KOF Final Attack", "pt": "O motor do KOF Final Attack" },
+        { "name": "KOF Final Attack", "url": "https://united-by-games.itch.io/the-king-of-fighters-final-attack", "en": "The fan game the Setup downloads and converts", "pt": "O jogo de fã que o Setup baixa e converte" },
+        { "name": "KOF Final Attack 4:3 patch", "url": "https://github.com/juniorterin/KOF-Final-Attack-4-3-patch", "en": "Makes KOF Final Attack fit a 4:3 tube", "pt": "Faz o KOF Final Attack caber num tubo 4:3" },
+        { "name": "Fightcade 2", "url": "https://www.fightcade.com", "en": "Online arcade, downloaded by the Setup", "pt": "Arcade online, baixado pelo Setup" },
+        { "name": "fightcade-detectors", "url": "https://github.com/fightcadeorg/fightcade-detectors", "en": "Round and match detectors used for the scores", "pt": "Detectores de round e partida usados nos placares" },
+        { "name": "Wine", "url": "https://www.winehq.org", "en": "Windows games and Fightcade's emulators; Wine Staging from WineHQ", "pt": "Jogos de Windows e os emuladores do Fightcade; o Wine Staging da WineHQ" },
+        { "name": "PortProton (PortWINE)", "url": "https://github.com/Castro-Fidel/PortWINE", "en": "Wine and Proton made for games, for the custom Windows games", "pt": "Wine e Proton feitos para jogos, nos jogos custom de Windows" },
+        { "name": "DXVK", "url": "https://github.com/doitsujin/dxvk", "en": "Direct3D 9 to 11 over Vulkan in the Windows games", "pt": "Direct3D 9 a 11 em Vulkan nos jogos de Windows" },
+        { "name": "VKD3D-Proton", "url": "https://github.com/HansKristian-Work/vkd3d-proton", "en": "Direct3D 12 over Vulkan in the Windows games", "pt": "Direct3D 12 em Vulkan nos jogos de Windows" },
+        { "name": "Steam", "url": "https://store.steampowered.com", "en": "Installed by the Setup (Extras)", "pt": "Instalado pelo Setup (Extras)" },
+        { "name": "Heroic Games Launcher", "url": "https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher", "en": "GOG and Epic games, installed by the Setup (Extras)", "pt": "Jogos da GOG e da Epic, instalado pelo Setup (Extras)" }
+      ]
+    },
+    {
+      "id": "frontends",
+      "title": { "en": "Frontends", "pt": "Frontends" },
+      "items": [
+        { "name": "Attract-Mode Plus", "url": "https://github.com/oomek/attractplus", "en": "Frontend in the image (fliperos-attractplus package)", "pt": "Frontend na imagem (pacote fliperos-attractplus)" },
+        { "name": "Arcadeflow", "url": "https://github.com/zpaolo11x/Arcadeflow", "en": "Attract-Mode Plus's default theme; its logo font draws the system logos", "pt": "O tema padrão do Attract-Mode Plus; a fonte de logos dele desenha os logos dos sistemas" },
+        { "name": "ES-DE", "url": "https://gitlab.com/es-de/emulationstation-de", "en": "Optional frontend (fliperos-emulationstation package)", "pt": "Frontend opcional (pacote fliperos-emulationstation)" },
+        { "name": "Pegasus", "url": "https://github.com/mmatyas/pegasus-frontend", "en": "Optional frontend (fliperos-pegasus package)", "pt": "Frontend opcional (pacote fliperos-pegasus)" },
+        { "name": "Gnome-look", "url": "https://www.gnome-look.org/browse?cat=108&ord=latest", "en": "Where the Setup finds more desktop themes", "pt": "Onde o Setup acha mais temas de desktop" }
+      ]
+    },
+    {
+      "id": "games-data",
+      "title": { "en": "Game lists, art, BIOS and achievements", "pt": "Listas de jogos, arte, BIOS e conquistas" },
+      "items": [
+        { "name": "Arcade Database", "url": "https://adb.arcadeitalia.net", "en": "Arcade information, screenshots, flyers, marquees and logos of the automatic scrape", "pt": "Informações, telas, flyers, marquees e logos de arcade do scrape automático" },
+        { "name": "libretro-thumbnails", "url": "https://github.com/libretro-thumbnails", "en": "Console covers and screenshots", "pt": "Capas e telas dos consoles" },
+        { "name": "libretro-database", "url": "https://github.com/libretro/libretro-database", "en": "No-Intro DATs that give console games their real names", "pt": "DATs No-Intro que dão o nome real aos jogos de console" },
+        { "name": "Skyscraper", "url": "https://github.com/Gemba/skyscraper", "en": "The Setup's Scraper, built into the image", "pt": "O Scraper do Setup, compilado na imagem" },
+        { "name": "ScreenScraper", "url": "https://www.screenscraper.fr", "en": "The Scraper's main source", "pt": "A fonte principal do Scraper" },
+        { "name": "Progetto Snaps", "url": "https://www.progettosnaps.net", "en": "catver.ini, snapshots and the ROM Cleaner's categories", "pt": "O catver.ini, as telas e as categorias do ROM Cleaner" },
+        { "name": "nplayers.ini", "url": "http://nplayers.arcadebelgium.be", "en": "Number of players of each arcade game", "pt": "Número de jogadores de cada jogo de arcade" },
+        { "name": "ROMLister", "url": "https://www.waste.org/~winkles/ROMLister/", "en": "The model for the ROM Cleaner", "pt": "O modelo do ROM Cleaner" },
+        { "name": "hi2txt", "url": "https://greatstoneex.github.io/hi2txt-doc/doc/index.html", "en": "Reads the high scores for the marquee and the scoreboards", "pt": "Lê os recordes para o marquee e os placares" },
+        { "name": "Internet Archive", "url": "https://archive.org", "en": "Art packs (videos, wheels, snaps) and the Batocera v36 BIOS pack of the downloaders", "pt": "Pacotes de arte (vídeos, wheels, telas) e o pacote de BIOS do Batocera v36 dos downloaders" },
+        { "name": "retrobios", "url": "https://github.com/Abdess/retrobios", "en": "BIOS files checked by hash in Download BIOS", "pt": "Arquivos de BIOS conferidos pelo hash no Baixar BIOS" },
+        { "name": "Transmission", "url": "https://transmissionbt.com", "en": "The Downloader's torrent client", "pt": "O cliente de torrent do Downloader" },
+        { "name": "RetroAchievements", "url": "https://retroachievements.org", "en": "Achievements in RetroArch and in the frontend", "pt": "Conquistas no RetroArch e no frontend" },
+        { "name": "RALibretro (RAHasher)", "url": "https://github.com/RetroAchievements/RALibretro", "en": "Hashes the games to find their achievements (fliperos-rahasher package)", "pt": "Calcula o hash dos jogos para achar as conquistas (pacote fliperos-rahasher)" },
+        { "name": "Open Source Cartridge Reader", "url": "https://github.com/sanni/cartreader", "en": "Cartridge dumps over USB, with a FliperOS patch", "pt": "Dump de cartuchos pelo USB, com um patch do FliperOS" },
+        { "name": "arduino-cli", "url": "https://github.com/arduino/arduino-cli", "en": "Builds the Cartridge Reader firmware", "pt": "Compila o firmware do Cartridge Reader" },
+        { "name": "AVRDUDE", "url": "https://github.com/avrdudes/avrdude", "en": "Flashes the Cartridge Reader (Arduino Mega)", "pt": "Grava o Cartridge Reader (Arduino Mega)" },
+        { "name": "cdrdao", "url": "https://packages.ubuntu.com/noble/cdrdao", "en": "Disc dumps of the physical media", "pt": "Dump de discos da mídia física" },
+        { "name": "240p Test Suite", "url": "https://github.com/pinobatch/240p-test-mini", "en": "Test ROMs that come with the system (NES, Game Boy, GBA)", "pt": "ROMs de teste que vêm com o sistema (NES, Game Boy, GBA)" },
+        { "name": "Libbet and the Magic Floor", "url": "https://github.com/pinobatch/libbet", "en": "Free Game Boy game that comes with the system", "pt": "Jogo livre de Game Boy que vem com o sistema" },
+        { "name": "Thwaite", "url": "https://github.com/pinobatch/thwaite-nes", "en": "Free NES game that comes with the system", "pt": "Jogo livre de NES que vem com o sistema" },
+        { "name": "Nova the Squirrel", "url": "https://github.com/NovaSquirrel/NovaTheSquirrel", "en": "Free NES game that comes with the system", "pt": "Jogo livre de NES que vem com o sistema" },
+        { "name": "µCity", "url": "https://github.com/AntonioND/ucity", "en": "Free Game Boy Color game that comes with the system", "pt": "Jogo livre de Game Boy Color que vem com o sistema" }
+      ]
+    },
+    {
+      "id": "controls",
+      "title": { "en": "Controls, light guns and outputs", "pt": "Controles, pistolas e saídas" },
+      "items": [
+        { "name": "guncon2", "url": "https://github.com/beardypig/guncon2", "en": "The GunCon 2 driver (DKMS), with FliperOS patches", "pt": "O driver da GunCon 2 (DKMS), com patches do FliperOS" },
+        { "name": "hid-tmff2", "url": "https://github.com/Kimplul/hid-tmff2", "en": "Force feedback of modern Thrustmaster wheels (optional)", "pt": "Force feedback dos volantes Thrustmaster novos (opcional)" },
+        { "name": "new-lg4ff", "url": "https://github.com/berarma/new-lg4ff", "en": "Better force feedback for Logitech wheels (optional)", "pt": "Force feedback melhor para volantes Logitech (opcional)" },
+        { "name": "AntiMicroX", "url": "https://github.com/AntiMicroX/antimicrox", "en": "Joypad to keyboard and mouse on the desktop", "pt": "Controle como teclado e mouse no desktop" },
+        { "name": "QJoyPad", "url": "https://packages.ubuntu.com/noble/qjoypad", "en": "Joypad to keyboard, as in GroovyArcade", "pt": "Controle como teclado, como no GroovyArcade" },
+        { "name": "joy2key", "url": "https://packages.ubuntu.com/noble/joy2key", "en": "Joypad to keyboard in the console", "pt": "Controle como teclado no console" },
+        { "name": "BlueZ", "url": "https://www.bluez.org", "en": "Bluetooth controllers", "pt": "Controles Bluetooth" },
+        { "name": "evtest", "url": "https://packages.ubuntu.com/noble/evtest", "en": "Reads input devices for diagnostics", "pt": "Lê os dispositivos de entrada no diagnóstico" },
+        { "name": "triggerhappy", "url": "https://github.com/wertarbyte/triggerhappy", "en": "The power and volume buttons", "pt": "Os botões de ligar e de volume" },
+        { "name": "QMamehook", "url": "https://github.com/SeongGino/QMamehook", "en": "Game outputs to light guns and boards, built on install", "pt": "Saídas dos jogos para pistolas e placas, compilado na instalação" },
+        { "name": "Hook Of The Reaper", "url": "https://hotr.6bolt.com", "en": "Game outputs to light guns, through Wine", "pt": "Saídas dos jogos para pistolas, pelo Wine" },
+        { "name": "LEDSpicer", "url": "https://github.com/meduzapat/LEDSpicer", "en": "Button LEDs on the control panel, from its author's PPA", "pt": "LEDs dos botões no painel, do PPA do autor" }
+      ]
+    },
+    {
+      "id": "leds",
+      "title": { "en": "LED displays and marquees", "pt": "Displays de LED e marquees" },
+      "items": [
+        { "name": "Pixelcade", "url": "https://pixelcade.org", "en": "LED and LCD marquees", "pt": "Marquees de LED e LCD" },
+        { "name": "pixelcade-linux", "url": "https://github.com/alinke/pixelcade-linux", "en": "Pixelcade's scripts and events", "pt": "Os scripts e eventos do Pixelcade" },
+        { "name": "pixelcade-linux-builds", "url": "https://github.com/alinke/pixelcade-linux-builds", "en": "Pixelcade's pixelweb, downloaded by the Setup", "pt": "O pixelweb do Pixelcade, baixado pelo Setup" },
+        { "name": "ZeDMD", "url": "https://github.com/PPUC/ZeDMD", "en": "The open source LED DMD and its firmware", "pt": "O DMD de LED open source e o firmware dele" },
+        { "name": "ZeDMD Updater 2", "url": "https://github.com/zesinger/ZeDMD_Updater2", "en": "Firmware updates for the ZeDMD", "pt": "Atualização do firmware do ZeDMD" },
+        { "name": "libdmdutil", "url": "https://github.com/vpinball/libdmdutil", "en": "dmdserver, which drives the ZeDMD", "pt": "O dmdserver, que manda no ZeDMD" },
+        { "name": "ArcadeDMD", "url": "https://github.com/Byoyoyo/ArcadeDMD", "en": "Live score on the DMD", "pt": "Placar ao vivo no DMD" },
+        { "name": "DOFLinx", "url": "https://doflinx.github.io/docs/", "en": "Marquee effects during the game", "pt": "Efeitos no marquee durante o jogo" },
+        { "name": "DOFLinx/CurrentExecutable", "url": "https://github.com/DOFLinx/CurrentExecutable", "en": "The Linux build of DOFLinx the Setup installs", "pt": "A versão Linux do DOFLinx que o Setup instala" },
+        { "name": "OpenJDK", "url": "https://openjdk.org", "en": "Runs hi2txt with the Pixelcade", "pt": "Roda o hi2txt com o Pixelcade" }
+      ]
+    },
+    {
+      "id": "network",
+      "title": { "en": "Network, web panel and online", "pt": "Rede, painel web e online" },
+      "items": [
+        { "name": "go2rtc", "url": "https://github.com/AlexxIT/go2rtc", "en": "WebRTC for the live screen in the web panel", "pt": "O WebRTC da tela ao vivo no painel web" },
+        { "name": "xterm.js", "url": "https://xtermjs.org", "en": "The web panel's terminal", "pt": "O terminal do painel web" },
+        { "name": "CodeMirror", "url": "https://codemirror.net", "en": "The code editor of the theme simulator", "pt": "O editor de código do simulador de temas" },
+        { "name": "cloudflared", "url": "https://github.com/cloudflare/cloudflared", "en": "Quick Tunnels for remote access, lab mode and the Matchmaker", "pt": "Os Quick Tunnels do acesso remoto, do modo lab e do Matchmaker" },
+        { "name": "Cloudflare Realtime", "url": "https://developers.cloudflare.com/realtime/", "en": "TURN relay of the Matchmaker", "pt": "O relay TURN do Matchmaker" },
+        { "name": "Samba", "url": "https://www.samba.org", "en": "The game folders shared on the network", "pt": "As pastas de jogos compartilhadas na rede" },
+        { "name": "Avahi", "url": "https://avahi.org", "en": "fliperos.local on the network", "pt": "O fliperos.local na rede" },
+        { "name": "NetworkManager", "url": "https://networkmanager.dev", "en": "Wired and Wi-Fi networks", "pt": "Redes com fio e Wi-Fi" },
+        { "name": "WireGuard", "url": "https://www.wireguard.com", "en": "The Matchmaker tunnel between cabinets", "pt": "O túnel do Matchmaker entre os gabinetes" },
+        { "name": "OpenSSH", "url": "https://www.openssh.com", "en": "Remote shell", "pt": "Shell remoto" },
+        { "name": "rclone", "url": "https://rclone.org", "en": "Cloud backup", "pt": "Backup na nuvem" },
+        { "name": "Google Drive API", "url": "https://developers.google.com/drive", "en": "Where the cloud backup goes", "pt": "Para onde vai o backup na nuvem" },
+        { "name": "udisks", "url": "https://github.com/storaged-project/udisks", "en": "Mounts external disks", "pt": "Monta os discos externos" },
+        { "name": "qrencode", "url": "https://fukuchi.org/works/qrencode/", "en": "QR codes on the screen (web panel, logins)", "pt": "Os QR codes na tela (painel web, logins)" },
+        { "name": "websockets", "url": "https://github.com/python-websockets/websockets", "en": "The Matchmaker server", "pt": "O servidor do Matchmaker" },
+        { "name": "cryptography", "url": "https://cryptography.io", "en": "AES-GCM encryption of the Matchmaker, on the cabinet and the server", "pt": "A criptografia AES-GCM do Matchmaker, no gabinete e no servidor" },
+        { "name": "discord.py", "url": "https://github.com/Rapptz/discord.py", "en": "The Discord bot", "pt": "O robô do Discord" },
+        { "name": "Telethon", "url": "https://github.com/LonamiWebs/Telethon", "en": "Posts custom games to the Telegram group", "pt": "Posta os jogos custom no grupo do Telegram" },
+        { "name": "Telegram Bot API", "url": "https://core.telegram.org/bots/api", "en": "The Telegram translator and package bots", "pt": "Os robôs de tradução e de pacotes do Telegram" },
+        { "name": "Cloudflare Workers", "url": "https://workers.cloudflare.com", "en": "The Telegram translator", "pt": "O tradutor do Telegram" }
+      ]
+    },
+    {
+      "id": "desktop",
+      "title": { "en": "Desktop and look", "pt": "Desktop e visual" },
+      "items": [
+        { "name": "LXDE", "url": "https://www.lxde.org", "en": "The desktop", "pt": "O desktop" },
+        { "name": "Openbox", "url": "http://openbox.org", "en": "The window manager", "pt": "O gerenciador de janelas" },
+        { "name": "Alacritty", "url": "https://alacritty.org", "en": "The terminal", "pt": "O terminal" },
+        { "name": "Falkon", "url": "https://www.falkon.org", "en": "The web browser", "pt": "O navegador" },
+        { "name": "GNOME Software", "url": "https://apps.gnome.org/Software/", "en": "The App Store", "pt": "A loja de aplicativos" },
+        { "name": "Flatpak and Flathub", "url": "https://flathub.org", "en": "Apps of the App Store", "pt": "Os aplicativos da loja" },
+        { "name": "Onboard", "url": "https://launchpad.net/onboard", "en": "On-screen keyboard", "pt": "Teclado na tela" },
+        { "name": "eSpeak NG", "url": "https://github.com/espeak-ng/espeak-ng", "en": "Speech", "pt": "Voz" },
+        { "name": "Dracula", "url": "https://draculatheme.com", "en": "The colours of the whole system", "pt": "As cores do sistema todo" },
+        { "name": "dracula/gtk", "url": "https://github.com/dracula/gtk", "en": "The GTK theme", "pt": "O tema GTK" },
+        { "name": "dracula/zsh", "url": "https://github.com/dracula/zsh", "en": "The shell theme", "pt": "O tema do shell" },
+        { "name": "Zsh", "url": "https://www.zsh.org", "en": "The shell", "pt": "O shell" },
+        { "name": "Oh My Zsh", "url": "https://github.com/ohmyzsh/ohmyzsh", "en": "The shell's setup", "pt": "A configuração do shell" },
+        { "name": "Gum", "url": "https://github.com/charmbracelet/gum", "en": "The text menus of the Setup (fliperos-gum package, patched)", "pt": "Os menus em texto do Setup (pacote fliperos-gum, com patch)" },
+        { "name": "Midnight Commander", "url": "https://midnight-commander.org", "en": "File manager in the console", "pt": "Gerenciador de arquivos no console" },
+        { "name": "htop", "url": "https://htop.dev", "en": "Process viewer", "pt": "Monitor de processos" }
+      ]
+    },
+    {
+      "id": "libraries",
+      "title": { "en": "Libraries of the Setup and the frontend", "pt": "Bibliotecas do Setup e do frontend" },
+      "items": [
+        { "name": "Python", "url": "https://www.python.org", "en": "The Setup, the frontend, the web panel and the tools", "pt": "O Setup, o frontend, o painel web e as ferramentas" },
+        { "name": "pygame", "url": "https://www.pygame.org", "en": "The graphical Setup and the FliperOS frontend", "pt": "O Setup gráfico e o frontend do FliperOS" },
+        { "name": "Pillow", "url": "https://python-pillow.org", "en": "Images: art, logos, DMD frames", "pt": "Imagens: arte, logos, quadros do DMD" },
+        { "name": "NumPy", "url": "https://numpy.org", "en": "Image work in the background and the tools", "pt": "Trabalho com imagens no fundo animado e nas ferramentas" },
+        { "name": "pySerial", "url": "https://github.com/pyserial/pyserial", "en": "Serial port of the LED boards (Pixelcade, ArcadeDMD)", "pt": "A porta serial das placas de LED (Pixelcade, ArcadeDMD)" },
+        { "name": "python-xlib", "url": "https://github.com/python-xlib/python-xlib", "en": "X11 from Python (desk pad)", "pt": "O X11 pelo Python (desk pad)" },
+        { "name": "PyGObject", "url": "https://pygobject.gnome.org", "en": "GTK and AT-SPI from Python (desk pad)", "pt": "O GTK e o AT-SPI pelo Python (desk pad)" },
+        { "name": "PyQt5 and Qt WebEngine", "url": "https://www.riverbankcomputing.com/software/pyqt/", "en": "The HTML themes' engine on the cabinet", "pt": "O motor dos temas em HTML no gabinete" },
+        { "name": "Qt", "url": "https://www.qt.io", "en": "Skyscraper, AntiMicroX and QMamehook", "pt": "O Skyscraper, o AntiMicroX e o QMamehook" },
+        { "name": "xdotool", "url": "https://github.com/jordansissel/xdotool", "en": "Keys and windows in the X11 session", "pt": "Teclas e janelas na sessão X11" }
+      ]
+    },
+    {
+      "id": "fonts-media",
+      "title": { "en": "Fonts and music", "pt": "Fontes e músicas" },
+      "items": [
+        { "name": "Press Start 2P", "url": "https://fonts.google.com/specimen/Press+Start+2P", "en": "The Setup's and the frontend's pixel font (SIL OFL)", "pt": "A fonte pixelada do Setup e do frontend (SIL OFL)" },
+        { "name": "DejaVu", "url": "https://dejavu-fonts.github.io", "en": "Text cards in the frontend and on the DMD", "pt": "Os cartões de texto no frontend e no DMD" },
+        { "name": "JetBrains Mono", "url": "https://github.com/JetBrains/JetBrainsMono", "en": "The terminal's font", "pt": "A fonte do terminal" },
+        { "name": "Retrowave, by BurtySounds", "url": "https://pixabay.com/music/synthwave-retrowave-181955/", "en": "Frontend music (Pixabay)", "pt": "Música do frontend (Pixabay)" },
+        { "name": "Information Flow, by Musinova", "url": "https://pixabay.com/music/drum-n-bass-information-flow-liquid-jungle-breakbeat-drum-and-bass-358432/", "en": "Frontend music (Pixabay)", "pt": "Música do frontend (Pixabay)" },
+        { "name": "Looking For A Way Back, by kaazoom", "url": "https://pixabay.com/music/rock-looking-for-a-way-back-1970s-glam-rock-355935/", "en": "Frontend music (Pixabay)", "pt": "Música do frontend (Pixabay)" }
+      ]
+    },
+    {
+      "id": "diy",
+      "title": { "en": "DIY hardware", "pt": "Hardware DIY" },
+      "items": [
+        { "name": "GP2040-CE", "url": "https://github.com/OpenStickCommunity/GP2040-CE", "en": "Controller firmware for Raspberry Pi Pico boards", "pt": "Firmware de controle para placas Raspberry Pi Pico" },
+        { "name": "DaemonBite Arcade Encoder", "url": "https://github.com/MickGyver/DaemonBite-Arcade-Encoder", "en": "Low latency arcade encoder on an Arduino", "pt": "Encoder de arcade de baixa latência num Arduino" },
+        { "name": "Arduino Joystick Library", "url": "https://github.com/MHeironimus/ArduinoJoystickLibrary", "en": "USB joypad on an Arduino", "pt": "Controle USB num Arduino" },
+        { "name": "V-USB", "url": "https://github.com/obdev/v-usb", "en": "USB on small AVR chips", "pt": "USB em chips AVR pequenos" },
+        { "name": "OpenFIRE", "url": "https://github.com/TeamOpenFIRE/OpenFIRE-Firmware", "en": "IR light gun firmware", "pt": "Firmware de pistola infravermelha" },
+        { "name": "IR-Light-Gun", "url": "https://github.com/samuelballantyne/IR-Light-Gun", "en": "IR light gun project", "pt": "Projeto de pistola infravermelha" },
+        { "name": "Arcade Spinner", "url": "https://github.com/jmtw000/Arcade-Spinner", "en": "Spinner on an Arduino", "pt": "Spinner num Arduino" },
+        { "name": "J-PAC", "url": "https://www.ultimarc.com/control-interfaces/j-pac-en/j-pac-jamma-interface/", "en": "JAMMA interface", "pt": "Interface JAMMA" }
+      ]
+    },
+    {
+      "id": "dev",
+      "title": { "en": "Build, tests and the website", "pt": "Build, testes e o site" },
+      "items": [
+        { "name": "Docker", "url": "https://www.docker.com", "en": "Builds the ISO, the packages and runs the tests", "pt": "Gera a ISO e os pacotes e roda os testes" },
+        { "name": "QEMU", "url": "https://www.qemu.org", "en": "Boots the ISO in the tests", "pt": "Dá boot na ISO nos testes" },
+        { "name": "noVNC", "url": "https://novnc.com", "en": "Shows the frontend emulator in the browser", "pt": "Mostra o emulador do frontend no navegador" },
+        { "name": "ImageMagick", "url": "https://imagemagick.org", "en": "Images in the build", "pt": "Imagens no build" },
+        { "name": "Go", "url": "https://go.dev", "en": "Builds Gum", "pt": "Compila o Gum" },
+        { "name": "websocket-client", "url": "https://github.com/websocket-client/websocket-client", "en": "Drives the browser in the screenshot and video tools", "pt": "Controla o navegador nas ferramentas de prints e vídeos" },
+        { "name": "GitHub Actions", "url": "https://github.com/features/actions", "en": "Builds the ISO of each release", "pt": "Gera a ISO de cada versão" },
+        { "name": "Next.js", "url": "https://nextjs.org", "en": "This website", "pt": "Este site" },
+        { "name": "React", "url": "https://react.dev", "en": "This website", "pt": "Este site" },
+        { "name": "Tailwind CSS", "url": "https://tailwindcss.com", "en": "This website's styles", "pt": "Os estilos deste site" },
+        { "name": "Lucide", "url": "https://lucide.dev", "en": "This website's icons", "pt": "Os ícones deste site" },
+        { "name": "TypeScript", "url": "https://www.typescriptlang.org", "en": "This website", "pt": "Este site" },
+        { "name": "OpenGameArt", "url": "https://opengameart.org", "en": "Music of the YouTube episodes", "pt": "Músicas dos episódios do YouTube" },
+        { "name": "Free Music Archive", "url": "https://freemusicarchive.org", "en": "Music of the YouTube episodes", "pt": "Músicas dos episódios do YouTube" },
+        { "name": "balenaEtcher", "url": "https://etcher.balena.io", "en": "Writes the ISO to a USB stick", "pt": "Grava a ISO no pendrive" }
+      ]
+    },
+    {
+      "id": "prior-art",
+      "title": { "en": "Projects studied", "pt": "Projetos estudados" },
+      "items": [
+        { "name": "GroovyArcade", "url": "https://gitlab.com/groovyarcade", "en": "The 15 kHz arcade distro FliperOS takes its setup, kernel and video ideas from", "pt": "A distro de arcade 15 kHz de onde vêm as ideias de setup, kernel e vídeo do FliperOS" },
+        { "name": "GroovyArcade wiki", "url": "https://gitlab.com/groovyarcade/support/-/wikis/home", "en": "Hardware reports, monitor definitions and video troubleshooting", "pt": "Relatos de hardware, definições de monitor e problemas de vídeo" },
+        { "name": "mamebench", "url": "https://gitlab.com/groovyarcade/tools/mamebench/", "en": "CPU benchmarks for MAME", "pt": "Benchmarks de CPU para o MAME" },
+        { "name": "CRT_EmuDriver", "url": "http://geedorah.com/eiusdemmodi/forum/viewtopic.php?id=295", "en": "15 kHz drivers for Windows, the reference for the AMD cards", "pt": "Drivers 15 kHz para Windows, a referência das placas AMD" },
+        { "name": "Batocera", "url": "https://batocera.org", "en": "Its folder layout and BIOS list are read by FliperOS", "pt": "A organização de pastas e a lista de BIOS dele são lidas pelo FliperOS" },
+        { "name": "Lakka", "url": "https://github.com/libretro/Lakka-LibreELEC", "en": "Joypad and video handling, for comparison", "pt": "Controles e vídeo, para comparação" },
+        { "name": "Supermodel", "url": "https://github.com/trzy/Supermodel", "en": "Model 3 emulator; its NVRAM format and link games were the reference", "pt": "Emulador de Model 3; o formato de NVRAM e os jogos em link foram a referência" },
+        { "name": "SM2-Emu", "url": "https://github.com/dmanlfc/sm2-emu", "en": "Model 2 emulator, used before Keisho", "pt": "Emulador de Model 2, usado antes do Keisho" },
+        { "name": "Flycast wiki", "url": "https://github.com/TheArcadeStriker/flycast-wiki", "en": "Naomi and Atomiswave settings", "pt": "Configurações de Naomi e Atomiswave" },
+        { "name": "RetroNAS", "url": "https://github.com/retronas/retronas", "en": "A NAS FliperOS opens as a network folder", "pt": "Um NAS que o FliperOS abre como pasta de rede" }
+      ]
+    }
+  ]
+}

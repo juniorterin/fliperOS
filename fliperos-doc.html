@@ -502,7 +502,7 @@ docker run --rm -v &quot;${PWD}:/w&quot; -w /w fliperos-tests python3 tests/test
 </code></pre>
 <h2 id="documentation">Documentation</h2>
 <p><strong>Using it:</strong> <a href="#Video-cards">Video cards</a> · <a href="#Monitors">Monitors</a> · <a href="#Install">Install</a> · <a href="#Black-screen">Black screen</a> · <a href="#Installed-system">Installed system</a> · <a href="#Frontends">Frontends</a> · <a href="#ROMs">ROMs, BIOS and artwork</a> · <a href="#Emulators">Emulators</a> · <a href="#Controls">Controls</a> · <a href="#LED-displays">LED displays</a> · <a href="#Multiple-Monitors">Multiple monitors</a> · <a href="#DIY-hardware">DIY hardware</a> · <a href="#Latency">Latency</a> · <a href="#Web-panel">Web panel</a> · <a href="#Linked-cabinets">Linked cabinets</a></p>
-<p><strong>Hacking on it:</strong> <a href="#Development">Development</a> · <a href="#Kernel-15-kHz">15 kHz kernel</a> · <a href="#Build-and-tests">Build and tests</a> · <a href="#Architecture">Architecture</a> · <a href="#Sources">Sources</a></p>
+<p><strong>Hacking on it:</strong> <a href="#Development">Development</a> · <a href="#Kernel-15-kHz">15 kHz kernel</a> · <a href="#Build-and-tests">Build and tests</a> · <a href="#Architecture">Architecture</a> · <a href="#Sources">Sources</a> · <a href="#References">References</a></p>
 <p>Each of these pages opens with a table of its subpages (the Setup screen by screen, the web panel by area, each frontend, the Pixelcade and the ZeDMD…), and the wiki's sidebar lists them all. The pages live in <a href="docs/wiki"><code>docs/wiki</code></a> and go to the wiki with <code>bash tools/wiki-publish.sh</code>. <a href="fliperos-doc.html"><code>fliperos-doc.html</code></a> is all of it in one file (<code>tools/render-docs.py</code>).</p>
 <h2 id="contributors">Contributors</h2>
 <p>People who helped FliperOS with code, tests on their own hardware or ideas:</p>
@@ -40351,6 +40351,7 @@ docker run --rm -v &quot;${PWD}:/w&quot; -w /w fliperos-tests python3 tests/test
 <p>Every program's output is in <code>/opt/fliperos/logs/&lt;program&gt;.log</code>; the Setup's in <code>/var/log/fliperos-setup.log</code>; the updates' in <code>/var/log/fliperos-update.log</code>. The web panel shows them in <strong>System &gt; Processes and logs</strong>.</p>
 <p>See also: <a href="#Architecture">Architecture</a>, <a href="#Remote-access">Remote access</a>.</p>
 <h1 id="Sources">Sources</h1>
+<p>This page is where the code studied came from, commit by commit. The list of every project FliperOS uses, with a link to each, is <a href="#References">References</a>.</p>
 <p>Current GroovyArcade code, on the <code>groovyarcade</code> group's GitLab:</p>
 <ul>
 <li><code>gasetup</code> <code>2dbaa5297c716b4f32b0b55d5439c1f08f8cedda</code> — <code>core/procedures/interactive</code> (isomainmenu, mainmenu, setup; audio: <code>worker_audio_menu</code>, <code>worker_set_volume</code>, <code>worker_audio_latency</code>), <code>core/libs/lib-video.sh</code>, <code>lib-install.sh</code>, <code>lib-network.sh</code>, <code>lib-troubleshoot.sh</code>; latency: <code>core/libs/lib-bootloaders.sh</code> (default kernel line), <code>core/configs/groovymame/groovymame.sh</code> and <code>core/configs/retroarch/retroarch.sh</code></li>
@@ -40361,4 +40362,1029 @@ docker run --rm -v &quot;${PWD}:/w&quot; -w /w fliperos-tests python3 tests/test
 </ul>
 <p>Hardware reports and video troubleshooting: the <a href="https://gitlab.com/groovyarcade/support/-/wikis/home">GroovyArcade wiki</a> <code>224d2e314435a85c02d6e3050229e3e39552ef6a</code>, and its <a href="https://gitlab.com/groovyarcade/tools/mamebench/">mamebench</a>.</p>
 <p>Latency option names checked against current code: <a href="https://github.com/antonioginer/GroovyMAME">GroovyMAME</a> <code>953db38</code> (<code>src/emu/emuopts.h</code>: <code>lowlatency</code>, <code>autoframedelay</code>, <code>framedelay</code>) and <a href="https://github.com/libretro/RetroArch">RetroArch</a> <code>6fe0b87</code> (<code>settings/settings_def_frame_delay.h</code>, <code>settings_def_video_sync.h</code>, <code>configuration.c</code>).</p>
-<p>Also: <a href="https://github.com/antonioginer/switchres">Switchres</a> (<code>geometry.py</code>, <code>edid.cpp</code>, <code>switchres.ini</code>), <a href="https://github.com/D0023R/linux_kernel_15khz">D0023R/linux_kernel_15khz</a> <code>ece6ef15eca9480eaf75870a44764f47118e9cfe</code>, <a href="https://github.com/charmbracelet/gum">Gum</a> v2.0.2 and <a href="https://draculatheme.com">Dracula</a> (<a href="https://github.com/dracula/gtk">dracula/gtk</a> <code>71640b9456110f3bac2130d0b387a3154a9fb4d2</code>, <a href="https://github.com/dracula/zsh">dracula/zsh</a> <code>a3e27d47ea2ed1e3b435f44aa71caf71d3219af6</code>, <a href="https://github.com/ohmyzsh/ohmyzsh">Oh My Zsh</a> <code>4d4cfc287e9d887b81242c0e431b5f49f9cec5c1</code>; the RGUI theme is <code>RGUI_THEME_DRACULA</code> in RetroArch's <code>menu/menu_defines.h</code>; GroovyMAME's UI color options are in <code>src/frontend/mame/ui/moptions.cpp</code>).</p></main><footer>Generated from README.md and docs/wiki by tools/render-docs.py.</footer></html>
+<p>Also: <a href="https://github.com/antonioginer/switchres">Switchres</a> (<code>geometry.py</code>, <code>edid.cpp</code>, <code>switchres.ini</code>), <a href="https://github.com/D0023R/linux_kernel_15khz">D0023R/linux_kernel_15khz</a> <code>ece6ef15eca9480eaf75870a44764f47118e9cfe</code>, <a href="https://github.com/charmbracelet/gum">Gum</a> v2.0.2 and <a href="https://draculatheme.com">Dracula</a> (<a href="https://github.com/dracula/gtk">dracula/gtk</a> <code>71640b9456110f3bac2130d0b387a3154a9fb4d2</code>, <a href="https://github.com/dracula/zsh">dracula/zsh</a> <code>a3e27d47ea2ed1e3b435f44aa71caf71d3219af6</code>, <a href="https://github.com/ohmyzsh/ohmyzsh">Oh My Zsh</a> <code>4d4cfc287e9d887b81242c0e431b5f49f9cec5c1</code>; the RGUI theme is <code>RGUI_THEME_DRACULA</code> in RetroArch's <code>menu/menu_defines.h</code>; GroovyMAME's UI color options are in <code>src/frontend/mame/ui/moptions.cpp</code>).</p>
+<h1 id="References">References</h1>
+<!-- Generated by website/scripts/references-wiki.mjs from website/src/lib/references.json: change the list there. -->
+
+<p>Every program, library, driver, data source and font FliperOS is built from, installs, downloads or talks to, with a link to each: 200 in all. The same list is on the website, at <a href="https://fliperos.juniorter.in/en/references">fliperos.juniorter.in/en/references</a>. Where the GroovyArcade code and the other projects consulted came from, commit by commit, is in <a href="#Sources">Sources</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#References-base-system-and-boot">Base system and boot</a></td>
+<td>13</td>
+</tr>
+<tr>
+<td><a href="#References-video-and-crt">Video and CRT</a></td>
+<td>12</td>
+</tr>
+<tr>
+<td><a href="#References-emulators-and-game-engines">Emulators and game engines</a></td>
+<td>40</td>
+</tr>
+<tr>
+<td><a href="#References-frontends">Frontends</a></td>
+<td>5</td>
+</tr>
+<tr>
+<td><a href="#References-game-lists-art-bios-and-achievements">Game lists, art, BIOS and achievements</a></td>
+<td>23</td>
+</tr>
+<tr>
+<td><a href="#References-controls-light-guns-and-outputs">Controls, light guns and outputs</a></td>
+<td>12</td>
+</tr>
+<tr>
+<td><a href="#References-led-displays-and-marquees">LED displays and marquees</a></td>
+<td>10</td>
+</tr>
+<tr>
+<td><a href="#References-network-web-panel-and-online">Network, web panel and online</a></td>
+<td>20</td>
+</tr>
+<tr>
+<td><a href="#References-desktop-and-look">Desktop and look</a></td>
+<td>16</td>
+</tr>
+<tr>
+<td><a href="#References-libraries-of-the-setup-and-the-frontend">Libraries of the Setup and the frontend</a></td>
+<td>10</td>
+</tr>
+<tr>
+<td><a href="#References-fonts-and-music">Fonts and music</a></td>
+<td>6</td>
+</tr>
+<tr>
+<td><a href="#References-diy-hardware">DIY hardware</a></td>
+<td>8</td>
+</tr>
+<tr>
+<td><a href="#References-build-tests-and-the-website">Build, tests and the website</a></td>
+<td>15</td>
+</tr>
+<tr>
+<td><a href="#References-projects-studied">Projects studied</a></td>
+<td>10</td>
+</tr>
+</tbody>
+</table>
+<h2 id="References-base-system-and-boot">Base system and boot</h2>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>What FliperOS uses it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://ubuntu.com">Ubuntu 24.04 LTS</a></td>
+<td>The base of the image (debootstrap of noble) and its apt packages</td>
+</tr>
+<tr>
+<td><a href="https://www.kernel.org">Linux kernel</a></td>
+<td>The LTS kernel the 15 kHz kernel is built from</td>
+</tr>
+<tr>
+<td><a href="https://github.com/D0023R/linux_kernel_15khz">D0023R/linux_kernel_15khz</a></td>
+<td>The 15 kHz patches applied to the kernel (video=640x480iS and the low dot clocks)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/limine-bootloader/limine">Limine</a></td>
+<td>The bootloader of the ISO and of the installed disk</td>
+</tr>
+<tr>
+<td><a href="https://salsa.debian.org/live-team/live-boot">live-boot</a></td>
+<td>Boots the ISO as a live system</td>
+</tr>
+<tr>
+<td><a href="https://salsa.debian.org/installer-team/debootstrap">debootstrap</a></td>
+<td>Builds the Ubuntu root filesystem of the image</td>
+</tr>
+<tr>
+<td><a href="https://github.com/plougher/squashfs-tools">squashfs-tools</a></td>
+<td>The compressed filesystem of the ISO and of the squashed game folders</td>
+</tr>
+<tr>
+<td><a href="https://www.gnu.org/software/xorriso/">xorriso</a></td>
+<td>Writes the bootable ISO</td>
+</tr>
+<tr>
+<td><a href="https://systemd.io">systemd</a></td>
+<td>Services, timers and the automount of network folders</td>
+</tr>
+<tr>
+<td><a href="https://gitlab.freedesktop.org/plymouth/plymouth">Plymouth</a></td>
+<td>The boot splash</td>
+</tr>
+<tr>
+<td><a href="https://github.com/dell/dkms">DKMS</a></td>
+<td>Builds the out-of-tree input drivers for each kernel</td>
+</tr>
+<tr>
+<td><a href="https://gitlab.com/kernel-firmware/linux-firmware">linux-firmware</a></td>
+<td>Firmware for video cards, Wi-Fi and Bluetooth</td>
+</tr>
+<tr>
+<td><a href="https://www.draisberghof.de/usb_modeswitch/">usb-modeswitch</a></td>
+<td>Switches USB Wi-Fi dongles that start as a CD-ROM</td>
+</tr>
+</tbody>
+</table>
+<h2 id="References-video-and-crt">Video and CRT</h2>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>What FliperOS uses it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/antonioginer/switchres">Switchres</a></td>
+<td>Modelines, per-monitor EDIDs, the geometry tool and the grid test card</td>
+</tr>
+<tr>
+<td><a href="https://github.com/antonioginer/ATOM-15">ATOM-15</a></td>
+<td>The 15 kHz firmware for AMD cards that FliperOS backs up and checks</td>
+</tr>
+<tr>
+<td><a href="https://mesa3d.org">Mesa</a></td>
+<td>OpenGL, Vulkan (RADV) and VA-API drivers</td>
+</tr>
+<tr>
+<td><a href="https://www.x.org">X.Org Server</a></td>
+<td>The X11 session of the desktop and of the X11 emulators, and Xvfb</td>
+</tr>
+<tr>
+<td><a href="https://www.libsdl.org">SDL2</a></td>
+<td>Graphics and input of the emulators; FliperOS builds its own KMS SDL2 for GroovyMAME</td>
+</tr>
+<tr>
+<td><a href="https://gitlab.freedesktop.org/mesa/drm">libdrm</a></td>
+<td>KMS mode setting of the flicker filter, the OSD and the live screen</td>
+</tr>
+<tr>
+<td><a href="https://git.linuxtv.org/edid-decode.git">edid-decode</a></td>
+<td>Checks the EDIDs the build makes</td>
+</tr>
+<tr>
+<td><a href="https://packages.ubuntu.com/noble/read-edid">read-edid</a></td>
+<td>Reads EDIDs over DDC</td>
+</tr>
+<tr>
+<td><a href="https://packages.ubuntu.com/noble/i2c-tools">i2c-tools</a></td>
+<td>Tools for the monitor’s DDC bus</td>
+</tr>
+<tr>
+<td><a href="https://github.com/yshui/picom">picom</a></td>
+<td>The interlace flicker filter on the desktop</td>
+</tr>
+<tr>
+<td><a href="https://ffmpeg.org">FFmpeg</a></td>
+<td>Preview videos in the frontend, media capture and the live screen (kmsgrab, x264, Opus)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/libretro/slang-shaders">slang-shaders</a></td>
+<td>RetroArch shaders, the scanlines for 31 kHz monitors</td>
+</tr>
+</tbody>
+</table>
+<h2 id="References-emulators-and-game-engines">Emulators and game engines</h2>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>What FliperOS uses it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/antonioginer/GroovyMAME">GroovyMAME</a></td>
+<td>The arcade emulator, with Switchres, in KMS and X11 (fliperos-groovymame package)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/mamedev/mame">MAME</a></td>
+<td>GroovyMAME's upstream: software lists, plugins, hiscore.dat and chdman (mame-tools)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Robbbert/hbmame">HBMAME</a></td>
+<td>Hacks and homebrews, built with Switchres as HBGroovyMAME (optional package)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/libretro/RetroArch">RetroArch</a></td>
+<td>Consoles and arcade cores, in KMS, with Vulkan on amdgpu (fliperos-retroarch package)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/libretro/libretro-fceumm">FCEUmm</a></td>
+<td>NES core built into the image</td>
+</tr>
+<tr>
+<td><a href="https://github.com/libretro/snes9x">Snes9x</a></td>
+<td>Super Nintendo core built into the image</td>
+</tr>
+<tr>
+<td><a href="https://github.com/libretro/Genesis-Plus-GX">Genesis Plus GX</a></td>
+<td>Mega Drive, Master System and Game Gear core built into the image</td>
+</tr>
+<tr>
+<td><a href="https://github.com/libretro/mgba">mGBA</a></td>
+<td>Game Boy Advance core built into the image</td>
+</tr>
+<tr>
+<td><a href="https://github.com/libretro/pcsx_rearmed">PCSX ReARMed</a></td>
+<td>PlayStation core built into the image</td>
+</tr>
+<tr>
+<td><a href="https://github.com/libretro/mame2010-libretro">MAME 2010</a></td>
+<td>Arcade core for weaker machines, built into the image</td>
+</tr>
+<tr>
+<td><a href="https://github.com/libretro/FBNeo">FBNeo</a></td>
+<td>Arcade core built into the image; its DATs name the games</td>
+</tr>
+<tr>
+<td><a href="https://github.com/retrodiv/AnyBOR-libretro">AnyBOR</a></td>
+<td>OpenBOR core for RetroArch (optional package)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/libretro/libretro-core-info">libretro-core-info</a></td>
+<td>The cores' information files (systems, BIOS, savestates)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/libretro/retroarch-joypad-autoconfig">retroarch-joypad-autoconfig</a></td>
+<td>Joypad profiles detected by vendor and product ID</td>
+</tr>
+<tr>
+<td><a href="https://buildbot.libretro.com">libretro buildbot</a></td>
+<td>Where RetroArch's Online Updater downloads other cores</td>
+</tr>
+<tr>
+<td><a href="https://github.com/flyinghead/flycast">Flycast</a></td>
+<td>Dreamcast, Naomi and Atomiswave, with GGPO online (fliperos-flycast package)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Keisho-Emu/Keisho">Keisho</a></td>
+<td>Sega Model 2 and Model 3, with gun outputs (fliperos-keisho package)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Tovarichtch/Odin">Odin</a></td>
+<td>Sega Hikaru and Gaelco 3D (optional package)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Tovarichtch/xemu">xemu (Chihiro fork)</a></td>
+<td>Sega Chihiro arcades (optional package)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Tovarichtch/chihiro-netboot">chihiro-netboot</a></td>
+<td>How the Chihiro games are loaded</td>
+</tr>
+<tr>
+<td><a href="https://github.com/dolphin-emu/dolphin">Dolphin</a></td>
+<td>GameCube, Wii and Triforce, with a net play patch (fliperos-dolphin package)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/PCSX2/pcsx2">PCSX2</a></td>
+<td>PlayStation 2 (fliperos-pcsx2 package)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ps2homebrew-arcade/pcsx2x6">PCSX2x6</a></td>
+<td>Namco System 246/256</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ps2homebrew-arcade/proverb">proverb</a></td>
+<td>The boot.elf of the Namco 246/256 games</td>
+</tr>
+<tr>
+<td><a href="https://github.com/stenzek/duckstation">DuckStation</a></td>
+<td>PlayStation, downloaded by the Setup</td>
+</tr>
+<tr>
+<td><a href="https://github.com/DCurrent/openbor">OpenBOR</a></td>
+<td>Beat 'em ups (fliperos-openbor package)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/DirtBagXon/hypseus-singe">Hypseus Singe</a></td>
+<td>Laserdisc games, built into the image</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vornoff/neogeo-launcher">Neo Geo Launcher</a></td>
+<td>Neo Geo and Neo Geo CD recompiled to native code (optional package)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/tmcleroy/cps2recomp">CPS-2 Recomp</a></td>
+<td>Capcom CPS-2 and CPS-1 recompiled to native code (optional package)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ikemen-engine/Ikemen-GO">Ikemen GO</a></td>
+<td>The engine of KOF Final Attack</td>
+</tr>
+<tr>
+<td><a href="https://united-by-games.itch.io/the-king-of-fighters-final-attack">KOF Final Attack</a></td>
+<td>The fan game the Setup downloads and converts</td>
+</tr>
+<tr>
+<td><a href="https://github.com/juniorterin/KOF-Final-Attack-4-3-patch">KOF Final Attack 4:3 patch</a></td>
+<td>Makes KOF Final Attack fit a 4:3 tube</td>
+</tr>
+<tr>
+<td><a href="https://www.fightcade.com">Fightcade 2</a></td>
+<td>Online arcade, downloaded by the Setup</td>
+</tr>
+<tr>
+<td><a href="https://github.com/fightcadeorg/fightcade-detectors">fightcade-detectors</a></td>
+<td>Round and match detectors used for the scores</td>
+</tr>
+<tr>
+<td><a href="https://www.winehq.org">Wine</a></td>
+<td>Windows games and Fightcade's emulators; Wine Staging from WineHQ</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Castro-Fidel/PortWINE">PortProton (PortWINE)</a></td>
+<td>Wine and Proton made for games, for the custom Windows games</td>
+</tr>
+<tr>
+<td><a href="https://github.com/doitsujin/dxvk">DXVK</a></td>
+<td>Direct3D 9 to 11 over Vulkan in the Windows games</td>
+</tr>
+<tr>
+<td><a href="https://github.com/HansKristian-Work/vkd3d-proton">VKD3D-Proton</a></td>
+<td>Direct3D 12 over Vulkan in the Windows games</td>
+</tr>
+<tr>
+<td><a href="https://store.steampowered.com">Steam</a></td>
+<td>Installed by the Setup (Extras)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher">Heroic Games Launcher</a></td>
+<td>GOG and Epic games, installed by the Setup (Extras)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="References-frontends">Frontends</h2>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>What FliperOS uses it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/oomek/attractplus">Attract-Mode Plus</a></td>
+<td>Frontend in the image (fliperos-attractplus package)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/zpaolo11x/Arcadeflow">Arcadeflow</a></td>
+<td>Attract-Mode Plus's default theme; its logo font draws the system logos</td>
+</tr>
+<tr>
+<td><a href="https://gitlab.com/es-de/emulationstation-de">ES-DE</a></td>
+<td>Optional frontend (fliperos-emulationstation package)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/mmatyas/pegasus-frontend">Pegasus</a></td>
+<td>Optional frontend (fliperos-pegasus package)</td>
+</tr>
+<tr>
+<td><a href="https://www.gnome-look.org/browse?cat=108&amp;ord=latest">Gnome-look</a></td>
+<td>Where the Setup finds more desktop themes</td>
+</tr>
+</tbody>
+</table>
+<h2 id="References-game-lists-art-bios-and-achievements">Game lists, art, BIOS and achievements</h2>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>What FliperOS uses it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://adb.arcadeitalia.net">Arcade Database</a></td>
+<td>Arcade information, screenshots, flyers, marquees and logos of the automatic scrape</td>
+</tr>
+<tr>
+<td><a href="https://github.com/libretro-thumbnails">libretro-thumbnails</a></td>
+<td>Console covers and screenshots</td>
+</tr>
+<tr>
+<td><a href="https://github.com/libretro/libretro-database">libretro-database</a></td>
+<td>No-Intro DATs that give console games their real names</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Gemba/skyscraper">Skyscraper</a></td>
+<td>The Setup's Scraper, built into the image</td>
+</tr>
+<tr>
+<td><a href="https://www.screenscraper.fr">ScreenScraper</a></td>
+<td>The Scraper's main source</td>
+</tr>
+<tr>
+<td><a href="https://www.progettosnaps.net">Progetto Snaps</a></td>
+<td>catver.ini, snapshots and the ROM Cleaner's categories</td>
+</tr>
+<tr>
+<td><a href="http://nplayers.arcadebelgium.be">nplayers.ini</a></td>
+<td>Number of players of each arcade game</td>
+</tr>
+<tr>
+<td><a href="https://www.waste.org/~winkles/ROMLister/">ROMLister</a></td>
+<td>The model for the ROM Cleaner</td>
+</tr>
+<tr>
+<td><a href="https://greatstoneex.github.io/hi2txt-doc/doc/index.html">hi2txt</a></td>
+<td>Reads the high scores for the marquee and the scoreboards</td>
+</tr>
+<tr>
+<td><a href="https://archive.org">Internet Archive</a></td>
+<td>Art packs (videos, wheels, snaps) and the Batocera v36 BIOS pack of the downloaders</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Abdess/retrobios">retrobios</a></td>
+<td>BIOS files checked by hash in Download BIOS</td>
+</tr>
+<tr>
+<td><a href="https://transmissionbt.com">Transmission</a></td>
+<td>The Downloader's torrent client</td>
+</tr>
+<tr>
+<td><a href="https://retroachievements.org">RetroAchievements</a></td>
+<td>Achievements in RetroArch and in the frontend</td>
+</tr>
+<tr>
+<td><a href="https://github.com/RetroAchievements/RALibretro">RALibretro (RAHasher)</a></td>
+<td>Hashes the games to find their achievements (fliperos-rahasher package)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/sanni/cartreader">Open Source Cartridge Reader</a></td>
+<td>Cartridge dumps over USB, with a FliperOS patch</td>
+</tr>
+<tr>
+<td><a href="https://github.com/arduino/arduino-cli">arduino-cli</a></td>
+<td>Builds the Cartridge Reader firmware</td>
+</tr>
+<tr>
+<td><a href="https://github.com/avrdudes/avrdude">AVRDUDE</a></td>
+<td>Flashes the Cartridge Reader (Arduino Mega)</td>
+</tr>
+<tr>
+<td><a href="https://packages.ubuntu.com/noble/cdrdao">cdrdao</a></td>
+<td>Disc dumps of the physical media</td>
+</tr>
+<tr>
+<td><a href="https://github.com/pinobatch/240p-test-mini">240p Test Suite</a></td>
+<td>Test ROMs that come with the system (NES, Game Boy, GBA)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/pinobatch/libbet">Libbet and the Magic Floor</a></td>
+<td>Free Game Boy game that comes with the system</td>
+</tr>
+<tr>
+<td><a href="https://github.com/pinobatch/thwaite-nes">Thwaite</a></td>
+<td>Free NES game that comes with the system</td>
+</tr>
+<tr>
+<td><a href="https://github.com/NovaSquirrel/NovaTheSquirrel">Nova the Squirrel</a></td>
+<td>Free NES game that comes with the system</td>
+</tr>
+<tr>
+<td><a href="https://github.com/AntonioND/ucity">µCity</a></td>
+<td>Free Game Boy Color game that comes with the system</td>
+</tr>
+</tbody>
+</table>
+<h2 id="References-controls-light-guns-and-outputs">Controls, light guns and outputs</h2>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>What FliperOS uses it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/beardypig/guncon2">guncon2</a></td>
+<td>The GunCon 2 driver (DKMS), with FliperOS patches</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Kimplul/hid-tmff2">hid-tmff2</a></td>
+<td>Force feedback of modern Thrustmaster wheels (optional)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/berarma/new-lg4ff">new-lg4ff</a></td>
+<td>Better force feedback for Logitech wheels (optional)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/AntiMicroX/antimicrox">AntiMicroX</a></td>
+<td>Joypad to keyboard and mouse on the desktop</td>
+</tr>
+<tr>
+<td><a href="https://packages.ubuntu.com/noble/qjoypad">QJoyPad</a></td>
+<td>Joypad to keyboard, as in GroovyArcade</td>
+</tr>
+<tr>
+<td><a href="https://packages.ubuntu.com/noble/joy2key">joy2key</a></td>
+<td>Joypad to keyboard in the console</td>
+</tr>
+<tr>
+<td><a href="https://www.bluez.org">BlueZ</a></td>
+<td>Bluetooth controllers</td>
+</tr>
+<tr>
+<td><a href="https://packages.ubuntu.com/noble/evtest">evtest</a></td>
+<td>Reads input devices for diagnostics</td>
+</tr>
+<tr>
+<td><a href="https://github.com/wertarbyte/triggerhappy">triggerhappy</a></td>
+<td>The power and volume buttons</td>
+</tr>
+<tr>
+<td><a href="https://github.com/SeongGino/QMamehook">QMamehook</a></td>
+<td>Game outputs to light guns and boards, built on install</td>
+</tr>
+<tr>
+<td><a href="https://hotr.6bolt.com">Hook Of The Reaper</a></td>
+<td>Game outputs to light guns, through Wine</td>
+</tr>
+<tr>
+<td><a href="https://github.com/meduzapat/LEDSpicer">LEDSpicer</a></td>
+<td>Button LEDs on the control panel, from its author's PPA</td>
+</tr>
+</tbody>
+</table>
+<h2 id="References-led-displays-and-marquees">LED displays and marquees</h2>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>What FliperOS uses it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://pixelcade.org">Pixelcade</a></td>
+<td>LED and LCD marquees</td>
+</tr>
+<tr>
+<td><a href="https://github.com/alinke/pixelcade-linux">pixelcade-linux</a></td>
+<td>Pixelcade's scripts and events</td>
+</tr>
+<tr>
+<td><a href="https://github.com/alinke/pixelcade-linux-builds">pixelcade-linux-builds</a></td>
+<td>Pixelcade's pixelweb, downloaded by the Setup</td>
+</tr>
+<tr>
+<td><a href="https://github.com/PPUC/ZeDMD">ZeDMD</a></td>
+<td>The open source LED DMD and its firmware</td>
+</tr>
+<tr>
+<td><a href="https://github.com/zesinger/ZeDMD_Updater2">ZeDMD Updater 2</a></td>
+<td>Firmware updates for the ZeDMD</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vpinball/libdmdutil">libdmdutil</a></td>
+<td>dmdserver, which drives the ZeDMD</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Byoyoyo/ArcadeDMD">ArcadeDMD</a></td>
+<td>Live score on the DMD</td>
+</tr>
+<tr>
+<td><a href="https://doflinx.github.io/docs/">DOFLinx</a></td>
+<td>Marquee effects during the game</td>
+</tr>
+<tr>
+<td><a href="https://github.com/DOFLinx/CurrentExecutable">DOFLinx/CurrentExecutable</a></td>
+<td>The Linux build of DOFLinx the Setup installs</td>
+</tr>
+<tr>
+<td><a href="https://openjdk.org">OpenJDK</a></td>
+<td>Runs hi2txt with the Pixelcade</td>
+</tr>
+</tbody>
+</table>
+<h2 id="References-network-web-panel-and-online">Network, web panel and online</h2>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>What FliperOS uses it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/AlexxIT/go2rtc">go2rtc</a></td>
+<td>WebRTC for the live screen in the web panel</td>
+</tr>
+<tr>
+<td><a href="https://xtermjs.org">xterm.js</a></td>
+<td>The web panel's terminal</td>
+</tr>
+<tr>
+<td><a href="https://codemirror.net">CodeMirror</a></td>
+<td>The code editor of the theme simulator</td>
+</tr>
+<tr>
+<td><a href="https://github.com/cloudflare/cloudflared">cloudflared</a></td>
+<td>Quick Tunnels for remote access, lab mode and the Matchmaker</td>
+</tr>
+<tr>
+<td><a href="https://developers.cloudflare.com/realtime/">Cloudflare Realtime</a></td>
+<td>TURN relay of the Matchmaker</td>
+</tr>
+<tr>
+<td><a href="https://www.samba.org">Samba</a></td>
+<td>The game folders shared on the network</td>
+</tr>
+<tr>
+<td><a href="https://avahi.org">Avahi</a></td>
+<td>fliperos.local on the network</td>
+</tr>
+<tr>
+<td><a href="https://networkmanager.dev">NetworkManager</a></td>
+<td>Wired and Wi-Fi networks</td>
+</tr>
+<tr>
+<td><a href="https://www.wireguard.com">WireGuard</a></td>
+<td>The Matchmaker tunnel between cabinets</td>
+</tr>
+<tr>
+<td><a href="https://www.openssh.com">OpenSSH</a></td>
+<td>Remote shell</td>
+</tr>
+<tr>
+<td><a href="https://rclone.org">rclone</a></td>
+<td>Cloud backup</td>
+</tr>
+<tr>
+<td><a href="https://developers.google.com/drive">Google Drive API</a></td>
+<td>Where the cloud backup goes</td>
+</tr>
+<tr>
+<td><a href="https://github.com/storaged-project/udisks">udisks</a></td>
+<td>Mounts external disks</td>
+</tr>
+<tr>
+<td><a href="https://fukuchi.org/works/qrencode/">qrencode</a></td>
+<td>QR codes on the screen (web panel, logins)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/python-websockets/websockets">websockets</a></td>
+<td>The Matchmaker server</td>
+</tr>
+<tr>
+<td><a href="https://cryptography.io">cryptography</a></td>
+<td>AES-GCM encryption of the Matchmaker, on the cabinet and the server</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Rapptz/discord.py">discord.py</a></td>
+<td>The Discord bot</td>
+</tr>
+<tr>
+<td><a href="https://github.com/LonamiWebs/Telethon">Telethon</a></td>
+<td>Posts custom games to the Telegram group</td>
+</tr>
+<tr>
+<td><a href="https://core.telegram.org/bots/api">Telegram Bot API</a></td>
+<td>The Telegram translator and package bots</td>
+</tr>
+<tr>
+<td><a href="https://workers.cloudflare.com">Cloudflare Workers</a></td>
+<td>The Telegram translator</td>
+</tr>
+</tbody>
+</table>
+<h2 id="References-desktop-and-look">Desktop and look</h2>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>What FliperOS uses it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://www.lxde.org">LXDE</a></td>
+<td>The desktop</td>
+</tr>
+<tr>
+<td><a href="http://openbox.org">Openbox</a></td>
+<td>The window manager</td>
+</tr>
+<tr>
+<td><a href="https://alacritty.org">Alacritty</a></td>
+<td>The terminal</td>
+</tr>
+<tr>
+<td><a href="https://www.falkon.org">Falkon</a></td>
+<td>The web browser</td>
+</tr>
+<tr>
+<td><a href="https://apps.gnome.org/Software/">GNOME Software</a></td>
+<td>The App Store</td>
+</tr>
+<tr>
+<td><a href="https://flathub.org">Flatpak and Flathub</a></td>
+<td>Apps of the App Store</td>
+</tr>
+<tr>
+<td><a href="https://launchpad.net/onboard">Onboard</a></td>
+<td>On-screen keyboard</td>
+</tr>
+<tr>
+<td><a href="https://github.com/espeak-ng/espeak-ng">eSpeak NG</a></td>
+<td>Speech</td>
+</tr>
+<tr>
+<td><a href="https://draculatheme.com">Dracula</a></td>
+<td>The colours of the whole system</td>
+</tr>
+<tr>
+<td><a href="https://github.com/dracula/gtk">dracula/gtk</a></td>
+<td>The GTK theme</td>
+</tr>
+<tr>
+<td><a href="https://github.com/dracula/zsh">dracula/zsh</a></td>
+<td>The shell theme</td>
+</tr>
+<tr>
+<td><a href="https://www.zsh.org">Zsh</a></td>
+<td>The shell</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ohmyzsh/ohmyzsh">Oh My Zsh</a></td>
+<td>The shell's setup</td>
+</tr>
+<tr>
+<td><a href="https://github.com/charmbracelet/gum">Gum</a></td>
+<td>The text menus of the Setup (fliperos-gum package, patched)</td>
+</tr>
+<tr>
+<td><a href="https://midnight-commander.org">Midnight Commander</a></td>
+<td>File manager in the console</td>
+</tr>
+<tr>
+<td><a href="https://htop.dev">htop</a></td>
+<td>Process viewer</td>
+</tr>
+</tbody>
+</table>
+<h2 id="References-libraries-of-the-setup-and-the-frontend">Libraries of the Setup and the frontend</h2>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>What FliperOS uses it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://www.python.org">Python</a></td>
+<td>The Setup, the frontend, the web panel and the tools</td>
+</tr>
+<tr>
+<td><a href="https://www.pygame.org">pygame</a></td>
+<td>The graphical Setup and the FliperOS frontend</td>
+</tr>
+<tr>
+<td><a href="https://python-pillow.org">Pillow</a></td>
+<td>Images: art, logos, DMD frames</td>
+</tr>
+<tr>
+<td><a href="https://numpy.org">NumPy</a></td>
+<td>Image work in the background and the tools</td>
+</tr>
+<tr>
+<td><a href="https://github.com/pyserial/pyserial">pySerial</a></td>
+<td>Serial port of the LED boards (Pixelcade, ArcadeDMD)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/python-xlib/python-xlib">python-xlib</a></td>
+<td>X11 from Python (desk pad)</td>
+</tr>
+<tr>
+<td><a href="https://pygobject.gnome.org">PyGObject</a></td>
+<td>GTK and AT-SPI from Python (desk pad)</td>
+</tr>
+<tr>
+<td><a href="https://www.riverbankcomputing.com/software/pyqt/">PyQt5 and Qt WebEngine</a></td>
+<td>The HTML themes' engine on the cabinet</td>
+</tr>
+<tr>
+<td><a href="https://www.qt.io">Qt</a></td>
+<td>Skyscraper, AntiMicroX and QMamehook</td>
+</tr>
+<tr>
+<td><a href="https://github.com/jordansissel/xdotool">xdotool</a></td>
+<td>Keys and windows in the X11 session</td>
+</tr>
+</tbody>
+</table>
+<h2 id="References-fonts-and-music">Fonts and music</h2>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>What FliperOS uses it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://fonts.google.com/specimen/Press+Start+2P">Press Start 2P</a></td>
+<td>The Setup's and the frontend's pixel font (SIL OFL)</td>
+</tr>
+<tr>
+<td><a href="https://dejavu-fonts.github.io">DejaVu</a></td>
+<td>Text cards in the frontend and on the DMD</td>
+</tr>
+<tr>
+<td><a href="https://github.com/JetBrains/JetBrainsMono">JetBrains Mono</a></td>
+<td>The terminal's font</td>
+</tr>
+<tr>
+<td><a href="https://pixabay.com/music/synthwave-retrowave-181955/">Retrowave, by BurtySounds</a></td>
+<td>Frontend music (Pixabay)</td>
+</tr>
+<tr>
+<td><a href="https://pixabay.com/music/drum-n-bass-information-flow-liquid-jungle-breakbeat-drum-and-bass-358432/">Information Flow, by Musinova</a></td>
+<td>Frontend music (Pixabay)</td>
+</tr>
+<tr>
+<td><a href="https://pixabay.com/music/rock-looking-for-a-way-back-1970s-glam-rock-355935/">Looking For A Way Back, by kaazoom</a></td>
+<td>Frontend music (Pixabay)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="References-diy-hardware">DIY hardware</h2>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>What FliperOS uses it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/OpenStickCommunity/GP2040-CE">GP2040-CE</a></td>
+<td>Controller firmware for Raspberry Pi Pico boards</td>
+</tr>
+<tr>
+<td><a href="https://github.com/MickGyver/DaemonBite-Arcade-Encoder">DaemonBite Arcade Encoder</a></td>
+<td>Low latency arcade encoder on an Arduino</td>
+</tr>
+<tr>
+<td><a href="https://github.com/MHeironimus/ArduinoJoystickLibrary">Arduino Joystick Library</a></td>
+<td>USB joypad on an Arduino</td>
+</tr>
+<tr>
+<td><a href="https://github.com/obdev/v-usb">V-USB</a></td>
+<td>USB on small AVR chips</td>
+</tr>
+<tr>
+<td><a href="https://github.com/TeamOpenFIRE/OpenFIRE-Firmware">OpenFIRE</a></td>
+<td>IR light gun firmware</td>
+</tr>
+<tr>
+<td><a href="https://github.com/samuelballantyne/IR-Light-Gun">IR-Light-Gun</a></td>
+<td>IR light gun project</td>
+</tr>
+<tr>
+<td><a href="https://github.com/jmtw000/Arcade-Spinner">Arcade Spinner</a></td>
+<td>Spinner on an Arduino</td>
+</tr>
+<tr>
+<td><a href="https://www.ultimarc.com/control-interfaces/j-pac-en/j-pac-jamma-interface/">J-PAC</a></td>
+<td>JAMMA interface</td>
+</tr>
+</tbody>
+</table>
+<h2 id="References-build-tests-and-the-website">Build, tests and the website</h2>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>What FliperOS uses it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://www.docker.com">Docker</a></td>
+<td>Builds the ISO, the packages and runs the tests</td>
+</tr>
+<tr>
+<td><a href="https://www.qemu.org">QEMU</a></td>
+<td>Boots the ISO in the tests</td>
+</tr>
+<tr>
+<td><a href="https://novnc.com">noVNC</a></td>
+<td>Shows the frontend emulator in the browser</td>
+</tr>
+<tr>
+<td><a href="https://imagemagick.org">ImageMagick</a></td>
+<td>Images in the build</td>
+</tr>
+<tr>
+<td><a href="https://go.dev">Go</a></td>
+<td>Builds Gum</td>
+</tr>
+<tr>
+<td><a href="https://github.com/websocket-client/websocket-client">websocket-client</a></td>
+<td>Drives the browser in the screenshot and video tools</td>
+</tr>
+<tr>
+<td><a href="https://github.com/features/actions">GitHub Actions</a></td>
+<td>Builds the ISO of each release</td>
+</tr>
+<tr>
+<td><a href="https://nextjs.org">Next.js</a></td>
+<td>This website</td>
+</tr>
+<tr>
+<td><a href="https://react.dev">React</a></td>
+<td>This website</td>
+</tr>
+<tr>
+<td><a href="https://tailwindcss.com">Tailwind CSS</a></td>
+<td>This website's styles</td>
+</tr>
+<tr>
+<td><a href="https://lucide.dev">Lucide</a></td>
+<td>This website's icons</td>
+</tr>
+<tr>
+<td><a href="https://www.typescriptlang.org">TypeScript</a></td>
+<td>This website</td>
+</tr>
+<tr>
+<td><a href="https://opengameart.org">OpenGameArt</a></td>
+<td>Music of the YouTube episodes</td>
+</tr>
+<tr>
+<td><a href="https://freemusicarchive.org">Free Music Archive</a></td>
+<td>Music of the YouTube episodes</td>
+</tr>
+<tr>
+<td><a href="https://etcher.balena.io">balenaEtcher</a></td>
+<td>Writes the ISO to a USB stick</td>
+</tr>
+</tbody>
+</table>
+<h2 id="References-projects-studied">Projects studied</h2>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>What FliperOS uses it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://gitlab.com/groovyarcade">GroovyArcade</a></td>
+<td>The 15 kHz arcade distro FliperOS takes its setup, kernel and video ideas from</td>
+</tr>
+<tr>
+<td><a href="https://gitlab.com/groovyarcade/support/-/wikis/home">GroovyArcade wiki</a></td>
+<td>Hardware reports, monitor definitions and video troubleshooting</td>
+</tr>
+<tr>
+<td><a href="https://gitlab.com/groovyarcade/tools/mamebench/">mamebench</a></td>
+<td>CPU benchmarks for MAME</td>
+</tr>
+<tr>
+<td><a href="http://geedorah.com/eiusdemmodi/forum/viewtopic.php?id=295">CRT_EmuDriver</a></td>
+<td>15 kHz drivers for Windows, the reference for the AMD cards</td>
+</tr>
+<tr>
+<td><a href="https://batocera.org">Batocera</a></td>
+<td>Its folder layout and BIOS list are read by FliperOS</td>
+</tr>
+<tr>
+<td><a href="https://github.com/libretro/Lakka-LibreELEC">Lakka</a></td>
+<td>Joypad and video handling, for comparison</td>
+</tr>
+<tr>
+<td><a href="https://github.com/trzy/Supermodel">Supermodel</a></td>
+<td>Model 3 emulator; its NVRAM format and link games were the reference</td>
+</tr>
+<tr>
+<td><a href="https://github.com/dmanlfc/sm2-emu">SM2-Emu</a></td>
+<td>Model 2 emulator, used before Keisho</td>
+</tr>
+<tr>
+<td><a href="https://github.com/TheArcadeStriker/flycast-wiki">Flycast wiki</a></td>
+<td>Naomi and Atomiswave settings</td>
+</tr>
+<tr>
+<td><a href="https://github.com/retronas/retronas">RetroNAS</a></td>
+<td>A NAS FliperOS opens as a network folder</td>
+</tr>
+</tbody>
+</table>
+<p>See also: <a href="#Sources">Sources</a>, <a href="#Packages">Packages</a>, <a href="#Architecture">Architecture</a>.</p></main><footer>Generated from README.md and docs/wiki by tools/render-docs.py.</footer></html>

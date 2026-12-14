@@ -98,6 +98,7 @@ const enUS = {
       install: 'Install & updates',
       controls: 'Controls & light gun',
       cards: 'Video cards',
+      references: 'References',
     },
     guide: 'Instruction guide',
     wiki: 'Project wiki',
@@ -496,6 +497,13 @@ const enUS = {
     backHome: 'Back to the home page',
     breadcrumb: 'Breadcrumb',
   },
+  references: {
+    search: 'Filter by name or use',
+    groups: 'Groups',
+    count: '{n} references',
+    empty: 'Nothing matches this filter.',
+    newTab: '(opens in a new tab)',
+  },
   pages: {
     frontend: {
       meta: {
@@ -795,6 +803,16 @@ const enUS = {
         { shot: '', title: 'Parallel port joysticks', text: 'Gamepad adapters, DB9 adapters and TurboGraFX, through the kernel’s own drivers: NES, SNES, Mega Drive, Saturn, Atari and more, up to seven joysticks. They also move the menus.', points: ['gamecon', 'db9', 'TurboGraFX'] },
         { shot: '', title: 'Controllers SDL doesn’t know', text: 'At boot FliperOS completes the mapping of arcade encoders and V-USB panels, so the D-pad moves the games and the extra buttons aren’t lost. RetroArch gets a profile for each one, with the buttons in panel order.', points: ['SDL', 'RetroArch profile'] },
       ],
+    },
+    references: {
+      meta: {
+        title: 'FliperOS references: every program, library and source it is built from',
+        description: 'The open source projects, libraries, drivers, emulators, data sources and fonts that FliperOS builds, installs, downloads or talks to, each with its link and what FliperOS uses it for.',
+      },
+      kicker: 'References',
+      title: 'Built on the work of many projects.',
+      intro: 'Everything FliperOS is made from, installs, downloads or talks to, from the kernel to the fonts, with a link to each project and what it does here. Thanks to everyone behind them.',
+      rows: [],
     },
     cards: {
       meta: {

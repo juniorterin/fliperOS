@@ -151,5 +151,6 @@ The Setup is **`fliperos-setup`**, written in Bash: a graphical carousel on the 
 | [Commands](Commands.md) | The `fliperos-*` commands for a terminal: launching, updates, games, controls, cloud, logs |
 | [Architecture](Architecture.md) | How `fliperos-setup` is organized, the other components (splash, network, diagnostics) and what each file in the repository is |
 | [Sources](Sources.md) | Where each part came from: GroovyArcade, Switchres and the other projects consulted |
+| [References](References.md) | A link to every program, library, driver, data source and font FliperOS uses, and what for |
 
 The pages of this wiki are kept in the repository, in [`docs/wiki`](https://github.com/juniorterin/fliperOS/tree/main/docs/wiki), and published here by `tools/wiki-publish.sh`: to fix a page, change the file there.

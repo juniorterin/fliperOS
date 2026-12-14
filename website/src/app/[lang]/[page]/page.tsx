@@ -17,6 +17,7 @@ import { OpenHardware } from '@/sections/OpenHardware';
 import { PageEnd } from '@/sections/PageEnd';
 import { PageHero } from '@/sections/PageHero';
 import { Pixelcade } from '@/sections/Pixelcade';
+import { References } from '@/sections/References';
 import { Requirements } from '@/sections/Requirements';
 import { Setup } from '@/sections/Setup';
 import { WebPanel } from '@/sections/WebPanel';
@@ -58,6 +59,7 @@ const SECTIONS: Record<PageSlug, ReactNode> = {
   install: null,
   controls: null,
   cards: null,
+  references: <References />,
 };
 
 async function resolve(params: PageProps<'/[lang]/[page]'>['params']) {
