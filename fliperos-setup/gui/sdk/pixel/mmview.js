@@ -982,16 +982,14 @@
   }
   MMV.draw_notice = draw_notice;
 
-  function draw_message(mm, ui) {
+  // mmview.draw_message: the screen before the room has no draw_top, so the
+  // notice is the slot's bar here (warn_of); elsewhere it comes through the
+  // slot's queue (view.js draw_slot); seen here, it does not come back there.
+  function draw_message(mm, ui, now) {
     const msg = mm.message;
     if (!msg || mm.abs_now > msg[1]) return;
-    const lines = wrap(msg[0], WW() - 40);
-    const w = Math.max(...lines.map(ln => W.width(ln))) + 16;
-    const h = 8 + 11 * lines.length;
-    const x = fl((WW() - w) / 2), y = HH() - h - 20;
-    W.block(ui, [x, y, w, h], T.BG_DEEP, T.PURPLE);
-    D.rect(ui, T.ORANGE, [x, y, w, h], 1);
-    lines.forEach((ln, i) => W.text(ui, ln, T.ORANGE, fl((WW() - W.width(ln)) / 2), y + 5 + i * 11));
+    (mm.slot_seen || (mm.slot_seen = {})).message = msg[0] + "|" + msg[1];
+    V.draw_radar_notice(mm, ui, V.warn_of(msg[0]), now);
   }
   MMV.draw_message = draw_message;
 
@@ -1590,7 +1588,6 @@
     }
     SCREENS[mm.screen](mm, ui, t);
     if (mm.card && mm.screen === "lobby") draw_card(mm, ui, t);
-    draw_message(mm, ui, t);
     if (waiting && !mm.shot) back.blit(waiting, [0, 0]);
     else back.blit(ui, [0, 0]);
     mm.last_screen = mm.keep_screen ? mm.keep_screen(back) : null;

@@ -15,9 +15,13 @@
 #   jogo; segurando START a linha enche e entra. Sem como entrar (o monitor na
 #   outra orientacao, a party cheia ou comecada, o jogo fora da lista), o
 #   motivo no lugar do HOLD START e nada de linha.
-# - "note": um aviso curto do frontend que antes era um toast (note_of):
-#   SONAR ON/OFF (o radar no circulo, girando ou parado) e TIME IS UP (a
-#   ficha, com o aro laranja). Sem START: some depois de NOTE_SECONDS.
+# - "note": um aviso curto do frontend (toast_of, warn_of): SONAR ON/OFF (o
+#   radar no circulo, girando ou parado), TIME IS UP (a ficha, com o aro
+#   laranja), qualquer outro say (o toast: o balao, com o aro da conquista, e
+#   so o texto, numa linha) e a caixa do Matchmaker (warn: o triangulo, com o
+#   aro laranja). Sem START: some depois de NOTE_SECONDS (ou do texto correr).
+#   No frontend todos passam pela vaga das notificacoes (slot_push/slot_head,
+#   feview.draw_slot): um de cada vez, na mesma posicao.
 # - "update": saiu um update do FliperOS com o Matchmaker num jogo (a espera ou
 #   a partida). No circulo a seta, com o aro laranja; em cima FliperOS UPDATE
 #   N IS OUT e AFTER THIS GAME, embaixo que o Matchmaker atualiza na volta.
@@ -297,9 +301,76 @@ NOTE_SECONDS = 3.0          # o minimo na tela (o toast era de 1,6 a 3 s: a barr
 
 
 def note_of(text):
-    """A barra de um texto do say, ou None (esse fica no toast)."""
+    """A barra de um texto de NOTES (com titulo e icone proprios), ou None."""
     n = NOTES.get(text)
     return {"kind": "note", "icon": n[0], "head": n[1], "text": n[2]} if n else None
+
+
+def toast_of(text):
+    """A barra de um say: a de NOTES, ou o toast (o balao e so o texto)."""
+    return note_of(text) or {"kind": "note", "icon": "toast", "head": "", "text": str(text)}
+
+
+def warn_of(text):
+    """A barra de um aviso do Matchmaker (warn: a party fechou, faltou a ROM...)."""
+    return {"kind": "note", "icon": "warn", "head": "", "text": str(text)}
+
+
+# ── A vaga das notificacoes: a fila ──
+# Um item e [o aviso, os segundos, desde quando esta na tela (None: esperando),
+# de onde veio]. Um aviso novo da mesma familia (o toast, o SONAR ON/OFF...)
+# toma o lugar do que ja estava na fila, mesmo o da tela (como o toast fazia);
+# os outros esperam a vez.
+def _family(spec):
+    return str(spec.get("icon") or spec.get("kind") or "").replace("_off", "")
+
+
+def slot_push(queue, spec, seconds, origin=None):
+    item = [spec, seconds, None, origin]
+    for i, old in enumerate(queue):
+        if _family(old[0]) == _family(spec):
+            queue[i] = item
+            return item
+    queue.append(item)
+    return item
+
+
+def slot_head(queue, now):
+    """O item da vez (o que esta na tela ou o proximo), tirando os que acabaram."""
+    while queue and queue[0][2] is not None and now - queue[0][2] >= queue[0][1]:
+        queue.pop(0)
+    return queue[0] if queue else None
+
+
+def line_room(W, H, t):
+    """A largura do texto na barra (o quadro inteiro, sem a barra baixa)."""
+    return W - 2 * min(t.SAFE_X, W // 20) - 36
+
+
+def hold_seconds(seconds, travel):
+    """O tempo de um aviso cujo texto passa travel px da barra: o bastante
+    para ele correr ate o fim (parado, correndo, parado)."""
+    return seconds if travel <= 0 else max(seconds, 2 * SCROLL_HOLD + travel / SCROLL_SPEED)
+
+
+# Os icones do toast e do aviso, em pixel (o do aviso e o do OSD, config/fliperos-osd).
+TOAST_ICON = (".###########.", "#############", "#############", "###.##.##.###", "#############",
+              "#############", ".###########.", "...###.......", "...##........", "...#.........")
+MINI_TOAST = (".#####.", "#######", "#.#.#.#", "#######", ".#####.", ".##....", ".#.....")
+WARN_ICON = (".......OO.......", ".......OO.......", "......OOOO......", "......OFFO......",
+             ".....OOFFOO.....", ".....OOFFOO.....", "....OOOFFOOO....", "....OOOFFOOO....",
+             "...OOOOFFOOOO...", "...OOOOOOOOOO...", "..OOOOOFFOOOOO..", "..OOOOOFFOOOOO..",
+             ".OOOOOOOOOOOOOO.", ".OOOOOOOOOOOOOO.")
+MINI_WARN = ("...OO...", "...OO...", "..OFFO..", "..OFFO..", ".OOFFOO.", ".OOOOOO.", "OOOFFOOO", "OOOOOOOO")
+
+
+def pixels(surface, rows, cx, cy, colors):
+    """Um icone de pixel (rows) com o centro em (cx, cy)."""
+    ox, oy = cx - len(rows[0]) // 2, cy - len(rows) // 2
+    for j, row in enumerate(rows):
+        for i, c in enumerate(row):
+            if c != ".":
+                surface.fill(colors[c] + (255,), (ox + i, oy + j, 1, 1))
 
 
 def update_state(need, since=None):
@@ -504,8 +575,9 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
         line.blit(img, (x, 0))
         x += img.get_width()
     # O que nao cabe corre (nunca cortado): parado SCROLL_HOLD s, ate o fim,
-    # parado, e volta.
-    surface.blit(line, (tx - scroll_offset(line.get_width() - aw, now), y0 + (8 if small else 12)))
+    # parado, e volta. Sem titulo (o toast, o aviso), a linha fica no meio.
+    ly = (height - line.get_height()) // 2 if note and not head else (8 if small else 12)
+    surface.blit(line, (tx - scroll_offset(line.get_width() - aw, now), y0 + ly))
     if not wait and not update and not note and not why:
         # A linha de START: enche da esquerda enquanto se segura.
         ly = y0 + height - 3
@@ -525,6 +597,8 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
             color = t.GREEN if behind < 40 else RADAR[2]
         elif note and icon == "sonar_off":
             color = t.COMMENT
+        elif note and icon == "toast":
+            color = ring_color(t, behind)
         elif update or note:
             color = t.ORANGE if behind < 40 else _fade(t.ORANGE, t.BG_DEEP, 0.4)
         else:
@@ -534,6 +608,10 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
         radar(pg, surface, round(cx), round(cy), 5 if small else 8, now * 2 * math.pi / RADAR_PERIOD)
     elif note and icon == "sonar_off":
         radar(pg, surface, round(cx), round(cy), 5 if small else 8, 0.0)     # (parado: nenhum ponto aceso)
+    elif note and icon == "toast":
+        pixels(surface, MINI_TOAST if small else TOAST_ICON, round(cx), round(cy), {"#": t.PINK})
+    elif note and icon == "warn":
+        pixels(surface, MINI_WARN if small else WARN_ICON, round(cx), round(cy), {"O": t.ORANGE, "F": t.FG})
     elif note:
         coin(pg, surface, round(cx), round(cy), t.YELLOW, t.BG_DEEP)
     elif update:

@@ -616,7 +616,6 @@ class Frontend:
         self.letter = None        # (letra, ate quando aparece)
         self.letter_mode = None
         self.toast = None
-        self.note = None           # a nota curta na barra das notificacoes (say, onlinebar.NOTES)
         self.repeat = {}           # acao -> proxima repeticao
         self.acc = 0.0
         self.media = {}            # (caminho, w, h, modo) -> surface
@@ -1403,13 +1402,10 @@ class Frontend:
             return on
 
     def say(self, text, seconds=1.6):
-        """O toast no alto; os textos de onlinebar.NOTES (SONAR ON/OFF, TIME IS
-        UP) vem na barra das notificacoes (self.note), como os avisos."""
-        import onlinebar
-        spec = onlinebar.note_of(text)
-        if spec is not None:
-            self.note = (spec, time.monotonic() + max(seconds, onlinebar.NOTE_SECONDS))
-            return
+        """Um aviso curto (o toast: o texto e ate quando). Ele aparece na vaga
+        das notificacoes (feview.draw_slot), na fila com a musica e os outros
+        avisos; os textos de onlinebar.NOTES (SONAR ON/OFF, TIME IS UP) com
+        titulo e icone proprios."""
         self.toast = (text, time.monotonic() + seconds)
 
     # ── O modo comercial ──
@@ -3602,8 +3598,9 @@ class Frontend:
             argv = self.menu_argv(argv)
         # O SONAR so aparece na OSD (e o CPS-2 Recomp so espera desafiantes) num
         # jogo que joga online: antes de ele abrir, o status diz se este joga.
-        if self.radar is not None:
-            self.radar.set_game(bool(game) and self.radar_capable(game))
+        sonar = getattr(self, "radar", None)
+        if sonar is not None:
+            sonar.set_game(bool(game) and self.radar_capable(game))
         try:
             env = game_env()
             if game:
@@ -3654,8 +3651,8 @@ class Frontend:
                     pass
             if radar is not None:
                 self.radar_game_end(radar)
-            if self.radar is not None:
-                self.radar.set_game(False)
+            if sonar is not None:
+                sonar.set_game(False)
         return "TIME IS UP - INSERT COIN" if state.get("time") else None
 
     # ── O radar online (gui/feradar.py) ──

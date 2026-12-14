@@ -3223,11 +3223,9 @@ class Matchmaker(fefront.Frontend):
             self.mmv.draw(self, now)
         else:
             self.view.draw(self, now)
-            if self.card is not None or self.message:
+            if self.card is not None:
                 top = self.pg.Surface((self.T.WIDTH, self.T.HEIGHT), self.pg.SRCALPHA)
-                if self.card is not None:
-                    self.mmv.draw_card(self, top, now - self.start)
-                self.mmv.draw_message(self, top, now - self.start)
+                self.mmv.draw_card(self, top, now - self.start)
                 self.back.blit(top, (0, 0))
             if self.card_wait is not None:
                 self.mmv.W.hourglass(self.back, now - self.card_wait["since"])   # (o cartao vem com tudo)

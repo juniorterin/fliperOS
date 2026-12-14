@@ -118,10 +118,9 @@
       tiles.push({ kind: "more", label: "MORE" });
       return tiles;
     },
-    // (the texts of onlinebar.NOTES, SONAR ON/OFF and TIME IS UP, come in the notification bar)
+    // (it comes in the notification slot's queue, view.js draw_slot: one notice at a
+    // time with the music, at the bottom; SONAR ON/OFF and TIME IS UP with their own icon)
     say(text, seconds) {
-      const spec = V.note_of(text);
-      if (spec) { this.note = [spec, this.clock() + Math.max(seconds || 1.6, V.NOTE_SECONDS)]; return; }
       this.toast = [text, this.clock() + (seconds || 1.6)];
     },
     // The link, the party and the physical media (fliperos.link, fliperos.media,
@@ -1235,7 +1234,7 @@
 
   // ── The loop ──
   // The notices over the SDK's menu (the classic one draws them after its overlays).
-  function overMenu(surf) { V.toast_over(fe, surf, fe.clock()); V.note_over(fe, surf, fe.clock()); }
+  function overMenu(surf) { V.note_over(fe, surf, fe.clock()); }
 
   // (SETTLE_DT: no hitch; a heavy background, as the fire, draws at 25 ms a frame)
   const SETTLE_FRAMES = 20, SETTLE_MIN = 0.8, SETTLE_MAX = 5, SETTLE_DT = 0.04;

@@ -5905,9 +5905,13 @@ def draw_sndpick(fe, ui, now):
 MUSIC_SECONDS, MUSIC_ENTER, MUSIC_LEAVE, MUSIC_RING = 5.0, 0.45, 0.3, 1.1
 MUSIC_HOLD_START, MUSIC_HOLD_END = 1.0, 0.7
 # O nome que nao cabe corre a MUSIC_SPEED pixels por segundo, e a barra fica o
-# tempo que ele leva (ate MUSIC_MAX_SECONDS). A margem de cada lado, alem da area
-# segura da tela, e de MUSIC_MARGIN pixels.
-MUSIC_SPEED, MUSIC_MAX_SECONDS, MUSIC_MARGIN = 34.0, 16.0, 4
+# tempo que ele leva (ate MUSIC_MAX_SECONDS). Ela ocupa a vaga das
+# notificacoes (slot_y): a mesma da barra dos avisos (onlinebar.draw).
+MUSIC_SPEED, MUSIC_MAX_SECONDS = 34.0, 16.0
+# A barra da musica so entra com a vaga livre (sem janela nem aviso) ha
+# SLOT_SETTLE s: o aviso que um botao manda (o SONAR ON do YES da pergunta)
+# chega um instante depois da janela fechar, e a barra nao pisca antes dele.
+SLOT_SETTLE = 1.0
 MUSIC_NOTE = (
     "................", "................", "........KKKK....", "........KKKKK...",
     "........K..KKK..", "........K...KK..", "........K.......", "........K.......",
@@ -5947,12 +5951,19 @@ def ring_pixels(r):
     return _ring_cache[r]
 
 
+def slot_y():
+    """O alto da vaga das notificacoes: embaixo, na area segura, onde a barra
+    dos avisos fica (onlinebar.draw sem y). A musica e os avisos dividem
+    esta vaga, um de cada vez (draw_top)."""
+    return HH - min(T.SAFE_Y, HH // 24) - 24
+
+
 def music_metrics():
     """A geometria da barra: altura, raio do circulo, as margens e a largura do
-    texto. A barra fica dentro da area segura da tela (T.SAFE_X) mais uns
-    pixels: o tubo corta a borda, e a barra nao pode encostar nela."""
+    texto. A barra comeca e termina onde a dos avisos (onlinebar.draw): dentro
+    da area segura da tela, que o tubo corta a borda."""
     h, r = 24, 12
-    x0 = T.SAFE_X + MUSIC_MARGIN
+    x0 = min(T.SAFE_X, WW // 20)
     right_full = WW - x0
     cx = x0 + r
     tx = cx + r + 6
@@ -6664,15 +6675,6 @@ def draw_letter(ui, letter):
     ui.blit(big, (lx, ly))
 
 
-def draw_toast(ui, text):
-    # No alto, debaixo do titulo: embaixo ficam as informacoes e os botoes.
-    w = W.width(text) + 16
-    x, y = (WW - w) // 2, 30
-    W.block(ui, (x, y, w, 16), T.BG_DEEP, T.PURPLE)
-    pygame.draw.rect(ui, T.PINK, (x, y, w, 16), 1)
-    W.text(ui, text, T.FG, x + 8, y + 4)
-
-
 def bell_icon(ui, cx, cy, c):
     """O sininho de 12x12 com o centro em (cx, cy)."""
     pygame.draw.rect(ui, c, (cx - 1, cy - 6, 2, 2))
@@ -7160,6 +7162,104 @@ def draw(fe, now):
     tv_power_on(fe, back, now)
 
 
+def slot_adopt(fe):
+    """A fila da vaga (fe.slot), com os avisos novos: o say (fe.toast, o
+    texto e ate quando) e a caixa do Matchmaker (fe.message). Eles entram na
+    fila com o tempo que tinham (NOTE_SECONDS no minimo), contado so quando
+    aparecem; um aviso apagado (None) sai da fila."""
+    import onlinebar
+    queue = getattr(fe, "slot", None)
+    if queue is None:
+        queue = fe.slot = []
+    seen = getattr(fe, "slot_seen", None)
+    if seen is None:
+        seen = fe.slot_seen = {}
+    clock = time.monotonic()
+    for attr, make in (("toast", onlinebar.toast_of), ("message", onlinebar.warn_of)):
+        v = getattr(fe, attr, None)
+        if v is seen.get(attr):
+            continue
+        seen[attr] = v
+        if v is None:
+            queue[:] = [item for item in queue if item[3] != attr]
+            continue
+        left = v[1] - clock
+        if left > 0:
+            onlinebar.slot_push(queue, make(v[0]), max(left, onlinebar.NOTE_SECONDS), attr)
+    return queue
+
+
+def slot_shown(item, clock):
+    """O item entra na tela: o relogio dele comeca, e o texto que nao cabe
+    ganha o tempo de correr ate o fim."""
+    import onlinebar
+    if item[2] is None:
+        item[2] = clock
+        travel = T.font().size(str(item[0].get("text") or ""))[0] - onlinebar.line_room(WW, HH, T)
+        item[1] = onlinebar.hold_seconds(item[1], travel)
+    return clock - item[2]
+
+
+def draw_slot(fe, back, now, o):
+    """A vaga das notificacoes: uma so, embaixo (slot_y), com fila; nunca duas
+    barras uma por cima da outra. Os avisos vem primeiro, um de cada vez: os
+    da fila (slot_adopt: o say, que antes era o toast no alto, com as notas de
+    onlinebar.NOTES, e a caixa do Matchmaker), por cima de qualquer janela, e
+    depois o do SONAR e o da party de outro gabinete da rede local (lan_spec,
+    que espera o do SONAR). A barra da musica (NOW PLAYING) espera eles e as
+    janelas; chegando um aviso com ela na tela, ela sai (MUSIC_LEAVE), o aviso
+    entra e ela volta inteira quando ele sai."""
+    import onlinebar
+    clock = time.monotonic()        # (o now de um quadro depois de um jogo e o de antes dele)
+    item = onlinebar.slot_head(slot_adopt(fe), clock)
+    spec = item[0] if item else None
+    if not spec and hasattr(fe, "radar_spec"):
+        spec = fe.radar_spec()
+    if not spec and hasattr(fe, "lan_spec"):
+        spec = fe.lan_spec()
+    busy = bool(spec)
+    playing = getattr(fe, "nowplaying", None)
+    quiet = getattr(fe, "music_bar_quiet", None)
+    if playing and quiet is not None and quiet():
+        # O Matchmaker nas telas grandes dele (DUEL!, o 3 2 1...): a barra
+        # nao aparece, nem a que ja estava na tela.
+        playing = None
+    on_air = False
+    if playing and playing[1] is not None:
+        seconds = music_seconds(playing[0])
+        age = now - playing[1]
+        if age < seconds + MUSIC_LEAVE:
+            on_air = True
+            if busy and age < seconds:
+                # Um aviso chegou: a barra sai ja, e a faixa volta para a fila.
+                playing = fe.nowplaying = (playing[0], now - seconds)
+                fe.music_again = playing[0]
+        elif getattr(fe, "music_again", None) == playing[0]:
+            playing = fe.nowplaying = (playing[0], None)
+            fe.music_again = None
+    if spec and not on_air:
+        # Um aviso da fila anima (o aro, o texto correndo) do quadro em que entrou.
+        age = slot_shown(item, clock) if item is not None and spec is item[0] else now
+        top = pygame.Surface((WW, HH), pygame.SRCALPHA)
+        draw_radar_notice(fe, top, spec, age)
+        back.blit(top, (0, 0))
+    if o or busy:
+        fe.slot_busy_at = clock
+    if playing and playing[1] is None:
+        if o or busy or clock - getattr(fe, "slot_busy_at", -SLOT_SETTLE) < SLOT_SETTLE:
+            # Com o guia, um dialogo ou um aviso na tela a barra espera: ela
+            # aparece (e comeca a contar) so SLOT_SETTLE s depois que tudo sai.
+            playing = None
+        else:
+            # A barra conta daqui, do primeiro quadro que a mostra, e depois do que
+            # este quadro leu: o primeiro depois de um jogo e lento e nao gasta a barra.
+            playing = fe.nowplaying = (playing[0], time.monotonic())
+    if playing and now - playing[1] < music_seconds(playing[0]) + MUSIC_LEAVE:
+        top = pygame.Surface((WW, HH), pygame.SRCALPHA)
+        draw_music_bar(top, playing[0], max(0.0, now - playing[1]), slot_y())
+        back.blit(top, (0, 0))
+
+
 def draw_top(fe, back, now, t):
     """O que fica por cima da tela, em back: a letra do modo letra, a tira
     dos sistemas, o menu aberto (o Tab, o guia, os filtros...), o aviso, a
@@ -7265,44 +7365,6 @@ def draw_top(fe, back, now, t):
             guide_build(fe, back, top, age)
         else:
             back.blit(top, (0, 0))
-    if fe.toast and now < fe.toast[1]:
-        top = pygame.Surface((WW, HH), pygame.SRCALPHA)
-        draw_toast(top, fe.toast[0])
-        back.blit(top, (0, 0))
-    # Os avisos: a barra das notificacoes (onlinebar, a da conquista do
-    # RetroAchievements). O do SONAR vem primeiro; o da party de outro
-    # gabinete da rede local (lan_spec) espera ele sair.
-    # A nota curta (um say de onlinebar.NOTES: SONAR ON/OFF, TIME IS UP) vem
-    # na frente, por cima de qualquer janela, como o toast; os avisos voltam
-    # quando ela sai.
-    note = getattr(fe, "note", None)
-    radar_spec = note[0] if note and now < note[1] else None
-    if not radar_spec:
-        radar_spec = fe.radar_spec() if hasattr(fe, "radar_spec") else None
-    if not radar_spec and hasattr(fe, "lan_spec"):
-        radar_spec = fe.lan_spec()
-    if radar_spec:
-        top = pygame.Surface((WW, HH), pygame.SRCALPHA)
-        draw_radar_notice(fe, top, radar_spec, now)
-        back.blit(top, (0, 0))
-    playing = getattr(fe, "nowplaying", None)
-    quiet = getattr(fe, "music_bar_quiet", None)
-    if playing and quiet is not None and quiet():
-        # O Matchmaker nas telas grandes dele (DUEL!, o 3 2 1...): a barra
-        # nao aparece, nem a que ja estava na tela.
-        playing = None
-    if playing and playing[1] is None:
-        if o or radar_spec:
-            # Com o guia ou um dialogo na tela a barra espera: ela aparece
-            # (e comeca a contar) so depois que tudo fecha.
-            playing = None
-        else:
-            # A barra conta daqui, do primeiro quadro que a mostra, e depois do que
-            # este quadro leu: o primeiro depois de um jogo e lento e nao gasta a barra.
-            playing = fe.nowplaying = (playing[0], time.monotonic())
-    if playing and now - playing[1] < music_seconds(playing[0]) + MUSIC_LEAVE:
-        top = pygame.Surface((WW, HH), pygame.SRCALPHA)
-        draw_music_bar(top, playing[0], max(0.0, now - playing[1]), HH - 50)
-        back.blit(top, (0, 0))
+    draw_slot(fe, back, now, o)
     if o == "popup":
         popup_tvoff(fe, back, now)     # o PLAY apertado: a tela desliga como uma TV (por ultimo)

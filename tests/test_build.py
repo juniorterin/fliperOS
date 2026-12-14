@@ -32859,7 +32859,8 @@ class OsdTests(unittest.TestCase):
         # O aviso da party de outro gabinete da rede local (o sininho), com e sem como entrar.
         local = onlinebar.local_state('p3', True, 'SALA', "Street Fighter II': Champion Edition", 0.5, since=0)
         other = onlinebar.local_state('p4', False, 'GARAGEM', 'Daytona USA', 0.5, since=0, why='VERTICAL MONITOR')
-        notes = [onlinebar.note_of(text) for text in onlinebar.NOTES]
+        notes = [onlinebar.note_of(text) for text in onlinebar.NOTES] + [
+            onlinebar.toast_of('ADDED TO FAVOURITES'), onlinebar.warn_of('NEEDS THE ROM (NOT THROUGH THE RELAY)')]
         self.assertEqual((join['head'], party['head']), ('DUEL IN A FAVOURITE', 'PARTY IN A FAVOURITE'))
         self.assertEqual((local['head'], other['head'], other['fill'], other['held']), ('LOCAL PARTY', 'LOCAL LINK', 0.0, None))
         try:
@@ -36122,7 +36123,7 @@ class FesoundTests(unittest.TestCase):
             end = feview.music_seconds(title)
             for age in (0.1, 0.3, 0.6, 1.0, 2.5, end - 0.2, end + 0.1, end + 0.25):
                 surface = pygame.Surface((feview.WW, feview.HH), pygame.SRCALPHA)
-                feview.draw_music_bar(surface, title, age, feview.HH - 50)
+                feview.draw_music_bar(surface, title, age, feview.slot_y())
                 box = surface.get_bounding_rect()
                 if box.width:
                     self.assertGreaterEqual(box.left, theme.SAFE_X, (title, age))
@@ -36130,7 +36131,7 @@ class FesoundTests(unittest.TestCase):
 
         def title_row(title, age):
             surface = pygame.Surface((feview.WW, feview.HH), pygame.SRCALPHA)
-            y = feview.HH - 50
+            y = feview.slot_y()
             feview.draw_music_bar(surface, title, age, y)
             _, _, _, _, tx, aw = feview.music_metrics()
             return pygame.image.tostring(surface.subsurface((tx, y + 11, aw, 9)), 'RGBA')
@@ -36142,7 +36143,7 @@ class FesoundTests(unittest.TestCase):
         # Um nome menor que a barra a faz diminuir: ela termina logo depois dele; o comprido, na margem.
         def right_edge(title):
             surface = pygame.Surface((feview.WW, feview.HH), pygame.SRCALPHA)
-            feview.draw_music_bar(surface, title, 2.5, feview.HH - 50)
+            feview.draw_music_bar(surface, title, 2.5, feview.slot_y())
             return surface.get_bounding_rect().right
         self.assertLess(right_edge(short), right_edge(long_) - 60)
         self.assertEqual(right_edge(long_), feview.music_right(long_))
@@ -36151,6 +36152,81 @@ class FesoundTests(unittest.TestCase):
         # O nome cabe inteiro na barra que diminuiu (a largura do texto mais a folga das duas pontas).
         _, _, _, _, tx, _ = feview.music_metrics()
         self.assertGreaterEqual(feview.music_right(short) - tx, feview.W.width(short.upper()) + 6)
+
+    @unittest.skipUnless(importlib.util.find_spec('pygame'), 'sem o pygame')
+    def test_the_music_and_the_notices_share_one_slot_in_turn(self):
+        # A vaga das notificacoes e uma so (feview.slot_y, a da barra dos avisos) e tem fila: a
+        # barra da musica e um aviso nunca ficam um por cima do outro, no classico e no HTML.
+        os.environ['SDL_VIDEODRIVER'] = 'dummy'
+        os.environ['PYGAME_HIDE_SUPPORT_PROMPT'] = '1'
+        import time
+        import types
+        import pygame
+        pygame.font.init()
+        import feview
+        import onlinebar
+        WW, HH = feview.WW, feview.HH
+        title = 'Neon Drive'
+        seconds = feview.music_seconds(title)
+        note = onlinebar.note_of('SONAR ON')
+
+        def box(draw):
+            surface = pygame.Surface((WW, HH), pygame.SRCALPHA)
+            draw(surface)
+            return surface.get_bounding_rect()
+        music = box(lambda s: feview.draw_music_bar(s, title, 2.0, feview.slot_y()))
+        notice = box(lambda s: feview.draw_radar_notice(None, s, note, 1.0))
+        self.assertEqual((music.left, music.top, music.bottom), (notice.left, notice.top, notice.bottom))
+
+        back = pygame.Surface((WW, HH))
+        base = time.monotonic()
+        fe = types.SimpleNamespace(nowplaying=(title, base - 1.0), toast=None)
+        # Um say chega com a barra da musica na tela: a barra sai ja e a faixa volta para a fila;
+        # o aviso espera (o relogio dele nao anda).
+        fe.toast = ('SONAR ON', time.monotonic() + 2)
+        feview.draw_slot(fe, back, base, None)
+        self.assertEqual((fe.nowplaying, fe.music_again), ((title, base - seconds), title))
+        self.assertEqual((fe.slot[0][0], fe.slot[0][1], fe.slot[0][2]), (note, onlinebar.NOTE_SECONDS, None))
+        # A caixa do Matchmaker chega: espera a vez atras dele, na mesma fila.
+        fe.message = ('THE PARTY IS OVER', time.monotonic() + 3)
+        # A barra saiu: o aviso entra (e comeca a contar), a musica espera nele.
+        feview.draw_slot(fe, back, base + feview.MUSIC_LEAVE + 0.01, None)
+        self.assertEqual(fe.nowplaying, (title, None))
+        self.assertIsNotNone(fe.slot[0][2])
+        self.assertEqual([item[0]['icon'] for item in fe.slot], ['sonar', 'warn'])
+        # Um say novo da mesma familia toma o lugar do que esta na tela (SONAR OFF no do SONAR ON).
+        fe.toast = ('SONAR OFF', time.monotonic() + 2)
+        feview.draw_slot(fe, back, base + 1, None)
+        self.assertEqual([item[0]['icon'] for item in fe.slot], ['sonar_off', 'warn'])
+        # Os avisos saem um de cada vez; depois a barra da musica volta inteira.
+        fe.slot[0][2] -= 10
+        feview.draw_slot(fe, back, base + 2, None)
+        self.assertEqual([item[0]['icon'] for item in fe.slot], ['warn'])
+        self.assertIsNone(fe.nowplaying[1])
+        fe.slot[0][2] -= 10
+        feview.draw_slot(fe, back, base + 3, None)
+        self.assertEqual(fe.slot, [])
+        self.assertIsNone(fe.nowplaying[1])           # (a vaga acabou de ficar livre: SLOT_SETTLE)
+        fe.slot_busy_at -= feview.SLOT_SETTLE
+        feview.draw_slot(fe, back, base + 3, None)
+        self.assertIsNotNone(fe.nowplaying[1])
+        # Um texto que nao cabe ganha o tempo de correr ate o fim.
+        fe.toast = ('COULD NOT JOIN: THE OTHER CABINET HAS ANOTHER VERSION OF THE GAME', time.monotonic() + 1.6)
+        fe.nowplaying = None
+        feview.draw_slot(fe, back, base + 4, None)
+        self.assertGreater(fe.slot[0][1], onlinebar.NOTE_SECONDS)
+        # O HTML (sdk/pixel/view.js) tem a mesma vaga e a mesma fila; o say dos dois temas e o toast.
+        gui = ROOT / 'fliperos-setup/gui'
+        view = (gui / 'sdk/pixel/view.js').read_text(encoding='utf-8')
+        self.assertIn('const slot_y = () => HH() - Math.min(T.SAFE_Y, Math.floor(HH() / 24)) - 24;', view)
+        self.assertIn('draw_slot(fe, back, now, covered);', view)
+        self.assertIn('draw_music_bar(top, playing[0], Math.max(0, now - playing[1]), slot_y());', view)
+        self.assertIn('const item = slot_head(slot_adopt(fe, now), now);', view)
+        self.assertIn('const SLOT_SETTLE = %s;' % feview.SLOT_SETTLE, view)
+        self.assertNotIn('toast_over', view)
+        for part in ('themes/fliperos/frontend/app.js', 'themes/fliperos/matchmaker/mm.js'):
+            self.assertIn('this.toast = [text, this.clock() + (seconds || 1.6)];',
+                          (gui / part).read_text(encoding='utf-8'), part)
 
     def test_the_preview_picture_waits_for_the_late_sound(self):
         # O som do video de preview passa pela fila do ALSA (~320 ms com o Live screen sound) e chega

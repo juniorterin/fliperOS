@@ -2145,7 +2145,11 @@
 
   // ── The music bar ("NOW PLAYING") ──
   const MUSIC_SECONDS = 5.0, MUSIC_ENTER = 0.45, MUSIC_LEAVE = 0.3, MUSIC_RING = 1.1;
-  const MUSIC_HOLD_START = 1.0, MUSIC_HOLD_END = 0.7, MUSIC_SPEED = 34.0, MUSIC_MAX_SECONDS = 16.0, MUSIC_MARGIN = 4;
+  const MUSIC_HOLD_START = 1.0, MUSIC_HOLD_END = 0.7, MUSIC_SPEED = 34.0, MUSIC_MAX_SECONDS = 16.0;
+  // feview.SLOT_SETTLE: the music bar comes in only with the slot free (no window,
+  // no notice) for this long: a notice a button sends (the SONAR question's YES:
+  // SONAR ON) arrives a moment after the window closes, and the bar does not flash before it.
+  const SLOT_SETTLE = 1.0;
   V.MUSIC_LEAVE = MUSIC_LEAVE;
   const MUSIC_NOTE = ["................", "................", "........KKKK....", "........KKKKK...",
     "........K..KKK..", "........K...KK..", "........K.......", "........K.......",
@@ -2173,8 +2177,12 @@
     return ringCache.get(r);
   }
 
+  // The notification slot (feview.slot_y): at the bottom, in the safe area, where
+  // the notice bar sits (onlinebar); the music and the notices share it, one at a time.
+  const slot_y = () => HH() - Math.min(T.SAFE_Y, Math.floor(HH() / 24)) - 24;
+  // The bar starts and ends where the notice bar does (onlinebar).
   function music_metrics() {
-    const h = 24, r = 12, x0 = T.SAFE_X + MUSIC_MARGIN, rightFull = WW() - x0, cx = x0 + r, tx = cx + r + 6;
+    const h = 24, r = 12, x0 = Math.min(T.SAFE_X, Math.floor(WW() / 20)), rightFull = WW() - x0, cx = x0 + r, tx = cx + r + 6;
     return [h, r, rightFull, cx, tx, rightFull - 6 - tx];
   }
   const music_right = title => { const [, , rf, , tx] = music_metrics(); return Math.min(rf, tx + Math.max(W.width(title.toUpperCase()) + 1, tiny.width("NOW PLAYING")) + 6); };
@@ -2227,21 +2235,10 @@
     }));
   }
 
-  // The notice on top of everything drawn so far (as the classic one, after its overlays).
-  function toast_over(fe, back, now) {
-    if (!(fe.toast && now < fe.toast[1])) return;
-    const top = fe.top_layer;
-    top.fill([0, 0, 0, 0]);
-    draw_toast(top, fe.toast[0]);
-    back.blit(top, [0, 0]);
-  }
-
+  // A say's bar in the notification slot (onlinebar.toast_of), for the SDK's
+  // menu when it shows its own toast.
   function draw_toast(ui, text) {
-    const w = W.width(text) + 16;
-    const x = (WW() - w) >> 1, y = 30;
-    W.block(ui, [x, y, w, 16], T.BG_DEEP, T.PURPLE);
-    D.rect(ui, T.PINK, [x, y, w, 16], 1);
-    W.text(ui, text, T.FG, x + 8, y + 4);
+    onlinebar(ui, toast_of(String(text)), 0, null, 0);
   }
 
   // ── The systems ribbon ──
@@ -3806,6 +3803,43 @@
     const n = NOTES[text];
     return n ? { kind: "note", icon: n[0], head: n[1], text: n[2] } : null;
   }
+  // onlinebar.toast_of / warn_of: any say (the balloon and only the text) and the Matchmaker's box.
+  const toast_of = text => note_of(text) || { kind: "note", icon: "toast", head: "", text: String(text) };
+  const warn_of = text => ({ kind: "note", icon: "warn", head: "", text: String(text) });
+
+  // ── The notification slot's queue (onlinebar.slot_push / slot_head) ──
+  // An item is [spec, seconds, since (null: waiting), origin]. A new notice of
+  // the same family (the toast, SONAR ON/OFF...) takes the place of the one in
+  // the queue, even the one on screen; the others wait their turn.
+  const slot_family = spec => String(spec.icon || spec.kind || "").replace("_off", "");
+  function slot_push(queue, spec, seconds, origin) {
+    const item = [spec, seconds, null, origin == null ? null : origin];
+    const i = queue.findIndex(old => slot_family(old[0]) === slot_family(spec));
+    if (i >= 0) queue[i] = item;
+    else queue.push(item);
+    return item;
+  }
+  function slot_head(queue, now) {
+    while (queue.length && queue[0][2] != null && now - queue[0][2] >= queue[0][1]) queue.shift();
+    return queue.length ? queue[0] : null;
+  }
+  // onlinebar.line_room / hold_seconds: the text's room in the bar, and the time
+  // a text that does not fit needs to run to its end.
+  const line_room = Wd => Wd - 2 * Math.min(T.SAFE_X, Math.floor(Wd / 20)) - 36;
+  const hold_seconds = (seconds, travel) => travel <= 0 ? seconds : Math.max(seconds, 2 * SCROLL_HOLD + travel / SCROLL_SPEED);
+  // The icons of the toast and of the notice, in pixels (onlinebar.TOAST_ICON, WARN_ICON).
+  const TOAST_ICON = [".###########.", "#############", "#############", "###.##.##.###", "#############",
+    "#############", ".###########.", "...###.......", "...##........", "...#........."];
+  const MINI_TOAST = [".#####.", "#######", "#.#.#.#", "#######", ".#####.", ".##....", ".#....."];
+  const WARN_ICON = [".......OO.......", ".......OO.......", "......OOOO......", "......OFFO......",
+    ".....OOFFOO.....", ".....OOFFOO.....", "....OOOFFOOO....", "....OOOFFOOO....",
+    "...OOOOFFOOOO...", "...OOOOOOOOOO...", "..OOOOOFFOOOOO..", "..OOOOOFFOOOOO..",
+    ".OOOOOOOOOOOOOO.", ".OOOOOOOOOOOOOO."];
+  const MINI_WARN = ["...OO...", "...OO...", "..OFFO..", "..OFFO..", ".OOFFOO.", ".OOOOOO.", "OOOFFOOO", "OOOOOOOO"];
+  function bar_pixels(ui, rows, cx, cy, colors) {
+    const ox = cx - (rows[0].length >> 1), oy = cy - (rows.length >> 1);
+    rows.forEach((row, j) => [...row].forEach((c, i) => { if (c !== ".") ui.fill(rgba(colors[c], 255), [ox + i, oy + j, 1, 1]); }));
+  }
   // onlinebar.coin: the 13x13 coin centred on (cx, cy): the edge, the rim and the slot.
   function bar_coin(ui, cx, cy, color, back) {
     const rim = bar_fade(color, back, 0.45);
@@ -3860,7 +3894,9 @@
     const line = new Surface(Math.max(1, imgs.reduce((s, i) => s + i.w, 0)), Math.max(1, ...imgs.map(i => i.h)));
     let x = 0;
     for (const img of imgs) { line.blit(img, [x, 0]); x += img.w; }
-    ui.blit(line, [tx - scroll_offset(line.w - aw, now), y0 + (small ? 8 : 12)]);
+    // (no head, the toast and the notice: the line in the middle)
+    const ly = note && !head ? (height - line.h) >> 1 : (small ? 8 : 12);
+    ui.blit(line, [tx - scroll_offset(line.w - aw, now), y0 + ly]);
     if (!wait && !update && !note && !why) {
       const ly = y0 + height - 3;
       ui.fill(rgba(T.LINE, 255), [tx, ly, Math.max(0, aw), 1]);
@@ -3875,12 +3911,15 @@
       let color;
       if (wait || (note && icon === "sonar")) color = behind < 40 ? T.GREEN : RADAR_COLORS[2];
       else if (note && icon === "sonar_off") color = T.COMMENT;
+      else if (note && icon === "toast") color = bar_ring(behind);
       else if (update || note) color = behind < 40 ? T.ORANGE : bar_fade(T.ORANGE, T.BG_DEEP, 0.4);
       else color = bar_ring(behind);
       ui.fill(rgba(color, 255), [px, py, 1, 1]);
     }
     if (wait || (note && icon === "sonar")) radar(ui, pyround(cx), pyround(cy), small ? 5 : 8, now * 2 * Math.PI / RADAR_PERIOD);
     else if (note && icon === "sonar_off") radar(ui, pyround(cx), pyround(cy), small ? 5 : 8, 0.0);    // (still: no blip lit)
+    else if (note && icon === "toast") bar_pixels(ui, small ? MINI_TOAST : TOAST_ICON, pyround(cx), pyround(cy), { "#": T.PINK });
+    else if (note && icon === "warn") bar_pixels(ui, small ? MINI_WARN : WARN_ICON, pyround(cx), pyround(cy), { O: T.ORANGE, F: T.FG });
     else if (note) bar_coin(ui, pyround(cx), pyround(cy), T.YELLOW, T.BG_DEEP);
     else if (update) {
       const r = small ? 3 : 5, c = rgba(T.ORANGE, 255), ax = pyround(cx), ay = pyround(cy);
@@ -3901,19 +3940,45 @@
   function draw_radar_notice(fe, ui, spec, now) {
     onlinebar(ui, spec, now, root.PG.image(T.icon_url("matchmaker/fav_12.png")), Date.now() / 1000);
   }
-  // The short note (a say of NOTES) over everything, as the toast: on the
-  // page and over the SDK's menu (app.js overMenu).
-  function note_spec(fe, now) {
-    return fe.note && now < fe.note[1] ? fe.note[0] : null;
+  // feview.slot_adopt: the slot's queue (fe.slot) with the new notices: the say
+  // (fe.toast: the text and until when) and the Matchmaker's box (fe.message).
+  // They come in with the time they had (NOTE_SECONDS at least), counted only
+  // once they show; a notice cleared (null) leaves the queue.
+  function slot_adopt(fe, now) {
+    const queue = fe.slot || (fe.slot = []);
+    const seen = fe.slot_seen || (fe.slot_seen = {});
+    for (const [attr, make] of [["toast", toast_of], ["message", warn_of]]) {
+      const v = fe[attr];
+      const key = v ? v[0] + "|" + v[1] : null;
+      if (key === (seen[attr] === undefined ? null : seen[attr])) continue;
+      seen[attr] = key;
+      if (!v) {
+        for (let i = queue.length - 1; i >= 0; i--) if (queue[i][3] === attr) queue.splice(i, 1);
+        continue;
+      }
+      const left = v[1] - now;
+      if (left > 0) slot_push(queue, make(v[0]), Math.max(left, NOTE_SECONDS), attr);
+    }
+    return queue;
   }
+  // feview.slot_shown: the item comes on screen; its clock starts and a text
+  // that does not fit gets the time to run to its end. Returns its age.
+  function slot_shown(item, now) {
+    if (item[2] == null) {
+      item[2] = now;
+      item[1] = hold_seconds(item[1], T.font().render(String(item[0].text || ""), T.FG).w - line_room(WW()));
+    }
+    return now - item[2];
+  }
+  // The slot's notice over the SDK's menu (app.js overMenu), as on the page.
   function note_over(fe, back, now) {
-    const spec = note_spec(fe, now);
-    if (!spec) return;
+    const item = slot_head(slot_adopt(fe, now), now);
+    if (!item || fe.music_on_air) return;
     const top = new Surface(WW(), HH());
-    draw_radar_notice(fe, top, spec, now);
+    draw_radar_notice(fe, top, item[0], slot_shown(item, now));
     back.blit(top, [0, 0]);
   }
-  Object.assign(V, { onlinebar, draw_radar_notice, note_of, note_over, NOTE_SECONDS });
+  Object.assign(V, { onlinebar, draw_radar_notice, note_of, toast_of, warn_of, note_over, slot_push, slot_head, NOTE_SECONDS });
 
   // ── Tab > Hidden games ──
   function draw_hidden(fe, ui, now) {
@@ -4554,7 +4619,7 @@
 
   // The Tab menu (/sdk/menu/menu.js) draws with these: the same menu in every theme.
   Object.assign(V, { draw_options, draw_sounds, draw_sndpick, draw_hidden, draw_classify, draw_rename,
-    draw_delete, draw_toast, toast_over, tile_frame, chip });
+    draw_delete, draw_toast, tile_frame, chip });
   // The game menu (B1's popup) is /sdk/menu's too: the same in every theme.
   Object.assign(V, { draw_popup, popup_motion, popup_fx, draw_more, draw_cheevos,
     TV: { hold: TV_HOLD, line: TV_LINE, end: POP_ACT.play } });
@@ -4622,29 +4687,62 @@
       else back.blit(top, [0, 0]);
     }
     if (fe.flow) draw_flow_screen(fe, back, now, t);
-    // (with the SDK's menu open, the menu draws the notice over itself: its over option)
-    if (fe.overlay !== "menu") toast_over(fe, back, now);
-    // The SONAR's notice (a party in a favourite: START held joins it), with the list free.
-    const radar_spec = note_spec(fe, now) || (!covered && !fe.flow && fe.radar_notice ? fe.radar_notice : null);
-    if (radar_spec) {
-      const top = new Surface(WW(), HH());
-      draw_radar_notice(fe, top, radar_spec, now);
-      back.blit(top, [0, 0]);
-    }
-    // With the guide or any dialog on screen the bar waits: it shows (and
-    // starts counting) only once they are all closed.
+    // (with the SDK's menu open, the menu draws the slot's notice over itself: its over option)
+    draw_slot(fe, back, now, covered);
+    if (o === "popup" && !fe.shot && fe.ov && fe.ov.act && fe.ov.act[0] === "play") tv_off(back, now - fe.ov.act[1]);
+  }
+
+  // feview.draw_slot: the notification slot, one only, at the bottom (slot_y), with
+  // a queue; never two bars one over the other. The notices come first, one at a
+  // time: the queue's (slot_adopt: the say, once the toast at the top, with the
+  // notes of NOTES, and the Matchmaker's box), over any window, then the SONAR's
+  // (a party in a favourite: START held joins it, with the list free). The music
+  // bar (NOW PLAYING) waits for them and for the windows; a notice arriving with
+  // it on screen makes it leave (MUSIC_LEAVE), the notice comes in and the bar
+  // comes back whole once the notice is gone.
+  function draw_slot(fe, back, now, covered) {
+    const item = slot_head(slot_adopt(fe, now), now);
+    const spec = item ? item[0] : (!covered && !fe.flow && fe.radar_notice ? fe.radar_notice : null);
+    const busy = !!spec;
     // (the Matchmaker on its big screens, DUEL! and the 3 2 1: no bar, not even the one already showing)
     const quiet = fe.music_bar_quiet && fe.music_bar_quiet();
+    let playing = !quiet && fe.nowplaying ? fe.nowplaying : null;
+    let on_air = false;
+    if (playing && playing[1] != null) {
+      const seconds = V.music_seconds(playing[0]), age = now - playing[1];
+      if (age < seconds + MUSIC_LEAVE) {
+        on_air = true;
+        if (busy && age < seconds) {          // a notice came: the bar leaves now, the track goes back to the queue
+          playing[1] = now - seconds;
+          fe.music_again = playing[0];
+        }
+      } else if (fe.music_again === playing[0]) {
+        playing[1] = null;
+        fe.music_again = null;
+      }
+    }
+    fe.music_on_air = on_air;
+    if (spec && !on_air) {
+      // (a notice of the queue animates, the ring and the running text, from the frame it came in)
+      const top = new Surface(WW(), HH());
+      draw_radar_notice(fe, top, spec, item ? slot_shown(item, now) : now);
+      back.blit(top, [0, 0]);
+    }
+    // With the guide, a dialog or a notice on screen the bar waits: it shows (and
+    // starts counting) only once they are all gone.
     // (fe.radar_asking: the SONAR question may still come, the bar waits for it too)
-    const playing = !quiet && fe.nowplaying && (fe.nowplaying[1] != null || !(covered || fe.flow || radar_spec || fe.radar_asking)) ? fe.nowplaying : null;
-    if (playing && playing[1] == null) playing[1] = now;   // counts from the first frame that shows it
+    const held = covered || fe.flow || busy || fe.radar_asking;
+    if (held) fe.slot_busy_at = now;
+    if (playing && playing[1] == null) {
+      if (held || now - (fe.slot_busy_at == null ? -SLOT_SETTLE : fe.slot_busy_at) < SLOT_SETTLE) playing = null;
+      else playing[1] = now;              // counts from the first frame that shows it
+    }
     if (playing && now - playing[1] < V.music_seconds(playing[0]) + MUSIC_LEAVE) {
       const top = fe.top_layer;
       top.fill([0, 0, 0, 0]);
-      draw_music_bar(top, playing[0], Math.max(0, now - playing[1]), HH() - 50);
+      draw_music_bar(top, playing[0], Math.max(0, now - playing[1]), slot_y());
       back.blit(top, [0, 0]);
     }
-    if (o === "popup" && !fe.shot && fe.ov && fe.ov.act && fe.ov.act[0] === "play") tv_off(back, now - fe.ov.act[1]);
   }
 
   // ── The screen ──

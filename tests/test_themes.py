@@ -741,8 +741,9 @@ class SonarTests(unittest.TestCase):
         self.sonar = self.ur.Sonar(self.be, self.fe)
 
     def test_sonar_on_off_and_time_is_up_come_in_the_notification_bar(self):
-        # Os toasts de onlinebar.NOTES viram a barra das notificacoes, no
-        # classico (Frontend.say) e no tema padrao (view.js NOTES, app.js say).
+        # Todo say vem na barra das notificacoes (a vaga, feview.draw_slot); os de
+        # onlinebar.NOTES com titulo e icone proprios, no classico e no tema
+        # padrao (view.js NOTES e toast_of, app.js say).
         import onlinebar
         import types
         view = (GUI / 'sdk/pixel/view.js').read_text()
@@ -751,14 +752,14 @@ class SonarTests(unittest.TestCase):
         self.assertEqual(table, onlinebar.NOTES)
         self.assertIn('NOTE_SECONDS = %s;' % onlinebar.NOTE_SECONDS, view)
         app = (GUI / 'themes/fliperos/frontend/app.js').read_text()
-        self.assertIn('const spec = V.note_of(text);', app)
+        self.assertIn('this.toast = [text, this.clock() + (seconds || 1.6)];', app)
         self.assertIn('V.note_over(fe, surf, fe.clock())', app)
-        fake = types.SimpleNamespace(toast=None, note=None)
-        for text, icon in (('SONAR ON', 'sonar'), ('SONAR OFF', 'sonar_off'), ('TIME IS UP - INSERT COIN', 'coin')):
+        fake = types.SimpleNamespace(toast=None)
+        for text, icon in (('SONAR ON', 'sonar'), ('SONAR OFF', 'sonar_off'), ('TIME IS UP - INSERT COIN', 'coin'),
+                           ('ADDED TO FAVOURITES', 'toast')):
             self.fe.Frontend.say(fake, text, 2)
-            self.assertEqual((fake.note[0]['kind'], fake.note[0]['icon'], fake.toast), ('note', icon, None))
-        self.fe.Frontend.say(fake, 'ADDED TO FAVOURITES')
-        self.assertEqual(fake.toast[0], 'ADDED TO FAVOURITES')        # (os outros seguem no toast)
+            spec = onlinebar.toast_of(fake.toast[0])
+            self.assertEqual((spec['kind'], spec['icon']), ('note', icon))
 
     def test_off_until_answered(self):
         st = self.sonar.state()
@@ -1545,11 +1546,14 @@ class MatchmakerDrawStateTests(unittest.TestCase):
         # o que so o desenho escreve (o da pagina e dela)
         "video_ok", "video_used", "slide", "guide_box",
         "tv_on_at",                         # (a abertura da TV e so do frontend: TV_OPENING)
+        # a fila da vaga das notificacoes (feview.slot_adopt): a pagina monta a dela
+        # (view.js slot_adopt) do toast e do message, que vao no retrato
+        "slot", "slot_seen", "slot_busy_at", "music_again",
     }
     # O que o desenho escreve e a ponte trata: o quadro de antes (uimm
     # PAGE_FRAME), a rolagem (AGAIN), o relogio, a troca e as cartas.
     DRAW_WRITES = {"abs_now", "last_screen", "last_ui", "intro", "slide", "top", "swipe_down", "guide_box",
-                   "video_ok", "video_used"}
+                   "video_ok", "video_used", "slot", "slot_seen", "slot_busy_at", "music_again"}
 
     @classmethod
     def setUpClass(cls):

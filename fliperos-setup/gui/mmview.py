@@ -1243,18 +1243,19 @@ def draw_notice(mm, ui, now):
 
 
 def draw_message(mm, ui, now):
-    """Um aviso curto (a party fechou, faltou a ROM...), embaixo, no meio."""
+    """Um aviso curto (a party fechou, faltou a ROM...) na tela grande de
+    antes da sala, que nao tem o draw_top: a barra da vaga das notificacoes
+    (onlinebar.warn_of). Nas outras telas ele vem pela fila da vaga
+    (feview.draw_slot); visto aqui, ele nao volta nela."""
+    import onlinebar
     msg = getattr(mm, "message", None)
     if not msg or mm.abs_now > msg[1]:
         return
-    lines = wrap(msg[0], WW - 40)       # (a caixa cresce para cima: o aviso nunca e cortado)
-    w = max(W.width(ln) for ln in lines) + 16
-    h = 8 + 11 * len(lines)
-    x, y = (WW - w) // 2, HH - h - 20
-    W.block(ui, (x, y, w, h), T.BG_DEEP, T.PURPLE)
-    pygame.draw.rect(ui, T.ORANGE, (x, y, w, h), 1)
-    for i, ln in enumerate(lines):
-        W.text(ui, ln, T.ORANGE, (WW - W.width(ln)) // 2, y + 5 + i * 11)
+    seen = getattr(mm, "slot_seen", None)
+    if seen is None:
+        seen = mm.slot_seen = {}
+    seen["message"] = msg
+    feview.draw_radar_notice(mm, ui, onlinebar.warn_of(msg[0]), now)
 
 
 # ── O duelo: a fileira DUEL embaixo da tira e as cartas (o swipe) ──
@@ -2011,7 +2012,6 @@ def draw(mm, now):
     SCREENS[mm.screen](mm, ui, t)
     if getattr(mm, "card", None) and mm.screen == "lobby":
         draw_card(mm, ui, t)
-    draw_message(mm, ui, t)
     if waiting is not None and not mm.shot:
         back.blit(waiting, (0, 0))
     else:
