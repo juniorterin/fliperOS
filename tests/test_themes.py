@@ -797,6 +797,26 @@ class SonarTests(unittest.TestCase):
         self.assertEqual(self.sonar.radar_genre('mame:sf2ce'), '')
         self.sonar.radar.stop()
 
+    def test_play_finds_on_the_sonar_what_it_calls_on_the_radar(self):
+        # No tema em HTML o radar do play (Launcher.radar) e este Sonar: cada
+        # metodo que o play chama no radar tem de estar aqui (o set_game faltou
+        # e nenhum jogo abria pela pagina).
+        import inspect
+        code = inspect.getsource(self.fe.Frontend.play)
+        called = set(re.findall(r'\bsonar\.([a-z_][a-z0-9_]*)\(', code))
+        self.assertIn('set_game', called)
+        for name in called:
+            self.assertTrue(callable(getattr(self.sonar, name, None)), 'play chama sonar.%s' % name)
+        self.sonar.set_game(True)           # (sem radar ligado: nada)
+        self.sonar.radar_start()
+        try:
+            self.sonar.set_game(True)
+            self.assertTrue(self.sonar.radar.in_game)
+            self.sonar.set_game(False)
+            self.assertFalse(self.sonar.radar.in_game)
+        finally:
+            self.sonar.radar.stop()
+
     def test_no_sonar_in_the_matchmaker(self):
         self.be.part = 'matchmaker'
         self.assertFalse(self.ur.Sonar(self.be, self.fe).state()['available'])

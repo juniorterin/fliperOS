@@ -135,6 +135,9 @@ class Launcher:
         if self.radar is not None:
             self.radar.radar_game_end(radar)
 
+    def radar_capable(self, game):
+        return self.radar.radar_capable(game) if self.radar is not None else False
+
     def remember(self):
         """O tempo comprado no frontend.json (o resto dele fica como esta)."""
         cfg = self.fefront.load_config()

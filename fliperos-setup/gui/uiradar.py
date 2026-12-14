@@ -15,7 +15,7 @@ import time
 
 BORROW = ("radar_answer", "radar_start", "radar_in_game", "radar_game_tick", "radar_game_end", "online_id",
           "radar_tick", "radar_spec", "game_title", "online_tile", "ft_ok", "last_ft", "play_online",
-          "open_matchmaker", "game_of", "radar_genre", "radar_wanted")
+          "open_matchmaker", "game_of", "radar_genre", "radar_wanted", "radar_capable")
 
 
 class Sonar:
@@ -65,6 +65,12 @@ class Sonar:
 
     def run_matchmaker(self, argv):
         self.be.run_matchmaker(argv)
+
+    def set_game(self, capable):
+        """O Frontend.play avisa se o jogo que abre joga online (o status do
+        radar: a OSD so mostra o SONAR com ele)."""
+        if self.radar is not None:
+            self.radar.set_game(capable)
 
     # ── A pagina ──
     def ask(self):
