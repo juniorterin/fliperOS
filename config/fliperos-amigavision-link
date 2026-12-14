@@ -5,3 +5,6 @@
 # Uma linha: o endereco do arquivo (.7z ou .zip) ou o de um item do archive.org
 # (https://archive.org/details/ITEM: o maior .7z/.zip do item, conferido pelo sha1).
 # Linhas com # e em branco nao contam. Vazio: o Setup pede o link na hora.
+# O item do archive.org que o site do AmigaVision indica (amiga.vision/download/linux
+# aponta a busca "amigavision for emulators"); o time dele nao se responsabiliza.
+https://archive.org/details/amigavision-emulators
