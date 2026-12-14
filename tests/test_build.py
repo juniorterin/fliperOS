@@ -14673,6 +14673,10 @@ class WebPanelTests(unittest.TestCase):
         # A romlist do Attract-Mode (sem a BIOS e o jogo de outro sistema da
         # pasta) e o arquivo posto depois dela, pelo titulo.
         self.assertEqual([g['Name'] for g in data['games']], ['Ikaruga', 'newgame', 'vf4'])
+        # A ultima partida (o filtro Recentes): a data do NOME.stat.
+        stat = Path(self.tmp.name) / '.attract/stats/Naomi/vf4.stat'
+        self.assertEqual(games['vf4'].pop('PlayedLast'), int(stat.stat().st_mtime))
+        self.assertNotIn('PlayedLast', games['Ikaruga'])
         self.assertEqual(games['vf4'], {'Name': 'vf4', 'Title': 'Virtua Fighter 4', 'Year': '2001', 'Manufacturer': 'Sega',
                                         'Category': 'Fighter / Versus', 'Players': '2', 'Rotation': '0',
                                         'Control': 'joystick', 'Status': 'good', 'DisplayCount': '1',

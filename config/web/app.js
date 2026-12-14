@@ -135,7 +135,6 @@ function switchLang() {
   if (hwData) hwRender();
   renderSystems();
   renderChips();
-  renderRails();
   renderGames();
   renderTools();
   renderRomFilter();

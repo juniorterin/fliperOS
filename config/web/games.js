@@ -64,7 +64,7 @@ function renderSystems() {
 }
 
 async function loadGames() {
-  if (!gameSystem) { allGames = []; gameFilters = []; renderChips(); renderGames(); renderRails(); return; }
+  if (!gameSystem) { allGames = []; gameFilters = []; renderChips(); renderGames(); return; }
   const asked = gameSystem;
   const res = await api("/api/games?system=" + encodeURIComponent(asked.key));
   const data = await res.json();
@@ -77,7 +77,6 @@ async function loadGames() {
   $("games-icon").replaceChildren(systemIcon(gameSystem, "head-icon"));
   $("games-count").textContent = gamesCount(allGames.length);
   renderChips();
-  renderRails();
   renderGames();
 }
 
@@ -132,15 +131,42 @@ function applyFilter(list, filter) {
 }
 
 const FAV_FILTER = { name: "__fav", rules: [{ field: "Favourite", op: "equals", what: "1" }] };
+// Os jogados por ultimo, do mais novo (PlayedLast: a data do NOME.stat, como o
+// grupo RECENT do frontend).
+const RECENT_FILTER = { name: "__recent", rules: [{ field: "PlayedLast", op: "greater_than", what: "0" }],
+  sort_by: "PlayedLast", reverse: true, limit: 25 };
+const PLAYED = /^Played(Time|Count)$/;
 
 function filterOptions() {
-  // Os do Setup (sem eles, todos os jogos) e os favoritos, se nenhum filtro os tem.
+  // Os do Setup (sem eles, todos os jogos), os favoritos, se nenhum filtro os
+  // tem, e os recentes, logo depois dos mais jogados (ou dos favoritos).
   const rows = gameFilters.map((f) => ({ value: f.name, label: f.name, filter: f }));
   if (!rows.length) rows.push({ value: "__all", label: t("filter_all"), filter: null });
   if (!gameFilters.some((f) => (f.rules || []).some((r) => r.field === "Favourite"))) {
-    rows.splice(1, 0, { value: "__fav", label: t("favourites"), filter: FAV_FILTER, star: true });
+    rows.splice(1, 0, { value: "__fav", label: t("favourites"), filter: FAV_FILTER });
   }
+  let at = rows.findIndex((r) => r.filter && PLAYED.test(r.filter.sort_by || ""));
+  if (at < 0) at = rows.findIndex((r) => r.filter && (r.filter.rules || []).some((x) => x.field === "Favourite"));
+  rows.splice(at < 0 ? 1 : at + 1, 0, { value: "__recent", label: t("recent"), filter: RECENT_FILTER });
   return rows;
+}
+
+// O icone de cada filtro, pelo que ele faz (o nome e o que a pessoa deu):
+// todos, favoritos, mais jogados, recentes, ou o genero da regra Category.
+const GENRE_ICON = [[/breakout|block/, "g-breakout"], [/driv|rac/, "g-driving"], [/fight|beat/, "g-fighting"],
+  [/maze/, "g-maze"], [/platform/, "g-platform"], [/puzzle/, "g-puzzle"], [/shoot|gun/, "g-shooting"],
+  [/sport|ball/, "g-sports"]];
+
+function filterIcon(f) {
+  if (!f) return "g-grid";
+  const rules = f.rules || [];
+  if (f === RECENT_FILTER) return "g-recent";
+  if (rules.some((r) => r.field === "Favourite")) return "g-star";
+  if (PLAYED.test(f.sort_by || "")) return "g-top";
+  if (!rules.length) return "g-grid";
+  const text = (rules.map((r) => r.what || "").join(" ") + " " + (f.name || "")).toLowerCase();
+  const hit = GENRE_ICON.find(([re]) => re.test(text));
+  return hit ? hit[1] : "g-filter";
 }
 
 function renderChips() {
@@ -149,7 +175,7 @@ function renderChips() {
   if (!rows.some((r) => r.value === gameChip)) gameChip = rows[0].value;
   $("game-chips").replaceChildren(...rows.map((r) => {
     const chip = el("button", { type: "button", class: "chip" + (r.value === gameChip ? " on" : ""),
-      "aria-pressed": String(r.value === gameChip) }, r.star ? icon("g-star", "yellow") : "", r.label);
+      "aria-pressed": String(r.value === gameChip) }, icon(filterIcon(r.filter), filterIcon(r.filter) === "g-star" ? "yellow" : ""), r.label);
     chip.addEventListener("click", () => {
       gameChip = r.value;
       try { localStorage.setItem("fliperos-filter", gameChip); } catch (e) { /* sem armazenamento */ }
@@ -194,19 +220,6 @@ if (typeof ResizeObserver === "function") {
 function currentFilter() {
   const row = filterOptions().find((r) => r.value === gameChip);
   return row ? row.filter : null;
-}
-
-// ── As trilhas: favoritos e mais jogados ─────────────────────────
-function renderRails() {
-  const favs = allGames.filter((g) => g.Favourite);
-  const top = allGames.filter((g) => g.PlayedCount).sort((a, b) => (b.PlayedTime || 0) - (a.PlayedTime || 0)).slice(0, 15);
-  const name = gameSystem ? gameSystem.name : "";
-  $("rail-fav-box").hidden = !favs.length;
-  $("rail-fav-title").textContent = t("fav_of").replace("%s", name);
-  $("rail-fav").replaceChildren(...favs.map((g, i) => gameCard(g, i)));
-  $("rail-top-box").hidden = top.length < 3;
-  $("rail-top-title").textContent = t("top_of").replace("%s", name);
-  $("rail-top").replaceChildren(...top.map((g, i) => gameCard(g, i)));
 }
 
 // ── A grade ──────────────────────────────────────────────────────
@@ -718,7 +731,9 @@ async function toggleFavourite(g, button) {
   button.setAttribute("aria-pressed", String(!!g.Favourite));
   button.replaceChildren(icon(g.Favourite ? "g-star" : "g-staro"), t(g.Favourite ? "favourited" : "favourite"));
   if (g.Favourite) { button.classList.remove("burst"); void button.offsetWidth; button.classList.add("burst"); }
-  renderRails();
+  // No filtro dos favoritos o jogo entra ou sai da grade.
+  const flt = currentFilter();
+  if (flt && (flt.rules || []).some((r) => r.field === "Favourite")) { renderGames(); return; }
   // A estrela no cartao da grade, sem refazer a grade (a posicao fica).
   gridItems.forEach((card, i) => {
     if (foundGames[i] !== g) return;

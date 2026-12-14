@@ -1923,6 +1923,23 @@ def play_stats(system):
     return out
 
 
+def play_last(system):
+    """{nome: quando foi a ultima partida (epoch)}: o NOME.stat e regravado a
+    cada partida (o grupo RECENT do frontend, gui/fedata.py recent, le igual)."""
+    out = {}
+    try:
+        with os.scandir(stats_folder(system)) as entries:
+            for e in entries:
+                if e.name.endswith(".stat"):
+                    try:
+                        out[e.name[:-5]] = int(e.stat().st_mtime)
+                    except OSError:
+                        continue
+    except OSError:
+        pass
+    return out
+
+
 # As subpastas de uma pasta de jogos que nao tem jogos: a arte e os dados
 # do Batocera e dos scrapers, os samples/artwork do MAME e o que o emulador
 # guarda ao lado (comparadas em minusculas).
@@ -2138,13 +2155,15 @@ def games(system, favs=frozenset()):
     if system["key"].startswith("custom/"):
         for entry in out:
             entry.update(custom_info(system, entry))
-    stats = play_stats(system)
+    stats, last = play_stats(system), play_last(system)
     for entry in out:
         name = entry["Name"]
         if (system["key"], name) in favs:
             entry["Favourite"] = "1"
         if name in stats:
             entry["PlayedCount"], entry["PlayedTime"] = stats[name]
+        if name in last:
+            entry["PlayedLast"] = last[name]
     out.sort(key=lambda e: (e.get("Title") or e["Name"]).lower())
     return out
 
