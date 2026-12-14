@@ -322,6 +322,12 @@ class Server:
         version, record = self.store.record(cab_id)
         return self.signer.sign(profile.payload(self.store.row(cab_id), record, version, self.ledger.head()["hash"]))
 
+    def client_country(self, ws):
+        """CF-IPCountry of the connection (two letters), or None."""
+        headers = ws.request.headers if ws.request else {}
+        c = headers.get("CF-IPCountry") or ""
+        return c if usage_mod.COUNTRY.match(c) and c not in ("XX", "T1") else None
+
     def client_ip(self, ws):
         headers = ws.request.headers if ws.request else {}
         return headers.get("CF-Connecting-IP") or (ws.remote_address or ("",))[0]
@@ -378,6 +384,7 @@ class Server:
             cab_id = row["id"]
             nick, tag = self.store.seen(cab_id, nick)
         self.store.hw_seen(cab_id, machines)
+        self.store.set_country(cab_id, self.client_country(ws))
 
         async def send(m, ws=ws):
             await self.send(ws, m)

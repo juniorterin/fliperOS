@@ -1,4 +1,9 @@
 /* FliperOS Admin: the site's colours (website/src/app/globals.css, Dracula). */
+/* The players' flags: Windows draws no flag emoji, so the page brings its own
+   font (flags.woff2 = "Twemoji Country Flags" of country-flag-emoji-polyfill
+   0.1.10, MIT; the art is Twemoji, CC-BY 4.0, https://twemoji.twitter.com). */
+@font-face { font-family: "Flags"; src: url("/flags.woff2") format("woff2"); font-display: swap;
+  unicode-range: U+1F1E6-1F1FF, U+1F3F4, U+E0062-E007F; }
 :root {
   --bg: #282a36; --bg-deep: #21222c; --bg-deeper: #191a21; --line: #44475a; --comment: #8290c4;
   --fg: #f8f8f2; --muted: #bfc2d4; --purple: #bd93f9; --pink: #ff79c6; --cyan: #8be9fd;
@@ -108,6 +113,7 @@ tr.click:hover td { background: color-mix(in srgb, var(--fg) 3%, transparent); }
 a:has(> .nick) { text-decoration: none; }
 a:has(> .nick):hover .nick { color: var(--cyan); text-decoration: underline; }
 .nick .t { color: var(--comment); font-weight: 400; }
+.flag { font-family: "Flags", var(--sans); font-weight: 400; margin-left: 5px; font-size: 1.05em; cursor: default; }
 
 .pill { display: inline-block; font: 600 10.5px var(--mono); text-transform: uppercase; letter-spacing: 0.06em;
   border-radius: 999px; padding: 2px 8px; border: 1px solid; white-space: nowrap; }

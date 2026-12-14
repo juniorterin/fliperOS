@@ -276,6 +276,23 @@ class AdminServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(o["hours"][-1]["max"], 2)
 
 
+    async def test_the_country_cloudflare_saw_is_the_players_flag(self):
+        async def hello(secret, country):
+            ws = await connect(self.url, additional_headers={"CF-Connecting-IP": "10.8.0.1", "CF-IPCountry": country})
+            await ws.send(json.dumps({"t": "hello", "v": 1, "secret": secret, "nick": "TANGO", "conn": "cable"}))
+            self.open_ws.append(ws)
+            return json.loads(await asyncio.wait_for(ws.recv(), 3))["id"]
+        secret = secrets.token_hex(32)
+        cab = await hello(secret, "AR")
+        ws = await self.admin()
+        self.assertEqual((await self.ask(ws, "player", who=str(cab)))["data"]["country"], "AR")
+        self.assertEqual((await self.ask(ws, "players", text="TANGO"))["data"][0]["country"], "AR")
+        await hello(secret, "XX")                                     # (unknown: the last one stays)
+        self.assertEqual((await self.ask(ws, "player", who=str(cab)))["data"]["country"], "AR")
+        await hello(secret, "BR")
+        self.assertEqual((await self.ask(ws, "player", who=str(cab)))["data"]["country"], "BR")
+        self.assertIn(b"200 OK", (await self.get("/flags.woff2", self.keys.token()))[:20])
+
     async def test_the_parties_played_with_the_ping_between_the_two(self):
         _, a = await self.cabinet("MANGO")
         _, b = await self.cabinet("KIWI")

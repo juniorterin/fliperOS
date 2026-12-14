@@ -234,8 +234,9 @@ def parties(db, now, days=30, cab=None, limit=300):
     cab_list = sorted(cabs)
     for i in range(0, len(cab_list), 500):
         part = cab_list[i:i + 500]
-        for c in db.execute("SELECT id, nick, tag FROM cabinets WHERE id IN (%s)" % ",".join("?" * len(part)), part):
-            names[c["id"]] = {"nick": c["nick"], "tag": c["tag"]}
+        for c in db.execute("SELECT id, nick, tag, country FROM cabinets WHERE id IN (%s)" % ",".join("?" * len(part)),
+                            part):
+            names[c["id"]] = {"nick": c["nick"], "tag": c["tag"], "country": c["country"]}
     out = []
     for r in rows:
         players = []
@@ -258,7 +259,7 @@ def parties(db, now, days=30, cab=None, limit=300):
                 mode = net.get("mode") or mode
                 delay = d.get("delay", net.get("delay", delay))
             worst = [w for w in worst if isinstance(w, (int, float))]
-            players.append(dict({"id": m}, **names.get(m, {"nick": "?", "tag": ""}), games=len(games),
+            players.append(dict({"id": m}, **names.get(m, {"nick": "?", "tag": "", "country": None}), games=len(games),
                                 ping=_mean(meds), worst=max(worst) if worst else None, waits=waits, frames=frames,
                                 path=paths[-1] if paths else None, conn=conn, mode=mode, delay=delay))
         results = []

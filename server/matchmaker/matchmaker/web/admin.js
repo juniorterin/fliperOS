@@ -72,8 +72,15 @@ const OPS = {
 const pill = (text, color) => el('span', { class: 'pill ' + color }, text);
 const statePill = (s) => pill(...(STATES[s] || [s, 'gray']));
 const standingPill = (s) => pill(...(STANDING[s] || [s, 'gray']));
+// The country Cloudflare saw the cabinet connect from, as a flag (its name on hover).
+function flag(cc) {
+  if (!cc || !/^[A-Z]{2}$/.test(cc)) return null;
+  let name = cc;
+  try { name = new Intl.DisplayNames(['pt-BR'], { type: 'region' }).of(cc) || cc; } catch { /* the code then */ }
+  return el('span', { class: 'flag', title: name, 'aria-label': name }, String.fromCodePoint(...[...cc].map((c) => 0x1F1A5 + c.charCodeAt(0))));
+}
 function nick(p, link = true) {
-  const node = el('span', { class: 'nick' }, p.nick, el('span', { class: 't' }, p.tag ? '#' + p.tag : ''));
+  const node = el('span', { class: 'nick' }, p.nick, el('span', { class: 't' }, p.tag ? '#' + p.tag : ''), flag(p.country));
   if (!link || p.id === null || p.id === undefined) return node;
   return el('a', { href: '#jogadores/' + p.id, class: 'plain' }, node);
 }
@@ -430,7 +437,7 @@ async function showPlayer(id) {
   page('player', 'Ficha do jogador',
     el('div', { class: 'profile-head' },
       el('div', {},
-        el('div', { class: 'big' }, p.nick, el('span', { class: 't' }, '#' + p.tag)),
+        el('div', { class: 'big' }, p.nick, el('span', { class: 't' }, '#' + p.tag), flag(p.country)),
         el('div', { class: 'facts' },
           el('span', {}, p.online ? pill('online', 'green') : pill('offline', 'gray'), ' ', standingPill(p.standing), p.nick_lock ? [' ', pill('apelido travado', 'gray')] : null),
           el('span', {}, 'id ', el('b', {}, p.id)), el('span', {}, 'desde ', el('b', {}, when(p.created))),

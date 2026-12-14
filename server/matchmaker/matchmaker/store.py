@@ -271,7 +271,8 @@ SIGNUPS_DAYS = 7            # the address of a new identity is only needed for t
 INSTALL_DAYS = 400          # an install whose usage report stopped this long ago leaves `installs`
 # Columns that came after a table was made: (table, column, declaration).
 COLUMNS = (("bans", "until", "REAL"), ("cabinets", "nick_lock", "TEXT"), ("matches", "forfeit", "INTEGER"),
-           ("installs", "inst", "TEXT"), ("installs", "reinstalls", "INTEGER NOT NULL DEFAULT 0"))
+           ("installs", "inst", "TEXT"), ("installs", "reinstalls", "INTEGER NOT NULL DEFAULT 0"),
+           ("cabinets", "country", "TEXT"))
 REPORT_REASONS = ("cheat", "quit", "name")
 REPORTS_DAY = 10            # reports one player may make in a day
 REPORT_DAYS = 30            # how far back a player's reports count (its standing)
@@ -710,6 +711,13 @@ class Store:
             self.db.execute("UPDATE cabinets SET nick = ?, tag = ?, last_seen = ? WHERE id = ?",
                             (nick, tag, self.clock(), cab_id))
             return nick, tag
+
+    def set_country(self, cab_id, country):
+        """The country Cloudflare saw it connect from (CF-IPCountry, the
+        admin's flag): the newest wins; the address itself is never kept."""
+        if country:
+            with self.lock:
+                self.db.execute("UPDATE cabinets SET country = ? WHERE id = ?", (country, cab_id))
 
     # -- What the admin area charts (adminweb.py): connections, the online count, parties --
     def session_start(self, cab_id, conn=None):

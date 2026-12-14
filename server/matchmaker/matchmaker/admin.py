@@ -52,7 +52,8 @@ def name(store, cab_id):
 def who(store, cab_id):
     """{"id", "nick", "tag"} of a cabinet (nick "?" if it is gone)."""
     row = store.row(cab_id) if cab_id is not None else None
-    return {"id": cab_id, "nick": row["nick"] if row else "?", "tag": row["tag"] if row else ""}
+    return {"id": cab_id, "nick": row["nick"] if row else "?", "tag": row["tag"] if row else "",
+            "country": row["country"] if row else None}
 
 
 def find(store, text):
@@ -84,7 +85,7 @@ def players_data(store, text="", limit=100):
     out = []
     for r in rows:
         ban = store.banned(r["key_hash"])
-        out.append({"id": r["id"], "nick": r["nick"], "tag": r["tag"], "standing": store.standing(r["id"]),
+        out.append({"id": r["id"], "nick": r["nick"], "tag": r["tag"], "country": r["country"], "standing": store.standing(r["id"]),
                     "reports": store.reporters(r["id"]), "created": r["created"], "last_seen": r["last_seen"],
                     "nick_lock": r["nick_lock"], "ban": ban})
     return out
@@ -104,7 +105,7 @@ def player_data(store, row):
     sessions = [{"start": s["start"], "end": s["end"], "conn": s["conn"]}
                 for s in store.db.execute("SELECT * FROM sessions WHERE cabinet_id = ? ORDER BY start DESC LIMIT 20",
                                           (cab,))]
-    return {"id": cab, "nick": row["nick"], "tag": row["tag"], "created": row["created"],
+    return {"id": cab, "nick": row["nick"], "tag": row["tag"], "country": row["country"], "created": row["created"],
             "last_seen": row["last_seen"], "nick_lock": row["nick_lock"], "standing": store.standing(cab),
             "ban": store.banned(row["key_hash"]), "record": record, "reports": reports, "reports_made": made,
             "matches": matches, "sessions": sessions, "history": store.history(cab)[:10],

@@ -42,7 +42,8 @@ WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 FILES = {"/": ("index.html", "text/html; charset=utf-8"),
          "/admin.js": ("admin.js", "text/javascript; charset=utf-8"),
          "/admin.css": ("admin.css", "text/css; charset=utf-8"),
-         "/favicon.svg": ("favicon.svg", "image/svg+xml")}
+         "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+         "/flags.woff2": ("flags.woff2", "font/woff2")}
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; "
        "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 LIVE_EVERY = 2.0
@@ -161,7 +162,7 @@ class Admin:
         players = []
         for p in s.hub.players.values():
             party = s.parties.party_of(p)
-            players.append(dict(p.public(), since=getattr(p, "since", None), party=party.id if party else None,
+            players.append(dict(p.public(), country=admin.who(store, p.id)["country"], since=getattr(p, "since", None), party=party.id if party else None,
                                 knocking=p.id in s.parties.knocking))
         players.sort(key=lambda p: (p["nick"], p["tag"]))
         parties = []
