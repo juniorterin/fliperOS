@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Amiberry
+GenericName=Commodore Amiga emulator
+Comment=Opens on the CRT; the desktop comes back when it closes
+Exec=/opt/fliperos/bin/fliperos-launch amiberry
+TryExec=/usr/local/bin/amiberry
+Icon=/usr/local/share/pixmaps/amiberry.png
+Terminal=false
+Categories=Game;Emulator;

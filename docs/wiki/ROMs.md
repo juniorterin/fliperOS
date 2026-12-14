@@ -45,7 +45,8 @@ One folder per emulator, and one per **RetroArch core** in `~/roms/retroarch/<co
 | `neogeolauncher` | Neo Geo: MAME/FBNeo `.zip` sets and `.neo` files (cartridge), `.chd` and `.cue` (Neo Geo CD) | Neo Geo Launcher, installed when its first game is opened ([More emulators](More-emulators.md#neo-geo-launcher-neo-geo-and-neo-geo-cd)) |
 | `cps2recomp` | Capcom CPS-2 and CPS-1: MAME `.zip`, `.7z` or `.rar` sets, nothing else (the `_info.txt` lists the sets) | CPS-2 Recomp, installed when its first game is opened ([More emulators](More-emulators.md#cps-2-recomp-capcom-cps-2-and-cps-1)) |
 | `copperline` | Commodore Amiga: floppies (`.adf`, `.adz`, `.dms`, `.ipf`), WHDLoad (`.lha`, `.lzh`, `.zip`), `.hdf`, CD32/CDTV discs (`.cue`, `.iso`, `.chd`); Kickstarts in `~/bios/amiga` | Copperline, installed when its first game is opened ([More emulators](More-emulators.md#copperline-commodore-amiga)) |
-| `amigavision` | Not a game folder: AmigaVision's disk images, put there by Setup > Games > Frontend > AmigaVision | Copperline ([More emulators](More-emulators.md#amigavision-amiga-games-launcher)) |
+| `amiberry` | Commodore Amiga, the same kinds of files as `copperline` (WHDLoad `.lha`, `.lzh`); Kickstarts in `~/bios/amiga` | Amiberry, installed when its first game is opened ([More emulators](More-emulators.md#amiberry-commodore-amiga)) |
+| `amigavision` | Not a game folder: AmigaVision's disk images, put there by Setup > Games > Frontend > AmigaVision | Amiberry or Copperline ([More emulators](More-emulators.md#amigavision-amiga-games-launcher)) |
 | `dreamcast` | `.gdi`, `.cdi`, `.chd` | Flycast |
 | `ps1` | `.cue`, `.chd`, `.pbp`, `.m3u` (they open once DuckStation is installed) | DuckStation |
 | `ps2` | `.iso`, `.chd`, `.cso` | PCSX2 |

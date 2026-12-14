@@ -195,10 +195,14 @@ install -Dm755 "$src/config/fliperos-cps2recomp" "$root/usr/local/bin/fliperos-c
 ln -sfn /usr/local/bin/fliperos-cps2recomp "$root/opt/fliperos/bin/fliperos-cps2recomp"
 # Copperline (pacote opcional fliperos-copperline, o AppImage oficial): como o Neo Geo
 # Launcher, o comando vem com o sistema e o programa so com o pacote. O AmigaVision
-# (o frontend amigavision) roda nele: o comando dele tambem vem com o sistema, e o
-# link de onde ele e baixado (vazio: o Setup pede).
+# (o frontend amigavision) roda nele ou no Amiberry: o comando dele tambem vem com o
+# sistema, e a pagina onde a pessoa acha o torrent dele.
 install -Dm755 "$src/config/fliperos-copperline" "$root/usr/local/bin/fliperos-copperline"
 ln -sfn /usr/local/bin/fliperos-copperline "$root/opt/fliperos/bin/fliperos-copperline"
+# Amiberry (pacote opcional fliperos-amiberry, o AppImage oficial): como o Copperline, o
+# comando vem com o sistema e o programa so com o pacote; o AmigaVision roda num dos dois.
+install -Dm755 "$src/config/fliperos-amiberry" "$root/usr/local/bin/fliperos-amiberry"
+ln -sfn /usr/local/bin/fliperos-amiberry "$root/opt/fliperos/bin/fliperos-amiberry"
 install -Dm755 "$src/config/fliperos-amigavision" "$root/usr/local/bin/fliperos-amigavision"
 ln -sfn /usr/local/bin/fliperos-amigavision "$root/opt/fliperos/bin/fliperos-amigavision"
 install -Dm644 "$src/config/fliperos-amigavision-link" "$root/usr/local/share/fliperos/amigavision-link"

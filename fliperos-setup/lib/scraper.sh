@@ -374,8 +374,8 @@ scraper_platform() {
     neogeolauncher) echo neogeo ;;
     # O CPS-2 Recomp: os sets do MAME.
     cps2recomp) echo arcade ;;
-    # O Copperline: o Amiga (e o CD32, pelo nome do jogo).
-    copperline) echo amiga ;;
+    # O Copperline e o Amiberry: o Amiga (e o CD32, pelo nome do jogo).
+    copperline | amiberry) echo amiga ;;
     dreamcast) echo dreamcast ;;
     # Os arcades do Flycast, uma pasta por sistema (MAME ROM Cleaner).
     naomi | naomi2 | atomiswave) echo "$1" ;;
@@ -617,6 +617,9 @@ scraper_attract_emulator() {
     # CDs do CD32/CDTV; a pasta amigavision (o AmigaVision) nao e de jogos.
     copperline)
       echo "Copperline|$FLIPEROS_BIN/fliperos-x11-run|fliperos-copperline \"[romfilename]\"|.adf;.adz;.dms;.ipf;.lha;.lzh;.zip;.hdf;.cue;.iso;.chd" ;;
+    # A pasta amiberry: o Amiberry (Amiga), as pastas so dele; instalado como o Copperline.
+    amiberry)
+      echo "Amiberry|$FLIPEROS_BIN/fliperos-x11-run|fliperos-amiberry \"[romfilename]\"|.adf;.adz;.dms;.ipf;.lha;.lzh;.zip;.hdf;.cue;.iso;.chd" ;;
     ps2)
       echo "PCSX2|$FLIPEROS_BIN/fliperos-x11-run|pcsx2 \"[romfilename]\"|.iso;.chd;.cso;.bin;.gz" ;;
     # O jogo e o .acgame (o fork abre o jogo por ele); a pasta e a imagem

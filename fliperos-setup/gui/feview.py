@@ -5387,6 +5387,7 @@ EMULATORS = (
     ("neogeolauncher", "Neo Geo Launcher", ("fliperos-neogeo-launcher", "neogeo-launcher"), None),
     ("cps2recomp", "CPS-2 Recomp", ("fliperos-cps2recomp", "cps2recomp"), None),
     ("copperline", "Copperline", ("fliperos-copperline", "copperline"), None),
+    ("amiberry", "Amiberry", ("fliperos-amiberry", "amiberry"), None),
     ("xemu", "xemu", ("xemu", "fliperos-chihiro"), None),
     ("odin", "Odin", ("fliperos-odin", "odin"), None),
     ("hypseus", "Hypseus Singe", ("hypseus",), None),

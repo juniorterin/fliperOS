@@ -1,5 +1,5 @@
 ---
-description: FliperOS — emuladores e frontends (GroovyMAME, RetroArch, Flycast, PCSX2/PCSX2x6, Dolphin, Supermodel, Odin, xemu (Chihiro), Copperline (Amiga) e AmigaVision, SM2-Emu, Fightcade 2, ROM cleaner). Use ao mexer em lançadores, configs de emuladores ou modos de vídeo por emulador.
+description: FliperOS — emuladores e frontends (GroovyMAME, RetroArch, Flycast, PCSX2/PCSX2x6, Dolphin, Supermodel, Odin, xemu (Chihiro), Copperline e Amiberry (Amiga) e AmigaVision, SM2-Emu, Fightcade 2, ROM cleaner). Use ao mexer em lançadores, configs de emuladores ou modos de vídeo por emulador.
 alwaysApply: false
 ---
 
@@ -159,7 +159,7 @@ alwaysApply: false
   `[controllers]` GUID(-2 para o segundo igual) = jogador do mapa; lado `settings.ini.fliperos-buttons`.
   O SDL 3 dele e estatico (o LD_PRELOAD do sdl-order nao pega), mas le o SDL_GAMECONTROLLERCONFIG_FILE.
 
-## Copperline (Amiga) e AmigaVision
+## Copperline e Amiberry (Amiga) e AmigaVision
 - Pacote **opcional** `fliperos-copperline` (`PKG_OPTIONAL=1`), NAO compila: o AppImage do release oficial
   (`github.com/LinuxJedi/Copperline`, GPL-3.0; `COPPERLINE_VERSION` + `COPPERLINE_SHA256`) como SEMENTE em
   `/usr/local/lib/fliperos-copperline`, igual ao Neo Geo Launcher. Depends a mao: o ldd so pede libasound; Vulkan,
@@ -173,16 +173,28 @@ alwaysApply: false
   Kickstarts em `~/bios/amiga` (achados por checksum; sem eles, o AROS embutido). Saves `~/save/copperline`, NVRAM
   `~/nvram/copperline`. Modo 640x288@50 no 15 kHz e 640x576@50 nos outros (PAL); sem jogo `copperline:library` 640x480.
   Sair: Alt+Q ou o botao Menu do pad segurado.
-- AmigaVision = frontend `amigavision` do `sessions.conf`, roda NO COPPERLINE (o pacote "AmigaVision for Emulators"
-  traz `Copperline/configs/AmigaVision.toml`, mesma imagem do Amiberry; ROM propria `AmigaVision.rom`, sem Kickstart).
-  `config/fliperos-amigavision`: `fetch` (root, pelo Setup) instala o Copperline e roda `download` como a pessoa, depois
-  cria o marcador `/usr/local/bin/amigavision` (o binario da linha); `download` usa um .7z largado em
-  `~/roms/amigavision` ou o link (`amigavision_link=` no fliperos.conf, que o Setup pede; senao
-  `/usr/local/share/fliperos/amigavision-link` = `config/fliperos-amigavision-link`, VAZIO no repo: o time do
-  AmigaVision nao distribui). Link do archive.org -> metadata, maior .7z/.zip, sha1 conferido. O .7z de 2026.12.12 tem
-  8,6 GB, NAO e solido (um bloco por arquivo), a HDF tem 15,9 GB. Extrai sem WinUAE/instaladores; `AmigaVision-Saves.hdf`
-  e o que a pessoa pos em `Shared` nunca sao trocados. `fliperos-copperline amigavision` junta a toml do pacote (sem um
-  `[paths]` dela) com `[paths]` roms/harddrives = `~/roms/amigavision`.
+- Amiberry (`config/fliperos-amiberry`, pacote opcional `fliperos-amiberry`, o AppImage x86_64 do release oficial
+  `github.com/BlitterStudio/amiberry`, `AMIBERRY_VERSION` + `AMIBERRY_SHA256`): igual ao Copperline (semente, copia em
+  `~/.local/share/fliperos-amiberry`, `update` diario, `amiberry_update=0`), versao pelo `--help` ("$VER: Amiberry
+  vX"). Pastas SO DELE: `~/roms/amiberry`, `~/save/amiberry`, `~/nvram/amiberry`, config `~/.config/amiberry`; a cada
+  abertura regrava so as linhas de pasta do `amiberry.conf` (rom_path, floppy_path, harddrive_path, cdrom_path,
+  whdload_arch_path, savestate_dir, nvram_dir: conferido com `--dump-paths`); `AMIBERRY_HOME_DIR` = a pasta da copia
+  (senao ele cria `~/Amiberry`). Jogo: `-G [--model M] -s gfx_fullscreen_amiga=fullwindow ARQUIVO`. Kickstarts em
+  `~/bios/amiga` (a pasta da BIOS do Amiga, a mesma dos dois).
+- AmigaVision = frontend `amigavision` do `sessions.conf`, roda no emulador escolhido (`amigavision_emulator=` no
+  fliperos.conf, `amiberry` sem escolha; o Setup pergunta ao escolher o frontend). O pacote "AmigaVision for Emulators"
+  traz `Amiberry/Configurations/AmigaVision.uae` e `Copperline/configs/AmigaVision.toml` para as MESMAS imagens; ROM
+  propria `AmigaVision.rom`, sem Kickstart. `config/fliperos-amigavision`: `fetch` (root, pelo Setup) instala o emulador
+  escolhido e roda `download` como a pessoa, depois cria o marcador `/usr/local/bin/amigavision`; `download` usa um .7z
+  largado em `~/roms/amigavision` ou o .torrent que a pessoa abriu no Setup (`torrent ARQUIVO|LINK` guarda a copia em
+  `~/roms/amigavision/.download`), baixado pelo `fliperos-downloader fetch-file` (Transmission proprio, so o maior
+  .7z/.zip do torrent, o que baixou fica em `.download/torrent` e continua depois). `config/fliperos-amigavision-link` e
+  a pagina que o Setup mostra (a busca do archive.org que o site do AmigaVision indica). O .7z de 2026.12.12 tem
+  8,6 GB, NAO e solido (um bloco por arquivo), a HDF tem 15,9 GB; pelo torrent baixou em ~20 min (o HTTP do
+  archive.org dava ~230 KB/s). Extrai sem WinUAE/instaladores; `AmigaVision-Saves.hdf` e o que a pessoa pos em `Shared`
+  nunca sao trocados. `fliperos-copperline amigavision` junta a toml do pacote com `[paths]` = `~/roms/amigavision`;
+  `fliperos-amiberry amigavision` reescreve a .uae (`./ROMs/` e `./HardDrives/` -> a pasta; sem `amiberry.shader` e
+  sem `amiberry.*_path`, CRLF fora) e abre com `-G -f`.
 - Ler um .7z remoto sem baixar: os 32 bytes do inicio dao offset/tamanho do cabecalho do fim; um arquivo esparso com os
   dois pedacos (curl -r) basta para o `7z l` (e, sendo nao solido, para extrair os arquivos pequenos).
 

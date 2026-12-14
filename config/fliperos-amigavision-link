@@ -1,10 +1,9 @@
-# O link de onde o Setup baixa o AmigaVision ("AmigaVision for Emulators") quando a
-# pessoa nao salvou um dela (Setup > Games > Frontend > AmigaVision). Vai na imagem
-# em /usr/local/share/fliperos/amigavision-link; config/fliperos-amigavision o le.
+# A pagina onde a pessoa acha o torrent do AmigaVision ("AmigaVision for Emulators"):
+# o Setup a mostra em Setup > Games > Frontend > AmigaVision, e ali a pessoa abre o
+# .torrent do item (ou cola o endereco dele). Vai na imagem em
+# /usr/local/share/fliperos/amigavision-link; config/fliperos-amigavision a le.
 #
-# Uma linha: o endereco do arquivo (.7z ou .zip) ou o de um item do archive.org
-# (https://archive.org/details/ITEM: o maior .7z/.zip do item, conferido pelo sha1).
-# Linhas com # e em branco nao contam. Vazio: o Setup pede o link na hora.
-# O item do archive.org que o site do AmigaVision indica (amiga.vision/download/linux
-# aponta a busca "amigavision for emulators"); o time dele nao se responsabiliza.
-https://archive.org/details/amigavision-emulators
+# Uma linha: o endereco. Linhas com # e em branco nao contam. E a busca que o site do
+# AmigaVision indica (amiga.vision/download/linux); o time dele nao se responsabiliza
+# pelos arquivos do archive.org.
+https://archive.org/details/software?query=amigavision+for+emulators

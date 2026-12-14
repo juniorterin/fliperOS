@@ -12803,9 +12803,14 @@ class RomCleanerTests(Base):
                                    '"[romfilename]"|.adf;.adz;.dms;.ipf;.lha;.lzh;.zip;.hdf;.cue;.iso;.chd'])
         none = self.env.run("scraper_attract_emulator amigavision")
         self.assertEqual((none.returncode, none.stdout), (1, ""))
-        self.assertIn('copperline) systems="commodore amiga|amiga" ;;',
+        self.assertIn('copperline | amiberry) systems="commodore amiga|amiga" ;;',
                       (SETUP / "lib/frontends.sh").read_text(encoding="utf-8"))
-        self.assertIn("run in Copperline", self.env.out("frontends_hint amigavision"))
+        # O emulador do AmigaVision: o Amiberry, sem escolha (o comando do AmigaVision nao esta aqui).
+        self.assertIn("run in Amiberry", self.env.out("frontends_hint amigavision"))
+        # A pasta amiberry: as pastas so dele, o mesmo Amiga.
+        self.assertEqual(self.env.out("scraper_platform amiberry; scraper_attract_emulator amiberry").splitlines(),
+                         ["amiga", 'Amiberry|/opt/fliperos/bin/fliperos-x11-run|fliperos-amiberry '
+                                   '"[romfilename]"|.adf;.adz;.dms;.ipf;.lha;.lzh;.zip;.hdf;.cue;.iso;.chd'])
 
     def test_bios_plan_asks_the_chihiro_board_files_and_names_the_eeprom_with_its_extension(self):
         # O xemu acha as EEPROMs e a flash pelo nome, ao lado da BIOS (chihiro_xbox_bios.bin); o RetroBIOS guarda

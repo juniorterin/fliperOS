@@ -1919,7 +1919,7 @@ class RomFoldersTests(unittest.TestCase):
             for kind in ('snap', 'preview', 'logo', 'box', 'marquee', 'dmd', 'texto'):
                 names = sorted(p.name for p in (tmp / 'media' / kind).iterdir())
                 # (o amigavision nao: e um frontend numa imagem de disco, sem jogos para arte)
-                self.assertEqual(names, ['_info.txt', 'atomiswave', 'chihiro', 'copperline', 'cps2recomp', 'dolphin', 'dreamcast', 'hbmame', 'mame', 'model2',
+                self.assertEqual(names, ['_info.txt', 'amiberry', 'atomiswave', 'chihiro', 'copperline', 'cps2recomp', 'dolphin', 'dreamcast', 'hbmame', 'mame', 'model2',
                                          'model3', 'namco2x6', 'naomi', 'naomi2', 'neogeolauncher', 'odin', 'ps1', 'ps2',
                                          'retroarch'], kind)
                 self.assertEqual([p.name for p in (tmp / 'media' / kind / 'retroarch').iterdir()], ['mame2010'], kind)
@@ -4335,10 +4335,11 @@ class CopperlineTests(unittest.TestCase):
         for name in ('fliperos-copperline', 'copperline'):
             self.assertRegex(modes, r'(?m)^%s +640x288@50 +640x576@50$' % name)
             self.assertRegex(modes, r'(?m)^%s:library +640x480@60 +640x480@60$' % name)
-        self.assertIn('| fliperos-copperline | copperline)', (ROOT / 'config/fliperos-x11-run').read_text())
+        self.assertIn('| fliperos-copperline | copperline |', (ROOT / 'config/fliperos-x11-run').read_text())
         launch = (ROOT / 'config/fliperos-launch').read_text()
         self.assertIn('copperline) label=Copperline run=("$x11" fliperos-copperline', launch)
-        self.assertIn('amigavision) label=AmigaVision run=("$x11" fliperos-copperline amigavision)', launch)
+        self.assertIn('amigavision) label=AmigaVision run=("$x11" "fliperos-$(/opt/fliperos/bin/fliperos-amigavision emulator)" '
+                      'amigavision)', launch)
         self.assertIn('copperline|package|$root/usr/local/bin/copperline|', (ROOT / 'config/fliperos-emulators').read_text())
 
     def test_the_folders_exist_before_the_program_does(self):
@@ -4359,9 +4360,202 @@ class CopperlineTests(unittest.TestCase):
             self.assertFalse((tmp / 'media/snap/amigavision').exists())
 
 
+def fake_amiberry_appimage(path, version):
+    """Um AppImage de mentira do Amiberry: o --appimage-extract cria o squashfs-root com o AppRun (imprime o APPIMAGE, o
+    AMIBERRY_HOME_DIR e os argumentos, um por linha) e o usr/bin/amiberry (o --help: "$VER: Amiberry vX")."""
+    tree = path.parent / ('.tree-' + version)
+    (tree / 'usr/bin').mkdir(parents=True, exist_ok=True)
+    (tree / 'AppRun').write_text('#!/bin/sh\necho "APPIMAGE=$APPIMAGE"\necho "HOME_DIR=$AMIBERRY_HOME_DIR"\n'
+                                 'for a in "$@"; do echo "$a"; done\n')
+    (tree / 'usr/bin/amiberry').write_text('#!/bin/sh\necho \'$VER: Amiberry v%s (2026-10-27)\'\necho Usage:\n' % version)
+    for f in (tree / 'AppRun', tree / 'usr/bin/amiberry'):
+        f.chmod(0o755)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('#!/bin/sh\n[ "$1" = --appimage-extract ] || exit 3\ncp -r "%s" squashfs-root\n' % tree)
+    path.chmod(0o755)
+    return path
+
+
+class AmiberryTests(unittest.TestCase):
+    """Amiberry (github.com/BlitterStudio/amiberry): como o Copperline, o pacote opcional traz o AppImage oficial como
+    semente e o config/fliperos-amiberry abre uma copia na pasta da pessoa. As pastas sao so dele (~/roms/amiberry,
+    ~/save/amiberry, ~/nvram/amiberry), regravadas no amiberry.conf a cada abertura. Tambem abre o AmigaVision, com a
+    AmigaVision.uae do pacote com os caminhos daqui."""
+
+    def env(self, tmp, **extra):
+        tmp = Path(tmp)
+        (tmp / 'etc').mkdir(exist_ok=True)
+        (tmp / 'etc/fliperos.conf').write_text('amiberry_update=0\n')
+        env = dict(os.environ, HOME=str(tmp / 'home'), XDG_DATA_HOME=str(tmp / 'data'),
+                   XDG_CONFIG_HOME=str(tmp / 'config'),
+                   FLIPEROS_AMIBERRY_SEED=str(tmp / 'seed'), FLIPEROS_CONF=str(tmp / 'etc/fliperos.conf'),
+                   FLIPEROS_AMIBERRY_NO_X='1', FLIPEROS_AMIBERRY_API='file://%s' % (tmp / 'no-api.json'))
+        env.pop('DISPLAY', None)
+        env.pop('WAYLAND_DISPLAY', None)
+        env.update(extra)
+        return env
+
+    def seed(self, tmp, version):
+        tmp = Path(tmp)
+        fake_amiberry_appimage(tmp / 'seed/Amiberry.AppImage', version)
+        (tmp / 'seed/version').write_text(version + '\n')
+
+    def run_ab(self, tmp, *args, **extra):
+        return subprocess.run(['bash', str(ROOT / 'config/fliperos-amiberry'), *args], env=self.env(tmp, **extra),
+                              capture_output=True, text=True, timeout=60)
+
+    def test_a_game_opens_with_its_own_folders_in_the_amiberry_conf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '8.5.0')
+            home = tmp / 'home'
+            # O que a pessoa mudou na tela do Amiberry fica; as pastas sao as do FliperOS.
+            (tmp / 'config/amiberry').mkdir(parents=True)
+            (tmp / 'config/amiberry/amiberry.conf').write_text('rom_path=/elsewhere/\nquickstart=1\n')
+            game = home / 'roms/amiberry/Turrican II.adf'
+            run = self.run_ab(tmp, str(game))
+            self.assertEqual(run.returncode, 0, run.stderr)
+            copy = tmp / 'data/fliperos-amiberry/Amiberry.AppImage'
+            self.assertEqual(run.stdout.splitlines(),
+                             ['APPIMAGE=%s' % copy, 'HOME_DIR=%s' % (tmp / 'data/fliperos-amiberry/home'),
+                              '-G', '-s', 'gfx_fullscreen_amiga=fullwindow', str(game)])
+            conf = (tmp / 'config/amiberry/amiberry.conf').read_text().splitlines()
+            self.assertIn('quickstart=1', conf)
+            self.assertNotIn('rom_path=/elsewhere/', conf)
+            for line in ('rom_path=%s/bios/amiga/' % home, 'floppy_path=%s/roms/amiberry/' % home,
+                         'harddrive_path=%s/roms/amiberry/' % home, 'cdrom_path=%s/roms/amiberry/' % home,
+                         'whdload_arch_path=%s/roms/amiberry/' % home, 'savestate_dir=%s/save/amiberry/' % home,
+                         'nvram_dir=%s/nvram/amiberry/' % home):
+                self.assertEqual(conf.count(line), 1, line)
+            for folder in ('roms/amiberry', 'bios/amiga', 'save/amiberry', 'nvram/amiberry'):
+                self.assertTrue((home / folder).is_dir(), folder)
+            self.assertFalse((home / 'roms/copperline').exists())
+            # De novo: as linhas nao se repetem, e uma extracao so por versao.
+            self.run_ab(tmp, str(game))
+            conf = (tmp / 'config/amiberry/amiberry.conf').read_text().splitlines()
+            self.assertEqual(conf.count('rom_path=%s/bios/amiga/' % home), 1)
+            self.assertEqual(len(list((tmp / 'data/fliperos-amiberry/run').iterdir())), 1)
+
+    def test_the_machine_follows_the_name_and_the_extension(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '8.5.0')
+            roms = tmp / 'home/roms/amiberry'
+            for name, model in (('Banshee (AGA).adf', 'A1200'), ('Microcosm.cue', 'CD32'), ('Lemmings (CDTV).iso', 'CDTV'),
+                                ('Speedball2.lha', None), ('Saga.adf', None)):
+                out = self.run_ab(tmp, str(roms / name)).stdout.splitlines()
+                if model:
+                    self.assertEqual(out[2:5], ['-G', '--model', model], name)
+                else:
+                    self.assertNotIn('--model', out, name)
+            # Sem jogo: a tela dele.
+            self.assertEqual(self.run_ab(tmp).stdout.splitlines()[2:], [])
+
+    def test_amigavision_opens_its_uae_with_the_paths_of_the_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '8.5.0')
+            av = tmp / 'home/roms/amigavision'
+            run = self.run_ab(tmp, 'amigavision', FLIPEROS_AMIGAVISION_DIR=str(av))
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('AmigaVision is not installed', run.stderr)
+            av.mkdir(parents=True)
+            for name in ('AmigaVision.hdf', 'AmigaVision-Saves.hdf', 'AmigaVision.rom'):
+                (av / name).write_text('x')
+            # Trechos da AmigaVision.uae do pacote de 2026.12.12 (com o CRLF que um pacote de Windows pode trazer).
+            (av / 'AmigaVision.uae').write_text(
+                'amiberry.shader=crt/crt-easymode-halation.glslp\r\namiberry.rom_path=./ROMs/\r\n'
+                'amiberry.hardfile_path=./HardDrives/\r\nuse_gui=no\r\nkickstart_rom_file=./ROMs/AmigaVision.rom\r\n'
+                'hardfile2=rw,DH0:./HardDrives/AmigaVision.hdf,0,0,0,512,0,,uae0\r\n'
+                'hardfile2=rw,DH1:./HardDrives/AmigaVision-Saves.hdf,0,0,0,512,-128,,uae1\r\n'
+                'filesystem2=rw,DH2:Shared:./HardDrives/Shared,-128\r\nchipset=aga\r\n')
+            run = self.run_ab(tmp, 'amigavision', FLIPEROS_AMIGAVISION_DIR=str(av))
+            self.assertEqual(run.returncode, 0, run.stderr)
+            cfg = tmp / 'data/fliperos-amiberry/amigavision.uae'
+            self.assertEqual(run.stdout.splitlines()[2:], ['-G', '-f', str(cfg)])
+            lines = cfg.read_text().splitlines()
+            self.assertIn('kickstart_rom_file=%s/AmigaVision.rom' % av, lines)
+            self.assertIn('hardfile2=rw,DH0:%s/AmigaVision.hdf,0,0,0,512,0,,uae0' % av, lines)
+            self.assertIn('hardfile2=rw,DH1:%s/AmigaVision-Saves.hdf,0,0,0,512,-128,,uae1' % av, lines)
+            self.assertIn('filesystem2=rw,DH2:Shared:%s/Shared,-128' % av, lines)
+            self.assertIn('chipset=aga', lines)
+            self.assertIn('use_gui=no', lines)
+            # Sem o shader de CRT (o FliperOS ja esta num tubo) e sem as pastas relativas do pacote.
+            self.assertFalse([l for l in lines if l.startswith('amiberry.')], lines)
+            self.assertNotIn('./', cfg.read_text())
+            self.assertNotIn('\r', cfg.read_text())
+
+    def test_update_brings_the_newest_release_checked_against_its_sha256(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '8.5.0')
+            self.assertEqual(self.run_ab(tmp, 'version').stdout.strip(), '8.5.0')
+            new = fake_amiberry_appimage(tmp / 'dl/Amiberry-8.6.0-x86_64.AppImage', '8.6.0')
+            data = new.read_bytes()
+
+            def api(digest):
+                (tmp / 'api.json').write_text(json.dumps({
+                    'tag_name': 'v8.6.0', 'draft': False, 'prerelease': False,
+                    'assets': [{'name': 'Amiberry-8.6.0-aarch64.AppImage', 'digest': 'sha256:' + '0' * 64, 'size': 9,
+                                'browser_download_url': 'file:///nowhere'},
+                               {'name': new.name, 'digest': 'sha256:' + digest, 'size': len(data),
+                                'browser_download_url': 'file://%s' % new}]}))
+            api('f' * 64)
+            api_env = {'FLIPEROS_AMIBERRY_API': 'file://%s' % (tmp / 'api.json')}
+            self.assertEqual(self.run_ab(tmp, 'latest', **api_env).stdout.strip(), '8.6.0')
+            run = self.run_ab(tmp, 'update', '--progress', **api_env)
+            self.assertIn('@fail Amiberry|the download does not match the sha256', run.stdout)
+            self.assertEqual(self.run_ab(tmp, 'version').stdout.strip(), '8.5.0')
+            api(hashlib.sha256(data).hexdigest())
+            run = self.run_ab(tmp, 'update', '--progress', **api_env)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn('@step 100 Amiberry 8.6.0 installed', run.stdout)
+            self.assertEqual(self.run_ab(tmp, 'version').stdout.strip(), '8.6.0')
+            # Uma semente mais velha nao troca a copia.
+            self.seed(tmp, '8.5.1')
+            self.assertEqual(self.run_ab(tmp, 'version').stdout.strip(), '8.6.0')
+
+    def test_the_package_and_the_system_agree(self):
+        recipe = (ROOT / 'packaging/packages/fliperos-amiberry.sh').read_text()
+        self.assertRegex(recipe, r'(?m)^PKG_OPTIONAL=1$')
+        self.assertRegex(recipe, r'(?m)^AMIBERRY_SHA256="[0-9a-f]{64}"$')
+        self.assertRegex(recipe, r'(?m)^AMIBERRY_VERSION="\$PKG_VERSION"$')
+        self.assertIn('sha256sum -c', recipe)
+        self.assertIn('ln -s /usr/local/bin/fliperos-amiberry "$STAGING/usr/local/bin/amiberry"', recipe)
+        self.assertIn('emulator-versions.d/amiberry', recipe)
+        self.assertIn('install -Dm755 "$src/config/fliperos-amiberry" "$root/usr/local/bin/fliperos-amiberry"', ROOTFS)
+        self.assertIn('ln -sfn /usr/local/bin/fliperos-amiberry "$root/opt/fliperos/bin/fliperos-amiberry"', ROOTFS)
+        self.assertIn('"fliperos-amiberry": "amiberry"', (ROOT / 'fliperos-setup/gui/fliperos-frontend').read_text())
+        modes = (ROOT / 'config/fliperos-emulator-modes.conf').read_text()
+        for name in ('fliperos-amiberry', 'amiberry'):
+            self.assertRegex(modes, r'(?m)^%s +640x288@50 +640x576@50$' % name)
+            self.assertRegex(modes, r'(?m)^%s:library +640x480@60 +640x480@60$' % name)
+        self.assertIn('| fliperos-amiberry | amiberry)', (ROOT / 'config/fliperos-x11-run').read_text())
+        self.assertIn('amiberry) label=Amiberry run=("$x11" fliperos-amiberry', (ROOT / 'config/fliperos-launch').read_text())
+        self.assertIn('amiberry|package|$root/usr/local/bin/amiberry|', (ROOT / 'config/fliperos-emulators').read_text())
+        self.assertTrue((ROOT / 'fliperos-setup/gui/icons/amiberry.png').is_file())
+
+    def test_its_folders_exist_before_the_program_does(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            info = tmp / 'info'
+            info.mkdir()
+            env = dict(os.environ, FLIPEROS_ROMS=str(tmp / 'roms'), FLIPEROS_BIOS=str(tmp / 'bios'),
+                       FLIPEROS_MEDIA=str(tmp / 'media'), FLIPEROS_NVRAM=str(tmp / 'nvram'),
+                       FLIPEROS_SAVE=str(tmp / 'save'), FLIPEROS_CORE_INFO=str(info),
+                       FLIPEROS_CONFIG_LINKS=str(tmp / 'config'), FLIPEROS_ETC=str(tmp / 'etc'),
+                       FLIPEROS_SPLASH=str(tmp / 'splash'), HOME=str(tmp))
+            subprocess.run(['bash', str(ROOT / 'config/fliperos-roms')], env=env, check=True)
+            self.assertIn('Amiberry is downloaded', (tmp / 'roms/amiberry/_info.txt').read_text())
+            self.assertIn('Amiberry or Copperline', (tmp / 'roms/amigavision/_info.txt').read_text())
+            self.assertIn('Copperline and Amiberry', (tmp / 'bios/amiga/_info.txt').read_text())
+            self.assertTrue((tmp / 'media/snap/amiberry').is_dir())
+
+
 class AmigaVisionTests(unittest.TestCase):
-    """config/fliperos-amigavision: o AmigaVision vem do link salvo (o da pessoa, senao o da imagem) ou de um .7z largado
-    na pasta; o pacote e extraido para ~/roms/amigavision sem nunca trocar os saves da pessoa."""
+    """config/fliperos-amigavision: o AmigaVision roda no emulador que a pessoa escolhe (Amiberry, o padrao, ou
+    Copperline) e vem pelo .torrent que ela abre no Setup (o Transmission do fliperos-downloader fetch-file) ou de um .7z
+    largado na pasta; o pacote e extraido para ~/roms/amigavision sem nunca trocar os saves da pessoa."""
 
     def env(self, tmp, **extra):
         tmp = Path(tmp)
@@ -4371,9 +4565,77 @@ class AmigaVisionTests(unittest.TestCase):
         env = dict(os.environ, HOME=str(tmp / 'home'), FLIPEROS_CONF=str(conf),
                    FLIPEROS_AMIGAVISION_DIR=str(tmp / 'home/roms/amigavision'),
                    FLIPEROS_AMIGAVISION_LINK_FILE=str(tmp / 'image-link'),
-                   FLIPEROS_AMIGAVISION_MARKER=str(tmp / 'marker'))
+                   FLIPEROS_AMIGAVISION_MARKER=str(tmp / 'marker'),
+                   FLIPEROS_AMIGAVISION_BIN=str(tmp / 'bin'),
+                   FLIPEROS_DOWNLOADER=str(tmp / 'fake-downloader'))
         env.update(extra)
         return env
+
+    def fake_downloader(self, tmp, package=None, fail=None):
+        """O fliperos-downloader de mentira: guarda os argumentos e, como o de verdade, imprime a barra e no fim o
+        "@file CAMINHO" (o pacote copiado para --dest), ou o @fail."""
+        tmp = Path(tmp)
+        (tmp / 'fake-downloader').write_text(
+            'import shutil, sys\n'
+            'open(%r, "a").write(" ".join(sys.argv[1:]) + "\\n")\n'
+            'args = sys.argv[1:]\n'
+            'dest = args[args.index("--dest") + 1]\n'
+            'print("@step 50 Downloading AmigaVision (1.0 GB of 8.0 GB, 5.0 MB/s from 9)", flush=True)\n'
+            'if %r:\n'
+            '    print("@fail AmigaVision|%s", flush=True)\n'
+            '    sys.exit(1)\n'
+            'shutil.copy(%r, dest + "/AmigaVision-Emulators-2026.12.12.7z")\n'
+            'print("@file " + dest + "/AmigaVision-Emulators-2026.12.12.7z", flush=True)\n'
+            % (str(tmp / 'downloader-args'), bool(fail), fail or '', str(package or '')))
+
+    def test_the_emulator_is_amiberry_until_another_is_chosen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.assertEqual(self.run_av(tmp, 'emulator').stdout, 'amiberry\n')
+            self.assertEqual(self.run_av(tmp, 'emulator', 'copperline').returncode, 0)
+            self.assertEqual(self.run_av(tmp, 'emulator').stdout, 'copperline\n')
+            self.assertEqual(self.run_av(tmp, 'emulator', 'amiberry').returncode, 0)
+            self.assertEqual((tmp / 'etc/fliperos.conf').read_text().count('amigavision_emulator='), 1)
+            self.assertEqual(self.run_av(tmp, 'emulator').stdout, 'amiberry\n')
+            self.assertEqual(self.run_av(tmp, 'emulator', 'winuae').returncode, 1)
+            self.assertIn('amiberry', (tmp / 'etc/fliperos.conf').read_text())
+
+    def test_the_torrent_is_kept_and_the_page_comes_from_the_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / 'image-link').write_text('# comentario\n\nhttps://archive.org/details/software?query=amigavision+for+emulators\n')
+            self.assertEqual(self.run_av(tmp, 'page').stdout,
+                             'https://archive.org/details/software?query=amigavision+for+emulators\n')
+            self.assertEqual(self.run_av(tmp, 'has-source').returncode, 1)
+            # Um arquivo que nao e .torrent nao entra.
+            (tmp / 'usb').mkdir()
+            (tmp / 'usb/foto.torrent').write_text('nada')
+            run = self.run_av(tmp, 'torrent', str(tmp / 'usb/foto.torrent'))
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('is not a .torrent file', run.stderr)
+            # O .torrent e copiado (o pendrive sai depois).
+            (tmp / 'usb/amigavision-emulators_archive.torrent').write_bytes(b'd8:announce3:url4:infod4:name2:avee')
+            self.assertEqual(self.run_av(tmp, 'torrent', str(tmp / 'usb/amigavision-emulators_archive.torrent')).returncode, 0)
+            dl = tmp / 'home/roms/amigavision/.download'
+            self.assertEqual((dl / 'AmigaVision.torrent').read_bytes(), b'd8:announce3:url4:infod4:name2:avee')
+            self.assertEqual(self.run_av(tmp, 'has-source').returncode, 0)
+            # Um link magnetico (ou o endereco do .torrent) fica no lugar dele.
+            self.assertEqual(self.run_av(tmp, 'torrent', 'magnet:?xt=urn:btih:%s' % ('a' * 40)).returncode, 0)
+            self.assertEqual((dl / 'link').read_text(), 'magnet:?xt=urn:btih:%s\n' % ('a' * 40))
+            self.assertFalse((dl / 'AmigaVision.torrent').exists())
+
+    def test_without_a_torrent_it_says_where_to_open_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self.run_av(tmp, 'download', '--progress', PATH='/usr/bin:/bin:' + os.environ.get('PATH', ''))
+            if shutil.which('7z'):
+                self.assertIn('@fail AmigaVision|there is no AmigaVision torrent: open its .torrent in Setup > Games > '
+                              'Frontend > AmigaVision', run.stdout)
+            self.assertEqual(run.returncode, 1)
+            self.assertEqual(self.run_av(tmp, 'ready').returncode, 1)
+            self.assertEqual(self.run_av(tmp, 'needs').returncode, 0)
+            about = self.run_av(tmp, 'about').stdout
+            self.assertIn('Amiberry or Copperline', about)
+            self.assertIn('torrent', about)
 
     def run_av(self, tmp, *args, **extra):
         return subprocess.run(['bash', str(ROOT / 'config/fliperos-amigavision'), *args], env=self.env(tmp, **extra),
@@ -4395,26 +4657,6 @@ class AmigaVisionTests(unittest.TestCase):
         subprocess.run(['7z', 'a', '-bso0', str(out), '.'], cwd=src, check=True)
         return out
 
-    def test_the_link_saved_in_the_setup_wins_over_the_one_in_the_image(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            self.assertEqual(self.run_av(tmp, 'link').stdout, '')
-            (tmp / 'image-link').write_text('# comentario\n\nhttps://archive.org/details/image-item\n')
-            self.assertEqual(self.run_av(tmp, 'link').stdout, 'https://archive.org/details/image-item\n')
-            self.env(tmp)
-            (tmp / 'etc/fliperos.conf').write_text('amigavision_link=https://example.org/AV.7z\n')
-            self.assertEqual(self.run_av(tmp, 'link').stdout, 'https://example.org/AV.7z\n')
-
-    def test_without_a_link_it_says_where_to_paste_it(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            run = self.run_av(tmp, 'download', '--progress', PATH='/usr/bin:/bin:' + os.environ.get('PATH', ''))
-            if shutil.which('7z'):
-                self.assertIn('@fail AmigaVision|there is no AmigaVision link: paste it in Setup > Games > Frontend > AmigaVision',
-                              run.stdout)
-            self.assertEqual(run.returncode, 1)
-            self.assertEqual(self.run_av(tmp, 'ready').returncode, 1)
-            self.assertIn('Copperline', self.run_av(tmp, 'about').stdout)
-
     @unittest.skipUnless(shutil.which('7z'), 'sem 7z (p7zip-full)')
     def test_a_package_dropped_in_the_folder_is_unpacked_keeping_the_saves(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -4431,6 +4673,7 @@ class AmigaVisionTests(unittest.TestCase):
             self.assertEqual((av / 'AmigaVision.hdf').read_text(), 'games')
             self.assertEqual((av / 'AmigaVision.rom').read_text(), 'rom')
             self.assertEqual((av / 'AmigaVision.toml').read_text(), 'toml')
+            self.assertEqual((av / 'AmigaVision.uae').read_text(), 'uae')
             self.assertEqual((av / 'listings/games.txt').read_text(), 'list')
             # Os saves e o que a pessoa pos em Shared ficam; o que falta em Shared chega.
             self.assertEqual((av / 'AmigaVision-Saves.hdf').read_text(), 'my saves')
@@ -4440,54 +4683,53 @@ class AmigaVisionTests(unittest.TestCase):
             self.assertFalse(dropped.exists())
             self.assertEqual(sorted(p.name for p in av.iterdir()),
                              ['.version', 'AmigaVision-Saves.hdf', 'AmigaVision.hdf', 'AmigaVision.rom', 'AmigaVision.toml',
-                              'Shared', 'listings'])
+                              'AmigaVision.uae', 'Shared', 'listings'])
             self.assertEqual((av / '.version').read_text(), dropped.name + '\n')
+            # Pronto para os dois emuladores (a config de cada um veio no pacote).
             self.assertEqual(self.run_av(tmp, 'ready').returncode, 0)
+            self.run_av(tmp, 'emulator', 'copperline')
+            self.assertEqual(self.run_av(tmp, 'ready').returncode, 0)
+            # O emulador escolhido instalado e o marcador: o fetch nao tem mais nada a fazer.
+            self.assertEqual(self.run_av(tmp, 'needs').returncode, 0)
+            (tmp / 'bin').mkdir()
+            (tmp / 'bin/copperline').write_text('#!/bin/sh\n')
+            (tmp / 'bin/copperline').chmod(0o755)
+            (tmp / 'marker').touch()
+            self.assertEqual(self.run_av(tmp, 'needs').returncode, 1)
+            self.run_av(tmp, 'emulator', 'amiberry')
+            self.assertEqual(self.run_av(tmp, 'needs').returncode, 0)
 
     @unittest.skipUnless(shutil.which('7z'), 'sem 7z (p7zip-full)')
-    def test_an_archive_org_link_downloads_the_biggest_package_checked_by_its_sha1(self):
-        # O item do archive.org: o metadata diz os arquivos; o maior .7z/.zip e o pacote, conferido pelo sha1. O curl e
-        # de mentira (PATH): o metadata e o arquivo vem de pastas daqui.
+    def test_the_saved_torrent_brings_the_package_through_the_downloader(self):
+        # O .torrent guardado vai para o fliperos-downloader fetch-file (o maior .7z/.zip do torrent, o que ja baixou
+        # numa pasta que continua depois); a barra dele cabe entre 10 e 76 e o "@file" diz o pacote a extrair.
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
-            pkg = self.package(tmp, name='AmigaVision Emulators.7z')
-            bin_dir = tmp / 'bin'
-            bin_dir.mkdir()
-
-            def meta(sha1):
-                (tmp / 'meta.json').write_text(json.dumps({'result': [
-                    {'name': 'AmigaVision.png', 'size': '53387', 'sha1': 'x'},
-                    {'name': 'old.zip', 'size': '10', 'sha1': 'y'},
-                    {'name': pkg.name, 'size': str(pkg.stat().st_size), 'sha1': sha1}]}))
-            (bin_dir / 'curl').write_text(
-                '#!/bin/sh\nout=""; url=""\n'
-                'while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; -H|-r|-m|--retry|--retry-delay|-C) shift ;; '
-                '-*) ;; *) url=$1 ;; esac; shift; done\n'
-                'echo "$url" >> "%s/urls"\n'
-                'case "$url" in */metadata/*) cat "%s/meta.json" ;; *) cp "%s" "$out" ;; esac\n' % (tmp, tmp, pkg))
-            (bin_dir / 'curl').chmod(0o755)
-            (tmp / 'etc').mkdir()
-            (tmp / 'etc/fliperos.conf').write_text('amigavision_link=https://archive.org/details/amigavision-emulators\n')
-            path = '%s:%s' % (bin_dir, os.environ['PATH'])
-            meta('0' * 40)
-            run = self.run_av(tmp, 'download', '--progress', PATH=path)
-            self.assertEqual(run.returncode, 1)
-            self.assertIn('@fail AmigaVision|the download does not match the sha1 archive.org publishes', run.stdout)
-            meta(hashlib.sha1(pkg.read_bytes()).hexdigest())
-            run = self.run_av(tmp, 'download', '--progress', PATH=path)
-            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-            urls = (tmp / 'urls').read_text().splitlines()
-            self.assertEqual(urls[-2:], ['https://archive.org/metadata/amigavision-emulators/files',
-                                         'https://archive.org/download/amigavision-emulators/AmigaVision%20Emulators.7z'])
+            pkg = self.package(tmp)
+            (tmp / 'item.torrent').write_bytes(b'd4:infod4:name2:avee')
+            self.assertEqual(self.run_av(tmp, 'torrent', str(tmp / 'item.torrent')).returncode, 0)
             av = tmp / 'home/roms/amigavision'
+            # O .part do download por HTTP de antes nao serve ao Transmission: sai.
+            (av / '.download/AmigaVision-Emulators-2026.12.12.7z.part').write_text('old')
+            self.fake_downloader(tmp, fail='no peer is sending the file for 15 minutes')
+            run = self.run_av(tmp, 'download', '--progress')
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('@fail AmigaVision|no peer is sending the file for 15 minutes', run.stdout)
+            self.assertFalse((av / '.download/AmigaVision-Emulators-2026.12.12.7z.part').exists())
+            self.fake_downloader(tmp, package=pkg)
+            run = self.run_av(tmp, 'download', '--progress')
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn('@step 43 Downloading AmigaVision (1.0 GB of 8.0 GB, 5.0 MB/s from 9)', run.stdout)
+            self.assertEqual(run.stdout.splitlines()[-1], '@step 100 AmigaVision installed')
+            args = (tmp / 'downloader-args').read_text().splitlines()[-1]
+            self.assertEqual(args, 'fetch-file %s --dest %s --work %s --ext .7z,.zip --label AmigaVision --room 2 --progress'
+                             % (av / '.download/AmigaVision.torrent', av, av / '.download/torrent'))
             self.assertEqual((av / 'AmigaVision.hdf').read_text(), 'games')
-            self.assertEqual((av / '.version').read_text(), 'AmigaVision_Emulators.7z\n')
-            self.assertFalse((av / 'AmigaVision_Emulators.7z').exists())
-            self.assertFalse((av / '.download').exists())
-            # A mesma versao ja instalada: nao baixa de novo.
-            run = self.run_av(tmp, 'download', '--progress', PATH=path)
-            self.assertEqual(run.stdout.splitlines()[-1], '@step 100 AmigaVision AmigaVision_Emulators is installed')
-            self.assertEqual(len((tmp / 'urls').read_text().splitlines()), len(urls) + 1)
+            self.assertFalse((av / 'AmigaVision-Emulators-2026.12.12.7z').exists())
+            # Instalado: nao baixa de novo.
+            run = self.run_av(tmp, 'download', '--progress')
+            self.assertEqual(run.stdout.splitlines()[-1], '@step 100 AmigaVision is installed')
+            self.assertEqual(len((tmp / 'downloader-args').read_text().splitlines()), 2)
 
 
 def fake_cps2recomp(folder, version, games=None):
@@ -6476,6 +6718,12 @@ class DownloaderTests(unittest.TestCase):
         # Os sets da Chihiro no romset (a chave de um jogo): fetch-sets.
         'f' * 40: ('MAME 0.289 ROMs', [('MAME 0.289 ROMs/' + f, n) for f, n in (
             ('neogeo.zip', 30), ('vcop3.zip', 50), ('hotd3.zip', 60), ('VCOP3A.zip', 20), ('readme.txt', 1))]),
+        # O item do archive.org do AmigaVision: o .7z e as miniaturas e metadados que o torrent dele traz (fetch-file).
+        'a1' * 20: ('amigavision-emulators', [('amigavision-emulators/' + f, n) for f, n in (
+            ('AmigaVision.png', 5), ('AmigaVision-Emulators-2026.12.12.7z', 200), ('old.zip', 20),
+            ('amigavision-emulators_meta.xml', 3))]),
+        # Um torrent sem .7z nem .zip.
+        'a2' * 20: ('nada', [('nada/readme.txt', 4)]),
     }
 
     def serve(self):
@@ -6739,6 +6987,56 @@ class DownloaderTests(unittest.TestCase):
         self.assertEqual(run.returncode, 4)
         self.assertEqual(self.torrents, {})
         self.assertFalse((self.tmp / 'sets').exists())
+
+    def fetch_file(self, link, finish=True):
+        """fetch-file contra o Transmission falso: termina quando o comando ja desmarcou o resto do torrent."""
+        stop = threading.Event()
+
+        def finisher():
+            while not stop.is_set():
+                if any(not f['wanted'] for t in self.torrents.values() for f in t['files']):
+                    self.complete()
+                    return
+                time.sleep(0.05)
+        if finish:
+            threading.Thread(target=finisher, daemon=True).start()
+        try:
+            return self.dl('fetch-file', link, '--dest', str(self.tmp / 'av'), '--work', str(self.tmp / 'av/.work'),
+                           '--label', 'AmigaVision', '--progress', '--stall', '5', check=False,
+                           env=dict(self.env, FLIPEROS_FETCH_RPC=self.url))
+        finally:
+            stop.set()
+
+    def test_fetch_file_brings_only_the_biggest_archive_of_the_torrent(self):
+        # O torrent do item do archive.org traz o .7z e miniaturas; so o maior .7z/.zip baixa.
+        before = sorted(os.listdir(self.state))
+        run = self.fetch_file('magnet:?xt=urn:btih:%s&dn=av' % ('a1' * 20))
+        self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
+        final = self.tmp / 'av/AmigaVision-Emulators-2026.12.12.7z'
+        self.assertEqual(run.stdout.splitlines()[-1], '@file %s' % final)
+        self.assertEqual(final.stat().st_size, 200)
+        self.assertIn('@step 100 AmigaVision downloaded', run.stdout)
+        unwanted = [a for m, a in self.calls if m == 'torrent-set' and 'files-unwanted' in a][0]['files-unwanted']
+        self.assertEqual(sorted(unwanted), [0, 2, 3])
+        # O torrent sai sem apagar o que baixou (o arquivo ja saiu da pasta); a pasta de trabalho sai no fim.
+        self.assertFalse([a for m, a in self.calls if m == 'torrent-remove'][0]['delete-local-data'])
+        self.assertEqual([a for m, a in self.calls if m == 'torrent-add'][0]['download-dir'], str(self.tmp / 'av/.work'))
+        self.assertFalse((self.tmp / 'av/.work').exists())
+        self.assertEqual(sorted(os.listdir(self.state)), before)
+
+    def test_fetch_file_keeps_what_it_downloaded_when_it_stops(self):
+        # Sem o arquivo pedido: diz, e a pasta de trabalho (o que ja baixou) fica para a proxima vez.
+        run = self.fetch_file('magnet:?xt=urn:btih:%s&dn=x' % ('a2' * 20), finish=False)
+        self.assertEqual(run.returncode, 1)
+        self.assertIn('@fail AmigaVision|this torrent has no .7z or .zip file', run.stdout)
+        self.assertTrue((self.tmp / 'av/.work').is_dir())
+        # Parado sem ninguem mandar nada (--stall): diz que continua, e o torrent sai sem apagar nada.
+        del self.calls[:]
+        run = self.fetch_file('magnet:?xt=urn:btih:%s&dn=av' % ('a1' * 20), finish=False)
+        self.assertEqual(run.returncode, 1)
+        self.assertIn('it continues where it stopped next time', run.stdout)
+        self.assertFalse([a for m, a in self.calls if m == 'torrent-remove'][0]['delete-local-data'])
+        self.assertTrue((self.tmp / 'av/.work').is_dir())
 
     def test_fetch_sets_is_in_the_downloader_usage(self):
         usage = (ROOT / 'config/fliperos-downloader').read_text()
@@ -11034,7 +11332,7 @@ class SessionTableTests(unittest.TestCase):
         # O ES-DE e o Pegasus tambem: o comando os COMPILA no gabinete
         # (config/fliperos-frontend-build, instalado com o nome de cada pacote).
         # O Neo Geo Launcher: o comando instala o pacote opcional e traz o ultimo release.
-        # O AmigaVision: o comando instala o Copperline e baixa a imagem dele do link salvo.
+        # O AmigaVision: o comando instala o emulador escolhido e baixa a imagem pelo torrent guardado.
         self.assertEqual(sorted(fetched), ['amigavision', 'cps2recomp', 'emulationstation', 'fightcade', 'neogeolauncher',
                                            'pegasus'])
         for name, row in fetched.items():
@@ -19285,7 +19583,7 @@ class EmulatorMenuTests(unittest.TestCase):
         names = {p.stem.replace('fliperos-', '') for p in self.APPS}
         self.assertEqual(names, {'retroarch', 'groovymame', 'hbgroovymame', 'flycast', 'pcsx2', 'pcsx2x6', 'model3',
                                  'dolphin', 'openbor', 'model2', 'odin', 'chihiro', 'fightcade', 'duckstation', 'kof',
-                                 'neogeo-launcher', 'cps2recomp', 'copperline', 'amigavision'})
+                                 'neogeo-launcher', 'cps2recomp', 'copperline', 'amiberry', 'amigavision'})
 
     def test_entries_go_through_the_launcher(self):
         launcher = (ROOT / 'config/fliperos-launch').read_text()
@@ -29616,7 +29914,7 @@ class EmulatorsMenuTests(unittest.TestCase):
             rows = [r.split('|') for r in self.run_cmd('fliperos-emulators', 'list', env=env).stdout.splitlines()]
             # Os do menu do desktop (config/applications), na ordem dele, e o KOF.
             self.assertEqual([r[0] for r in rows], ['retroarch', 'groovymame', 'hbgroovymame', 'odin', 'xemu-chihiro',
-                                                    'neogeo-launcher', 'cps2recomp', 'copperline', 'anybor', 'flycast', 'pcsx2', 'pcsx2x6',
+                                                    'neogeo-launcher', 'cps2recomp', 'copperline', 'amiberry', 'anybor', 'flycast', 'pcsx2', 'pcsx2x6',
                                                     'dolphin', 'openbor', 'keisho', 'fightcade', 'duckstation', 'kof'])
             state = {r[0]: (r[1], r[2]) for r in rows}
             self.assertEqual(state['retroarch'], ('1', 'image'))

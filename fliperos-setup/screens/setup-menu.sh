@@ -809,6 +809,14 @@ screen_frontend() {
   if reason=$(launcher_unsupported "$choice"); then
     ui_yesno "Frontend" "$label will not open on this video card: ${reason}. Choose it anyway?" no || return 0
   fi
+  # O AmigaVision ja instalado: a escolha do emulador de novo; o que faltar (o pacote
+  # do outro emulador) vem pelo mesmo fetch.
+  if [[ $choice == amigavision ]] && launcher_installed "$choice"; then
+    screen_amigavision || return 0
+    if "$(launcher_fetcher "$choice")" needs 2> /dev/null; then
+      run_online "Installing $label" "" launcher_fetch "$choice" || return 0
+    fi
+  fi
   if launcher_custom "$choice" && ! launcher_installed "$choice"; then
     ui_msg "Frontend" "$label: the program $(launcher_custom_program "$(launcher_field "$choice" 3)") was not found." "" \
       "Fix its command in Edit or delete a custom frontend."
@@ -823,9 +831,9 @@ screen_frontend() {
       prompt="$label is not installed, and it does not come with FliperOS. Download it now from its own website?" verb=Downloading
     fi
     ui_yesno "Frontend" "$prompt" yes || return 0
-    # O AmigaVision vem do link que a pessoa salvou (o time dele nao o distribui):
-    # sem link salvo nem o da imagem, pede aqui.
-    if [[ $choice == amigavision ]] && ! screen_amigavision_link; then
+    # O AmigaVision: o emulador dele e o .torrent de onde ele vem (o time dele nao o
+    # distribui).
+    if [[ $choice == amigavision ]] && ! screen_amigavision; then
       return 0
     fi
     run_online "$verb $label" "" launcher_fetch "$choice" || return 0
@@ -2353,22 +2361,49 @@ screen_custom_games_refresh() {
   customgames_desktop
 }
 
-# screen_amigavision_link: o link de onde o AmigaVision e baixado (config/
-# fliperos-amigavision). Com um ja salvo (o da pessoa ou o da imagem), segue sem
-# perguntar; senao pede e o salva (amigavision_link= no fliperos.conf). Status 1:
-# a pessoa desistiu.
-screen_amigavision_link() {
-  local cmd link
+# screen_amigavision: o emulador do AmigaVision (Amiberry ou Copperline, cada um com as
+# pastas dele) e, se ele ainda nao esta na pasta nem ha de onde baixar, o .torrent dele
+# (config/fliperos-amigavision). Status 1: a pessoa desistiu.
+screen_amigavision() {
+  local title=AmigaVision cmd emu link page rc start
   cmd=$(launcher_fetcher amigavision)
-  [[ -x $cmd ]] && [[ -n $("$cmd" link 2> /dev/null) ]] && return 0
-  link=$(ui_input "AmigaVision" "Paste the link of the AmigaVision for Emulators package: the address of its .7z (or .zip) file, or the archive.org page of it (archive.org/details/...). The AmigaVision team does not distribute it; FliperOS downloads it from this link." "" long) || return 1
-  link=${link//[[:space:]]/}
-  if [[ ! $link =~ ^https?://[^[:space:]]+$ ]]; then
-    ui_msg "AmigaVision" "That is not a web address (it must start with http:// or https://)."
+  [[ -x $cmd ]] || return 1
+  emu=$(ui_menu_hints "$title" "Which emulator runs AmigaVision? Each has its own folders; the AmigaVision images are the same for both." \
+    "$("$cmd" emulator 2> /dev/null)" \
+    "amiberry|Amiberry|The one the AmigaVision team recommends. Its games: ~/roms/amiberry." \
+    "copperline|Copperline|Cycle-exact, newer. Its games: ~/roms/copperline.") || return 1
+  if ! "$cmd" emulator "$emu" 2>> "$FLIPEROS_LOG"; then
+    ui_msg "$title" "$(ui_bad "Could not save the choice.")" "Details in $FLIPEROS_LOG."
     return 1
   fi
-  conf_set amigavision_link "$link"
-  log_info "AmigaVision: link salvo"
+  log_info "AmigaVision: emulador $emu"
+  "$cmd" ready 2> /dev/null && return 0
+  "$cmd" has-source 2> /dev/null && return 0
+  # O .torrent: o arquivo (de um pendrive, da rede ou da pasta pessoal) ou o endereco
+  # dele / um link magnetico colado no campo.
+  page=$("$cmd" page 2> /dev/null)
+  link=$(ui_input "$title" "AmigaVision comes by torrent. Find \"AmigaVision for Emulators\" at ${page:-archive.org}, open it and get its .torrent (TORRENT, under DOWNLOAD OPTIONS). Choose that .torrent file below, or paste its address or a magnet link here." \
+    "" long ".torrent file" "Choose the AmigaVision .torrent file on a USB disk, the network share or the home folder.")
+  rc=$?
+  if ((rc == 3)); then
+    start=/home/$FLIPEROS_USER
+    [[ -d $start/Downloads ]] && start=$start/Downloads
+    [[ -d /media/fliperos ]] && compgen -G "/media/fliperos/*" > /dev/null && start=/media/fliperos
+    link=$(ui_browse "$title" "Choose the AmigaVision .torrent file." "$start" file .torrent) || return 1
+  else
+    ((rc == 0)) || return 1
+    link=${link//[[:space:]]/}
+    if [[ ! $link =~ ^magnet:\?.*xt=urn:bt(ih|mh): && ! $link =~ ^https?://[^[:space:]]+$ ]]; then
+      ui_msg "$title" "$(ui_bad "That is not a .torrent address nor a magnet link.")" \
+        "It starts with http:// (the address of the .torrent) or magnet:?xt=urn:btih:."
+      return 1
+    fi
+  fi
+  if ! "$cmd" torrent "$link" 2>> "$FLIPEROS_LOG"; then
+    ui_msg "$title" "$(ui_bad "That is not an AmigaVision .torrent.")" "Details in $FLIPEROS_LOG."
+    return 1
+  fi
+  log_info "AmigaVision: torrent guardado"
 }
 
 # screen_frontend_custom [NOME]: cadastra um frontend da pessoa (rotulo e
@@ -2520,7 +2555,7 @@ screen_emulators() {
     done < <(emulators_list)
     entries+=("+restore|Restore FliperOS settings" "return|Return")
     choice=$(ui_menu "$title" \
-      "Choose one to install it, or to update it when it is installed. HBMAME, Odin, xemu, Neo Geo Launcher, CPS-2 Recomp, Copperline, Fightcade 2, DuckStation and KOF Final Attack don't come in the image and need the network." \
+      "Choose one to install it, or to update it when it is installed. HBMAME, Odin, xemu, Neo Geo Launcher, CPS-2 Recomp, Copperline, Amiberry, Fightcade 2, DuckStation and KOF Final Attack don't come in the image and need the network." \
       "$last" "${entries[@]}") || return 0
     last=$choice
     [[ $choice == return ]] && return 0

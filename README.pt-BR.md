@@ -291,6 +291,7 @@ Use só jogos que você tem direito de usar (cópias dos seus originais, ou os j
 | `neogeolauncher` | Neo Geo: sets `.zip` e `.neo` (cartucho), `.chd` e `.cue` (Neo Geo CD) | Neo Geo Launcher |
 | `cps2recomp` | Capcom CPS-2 e CPS-1: sets do MAME `.zip`, `.7z` ou `.rar` | CPS-2 Recomp |
 | `copperline` | Commodore Amiga: `.adf`, WHDLoad `.lha`, `.hdf`, CD32 `.cue`/`.chd` (Kickstarts em `~/bios/amiga`) | Copperline |
+| `amiberry` | Commodore Amiga (pasta própria): `.adf`, WHDLoad `.lha`, `.hdf`, CD32 `.cue`/`.chd` (Kickstarts em `~/bios/amiga`) | Amiberry |
 | `namco2x6` | Namco System 246 e 256 | PCSX2x6 |
 | `openbor/Paks` | Jogos do OpenBOR (`.pak`); `openbor` é um atalho para `retroarch/anybor` | Core AnyBOR no RetroArch |
 
