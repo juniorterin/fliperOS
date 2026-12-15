@@ -31,6 +31,7 @@ MAGIC = b"FPP1"
 PING, ANSWER = b"q", b"a"
 PACKET = struct.Struct("!4s1s8s8sI")     # magic, tipo, a ficha de quem recebe, a de quem manda, numero
 STUN_EVERY = 20.0       # o endereco publico de novo (e o caminho aberto no roteador)
+STUN_WAIT = 2.0         # os primeiros pedidos esperam o STUN ate isso (sem o publico, o NAT nao abre)
 REPLY_WAIT = 5.0        # o outro nao respondeu pelo servidor ate la: desconhecido
 PUNCH = 4.0             # quanto tempo manda pings ao outro
 PUNCH_EVERY = 0.2
@@ -99,6 +100,8 @@ class Prober:
         self.lingering = {}                 # a minha ficha -> (a dele, ate quando): so responde
         self.public = None                  # (ip, porta) do STUN
         self.stun_tid, self.stun_at = None, -STUN_EVERY
+        self.born = None                    # quando comecou (os pedidos esperam o STUN ate STUN_WAIT)
+        self.deferred = []                  # quem pediu medida antes do endereco publico
 
     # -- o que o Matchmaker usa
     def start(self):
@@ -172,6 +175,16 @@ class Prober:
         self.changed.set()
 
     def on_want(self, ids, now):
+        if self.born is None:
+            self.born = now
+        if self.public is None and now - self.born < STUN_WAIT:
+            # Ainda sem o endereco publico: um pedido so com o da casa nao
+            # passa pelo NAT dos dois (o outro manda pings ao IP de dentro).
+            for i in ids:
+                self.seen[i] = now
+                if i not in self.deferred:
+                    self.deferred.append(i)
+            return
         for i in ids:
             self.seen[i] = now
             if i in self.sessions:
@@ -192,7 +205,13 @@ class Prober:
         if s is None and data.get("r"):
             return                          # a resposta de um pedido que ja acabou
         if s is not None and s["punch"] is not None and s["theirs"] == theirs:
-            return                          # o mesmo de novo
+            # O mesmo de novo, ou com um endereco que ele nao tinha (o publico
+            # que chegou no meio): esse entra, e os pings recomecam a contar.
+            new = [c for c in cands if c not in s["cands"]]
+            if new:
+                s["cands"] += new
+                s["punch"] = now
+            return
         if s is None or not data.get("r"):
             # Ele pediu: os meus enderecos de volta (com a mesma ficha, se eu
             # tambem tinha pedido o dele: os dois pedidos se cruzam).
@@ -202,6 +221,11 @@ class Prober:
         self.seen.setdefault(cab_id, now)
 
     def tick(self, now):
+        if self.born is None:
+            self.born = now
+        if self.deferred and (self.public is not None or now - self.born >= STUN_WAIT):
+            ids, self.deferred = self.deferred, []
+            self.on_want(ids, now)
         for cab_id, s in list(self.sessions.items()):
             if s["punch"] is None:
                 if now - s["asked"] >= REPLY_WAIT:
@@ -241,8 +265,11 @@ class Prober:
             msg = fenat.parse(data)
             if msg and msg[0] == fenat.BINDING | fenat.SUCCESS and msg[1] == self.stun_tid:
                 got = fenat.mapped(msg[2], self.stun_tid)
-                if got:
+                if got and tuple(got) != self.public:
                     self.public = tuple(got)
+                    # Quem ja esta medindo recebe o endereco novo (on_probe o junta).
+                    for cab_id in list(self.sessions):
+                        self.ask(cab_id, now, reply=True)
             return
         if len(data) != PACKET.size:
             return
