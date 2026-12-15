@@ -57,6 +57,7 @@ The standing is WARNED once 3 different players reported a cabinet in 30 days, N
 
 - **Pages:** overview and charts, the Matchmaker live (who is online, parties, duels), players, reports and moderation.
 - **Actions:** kick (a short ban), ban, unban, close a party, force a nickname, close reports, blocked words. Every action goes to the admin's log, with the admin's e-mail.
+- **Packages** (`packages.py`): the custom game packages and themes the Telegram group's bot checked (ClamAV, VirusTotal), read from the group's Worker with `VERIFY_KEY`. One the bot held (a virus, or a program VirusTotal never saw) can be **released**, and any can be **withdrawn** (the cabinets stop installing it). Both run the bot's workflow `Telegram custom game` with `GITHUB_TOKEN` (fine-grained, `GITHUB_REPO`, Actions: read and write), because only the bot holds the signing key. Without `GITHUB_TOKEN` the page only reads.
 - **How the page talks to the server:** it is plain HTML/JS in `matchmaker/web`. Everything goes over its WebSocket (`adminweb.py`), because the websockets library serves only GET.
 - **Login:** Cloudflare Access asks for it. The server checks the token again (`access.py`: RS256 against the team's keys, the application's AUD, an e-mail in `ADMIN_EMAILS`) and the page's Origin.
 - **Without `CF_ACCESS_TEAM`, `CF_ACCESS_AUD` and `ADMIN_EMAILS`** the port answers 403 to everything.

@@ -20,6 +20,8 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+# O veredito dos pacotes (config/fliperos-verify) nunca sai para a internet nos testes: sem rede, "offline".
+os.environ.setdefault('FLIPEROS_VERIFY_URL', 'http://127.0.0.1:9/verified/')
 SETUP = ROOT / "fliperos-setup"
 LIBS = ["common", "config", "progress", "speech", "monitor", "drm", "video", "multimonitor", "xorg",
         "bootloader", "screens", "disk", "install", "recovery", "launcher", "audio", "network",
@@ -5123,6 +5125,43 @@ class CustomGamesTests(Base):
             for name, data in (extra or {}).items():
                 zf.writestr(name, data)
         return path
+
+    def test_the_install_says_if_fliperos_verified_the_package_and_refuses_a_withdrawn_one(self):
+        media, games, e = self.pkg_env()
+        zip_ = self.make_pkg(self.roms / "custom-packages" / "Pang.fliperos-customgame.zip")
+        # O veredito vem do config/fliperos-verify (o robo do grupo assinou); aqui um de mentira, que grava o que pedirem.
+        stub = self.env.dir / "verify"
+        stub.write_text("import sys\nout = sys.argv[sys.argv.index('--out') + 1]\n"
+                        "print('@step 2 Checking the package with FliperOS', flush=True)\n"
+                        "open(out, 'w').write(open(%r).read())\n" % str(self.env.dir / "verdict"))
+        e = dict(e, CUSTOM_GAMES_VERIFY=str(stub), Z=str(zip_))
+        cases = [("state=verified\nclamav=clean:3\nvt=clean:1\n", "@msg Verified by FliperOS: no virus found (ClamAV and VirusTotal)."),
+                 ("state=verified\nclamav=clean:3\nvt=not_checked\n", "@msg Verified by FliperOS: no virus found (ClamAV)."),
+                 ("state=unverified\n", "@msg Package not verified: it did not come through the FliperOS Telegram group"),
+                 ("state=unverified\nnote=review\n", "@msg Package not verified yet: FliperOS is still reviewing it."),
+                 ("state=offline\n", "@msg Package not verified: no internet to ask FliperOS.")]
+        for verdict, line in cases:
+            (self.env.dir / "verdict").write_text(verdict)
+            out = self.env.out("customgames_install \"$Z\" 'PC games' replace", e)
+            self.assertIn(line, out)
+            self.assertIn("@step 100 Pang installed", out)
+        # Acusado (o ClamAV achou um virus) ou retirado pelo FliperOS: nao instala.
+        shutil.rmtree(games / "PC games" / "Pang")
+        for verdict, line in (("state=flagged\nclamav=found:Win.Trojan.X\n", "FliperOS blocked this package: Win.Trojan.X."),
+                              ("state=revoked\nnote=steals passwords\n", "FliperOS withdrew this package: steals passwords.")):
+            (self.env.dir / "verdict").write_text(verdict)
+            r = self.env.run("customgames_install \"$Z\" 'Other'", e)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("@fail", r.stdout)
+            self.assertIn(line, r.stdout)
+            self.assertFalse((games / "Other" / "Pang").exists())
+        # O de verdade, sem internet para perguntar: instala com o aviso.
+        e = dict(e, CUSTOM_GAMES_VERIFY=str(ROOT / "config/fliperos-verify"), FLIPEROS_VERIFY_URL="http://127.0.0.1:9/verified/",
+                 FLIPEROS_VERIFY_CACHE=str(self.env.dir / "sha.json"))
+        out = self.env.out("customgames_install \"$Z\" 'Other'", e)
+        self.assertIn("@msg Package not verified: no internet to ask FliperOS.", out)
+        self.assertIn("@step 2 Checking the package with FliperOS", out)
+        self.assertIn("@step 100 Pang installed", out)
 
     def test_a_package_of_the_packages_folder_installs_in_the_group_chosen(self):
         media, games, e = self.pkg_env()

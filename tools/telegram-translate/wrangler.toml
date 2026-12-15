@@ -2,6 +2,11 @@ name = "fliperos-telegram-translate"
 main = "worker.js"
 compatibility_date = "2026-01-01"
 
+# O webhook do Telegram fica no workers.dev. O endereco proprio serve o veredito dos pacotes (/verified/<sha256>) aos
+# gabinetes (config/fliperos-customgame, VERIFY_URL): um nome nosso, que nao muda se o Worker mudar de conta.
+workers_dev = true
+routes = [{ pattern = "fliperos-verify.juniorter.in", custom_domain = true }]
+
 [ai]
 binding = "AI"
 

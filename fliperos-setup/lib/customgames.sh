@@ -24,6 +24,8 @@ CUSTOM_GAMES_DIR=${CUSTOM_GAMES_DIR:-$ROMS_DIR/custom}
 CUSTOM_GAMES_PACKAGES=${CUSTOM_GAMES_PACKAGES:-$ROMS_DIR/custom-packages}
 CUSTOM_GAMES_RUN=${CUSTOM_GAMES_RUN:-${FLIPEROS_BIN:-/opt/fliperos/bin}/fliperos-x11-run}
 CUSTOM_GAMES_TOOL=${CUSTOM_GAMES_TOOL:-${FLIPEROS_BIN:-/opt/fliperos/bin}/fliperos-customgame}
+# O veredito do robo do grupo sobre um pacote (config/fliperos-verify).
+CUSTOM_GAMES_VERIFY=${CUSTOM_GAMES_VERIFY:-${FLIPEROS_BIN:-/opt/fliperos/bin}/fliperos-verify}
 # As pastas dos jogos dos pacotes: ~/games/GRUPO/NOME.
 CUSTOM_GAMES_GAMES=${CUSTOM_GAMES_GAMES:-$(dirname "$ROMS_DIR")/games}
 # 0: a pasta do jogo instalado fica solta (sem o squashfs).
@@ -689,6 +691,44 @@ customgames_snap() {
   return 1
 }
 
+# customgames_verify ZIP INICIO FIM: o pacote foi conferido pelo robo do grupo do Telegram (ClamAV, VirusTotal, a
+# assinatura dele: config/fliperos-verify)? Conferido, o aviso diz o que rodou; nao conferido (de fora do grupo, mudado,
+# sem internet), um aviso e instala igual (o jogo roda no sandbox). Status 1: o FliperOS acusou ou retirou o pacote, e
+# nao instala.
+customgames_verify() {
+  local zip=$1 out state clamav vt note scanned
+  [[ -f $CUSTOM_GAMES_VERIFY ]] || return 0
+  out=$(mktemp) || return 0
+  python3 "$CUSTOM_GAMES_VERIFY" --progress "$2" "$3" --out "$out" "$zip" 2>> "${FLIPEROS_LOG:-/dev/null}"
+  state=$(sed -n 's/^state=//p' "$out")
+  clamav=$(sed -n 's/^clamav=//p' "$out")
+  vt=$(sed -n 's/^vt=//p' "$out")
+  note=$(sed -n 's/^note=//p' "$out")
+  rm -f -- "$out"
+  log_info "veredito do pacote $zip: ${state:-?} clamav=$clamav vt=$vt note=$note"
+  case $state in
+    verified)
+      scanned="ClamAV"
+      [[ $vt == clean* ]] && scanned+=" and VirusTotal"
+      ev_msg "Verified by FliperOS: no virus found ($scanned)." ;;
+    flagged)
+      ev_fail "FliperOS blocked this package: ${clamav#found:}${note:+ ($note)}. It may carry a virus: do not install it."
+      return 1 ;;
+    revoked)
+      ev_fail "FliperOS withdrew this package${note:+: $note}."
+      return 1 ;;
+    offline)
+      ev_msg "Package not verified: no internet to ask FliperOS. The game runs in the sandbox; only install it if you trust who made it." ;;
+    *)
+      if [[ $note == review ]]; then
+        ev_msg "Package not verified yet: FliperOS is still reviewing it. The game runs in the sandbox; only install it if you trust who made it."
+      else
+        ev_msg "Package not verified: it did not come through the FliperOS Telegram group, or it was changed. The game runs in the sandbox; only install it if you trust who made it."
+      fi ;;
+  esac
+  return 0
+}
+
 # customgames_install ZIP GRUPO [replace]: instala o pacote no GRUPO, com os
 # eventos da tela de progresso: a pasta, a midia e o cfg (o
 # fliperos-customgame), o NOME.sh, as midias de exemplo que faltam e a pasta
@@ -706,6 +746,7 @@ customgames_install() {
   cfg=$(customgames_cfg "$group" "$name")
   # O jogo roda no sandbox sem rede; net=yes no cfg do pacote a abre para ele.
   grep -qx 'net=yes' <<< "$info" && ev_msg "$name uses the internet (net=yes): only install it if you trust who made the package."
+  customgames_verify "$zip" 2 28 || return 1
   if [[ -n $replace ]]; then
     opts+=(--replace)
     # A pasta de antes, empacotada, sai antes (o zip a traz de novo).

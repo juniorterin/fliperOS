@@ -373,5 +373,102 @@ class StoreLogTests(unittest.TestCase):
         self.assertEqual((rows[1]["name"], rows[1]["detail"]), ("MANGO#" + tag, {"days": 7}))
 
 
+class FakeHTTP:
+    """The Worker and GitHub: answers by URL, keeps every request."""
+
+    def __init__(self, answers):
+        self.answers, self.requests = answers, []
+
+    def __call__(self, req, timeout=None):
+        import io
+        import urllib.error
+        self.requests.append(req)
+        for start, (code, body) in self.answers.items():
+            if req.full_url.startswith(start):
+                if code >= 400:
+                    raise urllib.error.HTTPError(req.full_url, code, "x", {}, io.BytesIO(b""))
+                return io.BytesIO(json.dumps(body).encode() if body is not None else b"")
+        raise OSError("no route")
+
+
+class PackagesTests(unittest.IsolatedAsyncioTestCase):
+    """The page Pacotes: what the Telegram group's bot checked (packages.py), read from the Worker, and the moderator
+    releasing or withdrawing one through the bot's workflow."""
+    SHA = "ab" * 32
+    URL = "https://verify.test"
+
+    def admin(self, answers, token="gh-token", key="vk"):
+        import contextlib
+        import types
+        from matchmaker.adminweb import Admin
+        from matchmaker.packages import Packages
+
+        class Opener(FakeHTTP):
+            def __call__(self, req, timeout=None):
+                return contextlib.nullcontext(super().__call__(req, timeout))
+
+        http = Opener(answers)
+        server = types.SimpleNamespace(store=Store(":memory:"))
+        packages = Packages(self.URL, key, token, "owner/repo", opener=http)
+        return Admin(server, None, packages=packages), http, server.store
+
+    async def test_the_list_the_record_and_the_moderators_actions(self):
+        record = {"sha256": self.SHA, "name": "Doom.fliperos-customgame.zip", "verdict": "review", "state": "held",
+                  "request": json.dumps({"message_id": 55, "file_id": "F", "file_name": "Doom.fliperos-customgame.zip"})}
+        admin, http, store = self.admin({self.URL + "/checks/" + self.SHA: (200, record),
+                                         self.URL + "/checks": (200, {"checks": [{"sha256": self.SHA, "verdict": "review"}]}),
+                                         "https://api.github.com/": (204, None)})
+        listed = await admin.do(EMAIL, {"op": "packages"})
+        self.assertEqual((listed["checks"][0]["sha256"], listed["can_act"]), (self.SHA, True))
+        self.assertEqual(http.requests[0].get_header("X-fliperos-key"), "vk")        # o Worker so mostra com o segredo
+        self.assertEqual((await admin.do(EMAIL, {"op": "package", "sha": self.SHA}))["name"], "Doom.fliperos-customgame.zip")
+        # Liberar: o workflow do robo com o pedido guardado e approve.
+        done = await admin.do(EMAIL, {"op": "pkg_approve", "sha": self.SHA})
+        self.assertEqual(done["name"], "Doom.fliperos-customgame.zip")
+        gh = http.requests[-1]
+        self.assertEqual(gh.full_url, "https://api.github.com/repos/owner/repo/actions/workflows/telegram-customgame.yml/dispatches")
+        self.assertEqual(gh.get_header("Authorization"), "Bearer gh-token")
+        body = json.loads(gh.data)
+        self.assertEqual((body["ref"], body["inputs"]["approve"]), ("main", "true"))
+        self.assertEqual(json.loads(body["inputs"]["payload"])["message_id"], 55)
+        # Retirar: o sha256 e o motivo.
+        await admin.do(EMAIL, {"op": "pkg_revoke", "sha": self.SHA, "reason": "  steals   passwords "})
+        self.assertEqual(json.loads(http.requests[-1].data)["inputs"], {"revoke": self.SHA + " steals passwords"})
+        # As duas acoes vao ao registro do admin, sem se confundir com um gabinete.
+        log = stats.audit(store.db)
+        self.assertEqual([(a["op"], a["target"], a["name"]) for a in log],
+                         [("pkg_revoke", "pkg:" + self.SHA[:16], None), ("pkg_approve", "pkg:" + self.SHA[:16], None)])
+        self.assertEqual(log[0]["detail"], {"reason": "steals passwords"})
+
+    async def test_bad_values_and_what_is_not_set_up(self):
+        from matchmaker.adminweb import AdminError
+        admin, http, _ = self.admin({"https://api.github.com/": (204, None)})
+        for msg, code in (({"op": "pkg_revoke", "sha": "xyz", "reason": "bad one"}, "pkg_bad"),
+                          ({"op": "pkg_revoke", "sha": self.SHA, "reason": "x"}, "pkg_bad"),
+                          ({"op": "package", "sha": "../x"}, "pkg_bad"),
+                          ({"op": "package", "sha": self.SHA}, "pkg_upstream")):     # o Worker nao respondeu
+            with self.assertRaises(AdminError) as caught:
+                await admin.do(EMAIL, msg)
+            self.assertEqual(str(caught.exception), code)
+        # Sem o pedido guardado nao da para liberar; um pacote que o Worker nao tem.
+        admin, _, _ = self.admin({self.URL + "/checks/" + self.SHA: (200, {"sha256": self.SHA, "name": "x"}),
+                                  self.URL + "/checks/" + "cd" * 32: (404, None)})
+        for sha, code in ((self.SHA, "pkg_request"), ("cd" * 32, "pkg_gone")):
+            with self.assertRaises(AdminError) as caught:
+                await admin.do(EMAIL, {"op": "pkg_approve", "sha": sha})
+            self.assertEqual(str(caught.exception), code)
+        # Sem o GITHUB_TOKEN a pagina so le; sem o VERIFY_KEY, nem isso.
+        admin, http, _ = self.admin({self.URL + "/checks": (200, {"checks": []})}, token="")
+        self.assertFalse((await admin.do(EMAIL, {"op": "packages"}))["can_act"])
+        with self.assertRaises(AdminError) as caught:
+            await admin.do(EMAIL, {"op": "pkg_revoke", "sha": self.SHA, "reason": "bad one"})
+        self.assertEqual(str(caught.exception), "pkg_off")
+        admin, http, _ = self.admin({}, key="")
+        with self.assertRaises(AdminError) as caught:
+            await admin.do(EMAIL, {"op": "packages"})
+        self.assertEqual(str(caught.exception), "pkg_off")
+        self.assertEqual(http.requests, [])
+
+
 if __name__ == "__main__":
     unittest.main()

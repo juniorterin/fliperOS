@@ -29,6 +29,8 @@ import zipfile
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
+# O veredito dos pacotes (config/fliperos-verify) nunca sai para a internet nos testes: sem rede, "offline".
+os.environ.setdefault('FLIPEROS_VERIFY_URL', 'http://127.0.0.1:9/verified/')
 
 
 def load(name, filename):
@@ -28196,6 +28198,327 @@ class TelegramCustomGameTests(unittest.TestCase):
         base = {'chat_id': -1001234, 'chat_username': 'fliperos15khz', 'message_id': 55, 'thread_id': 0, 'file_id': 'FILE1',
                 'file_name': 'Street Fighter 4.fliperos-customgame.zip', 'file_size': 4000, 'from': 'Ana Souza', 'username': 'ana'}
         return dict(base, **over)
+
+    # ── A conferencia: o zip inteiro, o ClamAV, o VirusTotal e o veredito assinado ──
+
+    FAKE_CLAMSCAN = '#!/bin/sh\n' \
+        '# O clamscan de mentira: acusa o arquivo que tem EICAR-FAKE.\n' \
+        'for a; do d=$a; done\n' \
+        'rc=0\n' \
+        'for f in "$d"/*; do grep -q EICAR-FAKE "$f" && { echo "$f: Fake.Test-1 FOUND"; rc=1; }; done\n' \
+        'exit $rc\n'
+
+    def keys(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives import serialization as ser
+        verify = self.bot.load_verify()
+        key = Ed25519PrivateKey.generate()
+        raw = key.private_bytes(ser.Encoding.Raw, ser.PrivateFormat.Raw, ser.NoEncryption())
+        pub = key.public_key().public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw)
+        return verify.b64(raw), {'kid': 'test', 'public': verify.b64(pub)}
+
+    def checking(self, tmp, data, lookup=None, env=None, approve=False):
+        """run_package com o Telegram, o ClamAV, o VirusTotal e o Worker de mentira: (resultado, chamadas, vereditos, log)."""
+        from unittest import mock
+        clam = Path(tmp) / 'clamscan'
+        clam.write_text(self.FAKE_CLAMSCAN)
+        clam.chmod(0o755)
+        published, log = [], []
+        tg = self.Fake(data)
+        with mock.patch.object(self.bot, 'clamav_ready', return_value=str(clam)):
+            result = self.bot.run_package(tg, self.payload(file_size=len(data)), dict(env or {}, TELEGRAM_FILES_TOPIC='578'), self.tool,
+                                          out=log.append, approve=approve, lookup=lookup or (lambda sha, key: (0, 70)),
+                                          publish=lambda check, env, out: published.append(check))
+        return result, tg.calls, published, log
+
+    @unittest.skipUnless(importlib.util.find_spec('cryptography'), 'python3-cryptography is not installed')
+    def test_the_bot_checks_the_whole_package_and_signs_a_verdict_the_cabinet_trusts(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            data = self.make_zip(Path(tmp) / 'sf4.zip').read_bytes()
+            result, calls, published, log = self.checking(tmp, data, env={'VT_API_KEY': 'k'})
+            self.assertEqual(result, 'posted: Street Fighter 4')
+            # Baixou o zip inteiro (o sha256 e o do arquivo todo) e o card diz quem conferiu.
+            check = published[0]
+            self.assertEqual(check.sha256, hashlib.sha256(data).hexdigest())
+            self.assertEqual((check.verdict, check.clamav, check.vt), ('ok', 'clean:1', 'clean:1'))
+            details = calls[2][2]
+            self.assertIn('Verificado pelo FliperOS: ClamAV + VirusTotal', details)
+            self.assertIn('Verified by FliperOS: ClamAV + VirusTotal', details)
+            # Sem o VirusTotal (sem a chave), so o ClamAV.
+            result, calls, published, _ = self.checking(tmp, data)
+            self.assertEqual(published[0].vt, 'not_checked')
+            self.assertIn('Verificado pelo FliperOS: ClamAV\n', calls[2][2])
+            # O veredito assinado vai ao Worker; o gabinete (config/fliperos-verify) o aceita so com a chave certa e para
+            # este zip.
+            private, public = self.keys()
+            sent = []
+
+            class Answer(io.BytesIO):
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    return False
+
+            def opener(req, timeout=None):
+                sent.append(req)
+                return Answer(b'{"ok":true}')
+
+            env = {'PACKAGE_SIGN_KEY': private, 'VERIFY_KEY': 'secret', 'VERIFY_URL': 'https://w/verified/'}
+            self.assertTrue(self.bot.publish_verdict(check, env, out=log.append, opener=opener))
+            req = sent[0]
+            self.assertEqual(req.full_url, 'https://w/verified/' + check.sha256)
+            self.assertEqual((req.get_method(), req.get_header('X-fliperos-key')), ('POST', 'secret'))
+            record = json.loads(req.data)
+            # Junto, a ficha do admin (Pacotes): o que o robo fez, quem mandou e o pedido, para liberar pelo workflow.
+            info = record['info']
+            self.assertEqual((info['state'], info['verdict'], info['sender'], info['clamav']),
+                             ('posted', 'ok', 'Ana Souza (@ana)', 'clean:1'))
+            self.assertEqual(json.loads(info['request'])['message_id'], 55)
+            verify = self.bot.load_verify()
+            self.assertEqual(verify.check_record(record, check.sha256, public)['verdict'], 'ok')
+            self.assertFalse(verify.check_record(record, check.sha256, self.keys()[1]))          # outra chave
+            self.assertFalse(verify.check_record(record, '0' * 64, public))                       # outro zip
+            forged = dict(record, payload=record['payload'].replace('"ok"', '"revoked"'))
+            self.assertFalse(verify.check_record(forged, check.sha256, public))
+            # Sem as chaves, o veredito nao vai (o log avisa) e o gabinete ve "nao verificado".
+            self.assertFalse(self.bot.publish_verdict(check, {}, out=log.append))
+            self.assertIn('PACKAGE_SIGN_KEY and VERIFY_KEY are needed', log[-1])
+
+    def test_a_package_with_a_virus_or_an_unknown_program_waits_for_a_moderator(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = self.make_zip(Path(tmp) / 'bad.zip', game=b'MZ EICAR-FAKE' + b'x' * 100).read_bytes()
+            result, calls, published, log = self.checking(tmp, bad)
+            self.assertEqual(result, 'held: Street Fighter 4.fliperos-customgame.zip (flagged)')
+            # Nada de card nem de arquivo no Files: so a resposta a quem mandou, nos dois idiomas.
+            self.assertEqual([c[0] for c in calls], ['download', 'message'])
+            self.assertEqual(calls[1][3:], (None, 55))
+            self.assertIn('achou um vírus neste pacote (Fake.Test-1)', calls[1][2])
+            self.assertIn('found a virus in this package (Fake.Test-1)', calls[1][2])
+            self.assertEqual((published[0].verdict, published[0].clamav), ('flagged', 'found:Fake.Test-1'))
+            # O log diz como liberar (o JSON do pedido vai junto).
+            self.assertTrue(any('approve' in line and '"message_id": 55' in line for line in log), log)
+            # O moderador liberou: vai ao card, e o veredito fica "ok".
+            result, calls, published, _ = self.checking(tmp, bad, approve=True)
+            self.assertEqual(result, 'posted: Street Fighter 4')
+            self.assertEqual((published[0].verdict, published[0].note), ('ok', 'approved'))
+            self.assertIn('Liberado por um moderador do FliperOS', calls[2][2])
+            # Um executavel que o VirusTotal nunca viu: espera a moderacao; um que muitos motores acusam: acusado.
+            good = self.make_zip(Path(tmp) / 'good.zip').read_bytes()
+            result, calls, published, _ = self.checking(tmp, good, lookup=lambda sha, key: None, env={'VT_API_KEY': 'k'})
+            self.assertEqual((result, published[0].vt), ('held: Street Fighter 4.fliperos-customgame.zip (review)', 'unknown:1/1'))
+            self.assertIn('VirusTotal nunca viu (SF4.exe)', calls[1][2])
+            result, _, published, _ = self.checking(tmp, good, lookup=lambda sha, key: (12, 70), env={'VT_API_KEY': 'k'})
+            self.assertEqual((published[0].verdict, published[0].vt), ('flagged', 'found:SF4.exe=12/70'))
+            # Um ou dois motores (costuma ser engano) nao seguram.
+            result, _, published, _ = self.checking(tmp, good, lookup=lambda sha, key: (2, 70), env={'VT_API_KEY': 'k'})
+            self.assertEqual((result, published[0].verdict), ('posted: Street Fighter 4', 'ok'))
+
+    def test_a_package_the_bot_cannot_check_is_posted_without_the_verified_line(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            data = self.make_zip(Path(tmp) / 'sf4.zip').read_bytes()
+            # Sem a base do ClamAV e sem o VirusTotal ninguem conferiu: o card sai como antes, e nada vai ao Worker.
+            tg, published, log = self.Fake(data), [], []
+            with mock.patch.object(self.bot, 'clamav_ready', return_value=None):
+                result = self.bot.run_package(tg, self.payload(file_size=len(data)), {}, self.tool, out=log.append,
+                                              publish=lambda check, env, out: published.append(check))
+            self.assertEqual(result, 'posted: Street Fighter 4')
+            self.assertEqual(published, [])
+            self.assertNotIn('Verificado', tg.calls[2][2])
+            self.assertTrue(any('neither ClamAV nor VirusTotal' in line for line in log), log)
+            # Um pacote grande sem as chaves do MTProto: nao da para baixar inteiro.
+            tg, log = self.Fake(data), []
+            result = self.bot.run_package(tg, self.payload(file_size=300 << 20), {}, self.tool, out=log.append,
+                                          mtproto=lambda *a: None, publish=lambda *a: None)
+            self.assertTrue(any('was not checked' in line and 'TELEGRAM_API_ID' in line for line in log), log)
+
+    def test_the_whole_package_comes_in_order_from_the_parts(self):
+        class Source:
+            def __init__(self, data):
+                self.data, self.size, self.closed = data, len(data), False
+
+            def fetch(self, offset, length):
+                return self.data[offset:offset + length]
+
+            def close(self):
+                self.closed = True
+
+        import hashlib
+        data = bytes(range(256)) * 9000
+        made = []
+
+        def parts_source(env, chat, parts):
+            made.append([p['n'] for p in parts])
+            made.append(Source(data))
+            return made[-1]
+
+        payload = self.payload(parts=[{'n': 2, 'file_name': 'A.fliperos-customgame.zip.002', 'file_size': len(data) - 2000000},
+                                      {'n': 1, 'file_name': 'A.fliperos-customgame.zip.001', 'file_size': 2000000}])
+        with tempfile.TemporaryDirectory() as tmp:
+            sha, size = self.bot.download_whole(self.Fake(), payload, {}, os.path.join(tmp, 'p.zip'), mtproto_parts=parts_source)
+            self.assertEqual(Path(tmp, 'p.zip').read_bytes(), data)
+        self.assertEqual((sha, size), (hashlib.sha256(data).hexdigest(), len(data)))
+        self.assertEqual(made[0], [1, 2])               # pedidas em ordem
+        self.assertTrue(made[1].closed)
+
+    def test_revoking_a_package_publishes_a_revoked_verdict(self):
+        published, log = [], []
+        publish = lambda check, env, out: published.append(check) or True   # noqa: E731
+        self.assertEqual(self.bot.revoke_main('abc it is bad', {}, out=log.append, publish=publish), 1)
+        self.assertIn('SHA256 reason', log[-1])
+        sha = 'A' * 64
+        self.assertEqual(self.bot.revoke_main(sha + '  steals   passwords\n', {}, out=log.append, publish=publish), 0)
+        self.assertEqual((published[0].sha256, published[0].verdict, published[0].note), ('a' * 64, 'revoked', 'steals passwords'))
+        workflow = (ROOT / '.github/workflows/telegram-customgame.yml').read_text(encoding='utf-8')
+        for secret in ('PACKAGE_SIGN_KEY', 'VERIFY_KEY', 'VT_API_KEY'):
+            self.assertIn('%s: ${{ secrets.%s }}' % (secret, secret), workflow)
+        self.assertIn('[[ -z $REVOKE ]] || args=(--revoke-env REVOKE)', workflow)
+        self.assertIn('[[ $APPROVE == true ]] && args+=(--approve)', workflow)
+        self.assertIn('sudo freshclam', workflow)
+        # O Worker guarda o veredito (so com o segredo) e o devolve a qualquer um.
+        worker = (ROOT / 'tools/telegram-translate/worker.js').read_text(encoding='utf-8')
+        self.assertIn("const VERIFIED_PATH = /^\\/verified\\/([0-9a-f]{64})$/;", worker)
+        self.assertIn("request.headers.get('x-fliperos-key') !== env.VERIFY_KEY", worker)
+        # O gabinete e o robo falam do mesmo endereco.
+        self.assertIn('"https://fliperos-verify.juniorter.in/verified/"', (ROOT / 'config/fliperos-verify').read_text())
+        self.assertEqual(self.bot.VERIFY_URL, 'https://fliperos-verify.juniorter.in/verified/')
+        self.assertIn('pattern = "fliperos-verify.juniorter.in", custom_domain = true',
+                      (ROOT / 'tools/telegram-translate/wrangler.toml').read_text())
+
+    VERIFIED_DRIVER = r'''
+import fs from 'node:fs';
+const src = fs.readFileSync(process.argv[2], 'utf8');
+const worker = (await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'))).default;
+const store = new Map();
+const kv = { async put(k, v, opts) { store.set(k, v); if (opts && opts.metadata) meta.set(k, opts.metadata); },
+  async get(k, type) { const v = store.has(k) ? store.get(k) : null; return v !== null && type === 'json' ? JSON.parse(v) : v; },
+  async list({ prefix }) { return { list_complete: true, keys: [...store.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name, metadata: meta.get(name) })) }; } };
+const meta = new Map();
+const env = { PARTS: kv, VERIFY_KEY: 'secret', WEBHOOK_SECRET: 's' };
+const sha = 'a'.repeat(64);
+const call = async (method, path, headers = {}, body) => {
+  const res = await worker.fetch(new Request('https://x' + path, { method, headers, body }), env, { waitUntil() {} });
+  return [res.status, await res.text(), res.headers.get('cache-control')];
+};
+const out = {};
+out.missing = await call('GET', '/verified/' + sha);
+out.no_key = await call('POST', '/verified/' + sha, { 'x-fliperos-key': 'wrong' }, '{"payload":"p","sig":"s"}');
+out.bad = await call('POST', '/verified/' + sha, { 'x-fliperos-key': 'secret' }, '{"payload":1}');
+out.put = await call('POST', '/verified/' + sha, { 'x-fliperos-key': 'secret' }, '{"payload":"p","sig":"s","extra":"x"}');
+out.got = await call('GET', '/verified/' + sha);
+out.upper = await call('GET', '/verified/' + 'A'.repeat(64));
+out.keys = [...store.keys()];
+// A ficha para o admin: vem com o veredito (info), uma revogacao junta com a de antes, e so se le com o segredo.
+const info = (obj) => JSON.stringify({ payload: 'p', sig: 's', info: obj });
+await call('POST', '/verified/' + sha, { 'x-fliperos-key': 'secret' }, info({ name: 'Doom.zip', verdict: 'review', state: 'held', request: '{"message_id":5}', at: '2026-12-15T10:00:00Z' }));
+await call('POST', '/verified/' + 'b'.repeat(64), { 'x-fliperos-key': 'secret' }, info({ name: 'Old.zip', verdict: 'ok', at: '2026-12-01T10:00:00Z' }));
+await call('POST', '/verified/' + sha, { 'x-fliperos-key': 'secret' }, info({ verdict: 'revoked', note: 'bad', state: 'revoked', at: '2026-12-15T11:00:00Z' }));
+out.checks_no_key = (await call('GET', '/checks'))[0];
+out.checks = JSON.parse((await call('GET', '/checks', { 'x-fliperos-key': 'secret' }))[1]);
+out.check = JSON.parse((await call('GET', '/checks/' + sha, { 'x-fliperos-key': 'secret' }))[1]);
+console.log(JSON.stringify(out));
+'''
+
+    @unittest.skipUnless(shutil.which('node'), 'node is not installed')
+    def test_the_worker_keeps_the_signed_verdicts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            driver = Path(tmp) / 'driver.mjs'
+            driver.write_text(self.VERIFIED_DRIVER, encoding='utf-8')
+            result = subprocess.run(['node', str(driver), str(ROOT / 'tools/telegram-translate/worker.js')], capture_output=True,
+                                    text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = json.loads(result.stdout.strip().splitlines()[-1])
+        self.assertEqual(out['missing'][0], 404)
+        self.assertEqual(out['no_key'][0], 403)                 # gravar so com o segredo VERIFY_KEY
+        self.assertEqual(out['bad'][0], 400)
+        self.assertEqual(out['put'][0], 200)
+        # Qualquer um le (o gabinete confere a assinatura), com cache curto: a revogacao chega logo.
+        self.assertEqual(out['got'][:2], [200, '{"payload":"p","sig":"s"}'])
+        self.assertEqual(out['got'][2], 'max-age=60')
+        self.assertEqual(out['keys'], ['verified:' + 'a' * 64])
+        # As fichas do admin: so com o segredo, das mais novas as mais velhas; a revogacao manteve o nome e o pedido.
+        self.assertEqual(out['checks_no_key'], 403)
+        self.assertEqual([(c['name'], c['verdict'], c['sha256'][0]) for c in out['checks']['checks']],
+                         [('Doom.zip', 'revoked', 'a'), ('Old.zip', 'ok', 'b')])
+        self.assertNotIn('request', out['checks']['checks'][0])           # o resumo nao leva o pedido
+        self.assertEqual((out['check']['request'], out['check']['note'], out['check']['state']), ('{"message_id":5}', 'bad', 'revoked'))
+        self.assertNotIn('payload', out['upper'][1])            # so o sha256 em minusculas
+
+    @unittest.skipUnless(importlib.util.find_spec('cryptography'), 'python3-cryptography is not installed')
+    def test_the_cabinet_asks_the_worker_and_trusts_only_a_signed_verdict_of_its_own_zip(self):
+        import hashlib
+        import http.server
+        from unittest import mock
+        verify = self.bot.load_verify()
+        store = {}
+
+        class Worker(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = store.get(self.path.rsplit('/', 1)[-1])
+                self.send_response(200 if body else 404)
+                self.end_headers()
+                self.wfile.write(json.dumps(body or {}).encode())
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(('127.0.0.1', 0), Worker)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = 'http://127.0.0.1:%d/verified/' % server.server_port
+        private, public = self.keys()
+        with tempfile.TemporaryDirectory() as tmp:
+            zip_ = self.make_zip(Path(tmp) / 'sf4.fliperos-customgame.zip')
+            sha = hashlib.sha256(zip_.read_bytes()).hexdigest()
+
+            def put(verdict, for_sha=sha, key=private, **fields):
+                check = self.bot.Check(for_sha, 1, 'sf4', 'customgame')
+                check.verdict = verdict
+                for name, value in fields.items():
+                    setattr(check, name, value)
+                store[sha] = self.bot.sign_record(check.record(), key)
+
+            with mock.patch.dict(os.environ, {'FLIPEROS_VERIFY_CACHE': str(Path(tmp) / 'sha.json')}):
+                state = lambda: verify.verify(str(zip_), url=url, pub=public)   # noqa: E731
+                self.assertEqual((state()['state'], state()['sha256']), ('unverified', sha))      # o Worker nao tem nada
+                put('ok', clamav='clean:4', vt='clean:2')
+                self.assertEqual({k: state()[k] for k in ('state', 'clamav', 'vt')},
+                                 {'state': 'verified', 'clamav': 'clean:4', 'vt': 'clean:2'})
+                put('review', vt='unknown:1/1')
+                self.assertEqual((state()['state'], state()['note']), ('unverified', 'review'))
+                put('flagged', clamav='found:Win.Test')
+                self.assertEqual(state()['state'], 'flagged')
+                put('revoked', note='steals passwords')
+                self.assertEqual((state()['state'], state()['note']), ('revoked', 'steals passwords'))
+                # Assinado por outra chave, ou o veredito de outro zip: nao vale.
+                put('ok', key=self.keys()[0])
+                self.assertEqual((state()['state'], state()['note']), ('unverified', 'bad signature'))
+                put('ok', for_sha='1' * 64)
+                self.assertEqual(state()['state'], 'unverified')
+                # Sem internet.
+                self.assertEqual(verify.verify(str(zip_), url='http://127.0.0.1:9/verified/', pub=public)['state'], 'offline')
+                # O sha256 fica guardado pelo tamanho e a data: o mesmo zip nao e lido de novo; mudado, sim.
+                cached = json.loads((Path(tmp) / 'sha.json').read_text())
+                self.assertEqual(cached[os.path.realpath(zip_)]['sha256'], sha)
+                with mock.patch.object(verify.hashlib, 'sha256', side_effect=AssertionError('read again')):
+                    self.assertEqual(verify.sha256_of(str(zip_)), sha)
+                os.utime(zip_, (1, 1))
+                self.assertEqual(verify.sha256_of(str(zip_)), sha)
+                # A linha de comando: o que o Setup le (--out), e o status 4 de um pacote retirado.
+                put('revoked', note='steals passwords')
+                out = Path(tmp) / 'out.txt'
+                with mock.patch.object(verify, 'URL', url), mock.patch.object(verify, 'PUBKEY', public):
+                    self.assertEqual(verify.main(['--out', str(out), str(zip_)]), 4)
+                self.assertIn('state=revoked\n', out.read_text())
+                self.assertIn('note=steals passwords\n', out.read_text())
+        # A chave publica do gabinete e a da assinatura do robo (kid = o comeco do sha256 dela).
+        self.assertEqual(hashlib.sha256(verify.unb64(verify.PUBKEY['public'])).hexdigest()[:16], verify.PUBKEY['kid'])
+        rootfs = (ROOT / 'fliperos-rootfs.sh').read_text()
+        self.assertIn('install -Dm755 "$src/config/fliperos-verify" "$root/opt/fliperos/bin/fliperos-verify"', rootfs)
+        self.assertIn('python3-cryptography', (ROOT / 'fliperos-mkiso.sh').read_text())
 
     def test_a_package_becomes_an_album_a_bilingual_post_and_the_file_in_the_files_topic(self):
         with tempfile.TemporaryDirectory() as tmp:

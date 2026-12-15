@@ -167,6 +167,8 @@ MESSAGES = {
     "write": ("Nao deu para gravar em ~/themes: {arg}", "Could not write to ~/themes: {arg}"),
     "code": ("O tema tem codigo que um tema nao pode ter: {arg}",
              "The theme has code a theme cannot have: {arg}"),
+    "blocked": ("O FliperOS retirou ou acusou este tema: {arg}",
+                "FliperOS withdrew or flagged this theme: {arg}"),
 }
 
 
@@ -598,15 +600,37 @@ class Lock:
         os.close(self.fd)
 
 
+def verdict(zip_path):
+    """O veredito do robo do grupo sobre o zip (config/fliperos-verify: verified, unverified, offline, nocrypto, flagged,
+    revoked), como dict; {} sem a ferramenta."""
+    tool = ENV("FLIPEROS_VERIFY_BIN") or os.path.join(HERE, "fliperos-verify")
+    if not os.path.isfile(tool):
+        return {}
+    try:
+        import importlib.util
+        from importlib.machinery import SourceFileLoader
+        loader = SourceFileLoader("fliperos_verify", tool)
+        spec = importlib.util.spec_from_loader("fliperos_verify", loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+        return mod.verify(zip_path)
+    except Exception:       # o veredito nunca impede o tema de abrir: sem ele, "nao conferido"
+        return {}
+
+
 def install(zip_path, delete=True, news=True):
     """Instala um zip em ~/themes/<id>. Devolve o manifesto; Bad (e o
-    .erro.txt ao lado do zip, quando ele esta em ~/themes) no problema."""
+    .erro.txt ao lado do zip, quando ele esta em ~/themes) no problema. Um zip que o FliperOS acusou ou retirou (o
+    veredito do robo do grupo, verdict) nao instala; o que ele nunca viu instala, e a novidade diz "verified": false."""
     base = os.path.basename(zip_path)
     if not base.lower().endswith(SUFFIX):
         raise Bad("name")
     pkg = Package(zip_path)
     try:
         man = pkg.manifest
+        found = verdict(zip_path)
+        if found.get("state") in ("flagged", "revoked"):
+            raise Bad("blocked", found.get("note") or found.get("clamav") or found["state"])
         root = themes_dir()
         try:
             os.makedirs(root, exist_ok=True)
@@ -652,7 +676,8 @@ def install(zip_path, delete=True, news=True):
     except OSError:
         pass
     if news:
-        add_news({"installed": man["id"], "name": man["name"], "version": man["version"]})
+        add_news({"installed": man["id"], "name": man["name"], "version": man["version"],
+                  "verified": found.get("state") == "verified"})
     return man
 
 

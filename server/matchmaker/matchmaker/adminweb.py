@@ -15,9 +15,11 @@ does goes over its WebSocket:
 
 Reading: overview, live, players, player, reports, bans, words, audit, ledger, games
 (online), installs, played (the cabinets' usage report, usage.py), community,
-parties (the party games played and the ping between the cabinets, stats.parties).
+parties (the party games played and the ping between the cabinets, stats.parties),
+packages (what the Telegram group's bot checked, packages.py).
 Doing (each one goes to admin_log with the admin's e-mail): ban, unban, kick,
-nick, nick_free, close_reports, close_party, word_add, word_del.
+nick, nick_free, close_reports, close_party, word_add, word_del,
+pkg_approve, pkg_revoke (through the bot's workflow, packages.py).
 
 The charts' queries run in a thread on a read-only connection (SQLite WAL),
 so they never hold the cabinets' WebSocket loop.
@@ -36,6 +38,7 @@ from websockets.http11 import Response
 
 from . import admin, stats
 from .access import HEADER
+from .packages import Packages, PackagesError
 from .turn import month_of
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -79,8 +82,9 @@ def num(value, lo, hi, default=None):
 
 
 class Admin:
-    def __init__(self, server, access, db_path=":memory:"):
+    def __init__(self, server, access, db_path=":memory:", packages=None):
         self.server, self.access, self.db_path = server, access, db_path
+        self.packages = packages or Packages.from_env(os.environ)
         self.sockets = set()
 
     # -- HTTP: the page, and the gate of the WebSocket --
@@ -235,7 +239,18 @@ class Admin:
             return await self.query(stats.audit, num(msg.get("limit"), 1, 500, 100))
         if op == "ledger":
             return self.server.check_integrity()           # (the ledger, its gaps and the records, now)
+        if op == "packages":
+            return await self.package_call(self.packages.list)
+        if op == "package":
+            return await self.package_call(self.packages.get, msg.get("sha"))
         return await self.act(email, op, msg)
+
+    async def package_call(self, fn, *args):
+        """The Worker and GitHub are slow next to the loop: in a thread."""
+        try:
+            return await asyncio.to_thread(fn, *args)
+        except PackagesError as e:
+            raise AdminError("pkg_" + str(e))
 
     # -- Doing --
     async def close_online(self, cab_id, code, reason):
@@ -303,6 +318,14 @@ class Admin:
             await self.server.notify(notes)
             store.admin_log(email, op, msg.get("party"))
             return {"closed": msg.get("party")}
+        if op == "pkg_approve":
+            done = await self.package_call(self.packages.approve, msg.get("sha"))
+            store.admin_log(email, op, "pkg:" + done["sha256"][:16], {"name": done["name"]})
+            return done
+        if op == "pkg_revoke":
+            done = await self.package_call(self.packages.revoke, msg.get("sha"), msg.get("reason"))
+            store.admin_log(email, op, "pkg:" + done["sha256"][:16], {"reason": " ".join(str(msg.get("reason")).split())[:80]})
+            return done
         if op in ("word_add", "word_del"):
             word = msg.get("word")
             if not isinstance(word, str) or not 2 <= len(word.strip()) <= 24:

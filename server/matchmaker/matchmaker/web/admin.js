@@ -68,6 +68,7 @@ const DUEL_STATUS = {
 const OPS = {
   ban: 'baniu', unban: 'desbaniu', kick: 'expulsou', nick: 'forçou apelido', nick_free: 'liberou apelido',
   close_reports: 'fechou denúncias', close_party: 'fechou party', word_add: 'bloqueou palavra', word_del: 'liberou palavra',
+  pkg_approve: 'liberou pacote', pkg_revoke: 'retirou pacote',
 };
 const pill = (text, color) => el('span', { class: 'pill ' + color }, text);
 const statePill = (s) => pill(...(STATES[s] || [s, 'gray']));
@@ -119,6 +120,9 @@ function ask(op, args = {}) {
 const ERRORS = {
   who: 'Jogador não encontrado.', nick: 'O filtro de apelidos não aceita esse apelido.', bad: 'Valor inválido.',
   gone: 'Essa party já fechou.', offline: 'Sem conexão com o servidor.', server: 'Erro no servidor (veja o log).',
+  pkg_off: 'Falta configurar: VERIFY_KEY (ler) e GITHUB_TOKEN (agir) no servidor.', pkg_gone: 'Pacote não encontrado no Worker.',
+  pkg_request: 'Esse pacote não guardou o pedido do grupo: mande o zip de novo ao grupo.', pkg_bad: 'Valor inválido.',
+  pkg_upstream: 'O Worker ou o GitHub não respondeu. Tente de novo.',
 };
 function toast(text, error = false) {
   const t = $('toast');
@@ -549,6 +553,109 @@ async function showModeracao() {
       'Nenhuma ação ainda.')));
 }
 
+// ── Pacotes: o que o robô do grupo conferiu (packages.py) ──
+const VERDICT = { ok: ['verificado', 'green'], review: ['em análise', 'orange'], flagged: ['vírus', 'red'], revoked: ['retirado', 'gray'] };
+const PKG_STATE = { posted: 'postado', held: 'segurado', revoked: 'retirado' };
+const KIND = { customgame: 'jogo custom', theme: 'tema' };
+const pending = (c) => (c.verdict === 'review' || c.verdict === 'flagged') && c.state === 'held';
+const verdictPill = (c) => pill(...(VERDICT[c.verdict] || [c.verdict || '?', 'gray']));
+const checkedAt = (c) => (c.at ? when(Date.parse(c.at) / 1000) : '–');
+const noteText = (t) => String(t || '').replace(/^VirusTotal never saw: /, 'o VirusTotal nunca viu: ').replace(/^approved$/, 'liberado por um moderador');
+function scan(v) {
+  if (!v || v === 'not_checked') return el('span', { class: 'sub' }, 'não consultado');
+  const i = String(v).indexOf(':');
+  const what = i < 0 ? v : v.slice(0, i), rest = i < 0 ? '' : v.slice(i + 1);
+  if (what === 'clean') return el('span', {}, pill('limpo', 'green'), ' ', el('span', { class: 'sub' }, rest === '0' ? 'nada executável' : rest + ' arq.'));
+  if (what === 'found') return el('span', {}, pill('acusou', 'red'), ' ', el('span', { class: 'mono' }, rest));
+  if (what === 'unknown') return el('span', {}, pill('nunca viu', 'orange'), ' ', el('span', { class: 'sub' }, rest));
+  return el('span', { class: 'mono' }, v);
+}
+async function revokeDialog(c) {
+  const data = await dialog(() => [
+    el('h3', {}, 'Retirar ', c.name || c.sha256.slice(0, 16)),
+    el('p', {}, 'Os gabinetes deixam de instalar este pacote em até um minuto (quem já instalou continua com ele, no sandbox). '
+      + 'O robô assina a retirada: leva alguns minutos.'),
+    el('label', { class: 'field' }, 'Motivo (aparece no gabinete)',
+      el('input', { type: 'text', name: 'reason', maxlength: '200', minlength: '3', required: true, placeholder: 'ex.: rouba senhas' })),
+    buttons('Retirar', true),
+  ]);
+  if (!data) return false;
+  return act('pkg_revoke', { sha: c.sha256, reason: data.get('reason') }, 'Pedido enviado ao robô: a retirada sai em alguns minutos.');
+}
+async function approveDialog(c) {
+  const ok = await confirmBox('Liberar ' + (c.name || 'o pacote') + '?',
+    'O robô confere o pacote de novo, posta o card no tópico Arquivos ("liberado por um moderador") e os gabinetes passam a instalá-lo como verificado.'
+    + (c.verdict === 'flagged' ? ' Atenção: um antivírus acusou este pacote.' : ''), 'Liberar', c.verdict === 'flagged');
+  if (!ok) return false;
+  return act('pkg_approve', { sha: c.sha256 }, 'Pedido enviado ao robô: o card sai em alguns minutos.');
+}
+function pkgButtons(c, canAct, after) {
+  return [
+    canAct && c.verdict !== 'ok' ? el('button', { class: 'btn primary', type: 'button', onclick: async () => { if (await approveDialog(c)) after(); } }, 'Liberar') : null,
+    canAct && c.verdict !== 'revoked' ? el('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await revokeDialog(c)) after(); } }, 'Retirar') : null,
+  ];
+}
+async function showPacotes(sha) {
+  if (sha) return showPacote(sha);
+  const onlyPending = el('input', { type: 'checkbox' });
+  onlyPending.checked = state.pkgPending !== false;
+  const body = el('div', {}, el('div', { class: 'empty' }, 'Carregando…'));
+  page('packages', 'Pacotes',
+    el('div', { class: 'toolbar' }, el('label', { class: 'check' }, onlyPending, 'Só os que esperam um moderador')),
+    el('section', { class: 'card' }, body),
+    el('p', { class: 'kicker' }, 'o robô do grupo confere cada jogo custom e tema (ClamAV + VirusTotal); vírus, ou programa que o VirusTotal nunca viu, esperam aqui'));
+  const load = async () => {
+    state.pkgPending = onlyPending.checked;
+    let data;
+    try { data = await ask('packages'); } catch (e) { body.replaceChildren(el('div', { class: 'alert' }, ERRORS[e.message] || e.message)); return; }
+    const rows = data.checks.filter((c) => !onlyPending.checked || pending(c));
+    $('nav-packages').textContent = data.checks.filter(pending).length || '';
+    body.replaceChildren(table(['Quando', 'Pacote', 'Tipo', 'Enviado por', 'Veredito', 'ClamAV', 'VirusTotal', 'O robô', ''],
+      rows.map((c) => el('tr', {},
+        el('td', {}, checkedAt(c)),
+        el('td', {}, el('a', { href: '#pacotes/' + c.sha256 }, c.name || c.sha256.slice(0, 16)), c.note ? el('div', { class: 'sub' }, noteText(c.note)) : null),
+        el('td', {}, KIND[c.kind] || c.kind || '–'), el('td', {}, c.sender || '–'),
+        el('td', {}, verdictPill(c)), el('td', {}, scan(c.clamav)), el('td', {}, scan(c.vt)),
+        el('td', {}, PKG_STATE[c.state] || c.state || '–'),
+        el('td', { class: 'actions' }, ...pkgButtons(c, data.can_act, load)))),
+      onlyPending.checked ? 'Nenhum pacote esperando.' : 'Nenhum pacote conferido ainda.'),
+    data.can_act ? '' : el('p', { class: 'sub' }, 'Só leitura: falta o GITHUB_TOKEN no servidor para liberar ou retirar.'));
+  };
+  onlyPending.addEventListener('change', load);
+  load();
+}
+async function showPacote(sha) {
+  page('packages', 'Pacote', el('div', { class: 'empty' }, 'Carregando…'));
+  let c, list;
+  try { [c, list] = await Promise.all([ask('package', { sha }), ask('packages')]); } catch (e) {
+    main().replaceChildren(el('div', { class: 'alert' }, ERRORS[e.message] || e.message)); return;
+  }
+  let req = null;
+  try { req = c.request ? JSON.parse(c.request) : null; } catch { req = null; }
+  const parts = req && Array.isArray(req.parts) ? req.parts.length : 0;
+  const first = req ? ((req.parts && req.parts[0] && req.parts[0].message_id) || req.message_id) : null;
+  const rows = [
+    el('tr', {}, el('td', {}, 'ClamAV'), el('td', {}, scan(c.clamav))),
+    el('tr', {}, el('td', {}, 'VirusTotal'), el('td', {}, scan(c.vt))),
+    el('tr', {}, el('td', {}, 'Nota'), el('td', {}, noteText(c.note) || '–')),
+    el('tr', {}, el('td', {}, 'sha256'), el('td', { class: 'mono' }, c.sha256)),
+  ];
+  if (req) {
+    rows.push(el('tr', {}, el('td', {}, 'Mensagem'), el('td', {}, req.chat_username && first
+      ? el('a', { href: `https://t.me/${req.chat_username}/${first}`, target: '_blank', rel: 'noopener' }, 'abrir no Telegram')
+      : String(first || '–'))));
+  }
+  page('packages', c.name || 'Pacote',
+    el('div', { class: 'toolbar' }, el('a', { class: 'btn', href: '#pacotes' }, '← Pacotes'),
+      ...pkgButtons(c, list.can_act, () => showPacote(sha))),
+    el('div', { class: 'kpis' },
+      kpi('Veredito', verdictPill(c), PKG_STATE[c.state] || ''),
+      kpi('Tamanho', c.size ? gb(c.size) : '–', parts ? parts + ' partes' : (KIND[c.kind] || '')),
+      kpi('Conferido', checkedAt(c), c.sender || '')),
+    el('section', { class: 'card' }, el('h2', {}, 'O que o robô achou'), table(['', ''], rows),
+      (c.found || []).length ? el('div', {}, el('h2', {}, 'Arquivos acusados'), el('ul', { class: 'mono' }, c.found.map((f) => el('li', {}, f)))) : ''));
+}
+
 // ── The cabinets' usage report: Gabinetes, Jogos, Comunidade ──
 const NAMES = {
   storage: { internal: 'disco interno', external: 'segundo disco ou USB', batocera: 'disco do Batocera', network: 'pasta de rede (NAS)', folders: 'atalhos de pasta' },
@@ -745,7 +852,8 @@ async function showComunidade() {
 
 // ── Router and the live push ──
 const PAGES = { visao: showVisao, gabinetes: showGabinetes, jogos: showJogos, comunidade: showComunidade,
-  aovivo: showAoVivo, partidas: showPartidas, jogadores: showJogadores, denuncias: showDenuncias, moderacao: showModeracao };
+  aovivo: showAoVivo, partidas: showPartidas, jogadores: showJogadores, denuncias: showDenuncias, moderacao: showModeracao,
+  pacotes: showPacotes };
 function route() {
   const [name, arg] = (location.hash.slice(1) || 'visao').split('/');
   const show = PAGES[name] || showVisao;
@@ -760,6 +868,10 @@ async function refreshCounts() {
     const r = await ask('reports');
     $('nav-reports').textContent = r.length ? r.length : '';
   } catch (e) { /* offline: the next connection asks again */ }
+  try {
+    const p = await ask('packages');
+    $('nav-packages').textContent = p.checks.filter(pending).length || '';
+  } catch (e) { /* not set up, or the Worker did not answer */ }
 }
 function onLive() {
   $('nav-online').textContent = state.live.players.length || '';

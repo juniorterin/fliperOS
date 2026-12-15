@@ -20,6 +20,12 @@
 # 1708-1719 ou os links das mensagens); com no_post o robo so mostra o que postaria. Um nome de pacote errado
 # (COTTOn_fliperos_customgame_zip.002) o Worker responde com o nome certo; o que foi postado antes disso se confere pelo
 # campo "check_names" (all, ou as mensagens).
+# A conferencia (tools/telegram-customgame.py, run_package): antes do card, o robo baixa o zip inteiro, passa o ClamAV nos
+# executaveis e scripts de dentro e pergunta ao VirusTotal pelo hash deles (secret VT_API_KEY; sem ele, so o ClamAV). O
+# veredito vai assinado (secret PACKAGE_SIGN_KEY, a chave privada Ed25519; a publica esta em config/fliperos-verify) ao Worker do
+# grupo (secret VERIFY_KEY, o mesmo do Worker), e o gabinete o confere ao instalar. Um pacote que o ClamAV ou o VirusTotal
+# acusam, ou com um executavel que o VirusTotal nunca viu, nao vira card: espera um moderador, que o libera rodando o workflow
+# com o JSON do pedido (esta no log) e approve. Retirar um pacote ja postado: o campo revoke, "SHA256 motivo".
 name: Telegram custom game
 
 on:
@@ -47,6 +53,14 @@ on:
         description: 'Ler o pacote de verdade (Bot API e MTProto), mas so mostrar o post no log: nada vai ao grupo'
         type: boolean
         default: false
+      approve:
+        description: 'Com o JSON do pedido: o moderador libera o pacote que a conferencia segurou (vai ao card como verificado)'
+        type: boolean
+        default: false
+      revoke:
+        description: 'Retirar um pacote: "SHA256 motivo" (o sha256 do zip inteiro); o gabinete deixa de instala-lo'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -59,18 +73,37 @@ concurrency:
 jobs:
   post:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
 
       # O ffmpeg: o video do pacote que nao e MP4 (.webm, .mkv...) vira MP4 para o album (o Telegram recusa o resto).
-      - name: Pillow, ffmpeg e Telethon
+      - name: Pillow, ffmpeg, Telethon e ClamAV
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-pil python3-pip ffmpeg
-          # O Telethon so serve para abrir um pacote grande pelo MTProto (so com TELEGRAM_API_ID).
-          if [[ -n $TELEGRAM_API_ID ]]; then pip install --break-system-packages telethon; fi
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-pil python3-pip ffmpeg \
+            python3-cryptography clamav clamav-freshclam
+          # O Telethon so serve para abrir um pacote grande pelo MTProto (so com TELEGRAM_API_ID); o cryptg o deixa baixar
+          # o pacote inteiro (a conferencia) bem mais rapido.
+          if [[ -n $TELEGRAM_API_ID ]]; then pip install --break-system-packages telethon cryptg; fi
         env:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+
+      # A base do ClamAV fica no cache: o freshclam so baixa o que mudou (e, se o servidor dele recusar o runner, a
+      # conferencia usa a da execucao anterior).
+      - name: Base do ClamAV
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/clamav
+          key: clamav-${{ github.run_id }}
+          restore-keys: clamav-
+
+      - name: Atualizar o ClamAV
+        run: |
+          sudo systemctl stop clamav-freshclam 2> /dev/null || true
+          mkdir -p "$RUNNER_TEMP/clamav"
+          sudo cp -n "$RUNNER_TEMP"/clamav/*.c[vl]d /var/lib/clamav/ 2> /dev/null || true
+          sudo freshclam --stdout || echo "::warning::freshclam failed: the check uses the database from the cache, if any"
+          cp /var/lib/clamav/*.c[vl]d "$RUNNER_TEMP/clamav/" 2> /dev/null || true
 
       # A sessao do bot no MTProto fica no cache entre uma execucao e outra: entrar como bot a cada pacote
       # fazia o Telegram responder 500 ao ImportBotAuthorization (pacotes de 20 MB para cima ficavam sem
@@ -91,6 +124,12 @@ jobs:
           CHECK_NAMES: ${{ inputs.check_names }}
           DRY_RUN: ${{ inputs.dry_run }}
           NO_POST: ${{ inputs.no_post }}
+          APPROVE: ${{ inputs.approve }}
+          REVOKE: ${{ inputs.revoke }}
+          PACKAGE_SIGN_KEY: ${{ secrets.PACKAGE_SIGN_KEY }}
+          VERIFY_KEY: ${{ secrets.VERIFY_KEY }}
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+          VERIFY_URL: ${{ vars.VERIFY_URL }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
@@ -103,6 +142,8 @@ jobs:
           args=(--payload-env PAYLOAD)
           [[ -z $MESSAGES ]] || args=(--messages-env MESSAGES)
           [[ -z $CHECK_NAMES ]] || args=(--check-names-env CHECK_NAMES)
+          [[ -z $REVOKE ]] || args=(--revoke-env REVOKE)
+          [[ $APPROVE == true ]] && args+=(--approve)
           [[ $DRY_RUN == true ]] && args+=(--dry-run)
           [[ $NO_POST == true ]] && args+=(--no-post)
           python3 tools/telegram-customgame.py "${args[@]}"

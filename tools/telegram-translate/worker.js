@@ -13,7 +13,8 @@
 // dados no topico Files (dispatchPackage, mais abaixo). Os que vem em partes (.zip.001,
 // .002...) esperam no KV PARTS ate a ultima e vao juntos (collectPart). Um nome quase certo (os pontos e hifens
 // trocados por "_") ganha uma resposta com o nome certo, sem card (warnBadName). Os temas do frontend
-// (.fliperos-theme.zip) vao pelo mesmo caminho e ganham o card do tema.
+// (.fliperos-theme.zip) vao pelo mesmo caminho e ganham o card do tema. O veredito assinado de cada pacote (o robo o grava,
+// o gabinete o le): /verified/<sha256> (verifiedApi), segredo VERIFY_KEY.
 // Deploy e webhook: tools/telegram-translate/README.md.
 
 const MIN_LETTERS = 4;
@@ -679,8 +680,79 @@ async function translateApi(request, env) {
   return Response.json(done || {});
 }
 
+// O veredito de um pacote (jogo custom ou tema) que o robo do grupo conferiu (tools/telegram-customgame.py): o robo baixa o
+// zip inteiro, passa o ClamAV e o VirusTotal (so o hash), assina o resultado com a chave dele (Ed25519) e grava aqui, no KV
+// PARTS, com a chave "verified:" + sha256 do zip. O gabinete pede GET /verified/<sha256> ao instalar e confere a assinatura
+// com a chave publica que ele traz (config/fliperos-customgame): o Worker so guarda, nao precisa ser confiavel. Gravar
+// (POST, o mesmo caminho) pede o cabecalho x-fliperos-key igual ao segredo VERIFY_KEY. Revogar um pacote = gravar por cima um
+// veredito "revoked", assinado igual. A resposta: {"payload": "...", "sig": "..."}, ou 404.
+const VERIFIED_PATH = /^\/verified\/([0-9a-f]{64})$/;
+const VERIFIED_MAX = 32768;
+
+async function verifiedApi(request, env, sha) {
+  const key = 'verified:' + sha;
+  if (request.method === 'GET') {
+    const found = env.PARTS ? await env.PARTS.get(key) : null;
+    // Curto no cache: uma revogacao chega aos gabinetes em um minuto.
+    const headers = { 'content-type': 'application/json', 'cache-control': 'max-age=60' };
+    return found ? new Response(found, { headers }) : new Response('{}', { status: 404, headers });
+  }
+  if (request.method !== 'POST') return new Response('method not allowed', { status: 405 });
+  if (!env.VERIFY_KEY || request.headers.get('x-fliperos-key') !== env.VERIFY_KEY) return new Response('forbidden', { status: 403 });
+  if (!env.PARTS) return new Response('no KV', { status: 503 });
+  const text = await request.text();
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch (e) {
+    body = null;
+  }
+  if (text.length > VERIFIED_MAX || !body || typeof body.payload !== 'string' || typeof body.sig !== 'string') {
+    return new Response('bad record', { status: 400 });
+  }
+  await env.PARTS.put(key, JSON.stringify({ payload: body.payload, sig: body.sig }));
+  // A ficha do pacote para o admin (fliperos-admin.juniorter.in, Pacotes): o nome, quem mandou, o que o ClamAV e o
+  // VirusTotal disseram e o pedido do Worker (para liberar pelo workflow). Uma revogacao so traz o veredito e o motivo: o
+  // resto continua o de antes. O resumo vai nos metadados do KV, que o list() devolve sem ler cada ficha.
+  if (body.info && typeof body.info === 'object' && !Array.isArray(body.info)) {
+    const before = (await env.PARTS.get('check:' + sha, 'json')) || {};
+    const info = Object.assign({}, before, body.info, { sha256: sha });
+    const summary = {};
+    for (const field of CHECK_SUMMARY) if (info[field] !== undefined) summary[field] = String(info[field]).slice(0, 120);
+    await env.PARTS.put('check:' + sha, JSON.stringify(info), { metadata: summary });
+  }
+  return Response.json({ ok: true });
+}
+
+const CHECK_SUMMARY = ['name', 'kind', 'verdict', 'state', 'clamav', 'vt', 'note', 'at', 'sender'];
+
+// O admin le as fichas (com o mesmo segredo VERIFY_KEY): GET /checks, os resumos dos mais novos aos mais velhos, e
+// GET /checks/<sha256>, a ficha inteira.
+async function checksApi(request, env, sha) {
+  if (request.method !== 'GET') return new Response('method not allowed', { status: 405 });
+  if (!env.VERIFY_KEY || request.headers.get('x-fliperos-key') !== env.VERIFY_KEY) return new Response('forbidden', { status: 403 });
+  if (!env.PARTS) return new Response('no KV', { status: 503 });
+  if (sha) {
+    const found = await env.PARTS.get('check:' + sha);
+    return found ? new Response(found, { headers: { 'content-type': 'application/json' } }) : Response.json({}, { status: 404 });
+  }
+  const checks = [];
+  let cursor;
+  do {
+    const page = await env.PARTS.list({ prefix: 'check:', cursor });
+    for (const key of page.keys) checks.push(Object.assign({}, key.metadata || {}, { sha256: key.name.slice(6) }));
+    cursor = page.list_complete === false ? page.cursor : undefined;
+  } while (cursor && checks.length < 2000);
+  checks.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+  return Response.json({ checks: checks.slice(0, 500) });
+}
+
 export default {
   async fetch(request, env, ctx) {
+    const verified = VERIFIED_PATH.exec(new URL(request.url).pathname);
+    if (verified) return verifiedApi(request, env, verified[1]);
+    const checks = /^\/checks(?:\/([0-9a-f]{64}))?$/.exec(new URL(request.url).pathname);
+    if (checks) return checksApi(request, env, checks[1]);
     if (request.method === 'POST' && new URL(request.url).pathname === '/translate') return translateApi(request, env);
     if (request.method !== 'POST') return new Response('fliperos translate bot');
     if (request.headers.get('x-telegram-bot-api-secret-token') !== env.WEBHOOK_SECRET) {

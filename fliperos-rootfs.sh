@@ -287,6 +287,7 @@ install -Dm755 "$src/config/fliperos-customgame" "$root/opt/fliperos/bin/flipero
 # O sandbox (bwrap) onde os jogos custom e o PortProton rodam: um pacote vem de
 # qualquer pessoa, e o jogador tem sudo (docs/wiki/Custom-games.md "Security").
 install -Dm755 "$src/config/fliperos-sandbox" "$root/opt/fliperos/bin/fliperos-sandbox"
+install -Dm755 "$src/config/fliperos-verify" "$root/opt/fliperos/bin/fliperos-verify"
 # Os temas das telas em HTML (docs/wiki/Themes.md): o instalador e o vigia de
 # ~/themes (um NOME.fliperos-theme.zip largado ali se instala sozinho).
 install -Dm755 "$src/config/fliperos-theme" "$root/opt/fliperos/bin/fliperos-theme"

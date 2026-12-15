@@ -70,6 +70,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+import zipfile
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
@@ -495,6 +496,8 @@ def details(info, sender, install=False):
         out += ['', '<b>%s / %s</b>' % (LABELS['pt']['description'], LABELS['en']['description']), e(text)]
     if install:
         out += ['', '%s %s' % (PT, install_hint(info, 'pt')), '%s %s' % (EN, install_hint(info, 'en'))]
+    if info.get('checked'):
+        out += ['', info['checked']]
     if sender:
         out += ['', '%s / %s: %s' % (LABELS['pt']['by'], LABELS['en']['by'], e(sender))]
     return '\n'.join(out)[:TEXT_MAX]
@@ -860,6 +863,13 @@ class TelethonSource:
             return out[:length]
         return self.loop.run_until_complete(read())
 
+    def stream(self, sink):
+        """O arquivo inteiro, em ordem, para SINK (a conferencia baixa tudo: download_whole)."""
+        async def read():
+            async for chunk in self.client.iter_download(self.document, request_size=BLOCK, file_size=self.size, dc_id=self.dc_id):
+                sink(chunk)
+        self.loop.run_until_complete(read())
+
     def close(self):
         try:
             self.run(self.client.disconnect())
@@ -881,6 +891,14 @@ class TelethonParts(TelethonSource):
 
     def fetch(self, offset, length):
         return self.source.fetch(offset, length)
+
+    def stream(self, sink):
+        """As partes inteiras, uma depois da outra: o zip juntado."""
+        async def read(document, size, dc_id):
+            async for chunk in self.client.iter_download(document, request_size=BLOCK, file_size=size, dc_id=dc_id):
+                sink(chunk)
+        for document, size, dc_id in self.documents:
+            self.loop.run_until_complete(read(document, size, dc_id))
 
     def read_part(self, number, offset, length):
         """LENGTH bytes a partir de OFFSET dentro da parte NUMBER (a partir de 0). O Telegram so entrega pedidos que
@@ -930,6 +948,438 @@ def telethon_source(env, chat, message_id, file_id='', file_size=0):
         return None
 
 
+# ── A conferencia: ClamAV, VirusTotal e a assinatura ──
+# Antes do card, o robo baixa o zip INTEIRO (pela Bot API ate 20 MB, pelo MTProto acima; as partes de um pacote dividido em
+# ordem), calcula o sha256 dele e confere os arquivos que podem rodar alguma coisa (os executaveis, as bibliotecas, os scripts
+# e os arquivos compactados dentro do pacote, achados pela extensao e pelo comeco do arquivo):
+#   - o ClamAV (clamscan, com a base do freshclam) passa em todos eles;
+#   - o VirusTotal, com VT_API_KEY, e perguntado so pelo hash dos executaveis (nunca recebe o arquivo: os jogos tem
+#     dono), ate VT_MAX deles (o plano gratis aceita 4 por minuto).
+# O veredito: "flagged" (o ClamAV achou um virus, ou o VirusTotal acusa com VT_FLAG motores ou mais), "review" (um executavel
+# que o VirusTotal nunca viu), ou "ok". flagged e review nao viram card: o robo responde a quem mandou que o pacote espera um
+# moderador, e o moderador libera pelo workflow (approve) ou deixa. O veredito vai assinado (PACKAGE_SIGN_KEY, Ed25519) ao
+# Worker do grupo (POST /verified/<sha256>, VERIFY_KEY), e o gabinete o confere ao instalar (config/fliperos-verify: o mesmo
+# formato, a chave publica). Revogar um pacote ja postado: o workflow com revoke ("SHA256 motivo").
+
+VERIFY_TOOL = ROOT / 'config' / 'fliperos-verify'
+VERIFY_URL = 'https://fliperos-verify.juniorter.in/verified/'
+CODE_EXTS = {'exe', 'dll', 'sys', 'scr', 'com', 'cpl', 'ocx', 'msi', 'msp', 'bat', 'cmd', 'ps1', 'psm1', 'vbs', 'vbe', 'js', 'jse',
+             'wsf', 'wsh', 'hta', 'lnk', 'jar', 'py', 'sh', 'bash', 'pl', 'rb', 'so', 'appimage', 'desktop', 'reg', 'asi', 'zip', '7z',
+             'rar', 'cab', 'iso'}
+CODE_MAGIC = (b'MZ', b'\x7fELF', b'#!', b'PK\x03\x04', b'Rar!', b'7z\xbc\xaf', b'MSCF', b'\xca\xfe\xba\xbe')
+PROGRAM_MAGIC = (b'MZ', b'\x7fELF')
+SCAN_MAX = 1 << 30               # um arquivo maior que isso dentro do pacote e dado do jogo, nao programa
+SCAN_BATCH = 2 << 30             # o que vai ao disco de cada vez para o clamscan
+VERIFY_MAX = 14 << 30            # o maior pacote que o robo confere (o disco do runner do Actions)
+VT_MAX = 8
+VT_WAIT = 15.5
+VT_FLAG = 3                      # motores que acusam para o pacote ser "flagged" (um ou dois costumam ser engano)
+VT_API = 'https://www.virustotal.com/api/v3/files/'
+
+
+class Check:
+    """O resultado da conferencia de um zip."""
+
+    def __init__(self, sha256, size, name, kind):
+        self.sha256, self.size, self.name, self.kind = sha256, size, name, kind
+        self.clamav, self.vt, self.note, self.verdict = 'not_checked', 'not_checked', '', 'ok'
+        self.found = []         # [(arquivo de dentro, o que achou)]
+        self.exe = ''           # o exe= do cfg do pacote: o primeiro que o VirusTotal ve
+        self.state = ''         # o que o robo fez: posted, held, revoked (a ficha do admin)
+        self.request = None     # o pedido do Worker (o admin libera o pacote com ele)
+        self.sender = ''
+
+    def record(self, now=None):
+        """O payload assinado: o mesmo que o config/fliperos-verify confere."""
+        return {'v': 1, 'sha256': self.sha256, 'size': self.size, 'name': self.name, 'kind': self.kind, 'verdict': self.verdict,
+                'clamav': self.clamav, 'vt': self.vt, 'note': self.note,
+                'at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now))}
+
+    def info(self, record):
+        """A ficha do pacote que o Worker guarda para o admin (Pacotes): o veredito, o que o robo fez, quem mandou e o
+        pedido (para liberar). Uma revogacao manda so o veredito, o motivo e a hora: o Worker junta com a de antes."""
+        out = {k: record[k] for k in ('verdict', 'note', 'at')}
+        out['state'] = self.state
+        if self.state != 'revoked':
+            out.update({k: record[k] for k in ('name', 'kind', 'size', 'clamav', 'vt')}, sender=self.sender,
+                       found=['%s: %s' % pair for pair in self.found[:20]])
+            if self.request is not None:
+                out['request'] = json.dumps(self.request, ensure_ascii=False)
+        return out
+
+
+def load_verify():
+    loader = SourceFileLoader('fliperos_verify', str(VERIFY_TOOL))
+    spec = importlib.util.spec_from_loader('fliperos_verify', loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def sign_record(payload, key):
+    """{"payload", "sig"}: o payload (dict) como texto e a assinatura Ed25519 dele, com a chave privada KEY (base64url de 32
+    bytes, o secret PACKAGE_SIGN_KEY)."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    verify = load_verify()
+    text = json.dumps(payload, sort_keys=True, separators=(',', ':'))
+    private = Ed25519PrivateKey.from_private_bytes(verify.unb64(key.strip()))
+    return {'payload': text, 'sig': verify.b64(private.sign(verify.CONTEXT + text.encode()))}
+
+
+def publish_verdict(check, env, out=print, opener=None):
+    """Assina o veredito e o grava no Worker. Sem PACKAGE_SIGN_KEY ou VERIFY_KEY, so o log (o gabinete ve "nao verificado")."""
+    key, secret = env.get('PACKAGE_SIGN_KEY') or '', env.get('VERIFY_KEY') or ''
+    if not key or not secret:
+        out('::warning::the verdict of %s (%s) was not published: PACKAGE_SIGN_KEY and VERIFY_KEY are needed' % (check.name, check.verdict))
+        return False
+    record = check.record()
+    body = dict(sign_record(record, key), info=check.info(record))
+    body = json.dumps(body).encode()
+    req = urllib.request.Request((env.get('VERIFY_URL') or VERIFY_URL) + check.sha256, data=body, method='POST',
+                                 headers={'content-type': 'application/json', 'x-fliperos-key': secret,
+                                          'user-agent': 'fliperos-telegram-bot'})
+    try:
+        with (opener or urllib.request.urlopen)(req, timeout=30) as r:
+            r.read()
+    except (OSError, ValueError) as exc:
+        out('::warning::the verdict of %s could not be published: %s' % (check.name, exc))
+        return False
+    out('verdict of %s published: %s (sha256 %s)' % (check.name, check.verdict, check.sha256))
+    return True
+
+
+def chat_ref(payload, env):
+    """O grupo como o MTProto o acha: o @nome, ou o id."""
+    chat_id = str(payload.get('chat_id', ''))
+    wanted = env.get('TELEGRAM_CHAT_ID') or ''
+    ref = payload.get('chat_username')
+    return '@' + ref if ref and not ref.startswith('@') else ref or (wanted if wanted.startswith('@') else None) or \
+        (int(chat_id) if chat_id else None)
+
+
+def stream_source(source, sink):
+    """O arquivo inteiro de uma fonte MTProto, em ordem, pedaco por pedaco."""
+    if hasattr(source, 'stream'):
+        source.stream(sink)
+        return
+    offset = 0
+    while offset < source.size:
+        data = source.fetch(offset, min(MIB, source.size - offset))
+        if not data:
+            raise PostError('the file ended at %d of %d bytes' % (offset, source.size))
+        sink(data)
+        offset += len(data)
+
+
+def download_whole(tg, payload, env, path, mtproto=None, mtproto_parts=None):
+    """Baixa o pacote inteiro em PATH e devolve (sha256, tamanho). PostError: nao deu (sem as chaves do MTProto, sem rede)."""
+    import hashlib
+    digest, size = hashlib.sha256(), [0]
+    with open(path, 'wb') as f:
+        def sink(data):
+            digest.update(data)
+            f.write(data)
+            size[0] += len(data)
+        parts = payload.get('parts')
+        total = sum(int(p.get('file_size') or 0) for p in parts) if parts else int(payload.get('file_size') or 0)
+        if total > VERIFY_MAX:
+            raise PostError('too big to check here (%s)' % size_text(total))
+        free = shutil.disk_usage(os.path.dirname(os.path.abspath(path))).free
+        if total and free < total * 2 + (1 << 30):
+            raise PostError('not enough disk to check it (%s free)' % size_text(free))
+        if not parts and total and total <= BOT_DOWNLOAD_MAX:
+            sink(tg.download(payload.get('file_id') or ''))
+        else:
+            if parts:
+                ordered = sorted(parts, key=lambda p: int(p.get('n') or 0) or str(p.get('file_name')))
+                source = (mtproto_parts or telethon_parts_source)(env, chat_ref(payload, env), ordered)
+            else:
+                source = (mtproto or telethon_source)(env, chat_ref(payload, env), int(payload.get('message_id') or 0),
+                                                      payload.get('file_id') or '', total)
+            if source is None:
+                raise PostError('the whole file cannot be downloaded without TELEGRAM_API_ID and TELEGRAM_API_HASH')
+            try:
+                stream_source(source, sink)
+            finally:
+                source.close()
+    if total and size[0] != total:
+        raise PostError('downloaded %d of %d bytes' % (size[0], total))
+    return digest.hexdigest(), size[0]
+
+
+def code_members(zf):
+    """Os arquivos de dentro do zip que podem rodar alguma coisa: [(ZipInfo, e programa?)]."""
+    out = []
+    for info in zf.infolist():
+        if info.is_dir() or info.file_size == 0 or info.file_size > SCAN_MAX:
+            continue
+        ext = info.filename.rsplit('.', 1)[-1].lower() if '.' in info.filename.rsplit('/', 1)[-1] else ''
+        try:
+            with zf.open(info) as f:
+                head = f.read(8)
+        except (OSError, RuntimeError, zipfile.BadZipFile, NotImplementedError):
+            head = b''
+        if ext in CODE_EXTS or head.startswith(CODE_MAGIC):
+            out.append((info, head.startswith(PROGRAM_MAGIC)))
+    return out
+
+
+def clamav_ready():
+    """O clamscan e a base de virus (o freshclam do workflow), ou None."""
+    clamscan = shutil.which('clamscan')
+    db = os.environ.get('CLAMAV_DB') or '/var/lib/clamav'
+    try:
+        has_db = any(n.endswith(('.cvd', '.cld')) for n in os.listdir(db))
+    except OSError:
+        has_db = False
+    return clamscan if clamscan and has_db else None
+
+
+def clamscan(clam, folder):
+    """{caminho: o que achou} de uma pasta; PostError se o clamscan falhou."""
+    db = os.environ.get('CLAMAV_DB')
+    cmd = [clam, '-r', '--no-summary', '--infected', '--stdout', '--max-filesize=1100M', '--max-scansize=1100M',
+           '--max-recursion=12'] + (['--database=' + db] if db else []) + [folder]
+    r = subprocess.run(cmd, capture_output=True, text=True, errors='replace')
+    if r.returncode not in (0, 1):
+        raise PostError('clamscan failed (%d): %s' % (r.returncode, (r.stderr or r.stdout).strip()[-300:]))
+    found = {}
+    for line in r.stdout.splitlines():
+        if line.endswith(' FOUND') and ': ' in line:
+            path, what = line[:-len(' FOUND')].rsplit(': ', 1)
+            found[path] = what
+    return found
+
+
+def vt_lookup(sha, key, opener=None):
+    """(malicious, total) do VirusTotal para um hash; None se ele nunca viu o arquivo. PostError: a API falhou."""
+    req = urllib.request.Request(VT_API + sha, headers={'x-apikey': key, 'user-agent': 'fliperos-telegram-bot'})
+    for attempt in range(2):
+        try:
+            with (opener or urllib.request.urlopen)(req, timeout=30) as r:
+                stats = json.loads(r.read().decode('utf-8', 'replace'))['data']['attributes']['last_analysis_stats']
+            return int(stats.get('malicious', 0)), sum(int(v) for v in stats.values() if isinstance(v, int))
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            if exc.code == 429 and not attempt:
+                time.sleep(61)
+                continue
+            raise PostError('VirusTotal answered %d' % exc.code)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise PostError('VirusTotal: %s' % exc)
+    raise PostError('VirusTotal: too many requests')
+
+
+def scan_package(path, check, env, out=print, lookup=vt_lookup, wait=time.sleep):
+    """O ClamAV e o VirusTotal nos arquivos de dentro de PATH: preenche check.clamav, check.vt, check.found e check.verdict."""
+    import hashlib
+    with zipfile.ZipFile(path) as zf:
+        members = code_members(zf)
+        out('%s: %d files that can run something' % (check.name, len(members)))
+        programs = []
+        clam = clamav_ready()
+        if not members:
+            check.clamav = 'clean:0'
+        elif not clam:
+            out('::warning::ClamAV is not ready (clamscan or its database is missing): the package was not scanned')
+        with tempfile.TemporaryDirectory() as tmp:
+            batch, used, scanned = {}, 0, 0
+            found = []
+
+            def flush():
+                if clam and batch:
+                    for where, what in clamscan(clam, tmp).items():
+                        found.append((batch.get(where, os.path.basename(where)), what))
+                for where in batch:
+                    os.remove(where)
+                batch.clear()
+
+            for number, (info, program) in enumerate(members):
+                where = os.path.join(tmp, '%05d-%s' % (number, re.sub(r'[^\w.-]', '_', info.filename.rsplit('/', 1)[-1])[:80]))
+                digest = hashlib.sha256()
+                with zf.open(info) as src, open(where, 'wb') as dst:
+                    while True:
+                        chunk = src.read(MIB)
+                        if not chunk:
+                            break
+                        digest.update(chunk)
+                        dst.write(chunk)
+                if program:
+                    programs.append((info.filename, info.file_size, digest.hexdigest()))
+                batch[where] = info.filename
+                used += info.file_size
+                scanned += 1
+                if used >= SCAN_BATCH:
+                    flush()
+                    used = 0
+            flush()
+        if clam and members:
+            check.clamav = ('found:' + ', '.join(sorted({what for _, what in found}))) if found else 'clean:%d' % scanned
+        check.found = found
+    key = env.get('VT_API_KEY') or ''
+    if key and programs:
+        # O executavel do jogo primeiro (o exe= do cfg), depois os maiores.
+        main_exe = (check.exe or '').lower()
+        programs.sort(key=lambda p: (not p[0].lower().endswith('/' + main_exe) and p[0].lower() != main_exe, -p[1]))
+        seen, unknown, bad, worst = 0, [], [], 0
+        try:
+            for number, (name, _, sha) in enumerate(programs[:VT_MAX]):
+                if number:
+                    wait(VT_WAIT)
+                answer = lookup(sha, key)
+                seen += 1
+                if answer is None:
+                    unknown.append(name)
+                elif answer[0] >= VT_FLAG:
+                    bad.append('%s=%d/%d' % (name.rsplit('/', 1)[-1], answer[0], answer[1]))
+                worst = max(worst, answer[0] if answer else 0)
+        except PostError as exc:
+            out('::warning::%s' % exc)
+        if bad:
+            check.vt = 'found:' + ', '.join(bad)
+        elif unknown:
+            check.vt = 'unknown:%d/%d' % (len(unknown), seen)
+            check.note = 'VirusTotal never saw: ' + ', '.join(n.rsplit('/', 1)[-1] for n in unknown[:4])
+        elif seen:
+            check.vt = 'clean:%d' % seen
+    elif not programs:
+        check.vt = 'clean:0' if key else 'not_checked'
+    if check.clamav.startswith('found') or check.vt.startswith('found'):
+        check.verdict = 'flagged'
+    elif check.vt.startswith('unknown'):
+        check.verdict = 'review'
+    return check
+
+
+def package_kind(payload):
+    """customgame, theme, ou '' (nao e um pacote que o robo confere)."""
+    if payload.get('parts'):
+        return 'customgame'
+    name = str(payload.get('file_name') or '').lower()
+    return 'theme' if name.endswith(THEME_SUFFIX) else 'customgame' if package_file_name(name).lower().endswith(SUFFIX) else ''
+
+
+def check_package(tg, payload, env, out=print, mtproto=None, mtproto_parts=None, lookup=vt_lookup):
+    """Baixa e confere o pacote: um Check, ou None se nao deu para conferir (o card sai igual, sem o "verificado")."""
+    kind = package_kind(payload)
+    if not kind:
+        return None
+    parts = payload.get('parts')
+    name = re.sub(r'\.\d{3}$', '', str(parts[0].get('file_name'))) if parts else str(payload.get('file_name') or '')
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, 'package.zip')
+        try:
+            sha, size = download_whole(tg, payload, env, path, mtproto, mtproto_parts)
+        except PostError as exc:
+            out('::warning::%s was not checked: %s' % (name, exc))
+            return None
+        check = Check(sha, size, package_file_name(name), kind)
+        try:
+            with zipfile.ZipFile(path) as zf:
+                cfgs = [n for n in zf.namelist() if n.lower().endswith('.cfg') and '/' not in n.strip('/')]
+                if cfgs:
+                    cfg = zf.read(cfgs[0]).decode('utf-8', 'replace')
+                    m = re.search(r'^exe=(.+)$', cfg, re.M)
+                    check.exe = m.group(1).strip() if m else ''
+            scan_package(path, check, env, out, lookup)
+        except (zipfile.BadZipFile, OSError, PostError) as exc:
+            out('::warning::%s was not checked: %s' % (name, exc))
+            return None
+    if check.verdict == 'ok' and not scanners(check):
+        out('::warning::%s was not checked: neither ClamAV nor VirusTotal could look at it' % name)
+        return None
+    out('checked %s: %s (ClamAV %s, VirusTotal %s)%s' % (check.name, check.verdict, check.clamav, check.vt,
+                                                         ('; ' + check.note) if check.note else ''))
+    return check
+
+
+HOLD = {
+    'flagged': ('O FliperOS achou um vírus neste pacote (%s) e não o publicou. Se for engano, um moderador pode liberar.',
+                'FliperOS found a virus in this package (%s) and did not publish it. If it is a mistake, a moderator can release it.'),
+    'review': ('Este pacote tem programas que o VirusTotal nunca viu (%s): ele espera um moderador antes de ir ao tópico Arquivos.',
+               'This package has programs VirusTotal has never seen (%s): it waits for a moderator before going to the Files topic.'),
+}
+
+
+def hold_text(check):
+    what = check.clamav[len('found:'):] if check.clamav.startswith('found:') else check.vt.split(':', 1)[-1] \
+        if check.verdict == 'flagged' else check.note.split(': ', 1)[-1]
+    pt, en = HOLD[check.verdict]
+    return '\n'.join(('⚠️ <code>%s</code>' % e(check.name), '%s %s' % (PT, pt % e(what)), '%s %s' % (EN, en % e(what))))[:TEXT_MAX]
+
+
+def scanners(check):
+    """Os que de fato conferiram o pacote (sem a base do ClamAV e sem VT_API_KEY, nenhum)."""
+    return [name for name, value in (('ClamAV', check.clamav), ('VirusTotal', check.vt))
+            if value.startswith('clean:') and (name == 'ClamAV' or value != 'clean:0')]
+
+
+def checked_line(check):
+    """A linha do card de um pacote conferido (ou liberado por um moderador)."""
+    ran = ' + '.join(scanners(check))
+    if check.note == 'approved':
+        return '\U0001F6E1 %s Liberado por um moderador do FliperOS\n\U0001F6E1 %s Released by a FliperOS moderator' % (PT, EN)
+    return '\U0001F6E1 %s Verificado pelo FliperOS: %s\n\U0001F6E1 %s Verified by FliperOS: %s' % (PT, ran, EN, ran)
+
+
+class DownloadOnce:
+    """O Telegram com o arquivo pequeno (Bot API) baixado uma vez so: a conferencia e o card leem o mesmo."""
+
+    def __init__(self, tg):
+        self.tg, self.saved = tg, {}
+
+    def download(self, file_id):
+        if file_id not in self.saved:
+            self.saved[file_id] = self.tg.download(file_id)
+        return self.saved[file_id]
+
+    def __getattr__(self, name):
+        return getattr(self.tg, name)
+
+
+def run_package(tg, payload, env, tool, out=print, approve=False, mtproto=telethon_source, mtproto_parts=telethon_parts_source,
+                lookup=vt_lookup, publish=publish_verdict):
+    """O pedido do Worker: confere o pacote (check_package), segura o que acusou ou espera moderacao (responde a quem
+    mandou e grava o veredito), e posta o resto (post_package) com a linha "Verificado"; o veredito "ok" so vai ao Worker
+    depois do card. approve: o moderador liberou (o pacote vai ao card e o veredito fica "ok", note=approved)."""
+    tg = DownloadOnce(tg)
+    check = check_package(tg, payload, env, out, mtproto, mtproto_parts, lookup)
+    if check:
+        check.request = payload
+        check.sender = ' '.join(x for x in (str(payload.get('from') or ''), ('(@%s)' % payload['username'])
+                                            if payload.get('username') else '') if x)
+    if check and approve:
+        check.verdict, check.note = 'ok', 'approved'
+    if check and check.verdict in HOLD:
+        check.state = 'held'
+        chat = str(payload.get('chat_id') or env.get('TELEGRAM_CHAT_ID') or DEFAULT_CHAT)
+        first = payload['parts'][0].get('message_id') if payload.get('parts') else payload.get('message_id')
+        tg.message(chat, hold_text(check), int(payload.get('thread_id') or 0) or None, int(first or 0) or None)
+        publish(check, env, out)
+        out('::warning::%s is held (%s). To release it: Actions > Telegram custom game > Run workflow with approve and this '
+            'payload: %s' % (check.name, check.verdict, json.dumps(payload, ensure_ascii=False)))
+        return 'held: %s (%s)' % (check.name, check.verdict)
+    result = post_package(tg, payload, env, tool, mtproto=mtproto, out=out, mtproto_parts=mtproto_parts,
+                          checked=checked_line(check) if check else '')
+    if check and result.startswith('posted'):
+        check.state = 'posted'
+        publish(check, env, out)
+    return result
+
+
+def revoke_main(spec, env, out=print, publish=publish_verdict):
+    """O workflow com revoke: "SHA256 motivo" vira o veredito "revoked", assinado e gravado no Worker. O gabinete deixa de
+    instalar o pacote (e o tema)."""
+    m = re.fullmatch(r'\s*([0-9a-fA-F]{64})\s*(.*)', spec or '', re.S)
+    if not m:
+        out('revoke takes "SHA256 reason" (the sha256 of the whole zip: sha256sum, or the verdict line in the log)')
+        return 1
+    check = Check(m.group(1).lower(), 0, '', '')
+    check.verdict, check.note, check.state = 'revoked', ' '.join(m.group(2).split())[:300], 'revoked'
+    return 0 if publish(check, env, out) else 1
+
+
 # ── O post ──
 
 def post_card(tg, chat, info, sender, where, reply, in_files, out=print):
@@ -965,15 +1415,16 @@ def post_card(tg, chat, info, sender, where, reply, in_files, out=print):
     return tg.message(chat, caption(info, sender) + '\n\n' + details(info, '', install=in_files).split('\n', 1)[1], where, reply)
 
 
-def post_package(tg, payload, env, tool, mtproto=telethon_source, out=print, mtproto_parts=telethon_parts_source):
+def post_package(tg, payload, env, tool, mtproto=telethon_source, out=print, mtproto_parts=telethon_parts_source, checked=''):
     """Trata um zip mandado ao grupo. payload: chat_id, message_id, thread_id,
     file_id, file_name, file_size, from (o nome de quem mandou), username e
     chat_username. Um pacote que veio em partes traz tambem "parts" (as partes, que o Worker juntou): post_split_package.
+    checked: a linha "Verificado pelo FliperOS" do card (run_package), ou nada.
     Devolve o que fez (para o log e para os testes)."""
     if payload.get('parts'):
-        return post_split_package(tg, payload, env, tool, mtproto_parts, out)
+        return post_split_package(tg, payload, env, tool, mtproto_parts, out, checked)
     if str(payload.get('file_name') or '').lower().endswith(THEME_SUFFIX):
-        return post_theme(tg, payload, env, mtproto=mtproto, out=out)
+        return post_theme(tg, payload, env, mtproto=mtproto, out=out, checked=checked)
     name = package_file_name(payload.get('file_name'))
     if not name.lower().endswith(SUFFIX):
         return 'skipped: not a custom game package'
@@ -1024,6 +1475,7 @@ def post_package(tg, payload, env, tool, mtproto=telethon_source, out=print, mtp
     reply = message_id if in_files else None
     where = origin if in_files else topic
     if info:
+        info['checked'] = checked
         post_card(tg, chat, info, sender, where, reply, in_files, out)
     else:
         text = '\U0001F4E6 <b>%s</b>' % e(name[:-len(SUFFIX)])
@@ -1159,6 +1611,8 @@ def theme_details(info, sender):
     if other and not (desc.get('pt') or desc.get('en')):
         out += ['', e(other[0])]
     out += ['', '%s %s' % (PT, THEME_LABELS['pt']['install']), '%s %s' % (EN, THEME_LABELS['en']['install'])]
+    if info.get('checked'):
+        out += ['', info['checked']]
     if sender:
         out += ['', '%s / %s: %s' % (THEME_LABELS['pt']['by'], THEME_LABELS['en']['by'], e(sender))]
     return '\n'.join(out)[:TEXT_MAX]
@@ -1170,7 +1624,7 @@ def theme_file_caption(file_name, size):
     return '\n'.join(lines)[:CAPTION_MAX]
 
 
-def post_theme(tg, payload, env, theme_tool=None, mtproto=telethon_source, out=print):
+def post_theme(tg, payload, env, theme_tool=None, mtproto=telethon_source, out=print, checked=''):
     """Trata um NOME.fliperos-theme.zip mandado ao grupo (o mesmo payload do post_package): no topico Files, a imagem do
     tema com a legenda e a mensagem com os dados e como instalar; fora dele, tambem o arquivo e um aviso curto onde ele foi
     mandado. Um tema que o instalador recusa: a resposta com o motivo, sem card."""
@@ -1220,6 +1674,7 @@ def post_theme(tg, payload, env, theme_tool=None, mtproto=telethon_source, out=p
     where = origin if in_files else topic
     stem = name[:-len(THEME_SUFFIX)]
     if info:
+        info['checked'] = checked
         photo = pixel_photo(*info['preview'][::-1]) if info['preview'] else None
         posted = False
         if photo:
@@ -1317,7 +1772,7 @@ def message_id_of(result):
     return result.get('message_id') if isinstance(result, dict) else None
 
 
-def post_split_package(tg, payload, env, tool, mtproto_parts=None, out=print):
+def post_split_package(tg, payload, env, tool, mtproto_parts=None, out=print, checked=''):
     """Um pacote que veio em partes: UM card com os dados (o zip das partes juntas, lido pelo MTProto) e uma resposta a
     cada parte. payload: o de um arquivo (chat_id, thread_id, from, username, chat_username) mais parts, a lista de
     {message_id, file_id, file_name, file_size} de cada parte, em qualquer ordem. Mandadas no topico Files, o card responde
@@ -1374,6 +1829,7 @@ def post_split_package(tg, payload, env, tool, mtproto_parts=None, out=print):
         info['split'] = {'count': count, 'total': sum(sizes), 'base': base,
                          'source': re.sub(r'\.\d{3}$', '', str(parts[0].get('file_name') or base))}
         title = info['name']
+        info['checked'] = checked
         card = message_id_of(post_card(tg, chat, info, sender, where, reply, in_files, out))
     else:
         text = '\U0001F4E6 <b>%s</b>\n%s %s\n%s %s' % (e(title), PT, LABELS['pt']['unreadable'], EN, LABELS['en']['unreadable'])
@@ -1762,6 +2218,10 @@ def main():
                                                '(numeros, faixas como 1708-1719 ou links): o robo as le e posta o card')
     parser.add_argument('--check-names-env', help='a variavel de ambiente com as mensagens a conferir ("all" ou numeros, faixas, '
                                                   'links): cada pacote postado com o nome errado ganha uma resposta com o certo')
+    parser.add_argument('--approve', action='store_true', help='o moderador liberou o pacote do pedido: ele vai ao card mesmo que a '
+                                                               'conferencia o segure')
+    parser.add_argument('--revoke-env', help='a variavel de ambiente com "SHA256 motivo": o pacote e retirado (o gabinete deixa de '
+                                             'instala-lo)')
     args = parser.parse_args()
     if args.zip:
         preview(args.zip, args.out)
@@ -1770,6 +2230,11 @@ def main():
         return check_main(os.environ.get(args.check_names_env, ''), args.no_post, args.dry_run)
     if args.messages_env:
         return recover_main(os.environ.get(args.messages_env, ''), args.no_post, args.dry_run)
+    if args.revoke_env:
+        if args.dry_run or args.no_post:
+            print('dry run: would revoke %s' % os.environ.get(args.revoke_env, '').strip()[:64])
+            return 0
+        return revoke_main(os.environ.get(args.revoke_env, ''), dict(os.environ))
     raw = os.environ.get(args.payload_env or '', '') if args.payload_env else Path(args.payload_file).read_text(encoding='utf-8') \
         if args.payload_file else ''
     if not raw.strip():
@@ -1791,7 +2256,9 @@ def main():
     tg = (PrintOnly if args.no_post else Telegram)(token)
     mirror = DiscordMirror(tg, payload, int(env.get('TELEGRAM_FILES_TOPIC') or FILES_TOPIC))
     try:
-        result = post_package(mirror, payload, env, load_tool())
+        result = run_package(mirror, payload, env, load_tool(), approve=args.approve,
+                             publish=publish_verdict if not args.no_post else lambda check, env, out: out(
+                                 'no post: the verdict %s of %s stays here' % (check.verdict, check.sha256)))
     except PostError as exc:
         print(exc, file=sys.stderr)
         return 1

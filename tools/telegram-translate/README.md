@@ -146,6 +146,27 @@ Uma vez só:
    `all` (o grupo inteiro) ou as mensagens; com **no_post** o robô só mostra os avisos no log.
    Um pacote que já tem o aviso, ou que já veio de novo com o nome certo, fica de fora.
 
+7. **Conferência (vírus).** Antes do card, o robô baixa o zip inteiro (pacote ou tema;
+   acima de 20 MB, pelo MTProto), passa o ClamAV nos executáveis, bibliotecas, scripts e
+   arquivos compactados de dentro e pergunta ao VirusTotal pelo hash dos executáveis (nunca
+   manda o arquivo). O veredito vai assinado ao Worker (`/verified/<sha256 do zip>`), e o
+   gabinete o confere ao instalar (`config/fliperos-verify`). Uma vez só:
+   - a chave de assinatura (Ed25519): a privada no secret `PACKAGE_SIGN_KEY` do repositório
+     (base64url dos 32 bytes); a pública está em `config/fliperos-verify` (`PUBKEY`). Trocar a
+     chave pede um update com a pública nova;
+   - um segredo para gravar no Worker, o mesmo nos dois lados: `npx wrangler secret put VERIFY_KEY`
+     e o secret `VERIFY_KEY` do repositório;
+   - o endereço próprio do Worker, `fliperos-verify.juniorter.in` (`routes` no `wrangler.toml`;
+     o `npx wrangler deploy` cria o DNS). O gabinete pergunta ali;
+   - opcional: o secret `VT_API_KEY` (uma conta gratuita em virustotal.com). Sem ele, só o ClamAV.
+
+   Um pacote em que o ClamAV acha algo, ou que o VirusTotal acusa (3 motores ou mais), ou
+   com um executável que o VirusTotal nunca viu, não vira card: quem mandou recebe a resposta
+   de que ele espera um moderador, e o log do Actions mostra o JSON do pedido. Para liberar:
+   *Run workflow* com esse JSON e **approve**. Para retirar um pacote já postado: *Run
+   workflow* com **revoke** = `SHA256 motivo` (o sha256 do zip inteiro está no log da
+   conferência). O gabinete deixa de instalá-lo em até um minuto.
+
 Rodar à mão: *Actions > Telegram custom game > Run workflow*, com o JSON do pedido
 (`chat_id`, `message_id`, `file_id`, `file_name`, `file_size`…). Com **no_post** o robô
 lê o pacote de verdade (Bot API ou MTProto) e só mostra o post no log, sem postar no

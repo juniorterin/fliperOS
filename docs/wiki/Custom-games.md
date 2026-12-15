@@ -463,6 +463,27 @@ If a game does not open, the log says why (`/opt/fliperos/logs/custom_<group>_<n
 
 Entries [added by their command](#adding-a-game-by-its-command) are your own commands and run as they are, outside the sandbox.
 
+### Verified packages
+
+A package sent to the [FliperOS Telegram group](https://t.me/fliperos15khz) is checked by the group's bot before its card goes to the Files topic. The bot:
+
+1. downloads the whole zip;
+2. runs the **ClamAV** antivirus on every file inside that can run something (programs, libraries, scripts, other archives);
+3. asks **VirusTotal** about the programs, by their fingerprint (hash) only. The file itself is never sent anywhere.
+
+It then signs its verdict with the FliperOS key. The card says **Verified by FliperOS** and which scanners ran.
+
+When you install a package, the cabinet computes the zip's fingerprint, asks for its verdict and checks the signature. The install screen says one of these:
+
+| Install says | Meaning |
+|---|---|
+| **Verified by FliperOS** | the bot checked this very zip and found nothing |
+| **Package not verified** | it did not come through the group, it was changed after it was posted, or there was no internet to ask. It installs, and the game still runs in the sandbox: only install it if you trust who made it |
+| **FliperOS blocked this package** | a scanner found a virus in it. It does not install |
+| **FliperOS withdrew this package** | it was taken down after it was posted (the reason follows). It does not install |
+
+A package where ClamAV finds something, where VirusTotal flags a program, or with a program VirusTotal has never seen, does not get a card. Its sender gets an answer saying it waits for a moderator. Frontend [themes](Themes.md) go through the same check: one FliperOS blocked or withdrew does not install.
+
 ## Where everything is
 
 | What | Where |
@@ -490,6 +511,7 @@ Entries [added by their command](#adding-a-game-by-its-command) are your own com
 | `fliperos-portproton` | `check`, `install` (as root, the Setup), `versions`, `edit-db EXE VAR=VALUE`, `run EXE` |
 | `fliperos-portproton-curl` | the curl of PortProton's downloads, over https |
 | `fliperos-sandbox` | the [sandbox](#security) (bubblewrap) of the games and of PortProton. `--check` says whether it works here. Inside, the flicker filter writes the FPS with the game's own process numbers: `fliperos-sandbox` turns them into the real ones for the on-screen menu and the web panel |
+| `fliperos-verify ZIP` | asks the group's bot for the [verdict](#verified-packages) of a zip and checks its signature: `state=verified`, `unverified`, `offline`, `flagged` or `revoked`, and what ran (`clamav=`, `vt=`). Each zip's fingerprint is kept in `~/.cache/fliperos/package-sha.json` |
 | `fliperos-buttons gamekeys KEY` | the controller as a keyboard; its socket `$XDG_RUNTIME_DIR/fliperos-gamekeys/sock` answers the on-screen menu (`reload`, `mute`, `unmute`, `capture SECONDS`) and exits with the game |
 | `fliperos-squashgames` | `pack`, `unpack`, `remove`, `list`, `mount-all`, `umount-all` (as root) |
 | `fliperos-x11-run`, `fliperos-x11-client` | the game's own Xorg in its video mode, with the flicker filter and the on-screen menu. `fliperos-x11-run` asks Switchres (`--calc`, a copy of `/etc/switchres.ini` with `dotclock_min 0`) which mode the monitor gets, and passes the size the game expects (`FLIPEROS_X11_FIT`); after the switch, the client's `--fit` step reads the real mode with `xrandr` and scales a bigger screen down into it |

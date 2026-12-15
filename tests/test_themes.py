@@ -83,7 +83,9 @@ class ThemeEnv(unittest.TestCase):
         self.themes.mkdir()
         self.env = mock.patch.dict(os.environ, {
             'FLIPEROS_THEMES': str(self.themes), 'FLIPEROS_THEMES_CONFIG': str(self.dir / 'config'),
-            'FLIPEROS_THEMES_CACHE': str(self.dir / 'cache'), 'FLIPEROS_SYSTEM_THEMES': str(SYSTEM_THEMES)})
+            'FLIPEROS_THEMES_CACHE': str(self.dir / 'cache'), 'FLIPEROS_SYSTEM_THEMES': str(SYSTEM_THEMES),
+            # O veredito do robo do grupo (config/fliperos-verify): sem rede aqui, "offline".
+            'FLIPEROS_VERIFY_URL': 'http://127.0.0.1:9/verified/', 'FLIPEROS_VERIFY_CACHE': str(self.dir / 'sha.json')})
         self.env.start()
 
     def tearDown(self):
@@ -105,12 +107,36 @@ class InstallTests(ThemeEnv):
         self.assertEqual((man['id'], man['name'], man['version']), ('neon', 'Neon', '1.0'))
         self.assertFalse(z.exists())
         self.assertEqual((self.themes / 'neon/frontend/main.js').read_text(), 'fliperos.ready();')
-        self.assertEqual(theme.take_news(), [{'installed': 'neon', 'name': 'Neon', 'version': '1.0'}])
+        self.assertEqual(theme.take_news(), [{'installed': 'neon', 'name': 'Neon', 'version': '1.0', 'verified': False}])
         self.assertEqual(theme.take_news(), [])
         found = theme.themes()
         self.assertEqual(found['neon']['origin'], 'user')
         # Nenhum resto da instalacao.
         self.assertEqual(sorted(p.name for p in self.themes.iterdir()), ['neon'])
+
+    def test_a_theme_fliperos_withdrew_or_flagged_does_not_install(self):
+        # O veredito do robo do grupo (config/fliperos-verify); aqui um de mentira.
+        stub = self.dir / 'verify'
+        stub.write_text('import os, json\n'
+                        'def verify(path):\n'
+                        '    return json.loads(os.environ["VERDICT"])\n')
+        for verdict, news in (({'state': 'verified'}, True), ({'state': 'unverified'}, False), ({'state': 'offline'}, False)):
+            with mock.patch.dict(os.environ, {'FLIPEROS_VERIFY_BIN': str(stub), 'VERDICT': json.dumps(verdict)}):
+                theme.install(str(self.zip()))
+            self.assertEqual(theme.take_news()[0]['verified'], news)
+        for verdict, why in (({'state': 'revoked', 'note': 'steals passwords'}, 'steals passwords'),
+                             ({'state': 'flagged', 'clamav': 'found:JS.Miner'}, 'found:JS.Miner')):
+            z = self.zip()
+            with mock.patch.dict(os.environ, {'FLIPEROS_VERIFY_BIN': str(stub), 'VERDICT': json.dumps(verdict)}):
+                with self.assertRaises(theme.Bad) as caught:
+                    theme.install(str(z))
+            self.assertEqual(caught.exception.code, 'blocked')
+            self.assertIn(why, caught.exception.text('en'))
+            self.assertTrue(z.exists())
+        # A ferramenta quebrada nao impede o tema: fica "nao conferido".
+        stub.write_text('def verify(path):\n    raise RuntimeError("boom")\n')
+        with mock.patch.dict(os.environ, {'FLIPEROS_VERIFY_BIN': str(stub)}):
+            self.assertEqual(theme.install(str(self.zip()))['id'], 'neon')
 
     def test_a_zip_of_the_folder_also_installs(self):
         # O zip feito clicando na pasta: tudo dentro de neon-main/.
