@@ -1520,6 +1520,51 @@ class MatchmakerPartTests(unittest.TestCase):
         self.assertIn('if (value && !mm.frozen && (!mm.bg || mm.bg.name !== value)) mm.bg = BG.pick(value);', js)
         self.assertIn('if (!mm.early && mm.screen !== "home" && !MMV.SCREENS[mm.screen]) return;', js)
 
+    def test_each_game_says_what_media_it_has(self):
+        # The page asks for a game's snap, video, logo or text only when its
+        # "art" has the letter (sdk media()). The games went without it and the
+        # Matchmaker showed no media at all (seen on the cabinet, 2026-12-14).
+        # The letters are the HTML frontend's (MediaIndex.art), so the same
+        # folders count: ~/media on an external disk with the FliperOS
+        # folders, and a Batocera console's own art (the links farm).
+        import uimm
+        self.assertIn('uimm.ART = lambda key, g: self.media_index.art(key, g)', (GUI / 'fliperos-ui').read_text())
+        js = (SYSTEM_THEMES / 'fliperos/matchmaker/mm.js').read_text()
+        self.assertIn('_sdk: { id: g.id, art: g.art } });', js)
+        sdk = (GUI / 'sdk/fliperos.js').read_text()
+        self.assertIn('if (letter && game.art !== undefined && game.art.indexOf(letter) < 0) return null;', sdk)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            home, disk = tmp / 'home', tmp / 'disk/fliperos/media'
+            for rel in ('snap/mame/sfa3.png', 'preview/mame/sfa3.mp4', 'texto/mame/sf2.txt'):
+                (disk / rel).parent.mkdir(parents=True, exist_ok=True)
+                (disk / rel).write_text('x')
+            home.mkdir()
+            (home / 'media').symlink_to(disk)
+            farm = home / '.local/share/fliperos/batocera-media'
+            image = tmp / 'batocera/roms/snes/images/ct-image.png'
+            image.parent.mkdir(parents=True)
+            image.write_text('x')
+            (farm / 'snap/batocera/snes').mkdir(parents=True)
+            (farm / 'snap/batocera/snes/Chrono Trigger (USA).png').symlink_to(image)
+            env = {'FLIPEROS_HOME': str(home), 'FLIPEROS_BATOCERA_MEDIA': str(farm),
+                   'FLIPEROS_NETSHARE_UNITS': str(tmp / 'no-units')}
+            with mock.patch.dict(os.environ, env):
+                web = load('fliperos_web_mm_art', ROOT / 'config/fliperos-web')
+                index = web.MediaIndex()
+                enc = uimm.Encoder(lambda g: None)
+                with mock.patch.object(uimm, 'ART', lambda key, g: index.art(key, g)):
+                    sfa3 = enc.convert({'Name': 'sfa3', '_system': {'key': 'mame'}}, 'mame:sfa3')
+                    clone = enc.convert({'Name': 'sf2ce', 'CloneOf': 'sf2', '_system': {'key': 'mame'}}, 'mame:sf2ce')
+                    ct = enc.convert({'Name': 'Chrono Trigger (USA)', '_system': {'key': 'batocera/snes'}},
+                                     'batocera/snes:Chrono Trigger (USA)')
+                    gone = enc.convert({'Name': 'x', '_missing': True, '_system': {'key': 'mame'}}, 'mame:x')
+                self.assertEqual((sfa3['art'], clone['art'], ct['art']), ('sv', 't', 's'))
+                self.assertNotIn('art', gone)
+                # Without the backend (the walk on a PC): no "art", and the page asks.
+                self.assertNotIn('art', uimm.Encoder(lambda g: None).convert({'Name': 'sfa3', '_system': {'key': 'mame'}},
+                                                                             'mame:sfa3'))
+
     def test_both_sides_have_the_same_backgrounds(self):
         # O Matchmaker HTML desenha o fundo que o pygame sorteou (pelo nome):
         # um fundo so de um lado viraria outro sorteado no HTML.

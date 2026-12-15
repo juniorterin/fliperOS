@@ -2368,11 +2368,126 @@ def batocera_media_dir(kind, key):
     return os.path.join(root, kind, *parts)
 
 
+# As pastas da rede guardadas (lib/netshare.sh: os .mount marcados "#
+# fliperos-netshare"). Com o servidor desligado, cada acesso a uma delas espera
+# ~10 s; quem le a midia (o frontend e o Matchmaker, a cada jogo novo na tela)
+# pergunta antes, como o netshare_offline do bash: montada, sim; nao montada,
+# so se o servidor responder (445 ou 139). A pergunta ao servidor corre numa
+# thread e vale NETSHARE_RECHECK s: ate ela responder, a pasta fica de fora
+# (a tela nunca para esperando a rede).
+NETSHARE_RECHECK = 30.0
+_netshare_lock = threading.Lock()
+_netshare_units = [None, []]     # [quando foi lida, [(montagem, servidor)]]
+_netshare_where = {}             # pasta -> (quando, a montagem dela ou None)
+_netshare_state = {}             # montagem -> [quando, online, perguntando]
+
+
+def netshare_mounts():
+    """[(montagem, servidor)] das pastas da rede guardadas, relidas a cada NETSHARE_RECHECK s."""
+    now = time.monotonic()
+    with _netshare_lock:
+        if _netshare_units[0] is not None and now - _netshare_units[0] < NETSHARE_RECHECK:
+            return _netshare_units[1]
+    found = []
+    for unit in glob.glob(os.path.join(ENV("FLIPEROS_NETSHARE_UNITS") or "/etc/systemd/system", "*.mount")):
+        try:
+            with open(unit, encoding="utf-8", errors="replace") as f:
+                lines = f.read().splitlines()
+        except OSError:
+            continue
+        if "# fliperos-netshare" not in lines:
+            continue
+        field = {k: v for k, _, v in (l.partition("=") for l in lines) if k in ("What", "Where")}
+        what, where = field.get("What", ""), field.get("Where", "").rstrip("/")
+        if what.startswith("//") and "/" in what[2:] and where:
+            found.append((where, what[2:].split("/", 1)[0]))
+    with _netshare_lock:
+        _netshare_units[0], _netshare_units[1] = now, found
+    return found
+
+
+def netshare_of(path):
+    """A montagem da pasta da rede onde PATH esta (os atalhos locais seguidos,
+    sem tocar em nada dentro da montagem), ou None."""
+    mounts = netshare_mounts()
+    if not mounts:
+        return None
+    now = time.monotonic()
+    with _netshare_lock:
+        hit = _netshare_where.get(path)
+    if hit is not None and now - hit[0] < NETSHARE_RECHECK:
+        return hit[1]
+    found, cur = None, os.path.abspath(path)
+    for _ in range(40):
+        found = next((w for w, _ in mounts if cur == w or cur.startswith(w + "/")), None)
+        if found is not None:
+            break
+        parts, link = cur.split("/"), None
+        for i in range(2, len(parts) + 1):
+            prefix = "/".join(parts[:i])
+            if any(prefix == w or prefix.startswith(w + "/") for w, _ in mounts):
+                break
+            if os.path.islink(prefix):
+                try:
+                    target = os.readlink(prefix)
+                except OSError:
+                    break
+                link = os.path.normpath(os.path.join(os.path.dirname(prefix), target, *parts[i:]))
+                break
+        if link is None:
+            break
+        cur = link
+    with _netshare_lock:
+        _netshare_where[path] = (now, found)
+    return found
+
+
+def netshare_mounted(where):
+    try:
+        with open("/proc/self/mounts", encoding="utf-8", errors="replace") as f:
+            return any(len(p) > 2 and p[1].replace("\\040", " ") == where and p[2] in ("cifs", "smb3")
+                       for p in (l.split() for l in f))
+    except OSError:
+        return False
+
+
+def netshare_reachable(host):
+    for port in (445, 139):
+        try:
+            socket.create_connection((host, port), timeout=2).close()
+            return True
+        except OSError:
+            continue
+    return False
+
+
+def netshare_probe(where, host):
+    online = netshare_reachable(host)
+    with _netshare_lock:
+        _netshare_state[where] = [time.monotonic(), online, False]
+
+
+def netshare_offline(path):
+    """PATH esta numa pasta da rede que agora nao se pode ler sem esperar?"""
+    where = netshare_of(path)
+    if where is None or netshare_mounted(where):
+        return False
+    host = next((h for w, h in netshare_mounts() if w == where), "")
+    now = time.monotonic()
+    with _netshare_lock:
+        st = _netshare_state.get(where)
+        if st is None or (not st[2] and now - st[0] >= NETSHARE_RECHECK):
+            st = _netshare_state[where] = [now if st is None else st[0], bool(st and st[1]), True]
+            threading.Thread(target=netshare_probe, args=(where, host), daemon=True).start()
+        return not st[1]
+
+
 def media_dirs(kind, key):
     """Onde procurar a midia de uma pasta de jogos: ~/media/TIPO/PASTA e, num
-    console do Batocera filesystem, depois dela, os atalhos para a do Batocera."""
+    console do Batocera filesystem, depois dela, os atalhos para a do Batocera.
+    Sem as de uma pasta da rede com o servidor desligado (netshare_offline)."""
     extra = batocera_media_dir(kind, key)
-    return [media_dir(kind, key)] + ([extra] if extra else [])
+    return [d for d in [media_dir(kind, key)] + ([extra] if extra else []) if not netshare_offline(d)]
 
 
 def media_file(key, names, kind, exts):
@@ -2388,7 +2503,8 @@ def media_file(key, names, kind, exts):
                 if name + ext not in have:
                     continue
                 path = os.path.join(base, name + ext)
-                if os.path.isfile(path):
+                # (um atalho do Batocera para a arte numa pasta da rede desligada: de fora)
+                if not netshare_offline(path) and os.path.isfile(path):
                     return path
     return None
 

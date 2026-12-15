@@ -38564,6 +38564,68 @@ class BatoceraMediaTests(unittest.TestCase):
             self.assertEqual(web.MediaIndex().art('batocera/snes', {'Name': 'Chrono Trigger (USA)'}), 'sblvt')
             self.assertEqual(web.media_dirs('snap', 'retroarch/snes9x'), [str(home / 'media/snap/retroarch/snes9x')])
 
+    def test_a_network_folder_with_the_server_off_is_left_out(self):
+        # Um RetroNAS (lib/netshare.sh) com o Batocera e a pasta fliperos de midia: com o servidor desligado, cada
+        # acesso esperava ~10 s, a cada jogo novo na tela do frontend e do Matchmaker. A midia dele fica de fora ate o
+        # servidor responder (a pergunta numa thread); a do disco local segue.
+        with tempfile.TemporaryDirectory() as tmp:
+            home, console = self.fixture(tmp)
+            self.assertEqual(self.run_tool(home, 'refresh', 'batocera/snes', str(console), '-', '-').returncode, 0)
+            share = Path(tmp) / 'disk'
+            units = Path(tmp) / 'units'
+            units.mkdir()
+            (units / 'media-fliperos-retronas.mount').write_text(
+                '[Unit]\n# fliperos-netshare\n# user=ana\n[Mount]\nWhat=//192.0.2.7/retronas\nWhere=%s\nType=cifs\n' % share)
+            # Um .mount que nao e do FliperOS nao conta.
+            (units / 'home.mount').write_text('[Mount]\nWhat=//192.0.2.8/x\nWhere=%s\n' % home)
+            own = share / 'fliperos/media/preview/batocera/snes'
+            own.mkdir(parents=True)
+            (own / 'Zelda.mp4').write_text('zelda-video')
+            (home / 'media/preview').symlink_to(share / 'fliperos/media/preview')
+            old = {k: os.environ.get(k) for k in ('FLIPEROS_HOME', 'FLIPEROS_BATOCERA_MEDIA', 'FLIPEROS_NETSHARE_UNITS')}
+            os.environ.update(FLIPEROS_HOME=str(home), FLIPEROS_NETSHARE_UNITS=str(units))
+            os.environ.pop('FLIPEROS_BATOCERA_MEDIA', None)
+            self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+                                     for k, v in old.items()])
+            web = load_script('fliperos_web_netshare_media', 'config/fliperos-web')
+            server, asked = {'on': False}, []
+            web.netshare_reachable = lambda host: asked.append(host) or server['on']
+
+            def settle():
+                for _ in range(500):
+                    with web._netshare_lock:
+                        if not any(s[2] for s in web._netshare_state.values()):
+                            return
+                    time.sleep(0.01)
+                self.fail('the server probe never answered')
+
+            farm = home / '.local/share/fliperos/batocera-media'
+            snap = ('batocera/snes', ('Chrono Trigger (USA)', None), 'snap', web.IMAGE_EXTS)
+            video = ('batocera/snes', ('Zelda', None), 'preview', ('.mp4',))
+            # Desligado: nem a arte do Batocera (os atalhos locais apontam para la) nem a pasta fliperos dele.
+            self.assertIsNone(web.media_file(*snap))
+            settle()
+            self.assertIsNone(web.media_file(*snap))
+            self.assertIsNone(web.media_file(*video))
+            self.assertEqual(web.media_dirs('preview', 'batocera/snes'), [str(farm / 'preview/batocera/snes')])
+            self.assertNotIn('v', web.MediaIndex().art('batocera/snes', {'Name': 'Zelda'}))
+            # O que esta no disco local segue.
+            self.assertEqual(web.media_file('batocera/snes', ('Mario', None), 'snap', web.IMAGE_EXTS),
+                             str(home / 'media/snap/batocera/snes/Mario.png'))
+            self.assertEqual(web.media_dirs('snap', 'retroarch/snes9x'), [str(home / 'media/snap/retroarch/snes9x')])
+            # Uma pergunta so ao servidor, por todos os jogos e tipos.
+            self.assertEqual(asked, ['192.0.2.7'])
+            # O servidor volta: na pergunta seguinte, a midia dele volta.
+            server['on'] = True
+            web.NETSHARE_RECHECK = 0
+            web.media_file(*snap)
+            settle()
+            self.assertEqual(web.media_file(*snap), str(farm / 'snap/batocera/snes/Chrono Trigger (USA).png'))
+            settle()
+            self.assertEqual(web.media_file(*video), str(home / 'media/preview/batocera/snes/Zelda.mp4'))
+            settle()
+            self.assertIn('v', web.MediaIndex().art('batocera/snes', {'Name': 'Zelda'}))
+
 
 class UsageReportTests(unittest.TestCase):
     """O relatorio de uso anonimo (config/fliperos-report) e o que ele conta de
