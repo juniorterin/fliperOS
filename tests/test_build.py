@@ -12966,6 +12966,7 @@ class DeflickerTests(unittest.TestCase):
                 f.chmod(0o755)
             cfg = tmp / 'Mod.cfg'
             env = dict(os.environ, OUT=str(tmp / 'out'), FLIPEROS_CUSTOMGAME_KEYS='off', FLIPEROS_BIN=str(tmp / 'nobin'),
+                       FLIPEROS_CUSTOMGAME_SANDBOX='off',
                        FLIPEROS_WINE_STAGING=str(tmp / 'nostaging'), FLIPEROS_WINE_RENDERER_BIN=str(tmp / 'none'),
                        WINEPREFIX=str(tmp / 'prefix'), FLIPEROS_PORTPROTON_HOME=str(tmp), WINEDLLOVERRIDES='dxgi,d3d11=n,b',
                        PATH='%s:%s' % (bin_dir, os.environ['PATH']))
@@ -17524,7 +17525,8 @@ class WebPanelTests(unittest.TestCase):
             script.chmod(0o755)
             cfg = tmp / 'Orphans.cfg'
             cfg.write_text('format=1\nname=Orphans\nplatform=native\ncommand=./run.sh\nfolder=%s\n' % game)
-            env = dict(os.environ, PIDS=str(pids), FLIPEROS_CUSTOMGAME_KEYS='off', FLIPEROS_BIN=str(tmp / 'nobin'))
+            env = dict(os.environ, PIDS=str(pids), FLIPEROS_CUSTOMGAME_KEYS='off', FLIPEROS_BIN=str(tmp / 'nobin'),
+                       FLIPEROS_CUSTOMGAME_SANDBOX='off')
             start = time.monotonic()
             subprocess.run(['python3', str(ROOT / 'config/fliperos-customgame'), 'run', str(cfg)], env=env,
                            timeout=30, check=True)
@@ -17560,7 +17562,8 @@ class WebPanelTests(unittest.TestCase):
             script.chmod(0o755)
             cfg = tmp / 'Pad.cfg'
             cfg.write_text('format=1\nname=Pad\nplatform=native\ncommand=./run.sh\nfolder=%s\n' % game)
-            env = dict(os.environ, OUT=str(tmp / 'out'), FLIPEROS_CUSTOMGAME_KEYS='off', FLIPEROS_BIN=str(tmp / 'nobin'))
+            env = dict(os.environ, OUT=str(tmp / 'out'), FLIPEROS_CUSTOMGAME_KEYS='off', FLIPEROS_BIN=str(tmp / 'nobin'),
+                       FLIPEROS_CUSTOMGAME_SANDBOX='off')
             env.pop('SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT', None)
 
             def run():

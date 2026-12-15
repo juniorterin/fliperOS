@@ -307,9 +307,11 @@ fliperos.start().then(async boot => {
   // With it, fliperos.sonar.startup = false here would leave out the question;
   // Esqueleto keeps it.)
   fliperos.ready();
-  // The controls guide, the first time the frontend opens (not after a game).
-  // The SONAR's question waits for it to close: first the guide, then the question.
-  if (boot.first && !boot.returned) fliperos.sonar.after(openControls());
+  // The controls guide, the first time the frontend opens (not after a game),
+  // once the intro video is over (fliperos.intro.play(): the same video ready()
+  // started; at once without one). The SONAR's question waits for the guide
+  // to close: first the video, then the guide, then the question.
+  if (boot.first && !boot.returned) fliperos.sonar.after(fliperos.intro.play().then(openControls));
   setInterval(tick, 1000);
   // Where the person is, for the next time (this theme's own settings).
   setInterval(() => {

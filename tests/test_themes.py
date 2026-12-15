@@ -883,7 +883,7 @@ class SonarTests(unittest.TestCase):
         esq = esqueleto_js()
         self.assertNotIn('sonar.question', esq)
         self.assertIn('fliperos.sonar.set(!(S.radar && S.radar.on))', esq)
-        self.assertIn('fliperos.sonar.after(openControls());', esq)
+        self.assertIn('fliperos.sonar.after(fliperos.intro.play().then(openControls));', esq)
         self.assertIn('return new Promise(resolve => { pageClosed = resolve; });', esq)
         self.assertTrue((SYSTEM_THEMES / 'esqueleto/icons/sonar.svg').is_file())
 
