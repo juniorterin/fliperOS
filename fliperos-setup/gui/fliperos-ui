@@ -1778,6 +1778,8 @@ class Backend:
         pg.display.quit()
         if self.harvest:
             self.harvest.paused = True
+        import feonline
+        level = feonline.update_level()
         try:
             # (o video de abertura ja foi aqui: o Matchmaker nao o toca de novo)
             rc = subprocess.call([sys.executable, os.path.abspath(__file__), "matchmaker"] + list(argv),
@@ -1791,6 +1793,12 @@ class Backend:
             if self.harvest:
                 self.harvest.paused = False
                 self.harvest.wake.set()
+        if feonline.update_level() != level:
+            # O Matchmaker atualizou o gabinete (o update do SONAR, ou o de
+            # antes de jogar online): este frontend ainda e o codigo velho;
+            # reabre com o novo (o Matchmaker so reabriu a si mesmo).
+            self.close()
+            os.execv(sys.executable, [sys.executable] + sys.argv)
         self.video_init()
         self.input.open()
         self.held.clear()

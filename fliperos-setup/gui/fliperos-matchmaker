@@ -412,7 +412,7 @@ class Matchmaker(fefront.Frontend):
         self.overlay, self.ov = None, {}
         self.groups_open.add(ONLINE)
         self.rebuild(keep=self.positions.get((self.category() or {}).get("key")))
-        self.begin_check()
+        self.begin_entry()
 
     def entry(self, args):
         """O que e de cada entrada (o --join, o --host, o --game) e o estado
@@ -430,9 +430,15 @@ class Matchmaker(fefront.Frontend):
         ft = getattr(args, "ft", None)
         self.host_ft = ft if ft in FT_STEPS else None
         self.host_look = None           # {"row", "prof", "ft", "until"}: a sala olhada antes de abrir (--host)
-        # Aberto pelo frontend (o aviso do radar --join, o ONLINE --host): a
-        # partida acabou (ou o jogo da espera fechou), ele fecha e o frontend volta.
-        self.from_frontend = self.join_first is not None or self.host_first is not None
+        # --update N: o SONAR foi recusado (o gabinete fora do update mais novo)
+        # ou saiu o update N com ele ligado; o Matchmaker so atualiza (0: o mais novo).
+        up = getattr(args, "update", None)
+        self.update_first = up if isinstance(up, int) and up >= 0 else None
+        # Aberto pelo frontend (o aviso do radar --join, o ONLINE --host, o
+        # update do SONAR): a partida acabou (ou o jogo da espera fechou, ou o
+        # update nao trouxe nada), ele fecha e o frontend volta.
+        self.from_frontend = (self.join_first is not None or self.host_first is not None
+                              or self.update_first is not None)
         self.played = False             # uma partida da party ja foi jogada (from_frontend: fecha)
         self.quit_at = None             # quando fechar sozinho (go_back)
         self.solo_held = None           # desde quando o START esta segurado no jogo da espera (watch_start)
@@ -480,7 +486,7 @@ class Matchmaker(fefront.Frontend):
         # conectando, procurando a party): go_seen, a mesma de straight, fica
         # ate o Matchmaker fechar (se a party acabar, nada da lista por baixo).
         self.go_seen = None
-        if self.from_frontend:
+        if self.join_first is not None or self.host_first is not None:
             first = self.join_first or {}
             self.go_seen = {"since": time.monotonic(),
                             "ft": self.host_ft if self.host_first else first.get("ft"),
@@ -509,7 +515,7 @@ class Matchmaker(fefront.Frontend):
         self.positions = {}
         self.groups_open.add(ONLINE)
         self.rebuild()
-        self.begin_check()
+        self.begin_entry()
 
     def hush_straight(self):
         """Aberto pelo frontend (o aviso do SONAR, o ONLINE): direto para a
@@ -1088,6 +1094,20 @@ class Matchmaker(fefront.Frontend):
         return self.mmv.online_panel(self, ui, game, x, y, self.counts_of(game))
 
     # ── A conferencia ao abrir ──
+    def begin_entry(self):
+        """A conferencia, ou (--update, o SONAR) direto o update: ja em dia, o
+        frontend volta; atualizado, o frontend reabre com o codigo novo."""
+        if self.update_first is None:
+            self.begin_check()
+            return
+        level = self.fo.update_level()
+        need = self.update_first or None
+        if need is not None and level is not None and level >= need:
+            self.go_back()
+            return
+        self.update_info = {"level": level, "latest": need, "reboot": False}
+        self.begin_update()
+
     def begin_check(self):
         """A internet e o servidor conferidos numa thread (a tela CONNECTING anda enquanto isso)."""
         self.screen, self.result = "checking", None
@@ -3554,6 +3574,8 @@ class Matchmaker(fefront.Frontend):
                 need = (self.update_info or {}).get("latest")
                 if isinstance(need, int) and (upd["level"] or 0) < need:
                     self.offline, self.offline_choice, self.screen = "updatewait", 0, "offline"
+                elif self.update_first is not None:
+                    self.go_back()      # (o SONAR: ja estava em dia, o frontend volta)
                 else:
                     self.begin_check()  # (ja estava em dia: conecta)
             else:
@@ -3637,6 +3659,8 @@ def parser():
                                        "playing while waiting; back to the frontend after the match "
                                        "(the frontend's ONLINE tile)")
     parser.add_argument("--ft", type=int, help="with --host: a duel, first to N (0: free play)")
+    parser.add_argument("--update", type=int, help="update N (0: the newest) and back to the frontend "
+                                                   "(the SONAR refused by the server for the update)")
     return parser
 
 

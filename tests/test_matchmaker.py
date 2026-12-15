@@ -2363,6 +2363,88 @@ class ProgramTests(unittest.TestCase):
         self.assertTrue(os.path.exists(status))         # e volta depois
         fe.radar.stop()
 
+    def test_the_sonar_on_a_cabinet_behind_the_newest_update_updates_it(self):
+        # O servidor so deixa entrar quem esta no update mais novo: o SONAR
+        # recusado (ou um update saindo com ele ligado) abre o Matchmaker so
+        # para o update (--update N), uma vez cada; no jogo, o aviso na OSD.
+        run, feradar, onlinebar = self.radar_env()
+        self.addCleanup(setattr, feradar.feonline, "update_level", feradar.feonline.update_level)
+        feradar.feonline.update_level = lambda: 137
+        fe = self.frontend()
+        online = self.shots.FakeOnline()
+        fe.radar = feradar.Radar("X", make_online=lambda n: online)
+        fe.radar.tick()
+        opened = []
+        fe.run_matchmaker = opened.append
+        fe.radar_tick(time.monotonic())
+        self.assertEqual(opened, [])                                 # em dia: nada
+        online.state.update(status="refused", error="nick")
+        fe.radar_tick(time.monotonic())
+        self.assertEqual(opened, [])                                 # outra recusa: nada de update
+        online.state.update(status="refused", error="update", need=138)
+        fe.overlay = "popup"
+        fe.radar_tick(time.monotonic())
+        self.assertEqual(opened, [])                                 # espera o dialogo fechar
+        fe.overlay = None
+        fe.radar_tick(time.monotonic())
+        fe.radar_tick(time.monotonic())
+        self.assertEqual(opened, [["--update", "138"]])              # uma vez (o que falhou nao repete)
+        online.state.update(status="refused", error="update", need=None)
+        fe.radar_tick(time.monotonic())
+        self.assertEqual(opened[-1], ["--update", "0"])              # sem o numero: o mais novo
+        # Ligado e em dia, sai o 139 com um jogo aberto: o aviso, uma vez; o update nos menus.
+        opened.clear()
+        online.state.update(status="online", error=None, update=139)
+        g = next(g for g in fe.lib.games(fe.lib.systems[0]) if g["Name"] == "sf2ce")
+        radar = fe.radar_in_game(g)
+        written = []
+        self.addCleanup(setattr, onlinebar, "write_state", onlinebar.write_state)
+        onlinebar.write_state = lambda spec, folder=None: written.append(spec)
+        fe.radar_game_tick(radar)
+        fe.radar_game_tick(radar)
+        self.assertEqual([(s["kind"], s["need"]) for s in written], [("update", 139)])
+        self.assertEqual(opened, [])
+        fe.radar_game_end(radar)
+        fe.radar_tick(time.monotonic())
+        self.assertEqual(opened, [["--update", "139"]])
+        fe.radar.stop()
+
+    def test_the_matchmaker_opened_for_the_update_only_updates(self):
+        def make(update, need=None, run=None):
+            self.online = self.shots.FakeOnline()
+            self.runs = []
+
+            def fake_run(upd):
+                self.runs.append(dict(upd))
+                (run or (lambda u: u.update(pct=100, rc=0, applied=True, level=update)))(upd)
+            mm = self.prog.Matchmaker(types.SimpleNamespace(shot="x", update=update),
+                                      library=self.shots.fake_library(None), online=self.online,
+                                      check=lambda: "ok", netplay_core=lambda k: False, nick="FLIPEROS",
+                                      update_check=lambda: need, update_run=fake_run)
+            self.restarts = []
+            mm.restart_program = lambda: self.restarts.append(1)
+            return mm
+        import feonline
+        self.addCleanup(setattr, feonline, "update_level", feonline.update_level)
+        feonline.update_level = lambda: 137
+        mm = make(138)
+        self.assertTrue(mm.from_frontend)
+        self.assertIsNone(mm.go_seen)                                # nada da tela grande da party
+        self.assertEqual((mm.screen, mm.update_info["latest"], len(self.runs)), ("updating", 138, 1))
+        now = time.monotonic()
+        mm.tick(now)
+        self.assertEqual(mm.screen, "updated")
+        mm.tick(now + self.prog.UPDATED_WAIT + 0.1)                  # o frontend reabre com o codigo novo
+        self.assertEqual(self.restarts, [1])
+        self.assertEqual(self.online.sent, [])                       # nunca online
+        mm = make(137)                                               # (reaberto ja no 137): volta
+        self.assertEqual(self.runs, [])
+        self.assertIsNotNone(mm.quit_at)
+        mm = make(0, run=lambda u: u.update(rc=0, applied=False, level=137))
+        mm.tick(time.monotonic())                                    # nada entrou e o servidor nao disse: volta
+        self.assertEqual((len(self.runs), self.restarts), (1, []))
+        self.assertIsNotNone(mm.quit_at)
+
     def test_a_call_from_the_lobby_jumps_the_queue_and_start_accepts_it(self):
         run, feradar, onlinebar = self.radar_env()
         fe = self.frontend()

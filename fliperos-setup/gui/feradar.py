@@ -211,6 +211,25 @@ class Radar:
         j, self.joined = self.joined, None
         return j
 
+    def update_wanted(self):
+        """O update que o servidor quer deste gabinete, ou None: o N da recusa
+        (fora do update mais novo: o SONAR nao entra) ou o do {"t": "update"}
+        que saiu com ele ligado. 0: a recusa sem o numero (o mais novo)."""
+        if self.online is None:
+            return None
+        snap = self.online.snapshot()
+        if snap.get("status") == "refused":
+            if snap.get("error") != "update":
+                return None
+            need = snap.get("need")
+            need = need if isinstance(need, int) else 0
+        else:
+            need = snap.get("update")
+            if not isinstance(need, int):
+                return None
+        level = feonline.update_level()
+        return None if need and level is not None and level >= need else need
+
     def stop(self):
         self.drop()
         self.hide_status()

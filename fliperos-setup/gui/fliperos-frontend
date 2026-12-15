@@ -3747,6 +3747,12 @@ class Frontend:
         import onlinebar
         now = time.monotonic()
         radar.tick(now)
+        need = radar.update_wanted()
+        if need and need != getattr(self, "radar_update_told", None):
+            # Saiu um update com o jogo aberto: o aviso na OSD, uma vez; o
+            # update vem quando o jogo fechar (radar_tick, nos menus).
+            self.radar_update_told = need
+            onlinebar.write_state(onlinebar.update_state(need))
         if radar.notice is None:
             if self.radar_shown:
                 onlinebar.clear_state()
@@ -3824,6 +3830,16 @@ class Frontend:
         joined = radar.take_joined()
         if joined is not None:
             self.open_matchmaker(joined)
+            return
+        # O servidor so deixa entrar quem esta no update mais novo: com o SONAR
+        # ligado num gabinete atrasado (ou saindo um update com ele ligado), o
+        # Matchmaker atualiza, como faz quando ele mesmo e recusado. Uma vez
+        # cada update (o que falhou nao repete ate reabrir o frontend).
+        need = radar.update_wanted()
+        if (need is not None and need != getattr(self, "radar_update_tried", None)
+                and not self.overlay and not self.in_link_party()):
+            self.radar_update_tried = need
+            self.open_matchmaker(None, ["--update", str(need)])
 
     def radar_spec(self):
         if self.radar is None or self.radar.notice is None or self.overlay:
