@@ -162,15 +162,29 @@ batocera_in_roms() {
   [[ $2 == "$1/batocera/roms/"* || $2 == "$1/userdata/roms/"* || $2 == "$1/roms/"* ]]
 }
 
-# batocera_count PASTA EXTENSOES: os arquivos da pasta (so o primeiro nivel: o
-# Batocera tem images/, videos/ e gamelist.xml ao lado dos jogos) com uma das
-# extensoes (".a;.b").
+# batocera_count PASTA EXTENSOES: os arquivos da pasta com uma das extensoes
+# (".a;.b"), e os das subpastas ate 2 niveis, como a lista de jogos le
+# (config/fliperos-web, game_files): muita gente separa os jogos por regiao
+# (pcengine/Japan, pcengine/USA) e, sem nada no primeiro nivel, o console
+# sumia. As pastas de arte do Batocera (images/, videos/...) ficam de fora,
+# as mesmas do SUBDIR_SKIP de la; onde o jogo e um programa (o DOS, .exe/.bat)
+# so o primeiro nivel.
+BATOCERA_COUNT_SKIP=" images videos manuals media downloaded_images downloaded_videos downloaded_media snap snaps titles flyers marquees boxart covers screenshots wheel fanart samples artwork cheats cheat hiscore cfg nvram saves states logs bios "
 batocera_count() {
-  local dir=$1 exts=";${2,,};" f ext n=0
+  local exts=";${2,,};" depth=2
+  [[ $exts =~ \;\.(exe|bat|com|lnk)\; ]] && depth=0
+  printf '%d\n' "$(_batocera_count "$1" "$exts" "$depth")"
+}
+_batocera_count() {
+  local dir=$1 exts=$2 depth=$3 f ext name n=0
   for f in "$dir"/*; do
-    [[ -f $f ]] || continue
-    ext=.${f##*.}
-    [[ $exts == *";${ext,,};"* ]] && n=$((n + 1))
+    name=${f##*/}
+    if [[ -f $f ]]; then
+      ext=.${name##*.}
+      [[ $exts == *";${ext,,};"* ]] && n=$((n + 1))
+    elif ((depth > 0)) && [[ -d $f && ! -L $f && $BATOCERA_COUNT_SKIP != *" ${name,,} "* ]]; then
+      n=$((n + $(_batocera_count "$f" "$exts" $((depth - 1)))))
+    fi
   done
   printf '%d\n' "$n"
 }

@@ -79,8 +79,10 @@ LEDSPICER_PACKAGES="ledspicer ledspicer-pacled64 ledspicer-pacdrive ledspicer-ul
 # A tela ao vivo no painel web (config/fliperos-stream): o ffmpeg do apt (o
 # kmsgrab, o x264, o Opus e o VA-API) e o go2rtc baixado do GitHub dele. O
 # driver VA-API da Mesa vai junto: as placas com codificador usam o H.264 dele.
+# Os da Intel tambem (i965 ate a 9a geracao, o iHD da Broadwell em diante): a
+# tela da Intel e X-tiled e, lida direto (hwdownload), saia em listras.
 stream=${FLIPEROS_STREAM:-/opt/fliperos/bin/fliperos-stream}
-STREAM_PACKAGES="ffmpeg mesa-va-drivers"
+STREAM_PACKAGES="ffmpeg mesa-va-drivers i965-va-driver intel-media-va-driver"
 SERVICES_CONF=${SERVICES_CONF:-/etc/fliperos/services.conf}
 # O som da transmissao ja vem ligado (Settings > Live screen sound), pelo
 # Setup, que o desliga sozinho se o loopback nao abrir nesta placa.

@@ -16501,6 +16501,17 @@ class BatoceraTests(Base):
         self.assertEqual(rows["megadrive"][3], "0")
         self.assertEqual(self.env.out('batocera_unknown "%s"' % self.disk, self.vars).strip(), "1")
 
+    def test_count_reads_region_subfolders(self):
+        # Os jogos so em subpastas por regiao (pcengine/Japan, pcengine/USA): o console sumia (0 jogos).
+        pce = self.root / "roms" / "pcengine"
+        for rel in ("Japan/a (Japan).pce", "Japan ENG/a (Japan).pce", "USA/b (USA).pce", "USA/x/y/deep.pce",
+                    "images/a.pce", "_info.txt"):
+            (pce / rel).parent.mkdir(parents=True, exist_ok=True)
+            (pce / rel).write_bytes(b"x")
+        self.assertEqual(self.env.out('batocera_count "%s" ".pce;.zip"' % pce, self.vars).strip(), "3")
+        # Onde o jogo e um programa (o DOS), so o primeiro nivel.
+        self.assertEqual(self.env.out('batocera_count "%s" ".pce;.exe"' % pce, self.vars).strip(), "0")
+
     def test_auto_gives_each_console_its_core_and_every_frontend_opens_it(self):
         self.assertEqual(self.ok('batocera_cli auto "%s"' % self.disk).strip(), "5")
         listed = self.listed()

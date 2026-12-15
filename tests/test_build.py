@@ -17212,17 +17212,35 @@ class WebPanelTests(unittest.TestCase):
                     'Super Mario World (Japan)': 'Super Mario World (USA)',
                     'Super Mario World (Europe) (Rev 1)': 'Super Mario World (USA)',
                     'Super Mario World (USA) (Beta)': 'Super Mario World (USA)',
-                    'The Legend of Zelda (Japan)': 'Legend of Zelda, The (USA)'})
-                # aladdinp: o pai nao esta na pasta; o SMW 2 e outro jogo; a subpasta e outra pasta.
-                for name in ('aladdinp', 'Super Mario World 2 (USA)', 'Super Mario World (Brazil)'):
+                    'The Legend of Zelda (Japan)': 'Legend of Zelda, The (USA)',
+                    # Numa subpasta tambem (as pastas por regiao: pcengine/Japan, pcengine/USA).
+                    'Super Mario World (Brazil)': 'Super Mario World (USA)'})
+                # aladdinp: o pai nao esta na pasta; o SMW 2 e outro jogo.
+                for name in ('aladdinp', 'Super Mario World 2 (USA)'):
                     self.assertNotIn('CloneOf', games[name])
+                # O mesmo nome em duas pastas de regiao (Japan e Japan ENG) vira um jogo so.
+                regions = [{'Name': 'Aoi Blink (Japan)', 'file': 'Japan/Aoi Blink (Japan).pce', 'Folder': 'Japan'},
+                           {'Name': 'Aoi Blink (Japan) [Japan ENG]', 'file': 'Japan ENG/Aoi Blink (Japan).pce',
+                            'Folder': 'Japan ENG'},
+                           {'Name': 'Aoi Blink (Japan Translated USA)', 'Folder': 'Japan ENG',
+                            'file': 'Japan ENG/Aoi Blink (Japan Translated USA).pce'}]
+                web.group_versions(snes, regions, {})
+                self.assertEqual([g.get('CloneOf') for g in regions],
+                                 [None, 'Aoi Blink (Japan)', 'Aoi Blink (Japan)'])
+                # O FBNeo (arcade, uma subpasta por console): so na mesma subpasta.
+                fbneo = [{'Name': 'Bomberman (Japan)', 'file': 'pce/Bomberman (Japan).zip', 'Folder': 'pce',
+                          'Platform': 'pce'},
+                         {'Name': 'Bomberman (USA)', 'file': 'sgx/Bomberman (USA).zip', 'Folder': 'sgx',
+                          'Platform': 'sgx'}]
+                web.group_versions(dict(snes, arcade=True), fbneo, {})
+                self.assertFalse(any(g.get('CloneOf') for g in fbneo))
                 # O frontend mostra o pai com as versoes debaixo, e cada uma pela regiao.
                 fd = SourceFileLoader('fedata_versions', str(ROOT / 'fliperos-setup/gui/fedata.py')).load_module()
                 tree = {g['Name']: [c['Name'] for c in cs] for g, cs in fd.tree(sorted(games.values(),
                                                                                   key=lambda g: g['Name']))}
                 self.assertEqual(sorted(tree['Super Mario World (USA)']),
-                                 ['Super Mario World (Europe) (Rev 1)', 'Super Mario World (Japan)',
-                                  'Super Mario World (USA) (Beta)'])
+                                 ['Super Mario World (Brazil)', 'Super Mario World (Europe) (Rev 1)',
+                                  'Super Mario World (Japan)', 'Super Mario World (USA) (Beta)'])
                 usa = games['Super Mario World (USA)']
                 self.assertEqual(fd.variant(games['Super Mario World (Europe) (Rev 1)'], usa), 'Europe, Rev 1')
                 # O titulo do Scraper nao decide: ele as vezes da o mesmo a jogos diferentes.
@@ -17821,7 +17839,7 @@ class LiveScreenTests(unittest.TestCase):
         listing = subprocess.run(['bash', str(extras), 'list'], env=env, capture_output=True, text=True).stdout
         self.assertIn('stream|0|Live screen (the cabinet screen in the web panel: go2rtc + ffmpeg)\n', listing)
         text = extras.read_text()
-        self.assertIn('STREAM_PACKAGES="ffmpeg mesa-va-drivers"', text)
+        self.assertIn('STREAM_PACKAGES="ffmpeg mesa-va-drivers i965-va-driver intel-media-va-driver"', text)
         self.assertIn("grep -q '^stream=' \"$SERVICES_CONF\" 2> /dev/null || echo 'stream=after'", text)
         # O som da transmissao ja ligado, a menos que alguem o tenha desligado.
         self.assertIn("if ! grep -q '^stream_audio=' \"$FLIPEROS_CONF\" 2> /dev/null && [[ -x $SETUP ]]; then", text)
@@ -18404,7 +18422,7 @@ class PackagesSyncTests(unittest.TestCase):
                 self.assertEqual(when, 'installed', name)
         update = (ROOT / 'tools/cabinet-update.sh').read_text()
         self.assertIn('done < <(bash "$src/updates/packages-sync.sh" "$src/updates/packages.list")', update)
-        self.assertIn('packages+=(ffmpeg mesa-va-drivers)', update)
+        self.assertIn('packages+=(ffmpeg mesa-va-drivers i965-va-driver intel-media-va-driver)', update)
         # O update baixa a pasta updates inteira (o treehash cobre a lista).
         self.assertIn("'updates')", (ROOT / 'config/fliperos-update').read_text())
 

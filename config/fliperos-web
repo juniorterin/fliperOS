@@ -2052,8 +2052,11 @@ def version_rank(entry):
 def group_versions(system, out, names):
     """O CloneOf dos jogos de console: o pai da lista de software do MAME
     (lists/<sistema>.names) e, nos outros, as versoes do mesmo jogo
-    (version_name: o No-Intro, senao o arquivo) na mesma pasta. Um clone sem o pai na pasta
-    fica sozinho; o arcade (a romlist do MAME ja tem os dele) nao muda."""
+    (version_name: o No-Intro, senao o arquivo), de qualquer subpasta: muita
+    gente separa por regiao (pcengine/Japan, pcengine/USA, pcengine/Japan ENG)
+    e o mesmo jogo aparecia uma vez em cada. No arcade (o FBNeo, uma subpasta
+    por console) so na mesma subpasta. Um clone sem o pai fica sozinho; o
+    arcade (a romlist do MAME ja tem os dele) nao muda."""
     mine = [e for e in out if not e.get("CloneOf") and (not system.get("arcade") or e.get("Platform"))]
     if not mine:
         return
@@ -2071,7 +2074,7 @@ def group_versions(system, out, names):
     for e in mine:
         key = version_key(version_name(e))
         if key:
-            groups.setdefault((e.get("Folder", ""), key), []).append(e)
+            groups.setdefault((e.get("Folder", "") if system.get("arcade") else "", key), []).append(e)
     heads = {e.get("CloneOf") for e in out if e.get("CloneOf")}
     for members in groups.values():
         if len(members) < 2:

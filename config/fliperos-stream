@@ -332,7 +332,7 @@ config() {
   mkdir -p "$run" || fail "could not create $run"
   # O VA-API e testado de novo a cada inicio: o driver pode ter chegado
   # depois (fliperos-extras, update 23), e o "0" guardado ficava ate o boot.
-  rm -f "$run/vpp" "$run/grab.err"
+  rm -f "$run/vpp" "$run/encoder" "$run/grab.err"
   {
     echo "# Gerado pelo fliperos-stream (config/fliperos-stream)."
     echo "api:"

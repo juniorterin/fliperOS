@@ -284,7 +284,8 @@ apt-get update -qq
 # picom: o filtro de flicker do entrelacado no desktop (config/fliperos-desktop-deflicker).
 # mesa-va-drivers: a tela ao vivo (config/fliperos-stream) le a tela das AMD
 # pelo VA-API (sem ele o hwdownload da EPERM); na imagem, a tela ao vivo do
-# primeiro boot nao depende do apt.
+# primeiro boot nao depende do apt. i965-va-driver e intel-media-va-driver: o
+# mesmo nas Intel (a tela e X-tiled; sem eles a imagem saia em listras).
 # bluez: os controles Bluetooth (Setup > Joysticks > Bluetooth, config/fliperos-bluetooth).
 # shared-mime-info e desktop-file-utils: o update-mime-database e o update-desktop-database
 # do duplo clique num pacote de jogo custom (fliperos-rootfs.sh, config/fliperos-customgame.xml).
@@ -294,7 +295,7 @@ apt-get install -y --no-install-recommends \
   coreutils util-linux e2fsprogs dosfstools exfatprogs parted efibootmgr \
   wget curl git ca-certificates jq rsync rclone qrencode fbset zstd \
   xserver-xorg-core xserver-xorg-input-libinput xinit x11-xserver-utils x11-utils \
-  libdrm2 libgbm1 mesa-vulkan-drivers mesa-va-drivers mesa-utils \
+  libdrm2 libgbm1 mesa-vulkan-drivers mesa-va-drivers i965-va-driver intel-media-va-driver mesa-utils \
   libsdl2-2.0-0 libsdl2-dev build-essential cmake \
   libdrm-dev libgbm-dev libxrandr-dev libxi-dev libxext-dev libfontconfig1-dev \
   joystick alsa-utils linux-firmware \

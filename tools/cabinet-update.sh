@@ -160,8 +160,9 @@ packages+=(python3-serial)
 # O controle como mouse (config/fliperos-deskpad) e o teclado na tela do
 # desktop, o Onboard (config/fliperos-onboard.gschema.override).
 packages+=(python3-xlib python3-gi gir1.2-atspi-2.0 at-spi2-core libatk-adaptor xdotool onboard)
-# Os videos do frontend (ffmpeg) e a tela ao vivo nas AMD (VA-API).
-packages+=(ffmpeg mesa-va-drivers)
+# Os videos do frontend (ffmpeg) e a tela ao vivo nas AMD e nas Intel (VA-API:
+# a tela da Intel e X-tiled, e sem o driver dela a imagem saia em listras).
+packages+=(ffmpeg mesa-va-drivers i965-va-driver intel-media-va-driver)
 # O DuckStation roda o AppImage inteiro, montado pelo FUSE (config/fliperos-duckstation):
 # antes so vinha como dependencia do flatpak.
 packages+=(fuse3)
@@ -241,6 +242,9 @@ if ((${#missing[@]})) || [[ $repo_before != "$repo_after" ]]; then
   apt-get update -qq || echo "warning: apt-get update had errors (no network, or another program holding the lock?)"
   DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y -q --no-install-recommends \
     "${packages[@]}" || echo "warning: did not install ${packages[*]}"
+  # Um driver VA-API novo: a tela ao vivo testa o VA-API de novo ao subir
+  # (fliperos-stream config); sem isso, o "nao tem" guardado ficava ate o boot.
+  [[ " ${missing[*]} " == *-va-driver* ]] && { systemctl try-restart fliperos-stream.service 2> /dev/null || true; }
   # Os frontends do repositorio local que ja estao instalados sobem para a
   # versao nova dele (um pacote refeito, como o ES-DE com patch).
   if [[ $repo_before != "$repo_after" ]]; then
