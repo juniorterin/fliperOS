@@ -2,6 +2,36 @@
 
 What changed in each ISO published in [Releases](https://github.com/juniorterin/fliperOS/releases), in the format of GroovyArcade's releases. Each version's section is the text of its release: `tools/release-publish.sh` doesn't publish an ISO without its section.
 
+## 0.35
+
+**Shared games and themes checked for viruses, and updates 170 to 172**: 0.35 makes the packages people share safer. A custom game or a theme posted in the FliperOS Telegram group is checked by the FliperOS robot with ClamAV and VirusTotal and signed; the cabinet says "Verified by FliperOS" when you install it, warns when a package was not verified, and refuses one FliperOS found harmful or withdrew. Custom games now run in a closed box that sees only their own folder. Also: the live screen on Intel cards, games kept in region subfolders, the SONAR keeping the cabinet up to date, and game art back in the Matchmaker on HTML themes.
+
+**System changes:**
+
+- **Verified packages** (update 172): the robot of the Telegram group downloads the whole package, scans its programs with ClamAV, looks their hashes up on VirusTotal (never uploads them) and signs the verdict (Ed25519); the cabinet checks the signature when it installs a custom game or a theme and shows Verified, not verified (still installs), or refuses a package flagged or withdrawn. A package with a program VirusTotal has never seen waits for the FliperOS team before it is posted
+- **Closed box for custom games** (updates 171 and 172): each shared custom game runs in `bwrap` and sees only its folder, its saves, its own Wine or PortProton prefix and your ROMs and BIOS read only; no internet unless the package asks for it with `net=yes` (the cabinet warns at install), and no `sudo`. Games you set up with your own command run as before
+- **SONAR** (update 171): turning it on in a cabinet behind on updates installs the update first; an update released while it is on comes when you are back in the menus
+- **Matchmaker** (update 171): video, logo and text of the games back in the HTML themes; a network folder with its server off no longer holds the screen
+- **Intel cards** (update 170): the web panel's live screen without stripes (the Intel VA-API drivers)
+- **Region subfolders** (update 170): a Batocera console with its games only in subfolders (`pcengine/Japan`, `pcengine/USA`) shows up, and the same game in two region folders shows once, with the other versions under it
+
+**Package changes:**
+
+- No FliperOS package changed: the `.deb`s are the ones of 0.34. The image gains `python3-cryptography` (to check the signed verdicts), from Ubuntu; `bubblewrap` was already in it
+
+**fliperos-setup changes:**
+
+- `lib/customgames.sh`: the verification at install, the sandbox and the `net=yes` warning
+- `lib/batocera.sh`: games two folder levels down and versions across folders
+- `gui/fliperos-matchmaker`, `gui/uimm.py`, `gui/feradar.py` and `gui/fliperos-ui`: the SONAR update and the Matchmaker art in HTML themes
+
+**Tool changes:**
+
+- `config/fliperos-sandbox` (new): the closed box (`bwrap`) of the custom games
+- `config/fliperos-verify` (new): checks a package's signed verdict with the FliperOS public key
+- `config/fliperos-theme` and `config/fliperos-customgame`: the verification and the sandbox
+- `config/fliperos-stream` and `config/fliperos-extras`: the Intel VA-API drivers
+
 ## 0.34
 
 **The Amiga on the tube, CPS-2 Recomp, and updates 158 to 169**: 0.34 brings two new kinds of games. The Commodore Amiga, CD32 and CDTV play in Copperline (or Amiberry) at the Amiga's own 49.92 Hz, filling the tube in 4:3, and AmigaVision, Amiga games and demos with their own launcher, installs as a game in that list and downloads in the background like the MAME ROM sets. CPS-2 Recomp plays Capcom's CPS-2 games as native programs, made for the tube, with challengers from outside in its own online lobby. Also in this ISO: the SONAR in every theme, the theme gallery in the Setup, the intro video, one bar for every notice, the whole Setup in the web panel, faster updates and the Matchmaker out of beta. Cabinets already installed get everything from the updates.

@@ -197,6 +197,9 @@ packages+=(wireguard-tools)
 # e config/applications/fliperos-customgame-install.desktop): o update-mime-database e o
 # update-desktop-database que o fliperos-rootfs.sh roda.
 packages+=(shared-mime-info desktop-file-utils)
+# A caixa fechada dos jogos custom (config/fliperos-sandbox, o bwrap) e a
+# assinatura dos pacotes conferidos pelo FliperOS (config/fliperos-verify, Ed25519).
+packages+=(bubblewrap python3-cryptography)
 # As telas em HTML dos temas (gui/fliperos-ui-shell, docs/wiki/Themes.md): o Qt
 # WebEngine (o Chromium do Qt, o mesmo do Falkon) pelo PyQt5, no KMS.
 packages+=(python3-pyqt5 python3-pyqt5.qtquick python3-pyqt5.qtwebengine qml-module-qtwebengine qml-module-qtquick2

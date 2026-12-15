@@ -132,7 +132,7 @@ const ptBR: Messages = {
     },
   },
   hero: {
-    eyebrow: 'fliperos 0.34 · em desenvolvimento',
+    eyebrow: 'fliperos 0.35 · em desenvolvimento',
     titleLine1: 'Arcade Linux.',
     titleLine2: 'Feito para CRT.',
     description:
@@ -415,6 +415,7 @@ const ptBR: Messages = {
     current: 'Atual',
     all: 'Todas as versões no GitHub',
     notes: {
+      '0.35': ['Jogos custom e temas do grupo do Telegram conferidos pelo ClamAV e pelo VirusTotal e assinados pelo FliperOS; o gabinete diz Verificado, avisa ou recusa', 'Jogos custom numa caixa fechada que só enxerga a pasta deles, sem internet a não ser que o pacote peça', 'A tela ao vivo nas placas Intel, jogos em subpastas de região e o SONAR deixando o gabinete em dia'],
       '0.34': ['O Commodore Amiga, CD32 e CDTV no Copperline e no Amiberry, a 49,92 Hz e enchendo o tubo em 4:3', 'O AmigaVision como um jogo da lista do Amiga, baixado em segundo plano como os romsets do MAME', 'CPS-2 Recomp com os jogos de CPS-2 da Capcom em código nativo, o SONAR em todo tema e o Setup inteiro no painel web'],
       '0.33': ['Temas do frontend em HTML, CSS e JavaScript, agora o padrão: o tema padrão é o frontend clássico quadro por quadro, o Esqueleto o exemplo', 'O SONAR e o jogo online direto do frontend, e o Matchmaker no letreiro de LED com o placar ao vivo do ArcadeDMD', 'Neo Geo Launcher com o Neo Geo em código nativo, jogos de console com o nome de verdade e um filtro de flicker PowerVR'],
       '0.32': ['O disco instalado aparece na lista de boot de qualquer placa: o instalador cria a entrada FliperOS no firmware', 'Uma tela de update mais simples, o System Update com os updates do FliperOS e o What\'s new escrito como num RPG', 'Chuvisco de TV onde o jogo não tem arte, a lista de jogos do Matchmaker mais limpa e pacotes de ROM para todo core do RetroArch'],
@@ -488,7 +489,7 @@ const ptBR: Messages = {
       { id: 'pc', title: 'Um PC 64 bits comum', text: '2 núcleos e 4 GB de RAM rodam até PlayStation 1; 4 núcleos e 16 GB rodam tudo o que vem na imagem.' },
       { id: 'network', title: 'Aberto pela rede', text: 'Copie jogos de qualquer PC para \\\\fliperos\\roms. O SSH vem ligado desde o primeiro boot.' },
       { id: 'updates', title: 'Updates no boot', text: 'Os updates chegam pela rede e mostram o que mudam antes de perguntar. Não precisa de ISO nova.' },
-      { id: 'status', title: 'Ainda em desenvolvimento', text: 'Versão 0.34. Alguns recursos, como o monitor vertical e os displays de LED, ainda não foram vistos em hardware de verdade.' },
+      { id: 'status', title: 'Ainda em desenvolvimento', text: 'Versão 0.35. Alguns recursos, como o monitor vertical e os displays de LED, ainda não foram vistos em hardware de verdade.' },
     ],
     cta: 'Requisitos completos',
   },
