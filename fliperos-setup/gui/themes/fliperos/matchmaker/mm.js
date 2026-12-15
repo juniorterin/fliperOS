@@ -22,7 +22,8 @@
   function makeGame(mm, g) {
     const cat = mm.cats.find(c => (c.parts || []).includes(g.system)) || mm.cats.find(c => c.key === "@mm/" + g.system) || null;
     return Object.assign({}, g, { art: g.art || "", system: g._missing ? null : (cat || { key: g.system }),
-      _sdk: { id: g.id, art: g.art || "" } });
+      // (sem "art" o backend nao disse o que ha: o SDK pede, e a que falta falha)
+      _sdk: { id: g.id, art: g.art } });
   }
 
   function decode(mm, v) {

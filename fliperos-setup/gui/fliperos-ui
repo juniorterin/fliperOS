@@ -1962,6 +1962,7 @@ class Backend:
         mm = uimm.headless(prog, self)(prog.parser().parse_args(self.args.mm_args))
         uimm.LOGO_KEY = self.logo_key
         uimm.GUIDE = self.guide_of
+        uimm.ART = lambda key, g: self.media_index.art(key, g)
         self.mm_diff = uimm.Diff()
         self.mm_ws = None
         self.mm_keys = []

@@ -40,6 +40,10 @@ LOGO_KEY = None
 # fliperos-ui guide_of(fe): o guia dos controles como dado (o desenho do
 # joypad salvo para o /sys/pad); sem o backend, so o feview.guide_state.
 GUIDE = None
+# fliperos-ui art(key, jogo): as letras da midia do jogo em ~/media
+# (MediaIndex.art, as do frontend em HTML). Sem elas o SDK nao pede snap,
+# video, logo nem texto.
+ART = None
 DROP =("under", "old", "old_ui", "frame", "surf", "img", "thread", "worker", "proc")
 
 
@@ -79,6 +83,11 @@ class Encoder:
         out = {k: g[k] for k in GAME_KEYS if g.get(k) not in (None, "")}
         out["id"] = gid
         out["system"] = (g.get("_system") or {}).get("key", "")
+        if ART is not None and out["system"] and not g.get("_missing"):
+            try:
+                out["art"] = ART(out["system"], g)
+            except Exception:
+                pass
         if "_gid" not in out:
             try:
                 online = self.gid_of(g)
