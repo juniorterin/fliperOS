@@ -28396,7 +28396,9 @@ const kv = { async put(k, v, opts) { store.set(k, v); if (opts && opts.metadata)
   async get(k, type) { const v = store.has(k) ? store.get(k) : null; return v !== null && type === 'json' ? JSON.parse(v) : v; },
   async list({ prefix }) { return { list_complete: true, keys: [...store.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name, metadata: meta.get(name) })) }; } };
 const meta = new Map();
-const env = { PARTS: kv, VERIFY_KEY: 'secret', WEBHOOK_SECRET: 's' };
+const env = { PARTS: kv, VERIFY_KEY: 'secret', WEBHOOK_SECRET: 's', GITHUB_TOKEN: 'gh', GITHUB_REPO: 'o/r' };
+const dispatches = [];
+globalThis.fetch = async (url, init) => { dispatches.push({ url, body: JSON.parse(init.body) }); return { ok: true, text: async () => '' }; };
 const sha = 'a'.repeat(64);
 const call = async (method, path, headers = {}, body) => {
   const res = await worker.fetch(new Request('https://x' + path, { method, headers, body }), env, { waitUntil() {} });
@@ -28418,6 +28420,15 @@ await call('POST', '/verified/' + sha, { 'x-fliperos-key': 'secret' }, info({ ve
 out.checks_no_key = (await call('GET', '/checks'))[0];
 out.checks = JSON.parse((await call('GET', '/checks', { 'x-fliperos-key': 'secret' }))[1]);
 out.check = JSON.parse((await call('GET', '/checks/' + sha, { 'x-fliperos-key': 'secret' }))[1]);
+// O admin libera ou retira: o Worker chama o workflow do robo.
+const mod = (body, key = 'secret') => call('POST', '/moderate', { 'x-fliperos-key': key }, JSON.stringify(body));
+out.mod_no_key = (await mod({ action: 'approve', sha256: sha }, 'x'))[0];
+out.mod_approve = (await mod({ action: 'approve', sha256: sha }))[0];
+out.mod_revoke = (await mod({ action: 'revoke', sha256: sha, reason: '  mines   crypto ' }))[0];
+out.mod_no_request = (await mod({ action: 'approve', sha256: 'b'.repeat(64) }))[0];
+out.mod_unknown = (await mod({ action: 'approve', sha256: 'c'.repeat(64) }))[0];
+out.mod_bad = [(await mod({ action: 'delete', sha256: sha }))[0], (await mod({ action: 'revoke', sha256: sha, reason: 'x' }))[0]];
+out.dispatches = dispatches;
 console.log(JSON.stringify(out));
 '''
 
@@ -28444,6 +28455,16 @@ console.log(JSON.stringify(out));
                          [('Doom.zip', 'revoked', 'a'), ('Old.zip', 'ok', 'b')])
         self.assertNotIn('request', out['checks']['checks'][0])           # o resumo nao leva o pedido
         self.assertEqual((out['check']['request'], out['check']['note'], out['check']['state']), ('{"message_id":5}', 'bad', 'revoked'))
+        # O admin (Pacotes) libera com o pedido guardado e retira com o motivo, pelo workflow do robo.
+        self.assertEqual((out['mod_no_key'], out['mod_approve'], out['mod_revoke']), (403, 200, 200))
+        self.assertEqual((out['mod_no_request'], out['mod_unknown'], out['mod_bad']), (409, 404, [400, 400]))
+        self.assertEqual([d['url'] for d in out['dispatches']], ['https://api.github.com/repos/o/r/dispatches'] * 2)
+        self.assertEqual([d['body'] for d in out['dispatches']],
+                         [{'event_type': 'customgame-moderate', 'client_payload': {'approve': 'true', 'payload': '{"message_id":5}'}},
+                          {'event_type': 'customgame-moderate', 'client_payload': {'revoke': 'a' * 64 + ' mines crypto'}}])
+        workflow = (ROOT / '.github/workflows/telegram-customgame.yml').read_text(encoding='utf-8')
+        self.assertIn('types: [customgame-zip, customgame-moderate]', workflow)
+        self.assertIn("github.event.action == 'customgame-moderate' && github.event.client_payload.approve", workflow)
         self.assertNotIn('payload', out['upper'][1])            # so o sha256 em minusculas
 
     @unittest.skipUnless(importlib.util.find_spec('cryptography'), 'python3-cryptography is not installed')
@@ -29431,7 +29452,8 @@ console.log(JSON.stringify(out));
         # O tema do frontend vai pelo mesmo caminho (post_theme faz o card dele).
         self.assertIn(r"const PACKAGE_NAME = /\.fliperos-(?:customgame|theme)\.zip$/i;", worker)
         self.assertIn(r"const PART_NAME = /^(.+\.fliperos-customgame\.zip)\.(\d{3})$/i;", worker)
-        self.assertIn("event_type: 'customgame-zip'", worker)
+        self.assertIn("eventType = 'customgame-zip'", worker)
+        self.assertIn('event_type: eventType', worker)
         self.assertIn("'https://api.github.com/repos/' + env.GITHUB_REPO + '/dispatches'", worker)
         self.assertIn('if (await dispatchPackage(env, msg)) return;', worker)
         self.assertIn('if (await warnBadName(env, msg)) return;', worker)
@@ -29445,7 +29467,7 @@ console.log(JSON.stringify(out));
         self.assertIn('parts: ordered.map', split)
         self.assertIn('GITHUB_REPO = "juniorterin/fliperOS"', (ROOT / 'tools/telegram-translate/wrangler.toml').read_text())
         workflow = (ROOT / '.github/workflows/telegram-customgame.yml').read_text(encoding='utf-8')
-        self.assertIn('types: [customgame-zip]', workflow)
+        self.assertIn('types: [customgame-zip, customgame-moderate]', workflow)
         self.assertIn('toJson(github.event.client_payload)', workflow)
         # O pedido vai por variavel de ambiente, nunca interpolado no script.
         run = workflow[workflow.index('run: |\n          args='):]

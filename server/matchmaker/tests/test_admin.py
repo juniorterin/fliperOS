@@ -392,12 +392,12 @@ class FakeHTTP:
 
 
 class PackagesTests(unittest.IsolatedAsyncioTestCase):
-    """The page Pacotes: what the Telegram group's bot checked (packages.py), read from the Worker, and the moderator
-    releasing or withdrawing one through the bot's workflow."""
+    """The page Pacotes: what the Telegram group's bot checked (packages.py), read from the group's Worker, and the
+    moderator releasing or withdrawing one (the Worker starts the bot's workflow)."""
     SHA = "ab" * 32
     URL = "https://verify.test"
 
-    def admin(self, answers, token="gh-token", key="vk"):
+    def admin(self, answers, key="vk"):
         import contextlib
         import types
         from matchmaker.adminweb import Admin
@@ -409,31 +409,25 @@ class PackagesTests(unittest.IsolatedAsyncioTestCase):
 
         http = Opener(answers)
         server = types.SimpleNamespace(store=Store(":memory:"))
-        packages = Packages(self.URL, key, token, "owner/repo", opener=http)
-        return Admin(server, None, packages=packages), http, server.store
+        return Admin(server, None, packages=Packages(self.URL, key, opener=http)), http, server.store
 
     async def test_the_list_the_record_and_the_moderators_actions(self):
-        record = {"sha256": self.SHA, "name": "Doom.fliperos-customgame.zip", "verdict": "review", "state": "held",
-                  "request": json.dumps({"message_id": 55, "file_id": "F", "file_name": "Doom.fliperos-customgame.zip"})}
+        record = {"sha256": self.SHA, "name": "Doom.fliperos-customgame.zip", "verdict": "review", "state": "held"}
         admin, http, store = self.admin({self.URL + "/checks/" + self.SHA: (200, record),
                                          self.URL + "/checks": (200, {"checks": [{"sha256": self.SHA, "verdict": "review"}]}),
-                                         "https://api.github.com/": (204, None)})
+                                         self.URL + "/moderate": (200, {"ok": True, "name": "Doom.fliperos-customgame.zip"})})
         listed = await admin.do(EMAIL, {"op": "packages"})
         self.assertEqual((listed["checks"][0]["sha256"], listed["can_act"]), (self.SHA, True))
         self.assertEqual(http.requests[0].get_header("X-fliperos-key"), "vk")        # o Worker so mostra com o segredo
         self.assertEqual((await admin.do(EMAIL, {"op": "package", "sha": self.SHA}))["name"], "Doom.fliperos-customgame.zip")
-        # Liberar: o workflow do robo com o pedido guardado e approve.
+        # Liberar e retirar: um pedido ao Worker (ele chama o workflow do robo).
         done = await admin.do(EMAIL, {"op": "pkg_approve", "sha": self.SHA})
         self.assertEqual(done["name"], "Doom.fliperos-customgame.zip")
-        gh = http.requests[-1]
-        self.assertEqual(gh.full_url, "https://api.github.com/repos/owner/repo/actions/workflows/telegram-customgame.yml/dispatches")
-        self.assertEqual(gh.get_header("Authorization"), "Bearer gh-token")
-        body = json.loads(gh.data)
-        self.assertEqual((body["ref"], body["inputs"]["approve"]), ("main", "true"))
-        self.assertEqual(json.loads(body["inputs"]["payload"])["message_id"], 55)
-        # Retirar: o sha256 e o motivo.
+        req = http.requests[-1]
+        self.assertEqual((req.full_url, req.get_method(), req.get_header("X-fliperos-key")), (self.URL + "/moderate", "POST", "vk"))
+        self.assertEqual(json.loads(req.data), {"action": "approve", "sha256": self.SHA})
         await admin.do(EMAIL, {"op": "pkg_revoke", "sha": self.SHA, "reason": "  steals   passwords "})
-        self.assertEqual(json.loads(http.requests[-1].data)["inputs"], {"revoke": self.SHA + " steals passwords"})
+        self.assertEqual(json.loads(http.requests[-1].data), {"action": "revoke", "sha256": self.SHA, "reason": "steals passwords"})
         # As duas acoes vao ao registro do admin, sem se confundir com um gabinete.
         log = stats.audit(store.db)
         self.assertEqual([(a["op"], a["target"], a["name"]) for a in log],
@@ -442,31 +436,28 @@ class PackagesTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_bad_values_and_what_is_not_set_up(self):
         from matchmaker.adminweb import AdminError
-        admin, http, _ = self.admin({"https://api.github.com/": (204, None)})
+        admin, http, _ = self.admin({})
         for msg, code in (({"op": "pkg_revoke", "sha": "xyz", "reason": "bad one"}, "pkg_bad"),
                           ({"op": "pkg_revoke", "sha": self.SHA, "reason": "x"}, "pkg_bad"),
+                          ({"op": "pkg_approve", "sha": "../x"}, "pkg_bad"),
                           ({"op": "package", "sha": "../x"}, "pkg_bad"),
                           ({"op": "package", "sha": self.SHA}, "pkg_upstream")):     # o Worker nao respondeu
             with self.assertRaises(AdminError) as caught:
                 await admin.do(EMAIL, msg)
             self.assertEqual(str(caught.exception), code)
-        # Sem o pedido guardado nao da para liberar; um pacote que o Worker nao tem.
-        admin, _, _ = self.admin({self.URL + "/checks/" + self.SHA: (200, {"sha256": self.SHA, "name": "x"}),
-                                  self.URL + "/checks/" + "cd" * 32: (404, None)})
-        for sha, code in ((self.SHA, "pkg_request"), ("cd" * 32, "pkg_gone")):
+        self.assertEqual([r.full_url for r in http.requests], [self.URL + "/checks/" + self.SHA])
+        # O Worker: sem o pedido guardado (409) nao da para liberar; um pacote que ele nao tem (404).
+        for status, code in ((409, "pkg_request"), (404, "pkg_gone"), (503, "pkg_upstream")):
+            admin, _, _ = self.admin({self.URL + "/moderate": (status, None)})
             with self.assertRaises(AdminError) as caught:
-                await admin.do(EMAIL, {"op": "pkg_approve", "sha": sha})
+                await admin.do(EMAIL, {"op": "pkg_approve", "sha": self.SHA})
             self.assertEqual(str(caught.exception), code)
-        # Sem o GITHUB_TOKEN a pagina so le; sem o VERIFY_KEY, nem isso.
-        admin, http, _ = self.admin({self.URL + "/checks": (200, {"checks": []})}, token="")
-        self.assertFalse((await admin.do(EMAIL, {"op": "packages"}))["can_act"])
-        with self.assertRaises(AdminError) as caught:
-            await admin.do(EMAIL, {"op": "pkg_revoke", "sha": self.SHA, "reason": "bad one"})
-        self.assertEqual(str(caught.exception), "pkg_off")
+        # Sem o VERIFY_KEY, nada sai daqui.
         admin, http, _ = self.admin({}, key="")
-        with self.assertRaises(AdminError) as caught:
-            await admin.do(EMAIL, {"op": "packages"})
-        self.assertEqual(str(caught.exception), "pkg_off")
+        for msg in ({"op": "packages"}, {"op": "pkg_revoke", "sha": self.SHA, "reason": "bad one"}):
+            with self.assertRaises(AdminError) as caught:
+                await admin.do(EMAIL, msg)
+            self.assertEqual(str(caught.exception), "pkg_off")
         self.assertEqual(http.requests, [])
 
 

@@ -165,7 +165,10 @@ Uma vez só:
    de que ele espera um moderador, e o log do Actions mostra o JSON do pedido. Para liberar:
    *Run workflow* com esse JSON e **approve**. Para retirar um pacote já postado: *Run
    workflow* com **revoke** = `SHA256 motivo` (o sha256 do zip inteiro está no log da
-   conferência). O gabinete deixa de instalá-lo em até um minuto.
+   conferência). O gabinete deixa de instalá-lo em até um minuto. O admin
+   (fliperos-admin.juniorter.in, Pacotes) faz o mesmo pelos botões **Liberar** e **Retirar**:
+   ele pede ao Worker (`POST /moderate`, com o `VERIFY_KEY`), que chama o workflow
+   (`repository_dispatch` `customgame-moderate`) com o mesmo `GITHUB_TOKEN` dos pacotes.
 
 Rodar à mão: *Actions > Telegram custom game > Run workflow*, com o JSON do pedido
 (`chat_id`, `message_id`, `file_id`, `file_name`, `file_size`…). Com **no_post** o robô

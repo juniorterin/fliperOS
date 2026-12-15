@@ -23,12 +23,10 @@ services:
       - ADMIN_ORIGIN=${ADMIN_ORIGIN:-https://fliperos-admin.juniorter.in}
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
       - TELEGRAM_CHAT=${TELEGRAM_CHAT:-@fliperos15khz}
-      # The admin's Pacotes page (packages.py): VERIFY_KEY reads what the group's bot checked from its Worker;
-      # GITHUB_TOKEN (fine-grained, GITHUB_REPO, Actions: read and write) releases or withdraws a package.
+      # The admin's Pacotes page (packages.py): with VERIFY_KEY (the group Worker's) it reads what the group's bot
+      # checked and releases or withdraws a package (the Worker starts the bot's workflow).
       - VERIFY_URL=${VERIFY_URL:-https://fliperos-verify.juniorter.in}
       - VERIFY_KEY=${VERIFY_KEY:-}
-      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
-      - GITHUB_REPO=${GITHUB_REPO:-juniorterin/fliperOS}
     volumes:
       - matchmaker-data:/data
     expose:

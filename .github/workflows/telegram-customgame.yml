@@ -30,7 +30,9 @@ name: Telegram custom game
 
 on:
   repository_dispatch:
-    types: [customgame-zip]
+    # customgame-moderate: o admin (fliperos-admin.juniorter.in, Pacotes) liberou ou retirou um pacote; o Worker do grupo
+    # manda {"approve": "true", "payload": "<o pedido guardado>"} ou {"revoke": "SHA256 motivo"}.
+    types: [customgame-zip, customgame-moderate]
   workflow_dispatch:
     inputs:
       payload:
@@ -119,13 +121,13 @@ jobs:
         env:
           TELEGRAM_SESSION_FILE: ${{ runner.temp }}/telegram-session/session
           # O pedido vai por variavel de ambiente, nunca dentro do script: o nome do arquivo e de quem mandou nao viram comando.
-          PAYLOAD: ${{ github.event_name == 'repository_dispatch' && toJson(github.event.client_payload) || inputs.payload }}
+          PAYLOAD: ${{ github.event_name != 'repository_dispatch' && inputs.payload || github.event.action == 'customgame-moderate' && github.event.client_payload.payload || github.event.action == 'customgame-zip' && toJson(github.event.client_payload) || '' }}
           MESSAGES: ${{ inputs.messages }}
           CHECK_NAMES: ${{ inputs.check_names }}
           DRY_RUN: ${{ inputs.dry_run }}
           NO_POST: ${{ inputs.no_post }}
-          APPROVE: ${{ inputs.approve }}
-          REVOKE: ${{ inputs.revoke }}
+          APPROVE: ${{ github.event.action == 'customgame-moderate' && github.event.client_payload.approve || inputs.approve }}
+          REVOKE: ${{ github.event.action == 'customgame-moderate' && github.event.client_payload.revoke || inputs.revoke }}
           PACKAGE_SIGN_KEY: ${{ secrets.PACKAGE_SIGN_KEY }}
           VERIFY_KEY: ${{ secrets.VERIFY_KEY }}
           VT_API_KEY: ${{ secrets.VT_API_KEY }}

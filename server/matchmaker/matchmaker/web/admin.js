@@ -120,7 +120,7 @@ function ask(op, args = {}) {
 const ERRORS = {
   who: 'Jogador não encontrado.', nick: 'O filtro de apelidos não aceita esse apelido.', bad: 'Valor inválido.',
   gone: 'Essa party já fechou.', offline: 'Sem conexão com o servidor.', server: 'Erro no servidor (veja o log).',
-  pkg_off: 'Falta configurar: VERIFY_KEY (ler) e GITHUB_TOKEN (agir) no servidor.', pkg_gone: 'Pacote não encontrado no Worker.',
+  pkg_off: 'Falta configurar o VERIFY_KEY no servidor.', pkg_gone: 'Pacote não encontrado no Worker.',
   pkg_request: 'Esse pacote não guardou o pedido do grupo: mande o zip de novo ao grupo.', pkg_bad: 'Valor inválido.',
   pkg_upstream: 'O Worker ou o GitHub não respondeu. Tente de novo.',
 };
@@ -619,7 +619,7 @@ async function showPacotes(sha) {
         el('td', {}, PKG_STATE[c.state] || c.state || '–'),
         el('td', { class: 'actions' }, ...pkgButtons(c, data.can_act, load)))),
       onlyPending.checked ? 'Nenhum pacote esperando.' : 'Nenhum pacote conferido ainda.'),
-    data.can_act ? '' : el('p', { class: 'sub' }, 'Só leitura: falta o GITHUB_TOKEN no servidor para liberar ou retirar.'));
+    '');
   };
   onlyPending.addEventListener('change', load);
   load();

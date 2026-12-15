@@ -195,7 +195,7 @@ function fileFields(msg) {
   };
 }
 
-async function dispatchGithub(env, clientPayload) {
+async function dispatchGithub(env, clientPayload, eventType = 'customgame-zip') {
   const r = await fetch('https://api.github.com/repos/' + env.GITHUB_REPO + '/dispatches', {
     method: 'POST',
     headers: {
@@ -204,7 +204,7 @@ async function dispatchGithub(env, clientPayload) {
       'user-agent': 'fliperos-telegram-bot',
       'content-type': 'application/json',
     },
-    body: JSON.stringify({ event_type: 'customgame-zip', client_payload: clientPayload }),
+    body: JSON.stringify({ event_type: eventType, client_payload: clientPayload }),
   });
   if (!r.ok) throw new Error('dispatch ' + r.status + ' ' + await r.text());
 }
@@ -726,6 +726,29 @@ async function verifiedApi(request, env, sha) {
 
 const CHECK_SUMMARY = ['name', 'kind', 'verdict', 'state', 'clamav', 'vt', 'note', 'at', 'sender'];
 
+// O admin libera ou retira um pacote (POST /moderate, {"action": "approve"|"revoke", "sha256", "reason"}, com o segredo
+// VERIFY_KEY): o Worker chama o workflow do robo (repository_dispatch customgame-moderate), que e quem tem a chave de assinatura.
+// Liberar manda o pedido guardado na ficha; retirar, o sha256 e o motivo. O token do GitHub e o mesmo dos pacotes.
+async function moderateApi(request, env) {
+  if (request.method !== 'POST') return new Response('method not allowed', { status: 405 });
+  if (!env.VERIFY_KEY || request.headers.get('x-fliperos-key') !== env.VERIFY_KEY) return new Response('forbidden', { status: 403 });
+  if (!env.PARTS || !env.GITHUB_TOKEN || !env.GITHUB_REPO) return new Response('not set up', { status: 503 });
+  const body = await request.json().catch(() => null);
+  const sha = body && typeof body.sha256 === 'string' && /^[0-9a-f]{64}$/.test(body.sha256) ? body.sha256 : null;
+  if (!sha || (body.action !== 'approve' && body.action !== 'revoke')) return new Response('bad request', { status: 400 });
+  if (body.action === 'revoke') {
+    const reason = String(body.reason || '').replace(/\s+/g, ' ').trim();
+    if (reason.length < 3 || reason.length > 200) return new Response('bad reason', { status: 400 });
+    await dispatchGithub(env, { revoke: sha + ' ' + reason }, 'customgame-moderate');
+    return Response.json({ ok: true });
+  }
+  const check = await env.PARTS.get('check:' + sha, 'json');
+  if (!check) return Response.json({ error: 'gone' }, { status: 404 });
+  if (typeof check.request !== 'string' || !check.request) return Response.json({ error: 'request' }, { status: 409 });
+  await dispatchGithub(env, { approve: 'true', payload: check.request }, 'customgame-moderate');
+  return Response.json({ ok: true, name: check.name || '' });
+}
+
 // O admin le as fichas (com o mesmo segredo VERIFY_KEY): GET /checks, os resumos dos mais novos aos mais velhos, e
 // GET /checks/<sha256>, a ficha inteira.
 async function checksApi(request, env, sha) {
@@ -753,6 +776,7 @@ export default {
     if (verified) return verifiedApi(request, env, verified[1]);
     const checks = /^\/checks(?:\/([0-9a-f]{64}))?$/.exec(new URL(request.url).pathname);
     if (checks) return checksApi(request, env, checks[1]);
+    if (new URL(request.url).pathname === '/moderate') return moderateApi(request, env);
     if (request.method === 'POST' && new URL(request.url).pathname === '/translate') return translateApi(request, env);
     if (request.method !== 'POST') return new Response('fliperos translate bot');
     if (request.headers.get('x-telegram-bot-api-secret-token') !== env.WEBHOOK_SECRET) {
