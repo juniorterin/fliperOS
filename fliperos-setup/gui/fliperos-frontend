@@ -134,6 +134,7 @@ EMULATORS_TOOL = os.environ.get("FLIPEROS_EMULATORS_TOOL", "/opt/fliperos/bin/fl
 # A Sega Chihiro: o disco do jogo vira a imagem de netboot que o xemu abre (config/fliperos-chihiro).
 CHIHIRO_TOOL = os.environ.get("FLIPEROS_CHIHIRO_TOOL", "/usr/local/bin/fliperos-chihiro")
 NGL_TOOL = os.environ.get("FLIPEROS_NGL_TOOL", "/usr/local/bin/fliperos-neogeo-launcher")
+CUSTOMGAME_TOOL = os.environ.get("FLIPEROS_CUSTOMGAME_TOOL", "/opt/fliperos/bin/fliperos-customgame")
 # O marquee (Pixelcade, ZeDMD): o logotipo do sistema ao trocar de romlist.
 PIXELCADE_TOOL = os.environ.get("FLIPEROS_PIXELCADE", "/opt/fliperos/bin/fliperos-marquee")
 # O protetor de tela do marquee: IDLE_SECONDS sem apertar nenhum botao e o ZeDMD
@@ -369,6 +370,42 @@ def missing_recomp(argv, needed=None):
         def needed(p):
             return asks([NGL_TOOL, "recomp-needed", p])
     return path if needed(path) else None
+
+
+def missing_wine(argv, needed=None):
+    """O cfg de um jogo custom do Windows cujo Wine (o do PortProton) ainda nao foi baixado;
+    senao None. O jogo roda num sandbox sem rede: o frontend baixa o Wine antes, com a barra
+    (sem isto, a janela "failed to fetch metadata" do PortProton). needed(cfg): o wine-needed."""
+    if len(argv) != 2 or argv[0] != "/bin/sh" or not argv[1].endswith(".sh"):
+        return None
+    cfg = custom_cfg(argv[1])
+    if cfg is None:
+        return None
+    if needed is None:
+        def needed(p):
+            return asks([CUSTOMGAME_TOOL, "wine-needed", p])
+    return cfg if needed(cfg) else None
+
+
+def custom_cfg(script):
+    """O .cfg da linha exec de um NOME.sh dos jogos custom ("... fliperos-customgame run CFG")."""
+    import shlex
+    try:
+        with open(script, encoding="utf-8", errors="replace") as f:
+            text = f.read(8192)
+    except OSError:
+        return None
+    for line in text.splitlines():
+        if not line.startswith("exec "):
+            continue
+        try:
+            words = shlex.split(line)
+        except ValueError:
+            return None
+        if len(words) >= 3 and words[-2] == "run" and words[-1].endswith(".cfg") \
+                and os.path.basename(words[-3]) == "fliperos-customgame":
+            return words[-1]
+    return None
 
 
 def game_file(argv):
@@ -1208,8 +1245,12 @@ class Frontend:
 
     def switch_category(self, step):
         """Um sistema para o lado na tira: so os azulejos andam. A lista troca
-        em pick_category (PICK_WAIT segundos parado, ou o botao 1)."""
+        em pick_category (PICK_WAIT segundos parado, ou o botao 1). Numa aba de
+        um sistema so (a COMPUTER so com os jogos custom do PC), o lado e a aba
+        vizinha: as setas pareciam quebradas (um usuario, 2026-12-16)."""
         if len(self.cats) < 2:
+            if len(getattr(self, "kinds", None) or ()) > 1:
+                self.switch_badge(step)
             return
         # A tira tem pontas (nao da a volta): no primeiro e no ultimo sistema
         # ela abre, mas nao anda.
@@ -3117,6 +3158,14 @@ class Frontend:
                          [NGL_TOOL, "recomp", rom, "--progress"],
                          lambda: missing_recomp(argv) is None, media)
 
+    def wine_start(self, g, argv, cfg, media=False):
+        """O jogo custom do Windows abre pelo PortProton e o Wine dele ainda nao foi baixado:
+        o download (fliperos-customgame wine-fetch --progress, uns minutos) roda com a barra no
+        centro, como o core; B cancela. Depois o jogo abre."""
+        self.fetch_start(g, argv, "wine", "DOWNLOADING WINE", os.path.basename(cfg)[:-4],
+                         [CUSTOMGAME_TOOL, "wine-fetch", cfg, "--progress"],
+                         lambda: missing_wine(argv) is None, media)
+
     def fetch_start(self, g, argv, kind, title, name, cmd, ready, media=False, env=None):
         """Um comando com os eventos @step/@fail na barra do centro; B cancela.
         ready(): o que o comando devia trazer esta aqui."""
@@ -3191,6 +3240,21 @@ class Frontend:
             else:
                 # Uma traducao que falhou nao impede o jogo: ele abre no interpretador.
                 self.launch(argv, g)
+            return
+        if self.ov.get("kind") == "wine":
+            back, argv = self.ov.get("back"), self.ov["argv"]
+            if back:
+                self.overlay, self.ov = back
+            if result is True and back:
+                self.launch(argv, media=True)
+            elif result is True:
+                self.launch(argv, g)
+            elif result == "cancel":
+                self.say("DOWNLOAD CANCELLED", 3)
+            elif "network" in error:
+                self.say("NO INTERNET: THE GAME NEEDS ITS WINE", 4)
+            else:
+                self.say("COULD NOT DOWNLOAD THE WINE", 4)
             return
         if self.ov.get("kind") in ("core", "emulator"):
             back, argv = self.ov.get("back"), self.ov["argv"]
@@ -3724,7 +3788,7 @@ class Frontend:
             return True
         argv = self.lib.command(g)
         return bool(argv) and bool(missing_core(argv) or missing_emulator(argv) or missing_chihiro_image(argv)
-                                   or missing_recomp(argv))
+                                   or missing_recomp(argv) or missing_wine(argv))
 
     def launch(self, argv=None, game=None, media=False):
         # media: o disco do drive (argv pronto), sem jogo da lista para contar
@@ -3762,6 +3826,10 @@ class Frontend:
         rom = missing_recomp(argv)
         if rom:
             self.recomp_start(g, argv, rom, media)
+            return
+        cfg = missing_wine(argv)
+        if cfg:
+            self.wine_start(g, argv, cfg, media)
             return
         self.remember()
         pg = self.pg

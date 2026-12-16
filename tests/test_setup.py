@@ -5470,7 +5470,7 @@ class CustomGamesTests(Base):
         tools = self.env.dir / "pp"
         (tools / "bin").mkdir(parents=True)
         pp = tools / "bin" / "fliperos-portproton"
-        pp.write_text('#!/bin/sh\n[ "$1" = check ] && exit 0\necho "$*" >> %s/calls\n'
+        pp.write_text('#!/bin/sh\n[ "$1" = check ] && exit 0\n[ "$1" = wine-needed ] && exit 1\necho "$*" >> %s/calls\n'
                       '[ "$1" = edit-db ] && printf "export %%s\\n" "$3" > "$2.ppdb"\nexit 0\n' % tools)
         pp.chmod(0o755)
         picker = tools / "renderer"

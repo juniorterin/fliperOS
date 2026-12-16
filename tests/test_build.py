@@ -21810,6 +21810,148 @@ class NewEmulatorBuildTests(unittest.TestCase):
             self.assertNotEqual(out.returncode, 0)
             self.assertIn('Setup > Games > Extras > PortProton', out.stderr)
 
+    def test_portproton_wine_of_a_game_is_downloaded_before_the_offline_sandbox(self):
+        """Um gabinete (2026-12-16): o .ppdb do jogo pedia o WINE_LG, so o Proton estava baixado,
+        e o jogo roda num sandbox sem rede: "Error: failed to fetch metadata" do PortProton. O Wine
+        vem antes (wine-needed / fetch-wine), pelo sandbox do PortProton, que tem rede."""
+        pp_tool = ['bash', str(ROOT / 'config/fliperos-portproton')]
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            scripts = home / 'PortProton/data/scripts'
+            (scripts / 'portwine_db').mkdir(parents=True)
+            (home / 'PortProton/data/tmp/libs_v5').mkdir(parents=True)
+            (home / 'PortProton/data/dist/PROTON_LG_10-28').mkdir(parents=True)
+            (scripts / 'var').write_text('export PW_WINE_USE="PROTON_LG"\nexport PW_PROTON_LG_VER="PROTON_LG_10-28"\n'
+                                         'export PW_WINE_LG_VER="WINE_LG_11-1"\n')
+            (scripts / 'portwine_db/Special.ppdb').write_text('#Special.exe\nexport PW_WINE_USE="WINE_LG"\n')
+            # O start.sh falso: o --launch do .exe vazio "baixa" o Wine do .ppdb dele.
+            (scripts / 'start.sh').write_text(
+                'if [ "$2" = --edit-db ]; then echo "export ${4%%=*}=\\"${4#*=}\\"" > "$3.ppdb"; exit 0; fi\n'
+                '. "$3.ppdb"; mkdir -p "$HOME/PortProton/data/dist/$PW_WINE_USE"\n')
+            box = home / 'sandbox'
+            box.write_text('#!/bin/bash\nprintf "%s\\n" "$@" > "${0}.args"\n'
+                           'while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n')
+            box.chmod(0o755)
+            env = dict(os.environ, FLIPEROS_PORTPROTON_HOME=str(home), DISPLAY=':9',
+                       FLIPEROS_USER=subprocess.run(['id', '-un'], capture_output=True, text=True).stdout.strip(),
+                       FLIPEROS_PORTPROTON_CURL=tmp + '/none', FLIPEROS_SANDBOX_BIN=str(box))
+            game = home / 'games/Toki'
+            game.mkdir(parents=True)
+            exe = game / 'Toki.exe'
+            exe.write_bytes(b'MZ')
+
+            def needed(path):
+                return subprocess.run(pp_tool + ['wine-needed', str(path)], env=env).returncode == 0
+            # Sem .ppdb: o padrao do var (o Proton, ja baixado); pelo portwine_db, o Wine LG.
+            self.assertFalse(needed(exe))
+            special = game / 'Special.exe'
+            special.write_bytes(b'MZ')
+            self.assertTrue(needed(special))
+            (game / 'Toki.exe.ppdb').write_text('export PW_WINE_USE="PROTON_LG"\n')
+            self.assertFalse(needed(exe))
+            (game / 'Toki.exe.ppdb').write_text('export PW_WINE_USE="WINE_LG_11-1"\nexport PW_VULKAN_USE="6"\n')
+            self.assertTrue(needed(exe))
+            out = subprocess.run(pp_tool + ['fetch-wine', str(exe), '--progress'], env=env, capture_output=True, text=True)
+            self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+            self.assertIn('@step 100 WINE_LG_11-1 ready', out.stdout)
+            self.assertTrue((home / 'PortProton/data/dist/WINE_LG_11-1').is_dir())
+            self.assertIn('--net', (home / 'sandbox.args').read_text().splitlines())
+            self.assertFalse(needed(exe))
+            # O que o PortProton nao trouxe: o @fail (o frontend diz "sem internet" pelo "network").
+            (game / 'Toki.exe.ppdb').write_text('export PW_WINE_USE="WINE_X"\n')
+            (scripts / 'start.sh').write_text('exit 0\n')
+            out = subprocess.run(pp_tool + ['fetch-wine', str(exe), '--progress'], env=env,
+                                 capture_output=True, text=True)
+            self.assertNotEqual(out.returncode, 0)
+            self.assertIn('@fail Downloading WINE_X|', out.stdout)
+        tool = (ROOT / 'config/fliperos-customgame').read_text()
+        run = tool.split('\ndef cmd_run(args):')[1].split('\ndef ')[0]
+        # O executor baixa antes do sandbox (aberto pelo painel ou outro frontend, sem barra).
+        self.assertLess(run.index('portproton_wine(argv, exe)'), run.index('sandbox_command('))
+        self.assertIn('"wine-needed": cmd_wine_needed', tool)
+        self.assertIn('"wine-fetch": cmd_wine_fetch', tool)
+
+    def test_left_right_in_a_tab_with_one_system_goes_to_the_next_tab(self):
+        import importlib.machinery
+        import importlib.util
+        import types
+        loader = importlib.machinery.SourceFileLoader('fliperos_frontend_tab', str(ROOT / 'fliperos-setup/gui/fliperos-frontend'))
+        spec = importlib.util.spec_from_loader('fliperos_frontend_tab', loader)
+        fm = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, str(ROOT / 'fliperos-setup/gui'))
+        try:
+            loader.exec_module(fm)
+        finally:
+            sys.path.remove(str(ROOT / 'fliperos-setup/gui'))
+        steps = []
+        fe = types.SimpleNamespace(cats=[{'key': 'custom/PC'}], cat=0, kinds=[('arcade', 0, 0), ('computer', 0, 0)])
+        fe.switch_badge = steps.append
+        fm.Frontend.switch_category(fe, 1)
+        fm.Frontend.switch_category(fe, -1)
+        self.assertEqual(steps, [1, -1])
+        fe.kinds = [('computer', 0, 0)]          # uma aba so: nada
+        fm.Frontend.switch_category(fe, 1)
+        self.assertEqual(steps, [1, -1])
+
+    def test_the_frontend_downloads_a_custom_game_wine_with_the_bar(self):
+        import importlib.machinery
+        import importlib.util
+        import types
+        loader = importlib.machinery.SourceFileLoader('fliperos_frontend_wine', str(ROOT / 'fliperos-setup/gui/fliperos-frontend'))
+        spec = importlib.util.spec_from_loader('fliperos_frontend_wine', loader)
+        fm = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, str(ROOT / 'fliperos-setup/gui'))
+        try:
+            loader.exec_module(fm)
+        finally:
+            sys.path.remove(str(ROOT / 'fliperos-setup/gui'))
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            cfg = tmp / 'custom/PC/Toki.cfg'
+            script = tmp / 'Toki.sh'
+            script.write_text("#!/bin/sh\nexec /opt/fliperos/bin/fliperos-x11-run --mode 854x480@60 --app custom_pc_toki "
+                              "--wine /opt/fliperos/bin/fliperos-customgame run %s\n" % cfg)
+            argv = ['/bin/sh', str(script)]
+            self.assertEqual(fm.custom_cfg(str(script)), str(cfg))
+            self.assertEqual(fm.missing_wine(argv, lambda p: True), str(cfg))
+            self.assertIsNone(fm.missing_wine(argv, lambda p: False))
+            self.assertIsNone(fm.missing_wine(['/opt/fliperos/bin/fliperos-x11-run', 'groovymame', 'x.zip'], lambda p: True))
+            mark = tmp / 'done'
+            tool = tmp / 'fliperos-customgame'
+            tool.write_text('#!/bin/sh\ncase $1 in\n  wine-needed) [ ! -e "%s" ] ;;\n'
+                            '  wine-fetch) echo "@step 50 Downloading WINE_LG_11-1"; echo "@step 100 WINE_LG_11-1 ready"; : > "%s" ;;\n'
+                            'esac\n' % (mark, mark))
+            tool.chmod(0o755)
+            fm.CUSTOMGAME_TOOL = str(tool)
+            self.assertEqual(fm.missing_wine(argv), str(cfg))
+            opened = []
+            fe = types.SimpleNamespace(overlay=None, ov={}, said=[])
+            fe.say = lambda text, *a: fe.said.append(text)
+            fe.launch = lambda argv, g=None, media=False: opened.append(argv)
+            for name in ('wine_start', 'fetch_start', 'unpack_tick'):
+                setattr(fe, name, types.MethodType(getattr(fm.Frontend, name), fe))
+
+            def finish():
+                deadline = time.monotonic() + 10
+                while fe.ov.get('result') is None and time.monotonic() < deadline:
+                    time.sleep(0.05)
+            fe.wine_start({'Name': 'Toki'}, argv, str(cfg))
+            self.assertEqual((fe.overlay, fe.ov['title']), ('unpack', 'DOWNLOADING WINE'))
+            finish()
+            fe.unpack_tick()
+            self.assertEqual((fe.overlay, opened, fe.said), (None, [argv], []))
+            self.assertIsNone(fm.missing_wine(argv))
+            # Sem internet: o aviso, e o jogo nao abre (abriria na janela de erro do PortProton).
+            mark.unlink()
+            tool.write_text('#!/bin/sh\ncase $1 in\n  wine-needed) exit 0 ;;\n'
+                            '  wine-fetch) echo "@fail Downloading WINE_LG_11-1|no network: WINE_LG_11-1 was not downloaded"; exit 1 ;;\n'
+                            'esac\n')
+            opened.clear()
+            fe.wine_start({'Name': 'Toki'}, argv, str(cfg))
+            finish()
+            fe.unpack_tick()
+            self.assertEqual((opened, fe.said), ([], ['NO INTERNET: THE GAME NEEDS ITS WINE']))
+
     def test_wine_staging_from_winehq_in_place_of_wine(self):
         branch = EXTRAS.split('\n    wine-staging)\n')[1].split(';;')[0]
         # A chave da WineHQ fixada (a impressao digital D43F...672F), o

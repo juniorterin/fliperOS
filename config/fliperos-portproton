@@ -9,6 +9,8 @@
 #                                              e o primeiro download (~3 GB)
 #   fliperos-portproton versions               "VALOR|rotulo" de cada Wine
 #   fliperos-portproton edit-db EXE VAR=VALOR  grava o EXE.ppdb
+#   fliperos-portproton wine-needed EXE        status 0: o Wine do EXE ainda nao foi baixado
+#   fliperos-portproton fetch-wine EXE [--progress]  baixa o Wine do EXE (com rede)
 #   fliperos-portproton run EXE                abre o jogo (no X dele)
 #   fliperos-portproton gui [EXE]              a janela do PortProton (desktop)
 #
@@ -212,6 +214,106 @@ cmd_edit_db() {
   return 0
 }
 
+# O Wine de cada .exe (PW_WINE_USE): o do EXE.ppdb; sem ele, o que o
+# PortProton escolheria na primeira vez (o portwine_db pelo nome do .exe, o
+# WINE_LG de um instalador, o padrao do data/scripts/var). PROTON_LG e WINE_LG
+# sao apelidos das versoes do var. O PortProton baixa o que falta ao abrir o
+# jogo, mas o jogo roda num sandbox sem rede (o fliperos-customgame): sem
+# isto, a janela "Error: failed to fetch metadata" (visto num gabinete em
+# 2026-12-16, um .ppdb com WINE_LG e so o Proton baixado). Por isso o Wine
+# vem antes, aqui, no sandbox do PortProton (o com rede).
+pp_var() {
+  sed -n "s/^export $1=\"\\([^\"]*\\)\".*/\\1/p" "$PP/data/scripts/var" 2> /dev/null | tail -n 1
+}
+
+wine_of() {
+  local exe=$1 wine="" db name
+  [[ -f $exe.ppdb ]] && wine=$(sed -n 's/^export PW_WINE_USE="\([^"]*\)".*/\1/p' "$exe.ppdb" | tail -n 1)
+  if [[ -z $wine ]]; then
+    name=$(basename -- "$exe")
+    db=$(grep -ilF -- "#$name" "$PP/data/scripts/portwine_db"/* 2> /dev/null | head -n 1)
+    [[ -n $db ]] && wine=$(sed -n 's/^export PW_WINE_USE="\([^"]*\)".*/\1/p' "$db" | tail -n 1)
+    [[ -z $wine && ${name,,} =~ (setup|install|\.msi$) ]] && wine=WINE_LG
+    [[ -z $wine ]] && wine=$(pp_var PW_WINE_USE)
+  fi
+  case $wine in
+    PROTON_LG) wine=$(pp_var PW_PROTON_LG_VER) ;;
+    WINE_LG | WINE_*_LG) wine=$(pp_var PW_WINE_LG_VER) ;;
+  esac
+  printf '%s\n' "$wine"
+}
+
+cmd_wine_needed() {
+  local exe=${1:-} wine
+  [[ -f $exe ]] && cmd_check || return 1
+  wine=$(wine_of "$exe")
+  [[ -n $wine && $wine != USE_SYSTEM_WINE && ! -d $PP/data/dist/$wine ]]
+}
+
+cmd_fetch_wine() {
+  local exe=${1:-} wine tmp dummy
+  step="Downloading Wine"
+  [[ -f $exe ]] || fail "no such .exe: $exe"
+  cmd_check || fail "PortProton is not installed"
+  cmd_wine_needed "$exe" || { say 100 "Wine ready"; return 0; }
+  wine=$(wine_of "$exe")
+  say 2 "Downloading $wine"
+  # Como o primeiro download do install: um .exe vazio com o Wine do jogo; o
+  # --launch dele baixa o Wine (o jogo vazio nao abre, so existe para isso).
+  tmp=$(mktemp -d) || fail "no temporary folder"
+  chmod 755 "$tmp"
+  dummy=$tmp/fliperos-wine.exe
+  printf 'MZ' > "$dummy"
+  chmod 644 "$dummy"
+  SANDBOX_RW=("$tmp")
+  watch_dist 2 97 &
+  local watcher=$!
+  headless timeout 1200 bash "$START" cli --edit-db "$dummy" "PW_WINE_USE=$wine" >&2
+  # Baixado e extraido, o PortProton segue abrindo o .exe vazio no Wine novo, e
+  # ali fica (visto no gabinete: mais de 8 min). O Wine esta pronto quando a
+  # pasta dele existe e o arquivo baixado ja saiu do data/tmp (ele o apaga
+  # depois de extrair): o sandbox desse --launch e fechado entao.
+  headless timeout 1800 bash "$START" cli --launch "$dummy" >&2 &
+  local launch=$!
+  while kill -0 "$launch" 2> /dev/null; do
+    if [[ -d $PP/data/dist/$wine ]] && ! compgen -G "$PP/data/tmp/*.tar*" > /dev/null; then
+      pkill -TERM -f "fliperos-sandbox .*--rw $tmp " 2> /dev/null
+      break
+    fi
+    sleep 2
+  done
+  wait "$launch" 2> /dev/null
+  kill "$watcher" 2> /dev/null
+  wait "$watcher" 2> /dev/null
+  rm -rf "$tmp"
+  if [[ ! -d $PP/data/dist/$wine ]]; then
+    curl -sf --connect-timeout 5 --max-time 10 -o /dev/null https://github.com ||
+      fail "no network: $wine was not downloaded"
+    fail "PortProton did not download $wine (details in the log)"
+  fi
+  say 100 "$wine ready"
+}
+
+# watch_dist INICIO FIM: o que entrou em ~/PortProton/data (um Wine tem
+# ~0,5 GB baixado e extraido) como @step.
+watch_dist() {
+  local start=$1 end=$2 base kb pct last=""
+  base=$(du -sk "$PP/data" 2> /dev/null | cut -f1)
+  while sleep 2; do
+    kb=$(du -sk "$PP/data" 2> /dev/null | cut -f1)
+    kb=$((${kb:-0} - ${base:-0}))
+    ((kb < 0)) && kb=0
+    pct=$((start + (end - start) * kb / 900000))
+    ((pct > end)) && pct=$end
+    # O arquivo baixado sai depois de extraido e a pasta encolhe: a barra nao volta.
+    [[ -n $last ]] && ((pct < last)) && pct=$last
+    if ((progress)) && [[ $pct != "$last" ]]; then
+      printf '@step %s %s\n' "$pct" "$step"
+      last=$pct
+    fi
+  done
+}
+
 cmd_run() {
   local exe=${1:-}
   [[ -f $exe ]] || fail "no such .exe: $exe"
@@ -254,10 +356,12 @@ case ${1:-} in
   install) cmd_install ;;
   versions) cmd_versions ;;
   edit-db) shift; cmd_edit_db "$@" ;;
+  wine-needed) shift; cmd_wine_needed "$@" ;;
+  fetch-wine) shift; cmd_fetch_wine "$@" ;;
   run) shift; cmd_run "$@" ;;
   gui) shift; cmd_gui "$@" ;;
   *)
-    sed -n '7,12p' "$0" | sed 's/^# *//' >&2
+    sed -n '7,15p' "$0" | sed 's/^# *//' >&2
     exit 1
     ;;
 esac

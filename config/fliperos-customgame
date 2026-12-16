@@ -2150,6 +2150,60 @@ def end_leftovers(grace=LEFTOVER_GRACE, kill_wait=LEFTOVER_KILL_WAIT):
     return len(first)
 
 
+def portproton_exe(cfg_path):
+    """O .exe de um jogo do Windows que abre pelo PortProton e o fliperos-portproton; senao (None, None)."""
+    try:
+        cfg = read_cfg(cfg_path)
+    except OSError:
+        return None, None
+    if cfg.get("platform") != "windows":
+        return None, None
+    exe = os.path.join(cfg.get("folder", ""), *cfg.get("exe", "").split("/"))
+    argv = windows_command(exe, cfg.get("runner", ""))
+    if not argv or os.path.basename(argv[0]) != "fliperos-portproton":
+        return None, None
+    return exe, argv[0]
+
+
+def cmd_wine_needed(args):
+    """Status 0: o jogo abre pelo PortProton e o Wine dele ainda nao foi baixado (o frontend o
+    baixa antes, com a barra: o jogo roda num sandbox sem rede)."""
+    exe, tool = portproton_exe(os.path.abspath(args.cfg))
+    if not exe:
+        return 1
+    try:
+        return subprocess.run([tool, "wine-needed", exe], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=30).returncode
+    except (OSError, subprocess.SubprocessError):
+        return 1
+
+
+def cmd_wine_fetch(args):
+    """Baixa o Wine do jogo (fliperos-portproton fetch-wine), com --progress os eventos."""
+    exe, tool = portproton_exe(os.path.abspath(args.cfg))
+    if not exe:
+        return 0
+    return subprocess.run([tool, "fetch-wine", exe] + (["--progress"] if args.bar else []),
+                          stdin=subprocess.DEVNULL).returncode
+
+
+def portproton_wine(argv, exe):
+    """Antes do sandbox (sem rede), o Wine do .exe que ainda nao foi baixado: pelo frontend ja
+    veio com a barra (wine-fetch); aberto por outro caminho (o painel, outro frontend), aqui,
+    sem barra. False: nao veio."""
+    if not argv or os.path.basename(argv[0]) != "fliperos-portproton":
+        return True
+    try:
+        if subprocess.run([argv[0], "wine-needed", exe], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, timeout=30).returncode:
+            return True
+        print("fliperos-customgame: %s: downloading its Wine before the game" % os.path.basename(exe), file=sys.stderr)
+        return subprocess.run([argv[0], "fetch-wine", exe], stdin=subprocess.DEVNULL, stdout=sys.stderr,
+                              timeout=3600).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def cmd_run(args):
     path = os.path.abspath(args.cfg)
     try:
@@ -2172,6 +2226,10 @@ def cmd_run(args):
             argv, cwd = windows_command(exe, cfg.get("runner", "")), os.path.dirname(exe)
             if not argv:
                 print("fliperos-customgame: neither PortProton nor Wine nor Wine Staging is installed", file=sys.stderr)
+                return 1
+            if not portproton_wine(argv, exe):
+                print("fliperos-customgame: the Wine of %s was not downloaded (no network?): it does not open"
+                      % exe, file=sys.stderr)
                 return 1
             portproton_renderer(argv, exe)
             wine_crop_registry(argv, exe)
@@ -2309,6 +2367,11 @@ def main():
     s.add_argument("--name", required=True)
     s = sub.add_parser("run")
     s.add_argument("cfg")
+    s = sub.add_parser("wine-needed")
+    s.add_argument("cfg")
+    s = sub.add_parser("wine-fetch")
+    s.add_argument("cfg")
+    s.add_argument("--progress", action="store_true", dest="bar")
     args = p.parse_args()
     for name in ("progress",):
         value = getattr(args, name, None)
@@ -2316,7 +2379,8 @@ def main():
             p.error("--progress takes no value or START END")
     return {"inspect": cmd_inspect, "pending": cmd_pending, "install": cmd_install, "pack": cmd_pack,
             "add": cmd_add, "media": cmd_media, "scan": cmd_scan, "found": cmd_found, "packages": cmd_packages,
-            "parts": cmd_parts, "join": cmd_join, "stamp": cmd_stamp, "synced": cmd_synced, "run": cmd_run}[args.cmd](args)
+            "parts": cmd_parts, "join": cmd_join, "stamp": cmd_stamp, "synced": cmd_synced, "run": cmd_run, "wine-needed": cmd_wine_needed,
+            "wine-fetch": cmd_wine_fetch}[args.cmd](args)
 
 
 if __name__ == "__main__":
