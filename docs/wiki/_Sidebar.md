@@ -102,6 +102,7 @@
 - [Linked cabinets](Linked-cabinets.md)
   - [Party and net play](Net-play.md)
   - [Matchmaker (online)](Matchmaker.md)
+  - [Online connection](Online-connection.md)
 
 **For developers**
 

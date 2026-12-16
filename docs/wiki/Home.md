@@ -134,6 +134,7 @@ The Setup is **`fliperos-setup`**, written in Bash: a graphical carousel on the 
 | [Linked cabinets](Linked-cabinets.md) | The games that link several machines (Daytona, the Tournament Battle, Scud Race and more): cabinets, players, screens, master and slave, each emulator |
 | [Party and net play](Net-play.md) | More players than one cabinet's controls: RetroArch net play, Flycast GGPO, GroovyMAME lockstep, Dolphin |
 | [Matchmaker](Matchmaker.md) | Online play: duel cards, open parties, GroovyMAME rollback, Flycast GGPO with Dreamcast, the game copied from the other cabinet, FairPlay |
+| [Online connection](Online-connection.md) | A direct path more often: CGNAT, IPv6 on the router, UDP port 51888, cable |
 
 ## For developers
 
