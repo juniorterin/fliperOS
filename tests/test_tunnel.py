@@ -251,6 +251,27 @@ class RelayTests(unittest.TestCase):
                                   [(fenat.A_PEER, fenat.xor_addr("104.30.147.180", 61756)), (fenat.A_DATA, b"early")]))
         self.assertEqual(wg.recvfrom(100)[0], b"early")
 
+    def test_a_probe_is_answered_and_timed_never_given_to_wireguard(self):
+        r, wg = self.relay()
+        r.add_peer(("104.30.147.180", 61756))
+        clock = [10.0]
+        r.clock = lambda: clock[0]
+        self.assertTrue(r.probe(("104.30.147.180", 61756)))
+        sent = r.turn.sock.sent[-1]
+        self.assertEqual(sent[:2], struct.pack("!H", 0x4000))
+        _, kind, n = fenat.PROBE_PACKET.unpack(sent[4:])
+        self.assertEqual(kind, b"q")
+        # The other side's ask: answered through the same channel.
+        r.from_turn(struct.pack("!HH", 0x4000, fenat.PROBE_PACKET.size) + fenat.PROBE_PACKET.pack(fenat.PROBE, b"q", 7))
+        self.assertEqual(fenat.PROBE_PACKET.unpack(r.turn.sock.sent[-1][4:])[1:], (b"a", 7))
+        # Our answer comes back 75 ms later: timed.
+        clock[0] += 0.075
+        r.from_turn(struct.pack("!HH", 0x4000, fenat.PROBE_PACKET.size) + fenat.PROBE_PACKET.pack(fenat.PROBE, b"a", n))
+        self.assertEqual([round(x) for x in r.probe_rtts(("104.30.147.180", 61756))], [75])
+        wg.settimeout(0.2)
+        self.assertRaises(socket.timeout, wg.recvfrom, 100)             # WireGuard saw none of it
+        self.assertFalse(r.probe(("1.2.3.4", 5)))                       # no channel to that one
+
     def test_the_rate_limit(self):
         r, _ = self.relay(rate=100)
         r.add_peer(("104.30.147.180", 61756))
@@ -303,6 +324,7 @@ class World:
         self.helpers = {}
         self.wall = 1000.0
         self.linked = set()
+        self.bytes = 0              # what went through the tunnels (rx), to see a file passing
 
     def link_up(self, a, b):
         pa, pb = self.helpers[a].peers.get(self.helpers[b].key), self.helpers[b].peers.get(self.helpers[a].key)
@@ -334,6 +356,17 @@ class FakeHelper:
         self.calls.append(("keep",))
         self.peers[key]["quiet"] = False
 
+    def endpoint(self, key, endpoint):
+        # The tunnel's packets now go through the relay: the other WireGuard
+        # follows them (roaming) to its own relay port.
+        self.calls.append(("endpoint", endpoint))
+        self.peers[key]["endpoint"] = endpoint
+        if endpoint.startswith("127.0.0.1:"):
+            other = self.world.helpers[next(n for n in self.world.helpers if n != self.name)]
+            for p in other.peers.values():
+                p["endpoint"] = "127.0.0.1:59999"
+            self.world.linked.add("relay")
+
     def remove(self, key):
         self.peers.pop(key, None)
 
@@ -343,7 +376,7 @@ class FakeHelper:
         for key, p in self.peers.items():
             up = self.world.link_up(self.name, other)
             out.append({"key": key, "endpoint": p["endpoint"], "handshake": int(self.world.wall) if up else 0,
-                        "rx": 0, "tx": 0})
+                        "rx": self.world.bytes, "tx": 0})
         return out
 
     def down(self):
@@ -352,12 +385,21 @@ class FakeHelper:
 
 class FakeRelay:
     count = 0
+    rtt = 75                        # ms of a probe through the relay (the race)
 
     def __init__(self, ice, port):
         FakeRelay.count += 1
         self.relayed = ("104.30.146.%d" % FakeRelay.count, 40000)
         self.carried = 0
         self.ports = {}
+        self.probed = {}
+
+    def probe(self, addr):
+        self.probed.setdefault(tuple(addr), []).append(FakeRelay.rtt)
+        return True
+
+    def probe_rtts(self, addr):
+        return list(self.probed.get(tuple(addr), []))
 
     def open(self):
         return self.relayed
@@ -458,6 +500,69 @@ class TunnelStateTests(unittest.TestCase):
         b_relay = [c for c in self.b.helper.calls if c[0] == "peer" and c[1] and c[1].startswith("127.")]
         self.assertEqual((a_relay[-1][2], b_relay[-1][2]), (False, True))   # .1 starts, .2 answers
         self.assertIn(("keep",), self.b.helper.calls)                    # then the quiet one keeps it alive
+
+    # -- The race: a slow direct way against the relay --
+    def slow_direct(self, ms=280, relay_ms=75):
+        FakeRelay.rtt = relay_ms
+        self.addCleanup(setattr, FakeRelay, "rtt", 75)
+        self.make(lambda ep: not ep.startswith("127."))
+        self.run_for(1)
+        self.assertEqual((self.path(self.a), self.path(self.b)), ("direct", "direct"))
+        for t in (self.a, self.b):
+            for p in t.peers.values():
+                p["rtts"] = [ms] * 3                     # what the echo inside the tunnel measured
+
+    def turn_asked(self):
+        return [w for w, m in self.outbox if m["t"] == "turn" and m.get("op") != "used"]
+
+    def test_a_slow_direct_way_loses_to_a_faster_relay(self):
+        self.slow_direct()
+        self.run_for(0.5, step=0.25)
+        self.assertIsNone(self.a.worst_rtt())                            # racing: the host waits
+        self.run_for(fetunnel.RACE_TIME)
+        pa = self.a.peers[2]
+        self.assertEqual((pa["race"], pa["prefer_relay"], pa["relay_ms"]), ("done", True, 75))
+        self.assertEqual(self.a.worst_rtt(), 75)                         # the plan's delay is the relay's
+        self.assertTrue(self.a.direct("10.207.0.2"))                     # not switched yet (just linked)
+        self.run_for(fetunnel.SWITCH_AFTER)
+        self.assertEqual((self.path(self.a), self.path(self.b)), ("relay", "relay"))
+        self.assertEqual(self.a.snapshot()["peers"][0]["via"], "race")
+        self.assertIn(("endpoint", "127.0.0.1:%d" % pa["relay_port"]), self.a.helper.calls)
+        self.assertNotIn("endpoint", [c[0] for c in self.b.helper.calls])   # .2 followed by roaming
+        self.assertFalse(self.a.direct("10.207.0.2"))                    # and no ROM through it
+
+    def test_a_slow_relay_leaves_the_direct_way(self):
+        self.slow_direct(ms=280, relay_ms=260)
+        self.run_for(fetunnel.RACE_TIME + fetunnel.SWITCH_AFTER + 1)
+        self.assertEqual(self.a.peers[2]["race"], "done")
+        self.assertFalse(self.a.peers[2]["prefer_relay"])
+        self.assertEqual((self.path(self.a), self.path(self.b)), ("direct", "direct"))
+        self.assertEqual(self.a.worst_rtt(), 280)
+
+    def test_a_fast_direct_way_does_not_race(self):
+        self.slow_direct(ms=40)
+        self.run_for(3)
+        self.assertEqual(self.turn_asked(), [])
+        self.assertIsNone(self.a.peers[2].get("race"))
+        self.assertEqual(self.a.worst_rtt(), 40)
+
+    def test_the_switch_waits_while_a_file_passes(self):
+        self.slow_direct()
+        self.run_for(fetunnel.RACE_TIME + fetunnel.SWITCH_AFTER, step=0.5)
+        # (reset and run again with a ROM copy going on)
+        self.slow_direct()
+        for _ in range(int((fetunnel.RACE_TIME + fetunnel.SWITCH_AFTER) / 0.5)):
+            self.world.bytes += 2 * 1024 * 1024 // 2     # 2 MB/s at steps of 0.5 s
+            self.run_for(0.5)
+        self.assertEqual(self.path(self.a), "direct")
+        self.run_for(fetunnel.QUIET + 1)                 # the copy is over
+        self.assertEqual((self.path(self.a), self.path(self.b)), ("relay", "relay"))
+
+    def test_no_relay_credentials_keeps_the_slow_direct_way(self):
+        self.slow_direct()
+        self.run_for(fetunnel.RACE_TIME + fetunnel.SWITCH_AFTER, turn_error="cap")
+        self.assertEqual((self.path(self.a), self.path(self.b)), ("direct", "direct"))
+        self.assertEqual(self.a.worst_rtt(), 280)
 
     def test_relay_only_never_shows_an_address(self):
         self.make(lambda ep: not ep.startswith("127."))

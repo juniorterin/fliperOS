@@ -21,7 +21,7 @@ import fenat
 import feportmap
 import fetunnel
 
-RTT_WAIT = 5.0          # o anfitriao espera o ping do tunel ate isso antes de comecar
+RTT_WAIT = 8.0          # o anfitriao espera o ping do tunel ate isso antes de comecar (a corrida do relay cabe)
 RTT_DEFAULT = 100       # sem ping nenhum medido, o atraso e o de 100 ms
 # Sem caminho direto e sem o relay (o servidor sem credenciais, o teto do mes):
 # abrir a porta no roteador costuma resolver.

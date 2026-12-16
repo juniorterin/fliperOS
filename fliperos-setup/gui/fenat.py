@@ -39,6 +39,8 @@ PERMISSION_EVERY = 240      # permissions last 300 s, channels 600 s: renewed be
 FIRST_CHANNEL = 0x4000
 RATE = 256 * 1024           # bytes a second one peer may push through the relay
 NAT_KEEPALIVE = 15          # seconds: something to the TURN server, so the home router keeps the way open
+PROBE = b"FPRB"             # a ping through the relay (the tunnel's race): answered here, never given to WireGuard
+PROBE_PACKET = struct.Struct("!4s1sI")      # magic, q (ask) or a (answer), number
 
 
 class StunError(Exception):
@@ -343,6 +345,8 @@ class Relay:
         self.thread = None
         self.refreshed = self.permitted = self.poked = clock()
         self.wake_r, self.wake_w = socket.socketpair()
+        self.probes = {}            # a peer's relayed (ip, port) -> {"sent": {n: when}, "rtts": [ms], "n"}
+        self.probe_lock = threading.Lock()
 
     @property
     def relayed(self):
@@ -452,11 +456,58 @@ class Relay:
                             pass
             self.keep()
 
+    # -- The race: how long the way through the relay takes, while the tunnel
+    # still goes direct (the probe goes and comes back through both
+    # allocations, as the game's packets would) --
+    def probe(self, addr):
+        """One ping to the peer of that relayed address, through the relay."""
+        addr = tuple(addr)
+        peer = next((p for p in self.peers.values() if p["addr"] == addr), None)
+        if peer is None:
+            return False
+        with self.probe_lock:
+            st = self.probes.setdefault(addr, {"sent": {}, "rtts": [], "n": 0})
+            st["n"] += 1
+            st["sent"][st["n"]] = self.clock()
+            for old in [k for k in st["sent"] if k < st["n"] - 32]:
+                del st["sent"][old]
+            n = st["n"]
+        return self._send_channel(peer, PROBE_PACKET.pack(PROBE, b"q", n))
+
+    def probe_rtts(self, addr):
+        """The probe answers so far (ms) of that peer."""
+        with self.probe_lock:
+            return list((self.probes.get(tuple(addr)) or {}).get("rtts") or [])
+
+    def _send_channel(self, peer, payload):
+        try:
+            self.turn.sock.send(struct.pack("!HH", peer["channel"], len(payload)) + payload)
+            return True
+        except OSError:
+            return False
+
+    def _probe_in(self, peer, payload):
+        """A probe from the other side (answered) or the answer to ours (timed)."""
+        if len(payload) != PROBE_PACKET.size:
+            return
+        _, kind, n = PROBE_PACKET.unpack(payload)
+        if kind == b"q":
+            self._send_channel(peer, PROBE_PACKET.pack(PROBE, b"a", n))
+        elif kind == b"a":
+            with self.probe_lock:
+                st = self.probes.get(peer["addr"])
+                at = st["sent"].pop(n, None) if st else None
+                if at is not None:
+                    st["rtts"] = st["rtts"][-15:] + [(self.clock() - at) * 1000]
+
     def from_turn(self, data):
         if len(data) >= 4 and 0x40 <= data[0] <= 0x7F:          # ChannelData
             channel, n = struct.unpack("!HH", data[:4])
             peer = self.peers.get(channel)
             self.counts["channel_in"] += 1
+            if peer is not None and data[4:8] == PROBE:
+                self._probe_in(peer, data[4:4 + n])
+                return
             if peer is not None:
                 self.carried += n
                 try:
@@ -474,6 +525,9 @@ class Relay:
             src = read_addr(attrs[A_PEER][0], tid)
             peer = next((p for p in self.peers.values() if p["addr"] == src), None)
             self.counts["data_in"] += 1
+            if peer is not None and attrs[A_DATA][0][:4] == PROBE:
+                self._probe_in(peer, attrs[A_DATA][0])
+                return
             if peer is not None:
                 payload = attrs[A_DATA][0]
                 self.carried += len(payload)

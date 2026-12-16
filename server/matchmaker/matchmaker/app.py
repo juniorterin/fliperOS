@@ -177,7 +177,7 @@ NETSTATS_WINDOW = 3600.0      # ... in this many seconds
 NET_NUMBERS = ("frames", "waits", "waited_ms", "worst_ms", "hitches", "rtt_med", "rtt_max", "delay",
                "resends", "rollbacks", "resim", "deepest")
 NET_PATHS = ("direct", "relay")
-NET_VIAS = ("lan", "v6", "map", "stun")
+NET_VIAS = ("lan", "v6", "map", "stun", "race")       # race: o relay ganhou do direto lento (fetunnel)
 
 
 def _number(v, most=1e9):

@@ -21,6 +21,15 @@
 #    propria alocacao, e o WireGuard passa a mandar para 127.0.0.1 (o
 #    repassador local). Pelo relay passam so os controles: direct() diz ao
 #    servidor de arquivos da party que nao mande ROM nenhuma por ele.
+# 5. A corrida: um caminho direto lento (mais de SLOW ms) nao e o melhor por
+#    ser direto. A rota de casa a casa pode dar a volta pelos EUA (Claro ate o
+#    Chile: Atlanta, ~280 ms), enquanto pelo relay da Cloudflare (o PoP de
+#    cada um fica a poucos ms, e entre os PoPs vai o backbone deles) da
+#    ~75 ms. Entao os dois abrem o relay tambem e medem o ping por ele
+#    (fenat.Relay.probe, que o WireGuard nao ve). Se o relay ganha com folga,
+#    o lado de endereco menor troca o endpoint do WireGuard para o relay; o
+#    WireGuard do outro lado segue sozinho (roaming). So quando nao ha ROM
+#    passando (os bytes do tunel): ROM nenhuma vai pelo relay.
 #
 # A parte root (a interface, a chave, os peers) e o config/fliperos-online-tunnel,
 # pelo sudo sem senha. Tudo aqui roda numa linha de fundo: o Matchmaker so
@@ -47,6 +56,15 @@ RESEND = 3.0            # sem a chave do outro ate la, o meu sinal vai de novo (
 ECHO_PORT = 55498       # o ping de dentro do tunel (cada gabinete responde no endereco dele)
 PING_EVERY = 1.0
 PING_KEEP = 5           # o ping de um par: a mediana das ultimas
+SLOW = 120              # ms: um direto mais lento que isso corre contra o relay
+RACE_SAMPLES = 5        # pings pelo relay para decidir
+RACE_TIME = 6.0         # s: a corrida acaba ate la, com o que tiver
+RACE_EVERY = 0.2        # s entre os pings da corrida
+RACE_GAIN = 30          # ms: o relay so ganha se for pelo menos isso mais rapido
+RACE_RATIO = 0.8        # e no maximo 80% do direto
+BUSY = 100 * 1024       # bytes/s no tunel: arquivo passando (os controles sao poucos KB/s); a troca espera
+QUIET = 3.0             # s sem arquivo passando antes da troca
+SWITCH_AFTER = 10.0     # s de direto antes da troca (a copia da ROM de quem entra comeca nesse tempo)
 KEY = re.compile(r"^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw480]=$")
 
 
@@ -196,7 +214,7 @@ class Tunnel:
         with self.lock:
             return {"status": self.status, "error": self.error, "addr": self.addr, "relay_error": self.relay_error,
                     "peers": [dict({k: p.get(k) for k in ("id", "nick", "tag", "addr", "path", "endpoint", "via")},
-                                   rtt=median(p.get("rtts")))
+                                   rtt=peer_rtt(p))
                               for p in self.peers.values()]}
 
     def direct(self, ip):
@@ -266,7 +284,7 @@ class Tunnel:
     def worst_rtt(self):
         """O ping (ms) do pior par ligado, ou None sem nenhum medido."""
         with self.lock:
-            rtts = [median(p.get("rtts")) for p in self.peers.values() if p.get("path") in ("direct", "relay")]
+            rtts = [peer_rtt(p) for p in self.peers.values() if p.get("path") in ("direct", "relay")]
         rtts = [r for r in rtts if r is not None]
         return max(rtts) if rtts else None
 
@@ -436,6 +454,8 @@ class Tunnel:
             peer["relay_port"] = self.relay.add_peer(tuple(peer["relay"]))
         if not peer.get("relay_port") or peer.get("relay_set"):
             return
+        if peer.get("path") == "direct":
+            return      # a corrida (ou a do outro lado): o relay so e medido; quem troca e race()
         # Um peer novo (o handshake sai na hora), mas so de um lado: dois
         # handshakes que se cruzam no relay se anulam. O de endereco maior se
         # prepara quieto (so responde) e avisa (relay_ready); so entao o de
@@ -487,23 +507,100 @@ class Tunnel:
             alive = row.get("handshake", 0) and wall - row["handshake"] < STALE
             if alive:
                 ep = row.get("endpoint") or ""
-                p["path"] = "relay" if ep.startswith("127.0.0.1:") else "direct"
+                path = "relay" if ep.startswith("127.0.0.1:") else "direct"
+                if p["path"] in ("direct", "relay") and path != p["path"]:
+                    p["rtts"] = []                       # outro caminho (a troca da corrida): mede de novo
+                    if path == "relay":
+                        p["via"] = "race"
+                p["path"] = path
+                if p.get("up_at") is None:
+                    p["up_at"] = now
                 p["endpoint"] = ep
                 if p.get("quiet"):
                     p["quiet"] = False
                     self.helper.keep(p["key"])
+                moved = (row.get("rx") or 0) + (row.get("tx") or 0)
+                last = p.get("moved")
+                p["bps"] = (moved - last[0]) / max(0.01, now - last[1]) if last else 0
+                p["moved"] = (moved, now)
+                if p["bps"] >= BUSY:
+                    p["busy_at"] = now
+                if self.race(p, now):
+                    pending = True
                 continue
             pending = True
             if p["path"] in ("direct", "relay"):
                 p["path"] = None                         # caiu: volta a procurar
                 p["relay_set"] = p["relay_ready"] = False
+                p["race"] = p["prefer_relay"] = p["up_at"] = None   # e corre de novo, se o novo direto for lento
                 p["todo"] = [] if self.relay_only else candidates(self.mine, p["cands"])
                 p["since"] = None
                 self.next_candidate(p)
             elif p["path"] is None and p["since"] is not None and now - p["since"] >= TRY_DIRECT:
                 self.next_candidate(p)
         self.changed.set()
-        self.next_check = now + (CHECK if pending else CHECK_IDLE)
+        racing = any(p.get("race") in ("asking", "probing") for p in peers)
+        self.next_check = now + (RACE_EVERY if racing else CHECK if pending else CHECK_IDLE)
+
+    def race(self, p, now):
+        """A corrida de um par ligado: direto lento contra o relay (passo 5 do
+        alto). True enquanto ha o que fazer (o check volta logo)."""
+        if self.relay_only:
+            return False
+        race = p.get("race")
+        if race is None:
+            direct_ms = median(p.get("rtts")) if len(p.get("rtts") or []) >= 3 else None
+            if p["path"] != "direct" or direct_ms is None or direct_ms <= SLOW:
+                return False
+            p.update(race="asking", race_at=now, direct_ms=direct_ms, relay_ms=None, prefer_relay=None)
+            self.log("race", p["id"], "direct", direct_ms)
+            self.want_relay(p)
+            self.changed.set()
+            return True
+        if race in ("asking", "probing"):
+            if self.relay is not None and self.relay_error is None and not p.get("relay_sent"):
+                self.want_relay(p)
+            got = self.relay.probe_rtts(p["relay"]) if self.relay is not None and p.get("relay") else []
+            if len(got) >= RACE_SAMPLES or now - p["race_at"] >= RACE_TIME or self.relay_error is not None:
+                relay_ms = median(got)
+                p["relay_ms"] = relay_ms
+                p["prefer_relay"] = relay_ms is not None and relay_ms <= p["direct_ms"] - RACE_GAIN \
+                    and relay_ms <= p["direct_ms"] * RACE_RATIO
+                p["race"] = "done"
+                self.log("race over", p["id"], "direct", p["direct_ms"], "relay", relay_ms,
+                         "relay wins" if p["prefer_relay"] else "direct stays")
+                self.changed.set()
+                return bool(p["prefer_relay"])
+            if p.get("relay_port") and now - p.get("probe_at", -1) >= RACE_EVERY:
+                p["race"], p["probe_at"] = "probing", now
+                self.relay.probe(p["relay"])
+            return True
+        if race == "done" and p.get("prefer_relay") and p["path"] == "direct":
+            # Quem troca e o de endereco menor (o outro segue pelo roaming do
+            # WireGuard): os dois decidindo, um voltaria o outro.
+            if ipaddress.ip_address(self.addr) > ipaddress.ip_address(p["addr"]):
+                return False
+            up_at = p.get("up_at")
+            if up_at is None or now - up_at < SWITCH_AFTER or now - p.get("busy_at", -QUIET) < QUIET:
+                return True                              # recem ligado, ou arquivo passando: troca depois
+            ep = "127.0.0.1:%d" % p["relay_port"]
+            self.log("race switch", p["id"], ep)
+            self.helper.endpoint(p["key"], ep)
+            p["endpoint"], p["path"], p["via"], p["rtts"] = ep, "relay", "race", []
+            p["relay_set"] = True
+            self.changed.set()
+        return False
+
+
+def peer_rtt(p):
+    """O ping de um par para a party (o atraso do plano sai dele): None
+    enquanto corre (o anfitriao espera), o do relay que ganhou enquanto a
+    troca espera um arquivo acabar, senao o medido no tunel."""
+    if p.get("race") in ("asking", "probing"):
+        return None
+    if p.get("prefer_relay") and p.get("path") == "direct" and p.get("relay_ms") is not None:
+        return round(p["relay_ms"])
+    return median(p.get("rtts"))
 
 
 def median(values):
