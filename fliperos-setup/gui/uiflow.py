@@ -160,12 +160,23 @@ class Flow:
             self.nag()
             return
         core = f.missing_core(argv)
-        if core:
-            self.core_start(g, argv, core, media)
-            return
-        emulator = f.missing_emulator(argv)
-        if emulator:
-            self.emulator_start(g, argv, emulator, media)
+        emulator = None if core else f.missing_emulator(argv)
+        if core or emulator:
+            # O core do RetroArch ou o emulador que falta: pergunta antes de baixar (NO
+            # escolhido); YES instala com a barra e abre o jogo.
+            back = (self.overlay, self.ov)
+            title = (g or {}).get("Title") or (g or {}).get("Name") or ""
+
+            def install():
+                self.overlay, self.ov = back
+                if core:
+                    self.core_start(g, argv, core, media)
+                else:
+                    self.emulator_start(g, argv, emulator, media)
+            label = (f.core_label(core) + " (RetroArch)") if core else f.emulator_label(emulator)
+            self.ask("DOWNLOAD THE CORE?" if core else "INSTALL THE EMULATOR?",
+                     [label.upper(), ("TO PLAY " + title.upper()) if title else "TO PLAY THIS GAME",
+                      "IT IS DOWNLOADED FROM THE INTERNET"], install, back=back)
             return
         disc = f.missing_chihiro_image(argv)
         if disc:
@@ -363,12 +374,13 @@ class Flow:
         self.link_game = None
 
     # ── A confirmacao do FliperOS (o que um tema pede e nao tem volta) ──
-    def ask(self, title, lines, yes):
+    def ask(self, title, lines, yes, back=None):
         """Abre a pergunta SIM/NAO do FliperOS (NAO escolhido); yes() roda so
         com o botao 1 de verdade em SIM (as teclas das telas do FliperOS vem
-        do backend, nunca da pagina)."""
+        do backend, nunca da pagina). back: a tela que volta com o NAO (o
+        cartao do disco do drive); sem ele, nenhuma."""
         self.overlay = "confirm"
-        self.ov = {"title": title, "lines": list(lines), "sel": 1, "yes": yes}
+        self.ov = {"title": title, "lines": list(lines), "sel": 1, "yes": yes, "back": back}
         self.push(force=True)
 
     def confirm_act(self, a):
@@ -376,7 +388,7 @@ class Flow:
         if a in ("left", "right", "up", "down"):
             ov["sel"] ^= 1
         elif a == "b2" or (a == "b1" and ov["sel"] == 1):
-            self.overlay, self.ov = None, None
+            self.overlay, self.ov = ov.get("back") or (None, None)
         elif a == "b1":
             self.overlay, self.ov = None, None
             try:

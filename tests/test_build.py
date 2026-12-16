@@ -10664,6 +10664,93 @@ class FrontendDataTests(unittest.TestCase):
         self.assertIn('--emulator-ensure)', main)
         self.assertIn('emulators_ensure "$2"', main)
 
+    def test_missing_emulator_asks_before_installing(self):
+        # Os jogos de um emulador que nao esta aqui aparecem na lista; abrir um pergunta antes (NO escolhido):
+        # YES instala com a barra (emulator_start) e abre o jogo; NO e B2 voltam ao que estava aberto.
+        import types
+        fm = self.frontend_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            tool = Path(tmp) / 'fliperos-emulators'
+            tool.write_text('#!/bin/sh\n[ "$1" = list ] && echo "ppsspp|0|package|PPSSPP (Sony PlayStation Portable)"\n')
+            tool.chmod(0o755)
+            fm.EMULATORS_TOOL = str(tool)
+            self.assertEqual(fm.emulator_label('ppsspp'), 'PPSSPP (Sony PlayStation Portable)')
+            self.assertEqual(fm.emulator_label('other'), 'other')
+            started = []
+            fe = types.SimpleNamespace(overlay='mediaload', ov={'card': 1})
+            fe.emulator_start = lambda *a: started.append(a)
+            for name in ('emulator_ask', 'emulator_ask_act'):
+                setattr(fe, name, types.MethodType(getattr(fm.Frontend, name), fe))
+            g, argv = {'Name': 'Tekken 6.cso'}, ['/opt/fliperos/bin/fliperos-x11-run', 'fliperos-ppsspp', '/r/Tekken 6.cso']
+            fe.emulator_ask(g, argv, 'ppsspp', True)
+            self.assertEqual((fe.overlay, fe.ov['sel'], fe.ov['label']), ('emuask', 1, 'PPSSPP (SONY PLAYSTATION PORTABLE)'))
+        fe.emulator_ask_act('b1')                         # NO
+        self.assertEqual((fe.overlay, fe.ov, started), ('mediaload', {'card': 1}, []))
+        fe.emulator_ask(g, argv, 'ppsspp', True)
+        fe.emulator_ask_act('left')
+        fe.emulator_ask_act('b2')                         # B2 com YES marcado tambem desiste
+        self.assertEqual((fe.overlay, started), ('mediaload', []))
+        fe.emulator_ask(g, argv, 'ppsspp', True)
+        fe.emulator_ask_act('left')
+        fe.emulator_ask_act('b1')                         # YES
+        self.assertEqual(started, [(g, argv, 'ppsspp', True)])
+        self.assertEqual(fe.overlay, 'mediaload')
+        # Um core do RetroArch que falta: a mesma pergunta, "DOWNLOAD THE CORE?", com o corename do .info.
+        cores = []
+        fe.core_start = lambda *a: cores.append(a)
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'fbneo_libretro.info').write_text('display_name = "Arcade (FinalBurn Neo)"\ncorename = "FinalBurn Neo"\n')
+            fm.RA_INFO_DIR = tmp
+            self.assertEqual(fm.core_label('/cores/fbneo_libretro.so'), 'FinalBurn Neo')
+            self.assertEqual(fm.core_label('/cores/nada_libretro.so'), 'nada')
+            fe.emulator_ask(g, argv, '/cores/fbneo_libretro.so', False, core=True)
+        self.assertEqual((fe.ov['title'], fe.ov['label']), ('DOWNLOAD THE CORE?', 'FINALBURN NEO (RETROARCH)'))
+        fe.emulator_ask_act('left')
+        fe.emulator_ask_act('b1')
+        self.assertEqual((cores, len(started)), ([(g, argv, '/cores/fbneo_libretro.so', False)], 1))
+        # Os avisos de uma instalacao que falhou: sem internet e dito com todas as letras.
+        self.assertEqual(fm.emulator_failure('no network: could not reach the FliperOS package list'),
+                         'NO INTERNET: THE EMULATOR WAS NOT INSTALLED')
+        self.assertEqual(fm.emulator_failure('could not reach github.com (no network?)'),
+                         'NO INTERNET: THE EMULATOR WAS NOT INSTALLED')
+        self.assertEqual(fm.emulator_failure('PPSSPP is not published yet'), 'THIS EMULATOR IS NOT AVAILABLE YET')
+        self.assertEqual(fm.emulator_failure('not enough space'), 'NOT ENOUGH SPACE')
+        self.assertEqual(fm.emulator_failure(''), 'COULD NOT INSTALL THE EMULATOR')
+        # O launch do frontend classico e o das telas em HTML perguntam; o desenho e o som de alerta.
+        frontend = (ROOT / 'fliperos-setup/gui/fliperos-frontend').read_text()
+        launch = frontend.split('    def launch(self, argv=None, game=None, media=False):')[1].split('    def play(')[0]
+        self.assertIn('self.emulator_ask(g, argv, emulator, media)', launch)
+        self.assertIn('self.emulator_ask(g, argv, core, media, core=True)', launch)
+        self.assertNotIn('self.emulator_start(', launch)
+        self.assertNotIn('self.core_start(', launch)
+        self.assertIn('"emuask")', frontend.split('ALERT_OVERLAYS = ')[1].split('\n')[0])
+        self.assertIn('self.say(emulator_failure(error), 4)', frontend)
+        view = (ROOT / 'fliperos-setup/gui/feview.py').read_text()
+        self.assertIn('elif o == "emuask":\n            draw_emuask(fe, top, t)', view)
+        flow = (ROOT / 'fliperos-setup/gui/uiflow.py').read_text()
+        flow_launch = flow.split('    def launch(self, argv=None, game=None, media=False):')[1].split('\n    def ')[0]
+        self.assertIn('self.ask("DOWNLOAD THE CORE?" if core else "INSTALL THE EMULATOR?"', flow_launch)
+        self.assertIn('install, back=back)', flow_launch)
+
+    def test_the_package_install_tells_no_network_from_not_published(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / 'list').write_text('fliperos-odin\t1.0-1\t%s\tinstalled\n' % ('0' * 64))
+            env = dict(os.environ, FLIPEROS_EMULATORS_ROOT=str(tmp / 'root'), FLIPEROS_HOME=str(tmp / 'home'),
+                       FLIPEROS_PACKAGES_CACHE=str(tmp / 'cache'))
+
+            def install(url):
+                return subprocess.run(['bash', str(ROOT / 'config/fliperos-emulators'), 'install', 'ppsspp', '--progress'],
+                                      env=dict(env, FLIPEROS_PACKAGES_LIST_URL=url), capture_output=True, text=True,
+                                      timeout=60)
+            run = install('file://%s' % (tmp / 'missing-list'))
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('@fail PPSSPP (Sony PlayStation Portable)|no network', run.stdout)
+            run = install('file://%s' % (tmp / 'list'))
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('|PPSSPP (Sony PlayStation Portable) is not published yet', run.stdout)
+            self.assertNotIn('network', run.stdout)
+
     def test_core_fetch_installs_from_the_buildbot_zip(self):
         import zipfile
         with tempfile.TemporaryDirectory() as tmp:
@@ -38367,7 +38454,7 @@ class FesoundTests(unittest.TestCase):
         self.assertIn('"b2": "back"', frontend)
         self.assertIn('self.sfx.play_outside("open")', frontend)
         self.assertIn('self.sfx.play("close")', frontend)
-        self.assertIn('ALERT_OVERLAYS = ("exit", "delete", "storage")', frontend)
+        self.assertIn('ALERT_OVERLAYS = ("exit", "delete", "storage", "emuask")', frontend)
         self.assertIn('self.sfx_for(a)\n                r = self.act(a)', frontend)
         # O PLAY do menu do jogo toca so o "Open game" (o do launch), sem o Enter antes dele.
         self.assertIn('if tiles[self.ov["sel"] % len(tiles)]["kind"] == "play":\n                    return', frontend)

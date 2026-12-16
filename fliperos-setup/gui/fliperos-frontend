@@ -120,7 +120,7 @@ RADAR_FAVS_EVERY = 2.0
 # andando, entrar e voltar. O que abre uma pergunta toca o alerta.
 SOUND_OF = {"up": "move", "down": "move", "left": "move", "right": "move", "b3": "move", "b6": "move",
             "b1": "enter", "start": "enter", "tab": "enter", "b4": "enter", "b5": "enter", "b2": "back"}
-ALERT_OVERLAYS = ("exit", "delete", "storage")
+ALERT_OVERLAYS = ("exit", "delete", "storage", "emuask")
 # Mexer no volume do video de preview reabre o ffmpeg dele: so depois de
 # PREVIEW_SETTLE segundos sem mexer.
 PREVIEW_SETTLE = 0.6
@@ -295,6 +295,51 @@ def missing_emulator(argv, installed=None):
             except (OSError, subprocess.SubprocessError):
                 return True      # sem como saber: tenta abrir
     return None if installed(name) else name
+
+
+def emulator_label(name):
+    """O nome do emulador para a pergunta antes de instalar: a descricao da linha dele no
+    fliperos-emulators list ("PPSSPP (Sony PlayStation Portable)"); sem ela, o nome."""
+    try:
+        out = subprocess.run([EMULATORS_TOOL, "list"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    for line in out.splitlines():
+        fields = line.split("|")
+        if len(fields) > 3 and fields[0] == name and fields[3]:
+            return fields[3]
+    return name
+
+
+RA_INFO_DIR = os.environ.get("RA_INFO_DIR", "/opt/fliperos/retroarch/info")
+
+
+def core_label(core):
+    """O nome do core do RetroArch para a pergunta antes de baixar: o corename do .info dele
+    ("Snes9x"), senao o nome do arquivo (snes9x). core: o caminho do _libretro.so."""
+    name = os.path.basename(core)[:-len("_libretro.so")]
+    try:
+        with open(os.path.join(RA_INFO_DIR, name + "_libretro.info"), errors="replace") as f:
+            for line in f:
+                key, _, value = line.partition("=")
+                if key.strip() == "corename" and value.strip().strip('"'):
+                    return value.strip().strip('"')
+    except OSError:
+        pass
+    return name
+
+
+def emulator_failure(error):
+    """O aviso de uma instalacao de emulador que falhou, pela mensagem do @fail."""
+    error = (error or "").lower()
+    if "network" in error:
+        return "NO INTERNET: THE EMULATOR WAS NOT INSTALLED"
+    if "not published" in error:
+        return "THIS EMULATOR IS NOT AVAILABLE YET"
+    if "space" in error:
+        return "NOT ENOUGH SPACE"
+    return "COULD NOT INSTALL THE EMULATOR"
 
 
 def missing_chihiro_image(argv, needed=None):
@@ -1910,6 +1955,8 @@ class Frontend:
             return None
         if o == "onlinepick":
             return self.online_pick_act(a)
+        if o == "emuask":
+            return self.emulator_ask_act(a)
         if o == "radarask":
             if a in ("left", "right", "up", "down"):
                 self.ov["sel"] ^= 1
@@ -3020,6 +3067,28 @@ class Frontend:
                          lambda: os.path.isfile(core), media,
                          env=dict(os.environ, FLIPEROS_RA_CORES=os.path.dirname(core)))
 
+    def emulator_ask(self, g, argv, name, media=False, core=False):
+        """O emulador do jogo (ou o core do RetroArch, core=True: name e o caminho do .so) nao
+        esta instalado: pergunta antes (NO escolhido); YES instala com a barra (emulator_start,
+        core_start) e abre o jogo. O que estava aberto (o cartao do disco do drive) volta com
+        a resposta."""
+        self.overlay, self.ov = "emuask", {
+            "sel": 1, "game": g, "argv": argv, "name": name, "media": media, "core": core,
+            "title": "DOWNLOAD THE CORE?" if core else "INSTALL THE EMULATOR?",
+            "label": (core_label(name) + " (RETROARCH)" if core else emulator_label(name)).upper(),
+            "back": (self.overlay, self.ov)}
+
+    def emulator_ask_act(self, a):
+        ov = self.ov
+        if a in ("left", "right", "up", "down"):
+            ov["sel"] ^= 1
+        elif a in ("b1", "b2"):
+            self.overlay, self.ov = ov["back"]
+            if a == "b1" and ov["sel"] == 0:
+                start = self.core_start if ov.get("core") else self.emulator_start
+                start(ov["game"], ov["argv"], ov["name"], ov["media"])
+        return None
+
     def emulator_start(self, g, argv, name, media=False):
         """O emulador do jogo nao esta instalado: o Setup o instala (o pacote,
         ou baixado) ou compila (com os patches do FliperOS), com a barra no
@@ -3140,9 +3209,7 @@ class Frontend:
             elif result == "cancel":
                 self.say("DOWNLOAD CANCELLED" if core else "INSTALL CANCELLED", 3)
             elif not core:
-                self.say("NO NETWORK FOR THE EMULATOR" if "network" in error
-                         else "NOT ENOUGH SPACE" if "space" in error
-                         else "COULD NOT INSTALL THE EMULATOR", 4)
+                self.say(emulator_failure(error), 4)
             elif "not available" in error:
                 self.say("CORE NOT AVAILABLE", 4)
             elif "network" in error:
@@ -3682,11 +3749,11 @@ class Frontend:
             return
         core = missing_core(argv)
         if core:
-            self.core_start(g, argv, core, media)
+            self.emulator_ask(g, argv, core, media, core=True)
             return
         emulator = missing_emulator(argv)
         if emulator:
-            self.emulator_start(g, argv, emulator, media)
+            self.emulator_ask(g, argv, emulator, media)
             return
         disc = missing_chihiro_image(argv)
         if disc:

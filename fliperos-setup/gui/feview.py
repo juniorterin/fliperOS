@@ -6536,6 +6536,23 @@ def draw_delete(fe, ui, now):
     W.button(ui, "NO", WW // 2 + 50, py + 60, fe.ov["sel"] == 1, w=88, icon="cancel")
 
 
+def draw_emuask(fe, ui, now):
+    """O emulador (ou o core do RetroArch) do jogo nao esta instalado: a pergunta antes de
+    baixar e instalar."""
+    g = fe.ov.get("game") or {}
+    pw, ph = min(248, WW - 6), 98
+    px, py = (WW - pw) // 2, (HH - ph) // 2
+    card(ui, (px, py, pw, ph))
+    W.centered(ui, fe.ov.get("title") or "INSTALL THE EMULATOR?", T.YELLOW, py + 10)
+    tiny.centered(ui, tiny.fit(fe.ov["label"], pw - 16), T.FG, WW // 2, py + 24)
+    title = g.get("Title") or g.get("Name") or ""
+    tiny.centered(ui, tiny.fit(("TO PLAY " + title) if title else "TO PLAY THIS GAME", pw - 16), T.COMMENT,
+                  WW // 2, py + 34)
+    tiny.centered(ui, "IT IS DOWNLOADED FROM THE INTERNET", T.ORANGE, WW // 2, py + 44)
+    W.button(ui, "YES", WW // 2 - 50, py + 60, fe.ov["sel"] == 0, w=88, icon="ok")
+    W.button(ui, "NO", WW // 2 + 50, py + 60, fe.ov["sel"] == 1, w=88, icon="cancel")
+
+
 def draw_capture(fe, ui, now):
     """A escolha do atalho que fecha o jogo ou abre o menu do emulador (ov
     "which"): a tecla (a proxima apertada) ou os comandos segurados juntos,
@@ -7497,6 +7514,8 @@ def draw_top(fe, back, now, t):
             draw_onlinepick(fe, top, t)
         elif o == "delete":
             draw_delete(fe, top, t)
+        elif o == "emuask":
+            draw_emuask(fe, top, t)
         elif o == "storage":
             draw_storage(fe, top, t)
         elif o in ("exitkey", "exitpad"):

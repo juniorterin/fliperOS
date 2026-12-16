@@ -1074,16 +1074,45 @@ class FlowTests(unittest.TestCase):
 
     def test_a_missing_core_shows_the_bar_and_the_keys_go_to_it(self):
         with mock.patch.object(self.fe, 'missing_core', lambda argv: '/cores/fbneo_libretro.so'), \
+                mock.patch.object(self.fe, 'core_label', lambda core: 'FinalBurn Neo'), \
                 mock.patch.object(self.uiflow.Flow, 'fetch_start', lambda self, *a, **k: setattr(self, 'overlay', 'unpack')
                                   or setattr(self, 'ov', {'kind': 'core', 'title': 'DOWNLOADING', 'game': a[0],
                                                           'progress': (30, 100, 'fbneo'), 'cancel': __import__('threading').Event()})):
             self.flow.launch(None, self.be.find('mame:sf2'))
+            # The core is asked for first, like an emulator (NO chosen).
+            s = self.flow.snapshot()
+            self.assertEqual((s['kind'], s['title'], s['lines'][0], s['sel']),
+                             ('confirm', 'DOWNLOAD THE CORE?', 'FINALBURN NEO (RETROARCH)', 1))
+            self.flow.act('left')
+            self.flow.act('b1')
         self.assertEqual(self.be.ran, [])
         s = self.flow.snapshot()
         self.assertEqual((s['kind'], s['what'], s['title'], s['progress']), ('unpack', 'core', 'DOWNLOADING', 0.3))
         self.assertEqual(s['buttons'], ['b2:CANCEL'])
         self.flow.act('esc')
         self.assertTrue(self.flow.ov['cancel'].is_set())
+
+    def test_a_game_whose_emulator_is_missing_asks_before_installing(self):
+        # The emulator of the game is not installed: FliperOS's YES/NO question first (NO chosen); only YES
+        # installs it with the bar (emulator_start), and the game opens afterwards.
+        started = []
+        with mock.patch.object(self.fe, 'missing_core', lambda argv: None), \
+                mock.patch.object(self.fe, 'missing_emulator', lambda argv: 'ppsspp'), \
+                mock.patch.object(self.fe, 'emulator_label', lambda name: 'PPSSPP (Sony PlayStation Portable)'), \
+                mock.patch.object(self.uiflow.Flow, 'emulator_start', lambda self, *a: started.append(a)):
+            self.flow.launch(None, self.be.find('mame:pacman'))
+            s = self.flow.snapshot()
+            self.assertEqual((s['kind'], s['title'], s['sel']), ('confirm', 'INSTALL THE EMULATOR?', 1))
+            self.assertEqual(s['lines'], ['PPSSPP (SONY PLAYSTATION PORTABLE)', 'TO PLAY PAC-MAN',
+                                          'IT IS DOWNLOADED FROM THE INTERNET'])
+            self.flow.act('b1')                 # NO: nothing installed, nothing opened
+            self.assertEqual((started, self.be.ran, self.flow.active()), ([], [], False))
+            self.flow.launch(None, self.be.find('mame:pacman'))
+            self.flow.act('left')
+            self.flow.act('b1')                 # YES
+        g = self.be.find('mame:pacman')
+        self.assertEqual(started, [(g, ['mame', 'pacman'], 'ppsspp', False)])
+        self.assertEqual(self.be.ran, [])
 
     def test_a_game_with_nothing_missing_opens(self):
         with mock.patch.object(self.fe, 'missing_core', lambda argv: None), \

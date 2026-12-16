@@ -232,10 +232,14 @@ package_sum() {
 
 package_install() {
   local pkg=fliperos-$1 row version sum file deb total have pid
+  local list
   say 3 "Looking for $label"
-  row=$(timeout "$net_timeout" curl -fsL "$packages_list_url" 2> /dev/null |
-    awk -F'\t' -v n="$pkg" '$1 == n { print; exit }')
-  [[ -n $row ]] || fail "$label is not published yet, or there is no network"
+  # Sem a lista, e a rede (o frontend avisa "sem internet"); com ela e sem a linha, o
+  # pacote ainda nao saiu.
+  list=$(timeout "$net_timeout" curl -fsL "$packages_list_url" 2> /dev/null) ||
+    fail "no network: could not reach the FliperOS package list"
+  row=$(awk -F'\t' -v n="$pkg" '$1 == n { print; exit }' <<< "$list")
+  [[ -n $row ]] || fail "$label is not published yet"
   IFS=$'\t' read -r _ version sum _ <<< "$row"
   file=${pkg}_${version}_${packages_arch}.deb
   deb=$packages_cache/$file
