@@ -1760,6 +1760,21 @@
   }
   V.arrow = arrow;
 
+  // The arrows that blink (more that way, the FT, the row below, the players):
+  // all at the same pace and phase, 0.4 s on and 0.4 s off (feview.blink_on).
+  const ARROW_BLINK = 2.5;
+  const blink_on = now => ipmod(now * ARROW_BLINK, 2) === 0;
+  // The FT arrows (feview.ft_arrows): big, above and below the tile; the one that
+  // still moves blinks pink, the one at the limit stays grey and still.
+  function ft_arrows(ui, cx, ty, size, up, down, now) {
+    const lit = blink_on(now);
+    for (let i = 0; i < 6; i++) {
+      if (!up || lit) D.line(ui, up ? T.PINK : T.LINE, [cx - i, ty - 9 + i], [cx + i, ty - 9 + i]);
+      if (!down || lit) D.line(ui, down ? T.PINK : T.LINE, [cx - i, ty + size + 8 - i], [cx + i, ty + size + 8 - i]);
+    }
+  }
+  Object.assign(V, { ARROW_BLINK, blink_on, ft_arrows });
+
   function play_icon(surf, cx, cy, c, s) {
     s = s || 1;
     D.polygon(surf, c, [[cx - pyround(7 * s), cy - pyround(10 * s)], [cx - pyround(7 * s), cy + pyround(10 * s)],
@@ -1941,7 +1956,7 @@
     ui.blit(spark, [0, 0]);
     const label = tiles[sel].label;
     ui.blit(W.big(label, 1, W.LABEL), [px + ((pw - W.width(label)) >> 1), ty + size + 10 + drop]);
-    const blink = ipmod(now * 2.5, 2) === 0;
+    const blink = blink_on(now);
     if (pick && !row && blink) arrow(ui, tx0 + sel * (size + gap) + (size >> 1), ty + size + 9, [0, 1], T.PINK, 4);
     if (LINK_KINDS.includes(kind)) {
       const tile = tiles[sel], party = tile.party;
@@ -2762,7 +2777,7 @@
   }
 
   function page_arrow(ui, now, side) {
-    if (ipmod(now * 2.5, 2) === 0) return;
+    if (!blink_on(now)) return;
     arrow(ui, side > 0 ? WW() - 5 : 5, HH() >> 1, [side, 0], T.PINK, 5);
   }
 
@@ -3843,11 +3858,7 @@
       const label = n === 0 ? "FREE" : "FT" + n;
       W.text(ui, label, on ? T.YELLOW : T.COMMENT, cx - (W.width(label) >> 1), ty + 30);
       if (on) {
-        const up = n < steps[steps.length - 1], down = n > steps[0];
-        for (let k = 0; k < 6; k++) {
-          D.line(ui, up ? T.PINK : T.LINE, [cx - k, ty - 9 + k], [cx + k, ty - 9 + k]);
-          D.line(ui, down ? T.PINK : T.LINE, [cx - k, ty + size + 8 - k], [cx + k, ty + size + 8 - k]);
-        }
+        ft_arrows(ui, cx, ty, size, n < steps[steps.length - 1], n > steps[0], now);
       }
       W.text(ui, "DUEL", on ? T.FG : T.COMMENT, cx - (W.width("DUEL") >> 1), ty + size - 18);
     }
@@ -5359,7 +5370,7 @@
     const [titleDy, tileDy, nameDy, stateDy] = g.row;
     const focus = fe.strip, media = focus != null;
     if (media) shade_rect(ui, [0, bandY + 1, WW(), bandH - 2], 130);
-    const blink = ipmod(now * 2.5, 2) === 0;
+    const blink = blink_on(now);
     if (!media && blink) ribbon_arrow(ui, fe, g);
     const y0 = g.strip_y;
     tiny.centered(ui, "PHYSICAL MEDIA", media ? T.CYAN : T.COMMENT, WW() >> 1, y0 + titleDy);

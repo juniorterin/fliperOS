@@ -232,6 +232,30 @@ def arrow(surf, cx, cy, d, color, size=6):
     pygame.draw.polygon(surf, color, pts)
 
 
+# As setas que piscam (ha mais para la, o FT, a fileira de baixo, os
+# jogadores): todas no mesmo passo e na mesma fase, 0,4 s acesas e 0,4 s apagadas.
+# (O frontend em HTML tem o mesmo, sdk/pixel/view.js.)
+ARROW_BLINK = 2.5
+
+
+def blink_on(now):
+    """A fase acesa das setas que piscam (a mesma em todas as telas)."""
+    return int(now * ARROW_BLINK) % 2 == 0
+
+
+def ft_arrows(ui, cx, ty, size, up, down, now):
+    """As setas do FT (o PLAY ONLINE do frontend e o cartao do Matchmaker):
+    grandes, em cima e embaixo do azulejo, fora da moldura, em pixels inteiros
+    (nitidas no tubo). A que ainda anda pisca em rosa (blink_on); a do limite
+    fica apagada, parada."""
+    lit = blink_on(now)
+    for i in range(6):
+        if not up or lit:
+            pygame.draw.line(ui, T.PINK if up else T.LINE, (cx - i, ty - 9 + i), (cx + i, ty - 9 + i))
+        if not down or lit:
+            pygame.draw.line(ui, T.PINK if down else T.LINE, (cx - i, ty + size + 8 - i), (cx + i, ty + size + 8 - i))
+
+
 def star(surf, cx, cy, color, r=7, outline=False, rot=0.0):
     pts = []
     for i in range(10):
@@ -4411,7 +4435,7 @@ def draw_popup(fe, ui, now):
     ui.blit(spark, (0, 0))
     label = tiles[sel]["label"]
     ui.blit(W.big(label, 1, W.LABEL), (px + (pw - W.width(label)) // 2, ty + size + 10 + drop))
-    blink = int(now * 2.5) % 2 == 0
+    blink = blink_on(now)
     if pick and not row and blink:
         arrow(ui, tx0 + sel * (size + gap) + size // 2, ty + size + 9, (0, 1), T.PINK, 4)
     if kind in LINK_KINDS:
@@ -4821,7 +4845,7 @@ def text_box(fe, ui, box, parts, empty, fx=None, delay=0.2, scroll=None):
 
 def page_arrow(ui, now, side):
     """A seta que pisca na borda: ha mais para aquele lado."""
-    if int(now * 2.5) % 2 == 0:
+    if not blink_on(now):
         return
     cx = WW - 5 if side > 0 else 5
     arrow(ui, cx, HH // 2, (side, 0), T.PINK, 5)
@@ -6710,12 +6734,7 @@ def draw_onlinepick(fe, ui, now):
         W.text(ui, label, T.YELLOW if on else T.COMMENT, cx - W.width(label) // 2, ty + 30)
         if on:
             # As setas do FT: a de cima aumenta, a de baixo diminui (apagada no limite).
-            up, down = n < feradar.FT_STEPS[-1], n > feradar.FT_STEPS[0]
-            # As setas do FT, grandes, em cima e embaixo do azulejo (pixels
-            # inteiros: nitidas no tubo); a do limite apagada.
-            for i in range(6):
-                pygame.draw.line(ui, T.PINK if up else T.LINE, (cx - i, ty - 9 + i), (cx + i, ty - 9 + i))
-                pygame.draw.line(ui, T.PINK if down else T.LINE, (cx - i, ty + size + 8 - i), (cx + i, ty + size + 8 - i))
+            ft_arrows(ui, cx, ty, size, n < feradar.FT_STEPS[-1], n > feradar.FT_STEPS[0], now)
         W.text(ui, "DUEL", T.FG if on else T.COMMENT, cx - W.width("DUEL") // 2, ty + size - 18)
     hint = ("ANYONE CAN JOIN. YOU PLAY WHILE YOU WAIT" if sel == 0 else
             "FREE PLAY, NO END. UP AND DOWN: FT" if n == 0 else "FIRST TO %d WINS. UP AND DOWN: FT" % n)
@@ -6958,7 +6977,7 @@ def draw_media_strip(fe, ui, now):
         shadow = pygame.Surface((WW, band_h - 2), pygame.SRCALPHA)
         shadow.fill(T.SPACE + (130,))
         ui.blit(shadow, (0, band_y + 1))
-    blink = int(now * 2.5) % 2 == 0
+    blink = blink_on(now)
     if not media and blink:
         ribbon_arrow(ui, fe, g)
     y0, h = g.strip_y, g.strip_h
