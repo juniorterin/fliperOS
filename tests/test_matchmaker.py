@@ -249,8 +249,8 @@ class ProgramTests(unittest.TestCase):
 
     def test_pages_are_the_emulators_with_the_system_logo_and_online_now_on_top(self):
         mm = self.make()
-        self.assertEqual([p["name"] for p in mm.cats], ["GROOVYMAME", "NAOMI", "ATOMISWAVE", "FBNEO"])
-        self.assertEqual([p["logo"] for p in mm.cats], ["MAME", "Naomi", "Atomiswave", "FinalBurn Neo"])
+        self.assertEqual([p["name"] for p in mm.cats], ["ALL", "GROOVYMAME", "NAOMI", "ATOMISWAVE", "FBNEO"])
+        self.assertEqual([p["logo"] for p in mm.cats], ["", "MAME", "Naomi", "Atomiswave", "FinalBurn Neo"])
         self.assertEqual(mm.view.cat_logo(mm.category()), "MAME")
         self.assertEqual(mm.screen, "home")
         self.assertEqual(self.ids(mm)[:5], ["@online", "mame:sf2ce", "mame:kof98", "mame:xmen", "mame:rbff2"])
@@ -283,7 +283,7 @@ class ProgramTests(unittest.TestCase):
         os.unlink(path)                                           # a GroovyMAME package from before the list
         try:
             mm = self.make()
-            self.assertEqual([p["name"] for p in mm.cats], ["NAOMI", "ATOMISWAVE", "FBNEO"])
+            self.assertEqual([p["name"] for p in mm.cats], ["ALL", "NAOMI", "ATOMISWAVE", "FBNEO"])
         finally:
             self.shots.write_savestate_list()
 
@@ -591,6 +591,21 @@ class ProgramTests(unittest.TestCase):
         self.assertNotIn("controls", own)
         again = self.make()
         self.assertEqual(again.category()["name"], "NAOMI")
+
+    def test_the_all_tile_shows_who_is_online_on_every_page(self):
+        mm = self.make()
+        self.assertTrue(mm.cats[0].get("group"))
+        self.assertEqual(mm.category()["name"], "GROOVYMAME")      # nothing saved: the first emulator
+        mm.act("left")
+        mm.act("b1")
+        self.assertEqual(mm.category()["name"], "ALL")
+        ids = self.ids(mm)
+        online = ids[1:ids.index("@online", 1)] if "@online" in ids[1:] else ids
+        self.assertIn("mame:sf2ce", online)
+        self.assertIn("naomi:mvsc2", online)                       # other pages' players too
+        self.assertIn("mame:1944", ids)                            # and every page's games
+        self.assertIn("atomiswave:kofnw", ids)
+        mm.draw(time.monotonic())
 
     def test_without_internet_the_warning_then_try_again(self):
         mm = self.make("internet")
@@ -1122,6 +1137,12 @@ class ProgramTests(unittest.TestCase):
         mm.act("right")
         mm.act("left")                                              # the strip up, on this page
         self.assertTrue(mm.picking)
+        if mm.kinds:
+            mm.side_at = None                                       # (a moment later: not the diagonal)
+            mm.act("up")                                            # on the tabs, down is back to
+            self.assertTrue(mm.badge_focus)                         # the strip, not the DUEL row
+            mm.act("down")
+            self.assertEqual((mm.badge_focus, mm.strip, mm.picking), (False, None, True))
         mm.act("down")                                              # the DUEL row (like PHYSICAL MEDIA)
         self.assertEqual(mm.strip, 0)
         mm.draw(time.monotonic())
@@ -1180,6 +1201,41 @@ class ProgramTests(unittest.TestCase):
     def looking(self, mm, *extra):
         self.online.state["looking"] = list(extra) + json.loads(json.dumps(self.shots.LOOKING))
         mm.refresh()
+
+    def test_another_tab_goes_out_at_once_and_its_list_on_the_next_tick(self):
+        # The tabs and the strip of another tab go to the page at once; its
+        # list (thousands of games on ALL) is made on the next tick, so the
+        # frame with the tabs is not held by it. A key before that tick makes
+        # it first.
+        mm = self.make()
+        mm.refresh()
+        mm.act("right")
+        mm.act("left")
+        if not mm.kinds:
+            self.skipTest("one kind of system: no tabs")
+        mm.side_at = None
+        mm.act("up")
+        key = mm.category()["key"]
+        for _ in mm.kinds:                                      # (a tab with another list: one
+            mm.act("right")                                     # page of the same list is no switch)
+            if mm.category()["key"] != key:
+                break
+            mm.tick(time.monotonic())
+        self.assertNotEqual(mm.category()["key"], key)
+        self.assertEqual(mm.rows, [])
+        mm.tick(time.monotonic())                               # (the light frame)
+        self.assertEqual(mm.rows, [])
+        mm.tick(time.monotonic())
+        self.assertTrue(mm.rows)
+        key = mm.category()["key"]
+        for _ in mm.kinds:
+            mm.act("left")
+            if mm.category()["key"] != key:
+                break
+        self.assertEqual(mm.rows, [])
+        mm.act("down")                                          # a key before the tick: the list first
+        self.assertTrue(mm.rows)
+        self.assertFalse(mm.badge_focus)
 
     # ── The duel: the fists, the notice of one, DUEL! and the room of two ──
     def test_a_favourite_with_a_scoreboard_asks_its_ft_and_is_a_duel_card(self):
@@ -2915,7 +2971,7 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual([(g["Name"], g.get("Favourite")) for g in first], [("sf2ce", "1")])
         self.assertIs(first[0]["_system"], system)
         for _ in range(100):                             # checked after: the new list, generation up
-            if lib.generation:
+            if lib.generation and not lib.checker:       # (and saved: the check is over)
                 break
             time.sleep(0.02)
         self.assertEqual(lib.generation, 1)

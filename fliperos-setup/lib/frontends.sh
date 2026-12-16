@@ -783,15 +783,23 @@ FRONTENDS_ROMLIST_STATE=${FRONTENDS_ROMLIST_STATE:-/var/lib/fliperos/attract-rom
 
 # frontends_folder_signature PASTA: o md5 dos nomes dos arquivos dela. A
 # versao da romlist entra junto: quando o que ela leva muda (a 2, o sistema do
-# Flycast pela BIOS; a 3, os botoes do Controls.dat e da tabela do Flycast),
+# Flycast pela BIOS; a 3, os botoes do Controls.dat e da tabela do Flycast;
+# a 4, os sets das subpastas de arcade do FBNeo),
 # as que ja existem sao refeitas ao abrir o frontend.
-FRONTENDS_ROMLIST_VERSION=3
+FRONTENDS_ROMLIST_VERSION=4
 frontends_folder_signature() {
+  local sub
   { printf 'romlist %s\n' "$FRONTENDS_ROMLIST_VERSION"
     # O HBMAME instalado depois da lista (ou noutra versao): ela ganha os clones e as
     # informacoes do XML dele, entao o que ele e entra na assinatura.
     [[ ${1##*/} == hbmame ]] && printf 'hbgroovymame %s\n' "$(hbgroovymame_version 2> /dev/null)"
-    find -H "$1" -maxdepth 1 -type f ! -name '.*' -printf '%f\n' 2> /dev/null | LC_ALL=C sort; } | md5sum | cut -c1-32
+    find -H "$1" -maxdepth 1 -type f ! -name '.*' -printf '%f\n' 2> /dev/null | LC_ALL=C sort
+    # As subpastas de arcade (o FBNeo por sistema: arcade/, neogeo/), que a
+    # romlist le tambem (a 4: fliperos-romclean arcade_subfolders).
+    while IFS= read -r sub; do
+      find -H "$sub" -maxdepth 1 -type f ! -name '.*' -printf "${sub##*/}/%f\n" 2> /dev/null | LC_ALL=C sort
+    done < <(find -H "$1" -mindepth 1 -maxdepth 1 -type d \( -iname arcade -o -iname neogeo \) 2> /dev/null | LC_ALL=C sort)
+  } | md5sum | cut -c1-32
 }
 
 # frontends_romlist_state_save EMULADOR PASTA guarda a pasta da romlist feita.

@@ -26,6 +26,8 @@ FIELDS = (
     "group_folders", "commercial", "credit_until", "coin_minutes", "flt", "ctrl", "nag_at", "coin_at",
     "guide_mode", "guide_manual", "power_exit", "transitions", "description_on", "toast", "nowplaying",
     "notice", "cat_pos", "scraping",
+    # as abas acima da tira (fe.kinds, a de agora, o cursor nelas: view.js draw_tabs)
+    "kinds", "badge", "badge_focus",
     # o --shot (as capturas): as animacoes paradas, como o Python as desenha
     "shot",
     # o Matchmaker
@@ -57,7 +59,8 @@ class Cache:
     KEYS = ("rows", "cats")   # as chaves do retrato que ele reaproveita
 
     def __init__(self):
-        self.games = {}             # id(jogo) -> (jogo, assinatura, convertido)
+        self.games = {}             # (id(jogo), pagina) -> (jogo, assinatura, convertido)
+        self.lines = {}             # linha de jogo convertida (encode_row): chave -> (jogo, linha, id)
         self.rows = None            # (as linhas, a pagina, convertidas, os jogos delas)
         self.cats = None            # (a chave, quando, as paginas convertidas)
         self.gid_moved = False      # um jogo mudou de id: as linhas convertidas nao servem
@@ -107,7 +110,9 @@ class Encoder:
             return {"$g": gid}
         system = g.get("_system") or {}
         sig = tuple(map(g.get, GAME_KEYS)) + (system.get("key"), system.get("emu"), self.page)
-        hit = cache.games.get(id(g))
+        # (por jogo e pagina: o mesmo jogo no ALL e no ALL ARCADE sao dois, e
+        # trocar de aba reconvertia milhares deles a cada volta)
+        hit = cache.games.get((id(g), self.page))
         if hit is not None and hit[0] is g and hit[1] == sig:
             out = hit[2]
         else:
@@ -116,7 +121,7 @@ class Encoder:
                 cache.gid_moved = True
             if len(cache.games) >= cache.MAX_GAMES:
                 cache.games.clear()
-            cache.games[id(g)] = (g, sig, out)
+            cache.games[(id(g), self.page)] = (g, sig, out)
         self.games.setdefault(out["id"], out)
         return {"$g": out["id"]}
 
@@ -265,11 +270,60 @@ def rows_of(mm, enc, cache, full=False):
             cache.scan = start + ROWS_SCAN
         return last[2]
     start = len(enc.touched)
-    out = enc(rows)
+    gen = getattr(getattr(mm, "lib", None), "edit_gen", 0)
+    out = [encode_row(enc, r, gen) for r in rows]
     if cache is not None:
         cache.gid_moved = False
         cache.rows = (tuple(rows), enc.page, out, enc.touched[start:])
     return out
+
+
+def encode_row(enc, r, gen=0):
+    """Uma linha convertida. Os clones de um jogo (o terceiro campo, a lista
+    deles) vao so pelo numero: a pagina conta (o [+] e o numero de versoes) e,
+    aberto o grupo, as linhas dos clones vem com os jogos. Converter e mandar
+    cada clone parava o Matchmaker na lista nova: 12.500 jogos no ALL ARCADE
+    (2.225 linhas), 1,2 s no i7-870, e a pagina ainda os lia.
+
+    A linha de um jogo fica guardada (Cache.lines) pelo jogo, o nivel, o que
+    vem depois dele, a pagina e o lib.edit_gen (um jogo editado, favorito):
+    voltar a uma aba ja vista so remonta a lista (o ALL, 4.100 linhas, levava
+    ~0,19 s no i7-870 convertendo tudo de novo)."""
+    cache = enc.cache
+    g = row_game(r)
+    key = None
+    if cache is not None and g is not None and len(r) == 3:
+        extra = r[2]
+        if isinstance(extra, list):
+            extra = ("clones", len(extra)) if all(isinstance(c, dict) for c in extra) else None
+        elif not isinstance(extra, (str, int, tuple, type(None))):
+            extra = None
+        if extra is not None or r[2] is None:
+            key = (id(g), r[1], extra, enc.page, gen)
+            try:
+                hit = cache.lines.get(key)
+            except TypeError:           # (algo nao hashable no meio)
+                key = hit = None
+            if hit is not None and hit[0] is g:
+                enc.touched.append(g)
+                enc.games.setdefault(hit[2], hit[3])
+                return hit[1]
+    line = encode_line(enc, r)
+    if key is not None and isinstance(line, list) and line and isinstance(line[0], dict) and "$g" in line[0]:
+        gid = line[0]["$g"]
+        conv = enc.games.get(gid)
+        if conv is not None:
+            if len(cache.lines) >= cache.MAX_GAMES:
+                cache.lines.clear()
+            cache.lines[key] = (g, line, gid, conv)
+    return line
+
+
+def encode_line(enc, r):
+    if (isinstance(r, (list, tuple)) and len(r) == 3 and row_game(r) is not None
+            and isinstance(r[2], list) and r[2] and all(isinstance(c, dict) and "Name" in c for c in r[2])):
+        return [enc(r[0]), enc(r[1]), [0] * len(r[2])]
+    return enc(r)
 
 
 def cats_of(mm, enc, cache, now):
@@ -327,10 +381,13 @@ def snapshot(mm, now, encode=None, cache=None, full=False):
     down = getattr(mm, "swipe_down", None)
     out["swipe_down"] = down[1] if down else None
     snap = getattr(mm, "snap", None) or {}
-    prefix = (cat.get("page") or "") + ":"
+    # (os jogos das paginas sob a da lista: as do tile ALL, ou ela)
+    pages = set(call(mm.pages_of, cat.get("page"), default=None) or [cat.get("page") or ""]) \
+        if hasattr(mm, "pages_of") else {cat.get("page") or ""}
     out["snap"] = enc({"status": snap.get("status"), "me": snap.get("me"), "rtt": snap.get("rtt"),
                        "until": snap.get("until"), "error": snap.get("error"), "need": snap.get("need"),
-                       "counts": {k: v for k, v in (snap.get("counts") or {}).items() if k.startswith(prefix)}})
+                       "counts": {k: v for k, v in (snap.get("counts") or {}).items()
+                                  if k.split(":", 1)[0] in pages}})
     # O que os metodos do Matchmaker dao (o desenho chama, aqui vai pronto).
     screen = getattr(mm, "screen", None)
     out["my_nick"] = call(mm.my_nick, default="")

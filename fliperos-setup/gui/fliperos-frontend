@@ -74,6 +74,14 @@ LETTER_IDLE = 2.0
 # Esquerda e direita so andam na tira de romlists; parado PICK_WAIT segundos
 # num sistema, a lista troca, com a animacao; o botao 1 a troca na hora.
 PICK_WAIT = 0.6
+LIST_MEMO = 24      # listas filtradas guardadas (filtered): uma por aba/sistema visto
+# Nas abas acima da tira (para cima), a espera e mais longa: ver as abas e
+# escolher uma levava mais que 0,6 s, e a tira fechava no meio (no gabinete,
+# a direita depois do cima ja andava nos sistemas).
+BADGE_WAIT = 1.5
+# A diagonal para cima na tira (cima e um lado juntos): sobe as abas e troca.
+# O lado que chega ate DIAG s antes do cima volta o sistema que andou.
+DIAG = 0.15
 # Escolhido o sistema parando na tira, ela fica RIBBON_HOLD segundos com o
 # numero de jogos dele e entao some aos poucos em RIBBON_FADE (o do
 # feview.py); a animacao da lista nova vem depois. O numero ja aparece ao
@@ -463,8 +471,11 @@ class Frontend:
         def load():
             try:
                 lib = self.make_library()
+                self.kinds = self.badge_list(lib)
+                self.badge = self.start_badge(lib, cfg) if self.kinds else "all"
                 cats = self.romlists(lib)
-                cat = next((c for c in cats if c["key"] == cfg.get("category")), cats[0] if cats else None)
+                cat = next((c for c in cats if c["key"] == cfg.get("category")),
+                       cats[self.first_list(cats)] if cats else None)
                 if cat:
                     lib.games(cat)       # a lista que abre, ja lida
                 loaded["lib"] = lib
@@ -489,7 +500,8 @@ class Frontend:
             self.cheevos = None
         self.mode = cfg.get("mode", "list") if cfg.get("mode") in MODES else "list"
         self.cats = self.romlists(self.lib)
-        self.cat = next((i for i, c in enumerate(self.cats) if c["key"] == cfg.get("category")), 0)
+        self.cat = next((i for i, c in enumerate(self.cats) if c["key"] == cfg.get("category")),
+                        self.first_list(self.cats))
         # O filtro e de cada romlist (frontend.json filters, pela chave dela):
         # trocar de romlist traz o filtro que ela tinha. O "filter" de antes,
         # um so para todas, vale para a romlist em que o frontend estava.
@@ -615,6 +627,7 @@ class Frontend:
         # A tira aberta esperando a escolha (tambem com pick 0: andou e voltou
         # ao sistema da lista).
         self.picking = False
+        self.badge_focus = False   # o cursor nas abas acima da tira (ALL, ARCADE...)
         self.letter = None        # (letra, ate quando aparece)
         self.letter_mode = None
         self.toast = None
@@ -787,22 +800,49 @@ class Frontend:
     def category(self):
         return self.cats[self.cat % len(self.cats)] if self.cats else None
 
-    def filtered(self):
-        cat = self.category()
+    def filtered(self, cat=None):
+        """Os jogos da lista (ou de cat) com o filtro. Guardados por lista (list_memo):
+        voltar a uma aba ou sistema ja visto nao filtra, ordena e agrupa de
+        novo (o ALL, 11 mil jogos, levava ~0,3 s no i7-870 a cada troca).
+        Valem enquanto forem a mesma lista lida (lib.games), os mesmos
+        escondidos, o mesmo filtro e tipo de controle e nenhum jogo mudado."""
+        cat = cat or self.category()
         if not cat:
             return []
+        src = self.lib.games(cat)
         hidden = self.lib.hidden()
-        games = [g for g in self.lib.games(cat) if (g["_system"]["key"], g["Name"]) not in hidden]
+        flt = self.lib.filters[self.flt % len(self.lib.filters)]
+        stamp = (getattr(self.lib, "edit_gen", 0), getattr(self.lib, "generation", 0), self.ctrl)
+        memo = self.__dict__.setdefault("list_memo", {})
+        hit = memo.get(cat["key"])
+        if hit is not None and hit[0] is src and hit[1] is hidden and hit[2] is flt and hit[3] == stamp:
+            return hit[4]
+        games = [g for g in src if (g["_system"]["key"], g["Name"]) not in hidden]
         games = self.fd.apply_control(games, self.ctrl)
-        games = self.fd.apply_filter(games, self.lib.filters[self.flt % len(self.lib.filters)])
+        games = self.fd.apply_filter(games, flt)
+        if len(memo) >= LIST_MEMO:
+            memo.clear()
+        memo[cat["key"]] = (src, hidden, flt, stamp, games)
         self.lib.set_count(cat["key"], self.count_of(games))
         return games
+
+    def tree_of(self, games):
+        """fd.tree de uma lista filtrada, guardado por lista (o mesmo objeto)."""
+        memo = self.__dict__.setdefault("trees", {})
+        hit = memo.get(id(games))
+        if hit is not None and hit[0] is games:
+            return hit[1]
+        out = self.fd.tree(games)
+        if len(memo) >= LIST_MEMO:
+            memo.clear()
+        memo[id(games)] = (games, out)      # (a lista fica junto: o id nao e reusado)
+        return out
 
     def count_of(self, games):
         """O numero de jogos da tira: os pais (os clones ficam debaixo do pai
         na lista e agrupados nele na tela cheia e na grade, onde abrem numa
         dialog), como o contador embaixo da lista."""
-        return len(self.fd.tree(games))
+        return len((self.tree_of if hasattr(self, "tree_of") else self.fd.tree)(games))
 
     def list_count(self, cat):
         """O numero de jogos da lista de outra romlist, com o filtro e o tipo
@@ -840,7 +880,8 @@ class Frontend:
         # fica na pasta do pai (debaixo dele).
         by_folder = getattr(self, "group_folders", False) and self.mode == "list"
         folders = {}
-        for game, clones in self.fd.tree(games):
+        tree = self.tree_of if hasattr(self, "tree_of") else self.fd.tree
+        for game, clones in tree(games):
             out = rows
             if by_folder and game.get("Folder"):
                 out, n = folders.setdefault(game["Folder"], ([], [0]))
@@ -991,7 +1032,9 @@ class Frontend:
         return self.fd.Library()
 
     def romlists(self, lib):
-        return lib.categories()
+        """A tira dos sistemas: a da aba de agora (self.badge); sem abas (um
+        tipo de sistema so), o tile ALL e todos."""
+        return lib.categories(self.badge if getattr(self, "kinds", None) else "all")
 
     def remember(self):
         self.keep_position()
@@ -1002,6 +1045,7 @@ class Frontend:
         estava, os controles, os sons, os atalhos e as opcoes do Tab."""
         g = self.game()
         return ({"mode": self.mode, "category": (self.category() or {}).get("key"),
+                 "badge": getattr(self, "badge", "all"),
                      "filters": self.filter_by, "control_filters": self.ctrl_by,
                      "game": g["Name"] if g else None, "positions": self.positions,
                      "clones": self.show_clones, "folders": self.group_folders, "exit_key": self.exit_key, "exit_combo": self.exit_combo,
@@ -1121,6 +1165,10 @@ class Frontend:
         em pick_category (PICK_WAIT segundos parado, ou o botao 1)."""
         if len(self.cats) < 2:
             return
+        # A tira tem pontas (nao da a volta): no primeiro e no ultimo sistema
+        # ela abre, mas nao anda.
+        if not 0 <= self.cat + self.pick + step < len(self.cats):
+            step = 0
         # A tira das romlists anda de onde estava (cat_pos nao da a volta).
         now = time.monotonic()
         old = getattr(self, "cat_pos", self.cat)
@@ -1131,9 +1179,14 @@ class Frontend:
         self.pick_at = now
         self.picking = True
         self.ribbon_until = float("inf")
+        # A tira aberta de novo antes de sumir: a animacao da troca que a
+        # esperava fica parada ate ela fechar de novo (pick_category ou
+        # cancel_pick); nao roda por baixo da tira aberta.
+        self.hold_intro(float("inf"))
         # O marquee acompanha o azulejo sob o cursor da tira (a lista so troca
         # depois, em pick_category, que nao o manda de novo).
-        self.marquee_logo(self.cats[(self.cat + self.pick) % len(self.cats)].get("name", ""), before, step)
+        if step:
+            self.marquee_logo(self.cats[(self.cat + self.pick) % len(self.cats)].get("name", ""), before, step)
 
     def cancel_pick(self):
         """O botao 2 com a tira andando: ela volta ao sistema da lista (e o marquee junto)."""
@@ -1144,41 +1197,125 @@ class Frontend:
         self.pick = 0
         self.picking = False
         self.ribbon_until = time.monotonic() + 0.4
+        self.badge_focus = False
+        self.hold_intro(self.ribbon_until)
+
+    def hold_intro(self, start):
+        """A animacao da troca que ainda nao comecou passa a comecar em start
+        (inf: parada ate a tira fechar). Uma que ja comecou segue."""
+        now = time.monotonic()
+        intro = getattr(self, "intro", None)
+        if intro and intro["start"] > now:
+            intro["start"] = start
+        slide = getattr(self, "slide", None)
+        if slide and slide[2] > now:
+            self.slide = (slide[0], slide[1], start)
 
     def pick_category(self, now=False):
         """O sistema da tira escolhido: a lista troca, com a animacao. Parado
         na tira, ela fica RIBBON_HOLD s com o numero de jogos antes; com o
-        botao 1 (now) a tira some e a animacao comeca na hora."""
+        botao 1 (now) a tira some na hora. A animacao da lista nova so comeca
+        depois que a tira sumiu, nos dois casos."""
         step, self.pick = self.pick, 0
+        self.badge_focus = False
         self.picking = False
         # O numero de jogos a vista, depois some aos poucos (feview.RIBBON_FADE).
         hold = 0.0 if now else RIBBON_HOLD
         at = time.monotonic()
         self.ribbon_until = at + hold + RIBBON_FADE
         if not step % len(self.cats):
-            return                # deu a volta e parou no mesmo
+            # Deu a volta e parou no mesmo: a animacao parada (a tira reaberta
+            # antes dela) volta a esperar so a tira sumir.
+            self.hold_intro(self.ribbon_until)
+            return
         self.keep_position()
+        self.open_category((self.cat + step) % len(self.cats), 1 if step > 0 else -1, self.ribbon_until)
+
+    def open_category(self, index, side, start, cats=None):
+        """A lista troca para a romlist index (de cats, a tira nova de uma aba,
+        ou a de agora), com a animacao da troca a partir de start (inf: parada
+        ate a tira fechar). Quem chama ja anotou a posicao (keep_position)."""
+        # Uma troca ainda parada (a tira reaberta antes dela): a tela de antes
+        # continua a que esta a vista, nao a lista escondida.
+        at = time.monotonic()
+        pending = getattr(self, "intro", None)
+        pending = pending if pending and pending["start"] > at else None
+        old_ui = self.slide[0] if pending and getattr(self, "slide", None) else getattr(self, "last_ui", None)
+        old_screen = pending.get("old") if pending else getattr(self, "last_screen", None)
         before = (self.category() or {}).get("name", "")
-        self.cat = (self.cat + step) % len(self.cats)
+        if cats is not None:
+            self.cats = cats
+        self.cat = index
         name = (self.category() or {}).get("name", "")
         if name != getattr(self, "announced", None):      # a tira ja o mandou (switch_category)
-            self.marquee_logo(name, before, step)
+            self.marquee_logo(name, before, side)
         self.load_filter()
         # A tela de antes sai e a nova entra, pedaco por pedaco (feview.draw:
         # o slide da tela inteira, ou a animacao do modo, feview.TRANSITIONS),
-        # so depois que a tira dos sistemas fecha: ate la, a tela de antes
-        # fica parada embaixo dela (hurry_intro adianta). Com o botao 1 ela
-        # comeca ja, com a tira sumindo por cima.
-        if getattr(self, "last_ui", None) is not None:
-            start = at if now else at + hold + RIBBON_FADE
-            self.slide = (self.last_ui, 1 if step > 0 else -1, start)
-            self.intro = {"side": 1 if step > 0 else -1, "start": start,
-                          "old": getattr(self, "last_screen", None)}
+        # so depois que a tira dos sistemas sumiu, tambem com o botao 1: ate
+        # la, a tela de antes fica parada embaixo dela (hurry_intro adianta).
+        if old_ui is not None:
+            self.slide = (old_ui, side, start)
+            self.intro = {"side": side, "start": start, "old": old_screen}
         self.cursor = 0
         self.opened.clear()
         # O jogo onde o cursor parou nesta game list da ultima vez.
         self.rebuild(keep=self.positions.get((self.category() or {}).get("key")))
         self.remember()
+
+    # ── As abas acima da tira (ALL, ARCADE, CONSOLES, COMPUTERS) ──
+    def first_list(self, cats):
+        """A romlist que abre sem uma guardada: a primeira da tira."""
+        return 0
+
+    def start_badge(self, lib, cfg):
+        """A aba que abre: a guardada, senao a da romlist guardada, senao ALL."""
+        kinds = [k for k, _, _ in self.badge_list(lib)]
+        if cfg.get("badge") in kinds:
+            return cfg["badge"]
+        key = cfg.get("category")
+        for kind, group in self.fd.GROUP_KEYS.items():
+            if key == group and kind in kinds:
+                return kind
+        system = next((s for s in getattr(lib, "systems", []) if s.get("key") == key), None)
+        if system is not None and system.get("kind") in kinds:
+            return system["kind"]
+        return "all"
+
+    def badge_list(self, lib):
+        """As abas (tipo, nome, icone) que tem sistemas. Com um tipo so (todos
+        de arcade, por exemplo), nenhuma: ALL e ele seriam a mesma coisa."""
+        kinds = lib.kinds() if hasattr(lib, "kinds") else []
+        return kinds if len([k for k in kinds if k[0] != "all"]) > 1 else []
+
+    def switch_badge(self, step):
+        """Uma aba para o lado, com a tira aberta: a tira mostra os sistemas
+        dela e a lista vai sempre ao ALL dela (a primeira da aba), com a
+        animacao esperando a tira fechar. Parado na aba BADGE_WAIT s, a tira
+        fecha e a lista entra, como ao escolher um sistema."""
+        kinds = [k for k, _, _ in self.kinds]
+        if len(kinds) < 2:
+            return
+        i = kinds.index(self.badge) if self.badge in kinds else 0
+        self.badge = kinds[(i + step) % len(kinds)]
+        cats = self.romlists(self.lib)
+        if not cats:
+            return
+        now = time.monotonic()
+        key = (self.category() or {}).get("key")
+        here = 0
+        if cats[0]["key"] != key:
+            self.keep_position()
+            self.open_category(0, step, float("inf"), cats)
+        else:
+            self.cats, self.cat = cats, 0
+            self.remember()
+        # Os azulejos da aba nova entram deslizando do lado da troca (a mola da tira).
+        self.pick, self.cat_pos = 0, here
+        self.anim["ribbon"] = (here - 1.6 * step, 0.0, now)
+        self.pick_at = now
+        self.picking = True
+        self.ribbon_until = float("inf")
 
     def hurry_intro(self, start):
         """A tira fechou antes (mexer na lista): a animacao da troca, que a
@@ -1243,11 +1380,44 @@ class Frontend:
             # fileira da midia fisica (strip_act).
             if self.strip is not None:
                 return self.strip_act(a)
+            if getattr(self, "badge_focus", False):
+                # Nas abas (ALL, ARCADE...): esquerda e direita trocam a aba;
+                # para baixo ou o botao 1 voltam aos sistemas; o 2 fecha a tira.
+                if a in ("left", "right"):
+                    self.switch_badge(1 if a == "right" else -1)
+                elif a in ("down", "b1"):
+                    self.badge_focus = False
+                    self.pick_at = time.monotonic()
+                elif a == "b2":
+                    self.badge_focus = False
+                    self.cancel_pick()
+                return None
+            if a == "up" and getattr(self, "kinds", None):
+                # Para cima, as abas (parado nelas, a tira fecha sozinha tambem).
+                # Um lado logo antes (a diagonal, o lado chegou primeiro): o
+                # sistema volta e a aba troca para esse lado.
+                side = getattr(self, "side_at", None)
+                self.badge_focus = True
+                self.pick_at = time.monotonic()
+                if side and self.pick_at - side[1] <= DIAG:
+                    self.side_at = None
+                    self.switch_category(-side[0])
+                    self.badge_focus = True
+                    self.switch_badge(side[0])
+                return None
             if a == "down" and self.devices:
                 self.strip = 0
                 return None
             if a in ("left", "right"):
-                self.switch_category(1 if a == "right" else -1)
+                step = 1 if a == "right" else -1
+                held = getattr(getattr(self, "input", None), "held", None)
+                if getattr(self, "kinds", None) and held and held("up") is not None:
+                    # A diagonal para cima (o cima chegou primeiro): a aba.
+                    self.badge_focus = True
+                    self.switch_badge(step)
+                    return None
+                self.switch_category(step)
+                self.side_at = (step, time.monotonic())
                 return None
             if a == "b2":
                 self.cancel_pick()
@@ -4124,7 +4294,8 @@ class Frontend:
             self.clones_tick(now)
         if getattr(self, "version", None) is not None and not self.overlay and not self.launching:
             self.version = None       # nada mais usa a versao escolhida: volta ao jogo da linha
-        if self.picking and self.strip is None and now - self.pick_at >= PICK_WAIT:
+        wait = BADGE_WAIT if getattr(self, "badge_focus", False) else PICK_WAIT
+        if self.picking and self.strip is None and now - self.pick_at >= wait:
             self.pick_category()
         if self.overlay and self.overlay not in ("filter", "classify", "rename", "more", "sndpick"):
             return
@@ -4280,6 +4451,11 @@ class Frontend:
                 key = (self.category() or {}).get("key")
                 if self.picking:
                     self.cancel_pick()    # a tira apontaria para outro sistema
+                self.badge_focus = False
+                # As abas tambem: um tipo de sistema novo (ou que saiu) muda as abas.
+                self.kinds = self.badge_list(self.lib)
+                if self.badge not in [k for k, _, _ in self.kinds]:
+                    self.badge = "all"
                 self.cats = self.romlists(self.lib)
                 self.cat = next((i for i, c in enumerate(self.cats) if c["key"] == key), 0)
                 self.load_filter()

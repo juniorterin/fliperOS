@@ -396,7 +396,7 @@
   // ── The editor ───────────────────────────────────────────────────
 
   const SDK_NAMES = ["fliperos.start()", "fliperos.ready()", "fliperos.input.on(", "fliperos.input.held(", "fliperos.input.press(",
-    "fliperos.library.categories()", "fliperos.library.games(", "fliperos.library.game(", "fliperos.library.filtersOf(",
+    "fliperos.library.categories(", "fliperos.library.kinds()", "fliperos.library.games(", "fliperos.library.game(", "fliperos.library.filtersOf(",
     "fliperos.library.cheevos(", "fliperos.library.achievements(", "fliperos.library.info(", "fliperos.library.media(",
     "fliperos.library.systemLogo(", "fliperos.library.systemIcon(", "fliperos.library.window(", "fliperos.library.image(",
     "fliperos.library.video(", "fliperos.library.scrape(", "fliperos.launch(", "fliperos.favourite(", "fliperos.controls()",

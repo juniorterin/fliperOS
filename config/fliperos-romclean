@@ -540,6 +540,20 @@ def sets_in(folder):
     return sets
 
 
+ARCADE_SUBFOLDERS = ('arcade', 'neogeo')
+
+
+def arcade_subfolders(folder):
+    """As subpastas de arcade da pasta (ARCADE_SUBFOLDERS, sem ligar para
+    maiusculas): as do FBNeo organizado por sistema (fbneo/arcade/svc.zip)."""
+    try:
+        with os.scandir(folder) as entries:
+            return sorted(e.path for e in entries
+                          if e.name.lower() in ARCADE_SUBFOLDERS and e.is_dir(follow_symlinks=True))
+    except OSError:
+        return []
+
+
 def sets_listed(path):
     """O mesmo que sets_in, de uma lista "arquivo<TAB>bytes" (os arquivos de
     um torrent que ainda nao foi baixado: Setup > Games > Downloader)."""
@@ -1182,6 +1196,15 @@ def cmd_romlist(args):
         except OSError as e:
             print('fliperos-romclean: %s: %s' % (folder, e), file=sys.stderr)
             continue
+        # As subpastas de arcade (o FBNeo organizado por sistema: arcade/ e
+        # neogeo/, as outras sao de console): sem elas a romlist saia vazia,
+        # os jogos sem o numero de jogadores e sem party online.
+        for sub in arcade_subfolders(folder):
+            try:
+                for key, entries in sets_in(sub).items():
+                    files.setdefault(key, entries)
+            except OSError:
+                pass
         lines, present, unknown, extra = [], set(), 0, 0
         for key, entries in files.items():
             real = [f for f, size in entries if size is not None]

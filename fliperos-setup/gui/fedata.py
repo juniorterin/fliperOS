@@ -52,7 +52,35 @@ IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".avi", ".mov", ".flv")
 # Os campos que o Classify muda (os da romlist do Attract-Mode).
 EDIT_FIELDS = ("Title", "Category", "Players", "Buttons", "Control", "Year", "Manufacturer", "Rotation", "Series")
-ARCADE_ALL = "Arcade"
+ARCADE_ALL = "ALL"
+# As abas acima da tira dos sistemas: a categoria de cada sistema (system_kind)
+# e, na ordem, (tipo, nome na aba, icone de gui/theme.py). "all" mostra todos.
+KINDS = (("all", "ALL", "games"), ("arcade", "ARCADE", "arcade"), ("console", "CONSOLES", "pad"),
+         ("computer", "COMPUTERS", "desktop"))
+# O tile ALL de cada aba: os jogos de todos os sistemas dela juntos (a chave
+# do de arcade segue a de antes, @arcade: as posicoes e os filtros guardados).
+GROUP_KEYS = {"all": "@all", "arcade": "@arcade", "console": "@console", "computer": "@computer"}
+# As plataformas (scraper_platform / scraper_libretro_platform do Setup) que
+# sao computadores; "ports" sao os Custom games (jogos de PC, Wine, scripts).
+COMPUTER_PLATFORMS = {"amiga", "atarist", "c64", "c128", "vic20", "plus4", "msx", "amstradcpc", "zxspectrum",
+                      "zx81", "x68000", "x1", "pc88", "pc98", "pc", "scummvm", "ports", "dos", "amiga500",
+                      "amiga1200", "amigacd32", "amigacdtv", "atari800", "apple2", "bbcmicro", "oricatmos",
+                      "thomson", "samcoupe", "ti99", "trs80coco", "dragon32", "fmtowns", "pc8800", "pc9800",
+                      "msx1", "msx2", "msx2+", "msxturbor", "windows", "xbox_pc"}
+# Os que nao sao sets do MAME mas sao jogos de arcade (o OpenBOR: beat 'em ups).
+ARCADE_PLATFORMS = {"openbor"}
+
+
+def system_kind(system):
+    """A aba do sistema: arcade (as placas, o flag arcade do Setup, e o
+    OpenBOR), computer (as plataformas de computador e os Custom games) ou
+    console (o resto, o laserdisc tambem)."""
+    key, platform = system.get("key", ""), (system.get("platform") or "").lower()
+    if system.get("arcade") or platform in ARCADE_PLATFORMS or key in ("openbor", "retroarch/anybor"):
+        return "arcade"
+    if platform in COMPUTER_PLATFORMS or key.startswith("custom/"):
+        return "computer"
+    return "console"
 # Quantos jogos a lista de cada romlist mostrou da ultima vez ({chave: n},
 # em ~/.cache/fliperos): a tira dos sistemas mostra o numero ja ao passar
 # por ela, antes de ler a lista (Library.counts).
@@ -100,6 +128,7 @@ def parse_systems(out):
                          "args": args, "extensions": [e.lower() for e in exts.split(";") if e],
                          "arcade": len(parts) > 7 and parts[7] == "1",
                          "emu": parts[8] if len(parts) > 8 and parts[8] else key})
+            rows[-1]["kind"] = system_kind(rows[-1])
     return rows
 
 
@@ -340,13 +369,33 @@ class Library:
         self.refreshing = False
         self.generation = 0        # muda a cada releitura (a tela refaz a lista)
 
-    # As categorias: cada pasta e, antes delas, todas as de arcade juntas
-    # (a tela "Arcade" do Attract-Mode).
-    def categories(self):
-        rows = []
-        arcade = [s for s in self.systems if s["arcade"]]
-        if len(arcade) > 1:
-            rows.append({"key": "@arcade", "name": ARCADE_ALL, "arcade": True, "parts": arcade})
+    # As categorias: as pastas e o tile ALL de cada aba (todas as pastas dela
+    # juntas, como a tela "Arcade" do Attract-Mode).
+    def kinds(self):
+        """As abas que tem sistemas, na ordem de KINDS: [(tipo, nome, icone)]."""
+        have = {system_kind(s) if "kind" not in s else s["kind"] for s in self.systems}
+        return [k for k in KINDS if k[0] == "all" and self.systems or k[0] in have]
+
+    def group(self, kind):
+        """O tile ALL da aba: os sistemas dela juntos (so com dois ou mais)."""
+        parts = [s for s in self.systems if kind == "all" or s.get("kind", system_kind(s)) == kind]
+        if len(parts) < 2:
+            return None
+        # O nome diz a aba: ALL ARCADE, ALL CONSOLES, ALL COMPUTERS (na aba ALL, so ALL).
+        label = next((t for k, t, _ in KINDS if k == kind), "")
+        name = ARCADE_ALL if kind == "all" else "%s %s" % (ARCADE_ALL, label)
+        return {"key": GROUP_KEYS[kind], "name": name, "logo": "", "kind": kind, "group": True,
+                "arcade": all(s.get("arcade") for s in parts), "parts": parts}
+
+    def categories(self, kind=None):
+        """A tira de uma aba (kind): o tile ALL dela e os sistemas dela. Sem
+        kind, todas: os tiles ALL de todas as abas e todos os sistemas (para
+        achar uma categoria pela chave)."""
+        if kind is not None:
+            group = self.group(kind)
+            mine = [s for s in self.systems if kind == "all" or s.get("kind", system_kind(s)) == kind]
+            return ([group] if group else []) + mine
+        rows = [g for g in (self.group(k) for k, _, _ in KINDS) if g]
         rows.extend(self.systems)
         return rows
 
@@ -389,7 +438,11 @@ class Library:
         system = category
         saved = self.saved_list(system)
         if saved is not None:
-            return self.keep(key, saved, epoch)
+            # No cache antes da conferencia: ela pode acabar antes desta
+            # volta, e a guardada (a de antes) apagaria a nova.
+            saved = self.keep(key, saved, epoch)
+            self.revalidate(system)
+            return saved
         rows = self.read_system(system)
         self.save_list(system, rows)
         return self.keep(key, rows, epoch)
@@ -408,8 +461,16 @@ class Library:
                 rows = fenamco.merge(system, rows)
             except OSError:
                 pass
+        # As edicoes que existem: a pasta lida uma vez (abrir o .user.json de
+        # cada jogo, quase nunca existente, eram milhares de open() por
+        # sistema na conferencia de fundo, e a tela engasgava junto).
+        have = self.edited_names(system, rows[0]["Name"]) if rows else set()
         for g in rows:
             g["_system"] = system
+            if have is not None:
+                path = self.edits_path(system, g["Name"]) if have else None
+                if not path or os.path.basename(path) not in have:
+                    continue
             edits = self.edits(system, g["Name"])
             if edits:
                 g.update(edits)
@@ -423,7 +484,7 @@ class Library:
 
     def saved_list(self, system):
         """A lista guardada do sistema, so na primeira vez de cada um (depois,
-        o disco, como sempre); a conferencia com o disco fica na fila."""
+        o disco, como sempre); a conferencia com o disco, o games() poe na fila."""
         key = system["key"]
         with self.lock:
             done = self.__dict__.setdefault("from_disk", set())   # (uma Library sem o __init__: os testes)
@@ -449,7 +510,6 @@ class Library:
                 g["Favourite"] = "1"
             else:
                 g.pop("Favourite", None)
-        self.revalidate(system)
         return rows
 
     def save_list(self, system, rows):
@@ -495,7 +555,8 @@ class Library:
                     same = old is not None and strip(old) == strip(rows)
                     if not same and self.epoch == epoch:
                         self.cache[key] = rows
-                        self.cache.pop("@arcade", None)
+                        for group in GROUP_KEYS.values():     # (os tiles ALL que a juntam)
+                            self.cache.pop(group, None)
                         self.generation += 1
                 if not same:
                     self.save_list(system, rows)
@@ -518,7 +579,8 @@ class Library:
                 self.cache.clear()
             else:
                 self.cache.pop(key, None)
-                self.cache.pop("@arcade", None)
+                for group in GROUP_KEYS.values():     # (os tiles ALL que a juntam)
+                    self.cache.pop(group, None)
 
     # ── O numero de jogos de cada romlist e a pre-leitura ──
     def set_count(self, key, n):
@@ -572,6 +634,18 @@ class Library:
         path = self.info.path(system["key"], name, "x")
         return path[:-len(".x.json")] + ".user.json" if path else None
 
+    def edited_names(self, system, name):
+        """Os .user.json da pasta do sistema (a do jogo name), num listdir;
+        None sem saber (olhar jogo a jogo)."""
+        try:
+            path = self.edits_path(system, name)
+        except Exception:
+            return None
+        try:
+            return {f for f in os.listdir(os.path.dirname(path)) if f.endswith(".user.json")} if path else set()
+        except OSError:
+            return set()
+
     def edits(self, system, name):
         path = self.edits_path(system, name)
         try:
@@ -597,7 +671,13 @@ class Library:
             return False
         game.update(data)
         game["Edited"] = "1"
+        self.touched()
         return True
+
+    def touched(self):
+        """Um jogo mudou no lugar (editado, favorito, escondido): as listas
+        filtradas guardadas pelo frontend (filtered) se refazem."""
+        self.edit_gen = getattr(self, "edit_gen", 0) + 1
 
     def values(self, category, field):
         """Os valores que o campo ja tem nas listas (para o Classify)."""
@@ -618,6 +698,7 @@ class Library:
             game["Favourite"] = "1"
         else:
             game.pop("Favourite", None)
+        self.touched()
         return on
 
     # Os jogos escondidos (Tab > Hide this game): "pasta<TAB>jogo" por linha
@@ -649,6 +730,7 @@ class Library:
         except OSError:
             return False
         self._hidden = rows
+        self.touched()
         return True
 
     def hidden_games(self):

@@ -10669,6 +10669,78 @@ class FrontendDataTests(unittest.TestCase):
         back = src.split('if r == "launch":')[1].split('self.tick(now)')[0]
         self.assertIn('self.marquee_logo((self.category() or {}).get("name", ""), "", 1)', back)
 
+    def test_tabs_split_the_ribbon_by_kind(self):
+        # As abas acima da tira: ALL, ARCADE, CONSOLES e COMPUTERS. OpenBOR e
+        # arcade, Wine e os custom sao computadores, LaserDisc e console; cada
+        # aba tem o seu tile ALL (so com dois ou mais sistemas nela).
+        import types
+        fd = self.fd
+        self.assertEqual(fd.system_kind({'key': 'openbor', 'platform': 'openbor'}), 'arcade')
+        self.assertEqual(fd.system_kind({'key': 'mame', 'arcade': True}), 'arcade')
+        self.assertEqual(fd.system_kind({'key': 'custom/wine', 'platform': ''}), 'computer')
+        self.assertEqual(fd.system_kind({'key': 'windows', 'platform': 'windows'}), 'computer')
+        self.assertEqual(fd.system_kind({'key': 'laserdisc', 'platform': 'laserdisc'}), 'console')
+        systems = [{'key': 'mame', 'name': 'MAME', 'kind': 'arcade', 'arcade': True},
+                   {'key': 'naomi', 'name': 'Naomi', 'kind': 'arcade', 'arcade': True},
+                   {'key': 'snes', 'name': 'SNES', 'kind': 'console'},
+                   {'key': 'amiga', 'name': 'Amiga', 'kind': 'computer'}]
+        lib = types.SimpleNamespace(systems=systems)
+        for name in ('kinds', 'group', 'categories'):
+            setattr(lib, name, types.MethodType(getattr(fd.Library, name), lib))
+        self.assertEqual([k for k, _, _ in lib.kinds()], ['all', 'arcade', 'console', 'computer'])
+        self.assertEqual([c['key'] for c in lib.categories('arcade')], ['@arcade', 'mame', 'naomi'])
+        self.assertEqual([c['key'] for c in lib.categories('console')], ['snes'])     # um so: sem ALL
+        self.assertEqual([c['key'] for c in lib.categories('all')][0], '@all')
+        self.assertEqual([lib.group(k)['name'] for k in ('all', 'arcade')], ['ALL', 'ALL ARCADE'])
+        # O frontend: para cima vai as abas, os lados as trocam e a lista so
+        # anima depois que a tira fecha.
+        fm = self.frontend_module()
+        fe = types.SimpleNamespace(lib=lib, fd=fd, kinds=lib.kinds(), badge='all', badge_focus=False,
+                                   cats=lib.categories('all'), cat=1, pick=0, pick_at=0.0, picking=True,
+                                   anim={}, ribbon_until=float('inf'), overlay=None, letter_mode=None, mode='list',
+                                   cursor=0, rows=[], opened=set(), positions={}, last_ui='old', slide=None,
+                                   commercial=False, repeat={}, input=types.SimpleNamespace(held=lambda a: None),
+                                   strip=None, devices=[])
+        fe.category = lambda: fe.cats[fe.cat]
+        fe.keep_position = fe.load_filter = fe.remember = lambda: None
+        fe.marquee_logo = lambda *a: None
+        fe.rebuild = lambda keep=None: None
+        fe.move = lambda *a: None
+        for name in ('switch_category', 'cancel_pick', 'pick_category', 'act', 'tick', 'hurry_intro', 'hold_intro',
+                     'open_category', 'switch_badge', 'romlists', 'badge_list'):
+            setattr(fe, name, types.MethodType(getattr(fm.Frontend, name), fe))
+        fe.act('left')
+        fe.act('left')                                       # a tira tem pontas: nao da a volta
+        self.assertEqual((fe.pick, fe.cat_pos), (-1, 0))
+        fe.side_at = None                                    # (um tempo depois: nao e a diagonal)
+        fe.act('up')
+        self.assertTrue(fe.badge_focus)
+        fe.act('right')                                      # ARCADE: sempre o ALL dela, parado
+        self.assertEqual((fe.badge, fe.category()['key']), ('arcade', '@arcade'))
+        self.assertEqual(fe.intro['start'], float('inf'))
+        fe.act('right')                                      # CONSOLES: um sistema so, sem ALL
+        self.assertEqual((fe.badge, fe.category()['key']), ('console', 'snes'))
+        fe.tick(fe.pick_at + fm.PICK_WAIT / 2)
+        self.assertTrue(fe.picking)
+        fe.tick(fe.pick_at + fm.PICK_WAIT + 0.01)            # nas abas, a espera e maior (BADGE_WAIT)
+        self.assertTrue(fe.picking)
+        fe.tick(fe.pick_at + fm.BADGE_WAIT + 0.01)           # parado na aba: a tira fecha sozinha
+        self.assertFalse(fe.picking or fe.badge_focus)
+        self.assertEqual(fe.intro['start'], fe.ribbon_until)  # e a lista entra depois dela
+        # A diagonal para cima na tira: sobe as abas e troca, o cima chegando
+        # antes (o lado com o cima segurado) ou depois do lado (ate DIAG s: o
+        # sistema que o lado andou volta).
+        fe.picking, fe.badge, fe.cats, fe.cat, fe.side_at = True, 'all', lib.categories('all'), 1, None
+        fe.input = types.SimpleNamespace(held=lambda a: 0.0 if a == 'up' else None)
+        fe.act('right')
+        self.assertEqual((fe.badge_focus, fe.badge), (True, 'arcade'))
+        fe.picking, fe.badge_focus, fe.badge, fe.cats, fe.cat = True, False, 'all', lib.categories('all'), 1
+        fe.input = types.SimpleNamespace(held=lambda a: None)
+        fe.act('right')                                      # o lado primeiro: a tira anda...
+        self.assertEqual(fe.badge, 'all')
+        fe.act('up')                                         # ...e o cima logo depois: a aba
+        self.assertEqual((fe.badge_focus, fe.badge, fe.category()['key']), (True, 'arcade', '@arcade'))
+
     def test_left_right_moves_only_the_ribbon_until_a_system_is_picked(self):
         # Esquerda e direita so andam na tira de romlists (na grade tambem): a
         # lista troca uma vez, parado PICK_WAIT segundos ou com o botao 1, e o
@@ -10686,7 +10758,7 @@ class FrontendDataTests(unittest.TestCase):
         fe.marquee_logo = lambda *a: None
         fe.rebuild = lambda keep=None: loads.append(fe.cat)
         fe.move = moved.append
-        for name in ('switch_category', 'cancel_pick', 'pick_category', 'act', 'tick', 'hurry_intro'):
+        for name in ('switch_category', 'cancel_pick', 'pick_category', 'act', 'tick', 'hurry_intro', 'hold_intro', 'open_category'):
             setattr(fe, name, types.MethodType(getattr(fm.Frontend, name), fe))
         fe.act('right')
         fe.mode = 'flow'
@@ -10701,21 +10773,26 @@ class FrontendDataTests(unittest.TestCase):
         self.assertEqual((fe.cat, fe.pick, loads, fe.slide[:2]), (3, 0, [3], ('old', 1)))
         self.assertLess(fe.ribbon_until, float('inf'))
         # O botao 1 escolhe na hora; para a esquerda, a tela sai pelo outro
-        # lado. A tira some ja e a animacao da lista comeca junto.
+        # lado. A tira some ja, e a animacao da lista so comeca depois que ela
+        # sumiu (nao por baixo dela).
         fe.act('left')
         fe.act('b1')
         self.assertEqual((fe.cat, fe.pick, loads, fe.slide[1]), (2, 0, [3, 2], -1))
         self.assertLessEqual(fe.ribbon_until - time.monotonic(), fm.RIBBON_FADE)
-        self.assertLessEqual(fe.intro['start'], time.monotonic())
+        self.assertEqual(fe.intro['start'], fe.ribbon_until)
         self.assertEqual(fe.slide[2], fe.intro['start'])
         # O botao 2 volta: a tira para no sistema da lista, nada e lido.
         fe.act('right')
         fe.act('right')
         fe.act('b2')
         self.assertEqual((fe.cat, fe.pick, fe.cat_pos, loads), (2, 0, 2, [3, 2]))
-        # Uma volta inteira na tira: o mesmo sistema, a lista fica.
+        # A tira tem pontas: cinco para a direita param no ultimo (o e); de
+        # volta ao sistema da lista, ela fica sem ler nada.
         for _ in range(5):
             fe.act('right')
+        self.assertEqual((fe.pick, fe.cat_pos), (2, 4))
+        fe.act('left')
+        fe.act('left')
         fe.act('b1')
         self.assertEqual((fe.cat, loads), (2, [3, 2]))
         # Foi e voltou ao sistema da lista (pick 0): parada, a tira fecha
@@ -10743,6 +10820,25 @@ class FrontendDataTests(unittest.TestCase):
         # Mexer na lista fecha a tira antes, e a animacao vem junto.
         self.assertLessEqual(fe.intro['start'] - time.monotonic(), fm.RIBBON_FADE)
         self.assertEqual(fe.slide[2], fe.intro['start'])
+        # A tira reaberta enquanto mostra o numero de jogos: a animacao que a
+        # esperava fica parada (nao roda por baixo da tira aberta) e a tela de
+        # antes continua a mesma; escolhido outro, ela espera a tira sumir.
+        fe.act('right')
+        fe.tick(fe.pick_at + fm.PICK_WAIT + 0.01)
+        waiting = fe.intro
+        fe.act('right')
+        self.assertEqual((fe.intro['start'], fe.slide[2]), (float('inf'), float('inf')))
+        fe.last_ui = 'hidden'
+        fe.act('b1')
+        self.assertEqual(fe.slide[0], 'old')
+        self.assertIs(fe.intro['old'], waiting['old'])
+        self.assertEqual((fe.intro['start'], fe.slide[2]), (fe.ribbon_until, fe.ribbon_until))
+        # Reaberta e de volta ao mesmo sistema (botao 2): ela espera so a tira sumir.
+        fe.act('right')
+        fe.tick(fe.pick_at + fm.PICK_WAIT + 0.01)
+        fe.act('right')
+        fe.act('b2')
+        self.assertEqual(fe.intro['start'], fe.ribbon_until)
         # O desenho: ate a hora, a tela de antes parada (a lista nova embaixo).
         self.assertIn('waiting = intro.get("old")', (ROOT / 'fliperos-setup/gui/feview.py').read_text())
 
@@ -10766,7 +10862,7 @@ class FrontendDataTests(unittest.TestCase):
             sent.append((name, before, step))
             fe.announced = name
         fe.marquee_logo = marquee
-        for name in ('switch_category', 'cancel_pick', 'pick_category', 'act', 'tick', 'hurry_intro'):
+        for name in ('switch_category', 'cancel_pick', 'pick_category', 'act', 'tick', 'hurry_intro', 'hold_intro', 'open_category'):
             setattr(fe, name, types.MethodType(getattr(fm.Frontend, name), fe))
         fe.act('right')
         fe.act('right')
@@ -11057,6 +11153,35 @@ class FrontendDataTests(unittest.TestCase):
             self.assertEqual(self.fi.read_map(str(path)),
                              [('up', 0, 'h0.1'), ('b1', 0, 'b0'), ('b5', 0, '+a5'), ('b1', 1, 'b0')])
         self.assertEqual(self.fi.read_map('/nonexistent'), [])
+
+    def test_held_counts_only_up_to_the_last_poll(self):
+        # Um quadro lento (abrir o ALL no Matchmaker, ~1 s) depois de um toque
+        # curto: a tecla ja solta, mas ainda nao lida, parecia segurada meio
+        # segundo e a aba andava duas.
+        fi = self.fi
+        inp = object.__new__(fi.Input)
+        inp.down, inp.sources, inp.loose = {}, {}, {}
+        clock = [10.0]
+        real = fi.time.monotonic
+        fi.time.monotonic = lambda: clock[0]
+        try:
+            inp.press('right', 'k', [])
+            inp.polled_at = 10.0            # (a leitura que pegou o aperto)
+            clock[0] = 11.0                 # o quadro lento
+            self.assertEqual(inp.held('right'), 0.0)
+            inp.polled_at = 11.0            # segurando de verdade: conta
+            self.assertEqual(inp.held('right'), 1.0)
+            # Solta durante o quadro lento e lida so depois dele (o evento nao
+            # tem hora): esperando o repique, o segurado para na leitura de
+            # antes, a que ainda a viu apertada, e nao repete.
+            inp.polled_at = 10.0
+            inp.last_poll = 10.0            # (o poll que le a soltura, depois do quadro lento)
+            clock[0] = 11.0
+            inp.release('right', 'k')
+            inp.polled_at = 11.0
+            self.assertEqual(inp.held('right'), 0.0)
+        finally:
+            fi.time.monotonic = real
 
     def test_switch_bounce_is_one_move(self):
         # O repique do microswitch: apertar pulava dois, soltar mais um.

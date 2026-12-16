@@ -359,8 +359,12 @@ class Online:
                 self._set(profile=msg.get("profile"), verified=verify_profile(msg.get("profile") or {}))
             elif kind == "cards":
                 # Quem procura duelo nos jogos de uma pagina (as cartas do Matchmaker).
+                # As de cada pagina ficam (o tile ALL do Matchmaker pede todas as
+                # dele, uma por vez): looking as junta.
                 players = msg.get("players")
-                self._set(looking=[p for p in players if isinstance(p, dict)] if isinstance(players, list) else [],
+                by = dict(self.state.get("looking_by") or {})
+                by[msg.get("page")] = [p for p in players if isinstance(p, dict)] if isinstance(players, list) else []
+                self._set(looking_by=by, looking=[p for page in by.values() for p in page],
                           looking_page=msg.get("page"))
             elif kind == "history":
                 # Os ultimos jogos diferentes jogados online (o RECENT do Matchmaker), o mais novo antes.

@@ -1270,7 +1270,9 @@ def draw_strip_row(mm, ui, now):
     tira. Com o foco nela, a tira apaga, a seta para cima pisca e a barra
     enche em SWIPE_WAIT s: cheia, as cartas sobem."""
     import tiny
-    band_y, band_h = 70, 104
+    g = feview.ribbon_geom(mm)
+    band_y, band_h = g.band_y, g.band_h
+    title_dy, tile_dy, text_dy, bar_dy = g.row[0], g.row[4], g.row[5], g.row[6]
     focus = getattr(mm, "strip", None) is not None
     if focus:
         shadow = pygame.Surface((WW, band_h - 2), pygame.SRCALPHA)
@@ -1278,13 +1280,13 @@ def draw_strip_row(mm, ui, now):
         ui.blit(shadow, (0, band_y + 1))
     blink = int(now * 2.5) % 2 == 0
     if not focus and blink:
-        feview.arrow(ui, WW // 2, band_y + band_h - 7, (0, 1), T.PINK, 4)
-    y0 = feview.STRIP_Y
-    tiny.centered(ui, "ONLINE DUEL", T.CYAN if focus else T.COMMENT, WW // 2, y0 + 3)
+        feview.ribbon_arrow(ui, mm, g)
+    y0 = g.strip_y
+    tiny.centered(ui, "ONLINE DUEL", T.CYAN if focus else T.COMMENT, WW // 2, y0 + title_dy)
     if focus and blink:
         feview.arrow(ui, WW // 2, y0 - 1, (0, -1), T.PINK, 3)
     tw, th = 46, 32
-    x, y = (WW - tw) // 2, y0 + 10
+    x, y = (WW - tw) // 2, y0 + tile_dy
     if focus:
         feview.tile_frame(ui, (x, y, tw, th), True, now)
         pygame.draw.rect(ui, T.PINK, (x, y, tw, th), 2)
@@ -1297,12 +1299,12 @@ def draw_strip_row(mm, ui, now):
     page = (mm.ribbon_page() or {}).get("page") or ""
     n = mm.looking_count(page)
     tiny.centered(ui, "%d LOOKING" % n if n else "NOBODY LOOKING", T.GREEN if n else T.COMMENT, WW // 2,
-                  y + th + 3)
+                  y + th + text_dy)
     if focus:
         # O tempo ate as cartas subirem: a barra enche (o loader de toda espera).
         k = min(1.0, max(0.0, (getattr(mm, "abs_now", 0.0) - mm.strip_at) / SWIPE_WAIT))
-        pygame.draw.rect(ui, T.LINE, (x, y + th + 10, tw, 2))
-        pygame.draw.rect(ui, T.PINK, (x, y + th + 10, round(tw * k), 2))
+        pygame.draw.rect(ui, T.LINE, (x, y + th + bar_dy, tw, 2))
+        pygame.draw.rect(ui, T.PINK, (x, y + th + bar_dy, round(tw * k), 2))
 
 
 def swipe_card(mm, card, now):

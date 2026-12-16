@@ -12636,7 +12636,7 @@ class RomCleanerTests(Base):
         # As romlists de antes (sem a separacao, sem esses botoes) sao
         # refeitas ao abrir o frontend.
         frontends = (SETUP / "lib" / "frontends.sh").read_text()
-        self.assertIn("FRONTENDS_ROMLIST_VERSION=3\n", frontends)
+        self.assertIn("FRONTENDS_ROMLIST_VERSION=4\n", frontends)
 
     def test_attract_display_goes_to_displays_cfg_after_the_migration(self):
         # O Attract-Mode Plus 3.x, depois de migrar para config/, so le as

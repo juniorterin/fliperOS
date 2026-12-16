@@ -41,6 +41,8 @@ ap.add_argument("--shot-at", type=float, default=3.0)
 ap.add_argument("--dump-at", type=float, default=0.0, help="grava o texto da pagina no log (os testes)")
 ap.add_argument("--quit-at", type=float, default=0.0, help="sai depois de tantos segundos (os testes)")
 ap.add_argument("--flags", default="", help="flags extras do Chromium")
+ap.add_argument("--loading", default="", help="os PNGs da ampulheta e da etapa (PREFIXO-glass.png, PREFIXO-0..3.png)")
+ap.add_argument("--hourglass", default="296,220", help="o centro da ampulheta, na tela da pagina")
 args = ap.parse_args()
 
 
@@ -193,6 +195,11 @@ ctx.setContextProperty("lh", lh)
 ctx.setContextProperty("rot", args.rotate)
 ctx.setContextProperty("smoothLayer", args.smooth)
 ctx.setContextProperty("startUrl", QUrl(args.url))
+# A ampulheta e a etapa ate a pagina carregar (o backend troca os PNGs da etapa).
+ctx.setContextProperty("loadingPrefix", QUrl.fromLocalFile(args.loading).toString() if args.loading else "")
+hx, hy = (int(v) for v in args.hourglass.split(","))
+ctx.setContextProperty("hgX", hx)
+ctx.setContextProperty("hgY", hy)
 engine.load(QUrl.fromLocalFile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "uishell.qml")))
 if not engine.rootObjects():
     log("qml-failed")

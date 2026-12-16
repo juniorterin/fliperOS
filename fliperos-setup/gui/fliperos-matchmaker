@@ -70,11 +70,14 @@ CONFIG = os.path.join(os.path.expanduser("~"), ".config", "fliperos", "matchmake
 # O que e so do Matchmaker no que o frontend grava (o resto vai para o
 # frontend.json, que os dois dividem): a pagina, os filtros de cada uma e
 # onde o cursor estava.
-OWN_KEYS = ("category", "filters", "control_filters", "game", "positions")
+OWN_KEYS = ("category", "badge", "filters", "control_filters", "game", "positions")
 # O que o Matchmaker nao tem e nunca grava no frontend.json: o modo de ver (so
 # a lista) e o modo comercial (as fichas, o tempo e os minutos por ficha).
 NOT_HERE = ("mode", "commercial", "coin_minutes", "credit_until")
 PAGE = "@mm/"                   # o prefixo da chave das paginas (as "romlists" daqui)
+GROUP_PAGE = "@"                 # a pagina do tile ALL de uma aba ("@arcade"): mmdata.pages nao comeca assim
+SS_MEMO = 2.0                   # s: a lista dos save states olhada no disco no maximo a cada isso
+MEMO_TTL = 60.0                 # s: os ids dos jogos de cada pagina guardados (all_pages)
 # As paginas que so mostram os jogos com save state no driver (felink.savestate_sets).
 SAVESTATE_PAGES = ("mame", "hbmame")
 ONLINE = "online"                # o grupo ONLINE NOW no alto da lista
@@ -399,6 +402,13 @@ class Matchmaker(fefront.Frontend):
         self.prober = prober
         self.prober_factory = None if self.online_given else feping.Prober
         self.missing = {}               # id -> o jogo que este gabinete nao tem (o mesmo dict sempre)
+        self.page_systems = {}          # pagina -> os sistemas dela (all_pages; o mesmo dict sempre)
+        # A troca de aba (o tile ALL junta ~20 mil jogos) perguntava o id de cada
+        # jogo umas 9 vezes, e cada uma olhava o disco (o core do RetroArch, a
+        # lista dos save states): 3 s no i7-870. O id de um jogo so depende da
+        # pagina, do sistema e do nome: guardado aqui (limpo no all_pages).
+        self.gid_memo = {}              # (pagina da lista ou None no ALL, sistema, nome) -> id; (emu, sistema) -> pagina
+        self.ss_memo = {}               # sistema -> (instante, sets): savestate_sets por SS_MEMO s
         self.seen = {k for k in self.cfg.get("seen") or [] if isinstance(k, str)}   # as cartas ja vistas
         self.ft_cache = {}              # (sistema, jogo) -> o jogo tem placar versus (ft_ok)
         self.versus = None              # o fliperos-versus carregado (versus_module); False se nao ha
@@ -587,7 +597,11 @@ class Matchmaker(fefront.Frontend):
         key = (system or {}).get("emu") or (system or {}).get("key", "")
         if key.split("/")[0] not in SAVESTATE_PAGES:
             return True
-        sets = self.fl.savestate_sets(key)
+        hit = self.ss_memo.get(key)
+        now = time.monotonic()
+        if hit is None or now - hit[0] > SS_MEMO:
+            hit = self.ss_memo[key] = (now, self.fl.savestate_sets(key))
+        sets = hit[1]
         return sets is not None and (name or "").lower() in sets
 
     def online_games(self, games):
@@ -611,12 +625,25 @@ class Matchmaker(fefront.Frontend):
         cat = self.category()
         if cat is None:
             return []
-        by_id = {}
-        for g in games:
-            gid = self.md.game_id(cat["page"], g)
-            if gid:
-                by_id.setdefault(gid, g)
-        return [by_id[i] for i in self.snap.get("history") or [] if i in by_id][:count]
+        # (o historico tem ate 50 ids: cada um procurado nos ids da pagina, ja
+        # prontos, e nao o id de cada um dos milhares de jogos da lista)
+        history = self.snap.get("history") or []
+        if not history:
+            return []
+        here, out, by_id = {id(g) for g in games}, [], None
+        ids = self.page_ids()
+        for gid in history:
+            g = ids.get(gid)
+            if g is not None and id(g) not in here:
+                # (outro jogo com o mesmo id, o da lista: uma passada so, e so entao)
+                if by_id is None:
+                    by_id = {}
+                    for x in games:
+                        by_id.setdefault(self.game_id_in(cat, x), x)
+                g = by_id.get(gid)
+            if g is not None:
+                out.append(g)
+        return out[:count]
 
     # ── Os favoritos (os do frontend) e as cartas de duelo ──
     def system_of(self, key, lib=None):
@@ -688,13 +715,93 @@ class Matchmaker(fefront.Frontend):
             self.online.favourites([f["id"] for f in favs],
                                    {f["id"]: f["ft"] for f in favs if isinstance(f.get("ft"), int)})
 
+    # ── As abas (ALL, ARCADE, CONSOLES, COMPUTERS), como as do frontend ──
+    # Cada uma com as paginas dos emuladores dela e, antes, o tile ALL: os
+    # jogos de todas elas e quem esta online em todas. O que e online (o id do
+    # jogo, a presenca, a party, as cartas) segue a pagina de cada jogo
+    # (game_page); a pagina do ALL ("@arcade"...) so junta as dela (pages_of).
+    def page_kind(self, parts):
+        """A aba de uma pagina: arcade se algum sistema dela e; senao a do primeiro."""
+        if any(s.get("arcade") for s in parts):
+            return "arcade"
+        return self.fd.system_kind(parts[0]) if parts else "arcade"
+
+    def badge_list(self, lib):
+        """As abas que tem paginas; nenhuma com um tipo so (ALL seria o mesmo)."""
+        have = {p["kind"] for p in self.all_pages(lib)}
+        if len(have) < 2:
+            return []
+        return [k for k in self.fd.KINDS if k[0] == "all" or k[0] in have]
+
+    def start_badge(self, lib, cfg):
+        """A aba guardada (no matchmaker.json), senao a da pagina guardada, senao ALL."""
+        kinds = [k for k, _, _ in self.badge_list(lib)]
+        if cfg.get("badge") in kinds:
+            return cfg["badge"]
+        page = next((p for p in self.all_pages(lib) if p["key"] == cfg.get("category")), None)
+        return page["kind"] if page and page["kind"] in kinds else "all"
+
     def romlists(self, lib):
+        """O tile ALL da aba de agora e as paginas dela (todas, na aba ALL)."""
+        out = self.all_pages(lib)
+        badge = getattr(self, "badge", "all") if getattr(self, "kinds", None) else "all"
+        mine = out if badge == "all" else [p for p in out if p["kind"] == badge]
+        if len(mine) < 2:
+            return mine
+        label = next((t for k, t, _ in self.fd.KINDS if k == badge), "")
+        parts = [s for p in mine for s in p["parts"]]
+        group = {"key": PAGE + GROUP_PAGE + badge, "page": GROUP_PAGE + badge, "pages": [p["page"] for p in mine],
+                 "name": self.fd.ARCADE_ALL if badge == "all" else "%s %s" % (self.fd.ARCADE_ALL, label),
+                 "logo": "", "parts": parts, "kind": badge, "group": True,
+                 "arcade": all(p["arcade"] for p in mine), "exe": mine[0]["exe"], "args": mine[0]["args"]}
+        return [group] + mine
+
+    def first_list(self, cats):
+        """Sem pagina guardada, a primeira de um emulador (o tile ALL fica antes dela)."""
+        return next((i for i, c in enumerate(cats) if not c.get("group")), 0)
+
+    def pages_of(self, page):
+        """As paginas de verdade sob uma pagina da tira: as do tile ALL, ou ela mesma."""
+        if page and page.startswith(GROUP_PAGE):
+            cat = next((c for c in self.cats if c.get("page") == page), None)
+            return list(cat["pages"]) if cat else []
+        return [page] if page else []
+
+    def game_page(self, g, cat=None):
+        """A pagina (o emulador online) de um jogo: a da lista, ou, no tile ALL,
+        a do sistema dele (ou a do id, num jogo que este gabinete nao tem)."""
+        cat = cat if cat is not None else self.category()
+        if cat is not None and not cat.get("group"):
+            return cat["page"]
+        if g.get("_gid"):
+            return g["_gid"].split(":", 1)[0]
+        system = g.get("_system") or {}
+        key = (system.get("emu"), system.get("key"))
+        if key not in self.gid_memo:       # (a pagina de um sistema: uma vez, o netplay_core olha o disco)
+            page = self.md.page_of(system, self.netplay_core)
+            self.gid_memo[key] = page[0] if page else None
+        return self.gid_memo[key]
+
+    def game_id_in(self, cat, g):
+        if g.get("_gid"):
+            return g["_gid"]
+        system = g.get("_system") or {}
+        key = (cat["page"] if cat is not None and not cat.get("group") else None,
+               system.get("emu") or system.get("key"), g.get("Name"))
+        gid = self.gid_memo.get(key, self.gid_memo)
+        if gid is self.gid_memo:
+            page = self.game_page(g, cat)
+            gid = self.gid_memo[key] = self.md.game_id(page, g) if page else None
+        return gid
+
+    def all_pages(self, lib):
         """As paginas (mmdata.pages) como romlists do frontend: os jogos de
         todos os sistemas dela ("parts"), o nome do emulador e o logotipo: o do
         sistema, numa pagina de um so; o nome do emulador escrito, numa que junta
         varios (a do Flycast: Naomi, Atomiswave e Dreamcast; o logotipo do
         primeiro poria o Soul Calibur no Atomiswave)."""
         out = []
+        self.page_systems.clear()       # (o mesmo dict: o desenho chega aqui pelo romlists)
         for p in self.md.pages(lib.systems, self.netplay_core):
             # GroovyMAME e hbgroovymame so com a lista dos jogos com save state
             # (o pacote do rollback que a traz): online nao ha lockstep.
@@ -702,10 +809,21 @@ class Matchmaker(fefront.Frontend):
                 continue
             logos = {s.get("name") or s.get("key", "") for s in p["systems"]}
             logo = logos.pop() if len(logos) == 1 else p["name"]
+            self.page_systems[p["key"]] = p["systems"]
             out.append({"key": PAGE + p["key"], "page": p["key"], "name": p["name"],
-                        "logo": logo, "parts": p["systems"],
+                        "logo": logo, "parts": p["systems"], "kind": self.page_kind(p["systems"]),
                         "arcade": any(s.get("arcade") for s in p["systems"]),
                         "exe": p["exe"], "args": p["args"]})
+        # Os ids guardados (gid_memo, ids_memo) se refazem quando as paginas
+        # mudam (um core instalado) e a cada MEMO_TTL (a lista de save states
+        # nova); nao a cada troca de aba, que passa por aqui (romlists) e
+        # refazia os 11 mil ids do ALL toda vez.
+        sig = tuple((c["key"], c["exe"], tuple(s.get("key") for s in c["parts"])) for c in out)
+        now = time.monotonic()
+        if sig != getattr(self, "pages_sig", None) or now - getattr(self, "pages_at", 0.0) > MEMO_TTL:
+            self.pages_sig, self.pages_at = sig, now
+            self.gid_memo.clear()
+            self.__dict__.setdefault("ids_memo", {}).clear()
         return out
 
     def set_mode(self, step):
@@ -943,22 +1061,33 @@ class Matchmaker(fefront.Frontend):
         cat = self.category()
         if g is None or cat is None:
             return None
-        return g.get("_gid") or self.md.game_id(cat["page"], g)
+        return g.get("_gid") or self.game_id_in(cat, g)
 
-    def page_ids(self):
-        """{id: jogo} de todos os jogos da pagina (o filtro nao tira ninguem do ONLINE NOW)."""
-        cat = self.category()
+    def page_ids(self, cat=None):
+        """{id: jogo} de todos os jogos da pagina (o filtro nao tira ninguem do
+        ONLINE NOW); cat: os de outra pagina (warm_tabs). Guardados por pagina
+        (ids_memo): voltar a uma aba ja vista nao refaz os 11 mil ids."""
+        here = cat is None
+        cat = cat or self.category()
         if cat is None:
             return {}
         games = self.lib.games(cat)
-        if self.ids[0] != cat["key"] or self.ids[1] is not games:
+        if here and self.ids[0] == cat["key"] and self.ids[1] is games:
+            return self.ids[2]
+        memo = self.__dict__.setdefault("ids_memo", {})
+        hit = memo.get(cat["key"])
+        if hit is not None and hit[0] is games:
+            out = hit[1]
+        else:
             out = {}
             for g in games:
-                gid = self.md.game_id(cat["page"], g)
+                gid = self.game_id_in(cat, g)
                 if gid:
                     out.setdefault(gid, g)
+            memo[cat["key"]] = (games, out)
+        if here:
             self.ids = (cat["key"], games, out)
-        return self.ids[2]
+        return out
 
     def missing_game(self, gid):
         """Um jogo que alguem joga e este gabinete nao tem: o nome do set, na
@@ -966,20 +1095,45 @@ class Matchmaker(fefront.Frontend):
         para la)."""
         g = self.missing.get(gid)
         if g is None:
-            name = gid.split(":", 1)[1]
+            page, name = gid.split(":", 1)
             cat = self.category()
+            parts = self.page_systems.get(page) or (cat["parts"] if cat else [])
             g = self.missing[gid] = {"Name": name, "Title": name.upper(), "_missing": True, "_gid": gid,
-                                     "_system": cat["parts"][0] if cat else {}}
+                                     "_system": parts[0] if parts else {}}
         return g
 
     def counts_of(self, g):
         gid = self.gid_of(g)
         return (self.snap.get("counts") or {}).get(gid) or {} if gid else {}
 
-    def filtered(self):
-        """Os jogos da lista com o filtro (o do frontend), guardados para o ONLINE NOW."""
+    def filtered(self, cat=None):
+        """Os jogos da lista com o filtro (o do frontend), guardados para o ONLINE NOW
+        (os de outra lista, cat: so preparados, warm_tabs)."""
+        if cat is not None:
+            return super().filtered(cat)
         self.shown_games = super().filtered()
         return self.shown_games
+
+    def warm_tabs(self):
+        """Com o guia na tela (esperando o online): o tile ALL de cada aba
+        preparado, um por quadro (os jogos lidos, filtrados e agrupados, e os
+        ids da pagina): a primeira troca de aba nao espera ~1 s por eles."""
+        left = getattr(self, "warm_left", None)
+        if left is None:
+            left = self.warm_left = [k for k, _, _ in (getattr(self, "kinds", None) or [])]
+        if not left:
+            return
+        kind, before = left.pop(0), self.badge
+        try:
+            self.badge = kind
+            cats = self.romlists(self.lib)
+        finally:
+            self.badge = before
+        if cats:
+            cat = cats[0]
+            games = self.filtered(cat)
+            self.count_of(games)
+            self.page_ids(cat)
 
     def online_rows(self):
         """O ONLINE NOW: o cabecalho e, aberto, os jogos da pagina com alguem
@@ -990,14 +1144,17 @@ class Matchmaker(fefront.Frontend):
         if cat is None:
             return []
         ids = self.page_ids()
-        shown = {self.md.game_id(cat["page"], g) for g in getattr(self, "shown_games", None) or []}
         name = self.lib.filters[self.flt % len(self.lib.filters)]["name"] if self.lib.filters else ""
         filtering = name.lower() != "all games" or bool(self.ctrl)
-        prefix = cat["page"] + ":"
+        # (sem filtro, a lista mostrada e a pagina toda: nenhum id a mais a fazer)
+        shown = ({self.game_id_in(cat, g) for g in getattr(self, "shown_games", None) or []}
+                 if filtering else ids)
+        pages = set(self.pages_of(cat["page"]))
         live = sorted(((gid, c) for gid, c in (self.snap.get("counts") or {}).items()
-                       if gid.startswith(prefix) and (c.get("players") or c.get("looking"))
+                       if gid.split(":", 1)[0] in pages and (c.get("players") or c.get("looking"))
                        and (gid in shown if gid in ids else
-                            not filtering and self.savestate_ok({"key": cat["page"]}, gid[len(prefix):]))),
+                            not filtering and self.savestate_ok({"key": gid.split(":", 1)[0]},
+                                                                gid.split(":", 1)[1]))),
                       key=lambda x: (-x[1].get("players", 0), -x[1].get("looking", 0), x[0]))
         rows = [(None, 0, ("group", ONLINE, len(live)))]
         if ONLINE in self.groups_open:
@@ -1009,7 +1166,35 @@ class Matchmaker(fefront.Frontend):
         g, _, extra = row
         return extra == ("in", ONLINE) or (g is None and isinstance(extra, tuple) and extra[:2] == ("group", ONLINE))
 
+    def switch_badge(self, step):
+        """A aba troca na hora e a lista dela vem no tique seguinte (rows_later):
+        o quadro com as abas e a tira novas sai antes, sem esperar a lista de
+        milhares de jogos (o ALL), como no frontend HTML, que a pede e segue
+        animando. Ate la a lista fica vazia, escondida pela tira aberta."""
+        self.rows_later = ("wait", None)
+        try:
+            super().switch_badge(step)
+        finally:
+            if self.rows_later and self.rows_later[0] == "wait":
+                self.rows_later = None          # (nada a refazer: a mesma lista)
+
+    def rows_now(self):
+        """A lista adiada pelo switch_badge, refeita agora (o tique seguinte, ou
+        antes de outro botao que nao troca a aba)."""
+        later = getattr(self, "rows_later", None)
+        if not later or later[0] == "wait":
+            return
+        self.rows_later = None
+        self.rebuild(keep=later[1])
+        self.remember()
+
     def rebuild(self, keep=None):
+        later = getattr(self, "rows_later", None)
+        if later is not None and later[0] == "wait":
+            # (no switch_badge: so anotada; o tick a faz depois do quadro leve)
+            self.rows_later = ("todo", keep, getattr(self, "ticks", 0))
+            self.rows, self.cursor = [], 0
+            return
         """A lista do frontend (filtro, RECENT, FAVOURITES, clones) com o ONLINE
         NOW no alto. Numa releitura sem keep, o cursor fica na mesma linha do
         ONLINE NOW (o mesmo jogo), ou na mesma da lista."""
@@ -1278,7 +1463,7 @@ class Matchmaker(fefront.Frontend):
         old = self.last_screen_or_none()
         self.lobby_id, self.lobby_game = row["id"], row["game"]
         if self.online is not None:
-            self.online.presence(state="idle", game=row["id"], emu=self.category()["page"])
+            self.online.presence(state="idle", game=row["id"], emu=row["id"].split(":", 1)[0])
             self.online.watch(row["id"])
         self.refresh()
         self.screen, self.mm_cursor = "lobby", 0
@@ -1503,9 +1688,9 @@ class Matchmaker(fefront.Frontend):
 
     def looking_count(self, page):
         """Quantos procuram duelo nos jogos da pagina (o servidor conta)."""
-        prefix = page + ":"
+        pages = set(self.pages_of(page))
         return sum(c.get("looking", 0) for gid, c in (self.snap.get("counts") or {}).items()
-                   if gid.startswith(prefix))
+                   if gid.split(":", 1)[0] in pages)
 
     def strip_act(self, a):
         """A fileira DUEL: para cima volta a tira, o 1 abre as cartas ja, o 2 fecha tudo."""
@@ -1552,12 +1737,12 @@ class Matchmaker(fefront.Frontend):
         if sw is None:
             return []
         me = (self.snap.get("me") or {}).get("id")
-        prefix = (sw.get("page") or "") + ":"
+        pages = set(self.pages_of(sw.get("page")))
         wants = [dict(c, wants=True) for c in self.fists_in.values()]
         keys = {card_key(c) for c in wants}
         pool = wants + [c for c in self.snap.get("looking") or [] if isinstance(c, dict) and card_key(c) not in keys]
         now = time.monotonic()
-        pool = [c for c in pool if str(c.get("game", "")).startswith(prefix) and c.get("id") != me
+        pool = [c for c in pool if str(c.get("game", "")).split(":", 1)[0] in pages and c.get("id") != me
                 and (c.get("wants") or now - self.fists_out.get(card_key(c), -FIST_KEEP) >= FIST_KEEP)]
         left = [c for c in pool if card_key(c) not in sw["gone"]]
         if not left and pool:
@@ -1874,7 +2059,7 @@ class Matchmaker(fefront.Frontend):
                         "game": {"system": g["_system"]["key"], "name": g["Name"], "profile": prof,
                                  "files": files, "rom": rom, "have": True, "ft": ft}}
         # AUTO-ACCEPT desligado: cada um que pede para entrar espera o seu sim (knock).
-        msg = {"t": "party", "op": "open", "game": row["id"], "emu": self.category()["page"],
+        msg = {"t": "party", "op": "open", "game": row["id"], "emu": row["id"].split(":", 1)[0],
                "max": prof["max"], "approve": not self.option_on("auto")}
         if ft is not None:
             msg["ft"] = ft
@@ -1906,7 +2091,7 @@ class Matchmaker(fefront.Frontend):
         self.party_back = ("lobby", row) if self.screen == "lobby" else ("home", None)
         self.party_row = row
         self.screen, self.mm_cursor = "room", 1
-        self.online.presence(state="party", game=row["id"], emu=self.category()["page"], pct=None)
+        self.online.presence(state="party", game=row["id"], emu=row["id"].split(":", 1)[0], pct=None)
         # A espera: a trilha some aos poucos e o sonar comeca.
         self.music.fade(False, MUSIC_OUT)
         self.sonar_next = time.monotonic() + SONAR_FIRST
@@ -2095,6 +2280,13 @@ class Matchmaker(fefront.Frontend):
     def go_page(self, page):
         """Direto para a pagina (sem a tira): o aviso leva ao jogo dela. False se ela nao existe aqui."""
         i = next((k for k, c in enumerate(self.cats) if c.get("page") == page), None)
+        if i is None and getattr(self, "kinds", None) and self.badge != "all":
+            # A pagina e de outra aba: a tira vai a ALL (a lista de agora fica).
+            key = (self.category() or {}).get("key")
+            self.badge = "all"
+            self.cats = self.romlists(self.lib)
+            self.cat = next((k for k, c in enumerate(self.cats) if c["key"] == key), 0)
+            i = next((k for k, c in enumerate(self.cats) if c.get("page") == page), None)
         if i is None:
             return False
         if i != self.cat:
@@ -2122,7 +2314,7 @@ class Matchmaker(fefront.Frontend):
                 return fe.game_title(gid) if hasattr(fe, "game_title") else name.upper()
             except Exception:
                 return name.upper()
-        for cat in self.cats:
+        for cat in self.all_pages(self.lib):
             if cat["page"] == page:
                 g = next((g for g in self.lib.games(cat) if g["Name"].lower() == name), None)
                 if g is not None:
@@ -2997,6 +3189,8 @@ class Matchmaker(fefront.Frontend):
     def act(self, a):
         if a == "quit":
             return "quit"
+        if not (a in ("left", "right") and getattr(self, "badge_focus", False)):
+            self.rows_now()                 # (a lista adiada pela troca de aba, antes do botao)
         # O Esc de um teclado chega duas vezes (feinput): a funcao dele (o
         # botao 2) e o "esc". Aqui os dois fazem o mesmo: o segundo abriria e
         # fecharia a pergunta de sair na hora, ou fecharia o perfil e as cartas.
@@ -3079,9 +3273,10 @@ class Matchmaker(fefront.Frontend):
             return self.restore_act(a)
         if a == "start":
             return None                     # (so o modo lista)
-        if self.picking and self.strip is None and a == "down":
+        if self.picking and self.strip is None and a == "down" and not getattr(self, "badge_focus", False):
             # Da tira dos sistemas, para baixo: a fileira DUEL (como a da
-            # midia fisica do frontend); parado nela, as cartas sobem.
+            # midia fisica do frontend); parado nela, as cartas sobem. Nas
+            # abas (ALL, ARCADE...), para baixo volta a tira (o frontend).
             self.strip, self.strip_at = 0, time.monotonic()
             return None
         # O inicio e a lista do frontend: o 1 que la abre o menu do jogo
@@ -3095,13 +3290,19 @@ class Matchmaker(fefront.Frontend):
         return r
 
     def tick(self, now):
+        # A lista da aba nova: no tique depois do que mandou as abas (switch_badge).
+        later = getattr(self, "rows_later", None)
+        if later and later[0] == "todo" and getattr(self, "ticks", 0) > later[2]:
+            self.rows_now()
+        self.ticks = getattr(self, "ticks", 0) + 1
         if self.picking and self.strip == 0 and now - self.strip_at >= SWIPE_WAIT:
             self.open_swipe(now)            # parado na fileira DUEL: as cartas sobem
         if self.swipe is not None and self.swipe["out"] is not None \
                 and now - self.swipe["out"]["at"] >= SWIPE_OUT:
             self.swipe["out"] = None        # a carta que saiu acabou de sair: a de baixo fica
         if self.screen == "swipe" and self.online is not None and now >= self.cards_next:
-            self.online.send({"t": "cards", "page": self.swipe["page"]})   # quem procura duelo, de novo
+            for page in self.pages_of(self.swipe["page"]):      # (as do tile ALL: uma por pagina)
+                self.online.send({"t": "cards", "page": page})   # quem procura duelo, de novo
             self.cards_next = now + CARDS_EVERY
         if self.duel is not None and now - self.duel["since"] >= DUEL_TIME:
             self.duel = None                # a tela DUEL! acabou: a sala do duelo fica
@@ -3209,6 +3410,8 @@ class Matchmaker(fefront.Frontend):
             else:
                 code = self.snap.get("error") if self.snap.get("error") in ("nick", "banned") else "refused"
                 self.offline, self.offline_choice, self.screen = code, 0, "offline"
+        if self.overlay == "guide" and self.screen == "home":
+            self.warm_tabs()
         if self.overlay or (self.screen == "home" and self.card is None):
             super().tick(now)               # a rolagem, o modo letra, a tira, os menus
             return

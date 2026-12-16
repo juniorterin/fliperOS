@@ -358,6 +358,10 @@ class Input:
         self.sticks = []
         self.pads = {}             # indice do controle -> e um game controller do SDL?
         self.down = {}             # acao -> hora em que foi apertada
+        # A hora da ultima leitura (poll): segurado conta so ate ela. Um quadro
+        # lento (abrir uma lista grande) nao vira "segurou meio segundo" e
+        # repete a tecla que ja tinha sido solta durante ele.
+        self.polled_at = None
         self.loose = {}            # acao solta -> quando a soltura vale
         self.sources = {}          # acao -> fontes que a seguram (teclado, botoes)
         self.text = False          # digitando: as teclas viram letras
@@ -518,6 +522,11 @@ class Input:
         if not held:
             # A soltura so vale depois de DEBOUNCE sem a chave voltar.
             self.loose[action] = time.monotonic() + DEBOUNCE
+            # Quando soltou de verdade, so se sabe que foi depois da leitura
+            # anterior (o evento nao tem hora): ate ela, para o held().
+            last = getattr(self, "last_poll", None)
+            self.let_go = getattr(self, "let_go", {})
+            self.let_go[action] = time.monotonic() if last is None else last
 
     def settle(self):
         """As solturas que passaram de DEBOUNCE sem o contato voltar."""
@@ -535,6 +544,7 @@ class Input:
         pg = self.pg
         out = []
         done, source = 0, None         # as acoes ja atribuidas a um controle (haptico)
+        self.last_poll = getattr(self, "polled_at", None)
         self.settle()
         self.check_map()
         for ev in pg.event.get():
@@ -618,6 +628,7 @@ class Input:
         self.feel(out[done:], source)
         if self.buzzer:
             self.buzzer.pump()
+        self.polled_at = time.monotonic()
         return out
 
     def feel(self, actions, joystick):
@@ -631,4 +642,12 @@ class Input:
 
     def held(self, action):
         t = self.down.get(action)
-        return None if t is None else time.monotonic() - t
+        if t is None:
+            return None
+        end = getattr(self, "polled_at", None)
+        if end is None:
+            end = time.monotonic()
+        if action in self.loose:
+            # Ja solta (esperando o repique): segurou so ate soltar.
+            end = min(end, getattr(self, "let_go", {}).get(action, end))
+        return max(0.0, end - t)

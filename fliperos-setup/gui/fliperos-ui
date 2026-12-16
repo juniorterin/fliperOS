@@ -23,6 +23,7 @@ tema quebrado nao prende ninguem).
 (os testes e o render sem tela abrem nele um Chromium).
 """
 import argparse
+import faulthandler
 import importlib.machinery
 import importlib.util
 import json
@@ -179,6 +180,17 @@ class Stop(Exception):
     """O backend parou (o SIGTERM, o tema que nao abre): o laco do Matchmaker sai."""
 
 
+SLOW_FRAME = 0.25    # s: um quadro do Matchmaker mais lento que isso vai para o log (tick)
+ART_TTL = 2.0        # s: os nomes com arte de cada sistema servem por isso no Matchmaker (mm_art)
+
+
+def call_quiet(f, *args):
+    try:
+        return f(*args)
+    except Exception:
+        return None
+
+
 class Backend:
     def __init__(self, args):
         self.args = args
@@ -193,6 +205,36 @@ class Backend:
         import fesound
         self.fedata, self.feinput, self.fs = fedata, feinput, fesound
         self.themes = theme_tool()
+        try:
+            orientation = fedata.web.conf_values().get("orientation", "")
+        except OSError:
+            orientation = ""
+        self.orientation = os.environ.get("FLIPEROS_FE_ORIENTATION", orientation)
+        self.vertical = self.orientation in ("vertical-cw", "vertical-ccw")
+        # A casca abre ja, com a ampulheta e a etapa (uishell.qml), e o resto
+        # se monta com ela na tela: a tela nao fica preta. O servidor segura
+        # os pedidos da pagina ate built (uiserver.handle).
+        self.built = threading.Event()
+        self.ws = None
+        self.ws_lock = threading.Lock()
+        self.ready = False
+        self.reached = False
+        self.shell = None
+        self.shell_started = 0.0
+        self.shell_shape = None
+        self.loading_path = os.path.join(RUNTIME, "fliperos-ui-loading-%d" % os.getpid())
+        import uiserver
+        self.server = uiserver.Server(self)
+        try:
+            guess = self.themes.resolve(self.part, self.vertical, self.themes.themes())
+        except Exception:
+            guess = None
+        self.theme = guess[0] if guess else {"id": "", "parts": {}}
+        if not self.headless:
+            self.loading("STARTING")
+            self.open_shell()
+            EARLY.append(self.shell)
+        self.loading("READING THE GAME LISTS" if self.part != "matchmaker" else "OPENING THE MATCHMAKER")
         self.fefront = load_module("fliperos_frontend", os.path.join(HERE, "fliperos-frontend"))
         borrow(self.fefront)
         # Os testes e os prints: outro frontend.json (o modo comercial, uma lista).
@@ -200,18 +242,14 @@ class Backend:
             self.fefront.CONFIG = os.environ["FLIPEROS_FRONTEND_CONFIG"]
         cfg = self.fefront.load_config()
         self.cfg = cfg
-        try:
-            orientation = fedata.web.conf_values().get("orientation", "")
-        except OSError:
-            orientation = ""
-        self.orientation = os.environ.get("FLIPEROS_FE_ORIENTATION", orientation)
-        self.vertical = self.orientation in ("vertical-cw", "vertical-ccw")
         # O Matchmaker (gui/uimm.py): a classe dele roda aqui sem tela, com os
         # controles, a biblioteca, os sons e a musica dele; o backend so serve
         # a pagina (o retrato no evento "mm", a cada quadro, em tick).
         self.mm = None
         if self.part == "matchmaker":
+            began = time.monotonic()
             self.mm = self.matchmaker()
+            log("matchmaker built in %.2f s" % (time.monotonic() - began))
             self.input, self.lib = self.mm.input, self.mm.lib
         else:
             self.input = feinput.Input(pygame, feinput.load_binds(pygame, cfg.get("controls")))
@@ -285,9 +323,6 @@ class Backend:
         self.state = self.read_state()
         self.returned = None       # o jogo que acabou de fechar (a pagina nova recebe)
         self.calls = queue.Queue()
-        self.ws = None
-        self.ws_lock = threading.Lock()
-        self.ready = False
         self.shown = False         # uma pagina ja abriu nesta sessao (boot.first)
         # O video de abertura (fliperos.intro, gui/feintro.py): o arquivo da
         # primeira pagina (/sys/intro), e enquanto toca a trilha espera.
@@ -295,13 +330,9 @@ class Backend:
         self.intro_until = 0.0
         self.intro_playing = False # o video esta na tela (os botoes sao dele)
         self.failed = set()        # os temas que nao abriram nesta sessao
-        self.theme = None
         self.page = None
-        self.shell = None
-        self.shell_started = 0.0
         self.shell_restarts = []
         self.engine_fails = 0
-        self.reached = False       # a pagina da casca de agora ja abriu o WebSocket
         self.held = set()
         self.running = True
         self.rc = 0
@@ -316,11 +347,17 @@ class Backend:
         self.log_times = []        # as linhas de log do ultimo minuto (guard)
         self.library_at = time.monotonic()
         self.generation = self.lib.generation
-        import uiserver
-        self.server = uiserver.Server(self)
+        self.loading("LOADING THE THEME")
         if not self.pick_theme(args.theme):
             log("no theme with the part", self.part)
             raise SystemExit(EXIT_FALLBACK)
+        # O tema escolhido pede outra tela que a casca aberta cedo (native):
+        # ela abre de novo em run (open_shell).
+        if self.shell is not None and self.shell_shape != (self.logical(), self.rotation()):
+            self.close_shell()
+        # A pagina pode entrar: o "ready" conta daqui, nao da casca aberta cedo.
+        self.shell_started = time.monotonic()
+        self.built.set()
         self.open_sound()
         self.music_track = None
 
@@ -432,14 +469,21 @@ class Backend:
 
     # ── A casca ──
     def open_shell(self):
+        if self.shell is not None and self.shell.poll() is None and self.shell_shape == (self.logical(), self.rotation()):
+            return            # (a aberta cedo, no __init__, com a ampulheta: a pagina entra nela)
         self.ready = False
         self.reached = False
         self.shell_started = time.monotonic()
         if self.headless:
             print(self.server.start_url(), flush=True)
             return
+        self.shell_shape = (self.logical(), self.rotation())
+        if self.built.is_set():
+            self.loading("STARTING")
+        cx, cy = self.hourglass_at()
         argv = [sys.executable, SHELL, "--url", self.server.start_url(), "--port", str(self.server.port),
-                "--logical", self.logical(), "--rotate", str(self.rotation())]
+                "--logical", self.logical(), "--rotate", str(self.rotation()),
+                "--loading", self.loading_path, "--hourglass", "%d,%d" % (cx, cy)]
         path = os.path.join(LOGS, "fliperos-ui-shell.log")
         try:
             if os.path.getsize(path) > 2 << 20:
@@ -458,6 +502,43 @@ class Backend:
         finally:
             if out is not subprocess.DEVNULL:
                 out.close()
+
+    def hourglass_at(self):
+        """O centro da ampulheta do canto (widgets.hourglass, V.hourglass) na tela da pagina."""
+        if self.vertical:
+            return 10 + 220 - 8, 320 - 20
+        return 16 + 288 - 8, 240 - 20
+
+    def loading(self, label):
+        """A etapa ao lado da ampulheta da casca (uishell.qml), antes da pagina:
+        o texto em tiny, como o da pagina, em quatro PNGs (de 0 a 3 pontinhos,
+        que ela troca) e a ampulheta, num PNG so (ela a gira)."""
+        if self.headless:
+            return
+        pg = self.pg
+        try:
+            import theme as T
+            import tiny
+            import widgets
+            if not os.path.exists(self.loading_path + "-glass.png"):
+                rows = widgets.HOURGLASS.split()
+                glass = pg.Surface((len(rows[0]), len(rows)), pg.SRCALPHA)
+                for y, row in enumerate(rows):
+                    for x, ch in enumerate(row):
+                        if ch != ".":
+                            glass.set_at((x, y), T.ICON_COLORS[ch])
+                glass = pg.transform.scale(glass, (glass.get_width() * 2, glass.get_height() * 2))
+                pg.image.save(glass, self.loading_path + "-glass.tmp.png")
+                os.replace(self.loading_path + "-glass.tmp.png", self.loading_path + "-glass.png")
+            width = max(1, tiny.width(label + "..."))
+            for n in range(4):
+                s = pg.Surface((width, 9), pg.SRCALPHA)
+                tiny.text(s, label + "." * n, T.COMMENT, 0, 0)
+                tmp = "%s-%d.tmp.png" % (self.loading_path, n)
+                pg.image.save(s, tmp)
+                os.replace(tmp, "%s-%d.png" % (self.loading_path, n))
+        except Exception as e:
+            log("loading:", "%s: %s" % (type(e).__name__, e))
 
     def close_shell(self):
         """Fecha a casca e espera o video ficar livre (o DRM master)."""
@@ -512,8 +593,8 @@ class Backend:
     # ── A pagina (chamado pelas threads do servidor) ──
     def connected(self, ws):
         self.reached = True
-        if DEBUG:
-            log("page connected")
+        if DEBUG or self.mm is not None:
+            log("page connected %.2f s after the shell" % (time.monotonic() - self.shell_started))
         with self.ws_lock:
             old, self.ws = self.ws, ws
         if old and old is not ws:
@@ -591,10 +672,21 @@ class Backend:
             # system: o que a tabela dos sistemas sabe dele (system_facts).
             # emulator: o programa que abre os jogos (feview.emulator_of: key,
             # name, core do RetroArch, icon, recomp); recomp: a etiqueta RECOMP.
+            # kind: a aba (arcade, console, computer); group: um tile ALL.
+            # ?kind=: a tira de uma aba (o tile ALL dela e os sistemas dela);
+            # sem ele, a da aba ALL; kind=every: todas, com os ALL de cada aba.
+            # kinds: as abas [tipo, nome, icone] (vazio com um tipo so).
+            want = q.get("kind") or "all"
+            kinds = [list(k) for k in self.lib.kinds()] if hasattr(self.lib, "kinds") else []
+            if len([k for k in kinds if k[0] != "all"]) < 2:
+                kinds = []
+            cats = self.lib.categories() if want == "every" else self.lib.categories(
+                want if want in [k for k, _, _ in self.fedata.KINDS] else "all")
             items = []
-            for c in self.lib.categories():
+            for c in cats:
                 emu = self.feview.emulator_of(c) if not str(c["key"]).startswith(("@", "custom/")) else None
                 items.append({"key": c["key"], "name": c["name"], "arcade": bool(c.get("arcade")),
+                              "kind": c.get("kind", ""), "group": bool(c.get("group")),
                               "platform": c.get("platform", ""), "count": counts.get(c["key"]),
                               "icon": self.feview.system_icon(c), "logo": self.feview.cat_logo(c),
                               "logo_key": self.logo_key(self.feview.cat_logo(c)),
@@ -602,7 +694,7 @@ class Backend:
                               "emulator": {k: emu[k] for k in ("key", "name", "core")} if emu else None,
                               "recomp": bool((emu and emu["recomp"])
                                              or c["key"] in getattr(self.feview, "RECOMP_SYSTEMS", ()))})
-            return {"generation": self.lib.generation, "items": items}
+            return {"generation": self.lib.generation, "items": items, "kinds": kinds}
         if name == "games":
             return self.games(q.get("cat", ""), q.get("filter", ""), q.get("ctrl", ""))
         if name == "game":
@@ -722,7 +814,7 @@ class Backend:
         # estava, onde o cursor parou em cada uma, o modo e as opcoes; o tema
         # padrao abre igual a ele.
         cfg = self.cfg
-        frontend = {k: cfg.get(k) for k in ("mode", "category", "game", "positions", "filters", "clones",
+        frontend = {k: cfg.get(k) for k in ("mode", "category", "badge", "game", "positions", "filters", "clones",
                                             "transitions", "coin_minutes", "folders", "power_exit",
                                             "control_filters")}
         # first: a primeira pagina desta sessao do frontend (o guia dos controles
@@ -1018,6 +1110,19 @@ class Backend:
                          for kind, letter in self.fedata.web.ART_LETTERS]
         return sets[key]
 
+    def mm_art(self, key, g):
+        """As letras da arte de um jogo para o Matchmaker (o uimm.ART), como
+        no row: os nomes com arte de cada sistema guardados por ART_TTL s. O
+        media_index.art olhava as pastas de cada tipo a cada jogo, e uma lista
+        nova (a troca de aba) parava o Matchmaker: 16 s no ALL, 2,5 s no ALL
+        CONSOLES, no i7-870."""
+        now = time.monotonic()
+        if now - self.mm_sets_at > ART_TTL:
+            self.mm_sets, self.mm_sets_at = {}, now
+        names = (g.get("Name"), g.get("CloneOf"))
+        return "".join(letter for letter, have in self.art_sets(key, self.mm_sets)
+                       if any(n and n in have for n in names))
+
     def row(self, g, sets=None):
         key = g["_system"]["key"]
         names = (g["Name"], g.get("CloneOf"))
@@ -1172,11 +1277,21 @@ class Backend:
                     "PINBALL": "pinball", "COLLECTIONS": "collection"}
     SYSTEM_MEDIA = {"rom": "rom", "iso": "disc", "dossier": "folder", "fichier": "file"}
 
+    _TABLE_LOCK = threading.Lock()
+
     def system_table(self):
-        """{nome ou apelido em minusculas: o dicionario do sistema}, lido uma vez."""
+        """{nome ou apelido em minusculas: o dicionario do sistema}, lido uma vez.
+        A pagina pede /api em varias threads ao mesmo tempo: a tabela (e o
+        _syslogo) so aparece pronta, lida por uma delas so."""
         if getattr(self, "_systems", None) is not None:
             return self._systems
-        self._systems = {}
+        with self._TABLE_LOCK:
+            if getattr(self, "_systems", None) is None:
+                self._systems = self.read_system_table()
+        return self._systems
+
+    def read_system_table(self):
+        systems = {}
         try:
             self._syslogo = load_module("fliperos_syslogo", os.environ.get("FLIPEROS_SYSLOGO", "/opt/fliperos/bin/fliperos-syslogo"))
             folder = self._syslogo.theme_dir()
@@ -1186,7 +1301,7 @@ class Backend:
             with open(os.path.join(folder, "data_systems.txt"), encoding="utf-8") as f:
                 blocks = f.read().replace("\r", "").split("\n\n")
         except OSError:
-            return self._systems
+            return systems
         for block in blocks:
             lines = [ln.strip() for ln in block.split("\n") if ln.strip()]
             if not lines:
@@ -1219,8 +1334,8 @@ class Backend:
                     "media": self.SYSTEM_MEDIA.get(fields[13].strip().lower(), clean(fields[13]).lower()),
                     "control": clean(fields[14]), "controllers": pads}
             for name in [fields[0]] + lines[1:]:
-                self._systems.setdefault(name.strip().lower(), info)
-        return self._systems
+                systems.setdefault(name.strip().lower(), info)
+        return systems
 
     # Os que a tabela nao tem, ou acha pelo apelido de outro (a pasta chihiro
     # cai no "Arcade" generico): pela chave da pasta.
@@ -1382,7 +1497,7 @@ class Backend:
     NEED_PRESS_OPS = {"link": ("host", "join"), "radar": ("answer", "play"), "media": ("open",), "sounds": ("apply", "pick", "play_file", "reset", "volume"),
                       "intro": ("step",)}
     # Onde o cursor esta e os filtros de cada sistema: o tema guarda sozinho.
-    FRONTEND_FREE = {"category", "game", "positions", "filters", "control_filters", "mode"}
+    FRONTEND_FREE = {"category", "badge", "game", "positions", "filters", "control_filters", "mode"}
 
     def recently_pressed(self, within=None):
         """Um botao de verdade (do controle ou do teclado) nos ultimos segundos."""
@@ -1661,7 +1776,7 @@ class Backend:
         raise KeyError(call)
 
     FRONTEND_KEYS = {"mode": str, "transitions": dict, "clones": bool, "folders": bool, "power_exit": bool,
-                     "commercial": bool, "coin_minutes": int, "category": str, "game": str, "positions": dict,
+                     "commercial": bool, "coin_minutes": int, "category": str, "badge": str, "game": str, "positions": dict,
                      "filters": dict, "control_filters": dict}
 
     def frontend_set(self, data):
@@ -1962,9 +2077,11 @@ class Backend:
         mm = uimm.headless(prog, self)(prog.parser().parse_args(self.args.mm_args))
         uimm.LOGO_KEY = self.logo_key
         uimm.GUIDE = self.guide_of
-        uimm.ART = lambda key, g: self.media_index.art(key, g)
+        uimm.ART = self.mm_art
         self.mm_diff = uimm.Diff()
         self.mm_ws = None
+        self.mm_tick_at = 0.0           # (o quadro de antes: tick, o laco lento no log)
+        self.mm_sets, self.mm_sets_at = {}, 0.0     # (mm_art: os nomes com arte de cada sistema)
         self.mm_keys = []
         # As teclas da pagina num PC (FLIPEROS_UI_DEV, o --headless): as acoes
         # entram no laco do Matchmaker como as do controle.
@@ -1995,6 +2112,11 @@ class Backend:
         (inteiro para uma pagina nova) e a casca. Sem o backend rodando (o
         SIGTERM, o tema que nao abre), o Matchmaker para (Stop)."""
         now = time.monotonic()
+        # (a tela parada: o laco do Matchmaker entre um quadro e outro, o
+        # retrato e o envio, cada um com o seu tempo no log quando passa de
+        # SLOW_FRAME; o kill -USR1 mostra a pilha de agora)
+        gap = now - self.mm_tick_at if self.mm_tick_at else 0.0
+        self.mm_tick_at = now
         while True:
             try:
                 ws, msg = self.calls.get_nowait()
@@ -2003,18 +2125,33 @@ class Backend:
             self.handle(ws, msg)
         with self.ws_lock:
             ws = self.ws
+        took, size = 0.0, 0
+        sent_at = now
         if ws is not None:
             full = ws is not self.mm_ws
             if full:
                 self.mm_ws = ws
                 self.mm_diff = self.uimm.Diff()
+                # (a tela preta antes do primeiro retrato: quanto o laco do
+                # Matchmaker levou para chegar aqui depois da casca)
+                log("matchmaker first frame %.2f s after the shell" % (now - self.shell_started))
+            start = time.monotonic()
             try:
                 msg = self.uimm.frame(self.mm, self.mm_diff, full=full)
             except Exception as e:
                 log("matchmaker snapshot:", "%s: %s" % (type(e).__name__, e))
                 msg = None
+            sent_at = time.monotonic()
+            took = sent_at - start
             if msg:
+                size = len(msg.get("games") or ()) + len(msg.get("set") or ())
                 self.event("mm", **msg)
+        sent = time.monotonic() - sent_at
+        if max(gap, took, sent) > SLOW_FRAME:
+            cat = (call_quiet(self.mm.category) or {}).get("name", "")
+            log("matchmaker slow frame: loop %.2f s, snapshot %.2f s, send %.2f s (%d keys+games, %s, %s, %d rows)"
+                % (gap, took, sent, size, getattr(self.mm, "screen", ""), cat, len(getattr(self.mm, "rows", ()) or ())))
+            self.mm_tick_at = time.monotonic()
         self.check_shell(now)
         if self.reload_wanted:
             how, self.reload_wanted = self.reload_wanted, None
@@ -2127,6 +2264,20 @@ class Backend:
             pass
 
 
+# A casca aberta cedo (Backend.__init__): o backend que nao chega a se montar a fecha.
+EARLY = []
+
+
+def stop_early():
+    for shell in EARLY:
+        if shell is not None and shell.poll() is None:
+            shell.terminate()
+            try:
+                shell.wait(4)
+            except subprocess.TimeoutExpired:
+                shell.kill()
+
+
 def main():
     ap = argparse.ArgumentParser(description="FliperOS HTML screens (themes)")
     ap.add_argument("part", nargs="?", default="frontend", choices=PARTS)
@@ -2143,9 +2294,23 @@ def main():
     try:
         backend = Backend(args)
     except SystemExit as e:
+        stop_early()
         return e.code
+    except BaseException:
+        stop_early()
+        raise
     signal.signal(signal.SIGTERM, lambda *_: setattr(backend, "running", False))
-    return backend.run()
+    # kill -USR1: a pilha de cada thread no log (uma tela parada: onde ela esta)
+    faulthandler.register(signal.SIGUSR1, all_threads=True)
+    try:
+        return backend.run()
+    finally:
+        # (os PNGs da ampulheta da casca: Backend.loading)
+        for end in ["glass"] + [str(n) for n in range(4)]:
+            try:
+                os.remove("%s-%s.png" % (backend.loading_path, end))
+            except OSError:
+                pass
 
 
 if __name__ == "__main__":

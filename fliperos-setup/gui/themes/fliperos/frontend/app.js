@@ -28,6 +28,15 @@
   // The opaque canvas is born black: in the loader's colour from the start,
   // so the opening goes from the menu to the hourglass in one colour.
   back.ctx.fillStyle = "rgb(" + T.SPACE.join(",") + ")";
+  // Until the list's first frame: the corner hourglass and what is loading
+  // (V.loader), where the shell's was before the page came.
+  let loadingLabel = "STARTING", waitingDone = false;
+  const waitSince = performance.now() / 1000;
+  (function waiting() {
+    if (waitingDone || SHOT) return;
+    V.loader(back, performance.now() / 1000 - waitSince, loadingLabel);
+    requestAnimationFrame(waiting);
+  })();
   back.ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   // The SDK's game with pygame's fields (feview.py's sums use these names).
@@ -402,7 +411,38 @@
 
   // ── The systems ribbon (switch_category and pick_category) ──
   const PICK_WAIT = 0.6, RIBBON_HOLD = 0.8, RIBBON_FADE = 0.25;
-  Object.assign(fe, { pick: 0, picking: false, pick_at: 0, ribbon_until: 0, cat_pos: null, intro: null });
+  // (on the tabs, a longer wait: seeing them and picking one took more than 0.6 s)
+  const BADGE_WAIT = 1.5;
+  // (the diagonal up on the ribbon, up and a side together: up to the tabs and switch;
+  // a side that came up to DIAG s before the up takes its system step back)
+  const DIAG = 0.15;
+  let sideAt = null;
+  Object.assign(fe, { pick: 0, picking: false, pick_at: 0, ribbon_until: 0, cat_pos: null, intro: null,
+    kinds: [], badge: "all", badge_focus: false, every: [] });
+
+  // ── The tabs above the ribbon (ALL, ARCADE, CONSOLES, COMPUTERS) ──
+  // fe.every: every system and every tab's ALL tile (library.categories("every"));
+  // a tab's ribbon is cut from it here, with no trip to FliperOS.
+  function tabCats(kind) {
+    if (!fe.kinds.length) kind = "all";
+    const groups = fe.every.filter(c => c.group && c.kind === kind);
+    return groups.concat(fe.every.filter(c => !c.group && (kind === "all" || c.kind === kind)));
+  }
+  async function loadCats() {
+    const [kinds, every] = await Promise.all([fliperos.library.kinds(), fliperos.library.categories("every")]);
+    fe.kinds = kinds || [];
+    fe.every = every || [];
+    if (!fe.kinds.some(k => k[0] === fe.badge)) fe.badge = "all";
+    fe.cats = tabCats(fe.badge);
+    T.remember_logos(fe.every);
+  }
+  // The tab it opens on: the saved one, else the saved list's, else ALL.
+  function startBadge(cfg, want) {
+    const kinds = fe.kinds.map(k => k[0]);
+    if (kinds.includes(cfg.badge)) return cfg.badge;
+    const c = fe.every.find(x => x.key === want);
+    return c && kinds.includes(c.kind) ? c.kind : "all";
+  }
 
   // ── The marquee (Pixelcade and ZeDMD): the system's logo, as in the classic one ──
   const IDLE_SECONDS = 30;
@@ -427,6 +467,9 @@
 
   function switchCategory(step) {
     if (fe.cats.length < 2) return;
+    // The ribbon has ends (it does not go round): on the first and the last
+    // system it opens, but does not move.
+    if (fe.cat + fe.pick + step < 0 || fe.cat + fe.pick + step >= fe.cats.length) step = 0;
     const now = fe.clock();
     // The marquee follows the tile under the ribbon's cursor.
     const before = catName(fe.cat + fe.pick);
@@ -437,7 +480,62 @@
     fe.pick_at = now;
     fe.picking = true;
     fe.ribbon_until = Infinity;
-    marqueeLogo(catName(fe.cat + fe.pick), before, step);
+    // The ribbon opened again before it was gone: the switch's animation that
+    // was waiting for it stays still until it closes again (pickCategory or
+    // cancelPick); it never plays under the open ribbon.
+    holdIntro(Infinity);
+    if (step) marqueeLogo(catName(fe.cat + fe.pick), before, step);
+  }
+
+  // The switch's animation that has not started yet starts at `start`
+  // (Infinity: still, until the ribbon closes). One already playing goes on.
+  function holdIntro(start) {
+    const intro = fe.intro;
+    if (intro && intro.start > fe.clock() && !intro.loading) intro.start = start;
+  }
+
+  // A tab to the side, with the ribbon open: the ribbon shows its systems and
+  // the list always goes to the tab's ALL (its first one), the animation
+  // waiting for the ribbon to close. Still on the tab BADGE_WAIT s, the ribbon
+  // closes and the list comes in, as when picking a system.
+  async function switchBadge(step) {
+    const kinds = fe.kinds.map(k => k[0]);
+    if (kinds.length < 2) return;
+    const i = Math.max(0, kinds.indexOf(fe.badge));
+    fe.badge = kinds[(i + step + kinds.length) % kinds.length];
+    const cats = tabCats(fe.badge);
+    if (!cats.length) return;
+    const now = fe.clock();
+    const cat = fe.category();
+    const here = 0;
+    fe.pick = 0;
+    fe.pick_at = now;
+    fe.picking = true;
+    fe.ribbon_until = Infinity;
+    fliperos.sound("move");
+    if (cat && cats[0].key === cat.key) {
+      fe.cats = cats; fe.cat = here;
+      fe.cat_pos = here;
+      fe.anim.ribbon = [here - 1.6 * step, 0, now];
+      saveFrontend({ badge: fe.badge });
+      return;
+    }
+    keepPosition();
+    const pending = fe.intro && fe.intro.start > now ? fe.intro : null;
+    const oldUi = pending ? pending.oldUi : fe.last_ui ? fe.last_ui.copy() : null;
+    const old = pending ? pending.old : fe.last_screen ? fe.last_screen.copy() : null;
+    fe.opened.clear();
+    const before = catName(fe.cat);
+    fe.cats = cats;
+    fe.cat_pos = here;
+    fe.anim.ribbon = [here - 1.6 * step, 0, now];
+    marqueeLogo(catName(here), before, step);
+    // (loading: the new list is not there yet; the ribbon closing meanwhile does not start it)
+    const intro = oldUi && old ? (fe.intro = { side: step > 0 ? 1 : -1, start: Infinity, old, oldUi, loading: true }) : null;
+    await openCategory(here);
+    remember();
+    if (intro) intro.loading = false;
+    if (intro && fe.intro === intro && !fe.picking) intro.start = Math.max(fe.ribbon_until, fe.clock());
   }
 
   function cancelPick() {
@@ -446,19 +544,27 @@
     fe.cat_pos = (fe.cat_pos == null ? fe.cat : fe.cat_pos) - fe.pick;
     fe.pick = 0;
     fe.picking = false;
+    fe.badge_focus = false;
     fe.ribbon_until = fe.clock() + 0.4;
+    holdIntro(fe.ribbon_until);
   }
 
   async function pickCategory(now) {
     const step = fe.pick;
     fe.pick = 0;
     fe.picking = false;
+    fe.badge_focus = false;
     const hold = now ? 0 : RIBBON_HOLD, at = fe.clock();
     fe.ribbon_until = at + hold + RIBBON_FADE;
-    if (!(step % fe.cats.length)) return;
+    // Back on the same system: a still animation (the ribbon reopened before
+    // it) waits only for the ribbon to be gone again.
+    if (!(step % fe.cats.length)) { holdIntro(fe.ribbon_until); return; }
     keepPosition();
-    const oldUi = fe.last_ui ? fe.last_ui.copy() : null, old = fe.last_screen ? fe.last_screen.copy() : null;
-    const start = now ? at : at + hold + RIBBON_FADE;
+    // A switch still waiting (the ribbon reopened before it): the old screen is
+    // still the one on view, not the list loaded behind it.
+    const pending = fe.intro && fe.intro.start > at ? fe.intro : null;
+    const oldUi = pending ? pending.oldUi : fe.last_ui ? fe.last_ui.copy() : null;
+    const old = pending ? pending.old : fe.last_screen ? fe.last_screen.copy() : null;
     fe.opened.clear();
     const before = catName(fe.cat);
     if (catName(fe.cat + step) !== fe.announced) marqueeLogo(catName(fe.cat + step), before, step);
@@ -469,7 +575,9 @@
     const intro = oldUi && old ? (fe.intro = { side: step > 0 ? 1 : -1, start: Infinity, old, oldUi }) : null;
     await openCategory(fe.cat + step);
     remember();
-    if (intro) intro.start = Math.max(start, fe.clock());
+    // The new list comes in only after the ribbon is gone, with button 1 too:
+    // when it ends now (ribbon_until; Infinity if it opened again meanwhile).
+    if (intro && fe.intro === intro) intro.start = Math.max(fe.ribbon_until, fe.clock());
   }
 
   // ── The filters menu (button 5): the control type and the filters with games ──
@@ -673,7 +781,7 @@
   function remember() {
     keepPosition();
     const cat = fe.category(), g = fe.game();
-    return saveFrontend({ category: cat ? cat.key : "", game: g ? g.Name : "", positions: fe.positions });
+    return saveFrontend({ category: cat ? cat.key : "", badge: fe.badge, game: g ? g.Name : "", positions: fe.positions });
   }
   fe.remember = remember;
 
@@ -1022,8 +1130,34 @@
       // the previous system; another button picks and does what it does. Down,
       // with a drive, goes to the PHYSICAL MEDIA row (stripAct).
       if (fe.strip != null) { stripAct(a); return; }
+      if (fe.badge_focus) {
+        // On the tabs: left and right change the tab; down or 1 go back to the
+        // systems; 2 closes the ribbon.
+        if (a === "left" || a === "right") switchBadge(a === "right" ? 1 : -1);
+        else if (a === "down" || a === "b1") { fe.badge_focus = false; fe.pick_at = fe.clock(); }
+        else if (a === "b2") cancelPick();
+        return;
+      }
+      // Up, the tabs (still on them, the ribbon closes by itself too).
+      if (a === "up" && fe.kinds.length) {
+        fe.badge_focus = true; fe.pick_at = fe.clock();
+        if (sideAt && fe.pick_at - sideAt[1] <= DIAG) {
+          const step = sideAt[0];
+          sideAt = null;
+          switchCategory(-step);
+          fe.badge_focus = true;
+          switchBadge(step);
+        }
+        return;
+      }
       if (a === "down" && fe.devices.length) { fe.strip = 0; return; }
-      if (a === "left" || a === "right") { switchCategory(a === "right" ? 1 : -1); return; }
+      if (a === "left" || a === "right") {
+        const step = a === "right" ? 1 : -1;
+        if (fe.kinds.length && fliperos.input.held("up") != null) { fe.badge_focus = true; switchBadge(step); return; }
+        switchCategory(step);
+        sideAt = [step, fe.clock()];
+        return;
+      }
       if (a === "b2") { cancelPick(); return; }
       const picked = pickCategory(a === "b1");
       if (a === "b1") { return; }
@@ -1219,7 +1353,7 @@
     const g = fe.game();
     if (fe.picking) cancelPick();
     // (every system, as the classic one: a count of 0 is only what the last filter left)
-    try { fe.cats = await fliperos.library.categories(); T.remember_logos(fe.cats); T.preload_logos(fe.cats); } catch (_) { /* */ }
+    try { await loadCats(); T.preload_logos(fe.every); } catch (_) { /* */ }
     const i = Math.max(0, fe.cats.findIndex(c => c.key === key));
     await openCategory(i, g ? g.Name : null);
     const name = catName(fe.cat);
@@ -1266,7 +1400,7 @@
     settleTick(performance.now() / 1000);
     if (fe.overlay === "clones") clonesTick(performance.now() / 1000);
     if (fe.version && !fe.overlay) fe.version = null;   // nothing uses the picked version any more
-    if (fe.picking && fe.strip == null && fe.clock() - fe.pick_at >= PICK_WAIT) pickCategory(false);
+    if (fe.picking && fe.strip == null && fe.clock() - fe.pick_at >= (fe.badge_focus ? BADGE_WAIT : PICK_WAIT)) pickCategory(false);
     inputTick();
     windowTick(fe.clock());
     if (fe.overlay !== fe.last_overlay) {
@@ -1324,21 +1458,25 @@
     fe.devices = SHOT ? [] : boot.media || [];
     setFlow(boot.flow);
     setRadar(boot.radar);
+    loadingLabel = "READING THE GAME LISTS";
     fe.filters = await fliperos.library.filters();
     if (!fe.filters.some(n => n.toLowerCase() === "all games")) fe.filters.unshift("All games");
     fe.filter_by = cfg.filters && typeof cfg.filters === "object" ? Object.assign({}, cfg.filters) : {};
     fe.ctrl_by = cfg.control_filters && typeof cfg.control_filters === "object" ? Object.assign({}, cfg.control_filters) : {};
     // (every system, as the classic one: a count of 0 is only what the last filter
     // left, and hiding it lost the system from the ribbon)
-    fe.cats = await fliperos.library.categories();
-    // The systems' logos: logos/ of the theme (which one: FliperOS says, logo_key).
-    T.remember_logos(fe.cats);
+    // (the systems' logos: logos/ of the theme, which one FliperOS says, logo_key)
+    await loadCats();
+    loadingLabel = "LOADING THE SYSTEM LOGOS";
+    const want = (boot.returned && st.cat) || cfg.category;
+    fe.badge = fe.kinds.length ? startBadge(cfg, want) : "all";
+    fe.cats = tabCats(fe.badge);
     await T.load_logos();
     // All the logos before the first frame: passing to a system for the first
     // time showed its name in letters, then the logo (ribbon and title).
-    await T.preload_logos(fe.cats);
-    const want = (boot.returned && st.cat) || cfg.category;
+    await T.preload_logos(fe.every);
     const i = Math.max(0, fe.cats.findIndex(c => c.key === want));
+    loadingLabel = "OPENING THE LIST";
     await openCategory(i, params.get("game") || null);
     // The marquee with the current system (on opening and on returning from a
     // game: the game watcher's "end" does not always arrive).
@@ -1355,6 +1493,7 @@
     // with the system no longer busy opening (images, the video, the music,
     // the caches), and the animation runs smooth.
     if (boot.first && !SHOT && !boot.returned) fe.loading_since = performance.now() / 1000;
+    waitingDone = true;
     requestAnimationFrame(frame);
     // (the intro video comes when the loader above settles, not at ready())
     if (fe.loading_since != null) fliperos.intro.auto = false;

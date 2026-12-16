@@ -1730,6 +1730,21 @@
   }
   const DIMS = new Map();
   V.dim = dim;
+  // A rect darkened over what is drawn (feview: a surface with alpha, blitted).
+  // ui.fill with alpha would replace the pixels, not blend: what was under it went.
+  function shade_rect(ui, rect, alpha) {
+    const [x, y, w, h] = rect;
+    if (w <= 0 || h <= 0) return;
+    const key = w + "x" + h + "|" + alpha;
+    let d = DIMS.get(key);
+    if (!d) {
+      d = new Surface(w, h);
+      d.fill(T.SPACE.concat([alpha]));
+      if (DIMS.size > 16) DIMS.clear();
+      DIMS.set(key, d);
+    }
+    ui.blit(d, [x, y]);
+  }
 
   function card(ui, rect) {
     W.block(ui, rect, T.BG_DEEP, T.PURPLE);
@@ -2291,20 +2306,116 @@
   }
 
   const RIBBON_Y = 70, RIBBON_H = 104;
-  const ribbon_box_h = fe => ((fe.devices && fe.devices.length) || fe.STRIP_ROW ? V.STRIP_Y + V.STRIP_H - RIBBON_Y : RIBBON_H);
+  // The tabs above the tiles (ALL, ARCADE, CONSOLES, COMPUTERS: fe.kinds, the
+  // one on now fe.badge): the band grows TABS_PAD and the tiles go down that much.
+  const TABS_PAD = 15, TABS_GAP = 16;
+  const TAB_ICON_ON = 190, TAB_ICON_OFF = 90;   // (the opacity of the tab on now's flat icon, of the others' coloured one)
+  // The flat icon of the tab on now has holes in these colours where they lie
+  // inside the drawing (the pad's buttons, the computer's screen); the ones
+  // touching the outside (the shoulder buttons, the sticks) stay (feview TAB_HOLES).
+  const TAB_HOLES = { pad: "MCGRY", desktop: "D" };
+  const tabFlat = new Map();
+  function tab_flat_icon(name) {
+    if (tabFlat.has(name)) return tabFlat.get(name);
+    const rows = T.ICONS[name];
+    let img = null;
+    if (rows && rows.length) {
+      const holes = TAB_HOLES[name] || "";
+      const h = rows.length, w = Math.max(...rows.map(r => r.length));
+      const at = (x, y) => (y >= 0 && y < h && x >= 0 && x < rows[y].length ? rows[y][x] : ".");
+      // (the outside: from the borders, through the empty and the hole colours)
+      const out = new Set(), todo = [];
+      for (let x = -1; x <= w; x++) todo.push([x, -1], [x, h]);
+      for (let y = 0; y < h; y++) todo.push([-1, y], [w, y]);
+      while (todo.length) {
+        const [x, y] = todo.pop();
+        const k = x + "," + y;
+        if (out.has(k) || x < -1 || x > w || y < -1 || y > h) continue;
+        const ch = at(x, y);
+        if (ch !== "." && !holes.includes(ch)) continue;
+        out.add(k);
+        todo.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+      }
+      img = new PG.Surface(16, 16);
+      rows.forEach((row, y) => [...row].forEach((ch, x) => {
+        if (ch !== "." && (!holes.includes(ch) || out.has(x + "," + y))) img.set_at([x, y], T.FG);
+      }));
+      img.set_alpha(TAB_ICON_ON);
+    }
+    tabFlat.set(name, img);
+    return img;
+  }   // (the gap from one tab to the next, the set centred)
+  const has_tabs = fe => !!(fe.kinds && fe.kinds.length);
+  // The ribbon's geometry (feview.ribbon_geom). Without tabs, the one from
+  // before (70, 104; the row at 176). With tabs the band is 119 high and
+  // centred; with the row under it, it goes up to y=41 and the row (8 px
+  // taller, with more room) goes to 168, the down arrow in the gap between them.
+  // row: title, tiles (media), name, state; tile, text and bar (DUEL).
+  function ribbon_geom(fe) {
+    const two = !!((fe.devices && fe.devices.length) || fe.STRIP_ROW);
+    if (!has_tabs(fe)) {
+      return { band_y: RIBBON_Y, band_h: RIBBON_H, pad: 0, strip_y: V.STRIP_Y, strip_h: V.STRIP_H,
+        row: [3, 11, 3, 9, 10, 3, 10], tabs: false, two };
+    }
+    const band_h = RIBBON_H + TABS_PAD, strip_y = 168, strip_h = 70;
+    return { band_y: two ? strip_y - 8 - band_h : 62, band_h, pad: TABS_PAD, strip_y, strip_h,
+      row: [3, 13, 5, 12, 13, 5, 12], tabs: true, two };
+  }
+  V.ribbon_geom = ribbon_geom;
+  const ribbon_box_h = (fe, g) => (g.two ? g.strip_y + g.strip_h - g.band_y : g.band_h);
   // What draw_ribbon and draw_media_strip may touch (with a margin), cut to the screen.
   function ribbon_band(fe) {
-    const y = RIBBON_Y - 4;
-    return [0, y, WW(), Math.min(HH(), RIBBON_Y + ribbon_box_h(fe) + 4) - y];
+    const g = ribbon_geom(fe);
+    const y = g.band_y - 4;
+    return [0, y, WW(), Math.min(HH(), g.band_y + ribbon_box_h(fe, g) + 4) - y];
+  }
+  // The down arrow that blinks on the ribbon (to the row under it): with the
+  // tabs, in the gap between the band and the row; without them, inside the band.
+  function ribbon_arrow(ui, fe, g) {
+    if (g.tabs) arrow(ui, WW() >> 1, g.band_y + g.band_h + 2, [0, 1], T.PINK, 3);
+    else arrow(ui, WW() >> 1, g.band_y + g.band_h - 7, [0, 1], T.PINK, 4);
+  }
+  V.ribbon_arrow = ribbon_arrow;
+
+  // The tabs: each one's icon and name, the one on now lit and underlined; the
+  // underline goes to the new tab on the ribbon's spring, in whole pixels. With
+  // the cursor on them (up), the one on now is pink and the line is thicker.
+  function draw_tabs(fe, ui, g) {
+    const kinds = fe.kinds, n = kinds.length, y = g.band_y + 6;
+    const focus = !!fe.badge_focus;
+    const widths = kinds.map(([, label]) => 16 + 3 + tiny.width(label));
+    let x0 = Math.floor((WW() - widths.reduce((s, w) => s + w, 0) - TABS_GAP * (n - 1)) / 2);
+    const spots = widths.map(w => { const at = x0; x0 += w + TABS_GAP; return [at, w]; });
+    const i = Math.max(0, kinds.findIndex(k => k[0] === fe.badge));
+    const [x, w] = spots[i];
+    const l = pyround(spring(fe, "tab_l", x - 2, fe.abs_now)), r = pyround(spring(fe, "tab_r", x + w + 2, fe.abs_now));
+    // (the cursor on the tabs: a background behind the one on now, moving with the underline)
+    if (focus) ui.fill(T.LINE, [l - 2, y - 3, Math.max(1, r - l) + 4, 21]);
+    kinds.forEach(([kind, label, icon], i) => {
+      const on = kind === fe.badge;
+      const [x] = spots[i];
+      // (the one on now: the flat icon with its holes; the others, the coloured one faded)
+      let img = on ? tab_flat_icon(icon) : null;
+      if (!img) {
+        img = T.icon(icon, 1);
+        if (img && !on) { img = img.copy(); img.set_alpha(TAB_ICON_OFF); }
+      }
+      if (img) ui.blit(img, [x, y]);
+      tiny.text(ui, label, on ? (focus ? T.PINK : T.YELLOW) : T.COMMENT, x + 19, y + 6);
+    });
+    ui.fill(T.PINK, [l, y + 18, Math.max(1, r - l), focus ? 2 : 1]);
   }
 
   function draw_ribbon(fe, ui, now) {
-    const bandY = RIBBON_Y;
-    const boxH = ribbon_box_h(fe);
+    const g = ribbon_geom(fe);
+    let bandY = g.band_y;
+    const boxH = ribbon_box_h(fe, g);
     W.block(ui, [0, bandY, WW(), boxH], T.BG_DEEP, null);
     D.line(ui, T.PINK, [0, bandY], [WW(), bandY]);
     D.line(ui, T.PINK, [0, bandY + boxH - 1], [WW(), bandY + boxH - 1]);
-    tiny.centered(ui, "GAME LIST", T.COMMENT, WW() >> 1, bandY + 7);
+    if (g.tabs) draw_tabs(fe, ui, g);
+    else tiny.centered(ui, "GAME LIST", T.COMMENT, WW() >> 1, bandY + 7);
+    bandY += g.pad;      // (the tiles, the name and the number go down with the tabs)
     const n = fe.cats.length;
     const pick = fe.pick || 0;
     const catPos = fe.cat_pos == null ? fe.cat : fe.cat_pos;
@@ -2315,7 +2426,8 @@
     for (let k = -3; k < 5; k++) {
       const d = base + k - pos;
       if (Math.abs(d) > 2.6 || (n < 2 && Math.abs(d) > 0.5)) continue;
-      tiles.push([Math.abs(d), d, (((fe.cat + pick + pyround(base + k - catPos)) % n) + n) % n]);
+      const idx = fe.cat + pick + pyround(base + k - catPos);
+      if (idx >= 0 && idx < n) tiles.push([Math.abs(d), d, idx]);   // (the ribbon has ends: nothing past them)
     }
     const badges = [];
     tiles.sort((a, b) => b[0] - a[0] || b[1] - a[1]);
@@ -4259,6 +4371,16 @@
     ui.blit(img, [cx - (img.w >> 1), cy - (img.h >> 1)]);
   }
   V.hourglass = hourglass;
+  // The wait before a screen (the frontend's list, the Matchmaker): the corner
+  // hourglass on the black screen and, to its left, what is loading, with 0 to
+  // 3 dots (the shell's before the page, uishell.qml, in the same place).
+  function loader(ui, t, label) {
+    ui.fill(T.SPACE);
+    const cx = T.SAFE_X + T.SAFE_W - 8, cy = T.HEIGHT - 20;
+    hourglass(ui, t, cx, cy);
+    if (label) tiny.text(ui, label + ".".repeat(ipmod(t * 3, 4)), T.COMMENT, cx - 14 - tiny.width(label + "..."), cy - 3);
+  }
+  V.loader = loader;
 
   function game_option(ui, i, rect, on, now) {
     const [label, color] = GAME_ITEMS[i];
@@ -5232,28 +5354,30 @@
     if (fe.draw_strip_row) return fe.draw_strip_row(ui, now);
     const devices = fe.devices || [];
     if (!devices.length) return;
-    const bandY = 70, bandH = 104;
+    const g = ribbon_geom(fe);
+    const bandY = g.band_y, bandH = g.band_h;
+    const [titleDy, tileDy, nameDy, stateDy] = g.row;
     const focus = fe.strip, media = focus != null;
-    if (media) ui.fill(T.SPACE.concat([130]), [0, bandY + 1, WW(), bandH - 2]);
+    if (media) shade_rect(ui, [0, bandY + 1, WW(), bandH - 2], 130);
     const blink = ipmod(now * 2.5, 2) === 0;
-    if (!media && blink) arrow(ui, WW() >> 1, bandY + bandH - 7, [0, 1], T.PINK, 4);
-    const y0 = STRIP_Y;
-    tiny.centered(ui, "PHYSICAL MEDIA", media ? T.CYAN : T.COMMENT, WW() >> 1, y0 + 3);
+    if (!media && blink) ribbon_arrow(ui, fe, g);
+    const y0 = g.strip_y;
+    tiny.centered(ui, "PHYSICAL MEDIA", media ? T.CYAN : T.COMMENT, WW() >> 1, y0 + titleDy);
     if (media && blink) arrow(ui, WW() >> 1, y0 - 1, [0, -1], T.PINK, 3);
     const n = devices.length, size = 30;
     const gap = Math.max(6, Math.min(34, Math.floor((WW() - 16 - n * size) / Math.max(1, n - 1))));
     const x0 = (WW() - (n * size + (n - 1) * gap)) >> 1;
     devices.forEach((d, i) => {
-      const x = x0 + i * (size + gap), y = y0 + 11;
+      const x = x0 + i * (size + gap), y = y0 + tileDy;
       const on = media && i === focus;
       if (on) { tile_frame(ui, [x, y, size, size], true, now); D.rect(ui, T.PINK, [x, y, size, size], 2); }
       else { W.block(ui, [x, y, size, size], T.BG, null); D.rect(ui, T.LINE, [x, y, size, size], 1); }
       const lit = on || !media;
       if (d.kind === "oscr") oscr_icon(ui, x + (size >> 1), y + (size >> 1) + 2, size - 6, lit, now);
       else drive_icon(ui, x + (size >> 1), y + (size >> 1), size - 6, lit, d.state === "disc");
-      tiny.centered(ui, d.name, on ? T.FG : T.COMMENT, x + (size >> 1), y + size + 3);
+      tiny.centered(ui, d.name, on ? T.FG : T.COMMENT, x + (size >> 1), y + size + nameDy);
       const good = d.state === "disc" || d.state === "carts";
-      tiny.centered(ui, d.label || "", lit ? (good ? T.GREEN : T.ORANGE) : T.LINE, x + (size >> 1), y + size + 9);
+      tiny.centered(ui, d.label || "", lit ? (good ? T.GREEN : T.ORANGE) : T.LINE, x + (size >> 1), y + size + stateDy);
     });
   }
   V.draw_media_strip = draw_media_strip;

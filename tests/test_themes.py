@@ -424,8 +424,9 @@ class EsqueletoTests(unittest.TestCase):
         self.assertEqual(public - used, {'api', 'boot', 'call', 'off', 'sounds', 'themes'})
         library = self.sdk_names('    library: {')
         used_lib = set(re.findall(r'fliperos\.library\.([a-zA-Z]+)', js))
-        # (filters: o filtersOf ja traz todos)
-        self.assertLessEqual(library - used_lib, {'wanted', 'filters'})
+        # (filters: o filtersOf ja traz todos; kinds: as abas da tira do tema
+        # padrao, o esqueleto tem uma tira so, a da aba ALL)
+        self.assertLessEqual(library - used_lib, {'wanted', 'filters', 'kinds'})
         for media in ('"snap"', '"box"', '"title"', '"fanart"', '"logo"'):
             self.assertIn(media, js)
         self.assertIn('fliperos.marquee("screensaver"', js)
@@ -1554,7 +1555,13 @@ class MatchmakerPartTests(unittest.TestCase):
         # folders count: ~/media on an external disk with the FliperOS
         # folders, and a Batocera console's own art (the links farm).
         import uimm
-        self.assertIn('uimm.ART = lambda key, g: self.media_index.art(key, g)', (GUI / 'fliperos-ui').read_text())
+        ui = (GUI / 'fliperos-ui').read_text()
+        self.assertIn('uimm.ART = self.mm_art', ui)
+        # (the names of each system's art kept a while, as row() does: looking at
+        # the folders for every game froze a new list for seconds, 16 s on ALL)
+        art = ui[ui.index('    def mm_art(self'):ui.index('    def row(self')]
+        self.assertIn('self.art_sets(key, self.mm_sets)', art)
+        self.assertIn('self.media_index.names(kind, key)', ui[ui.index('    def art_sets('):])
         js = (SYSTEM_THEMES / 'fliperos/matchmaker/mm.js').read_text()
         self.assertIn('_sdk: { id: g.id, art: g.art } });', js)
         sdk = (GUI / 'sdk/fliperos.js').read_text()
@@ -1640,6 +1647,10 @@ class MatchmakerDrawStateTests(unittest.TestCase):
         # a fila da vaga das notificacoes (feview.slot_adopt): a pagina monta a dela
         # (view.js slot_adopt) do toast e do message, que vao no retrato
         "slot", "slot_seen", "slot_busy_at", "music_again",
+        # a pagina de cada jogo (o tile ALL junta varias): o retrato manda o
+        # id pronto em cada jogo (_gid), e mm.js gid_of le ele
+        "all_pages", "game_id_in", "game_page", "page_kind", "page_systems", "pages_of", "gid_memo",
+        "pages_sig", "pages_at", "ids_memo", "list_memo", "trees", "warm_left",
     }
     # O que o desenho escreve e a ponte trata: o quadro de antes (uimm
     # PAGE_FRAME), a rolagem (AGAIN), o relogio, a troca e as cartas.

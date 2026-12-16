@@ -5073,18 +5073,146 @@ def recomp_tag(alpha=None):
     return tag
 
 
+TABS_PAD = 15            # com as abas, a faixa cresce isso e os azulejos descem isso
+TABS_GAP = 16            # o espaco fixo de uma aba a outra (o conjunto fica no meio da tela)
+TAB_ICON_ON, TAB_ICON_OFF = 190, 90     # a opacidade do icone chapado da aba de agora e a do colorido das outras
+# O icone chapado da aba de agora fica vazado nestas cores quando elas estao
+# dentro do desenho (os botoes do controle, a tela do computador); as que
+# tocam o lado de fora (os gatilhos, os direcionais de baixo) ficam.
+TAB_HOLES = {"pad": "MCGRY", "desktop": "D"}
+_tab_flat = {}
+
+
+def tab_flat_icon(name):
+    """O icone de uma aba chapado em FG, transparente (TAB_ICON_ON), com os
+    buracos de TAB_HOLES; None sem desenho em T.ICONS."""
+    if name in _tab_flat:
+        return _tab_flat[name]
+    rows = T.ICONS.get(name, "").split()
+    img = None
+    if rows:
+        holes = TAB_HOLES.get(name, "")
+        h, w = len(rows), max(len(r) for r in rows)
+
+        def at(x, y):
+            return rows[y][x] if 0 <= y < h and 0 <= x < len(rows[y]) else "."
+        # (o lado de fora: das bordas, passando pelo vazio e pelas cores de buraco)
+        out, todo = set(), [(x, y) for x in range(-1, w + 1) for y in (-1, h)] + \
+            [(x, y) for y in range(h) for x in (-1, w)]
+        while todo:
+            x, y = todo.pop()
+            if (x, y) in out or not (-1 <= x <= w and -1 <= y <= h):
+                continue
+            ch = at(x, y)
+            if ch != "." and ch not in holes:
+                continue
+            out.add((x, y))
+            todo += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+        img = pygame.Surface((16, 16), pygame.SRCALPHA)
+        for y, row in enumerate(rows):
+            for x, ch in enumerate(row):
+                if ch != "." and (ch not in holes or (x, y) in out):
+                    img.set_at((x, y), T.FG)
+        img.set_alpha(TAB_ICON_ON)
+    _tab_flat[name] = img
+    return img
+
+
+class Geom:
+    """Onde fica a tira dos sistemas: band_y/band_h (a faixa), pad (quanto os
+    azulejos descem pelas abas), strip_y/strip_h (a fileira de baixo: PHYSICAL
+    MEDIA ou o DUEL do Matchmaker), row (as distancias dentro dela) e tabs."""
+    def __init__(self, band_y, band_h, pad, strip_y, strip_h, row, tabs):
+        self.band_y, self.band_h, self.pad = band_y, band_h, pad
+        self.strip_y, self.strip_h, self.row, self.tabs = strip_y, strip_h, row, tabs
+
+
+def has_tabs(fe):
+    """A tira tem as abas (ALL, ARCADE, CONSOLES, COMPUTERS): o frontend com
+    mais de um tipo de sistema; o Matchmaker, nao."""
+    return bool(getattr(fe, "kinds", None))
+
+
+def ribbon_geom(fe):
+    """A geometria da tira. Sem abas, a de antes (70, 104; a fileira em 176).
+    Com abas, a faixa tem 119 de altura e centrada; com a fileira de baixo,
+    ela sobe ate y=41 e a fileira (8 px mais alta, com mais folga) vai a 168,
+    a seta para baixo no vao entre as duas."""
+    two = bool(getattr(fe, "devices", None) or getattr(fe, "STRIP_ROW", False))
+    if not has_tabs(fe):
+        return Geom(70, 104, 0, STRIP_Y, STRIP_H, (3, 11, 3, 9, 10, 3, 10), False)
+    band_h = 104 + TABS_PAD
+    strip_y, strip_h = 168, 70
+    band_y = strip_y - 8 - band_h if two else 62
+    # row: titulo, azulejos (midia), nome, estado; azulejo, texto e barra (DUEL)
+    return Geom(band_y, band_h, TABS_PAD, strip_y, strip_h, (3, 13, 5, 12, 13, 5, 12), True)
+
+
+def ribbon_arrow(ui, fe, g):
+    """A seta para baixo que pisca na tira (vai a fileira de baixo): com as
+    abas, no vao entre a faixa e a fileira; sem elas, dentro da faixa."""
+    if g.tabs:
+        arrow(ui, WW // 2, g.band_y + g.band_h + 2, (0, 1), T.PINK, 3)
+    else:
+        arrow(ui, WW // 2, g.band_y + g.band_h - 7, (0, 1), T.PINK, 4)
+
+
+def draw_tabs(fe, ui, g, now):
+    """As abas acima dos azulejos: o icone e o nome de cada uma, a de agora
+    acesa e sublinhada; o sublinhado anda ate a aba nova na mola da tira, em
+    pixels inteiros. Com o cursor nelas (cima), a de agora fica rosa e a seta
+    para cima pisca nela."""
+    kinds = fe.kinds
+    y = g.band_y + 6
+    n = len(kinds)
+    focus = getattr(fe, "badge_focus", False)
+    widths = [16 + 3 + tiny.width(label) for kind, label, icon in kinds]
+    x = (WW - sum(widths) - TABS_GAP * (n - 1)) // 2
+    spots = []
+    for w in widths:
+        spots.append((x, w))
+        x += w + TABS_GAP
+    i = next((i for i, k in enumerate(kinds) if k[0] == fe.badge), 0)
+    x, w = spots[i]
+    left = spring(fe, "tab_l", x - 2, fe.abs_now)
+    right = spring(fe, "tab_r", x + w + 2, fe.abs_now)
+    l, r = round(left), round(right)
+    if focus:
+        # (o cursor nas abas: um fundo atras da de agora, que anda com o sublinhado)
+        ui.fill(T.LINE, (l - 2, y - 3, max(1, r - l) + 4, 21))
+    for i, (kind, label, icon) in enumerate(kinds):
+        on = kind == fe.badge
+        x, w = spots[i]
+        # (a de agora: o icone chapado e vazado; as outras, o colorido apagado)
+        img = tab_flat_icon(icon) if on else None
+        if img is None:
+            img = T.icon(icon, 1)
+            if img is not None and not on:
+                img = img.copy()
+                img.set_alpha(TAB_ICON_OFF)
+        if img is not None:
+            ui.blit(img, (x, y))
+        tiny.text(ui, label, (T.PINK if focus else T.YELLOW) if on else T.COMMENT, x + 19, y + 6)
+    pygame.draw.rect(ui, T.PINK, (l, y + 18, max(1, r - l), 2 if focus else 1))
+
+
 def draw_ribbon(fe, ui, now):
-    band_y, band_h = 70, 104
+    g = ribbon_geom(fe)
+    band_y, band_h = g.band_y, g.band_h
     # Com drives de midia fisica, o mesmo recipiente leva as duas fileiras (a
     # dos sistemas e, logo abaixo, a PHYSICAL MEDIA), so com a borda de fora.
     # Um programa feito sobre o frontend pode ter a fileira dele ali
     # (STRIP_ROW e draw_strip_row: o DUEL do Matchmaker).
     two = getattr(fe, "devices", None) or getattr(fe, "STRIP_ROW", False)
-    box_h = STRIP_Y + STRIP_H - band_y if two else band_h
+    box_h = g.strip_y + g.strip_h - band_y if two else band_h
     W.block(ui, (0, band_y, WW, box_h), T.BG_DEEP, None)
     pygame.draw.line(ui, T.PINK, (0, band_y), (WW, band_y))
     pygame.draw.line(ui, T.PINK, (0, band_y + box_h - 1), (WW, band_y + box_h - 1))
-    tiny.centered(ui, "GAME LIST", T.COMMENT, WW // 2, band_y + 7)
+    if g.tabs:
+        draw_tabs(fe, ui, g, now)
+    else:
+        tiny.centered(ui, "GAME LIST", T.COMMENT, WW // 2, band_y + 7)
+    band_y += g.pad      # (os azulejos, o nome e o numero descem com as abas)
     n = len(fe.cats)
     # A tira desliza ate a romlist nova: pos corre ate fe.cat_pos (o indice
     # sem dar a volta), e cada quadrado cresce ao passar pelo meio. No meio
@@ -5097,7 +5225,9 @@ def draw_ribbon(fe, ui, now):
         d = base + k - pos
         if abs(d) > 2.6 or (n < 2 and abs(d) > 0.5):
             continue
-        tiles.append((abs(d), d, (fe.cat + pick + round(base + k - getattr(fe, "cat_pos", fe.cat))) % n))
+        idx = fe.cat + pick + round(base + k - getattr(fe, "cat_pos", fe.cat))
+        if 0 <= idx < n:          # (a tira tem pontas: nada antes do primeiro nem depois do ultimo)
+            tiles.append((abs(d), d, idx))
     badges = []
     for dist, d, idx in sorted(tiles, reverse=True):
         c = fe.cats[idx]
@@ -5431,8 +5561,13 @@ def emulator_of(cat):
 def system_icon(cat):
     """O icone do programa da pasta (os de gui/icons, pelo emulator_of); o de
     um grupo de jogos custom e o que a pessoa escolheu."""
+    if cat.get("group"):
+        # O ALL tem o icone da aba de agora (o do tipo do grupo).
+        import fedata
+        kind = cat.get("kind") or "arcade"
+        return next((k[2] for k in fedata.KINDS if k[0] == kind), "games")
     if cat.get("key") == "@arcade":
-        return "frontend"         # (o joystick do FliperOS, nao o logo de um frontend)
+        return "arcade"
     chosen = group_icon(cat)
     if chosen:
         return chosen
@@ -6795,7 +6930,9 @@ def draw_media_strip(fe, ui, now):
     devices = getattr(fe, "devices", None) or []
     if not devices:
         return
-    band_y, band_h = 70, 104
+    g = ribbon_geom(fe)
+    band_y, band_h = g.band_y, g.band_h
+    title_dy, tile_dy, name_dy, state_dy = g.row[:4]
     focus = getattr(fe, "strip", None)
     media = focus is not None
     if media:
@@ -6805,17 +6942,17 @@ def draw_media_strip(fe, ui, now):
         ui.blit(shadow, (0, band_y + 1))
     blink = int(now * 2.5) % 2 == 0
     if not media and blink:
-        arrow(ui, WW // 2, band_y + band_h - 7, (0, 1), T.PINK, 4)
-    y0, h = STRIP_Y, STRIP_H
+        ribbon_arrow(ui, fe, g)
+    y0, h = g.strip_y, g.strip_h
     # O fundo e a borda de fora sao do recipiente que draw_ribbon desenha.
-    tiny.centered(ui, "PHYSICAL MEDIA", T.CYAN if media else T.COMMENT, WW // 2, y0 + 3)
+    tiny.centered(ui, "PHYSICAL MEDIA", T.CYAN if media else T.COMMENT, WW // 2, y0 + title_dy)
     if media and blink:
         arrow(ui, WW // 2, y0 - 1, (0, -1), T.PINK, 3)
     n, size = len(devices), 30
     gap = max(6, min(34, (WW - 16 - n * size) // max(1, n - 1)))
     x0 = (WW - (n * size + (n - 1) * gap)) // 2
     for i, d in enumerate(devices):
-        x, y = x0 + i * (size + gap), y0 + 11
+        x, y = x0 + i * (size + gap), y0 + tile_dy
         on = media and i == focus
         if on:
             tile_frame(ui, (x, y, size, size), True, now)
@@ -6828,10 +6965,11 @@ def draw_media_strip(fe, ui, now):
             oscr_icon(ui, x + size // 2, y + size // 2 + 2, size - 6, lit, now)
         else:
             drive_icon(ui, x + size // 2, y + size // 2, size - 6, lit, d.get("state") == "disc")
-        tiny.centered(ui, d["name"], T.FG if on else T.COMMENT, x + size // 2, y + size + 3)
+        tiny.centered(ui, d["name"], T.FG if on else T.COMMENT, x + size // 2, y + size + name_dy)
         state = d.get("label") or ""
         good = d.get("state") in ("disc", "carts")
-        tiny.centered(ui, state, (T.GREEN if good else T.ORANGE) if lit else T.LINE, x + size // 2, y + size + 9)
+        tiny.centered(ui, state, (T.GREEN if good else T.ORANGE) if lit else T.LINE, x + size // 2,
+                      y + size + state_dy)
 
 
 def draw_media_load(fe, ui, now):

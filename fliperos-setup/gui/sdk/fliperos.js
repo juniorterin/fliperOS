@@ -491,8 +491,14 @@
        * group): {type (arcade, console, computer, handheld, pinball, collection,
        * other), maker, year, label (the full name), short, display (crt, lcd),
        * resolution [w, h], vertical, media (rom, disc, folder, file), control,
-       * controllers}. */
-      async categories() { return (await get("categories")).items; },
+       * controllers}. kind: the tab it is under (arcade, console, computer);
+       * group: an ALL tile (all the tab's systems together).
+       * categories(kind): one tab's ribbon (its ALL tile and its systems), "all"
+       * by default; "every": all of them, with every tab's ALL tile. */
+      async categories(kind) { return (await get("categories" + (kind ? "?kind=" + encodeURIComponent(kind) : ""))).items; },
+      /* The tabs above the ribbon: [[kind, label, icon]] ("all" first), or []
+       * when every system is of one kind. */
+      async kinds() { return (await get("categories")).kinds || []; },
       /* A system's games: {key, items [{id, name, title, year, manufacturer,
        * players, category, cloneof, favourite, played, playtime, art, ...}],
        * recent [ids]}. filter: a filter's name. */

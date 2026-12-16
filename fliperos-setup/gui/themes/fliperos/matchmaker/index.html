@@ -38,6 +38,16 @@
   back.canvas = canvas;
   back.ctx = canvas.getContext("2d", { alpha: false });
   back.ctx.imageSmoothingEnabled = false;
+  // Until the Matchmaker's first state arrives (the logos load here, the lists
+  // and the lobby there): the frontend's hourglass on the black screen, not a
+  // black screen alone.
+  const waitSince = performance.now() / 1000;
+  let looping = false, loadingLabel = "LOADING THE SYSTEM LOGOS";
+  (function waiting() {
+    if (looping) return;
+    V.loader(back, performance.now() / 1000 - waitSince, loadingLabel);
+    requestAnimationFrame(waiting);
+  })();
   const mm = MM.state({ back });
   mm.vertical = !!(boot.screen && boot.screen.vertical);
   window.mm = mm;          // (the state, for a look in the browser's console)
@@ -67,6 +77,8 @@
   }
   let readySent = false;
   function frame() {
+    looping = true;
+    if (!got) V.loader(back, performance.now() / 1000 - waitSince, "OPENING THE MATCHMAKER");
     if (got) {
       MM.draw(mm, mm.clock());
       if (loadingSince != null) {

@@ -31,6 +31,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 HERE = os.path.dirname(os.path.abspath(__file__))
 SDK = os.path.join(HERE, "sdk")
 FONTS = os.path.join(HERE, "fonts")
+# Quanto um pedido da pagina espera o backend se montar (a casca abre antes).
+BUILD_WAIT = 300
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 COOKIE = "fliperos_ui"
 TYPES = {".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -224,6 +226,11 @@ class Server:
 
     # ── As rotas ──
     def handle(self, h, head=False):
+        # A casca abre antes do backend se montar (a ampulheta dela): a pagina
+        # espera aqui ate ele ficar pronto.
+        built = getattr(self.api, "built", None)
+        if built is not None and not built.is_set():
+            built.wait(BUILD_WAIT)
         url = urlparse(h.path)
         path, query = url.path, parse_qs(url.query)
         try:
