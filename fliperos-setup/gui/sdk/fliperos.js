@@ -557,6 +557,14 @@
       return call("launch", { id });
     },
 
+    /* Whether launch(id) will stop first at a FliperOS screen (a progress bar:
+     * a core, an emulator, the Wine to fetch, a game to recompile or extract;
+     * its question; INSERT COIN) instead of opening the game at once. Then skip
+     * the opening animation: the bar comes at once (the game opens after it). */
+    async pending(id) {
+      try { return !!(await call("pending", { id })); } catch (e) { return false; }
+    },
+
     favourite(id, on) { return call("favourite", { id, on: !!on }); },
 
     /* The frontend's controls (Frontend controls and the guide): {kind "arcade"

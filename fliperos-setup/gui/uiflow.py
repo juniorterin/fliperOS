@@ -26,8 +26,8 @@ BORROW = (
     "link_host", "link_join", "link_act", "party_block", "lan_notice", "lan_tick", "lan_spec", "in_link_party",
     "device", "media_open", "media_card", "cart_info", "oscr_result", "media_labels", "media_choose",
     "media_list", "media_act", "media_play", "media_rip", "none_ov", "boot_leave", "media_tick",
-    "unpack_start", "core_start", "emulator_start", "chihiro_start", "recomp_start", "fetch_start", "unpack_tick",
-    "storage_tick", "storage_act",
+    "unpack_start", "core_start", "emulator_start", "chihiro_start", "recomp_start", "wine_start", "fetch_start",
+    "unpack_tick", "launch_pending", "storage_tick", "storage_act",
 )
 # As teclas que vao para a tela aberta (o resto nao faz nada nela).
 KEYS = ("up", "down", "left", "right", "b1", "b2")
@@ -159,8 +159,10 @@ class Flow:
         if self.locked():
             self.nag()
             return
-        core = f.missing_core(argv)
-        emulator = None if core else f.missing_emulator(argv)
+        # O que falta, na ordem do frontend classico (missing_step, a mesma lista dos dois).
+        kind, value = f.missing_step(argv) or (None, None)
+        core = value if kind == "core" else None
+        emulator = value if kind == "emulator" else None
         if core or emulator:
             # O core do RetroArch ou o emulador que falta: pergunta antes de baixar (NO
             # escolhido); YES instala com a barra e abre o jogo.
@@ -178,13 +180,9 @@ class Flow:
                      [label.upper(), ("TO PLAY " + title.upper()) if title else "TO PLAY THIS GAME",
                       "IT IS DOWNLOADED FROM THE INTERNET"], install, back=back)
             return
-        disc = f.missing_chihiro_image(argv)
-        if disc:
-            self.chihiro_start(g, argv, disc, media)
-            return
-        rom = f.missing_recomp(argv)
-        if rom:
-            self.recomp_start(g, argv, rom, media)
+        start = {"chihiro": self.chihiro_start, "recomp": self.recomp_start, "wine": self.wine_start}.get(kind)
+        if start:
+            start(g, argv, value, media)
             return
         self.be.run_game(argv, g)
         self.last_input = time.monotonic()

@@ -1148,6 +1148,26 @@ class FlowTests(unittest.TestCase):
             self.flow.launch(None, self.be.find('mame:pacman'))
         self.assertEqual(self.be.ran, [['mame', 'pacman']])
 
+    def test_a_game_that_needs_a_bar_skips_the_tv_off(self):
+        # O que falta vem da lista do classico (missing_step), com o Wine: a barra dele no frontend
+        # em HTML tambem. fliperos.pending (launch_pending) diz ao tema que o PLAY para antes numa
+        # barra: sem a TV desligando, a barra aparece na hora (o usuario via a TV apagar e a barra
+        # aparecer depois).
+        started = []
+        g = self.be.find('mame:pacman')
+        with mock.patch.object(self.fe, 'missing_step', lambda argv: ('wine', '/c/toki.cfg')), \
+                mock.patch.object(self.uiflow.Flow, 'wine_start', lambda self, *a: started.append(a)):
+            self.assertTrue(self.flow.launch_pending(g))
+            self.flow.launch(None, g)
+        self.assertEqual((started, self.be.ran), ([(g, ['mame', 'pacman'], '/c/toki.cfg', False)], []))
+        with mock.patch.object(self.fe, 'missing_step', lambda argv: None):
+            self.assertFalse(self.flow.launch_pending(g))
+        self.assertIn('if call == "pending":', (GUI / 'fliperos-ui').read_text())
+        self.assertIn('m.result.pending = !!m.pending_;', (GUI / 'sdk/menu/menu.js').read_text())
+        self.assertIn('if (r.action === "play" && r.pending) launchNow();',
+                      (SYSTEM_THEMES / 'fliperos/frontend/app.js').read_text())
+        self.assertIn('if (await fliperos.pending(g.id)) { fliperos.launch(g.id); return; }', esqueleto_js())
+
     def test_the_disc_card(self):
         d = {'key': 'sr0', 'kind': 'cd', 'name': 'DRIVE 1', 'model': 'DVD', 'dev': '/dev/sr0', 'state': 'disc', 'label': 'DISC'}
         self.flow.devices = [d]

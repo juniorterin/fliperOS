@@ -195,9 +195,11 @@ export function attractStop(draw) {
 const LAUNCH_MS = 450;
 // FliperOS did not open the game at once (the bar of what is missing, its question, INSERT COIN).
 fliperos.on("launch", ev => { if (!ev.opened) document.body.classList.remove("launching"); });
-export function launch(g, notice) {
+export async function launch(g, notice) {
   // Commercial mode without time: FliperOS refuses the game (and tells the
-  // page with the "credit" event, nag: true).
+  // page with the "credit" event, nag: true). A game that stops first at
+  // FliperOS's bar or question (fliperos.pending): no animation, the bar at once.
+  if (await fliperos.pending(g.id)) { fliperos.launch(g.id); return; }
   notice("LOADING " + up(g.title));
   document.body.classList.add("launching");
   setTimeout(() => {

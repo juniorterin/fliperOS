@@ -106,6 +106,9 @@
       m.overlay = "popup";
       m.ov = { sel: 0, t0: clock(), keep_dim: !!opts.keep_dim };
       sdk.library.cheevos(g.id).then(c => { if (m && c && c.have != null) m.cheevos_ = c; }).catch(() => {});
+      // Will PLAY stop first at a bar or a question (fliperos.pending)? Then result.pending.
+      const mine = m;
+      sdk.pending(g.id).then(p => { mine.pending_ = !!p; }).catch(() => {});
       // Another cabinet on the network: the game's link tiles come in after PLAY.
       sdk.link.options(g.id).then(list => { if (m && Array.isArray(list)) m.link_tiles = list; }).catch(() => {});
       if (m.radar_available && m.radar_on) {
@@ -287,9 +290,11 @@
 
   // PLAY (in the popup, on the "+" page or in the achievements): the menu
   // leaves with a picture of how it was, for the theme to animate from it.
+  // result.pending: the game stops first at a FliperOS bar or question (no animation).
   function play() {
     m.result.action = "play";
     m.result.frame = back.copy();
+    m.result.pending = !!m.pending_;
     close();
   }
 

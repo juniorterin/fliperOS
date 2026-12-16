@@ -939,7 +939,10 @@
       fe.overlay = null; fe.ov = null;
       if (!r) return;
       if (r.say) fe.say(r.say[0], r.say[1]);
-      if (r.action === "play") { fe.overlay = "launch"; fe.launch_anim = { start: performance.now() / 1000, frame: r.frame, done: false }; }
+      // (r.pending: FliperOS's bar or question comes first; the TV only switches off for a game
+      // that opens at once, as in the classic one, or it went dark and came back on the bar)
+      if (r.action === "play" && r.pending) launchNow();
+      else if (r.action === "play") { fe.overlay = "launch"; fe.launch_anim = { start: performance.now() / 1000, frame: r.frame, done: false }; }
     }).catch(() => { fe.overlay = null; fe.ov = null; });
   }
 

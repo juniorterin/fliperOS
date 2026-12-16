@@ -1575,6 +1575,13 @@ class Backend:
                 raise ValueError("no such game")
             self.pending_launch = a["id"]
             return True
+        if call == "pending":
+            # O launch vai parar antes numa barra ou pergunta (ou no INSERT COIN): o tema pula
+            # a animacao de abrir, como o frontend classico (launch_pending).
+            g = self.find(a.get("id", ""))
+            if not g:
+                raise ValueError("no such game")
+            return bool(self.launcher.locked() or self.flow.launch_pending(g))
         if call == "state":
             self.state[self.state_key()] = a.get("data")
             self.save_state()

@@ -387,6 +387,19 @@ def missing_wine(argv, needed=None):
     return cfg if needed(cfg) else None
 
 
+def missing_step(argv):
+    """O primeiro preparo que falta para o jogo abrir, (tipo, valor), ou None: o core, o
+    emulador, o disco da Chihiro, a traducao do Neo Geo Launcher, o Wine. A lista e a ordem
+    do launch, aqui e no frontend em HTML (gui/uiflow.py): um preparo novo entra so aqui."""
+    for kind, find in (("core", missing_core), ("emulator", missing_emulator),
+                       ("chihiro", missing_chihiro_image), ("recomp", missing_recomp),
+                       ("wine", missing_wine)):
+        value = find(argv)
+        if value:
+            return kind, value
+    return None
+
+
 def custom_cfg(script):
     """O .cfg da linha exec de um NOME.sh dos jogos custom ("... fliperos-customgame run CFG")."""
     import shlex
@@ -3777,18 +3790,18 @@ class Frontend:
                     and now - ov["inserted"] >= self.view.INSERT_TIME + 0.3):
                 self.media_open(d)
 
-    def launch_pending(self):
-        """O jogo da linha ainda nao abre direto: o launch mostra antes a barra de andamento (um core
-        a baixar, o emulador a instalar, o disco da Sega Chihiro a converter, um jogo Namco a extrair).
-        As mesmas perguntas do launch, na mesma ordem."""
-        g = self.game()
+    def launch_pending(self, g=None):
+        """O jogo (o da linha) ainda nao abre direto: o launch mostra antes a barra de andamento ou
+        a pergunta (missing_step: um core a baixar, o emulador a instalar, o disco da Sega Chihiro a
+        converter, o jogo a recompilar, o Wine a baixar; um jogo Namco a extrair). Tambem o frontend
+        em HTML (gui/uiflow.py, fliperos.pending): a TV desligando so quando o jogo abre logo."""
+        g = g or self.game()
         if not g:
             return False
         if g.get("Packed"):
             return True
         argv = self.lib.command(g)
-        return bool(argv) and bool(missing_core(argv) or missing_emulator(argv) or missing_chihiro_image(argv)
-                                   or missing_recomp(argv) or missing_wine(argv))
+        return bool(argv) and missing_step(argv) is not None
 
     def launch(self, argv=None, game=None, media=False):
         # media: o disco do drive (argv pronto), sem jogo da lista para contar

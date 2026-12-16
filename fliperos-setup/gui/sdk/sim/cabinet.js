@@ -389,7 +389,11 @@
       case "settings": if (args.data) { settings = args.data; toParent({ op: "settings", settings }); } return JSON.parse(JSON.stringify(settings));
       case "favourite": { const g = gameOf(args.id); if (g && g.id === focusId) SW.favourite = !!args.on; else if (g) g.favourite = !!args.on; return !!args.on; }
       case "scrape": return false;
-      case "launch": setTimeout(() => hooks && hooks.emit("notice", { text: "THE SIMULATOR DOES NOT OPEN GAMES", seconds: 2 }), 600); return true;
+      case "launch":
+        // (the game does not open here: the page gets it back, as on the cabinet)
+        setTimeout(() => { if (hooks) { hooks.emit("launch", { opened: false }); hooks.emit("notice", { text: "THE SIMULATOR DOES NOT OPEN GAMES", seconds: 2 }); } }, 600);
+        return true;
+      case "pending": return false;
       case "link":
         if (args.op === "state") return netState();
         if (args.op === "marks") return marks(args.key);

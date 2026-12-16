@@ -710,10 +710,14 @@ FT_TOP = 15        # o FT mais alto do azulejo (o FT_MAX do Matchmaker)
 
 
 def ft_arrows(ui, cx, ty, size, n, now):
-    """As setas do FT, as do PLAY ONLINE do frontend (feview.ft_arrows): a que
-    ainda anda pisca em rosa, apagada e parada a do limite (0 embaixo, FT_TOP
-    em cima)."""
-    feview.ft_arrows(ui, cx, ty, size, n < FT_TOP, n > 0, now)
+    """As setas do FT, as do PLAY ONLINE do frontend (feview.draw_onlinepick):
+    grandes, em cima e embaixo do azulejo, fora da moldura, em pixels inteiros
+    (nitidas no tubo); rosa a que ainda anda, apagada a do limite (0 embaixo,
+    FT_TOP em cima)."""
+    up, down = n < FT_TOP, n > 0
+    for i in range(6):
+        pygame.draw.line(ui, T.PINK if up else T.LINE, (cx - i, ty - 9 + i), (cx + i, ty - 9 + i))
+        pygame.draw.line(ui, T.PINK if down else T.LINE, (cx - i, ty + size + 8 - i), (cx + i, ty + size + 8 - i))
 
 
 def draw_card(mm, ui, now):
@@ -1274,7 +1278,7 @@ def draw_strip_row(mm, ui, now):
         shadow = pygame.Surface((WW, band_h - 2), pygame.SRCALPHA)
         shadow.fill(T.SPACE + (130,))
         ui.blit(shadow, (0, band_y + 1))
-    blink = feview.blink_on(now)
+    blink = int(now * 2.5) % 2 == 0
     if not focus and blink:
         feview.ribbon_arrow(ui, mm, g)
     y0 = g.strip_y

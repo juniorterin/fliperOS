@@ -4058,9 +4058,18 @@ class NeoGeoLauncherTests(unittest.TestCase):
         launch = frontend.split('    def launch(self, argv=None, game=None, media=False):')[1].split('    def play(')[0]
         self.assertLess(launch.index('missing_emulator(argv)'), launch.index('missing_recomp(argv)'))
         self.assertLess(launch.index('missing_recomp(argv)'), launch.index('self.remember()'))
+        # O frontend em HTML segue a mesma lista (missing_step), com o recomp e o Wine: sem ela o
+        # update 175 saiu com a barra do Wine so no classico.
         flow = (ROOT / 'fliperos-setup/gui/uiflow.py').read_text()
-        self.assertIn('f.missing_recomp(argv)', flow)
-        self.assertIn('"recomp_start"', flow)
+        self.assertIn('f.missing_step(argv)', flow)
+        self.assertIn('"recomp": self.recomp_start, "wine": self.wine_start', flow)
+        for name in ('"recomp_start"', '"wine_start"', '"launch_pending"'):
+            self.assertIn(name, flow)
+        step = frontend.split('def missing_step(argv):')[1].split('\ndef ')[0]
+        for find in ('missing_core', 'missing_emulator', 'missing_chihiro_image', 'missing_recomp', 'missing_wine'):
+            self.assertIn(find, step)
+        pending = frontend.split('    def launch_pending(self, g=None):')[1].split('    def launch(')[0]
+        self.assertIn('missing_step(argv) is not None', pending)
 
     def test_without_the_package_it_says_where_to_install_it(self):
         with tempfile.TemporaryDirectory() as tmp:
