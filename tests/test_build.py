@@ -4909,6 +4909,11 @@ class PpssppTests(unittest.TestCase):
         self.assertIn('ppsspp) label=PPSSPP run=("$x11" fliperos-ppsspp', (ROOT / 'config/fliperos-launch').read_text())
         self.assertIn('ppsspp|package|$root/usr/local/bin/ppsspp|', (ROOT / 'config/fliperos-emulators').read_text())
         self.assertIn("'fliperos-ppsspp': 'ESCAPE'", (ROOT / 'config/fliperos-buttons').read_text())
+        # O carregador do AppImage (sharun) so deixa o LD_PRELOAD do fliperos-x11-run (a camada de OpenGL: o FPS,
+        # o OSD) com a chave dele; o ALSA de dentro le as configs de placa da versao dele.
+        command = (ROOT / 'config/fliperos-ppsspp').read_text()
+        self.assertIn('SHARUN_ALLOW_LD_PRELOAD=1', command)
+        self.assertIn('ALSA_CONFIG_DIR="$dir/share/alsa"', command)
         self.assertIn('psp|Sony PSP|psp|psp|', (ROOT / 'config/batocera-systems.list').read_text())
         self.assertTrue((ROOT / 'fliperos-setup/gui/icons/ppsspp.png').is_file())
 

@@ -333,7 +333,10 @@ fi
 # versao dele, o default do FliperOS abre.
 alsa=()
 [[ -d $dir/share/alsa/cards && -z ${ALSA_CONFIG_DIR:-} ]] && alsa=(ALSA_CONFIG_DIR="$dir/share/alsa")
-env "${alsa[@]}" DISABLE_AUTO_UPDATES=1 APPIMAGE=$image "$dir/AppRun" "${args[@]}"
+# O carregador do AppImage (sharun) troca o LD_PRELOAD pela lista dele: sem a chave, a
+# camada de OpenGL do FliperOS (o FPS, o OSD, o filtro de flicker, do fliperos-x11-run)
+# ficava de fora no PPSSPP em OpenGL.
+env "${alsa[@]}" SHARUN_ALLOW_LD_PRELOAD=1 DISABLE_AUTO_UPDATES=1 APPIMAGE=$image "$dir/AppRun" "${args[@]}"
 rc=$?
 auto_update
 exit "$rc"

@@ -206,6 +206,8 @@ alwaysApply: false
   O `--appimage-extract` desse runtime (uruntime) extrai para `AppDir` e faz `squashfs-root` um LINK: mover o link deixava
   a copia sem programa (conferido no gabinete). Som: o ALSA embutido le as configs de placa do `/usr/share/alsa` do sistema
   (outra versao) e o `sysdefault:0` da HDA-Intel virava `dmix:0dmix:0` (sem som); `ALSA_CONFIG_DIR=<copia>/share/alsa` resolve.
+  O sharun troca o `LD_PRELOAD` pela lista dele: `SHARUN_ALLOW_LD_PRELOAD=1` deixa a camada de OpenGL do FliperOS (FPS,
+  OSD, filtro de flicker) entrar; sem ela o OSD abria sem FPS. Conferido no gabinete: OSD, FPS e Live (imagem e som).
   O painel web conta o `PPSSPPSDL` (e `copperline`, `amiberry`, `xemu-chihiro`) como jogo aberto (EMULATORS do fliperos-web).
 - Comando `config/fliperos-ppsspp`: copia em `~/.local/share/fliperos-ppsspp`, `update` diario (`ppsspp_update=0`), `version`,
   `latest`, `fetch`. Memory stick = `$XDG_CONFIG_HOME/ppsspp` (o padrao dele no Linux); a cada abertura `PSP/SAVEDATA` ->
