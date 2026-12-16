@@ -86,9 +86,13 @@ def nick_of(cfg, cabinet_name):
 
 class Radar:
     def __init__(self, nick, on=True, show=True, make_online=None, folder=None, clock=time.monotonic,
-                 restore_pending=None, wanted=None):
+                 restore_pending=None, wanted=None, make_prober=None):
         self.nick, self.on, self.show = nick, bool(on), show
         self.make_online = make_online or feonline.Online
+        # O ping de quem ve este gabinete no lobby (feping): o medidor so abre
+        # quando alguem pede a medida, e responde; quem mede e o Matchmaker dele.
+        self.make_prober = make_prober
+        self.prober = None
         self.folder = folder
         self.clock = clock
         self.restore_pending = restore_pending or (lambda: False)
@@ -151,6 +155,8 @@ class Radar:
         for m in self.online.take():
             if m.get("t") == "party" and m.get("op") in ("favourite", "invite"):
                 self.add_notice(m, now)
+            elif m.get("t") == "probe":
+                self.answer_probe(m)
         if self.notice is not None and now - self.notice["since"] >= NOTICE_TIME and not self.notice["fill"]:
             self.notice = None
         while self.notice is None and self.queue:
@@ -274,7 +280,27 @@ class Radar:
         self.send_presence()
         self.online.favourites(self.favs, wide=True)
 
+    def answer_probe(self, m):
+        """Um {"t": "probe"} de quem tem este gabinete na tela: o medidor abre
+        (na primeira) e responde, e o Matchmaker de la mostra o ping."""
+        if self.prober is None:
+            make = self.make_prober
+            if make is None:
+                import feping
+                make = feping.Prober
+            online = self.online
+            try:
+                self.prober = make(lambda msg: online.send(msg))
+                self.prober.start()
+            except OSError:
+                self.prober = None              # sem UDP: fica o --MS la
+                return
+        self.prober.handle(m)
+
     def drop(self):
+        if self.prober is not None:
+            self.prober.stop()
+            self.prober = None
         if self.online is not None:
             self.online.stop()
         self.online = None

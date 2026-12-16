@@ -313,7 +313,7 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         await a.close()
         await b.close()
 
-    async def test_no_ping_asks_reach_one_playing_and_pings_never_drop_party_messages(self):
+    async def test_no_ping_asks_reach_one_playing_online_but_the_sonar_yes_and_pings_never_drop_party_messages(self):
         a, wa = await self.open(nick="MANGO")
         b, wb = await self.open(nick="KIWI", ip="10.0.0.2")
         data = {"c": {"stun": ["203.0.113.5", 40000]}, "k": "00" * 8}
@@ -322,6 +322,11 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         await a.send(json.dumps({"t": "probe", "to": wb["id"], "data": data}))
         with self.assertRaises(asyncio.TimeoutError):
             await self.next_of(b, "probe", timeout=0.5)                             # its game's network first
+        # A game of its own on the SONAR (the frontend's radar): nothing online to spoil, measured.
+        await b.send(json.dumps({"t": "presence", "state": "playing", "game": "mame:sf2ce", "radar": True}))
+        await asyncio.sleep(0.2)
+        await a.send(json.dumps({"t": "probe", "to": wb["id"], "data": data}))
+        self.assertEqual(await self.next_of(b, "probe"), {"t": "probe", "from": wa["id"], "data": data})
         # A flood of pings: dropped by their own bucket, a ping after them still answered.
         for _ in range(int(app.PROBE_BURST) + 30):
             await b.send(json.dumps({"t": "probe", "to": wa["id"], "data": dict(data, r=1)}))

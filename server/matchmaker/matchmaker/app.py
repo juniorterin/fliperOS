@@ -533,8 +533,9 @@ class Server:
         """The one a ping probe goes to (the cabinets measure the ping between
         them, for the cards and the lobby), or None: not online, itself, past
         PROBE_MAX probes sent in PROBE_WINDOW s, or (an ask, not the answer to
-        one) playing now (its game's network is the rollback's) or past
-        PROBE_IN_MAX asks got. Its ping then shows as --MS."""
+        one) playing an online game now (its game's network is the rollback's)
+        or past PROBE_IN_MAX asks got. Its ping then shows as --MS. A game of
+        its own on the radar (the SONAR) is measured: nothing online to spoil."""
         if not isinstance(to_id, int) or isinstance(to_id, bool) or to_id == player.id:
             return None
         to = self.hub.players.get(to_id)
@@ -546,7 +547,7 @@ class Server:
             player.probes = sent
             return None
         if not answer:
-            if to.info.get("state") == "playing":
+            if to.info.get("state") == "playing" and not to.info.get("radar"):
                 return None
             got = [t for t in getattr(to, "probes_in", ()) if now - t < PROBE_WINDOW]
             if len(got) >= PROBE_IN_MAX:

@@ -333,6 +333,7 @@ class ProbeTests(unittest.TestCase):
         sent = []
         p = feping.Prober(sent.append, sock=socket.socket(socket.AF_INET, socket.SOCK_DGRAM), lan=lambda: {})
         p.sock.bind(("127.0.0.1", 0))
+        p.public = ("198.51.100.7", 40000)          # (the STUN answered: the ask goes at once)
         p.on_want([7], 0.0)
         mine = bytes.fromhex(sent[0]["data"]["k"])
         p.on_probe({"from": 7, "data": {"c": {"stun": ["203.0.113.9", 5000]}, "k": "02" * 8, "r": 1}}, 0.1)

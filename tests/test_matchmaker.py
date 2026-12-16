@@ -2209,6 +2209,47 @@ class ProgramTests(unittest.TestCase):
         radar.stop()
         self.assertFalse(os.path.exists(os.path.join(run, feradar.STATUS)))
 
+    def test_the_sonar_answers_the_ping_of_who_sees_it_in_the_lobby(self):
+        # Jogando sozinho com o SONAR, o lobby de quem esta no Matchmaker mede o
+        # ping ate aqui: o medidor (feping) abre no primeiro pedido, responde
+        # pelo Online do radar e fecha com ele.
+        run, feradar, onlinebar = self.radar_env()
+        online = self.shots.FakeOnline()
+        probers = []
+
+        class Prober:
+            def __init__(self, send):
+                self.send, self.got, self.on = send, [], False
+                probers.append(self)
+
+            def start(self):
+                self.on = True
+
+            def stop(self):
+                self.on = False
+
+            def handle(self, m):
+                self.got.append(m)
+        radar = feradar.Radar("X", make_online=lambda n: online, make_prober=Prober)
+        radar.tick()
+        radar.playing("mame:svc")
+        self.assertEqual(probers, [])                       # ninguem pediu: nada aberto
+        ask = {"t": "probe", "from": 7, "data": {"c": {"stun": ["203.0.113.5", 40000]}, "k": "00" * 8}}
+        online.inbox = [ask, dict(ask, **{"from": 8})]
+        radar.tick()
+        self.assertEqual(len(probers), 1)
+        self.assertTrue(probers[0].on)
+        self.assertEqual([m["from"] for m in probers[0].got], [7, 8])
+        probers[0].send({"t": "probe", "to": 7, "data": {"r": 1}})      # a resposta, pelo servidor
+        self.assertEqual(online.sent[-1], ("send", {"t": "probe", "to": 7, "data": {"r": 1}}))
+        self.assertIsNone(radar.notice)                     # (nao e aviso)
+        with open(os.path.join(run, feradar.COMMAND), "w") as f:
+            f.write("radar off\n")
+        radar.tick()
+        self.assertFalse(probers[0].on)
+        self.assertIsNone(radar.prober)
+        radar.stop()
+
     def frontend(self):
         test = self
 
