@@ -240,8 +240,12 @@ GUI = ENV("FLIPEROS_WEB_GUI", "/usr/local/lib/fliperos-setup/gui")
 # Os emuladores do Fightcade (FBNeo, FBA, SNES9x no Wine; o Flycast Dojo, que e um
 # AppImage: o flycast.elf e o flycast-dojo de dentro dele) tambem sao "o jogo".
 FIGHTCADE_EMULATORS = ("fcadefbneo.exe", "fcv39.exe", "ggpofba-ng.exe", "fcadesnes9x.exe", "flycast.elf", "flycast-dojo")
+# Os que rodam de um AppImage extraido (Copperline, Amiberry, PPSSPP) contam pelo
+# programa de dentro dele, que e quem recebe o SIGTERM e grava; o comando do
+# FliperOS que o abriu sai sozinho depois.
 EMULATORS = ("retroarch", "groovymame", "hbgroovymame", "mame", "flycast", "pcsx2", "pcsx2-qt", "pcsx2x6", "duckstation", "duckstation-qt",
-             "dolphin-emu", "keisho", "sm2-emu", "odin", "hypseus", "singe", "openbor") + FIGHTCADE_EMULATORS
+             "dolphin-emu", "keisho", "sm2-emu", "odin", "hypseus", "singe", "openbor", "xemu-chihiro", "copperline", "amiberry",
+             "PPSSPPSDL") + FIGHTCADE_EMULATORS
 # O frontend do FliperOS nas telas em HTML (ui_engine=web) e o gui/fliperos-ui:
 # sem ele aqui, o Jogar do painel gravava o pedido e o tty1 nunca o abria (o
 # frontend nao fechava).

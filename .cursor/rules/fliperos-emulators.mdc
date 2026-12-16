@@ -203,6 +203,10 @@ alwaysApply: false
   (`github.com/hrydgard/ppsspp`, GPL-2.0; `PPSSPP_VERSION` + `PPSSPP_SHA256`) como SEMENTE em `/usr/local/lib/fliperos-ppsspp`,
   igual ao Amiberry. O AppImage e um sharun: traz carregador, SDL3, ALSA e Mesa; Depends vazio. Programa em `bin/PPSSPPSDL`
   (versao: `--version` -> `v2.0`). O hook `10-self-updater.hook` de dentro dele fica desligado com `DISABLE_AUTO_UPDATES=1`.
+  O `--appimage-extract` desse runtime (uruntime) extrai para `AppDir` e faz `squashfs-root` um LINK: mover o link deixava
+  a copia sem programa (conferido no gabinete). Som: o ALSA embutido le as configs de placa do `/usr/share/alsa` do sistema
+  (outra versao) e o `sysdefault:0` da HDA-Intel virava `dmix:0dmix:0` (sem som); `ALSA_CONFIG_DIR=<copia>/share/alsa` resolve.
+  O painel web conta o `PPSSPPSDL` (e `copperline`, `amiberry`, `xemu-chihiro`) como jogo aberto (EMULATORS do fliperos-web).
 - Comando `config/fliperos-ppsspp`: copia em `~/.local/share/fliperos-ppsspp`, `update` diario (`ppsspp_update=0`), `version`,
   `latest`, `fetch`. Memory stick = `$XDG_CONFIG_HOME/ppsspp` (o padrao dele no Linux); a cada abertura `PSP/SAVEDATA` ->
   `~/save/psp/SAVEDATA`, `PSP/PPSSPP_STATE` -> `~/save/psp/PPSSPP_STATE`, `PSP/Cheats` -> `~/cheats/psp` (links), e no

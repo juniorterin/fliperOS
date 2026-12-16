@@ -4769,7 +4769,9 @@ def fake_ppsspp_appimage(path, version):
     for f in (tree / 'AppRun', tree / 'bin/PPSSPPSDL'):
         f.chmod(0o755)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('#!/bin/sh\n[ "$1" = --appimage-extract ] || exit 3\ncp -r "%s" squashfs-root\n' % tree)
+    # Como o uruntime do AppImage "anylinux": extrai para AppDir e o squashfs-root e um link para ela.
+    path.write_text('#!/bin/sh\n[ "$1" = --appimage-extract ] || exit 3\ncp -r "%s" AppDir\nln -s ./AppDir squashfs-root\n'
+                    % tree)
     path.chmod(0o755)
     return path
 
@@ -17441,6 +17443,21 @@ class WebPanelTests(unittest.TestCase):
         self.assertEqual(web.game_file('groovymame', ['groovymame', 'sf2']), 'sf2')
         self.assertEqual(web.game_file('groovymame', ['groovymame', '-inipath', '/etc/mame', 'sf2']), 'sf2')
         self.assertIsNone(web.game_file('groovymame', ['groovymame']))
+
+    def test_the_emulators_of_an_extracted_appimage_are_the_game_on_screen(self):
+        # O PPSSPP, o Copperline e o Amiberry rodam o programa de dentro do AppImage extraido (o xemu da Chihiro, o
+        # binario do pacote): sem eles na lista, o Fechar do painel e o Jogar de outro jogo nao fechavam o aberto.
+        web = SourceFileLoader('fliperos_web', str(ROOT / 'config/fliperos-web')).load_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            args = ['/home/f/.local/share/fliperos-ppsspp/run/1-2/bin/PPSSPPSDL', '--fullscreen', '--pause-menu-exit',
+                    '/home/f/roms/psp/Tekken 6.cso']
+            (Path(tmp) / '12').mkdir()
+            (Path(tmp) / '12/cmdline').write_text('\0'.join(args) + '\0')
+            web.PROC = tmp
+            self.assertEqual(web.on_screen()['games'], [12])
+            self.assertEqual(web.running()['game']['program'], 'PPSSPPSDL')
+        for binary in ('/x/run/1-2/usr/bin/copperline', '/x/run/1-2/usr/bin/amiberry', '/usr/local/bin/xemu-chihiro'):
+            self.assertIn(web.program_name([binary]), web.EMULATORS)
 
     def test_fightcade_emulators_are_the_game_on_screen(self):
         # O painel (a tela ao vivo, "Jogando agora", Fechar o jogo) nao via o

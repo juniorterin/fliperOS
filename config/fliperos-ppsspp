@@ -70,7 +70,7 @@ stamp() {
 # extracted [ARQUIVO]: a pasta extraida da copia de agora, ou do ARQUIVO (extrai se
 # ainda nao ha). As de versoes velhas saem, menos a anterior.
 extracted() {
-  local key dir tmp
+  local key dir tmp root
   key=$(stamp "${1:-$image}") || return 1
   dir=$app/run/$key
   if [[ ! -x $dir/AppRun ]]; then
@@ -79,8 +79,11 @@ extracted() {
     mkdir -p "$tmp" || return 1
     (cd "$tmp" && "$(readlink -f -- "${1:-$image}")" --appimage-extract > /dev/null 2>&1) && [[ -x $tmp/squashfs-root/AppRun ]] ||
       { rm -rf "$tmp"; return 1; }
+    # O runtime do AppImage "anylinux" (uruntime) extrai para AppDir e faz o
+    # squashfs-root um link para ela: vai a pasta de verdade.
+    root=$(cd "$tmp/squashfs-root" && pwd -P) || { rm -rf "$tmp"; return 1; }
     rm -rf "$dir"
-    mv "$tmp/squashfs-root" "$dir" && rmdir "$tmp" || return 1
+    mv "$root" "$dir" && rm -rf "$tmp" || return 1
     touch "$dir"
     # shellcheck disable=SC2012 # nomes nossos, sem espaco
     ls -1dt "$app"/run/*/ 2> /dev/null | tail -n +3 | while IFS= read -r old; do rm -rf "$old"; done
@@ -323,7 +326,14 @@ if [[ $# -gt 0 && ${1:-} != -* ]]; then
 else
   args=(--fullscreen "$@")
 fi
-DISABLE_AUTO_UPDATES=1 APPIMAGE=$image "$dir/AppRun" "${args[@]}"
+# O som: o ALSA de dentro do AppImage (o sharun ja lhe da o alsa.conf de dentro, que
+# le o /etc/asound.conf do Audio Setup) buscava as configs das placas no
+# /usr/share/alsa do sistema, de outra versao: o sysdefault:0 da HDA-Intel virava
+# "dmix:0dmix:0" e o PPSSPP abria sem som (conferido no gabinete). Com as configs da
+# versao dele, o default do FliperOS abre.
+alsa=()
+[[ -d $dir/share/alsa/cards && -z ${ALSA_CONFIG_DIR:-} ]] && alsa=(ALSA_CONFIG_DIR="$dir/share/alsa")
+env "${alsa[@]}" DISABLE_AUTO_UPDATES=1 APPIMAGE=$image "$dir/AppRun" "${args[@]}"
 rc=$?
 auto_update
 exit "$rc"
