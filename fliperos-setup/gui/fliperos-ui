@@ -322,6 +322,7 @@ class Backend:
         self.state_path = os.path.join(RUNTIME, "fliperos-ui-state.json")
         self.state = self.read_state()
         self.returned = None       # o jogo que acabou de fechar (a pagina nova recebe)
+        self.problem = None        # ... e que nao abriu: a janela dele (fefail.spec), dada uma vez no boot
         self.calls = queue.Queue()
         self.shown = False         # uma pagina ja abriu nesta sessao (boot.first)
         # O video de abertura (fliperos.intro, gui/feintro.py): o arquivo da
@@ -829,6 +830,7 @@ class Backend:
                 "version": self.version(),
                 "state": self.state.get(self.state_key()),
                 "returned": self.returned,
+                "problem": self.take_problem(),
                 "commercial": self.launcher.commercial,
                 "credit": max(0, int(self.launcher.left())) if self.launcher.commercial else None,
                 "sounds": self.sounds_state(),
@@ -1865,6 +1867,9 @@ class Backend:
             pass
         pg.display.quit()          # o teclado do console fica para o jogo
         started = time.monotonic()
+        since = time.time()
+        self.launcher.last_exit = None
+        self.problem = None
         if self.harvest:
             self.harvest.paused = True
         self.flow.in_game = True
@@ -1890,7 +1895,14 @@ class Backend:
         self.returned = {"id": gid, "seconds": int(played), "message": ended} if gid else None
         if ended:
             self.notice(ended)
+        # O jogo nao abriu (o log do emulador, gui/fefail.py): a janela, no SDK.
+        self.problem = self.fefront.game_fail(argv, g, since, played, self.launcher.last_exit, self.fedata)
         self.open_shell()
+
+    def take_problem(self):
+        """A janela do jogo que nao abriu, uma vez (a pagina recarregada nao a repete)."""
+        problem, self.problem = self.problem, None
+        return problem
 
     def run_matchmaker(self, argv):
         """O Matchmaker (o ONLINE, o aviso do SONAR): a parte matchmaker deste

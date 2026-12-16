@@ -20,7 +20,7 @@
   const PG = root.PG;
   const SOUND_OF = { up: "move", down: "move", left: "move", right: "move", b3: "move", b6: "move",
     b1: "enter", start: "enter", tab: "enter", b4: "enter", b5: "enter", b2: "back" };
-  const ALERT = ["delete", "radarask"];
+  const ALERT = ["delete", "radarask", "gamefail"];
   const REPEATS = ["classify", "rename", "sndpick"];   // the screens where up/down repeat (the classic one's tick)
   const FIRST = 0.4;
   const COIN_MINUTES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 45, 50, 60];
@@ -118,6 +118,11 @@
       // (the SONAR's question, FliperOS's in every theme: at the start and from fliperos.sonar.open)
       m.overlay = "radarask";
       m.ov = { sel: 0 };
+    } else if (opts.kind === "gamefail") {
+      // (the game that did not open, FliperOS's in every theme: gui/fefail.py)
+      m.overlay = "gamefail";
+      m.ov = { sel: 0, fail: opts.fail || {}, page: null, top: 0 };
+      sdk.buzz("error").catch(() => {});
     } else if (opts.kind === "controls") {
       // (the first time the frontend opens: Frontend controls before the guide)
       m.overlay = "controls";
@@ -210,6 +215,7 @@
     else if (o === "controls") V.draw_controls(m, top, t);
     else if (o === "onlinepick") V.draw_onlinepick(m, top, t);
     else if (o === "radarask") V.draw_radarask(m, top, now);
+    else if (o === "gamefail") V.draw_gamefail(m, top, now);
     else if (o === "exitkey" || o === "exitpad") V.draw_capture(m, top, t);
     if (m.toast && now < m.toast[1]) V.draw_toast(top, m.toast[0]);
     back.blit(top, [0, 0]);
@@ -266,6 +272,7 @@
     else if (o === "cheevos") cheevosAct(a);
     else if (o === "onlinepick") onlinepickAct(a);
     else if (o === "radarask") radaraskAct(a);
+    else if (o === "gamefail") gamefailAct(a);
     // (Frontend controls: its keys come to FliperOS from the controller; one
     // pressed on the page itself, a PC's fliperos.input.press, goes there too)
     else if (o === "controls" || o === "exitkey" || o === "exitpad") sdk.call("controls", { op: "act", action: a }).catch(() => {});
@@ -762,6 +769,27 @@
     } else if (a === "b2" || a === "tab") back();
   }
 
+  // ── The game that did not open (fliperos-frontend gamefail_act) ──
+  // OK closes; LOG shows the end of the log (up/down scroll, left/right a
+  // page, B1/B2 back).
+  function gamefailAct(a) {
+    const ov = m.ov, rows = V.GAMEFAIL_ROWS;
+    const last = Math.max(0, (ov.fail.tail || []).length - rows);
+    if (ov.page === "log") {
+      if (a === "up" || a === "down") ov.top = Math.max(0, Math.min(last, ov.top + (a === "up" ? -1 : 1)));
+      else if (a === "left" || a === "right") ov.top = Math.max(0, Math.min(last, ov.top + rows * (a === "left" ? -1 : 1)));
+      else if (a === "b1" || a === "b2" || a === "esc") ov.page = null;
+      return;
+    }
+    if (["left", "right", "up", "down"].includes(a)) ov.sel ^= 1;
+    else if (a === "b1" && ov.sel === 1) {
+      // (fefail.log_top: the error's line with 3 before it, or the end)
+      ov.page = "log";
+      ov.top = ov.fail.at == null ? last : Math.max(0, Math.min(last, ov.fail.at - 3));
+    }
+    else if (a === "b1" || a === "b2" || a === "esc") close();
+  }
+
   // ── The SONAR for a theme that does not draw it (fliperos.sonar) ──
   // Its question (YES turns it on), as the default theme's after the guide.
   function radaraskAct(a) {
@@ -811,6 +839,7 @@
     game(fliperos, opts) { return open(fliperos, Object.assign({}, opts, { kind: "game" })); },
     controls(fliperos, opts) { return open(fliperos, Object.assign({}, opts, { kind: "controls" })); },
     sonar(fliperos, opts) { return open(fliperos, Object.assign({}, opts, { kind: "sonar" })); },
+    gamefail(fliperos, opts) { return open(fliperos, Object.assign({}, opts, { kind: "gamefail" })); },
     notice,
     close,
     get active() { return !!m; },

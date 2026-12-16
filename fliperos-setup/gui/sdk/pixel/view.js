@@ -4739,6 +4739,66 @@
       T.COMMENT, px + (pw >> 1), py + ph - 10);
   }
 
+  // ── The game that did not open (gui/fefail.py; feview.draw_gamefail) ──
+  const GAMEFAIL_ROWS = 17;
+  function tiny_img(s, color) {
+    s = tiny.upper(s);
+    const surf = new Surface(tiny.width(s) + 1, 7);
+    tiny.text(surf, s, color, 0, 0);
+    return surf;
+  }
+  function draw_qr(ui, rows, x, y, px, quiet) {
+    if (quiet == null) quiet = 2;
+    const side = (rows.length + 2 * quiet) * px;
+    ui.fill([255, 255, 255], [x, y, side, side]);
+    rows.forEach((row, j) => {
+      for (let i = 0; i < row.length; i++) {
+        if (row[i] === "1") ui.fill([0, 0, 0], [x + (i + quiet) * px, y + (j + quiet) * px, px, px]);
+      }
+    });
+    return side;
+  }
+  function draw_gamefail(fe, ui, now) {
+    const ov = fe.ov, f = ov.fail || {};
+    if (ov.page === "log") {
+      const px = 6, py = 6, pw = WW() - 12, ph = HH() - 12;
+      card(ui, [px, py, pw, ph]);
+      W.text(ui, "THE LOG", T.YELLOW, px + 8, py + 8);
+      tiny.text(ui, (f.log || "") + ".LOG", T.COMMENT, px + pw - 8, py + 10, true);
+      const rows = f.tail || [], top = ov.top || 0;
+      rows.slice(top, top + GAMEFAIL_ROWS).forEach((line, i) => {
+        const bad = line.toUpperCase().includes("ERROR") || (f.line && line.includes(f.line.slice(0, 40)));
+        tiny.text(ui, line, bad ? T.RED : T.FG, px + 8, py + 26 + 9 * i);
+      });
+      if (rows.length > GAMEFAIL_ROWS) W.scrollbar(ui, px + pw - 6, py + 24, 9 * GAMEFAIL_ROWS, top, GAMEFAIL_ROWS, rows.length);
+      if (!rows.length) tiny.centered(ui, "THE LOG IS EMPTY", T.COMMENT, WW() >> 1, py + 60);
+      W.button(ui, "BACK", WW() >> 1, py + ph - 28, true, 88, "cancel");
+      return;
+    }
+    const pw = 268, ph = 152, px = (WW() - pw) >> 1, py = (HH() - ph) >> 1;
+    card(ui, [px, py, pw, ph]);
+    W.centered(ui, "OOPS! THE GAME DID NOT OPEN", T.YELLOW, py + 9);
+    ticker(ui, text_img(tiny.upper(f.title || ""), T.FG), px + 10, py + 23, pw - 20, now);
+    const qr = f.qr || [];
+    const side = qr.length ? (qr.length + 4) * 2 : 66;
+    const right = px + pw - 12 - side, tw = right - 8 - (px + 12);
+    const y = py + 40;
+    tiny.text(ui, "WHAT HAPPENED", T.PINK, px + 12, y);
+    ticker(ui, tiny_img(f.what || "", T.FG), px + 12, y + 10, tw, now);
+    tiny.text(ui, "WHAT TO TRY", T.PINK, px + 12, y + 26);
+    (f.try || []).slice(0, 2).forEach((line, i) => ticker(ui, tiny_img(line, T.FG), px + 12, y + 36 + 9 * i, tw, now));
+    if (qr.length) {
+      draw_qr(ui, qr, right, py + 38, 2);
+      tiny.centered(ui, "THE LOG", T.YELLOW, right + (side >> 1), py + 42 + side);
+    } else {
+      tiny.centered(ui, "NO NETWORK:", T.COMMENT, right + (side >> 1), py + 58);
+      tiny.centered(ui, "PRESS LOG", T.COMMENT, right + (side >> 1), py + 67);
+    }
+    W.button(ui, "OK", (WW() >> 1) - 50, py + ph - 26, (ov.sel || 0) === 0, 88, "ok");
+    W.button(ui, "LOG", (WW() >> 1) + 50, py + ph - 26, (ov.sel || 0) === 1, 88, "info");
+  }
+  Object.assign(V, { draw_gamefail, draw_qr, GAMEFAIL_ROWS });
+
   // The Tab menu (/sdk/menu/menu.js) draws with these: the same menu in every theme.
   Object.assign(V, { draw_options, draw_sounds, draw_sndpick, draw_hidden, draw_classify, draw_rename,
     draw_delete, draw_toast, tile_frame, chip });

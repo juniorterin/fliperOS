@@ -259,6 +259,28 @@ def game_env():
     return env
 
 
+# As linhas do log por pagina no LOG da janela do jogo que nao abriu.
+GAMEFAIL_ROWS = 17
+
+
+def game_fail(argv, game, since, played, last_exit, fd):
+    """O jogo da lista nao abriu (gui/fefail.py, pelo log do emulador desta
+    partida): o que a janela desenha (fefail.spec), ou None. Um erro aqui
+    nunca fecha o frontend."""
+    if not game or not argv:
+        return None
+    try:
+        import fefail
+        rc, stopped = last_exit if last_exit else (None, False)
+        fail = fefail.check(argv, since, played, rc, stopped)
+        if fail is None:
+            return None
+        return fefail.spec(fail, fd.short_title(game))
+    except Exception:
+        traceback.print_exc()
+        return None
+
+
 def missing_core(argv):
     """O core do RetroArch do comando (-L /.../NOME_libretro.so) quando ele
     ainda nao esta instalado; senao None."""
@@ -2011,6 +2033,8 @@ class Frontend:
             return self.online_pick_act(a)
         if o == "emuask":
             return self.emulator_ask_act(a)
+        if o == "gamefail":
+            return self.gamefail_act(a)
         if o == "radarask":
             if a in ("left", "right", "up", "down"):
                 self.ov["sel"] ^= 1
@@ -3851,6 +3875,8 @@ class Frontend:
         self.sfx.play_outside("open")
         self.step_out()
         started = time.monotonic()
+        since = time.time()
+        self.last_exit = None
         ended = self.play(argv, game=g)
         played = time.monotonic() - started
         if played > 10 and g:
@@ -3862,6 +3888,40 @@ class Frontend:
         self.sfx.play("close")
         if ended:
             self.say(ended, 3)
+        fail = game_fail(argv, g, since, played, self.last_exit, self.fd)
+        if fail is not None:
+            self.open_gamefail(fail)
+
+    # ── O jogo nao abriu (gui/fefail.py) ──
+    def open_gamefail(self, spec):
+        """A janela do jogo que nao abriu: o que aconteceu e o que tentar, o
+        QR code do log no painel web, OK e LOG (o fim do log aqui mesmo)."""
+        self.overlay, self.ov = "gamefail", {"sel": 0, "fail": spec, "page": None, "top": 0}
+        self.sfx.play("alert")
+        self.buzz("error")
+
+    def gamefail_act(self, a):
+        """OK fecha; LOG mostra o fim do log (cima e baixo rolam, B2 volta)."""
+        ov = self.ov
+        if ov["page"] == "log":
+            shown = len(ov["fail"].get("tail") or ())
+            if a in ("up", "down"):
+                ov["top"] = max(0, min(max(0, shown - GAMEFAIL_ROWS), ov["top"] + (-1 if a == "up" else 1)))
+            elif a in ("left", "right"):
+                step = GAMEFAIL_ROWS * (-1 if a == "left" else 1)
+                ov["top"] = max(0, min(max(0, shown - GAMEFAIL_ROWS), ov["top"] + step))
+            elif a in ("b1", "b2", "esc"):
+                ov["page"] = None
+            return None
+        if a in ("left", "right", "up", "down"):
+            ov["sel"] ^= 1
+        elif a == "b1" and ov["sel"] == 1:
+            import fefail
+            ov["page"] = "log"
+            ov["top"] = fefail.log_top(ov["fail"], GAMEFAIL_ROWS)
+        elif a in ("b1", "b2", "esc"):
+            self.overlay, self.ov = None, {}
+        return None
 
     def step_out(self):
         """O video, o som e os controles soltos (para um jogo, ou para o
@@ -3974,6 +4034,9 @@ class Frontend:
                 self.radar_game_end(radar)
             if sonar is not None:
                 sonar.set_game(False)
+        # (o fim do jogo para a janela do jogo que nao abriu, fefail.check:
+        # o codigo de saida e se quem fechou foi o frontend)
+        self.last_exit = (proc.returncode, "kill" in state)
         return "TIME IS UP - INSERT COIN" if state.get("time") else None
 
     # ── O radar online (gui/feradar.py) ──

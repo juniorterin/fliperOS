@@ -240,6 +240,24 @@
     const r = await window.FliperOSMenu.sonar(fliperos, {});
     return { asked: true, on: r && r.sonar != null ? !!r.sonar : sonarOn() };
   }
+  // ── The game that did not open (gui/fefail.py): FliperOS's window, the
+  // same in every theme, on the menu's layer, as soon as the theme is back
+  // after the game (boot.problem, given once). ──
+  async function gamefailShow() {
+    const fail = boot && boot.part === "frontend" ? boot.problem : null;
+    if (!fail) return;
+    boot.problem = null;
+    while (fliperos._menuInput) await new Promise(r => setTimeout(r, 300));
+    fliperos._menuInput = () => {};
+    try {
+      await loadMenu();
+    } catch (e) {
+      fliperos._menuInput = null;
+      return;
+    }
+    await window.FliperOSMenu.gamefail(fliperos, { fail });
+  }
+
   function sonarHeard(name, data) {
     if (!boot || !data) return;
     if (name === "flow") sonarFlow = !!data.screen;
@@ -445,6 +463,8 @@
     ready() {
       if (readySent) return Promise.resolve(true);
       readySent = true;
+      // The game that has just closed did not open: its window first.
+      gamefailShow().catch(() => {});
       // The Tab menu loads before it is asked for (it opens at once on the first Tab).
       setTimeout(() => loadMenu().catch(() => {}), 1500);
       // The intro video, over the page that has just opened (a theme that

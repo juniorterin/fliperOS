@@ -408,10 +408,13 @@ $("hw-copy").addEventListener("click", async () => {
   }
 });
 
+// O log pedido no endereco (#system/logs/NOME: app.js showPage), uma vez.
+let logWanted = null;
 async function loadLogs() {
   const res = await api("/api/logs");
   const data = await res.json();
-  const select = $("log-name"), keep = select.value;
+  const select = $("log-name"), keep = logWanted || select.value;
+  logWanted = null;
   select.replaceChildren(...data.logs.map((n) => el("option", { value: n }, n)));
   if (data.logs.includes(keep)) select.value = keep;
   await showLog();

@@ -6553,6 +6553,78 @@ def draw_emuask(fe, ui, now):
     W.button(ui, "NO", WW // 2 + 50, py + 60, fe.ov["sel"] == 1, w=88, icon="cancel")
 
 
+GAMEFAIL_ROWS = 17         # as linhas do log por pagina no LOG (o fliperos-frontend rola por elas)
+
+
+def tiny_img(s, color):
+    """O texto da fonte pequena numa surface (para o ticker)."""
+    s = tiny.upper(s)
+    surf = pygame.Surface((tiny.width(s) + 1, 7), pygame.SRCALPHA)
+    tiny.text(surf, s, color, 0, 0)
+    return surf
+
+
+def draw_qr(ui, rows, x, y, px, quiet=2):
+    """O QR code (as linhas do qrencode, "1" e o modulo escuro) em branco e
+    preto, com a margem; devolve o lado."""
+    side = (len(rows) + 2 * quiet) * px
+    ui.fill((255, 255, 255), (x, y, side, side))
+    for j, row in enumerate(rows):
+        for i, c in enumerate(row):
+            if c == "1":
+                ui.fill((0, 0, 0), (x + (i + quiet) * px, y + (j + quiet) * px, px, px))
+    return side
+
+
+def draw_gamefail(fe, ui, now):
+    """O jogo nao abriu (gui/fefail.py): o que aconteceu e o que tentar em
+    palavras simples, o QR code do log no painel web, OK e LOG. Na pagina
+    LOG, o fim do log (ja quebrado nas linhas da tela), as linhas de erro em
+    vermelho."""
+    ov = fe.ov
+    f = ov["fail"]
+    if ov.get("page") == "log":
+        px, py, pw, ph = 6, 6, WW - 12, HH - 12
+        card(ui, (px, py, pw, ph))
+        W.text(ui, "THE LOG", T.YELLOW, px + 8, py + 8)
+        tiny.text(ui, (f.get("log") or "") + ".LOG", T.COMMENT, px + pw - 8, py + 10, right=True)
+        rows = f.get("tail") or []
+        top = ov.get("top", 0)
+        for i, line in enumerate(rows[top:top + GAMEFAIL_ROWS]):
+            bad = "ERROR" in line.upper() or (f.get("line") and f["line"][:40] in line)
+            tiny.text(ui, line, T.RED if bad else T.FG, px + 8, py + 26 + 9 * i)
+        if len(rows) > GAMEFAIL_ROWS:
+            W.scrollbar(ui, px + pw - 6, py + 24, 9 * GAMEFAIL_ROWS, top, GAMEFAIL_ROWS, len(rows))
+        if not rows:
+            tiny.centered(ui, "THE LOG IS EMPTY", T.COMMENT, WW // 2, py + 60)
+        W.button(ui, "BACK", WW // 2, py + ph - 28, True, w=88, icon="cancel")
+        return
+    pw, ph = 268, 152
+    px, py = (WW - pw) // 2, (HH - ph) // 2
+    card(ui, (px, py, pw, ph))
+    W.centered(ui, "OOPS! THE GAME DID NOT OPEN", T.YELLOW, py + 9)
+    ticker(ui, text_img(tiny.upper(f.get("title") or ""), T.FG), px + 10, py + 23, pw - 20, now)
+    rows = f.get("qr") or []
+    side = (len(rows) + 4) * 2 if rows else 66
+    right = px + pw - 12 - side
+    tw = right - 8 - (px + 12)
+    y = py + 40
+    tiny.text(ui, "WHAT HAPPENED", T.PINK, px + 12, y)
+    ticker(ui, tiny_img(f.get("what") or "", T.FG), px + 12, y + 10, tw, now)
+    tiny.text(ui, "WHAT TO TRY", T.PINK, px + 12, y + 26)
+    for i, line in enumerate((f.get("try") or [])[:2]):
+        ticker(ui, tiny_img(line, T.FG), px + 12, y + 36 + 9 * i, tw, now)
+    if rows:
+        draw_qr(ui, rows, right, py + 38, 2)
+        tiny.centered(ui, "THE LOG", T.YELLOW, right + side // 2, py + 42 + side)
+    else:
+        # Sem rede (ou sem o qrencode): o log so aqui, no LOG.
+        tiny.centered(ui, "NO NETWORK:", T.COMMENT, right + side // 2, py + 58)
+        tiny.centered(ui, "PRESS LOG", T.COMMENT, right + side // 2, py + 67)
+    W.button(ui, "OK", WW // 2 - 50, py + ph - 26, ov.get("sel", 0) == 0, w=88, icon="ok")
+    W.button(ui, "LOG", WW // 2 + 50, py + ph - 26, ov.get("sel", 0) == 1, w=88, icon="info")
+
+
 def draw_capture(fe, ui, now):
     """A escolha do atalho que fecha o jogo ou abre o menu do emulador (ov
     "which"): a tecla (a proxima apertada) ou os comandos segurados juntos,
@@ -7516,6 +7588,8 @@ def draw_top(fe, back, now, t):
             draw_delete(fe, top, t)
         elif o == "emuask":
             draw_emuask(fe, top, t)
+        elif o == "gamefail":
+            draw_gamefail(fe, top, t)
         elif o == "storage":
             draw_storage(fe, top, t)
         elif o in ("exitkey", "exitpad"):

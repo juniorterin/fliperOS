@@ -161,6 +161,8 @@ function showPage(hash) {
   const before = area;
   const deep = a === "system" && s === "setup" ? (OLD_PAGES[hash] || hash).split("/").slice(2).join("/") : "";
   if (a === "system" && s === "setup") setupPath = deep;
+  // #system/logs/NOME: o log ja escolhido (o QR code do jogo que nao abriu, gui/fefail.py).
+  if (a === "system" && s === "logs") logWanted = decodeURIComponent(hash.split("/").slice(2).join("/")) || null;
   const apply = () => {
     area = a;
     sub = s;
