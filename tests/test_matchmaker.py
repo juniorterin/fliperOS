@@ -2363,7 +2363,14 @@ class ProgramTests(unittest.TestCase):
         # No menu do jogo, com o radar ligado e num jogo que joga online (o
         # pai ou um clone), o azulejo ONLINE depois do PLAY, com quantos estao
         # nele; ele abre o Matchmaker ja na party do jogo (--host).
+        from unittest import mock
+        import felink
         run, feradar, onlinebar = self.radar_env()
+        # (o GroovyMAME com o rollback: a party online existe)
+        for name in ("mame_lockstep", "mame_rollback"):
+            patcher = mock.patch.object(felink, name, lambda *a: True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         fe = self.frontend()
         games = {g["Name"]: g for g in fe.lib.games(fe.lib.systems[0])}
         self.assertIsNone(fe.online_tile(games["sf2ce"]))                  # fora do radar
@@ -2375,6 +2382,11 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(fe.online_tile(games["1944"])["label"], "ONLINE")
         clone = next(g for g in games.values() if g.get("CloneOf") and fe.online_id(g))
         self.assertEqual(fe.online_tile(clone)["kind"], "online")            # num clone tambem
+        # Sem party no Matchmaker (um jogador so, ou o GroovyMAME sem rollback),
+        # sem ONLINE: ele abria e voltava com THIS GAME HAS NO ONLINE PARTY HERE.
+        self.assertIsNone(fe.online_tile(dict(games["1944"], Players="1")))
+        with mock.patch.object(felink, "mame_rollback", lambda *a: False):
+            self.assertIsNone(fe.online_tile(games["sf2ce"]))
         opened = []
         fe.run_matchmaker = opened.append
         fe.cursor = next(i for i, r in enumerate(fe.rows) if r[0] is not None and r[0]["Name"] == "sf2ce"

@@ -1500,13 +1500,9 @@ class Matchmaker(fefront.Frontend):
         # quantos controles tiver: o perfil sai como o de um controle so.
         if not self.savestate_ok(system, game.get("Name")):
             return None
-        prof = self.fl.netplay_profile(system.get("key", ""), game.get("Name", ""),
-                                       players or game.get("Players"), self.mp.ONLINE_PLAYERS)
-        # Online so rollback (o GGPO, o net play do RetroArch, o patch 0002 do
-        # GroovyMAME): nada de lockstep, nem o Dolphin (buffer fixo).
-        if not prof or prof.get("dolphin") or (prof.get("lockstep") and not prof.get("rollback")):
-            return None
-        return dict(prof)
+        # Online so rollback (felink.online_profile, o mesmo do azulejo ONLINE do frontend).
+        return self.fl.online_profile(system.get("key", ""), game.get("Name", ""),
+                                      players or game.get("Players"), self.mp.ONLINE_PLAYERS)
 
     def open_parties(self, gid):
         """As parties abertas de um jogo, na sala dele (o servidor): [{id, host,

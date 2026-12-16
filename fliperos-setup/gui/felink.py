@@ -1561,6 +1561,18 @@ def netplay_profile(system_key, name, players, local, sets=None):
             "port": PORT_NETPLAY, "netplay": True, "late": True, "core": core}
 
 
+def online_profile(system_key, name, players, local=1):
+    """O perfil da party online (o Matchmaker, um controle por gabinete), ou
+    None: so rollback (o GGPO, o net play do RetroArch, o patch do
+    GroovyMAME); nada de lockstep nem do Dolphin. O mesmo para o azulejo
+    ONLINE do frontend e para o Matchmaker: um jogo de um jogador so no MAME
+    tinha o ONLINE e o Matchmaker voltava com THIS GAME HAS NO ONLINE PARTY."""
+    prof = netplay_profile(system_key, name, players, local)
+    if not prof or prof.get("dolphin") or (prof.get("lockstep") and not prof.get("rollback")):
+        return None
+    return dict(prof)
+
+
 NETPLAY_CFG = """# O net play do FliperOS: so a rede local, so pelo cabo. Nada de servidor
 # publico, de retransmissao nem de travessia de NAT.
 netplay_public_announce = "false"

@@ -41,6 +41,16 @@ def online_id(system, name):
     return mmdata.online_id(system, name, felink.netplay_core, felink.savestate_sets)
 
 
+def party_ok(system, name, players):
+    """O Matchmaker abre party deste jogo (o party_profile dele: so rollback,
+    um controle por gabinete)? Um jogo de um jogador so no MAME tem id online
+    (o driver tem save state), mas party nao."""
+    import felink
+    import mmparty
+    return felink.online_profile((system or {}).get("key", ""), name or "", players,
+                                 mmparty.ONLINE_PLAYERS) is not None
+
+
 # O FT de um duelo: 0 e o jogo livre, depois de 3 a 15 (os FT_* do Matchmaker).
 FT_FIRST = 5
 FT_STEPS = (0,) + tuple(range(3, 16))

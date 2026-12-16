@@ -4054,6 +4054,11 @@ class Frontend:
         gid = self.online_id(g)
         if gid is None:
             return None
+        # So com party de verdade (o Matchmaker.party_profile): um jogo de um
+        # jogador so tinha o ONLINE e voltava sem abrir.
+        import feradar
+        if not feradar.party_ok(g["_system"], g.get("Name"), g.get("Players")):
+            return None
         n = (radar.counts.get(gid) or {}).get("players", 0)
         return {"kind": "online", "label": "ONLINE: %d ON THE SONAR" % n if n else "ONLINE", "gid": gid}
 
