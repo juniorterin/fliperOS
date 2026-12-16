@@ -983,6 +983,14 @@
     if (fe.mode === "list") rebuild(g.Name);
   }
 
+  // FliperOS did not open the game at once (the bar of what is missing, its
+  // question, INSERT COIN): the TV comes back on, or its screen stays black.
+  fliperos.on("launch", ev => {
+    if (ev.opened) return;
+    fe.launch_anim = null;
+    if (fe.overlay === "launch") fe.overlay = null;
+  });
+
   function launchNow() {
     const g = fe.game();
     if (!g) return;

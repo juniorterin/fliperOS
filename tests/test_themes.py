@@ -602,6 +602,33 @@ class BackgroundTests(unittest.TestCase):
         be.harvest.shown, be.bios = False, None
         self.assertEqual(self.ui.Backend.status(be), {'harvest': None, 'bios': None})
 
+    def test_a_game_that_does_not_open_at_once_tells_the_page(self):
+        # O PLAY de um jogo que ainda falta algo (a barra do recomp do Neo Geo Launcher, do
+        # emulador, do Wine; a pergunta; o INSERT COIN): a pagina recebe launch {opened: false}
+        # e o tema desfaz a animacao de abrir. A TV desligada do padrao cobria a barra e a tela
+        # ficava preta, com a musica e os sons do frontend tocando (relato do usuario).
+        import types
+        events = []
+        be = types.SimpleNamespace(games_run=0, find=lambda gid: {'Name': 'neobombe'},
+                                   event=lambda name, **kw: events.append((name, kw)))
+
+        def bar(argv, g):
+            pass                                        # a barra do recomp: o jogo ainda nao abriu
+
+        def opens(argv, g):
+            be.games_run += 1                           # run_game: a pagina fecha e abre de novo
+
+        for flow_launch, want in ((bar, [('launch', {'opened': False})]), (opens, [])):
+            events.clear()
+            be.flow = types.SimpleNamespace(launch=flow_launch, push=lambda: None)
+            self.ui.Backend.launch(be, 'neogeolauncher:neobombe')
+            self.assertEqual(events, want)
+        self.assertIn('self.games_run += 1        # (launch:', (GUI / 'fliperos-ui').read_text())
+        app = (SYSTEM_THEMES / 'fliperos/frontend/app.js').read_text()
+        self.assertIn('fliperos.on("launch", ev => {\n    if (ev.opened) return;\n    fe.launch_anim = null;', app)
+        self.assertIn('fliperos.on("launch", ev => { if (!ev.opened) document.body.classList.remove("launching"); });',
+                      esqueleto_js())
+
     def test_new_art_goes_to_the_page(self):
         be, events = self.fake()
         be.dirty.update({('mame', 'sf2'), ('naomi', 'mvsc2')})

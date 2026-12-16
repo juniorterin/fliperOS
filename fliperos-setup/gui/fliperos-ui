@@ -337,6 +337,7 @@ class Backend:
         self.running = True
         self.rc = 0
         self.pending_launch = None
+        self.games_run = 0
         self.scan_at = 0.0
         self.scan_job = None
         self.theme_sig = None      # os arquivos do tema aberto (theme_signature)
@@ -1830,14 +1831,21 @@ class Backend:
         (o jogo Namco a extrair, o core, o emulador, o disco da Chihiro, o modo
         comercial), com a barra no centro, e depois run_game o abre."""
         g = self.find(gid)
+        runs = self.games_run
         if g:
             self.flow.launch(None, g)
             self.flow.push()
+        if self.games_run == runs:
+            # O jogo nao abriu agora (a barra do recomp, do emulador ou do Wine, a pergunta,
+            # o INSERT COIN): a pagina continua e o tema desfaz a animacao de abrir (a TV
+            # desligada do padrao cobria a barra e a tela ficava preta).
+            self.event("launch", opened=False)
 
     def run_game(self, argv, g=None):
         """Fecha a pagina, a tela e o som, roda o jogo (Launcher.play, o mesmo do
         frontend classico) e abre tudo de novo. g: o jogo da lista (conta a
         partida e vai para boot.returned); None, o disco do drive ou a party."""
+        self.games_run += 1        # (launch: a pagina sabe se o jogo abriu agora)
         pg = self.pg
         gid = "%s:%s" % (g["_system"]["key"], g["Name"]) if g else None
         self.sfx.play_outside("open")

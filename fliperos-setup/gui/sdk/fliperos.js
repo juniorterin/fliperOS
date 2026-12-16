@@ -813,7 +813,9 @@
     /* FliperOS's events: "notice" {text, seconds}, "library" (the games
      * changed: read them again), "music" {title} (a track started), "art"
      * {items [ids]} (the automatic scrape brought new art for these games),
-     * "scraped" {id, files, more, auto} (a game's scrape finished). */
+     * "scraped" {id, files, more, auto} (a game's scrape finished), "launch"
+     * {opened: false} (launch did not open the game at once: a bar, a question
+     * or INSERT COIN came first; undo the opening animation). */
     on(name, fn) {
       (eventHandlers[name] = eventHandlers[name] || []).push(fn);
       const waiting = unheard[name];

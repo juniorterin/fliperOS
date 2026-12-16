@@ -193,6 +193,8 @@ export function attractStop(draw) {
 // ── Opening a game: this theme's animation ──────────────────────────
 
 const LAUNCH_MS = 450;
+// FliperOS did not open the game at once (the bar of what is missing, its question, INSERT COIN).
+fliperos.on("launch", ev => { if (!ev.opened) document.body.classList.remove("launching"); });
 export function launch(g, notice) {
   // Commercial mode without time: FliperOS refuses the game (and tells the
   // page with the "credit" event, nag: true).
