@@ -427,7 +427,7 @@ def snapshot(mm, now, encode=None, cache=None, full=False):
     out["controls_view"] = call(controls_view, mm) if getattr(mm, "overlay", None) == "controls" else None
     out["room"] = enc(call(mm.room, default=[]))
     out["music_quiet"] = bool(call(mm.music_bar_quiet, default=False))
-    out["options"] = {k: bool(call(mm.option_on, k, default=False)) for k in ("show", "auto", "relay")}
+    out["options"] = {k: bool(call(mm.option_on, k, default=False)) for k in ("show", "auto")}
     ident = getattr(mm, "ident", None)
     out["pin"] = ("none" if ident is None or not call(ident.available, default=False)
                   else "set" if call(ident.has_pin, default=False) else "unset")

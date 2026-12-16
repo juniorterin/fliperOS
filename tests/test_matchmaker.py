@@ -333,11 +333,11 @@ class ProgramTests(unittest.TestCase):
                                            fe.OPT_SOUNDS, fe.OPT_INTRO, fe.OPT_POWER])
         mm.cursor = self.row_of(mm, "mame:garou", online=False)
         mm.act("tab")
-        for _ in range(11):
+        for _ in range(10):
             mm.act("down")                            # past the game's and the Matchmaker's: TRANSITION, not VIEW
         self.assertEqual(mm.ov["sel"], fe.OPT_TRANSITION)
         mm.act("up")
-        self.assertEqual(mm.ov["sel"], ("row", "relay"))
+        self.assertEqual(mm.ov["sel"], ("row", "auto"))
         mm.ov["sel"] = fe.OPT_POWER
         mm.act("down")                                # no COMMERCIAL MODE after POWER: back to the top
         self.assertEqual(mm.ov["sel"], 0)
@@ -361,11 +361,11 @@ class ProgramTests(unittest.TestCase):
         fe = self.prog.fefront
         mm = self.make()
         # (No ROOM SONAR: there is no waiting room any more, whoever waits plays.)
-        keys = ["player", "pin", "connection", "show", "auto", "relay"]
+        keys = ["player", "pin", "connection", "show", "auto"]
         self.assertEqual(mm.tab_sections(), [("MATCHMAKER OPTIONS", keys)])
         rows = mm.tab_rows()
-        self.assertEqual(rows[5:11], [("row", k) for k in keys])
-        self.assertEqual(rows[11], fe.OPT_TRANSITION)
+        self.assertEqual(rows[5:10], [("row", k) for k in keys])
+        self.assertEqual(rows[10], fe.OPT_TRANSITION)
         mm.cursor = self.row_of(mm, "mame:garou", online=False)
         mm.act("tab")
         for _ in range(5):
@@ -376,12 +376,10 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(mm.overlay, "rename")
         mm.act("b2")
         mm.overlay, mm.ov = "options", {"sel": ("row", "player")}
-        for _ in range(5):
+        for _ in range(4):
             mm.act("down")
-        self.assertEqual((mm.ov["sel"], mm.option_on("relay")), (("row", "relay"), False))
-        mm.act("b1")
-        self.assertTrue(mm.option_on("relay"))
-        self.assertTrue(self.read(self.prog.CONFIG)["relay_only"])
+        self.assertEqual(mm.ov["sel"], ("row", "auto"))            # the last row: no RELAY ONLY
+        self.assertNotIn("relay", mm.SWITCHES)
         mm.draw(time.monotonic())
         mm.act("down")                                    # then the frontend's
         self.assertEqual(mm.ov["sel"], fe.OPT_TRANSITION)
@@ -1029,7 +1027,7 @@ class ProgramTests(unittest.TestCase):
         shots = self.shots
 
         class Party(shots.FakeParty):
-            def __init__(self, online, msg, game, home, name, relay_only=False):
+            def __init__(self, online, msg, game, home, name):
                 super().__init__(msg["addr"], [], shots.lobby_of([msg["addr"]], role="host"), role="host")
                 self.started = False
                 made.append((msg, game))

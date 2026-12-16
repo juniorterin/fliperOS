@@ -165,10 +165,7 @@ class Tunnel:
 
     def __init__(self, addr, send, helper=None, clock=time.monotonic, wall=time.time,
                  stun=fenat.public_port, lan=fenat.lan_addrs, relay_factory=None, port=None, log=None,
-                 relay_only=False, portmap=None):
-        # relay_only: a opcao "so relay" (esconder o IP): o sinal nao leva endereco
-        # nenhum e este gabinete nunca manda direto ao outro; tudo pelo relay.
-        self.relay_only = relay_only
+                 portmap=None):
         self.log = log or (lambda *a: None)
         self.addr, self.send = addr, send
         self.helper = helper or Helper()
@@ -260,15 +257,14 @@ class Tunnel:
 
     def open(self):
         port = self.port or fenat.party_port()
-        if not self.relay_only:
-            public = self.stun(port)
-            self.mine = {k: [ip, port] for k, ip in self.lan().items()}
-            if public:
-                self.mine["stun"] = list(public)
-            mapped = self.portmap.open(port) if self.portmap is not None else None
-            if mapped:
-                self.mine["map"] = list(mapped)
-                self.log("router mapped", mapped)
+        public = self.stun(port)
+        self.mine = {k: [ip, port] for k, ip in self.lan().items()}
+        if public:
+            self.mine["stun"] = list(public)
+        mapped = self.portmap.open(port) if self.portmap is not None else None
+        if mapped:
+            self.mine["map"] = list(mapped)
+            self.log("router mapped", mapped)
         self.key = self.helper.up(self.addr + "/24", port)
         if not KEY.match(self.key or ""):
             raise TunnelError("no tunnel key")
@@ -417,7 +413,7 @@ class Tunnel:
         if KEY.match(data.get("key") or "") and peer["key"] is None:
             peer["key"] = data["key"]
             peer["cands"] = clean_cands(data.get("cands"))
-            peer["todo"] = [] if self.relay_only else candidates(self.mine, peer["cands"])
+            peer["todo"] = candidates(self.mine, peer["cands"])
             self.say_to(pid)
             self.next_candidate(peer)
         if peer["relay"] and peer["key"]:
@@ -533,7 +529,7 @@ class Tunnel:
                 p["path"] = None                         # caiu: volta a procurar
                 p["relay_set"] = p["relay_ready"] = False
                 p["race"] = p["prefer_relay"] = p["up_at"] = None   # e corre de novo, se o novo direto for lento
-                p["todo"] = [] if self.relay_only else candidates(self.mine, p["cands"])
+                p["todo"] = candidates(self.mine, p["cands"])
                 p["since"] = None
                 self.next_candidate(p)
             elif p["path"] is None and p["since"] is not None and now - p["since"] >= TRY_DIRECT:
@@ -545,8 +541,6 @@ class Tunnel:
     def race(self, p, now):
         """A corrida de um par ligado: direto lento contra o relay (passo 5 do
         alto). True enquanto ha o que fazer (o check volta logo)."""
-        if self.relay_only:
-            return False
         race = p.get("race")
         if race is None:
             direct_ms = median(p.get("rtts")) if len(p.get("rtts") or []) >= 3 else None

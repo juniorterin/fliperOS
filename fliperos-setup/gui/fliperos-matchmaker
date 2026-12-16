@@ -92,8 +92,9 @@ PULSE_STEPS = 5                  # os degraus de cor do aviso da sala pulsando (
 # Tab > MATCHMAKER OPTIONS, na ordem: o jogador (NICK#tag, o apelido), a conexao
 # (cabo ou Wi-Fi e o ping ao servidor), SHOW MY GAME (o lobby ve o que voce
 # joga), AUTO-ACCEPT (quem pede entra direto; desligado, voce aceita ou nao,
-# vendo o card dele) e so pelo relay (o IP fica escondido; a ROM nao vem).
-MM_OPTIONS = ("player", "pin", "connection", "show", "auto", "relay")
+# vendo o card dele). O caminho (direto ou relay) nao e opcao: o tunel fica
+# com o mais rapido (fetunnel, a corrida).
+MM_OPTIONS = ("player", "pin", "connection", "show", "auto")
 # JOIN em quem joga sozinho (o radar do frontend): a party de dois abre e o
 # chama; ele tem INVITE_ANSWER s para segurar START (o aviso do radar fica
 # 15 s) e, aceito, INVITE_COME s para o Matchmaker dele abrir e entrar.
@@ -853,16 +854,14 @@ class Matchmaker(fefront.Frontend):
                  "pin": "6 NUMBERS THAT BRING THIS PLAYER BACK ON A NEW CABINET",
                  "connection": "CABLE OR WI-FI, AND THE PING TO THE MATCHMAKER SERVER",
                  "show": "ON: THE LOBBY SEES WHICH GAME YOU ARE PLAYING",
-                 "auto": "ON: PLAYERS GET INTO YOUR PARTY AT ONCE. OFF: YOU LET EACH ONE IN",
-                 "relay": "ON: THE GAME ALWAYS GOES THROUGH THE SERVER. YOUR IP STAYS HIDDEN, THE PING GROWS"}
+                 "auto": "ON: PLAYERS GET INTO YOUR PARTY AT ONCE. OFF: YOU LET EACH ONE IN"}
 
     def tab_hint(self, key):
         return self.TAB_HINTS.get(key, "")
 
     # Os liga/desliga daqui: (chave no matchmaker.json, o padrao, o aviso ligado, desligado).
     SWITCHES = {"show": ("show_game", True, "THE LOBBY SEES WHAT YOU PLAY", "YOUR GAMES STAY HIDDEN"),
-                "auto": ("auto_accept", True, "EVERYONE GETS IN AT ONCE", "YOU LET EACH ONE IN"),
-                "relay": ("relay_only", False, "RELAY ONLY: YOUR IP STAYS HIDDEN", "DIRECT PATH WHEN IT CAN")}
+                "auto": ("auto_accept", True, "EVERYONE GETS IN AT ONCE", "YOU LET EACH ONE IN")}
 
     def option_on(self, key):
         name, default = self.SWITCHES[key][:2]
@@ -2347,12 +2346,10 @@ class Matchmaker(fefront.Frontend):
             self.leave_party(reasons.get(m.get("code"), "COULD NOT OPEN THE PARTY"))
             return
         nick = self.my_nick()
-        relay_only = bool(self.cfg.get("relay_only"))
         ft = m.get("ft")
         if isinstance(ft, int) and not isinstance(ft, bool) and ft in FT_STEPS:
             p["game"]["ft"] = ft                # quem entra fica sabendo do FT pelo servidor
-        self.party = self.mp.OnlineParty(self.online, m, p["game"], os.path.expanduser("~"), nick,
-                                         relay_only=relay_only)
+        self.party = self.mp.OnlineParty(self.online, m, p["game"], os.path.expanduser("~"), nick)
         self.party.start()
         if m.get("op") == "opened":
             self.invite_send(time.monotonic())
@@ -2520,9 +2517,7 @@ class Matchmaker(fefront.Frontend):
                 live = None
         mode = "ROLLBACK" if plan.get("rollback") else "LOCKSTEP" if prof.get("lockstep") else "NET PLAY"
         warn = []
-        if self.cfg.get("relay_only"):
-            warn.append("RELAY ONLY IS ON: TURN IT OFF IN TAB")
-        elif any(q.get("path") == "relay" for q in peers):
+        if any(q.get("path") == "relay" and q.get("via") != "race" for q in peers):
             warn.append("THROUGH THE RELAY: NO DIRECT PATH")
         try:
             if self.fo.conn_type() == "wifi":

@@ -98,7 +98,7 @@ class WalkOnline(shots.FakeOnline):
 class WalkParty(shots.FakeParty):
     """mmparty.OnlineParty without the tunnel: the room with two others in it."""
 
-    def __init__(self, online, msg, game, home, nick, relay_only=False):
+    def __init__(self, online, msg, game, home, nick):
         host = msg.get("op") == "opened"
         addr = msg.get("addr") or "10.207.9.1"
         peers = [dict(p, addr="10.207.9.%d" % (i + 2)) for i, p in enumerate(shots.XMEN_PEERS)]

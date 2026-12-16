@@ -154,7 +154,7 @@ class OnlineParty:
     tunnel_factory e link_factory: os testes trocam."""
 
     def __init__(self, online, msg, game, home, name, tunnel_factory=None, link_factory=None,
-                 relay_only=False, clock=time.monotonic):
+                 clock=time.monotonic):
         self.online, self.game, self.home, self.name = online, game, home, name
         self.role = "host" if msg.get("op") == "opened" else "guest"
         self.party_id = msg["party"]
@@ -162,7 +162,7 @@ class OnlineParty:
         self.host = msg.get("host")                     # o anfitriao (guest)
         self.members = list(msg.get("members") or [])
         self.clock = clock
-        make_tunnel = tunnel_factory or (lambda addr: fetunnel.Tunnel(addr, online.send, relay_only=relay_only,
+        make_tunnel = tunnel_factory or (lambda addr: fetunnel.Tunnel(addr, online.send,
                                                                      portmap=feportmap.PortMap()))
         self.tunnel = make_tunnel(self.addr)
         self.link_factory = link_factory or (lambda: OnlineLink(home, self.tunnel, name))
