@@ -31,7 +31,9 @@ COOKIE = os.environ.get("LABSH_COOKIE") or os.path.join(HERE, "labsh.cookie")
 
 def conn(host):
     ctx = ssl.create_default_context()
-    s = socket.create_connection((host, 443), timeout=30)
+    # LABSH_IP: um IP da borda da Cloudflare (ex.: 104.16.231.132) no lugar do
+    # DNS, para um nome que o resolvedor local ainda guarda como inexistente.
+    s = socket.create_connection((os.environ.get("LABSH_IP") or host, 443), timeout=30)
     return ctx.wrap_socket(s, server_hostname=host)
 
 
