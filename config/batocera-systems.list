@@ -52,7 +52,7 @@ model2|Sega Model 2|arcade|model2|
 model3|Sega Model 3|arcade|model3|
 psx|Sony PlayStation|psx|retroarch/pcsx_rearmed|ps1,retroarch/mednafen_psx_hw,retroarch/mednafen_psx
 ps2|Sony PlayStation 2|ps2|ps2|
-psp|Sony PSP|psp|retroarch/ppsspp|
+psp|Sony PSP|psp|psp|
 atari2600|Atari 2600|atari2600|retroarch/stella|retroarch/stella2014
 atari5200|Atari 5200|atari5200|retroarch/atari800|
 atari7800|Atari 7800|atari7800|retroarch/prosystem|

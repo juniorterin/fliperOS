@@ -16,7 +16,7 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: fliperos-launch retroarch|groovymame|hbgroovymame|flycast|pcsx2|pcsx2x6|duckstation|dolphin|openbor|model2|model3|odin|chihiro|neogeolauncher|cps2recomp|copperline|amiberry|amigavision|fightcade|kof" >&2
+  echo "Usage: fliperos-launch retroarch|groovymame|hbgroovymame|flycast|pcsx2|pcsx2x6|duckstation|dolphin|openbor|model2|model3|odin|chihiro|neogeolauncher|cps2recomp|copperline|amiberry|ppsspp|amigavision|fightcade|kof" >&2
   echo "       fliperos-launch --mode WIDTHxHEIGHT@HZ program [arguments]" >&2
   echo "       fliperos-launch custom GAME.sh" >&2
   echo "       fliperos-launch setup [--install-package GAME.fliperos-customgame.zip...]" >&2
@@ -68,6 +68,8 @@ case ${1:-} in
   copperline) label=Copperline run=("$x11" fliperos-copperline "${@:2}") ;;
   # O Amiberry (Amiga, pacote opcional): sem jogo, abre a tela dele.
   amiberry) label=Amiberry run=("$x11" fliperos-amiberry "${@:2}") ;;
+  # O PPSSPP (PSP, pacote opcional): sem jogo, abre a lista dele.
+  ppsspp) label=PPSSPP run=("$x11" fliperos-ppsspp "${@:2}") ;;
   # O AmigaVision, no emulador que a pessoa escolheu para ele (Amiberry ou Copperline).
   amigavision) label=AmigaVision run=("$x11" "fliperos-$(/opt/fliperos/bin/fliperos-amigavision emulator)" amigavision) ;;
   # O Fightcade se abre no Xorg dele sozinho, como na sessao de boot

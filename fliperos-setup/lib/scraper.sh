@@ -383,6 +383,7 @@ scraper_platform() {
     # procura como arcade.
     model2 | model3) echo arcade ;;
     ps2) echo ps2 ;;
+    psp) echo psp ;;
     # Os arcades Namco rodam no fork do PCSX2: o Skyscraper nao tem a placa,
     # entao a arte vem pela do PS2 (os mesmos jogos nos consoles).
     namco2x6) echo ps2 ;;
@@ -622,6 +623,10 @@ scraper_attract_emulator() {
       echo "Amiberry|$FLIPEROS_BIN/fliperos-x11-run|fliperos-amiberry \"[romfilename]\"|.adf;.adz;.dms;.ipf;.lha;.lzh;.zip;.hdf;.cue;.iso;.chd;.amigavision" ;;
     ps2)
       echo "PCSX2|$FLIPEROS_BIN/fliperos-x11-run|pcsx2 \"[romfilename]\"|.iso;.chd;.cso;.bin;.gz" ;;
+    # A pasta psp: o PPSSPP, instalado quando chega o primeiro jogo (fliperos-emulators,
+    # tipo package). Imagens UMD e os EBOOT.PBP da PSN e do homebrew.
+    psp)
+      echo "PPSSPP|$FLIPEROS_BIN/fliperos-x11-run|fliperos-ppsspp \"[romfilename]\"|.iso;.cso;.chd;.pbp;.elf" ;;
     # O jogo e o .acgame (o fork abre o jogo por ele); a pasta e a imagem
     # dele ficam ao lado e nao entram na lista.
     namco2x6)

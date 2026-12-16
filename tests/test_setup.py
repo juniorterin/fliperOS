@@ -13044,6 +13044,12 @@ class RomCleanerTests(Base):
                          ["amiga", 'Amiberry|/opt/fliperos/bin/fliperos-x11-run|fliperos-amiberry '
                                    '"[romfilename]"|.adf;.adz;.dms;.ipf;.lha;.lzh;.zip;.hdf;.cue;.iso;.chd;.amigavision'])
 
+    def test_psp_folder_opens_its_games_in_the_ppsspp_command(self):
+        # A pasta psp (o pacote opcional fliperos-ppsspp, baixado quando chega o primeiro jogo): imagens UMD e EBOOT.PBP.
+        self.assertEqual(self.env.out("scraper_platform psp; scraper_attract_emulator psp").splitlines(),
+                         ["psp", 'PPSSPP|/opt/fliperos/bin/fliperos-x11-run|fliperos-ppsspp '
+                                 '"[romfilename]"|.iso;.cso;.chd;.pbp;.elf'])
+
     def test_bios_plan_asks_the_chihiro_board_files_and_names_the_eeprom_with_its_extension(self):
         # O xemu acha as EEPROMs e a flash pelo nome, ao lado da BIOS (chihiro_xbox_bios.bin); o RetroBIOS guarda
         # o ic10_g24lc64 sem o .bin, entao ele e baixado com o nome que o xemu procura.

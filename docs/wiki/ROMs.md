@@ -50,6 +50,7 @@ One folder per emulator, and one per **RetroArch core** in `~/roms/retroarch/<co
 | `dreamcast` | `.gdi`, `.cdi`, `.chd` | Flycast |
 | `ps1` | `.cue`, `.chd`, `.pbp`, `.m3u` (they open once DuckStation is installed) | DuckStation |
 | `ps2` | `.iso`, `.chd`, `.cso` | PCSX2 |
+| `psp` | PSP: UMD images (`.iso`, `.cso`, `.chd`), PSN games and homebrew (`.pbp`, `.elf`); no BIOS | PPSSPP, installed when its first game is opened ([More emulators](More-emulators.md#ppsspp-playstation-portable)) |
 | `namco2x6` | Namco System 246/256 games | PCSX2x6 ([Emulators](Namco-246-256.md)) |
 | `dolphin` | GameCube and Wii (`.iso`, `.rvz`, `.wbfs`) | Dolphin |
 | `openbor/Paks` | OpenBOR games (`.pak`). `openbor` is a shortcut to `retroarch/anybor`, the folder of the AnyBOR core | The AnyBOR core of RetroArch, installed when its first game is opened ([OpenBOR](OpenBOR.md)) |

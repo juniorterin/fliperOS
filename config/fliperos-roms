@@ -64,6 +64,9 @@ folder "$roms/mame" "GroovyMAME: ROM sets (.zip/.7z, without unzipping) and CHD 
 # ao ser aberto (Setup > Games > Emulators & Games, tipo package).
 folder "$roms/hbmame" "hbgroovymame (HBMAME, the MAME of arcade hacks and homebrews, with Switchres): ROM sets (.zip/.7z, without unzipping) and CHD folders. The first time you open a game from here, HBMAME is downloaded and installed. Its BIOS sets go in ~/bios/hbmame (or ~/bios/mame)."
 folder "$roms/ps2" "PCSX2 (PlayStation 2): .iso .chd .cso .bin/.cue. The BIOS goes in ~/bios/ps2."
+# O PPSSPP (PSP, pacote opcional fliperos-ppsspp): instalado quando o primeiro jogo
+# daqui e aberto. Com o nome do sistema, como a ps2 (e a pasta do Batocera).
+folder "$roms/psp" "PPSSPP (Sony PlayStation Portable): UMD images (.iso .cso .chd) and PSN games and homebrew (.pbp: a game folder with its EBOOT.PBP also works; .elf). No BIOS is needed. The first time you open a game from here, PPSSPP is downloaded and installed. Esc (or coin + button 1) opens its menu, where Exit closes the game."
 # O DuckStation nao vem na imagem (Setup > Games > Emulators & Games): a pasta
 # so com ele instalado, senao seria uma segunda pasta de PS1 ao lado da do
 # core do RetroArch. Com o nome do sistema, como a ~/roms/ps2; antes era
@@ -347,6 +350,7 @@ folder "$save/hbmame" "hbgroovymame (HBMAME): the save states (F7 saves, F8 load
 folder "$save/chihiro" "Sega Chihiro (xemu): the save states of its games (chihiro_snapshots.qcow2)."
 folder "$save/odin" "Odin: the save states (F2 saves, F4 loads), <game>.odinstate."
 folder "$save/ps2" "PCSX2: the memory cards (.ps2) and their folders."
+folder "$save/psp" "PPSSPP (PSP): SAVEDATA, what the games save on the memory stick, and PPSSPP_STATE, the save states."
 merge_old "$save/namco246" "$save/namco2x6"
 merge_old "$save/namco256" "$save/namco2x6"
 folder "$save/namco2x6" "PCSX2x6, Namco System 246/256: the dongle of each game (NM00000.ps2, a memory card image; the game rewrites it, so keep an original copy: the frontend leaves one in originals/) and the save cards some games use (card= in the .acgame)."
@@ -455,6 +459,7 @@ folder "$cheats/hbmame" "hbgroovymame (HBMAME): cheat.7z and/or <set>.xml, as in
 folder "$cheats/ps2" "PCSX2 (PlayStation 2): <SERIAL>_<CRC>.pnach or <CRC>.pnach, one per game (SLUS-20946_AD2A0A4A.pnach). Cheats are enabled, and the one of the game is applied when it starts."
 folder "$cheats/namco2x6" "PCSX2x6, Namco System 246/256: <CRC>.pnach, one per game, applied when the game starts."
 folder "$cheats/ps1" "DuckStation (PlayStation): <SERIAL>.cht or <SERIAL>_<HASH>.cht, one per game (SLUS-00594.cht). Turn them on per game, in the DuckStation menu (Esc) > Cheats."
+folder "$cheats/psp" "PPSSPP (PSP): <GAME ID>.ini, one per game (ULUS10041.ini), in the CWCheat format (_S, _G, then _C1 for a code that is on, _C0 off). Cheats are enabled; the PPSSPP menu (Esc) > Cheats switches them. This folder is the one PPSSPP reads (PSP/Cheats on its memory stick)."
 folder "$cheats/flycast" "Flycast: Dreamcast, Naomi, Naomi 2 and Atomiswave. One file per game, named like the game file with .cht added (crzytaxi.zip.cht, Sonic Adventure.gdi.cht); a .txt also works. The format is the RetroArch .cht (cheat0_desc, cheat0_address, cheat0_value, cheat0_enable = true...). Found when the game starts, and the ones marked enable are applied."
 folder "$cheats/dolphin" "Dolphin (GameCube and Wii): <GAMEID>.ini, one per game (GALE01.ini), with the codes in [ActionReplay] and [Gecko] and the switched-on ones in [ActionReplay_Enabled] and [Gecko_Enabled]. Cheats are enabled; this folder is the one Dolphin reads (its GameSettings)."
 folder "$cheats/retroarch" "RetroArch: one folder per core that has cheats, named like the core (Snes9x, FinalBurn Neo...): <game>.cht, named like the game file without its extension (Sonic.md: Sonic.cht). Loaded and switched on when the game opens. Online Updater > Update Cheats downloads the libretro database in here too."
@@ -527,6 +532,7 @@ cfglink neogeolauncher "$HOME/.config/neogeo-launcher"
 cfglink cps2recomp "$data/CPS-2 Recomp"
 cfglink copperline "$data/copperline"
 cfglink amiberry "$HOME/.config/amiberry"
+cfglink ppsspp "$HOME/.config/ppsspp"
 cfglink attractmode "$HOME/.attract"
 cfglink es-de "$HOME/ES-DE"
 cfglink pegasus "$HOME/.config/pegasus-frontend"

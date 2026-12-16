@@ -12,7 +12,7 @@ The emulators FliperOS ships or installs, the systems they run and the video mod
 | [PlayStation 2 and Namco 246/256](Namco-246-256.md) | PCSX2, and PCSX2x6 for Tekken 5, Soul Calibur II and the other Namco boards |
 | [OpenBOR](OpenBOR.md) | Beat 'em up paks: information from the pak, each pak's own video mode, old paks |
 | [Windows games](Windows-games.md) | Wine, Wine Staging, Steam and Heroic |
-| [More emulators](More-emulators.md) | Dolphin, DuckStation, Hypseus Singe (laserdisc), KOF Final Attack, Odin (Sega Hikaru), xemu (Sega Chihiro), Neo Geo Launcher, CPS-2 Recomp, Copperline and Amiberry (Amiga), AmigaVision |
+| [More emulators](More-emulators.md) | Dolphin, DuckStation, Hypseus Singe (laserdisc), KOF Final Attack, Odin (Sega Hikaru), xemu (Sega Chihiro), Neo Geo Launcher, CPS-2 Recomp, Copperline and Amiberry (Amiga), AmigaVision, PPSSPP (PSP) |
 | [Fightcade 2](Fightcade-2.md) | Online matches |
 
 ## Every emulator
@@ -37,6 +37,7 @@ The emulators FliperOS ships or installs, the systems they run and the video mod
 | [CPS-2 Recomp](More-emulators.md#cps-2-recomp-capcom-cps-2-and-cps-1) | Capcom CPS-2 and CPS-1, recompiled to native code (`~/roms/cps2recomp`) | Downloads itself when you open its first game; updates itself | 384x224 |
 | [Copperline](More-emulators.md#copperline-commodore-amiga) | Commodore Amiga, CD32 and CDTV (`~/roms/copperline`) | Downloads itself when you open its first game; updates itself | 640x288 at 49.92 Hz |
 | [Amiberry](More-emulators.md#amiberry-commodore-amiga) | Commodore Amiga, CD32 and CDTV (`~/roms/amiberry`) | Downloads itself when you open its first game; updates itself | 640x288 at 49.92 Hz |
+| [PPSSPP](More-emulators.md#ppsspp-playstation-portable) | Sony PlayStation Portable (`~/roms/psp`) | Downloads itself when you open its first game; updates itself | 640x240 |
 | [KOF Final Attack](More-emulators.md#kof-final-attack-ikemen-go-43) | One game, Ikemen GO | Downloaded or from your copy | 320x240 |
 | [Wine, Wine Staging](Windows-games.md) | Windows games | From the Extras | The game's video mode |
 | [Steam, Heroic](Windows-games.md#steam-and-gog) | PC games | From the Extras | Inside the desktop |

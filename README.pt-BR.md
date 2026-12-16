@@ -280,6 +280,7 @@ Use só jogos que você tem direito de usar (cópias dos seus originais, ou os j
 | `model2` | Sets de Sega Model 2 | Model 2 (Keisho) |
 | `dreamcast` | `.gdi`, `.cdi`, `.chd` | Flycast |
 | `ps2` | `.iso`, `.chd`, `.cso` | PCSX2 |
+| `psp` | `.iso`, `.cso`, `.chd`, `.pbp` (sem BIOS) | PPSSPP |
 | `dolphin` | GameCube e Wii (`.iso`, `.rvz`, `.wbfs`) | Dolphin |
 | `retroarch/<core>` | Consoles e computadores; o `_info.txt` de cada pasta lista as extensões | RetroArch |
 | `hbmame` | Hacks e homebrews do HBMAME (`.zip`), com os clones | HBGroovyMAME |

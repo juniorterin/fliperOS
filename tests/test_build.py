@@ -1598,7 +1598,7 @@ class RomFoldersTests(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in (home / 'cheats/retroarch').iterdir() if p.is_dir()),
                              ['FinalBurn Neo', 'Snes9x'])
             self.assertEqual(sorted(p.name for p in (home / 'cheats').iterdir() if p.is_dir()),
-                             ['dolphin', 'flycast', 'hbmame', 'mame', 'namco2x6', 'ps1', 'ps2', 'retroarch'])
+                             ['dolphin', 'flycast', 'hbmame', 'mame', 'namco2x6', 'ps1', 'ps2', 'psp', 'retroarch'])
             for link, target, name in (('.mame/cheat', 'mame', 'cheat.7z'), ('.hbmame/cheat', 'hbmame', 'sf2.xml'),
                                        ('.local/share/dolphin-emu/GameSettings', 'dolphin', 'GALE01.ini')):
                 self.assertEqual(os.readlink(home / link), str(home / 'cheats' / target), link)
@@ -1923,7 +1923,7 @@ class RomFoldersTests(unittest.TestCase):
                 # (o amigavision nao: e um frontend numa imagem de disco, sem jogos para arte)
                 self.assertEqual(names, ['_info.txt', 'amiberry', 'atomiswave', 'chihiro', 'copperline', 'cps2recomp', 'dolphin', 'dreamcast', 'hbmame', 'mame', 'model2',
                                          'model3', 'namco2x6', 'naomi', 'naomi2', 'neogeolauncher', 'odin', 'ps1', 'ps2',
-                                         'retroarch'], kind)
+                                         'psp', 'retroarch'], kind)
                 self.assertEqual([p.name for p in (tmp / 'media' / kind / 'retroarch').iterdir()], ['mame2010'], kind)
             self.assertTrue((tmp / 'media/preview/model2').is_symlink())
             self.assertEqual(list((tmp / 'disk').iterdir()), [])
@@ -4736,7 +4736,7 @@ class AmiberryTests(unittest.TestCase):
         for name in ('fliperos-amiberry', 'amiberry'):
             self.assertRegex(modes, r'(?m)^%s +640x288@49\.920410 +768x576@50$' % name)
             self.assertRegex(modes, r'(?m)^%s:library +640x480@60 +640x480@60$' % name)
-        self.assertIn('| fliperos-amiberry | amiberry)', (ROOT / 'config/fliperos-x11-run').read_text())
+        self.assertIn('| fliperos-amiberry | amiberry ', (ROOT / 'config/fliperos-x11-run').read_text())
         self.assertIn('amiberry) label=Amiberry run=("$x11" fliperos-amiberry', (ROOT / 'config/fliperos-launch').read_text())
         self.assertIn('amiberry|package|$root/usr/local/bin/amiberry|', (ROOT / 'config/fliperos-emulators').read_text())
         self.assertTrue((ROOT / 'fliperos-setup/gui/icons/amiberry.png').is_file())
@@ -4756,6 +4756,175 @@ class AmiberryTests(unittest.TestCase):
             self.assertIn('Copperline or Amiberry', (tmp / 'roms/amigavision/_info.txt').read_text())
             self.assertIn('Copperline and Amiberry', (tmp / 'bios/amiga/_info.txt').read_text())
             self.assertTrue((tmp / 'media/snap/amiberry').is_dir())
+
+
+def fake_ppsspp_appimage(path, version):
+    """Um AppImage de mentira do PPSSPP: o --appimage-extract cria o squashfs-root com o AppRun (imprime o APPIMAGE, o
+    DISABLE_AUTO_UPDATES e os argumentos, um por linha) e o bin/PPSSPPSDL (o --version: "vX")."""
+    tree = path.parent / ('.tree-' + version)
+    (tree / 'bin').mkdir(parents=True, exist_ok=True)
+    (tree / 'AppRun').write_text('#!/bin/sh\necho "APPIMAGE=$APPIMAGE"\necho "NOUPDATE=$DISABLE_AUTO_UPDATES"\n'
+                                 'for a in "$@"; do echo "$a"; done\n')
+    (tree / 'bin/PPSSPPSDL').write_text('#!/bin/sh\n[ "$1" = --version ] && echo v%s\n' % version)
+    for f in (tree / 'AppRun', tree / 'bin/PPSSPPSDL'):
+        f.chmod(0o755)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('#!/bin/sh\n[ "$1" = --appimage-extract ] || exit 3\ncp -r "%s" squashfs-root\n' % tree)
+    path.chmod(0o755)
+    return path
+
+
+class PpssppTests(unittest.TestCase):
+    """PPSSPP (github.com/hrydgard/ppsspp): como o Amiberry, o pacote opcional traz o AppImage oficial como semente e o
+    config/fliperos-ppsspp abre uma copia na pasta da pessoa, com o auto-update de dentro do AppImage desligado. O memory
+    stick fica em ~/.config/ppsspp, com os saves, os states e os cheats ligados as pastas do FliperOS."""
+
+    def env(self, tmp, **extra):
+        tmp = Path(tmp)
+        (tmp / 'etc').mkdir(exist_ok=True)
+        (tmp / 'etc/fliperos.conf').write_text('ppsspp_update=0\n')
+        env = dict(os.environ, HOME=str(tmp / 'home'), XDG_DATA_HOME=str(tmp / 'data'),
+                   XDG_CONFIG_HOME=str(tmp / 'config'),
+                   FLIPEROS_PPSSPP_SEED=str(tmp / 'seed'), FLIPEROS_CONF=str(tmp / 'etc/fliperos.conf'),
+                   FLIPEROS_PPSSPP_NO_X='1', FLIPEROS_PPSSPP_API='file://%s' % (tmp / 'no-api.json'))
+        env.pop('DISPLAY', None)
+        env.pop('WAYLAND_DISPLAY', None)
+        env.update(extra)
+        return env
+
+    def seed(self, tmp, version):
+        tmp = Path(tmp)
+        fake_ppsspp_appimage(tmp / 'seed/PPSSPP.AppImage', version)
+        (tmp / 'seed/version').write_text(version + '\n')
+
+    def run_pp(self, tmp, *args, **extra):
+        return subprocess.run(['bash', str(ROOT / 'config/fliperos-ppsspp'), *args], env=self.env(tmp, **extra),
+                              capture_output=True, text=True, timeout=60)
+
+    def test_a_game_opens_full_screen_with_the_folders_of_fliperos(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '2.0')
+            home = tmp / 'home'
+            stick = tmp / 'config/ppsspp'
+            # O que a pessoa mudou na tela do PPSSPP fica; a pasta dos jogos e o "procurar versao nova" sao do FliperOS.
+            # Um save que ja estava no memory stick vai para ~/save/psp.
+            (stick / 'PSP/SYSTEM').mkdir(parents=True)
+            (stick / 'PSP/SAVEDATA/ULUS10041DATA').mkdir(parents=True)
+            (stick / 'PSP/SYSTEM/ppsspp.ini').write_text(
+                '[General]\nCurrentDirectory = /elsewhere\nCheckForNewVersion = True\nLanguage = pt_BR\n'
+                '[Graphics]\nFullScreen = False\n')
+            game = home / 'roms/psp/Lumines.cso'
+            run = self.run_pp(tmp, str(game))
+            self.assertEqual(run.returncode, 0, run.stderr)
+            copy = tmp / 'data/fliperos-ppsspp/PPSSPP.AppImage'
+            # O Exit do menu fecha o PPSSPP (o frontend volta) e o AppImage nao se atualiza sozinho.
+            self.assertEqual(run.stdout.splitlines(),
+                             ['APPIMAGE=%s' % copy, 'NOUPDATE=1', '--fullscreen', '--pause-menu-exit', str(game)])
+            ini = (stick / 'PSP/SYSTEM/ppsspp.ini').read_text().splitlines()
+            self.assertEqual(ini[:4], ['[General]', 'CurrentDirectory = %s/roms/psp' % home,
+                                       'CheckForNewVersion = False', 'Language = pt_BR'])
+            self.assertIn('FullScreen = False', ini)
+            self.assertNotIn('FullScreen = True', ini)
+            for line in ('EnableCheats = True', '[DisplayLayout.Landscape]', 'DisplayStretch = True'):
+                self.assertEqual(ini.count(line), 1, line)
+            for link, target in (('SAVEDATA', 'save/psp/SAVEDATA'), ('PPSSPP_STATE', 'save/psp/PPSSPP_STATE'),
+                                 ('Cheats', 'cheats/psp')):
+                self.assertTrue((stick / 'PSP' / link).is_symlink(), link)
+                self.assertEqual(os.readlink(stick / 'PSP' / link), str(home / target))
+            self.assertTrue((home / 'save/psp/SAVEDATA/ULUS10041DATA').is_dir())
+            self.assertTrue((home / 'roms/psp').is_dir())
+            # De novo: as linhas nao se repetem, e uma extracao so por versao.
+            self.run_pp(tmp, str(game))
+            ini = (stick / 'PSP/SYSTEM/ppsspp.ini').read_text().splitlines()
+            self.assertEqual([l for l in ini if l.startswith('CurrentDirectory')], ['CurrentDirectory = %s/roms/psp' % home])
+            self.assertEqual(ini.count('DisplayStretch = True'), 1)
+            self.assertEqual(len(list((tmp / 'data/fliperos-ppsspp/run').iterdir())), 1)
+
+    def test_with_no_game_it_opens_its_list_and_a_fresh_ini_gets_the_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '2.0')
+            run = self.run_pp(tmp)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(run.stdout.splitlines()[2:], ['--fullscreen'])
+            ini = (tmp / 'config/ppsspp/PSP/SYSTEM/ppsspp.ini').read_text().splitlines()
+            for line in ('FullScreen = True', 'DisplayStretch = True', 'EnableCheats = True', 'CheckForNewVersion = False'):
+                self.assertIn(line, ini)
+
+    def test_not_installed_says_where_to_install_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self.run_pp(tmp, 'game.iso')
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('Setup > Games > Emulators & Games', run.stderr)
+
+    def test_update_brings_the_newest_release_checked_against_its_sha256(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '2.0')
+            self.assertEqual(self.run_pp(tmp, 'version').stdout.strip(), '2.0')
+            new = fake_ppsspp_appimage(tmp / 'dl/PPSSPP-v2.1-anylinux-x86_64.AppImage', '2.1')
+            data = new.read_bytes()
+
+            def api(digest):
+                (tmp / 'api.json').write_text(json.dumps({
+                    'tag_name': 'v2.1', 'draft': False, 'prerelease': False,
+                    'assets': [{'name': 'PPSSPP-v2.1-anylinux-aarch64.AppImage', 'digest': 'sha256:' + '0' * 64, 'size': 9,
+                                'browser_download_url': 'file:///nowhere'},
+                               {'name': new.name, 'digest': 'sha256:' + digest, 'size': len(data),
+                                'browser_download_url': 'file://%s' % new}]}))
+            api('f' * 64)
+            api_env = {'FLIPEROS_PPSSPP_API': 'file://%s' % (tmp / 'api.json')}
+            self.assertEqual(self.run_pp(tmp, 'latest', **api_env).stdout.strip(), '2.1')
+            run = self.run_pp(tmp, 'update', '--progress', **api_env)
+            self.assertIn('@fail PPSSPP|the download does not match the sha256', run.stdout)
+            self.assertEqual(self.run_pp(tmp, 'version').stdout.strip(), '2.0')
+            api(hashlib.sha256(data).hexdigest())
+            run = self.run_pp(tmp, 'update', '--progress', **api_env)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn('@step 100 PPSSPP 2.1 installed', run.stdout)
+            self.assertEqual(self.run_pp(tmp, 'version').stdout.strip(), '2.1')
+            # Uma semente mais velha nao troca a copia.
+            self.seed(tmp, '2.0.1')
+            self.assertEqual(self.run_pp(tmp, 'version').stdout.strip(), '2.1')
+
+    def test_the_package_and_the_system_agree(self):
+        recipe = (ROOT / 'packaging/packages/fliperos-ppsspp.sh').read_text()
+        self.assertRegex(recipe, r'(?m)^PKG_OPTIONAL=1$')
+        self.assertRegex(recipe, r'(?m)^PPSSPP_SHA256="[0-9a-f]{64}"$')
+        self.assertRegex(recipe, r'(?m)^PPSSPP_VERSION="\$PKG_VERSION"$')
+        self.assertIn('sha256sum -c', recipe)
+        self.assertIn('ln -s /usr/local/bin/fliperos-ppsspp "$STAGING/usr/local/bin/ppsspp"', recipe)
+        self.assertIn('emulator-versions.d/ppsspp', recipe)
+        self.assertIn('install -Dm755 "$src/config/fliperos-ppsspp" "$root/usr/local/bin/fliperos-ppsspp"', ROOTFS)
+        self.assertIn('ln -sfn /usr/local/bin/fliperos-ppsspp "$root/opt/fliperos/bin/fliperos-ppsspp"', ROOTFS)
+        self.assertIn('"fliperos-ppsspp": "ppsspp"', (ROOT / 'fliperos-setup/gui/fliperos-frontend').read_text())
+        modes = (ROOT / 'config/fliperos-emulator-modes.conf').read_text()
+        for name in ('fliperos-ppsspp', 'ppsspp'):
+            self.assertRegex(modes, r'(?m)^%s +640x240@60 +640x480@60$' % name)
+            self.assertRegex(modes, r'(?m)^%s:library +640x480@60 +640x480@60$' % name)
+        self.assertIn('| fliperos-ppsspp | ppsspp)', (ROOT / 'config/fliperos-x11-run').read_text())
+        self.assertIn('ppsspp) label=PPSSPP run=("$x11" fliperos-ppsspp', (ROOT / 'config/fliperos-launch').read_text())
+        self.assertIn('ppsspp|package|$root/usr/local/bin/ppsspp|', (ROOT / 'config/fliperos-emulators').read_text())
+        self.assertIn("'fliperos-ppsspp': 'ESCAPE'", (ROOT / 'config/fliperos-buttons').read_text())
+        self.assertIn('psp|Sony PSP|psp|psp|', (ROOT / 'config/batocera-systems.list').read_text())
+        self.assertTrue((ROOT / 'fliperos-setup/gui/icons/ppsspp.png').is_file())
+
+    def test_its_folders_exist_before_the_program_does(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            info = tmp / 'info'
+            info.mkdir()
+            env = dict(os.environ, FLIPEROS_ROMS=str(tmp / 'roms'), FLIPEROS_BIOS=str(tmp / 'bios'),
+                       FLIPEROS_MEDIA=str(tmp / 'media'), FLIPEROS_NVRAM=str(tmp / 'nvram'),
+                       FLIPEROS_SAVE=str(tmp / 'save'), FLIPEROS_CORE_INFO=str(info),
+                       FLIPEROS_CONFIG_LINKS=str(tmp / 'config'), FLIPEROS_ETC=str(tmp / 'etc'),
+                       FLIPEROS_CHEATS=str(tmp / 'cheats'), FLIPEROS_SPLASH=str(tmp / 'splash'), HOME=str(tmp))
+            subprocess.run(['bash', str(ROOT / 'config/fliperos-roms')], env=env, check=True)
+            self.assertIn('PPSSPP is downloaded', (tmp / 'roms/psp/_info.txt').read_text())
+            self.assertIn('PPSSPP_STATE', (tmp / 'save/psp/_info.txt').read_text())
+            self.assertIn('CWCheat', (tmp / 'cheats/psp/_info.txt').read_text())
+            self.assertTrue((tmp / 'media/snap/psp').is_dir())
 
 
 class AmigaVisionTests(unittest.TestCase):
@@ -20219,7 +20388,7 @@ class EmulatorMenuTests(unittest.TestCase):
         names = {p.stem.replace('fliperos-', '') for p in self.APPS}
         self.assertEqual(names, {'retroarch', 'groovymame', 'hbgroovymame', 'flycast', 'pcsx2', 'pcsx2x6', 'model3',
                                  'dolphin', 'openbor', 'model2', 'odin', 'chihiro', 'fightcade', 'duckstation', 'kof',
-                                 'neogeo-launcher', 'cps2recomp', 'copperline', 'amiberry', 'amigavision'})
+                                 'neogeo-launcher', 'cps2recomp', 'copperline', 'amiberry', 'ppsspp', 'amigavision'})
 
     def test_entries_go_through_the_launcher(self):
         launcher = (ROOT / 'config/fliperos-launch').read_text()
@@ -27414,10 +27583,10 @@ class OnDemandFrontendTests(unittest.TestCase):
         # e publicados, fora da ISO e da compilacao no gabinete.
         self.assertEqual(self.list_recipes('--list-optional'),
                          ['fliperos-amiberry', 'fliperos-anybor', 'fliperos-copperline', 'fliperos-cps2recomp', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher',
-                          'fliperos-odin', 'fliperos-xemu-chihiro'])
+                          'fliperos-odin', 'fliperos-ppsspp', 'fliperos-xemu-chihiro'])
         self.assertEqual(sorted(self.list_recipes('--list')),
                          sorted(iso + self.ON_DEMAND + ('fliperos-amiberry', 'fliperos-anybor', 'fliperos-copperline', 'fliperos-cps2recomp', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher',
-                                                        'fliperos-odin', 'fliperos-xemu-chihiro')))
+                                                        'fliperos-odin', 'fliperos-ppsspp', 'fliperos-xemu-chihiro')))
         self.assertIn('build-deb.sh --list-iso', (ROOT / '.github/workflows/release.yml').read_text())
 
     def test_the_session_table_fetches_them_instead_of_installing_a_package(self):
@@ -30906,7 +31075,7 @@ class EmulatorsMenuTests(unittest.TestCase):
             rows = [r.split('|') for r in self.run_cmd('fliperos-emulators', 'list', env=env).stdout.splitlines()]
             # Os do menu do desktop (config/applications), na ordem dele, e o KOF.
             self.assertEqual([r[0] for r in rows], ['retroarch', 'groovymame', 'hbgroovymame', 'odin', 'xemu-chihiro',
-                                                    'neogeo-launcher', 'cps2recomp', 'copperline', 'amiberry', 'anybor', 'flycast', 'pcsx2', 'pcsx2x6',
+                                                    'neogeo-launcher', 'cps2recomp', 'copperline', 'amiberry', 'ppsspp', 'anybor', 'flycast', 'pcsx2', 'pcsx2x6',
                                                     'dolphin', 'openbor', 'keisho', 'fightcade', 'duckstation', 'kof'])
             state = {r[0]: (r[1], r[2]) for r in rows}
             self.assertEqual(state['retroarch'], ('1', 'image'))

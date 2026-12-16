@@ -1,5 +1,5 @@
 ---
-description: FliperOS — emuladores e frontends (GroovyMAME, RetroArch, Flycast, PCSX2/PCSX2x6, Dolphin, Supermodel, Odin, xemu (Chihiro), Copperline e Amiberry (Amiga) e AmigaVision, SM2-Emu, Fightcade 2, ROM cleaner). Use ao mexer em lançadores, configs de emuladores ou modos de vídeo por emulador.
+description: FliperOS — emuladores e frontends (GroovyMAME, RetroArch, Flycast, PCSX2/PCSX2x6, Dolphin, Supermodel, Odin, xemu (Chihiro), Copperline e Amiberry (Amiga) e AmigaVision, PPSSPP (PSP), SM2-Emu, Fightcade 2, ROM cleaner). Use ao mexer em lançadores, configs de emuladores ou modos de vídeo por emulador.
 alwaysApply: false
 ---
 
@@ -197,6 +197,20 @@ alwaysApply: false
   sem `amiberry.*_path`, CRLF fora) e abre com `-G -f`.
 - Ler um .7z remoto sem baixar: os 32 bytes do inicio dao offset/tamanho do cabecalho do fim; um arquivo esparso com os
   dois pedacos (curl -r) basta para o `7z l` (e, sendo nao solido, para extrair os arquivos pequenos).
+
+## PPSSPP (Sony PSP)
+- Pacote **opcional** `fliperos-ppsspp` (`PKG_OPTIONAL=1`), NAO compila: o AppImage "anylinux" do release oficial
+  (`github.com/hrydgard/ppsspp`, GPL-2.0; `PPSSPP_VERSION` + `PPSSPP_SHA256`) como SEMENTE em `/usr/local/lib/fliperos-ppsspp`,
+  igual ao Amiberry. O AppImage e um sharun: traz carregador, SDL3, ALSA e Mesa; Depends vazio. Programa em `bin/PPSSPPSDL`
+  (versao: `--version` -> `v2.0`). O hook `10-self-updater.hook` de dentro dele fica desligado com `DISABLE_AUTO_UPDATES=1`.
+- Comando `config/fliperos-ppsspp`: copia em `~/.local/share/fliperos-ppsspp`, `update` diario (`ppsspp_update=0`), `version`,
+  `latest`, `fetch`. Memory stick = `$XDG_CONFIG_HOME/ppsspp` (o padrao dele no Linux); a cada abertura `PSP/SAVEDATA` ->
+  `~/save/psp/SAVEDATA`, `PSP/PPSSPP_STATE` -> `~/save/psp/PPSSPP_STATE`, `PSP/Cheats` -> `~/cheats/psp` (links), e no
+  `PSP/SYSTEM/ppsspp.ini` `[General] CurrentDirectory` = `~/roms/psp` e `CheckForNewVersion = False` sempre; so se faltar:
+  `[Graphics] FullScreen`, `[DisplayLayout.Landscape] DisplayStretch` e `[General] EnableCheats` = True (chaves do
+  Core/Config.cpp v2.0). Jogo: `--fullscreen --pause-menu-exit JOGO` (o Exit do menu fecha o programa). Menu: Esc (MENU_KEYS).
+- Pasta `~/roms/psp` (.iso .cso .chd .pbp .elf) = sistema psp (plataforma `psp`, aba CONSOLES), tambem o padrao do `psp` do
+  Batocera filesystem. Modo 640x240@60 no 15 kHz (480x272 esticado), 640x480@60 nos outros; sem jogo `ppsspp:library` 640x480.
 
 ## RetroArch
 - Pacote `fliperos-retroarch` (commit fixado, patches em `packaging/patches/retroarch`). Padrões:

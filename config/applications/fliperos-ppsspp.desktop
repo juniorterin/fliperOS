@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=PPSSPP
+GenericName=Sony PlayStation Portable emulator
+Comment=Opens on the CRT; the desktop comes back when it closes
+Exec=/opt/fliperos/bin/fliperos-launch ppsspp
+TryExec=/usr/local/bin/ppsspp
+Icon=/usr/local/share/pixmaps/ppsspp.png
+Terminal=false
+Categories=Game;Emulator;

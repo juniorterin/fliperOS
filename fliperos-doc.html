@@ -295,6 +295,11 @@ strong{color:#fff}li{margin:.5em 0}footer{margin:60px 0 20px;color:#9cabb8}
 <td>PCSX2</td>
 </tr>
 <tr>
+<td><code>psp</code></td>
+<td><code>.iso</code>, <code>.cso</code>, <code>.chd</code>, <code>.pbp</code> (no BIOS needed)</td>
+<td>PPSSPP</td>
+</tr>
+<tr>
 <td><code>dolphin</code></td>
 <td>GameCube and Wii (<code>.iso</code>, <code>.rvz</code>, <code>.wbfs</code>)</td>
 <td>Dolphin</td>
@@ -3380,8 +3385,8 @@ sed -i -E 's/^([[:space:]]*dotclock_min[[:space:]]+).*/\18.0/' /etc/fliperos/mam
 </table>
 <p>The App Store downloads no updates by itself and has no welcome screen: disk and network activity in the middle of a game hurts latency.</p>
 <h3 id="Desktop-emulators-in-the-menu">Emulators in the menu</h3>
-<p><strong>Games</strong> has RetroArch, GroovyMAME, HBMAME (HBGroovyMAME), Flycast, PCSX2, PCSX2x6, Dolphin, DuckStation, OpenBOR, Odin, Sega Chihiro (xemu), Neo Geo Launcher, CPS-2 Recomp, Copperline, Amiberry, Model 2, Model 3, KOF Final Attack and, once downloaded through the Setup, Fightcade 2 and AmigaVision, with the projects' own icons. PortProton (Windows games) and Hook Of The Reaper (light guns) have their own entries.</p>
-<p>HBMAME, Odin, xemu (Sega Chihiro), Neo Geo Launcher, CPS-2 Recomp, Copperline and Amiberry are optional packages (<a href="#Packages">Packages</a>): they are installed when the first game of their folder opens from a frontend, so open one there first; the desktop entries only run what is already installed.</p>
+<p><strong>Games</strong> has RetroArch, GroovyMAME, HBMAME (HBGroovyMAME), Flycast, PCSX2, PCSX2x6, Dolphin, DuckStation, OpenBOR, Odin, Sega Chihiro (xemu), Neo Geo Launcher, CPS-2 Recomp, Copperline, Amiberry, PPSSPP, Model 2, Model 3, KOF Final Attack and, once downloaded through the Setup, Fightcade 2 and AmigaVision, with the projects' own icons. PortProton (Windows games) and Hook Of The Reaper (light guns) have their own entries.</p>
+<p>HBMAME, Odin, xemu (Sega Chihiro), Neo Geo Launcher, CPS-2 Recomp, Copperline, Amiberry and PPSSPP are optional packages (<a href="#Packages">Packages</a>): they are installed when the first game of their folder opens from a frontend, so open one there first; the desktop entries only run what is already installed.</p>
 <p>None of them runs inside the desktop: choosing one closes the desktop (asking first if there are open windows), the emulator opens on the CRT in its own video mode, and when it closes <strong>the desktop comes back</strong>.</p>
 <p>Model 2 always shows: the first click downloads and builds it (<a href="#Emulators">Emulators</a>). Steam and Heroic (GOG), once installed through <strong>Setup &gt; Games &gt; Extras</strong>, also live in Games, but open inside the desktop itself.</p>
 <h2 id="Desktop-disks">Disks</h2>
@@ -4373,7 +4378,7 @@ fliperos.input.on(ev =&gt; {
 <p><code>fliperos.input.held("b1")</code> says for how many seconds a button has been held (or <code>null</code>). <code>fliperos.input.off(fn)</code> stops a function from getting them. <code>fliperos.input.repeat</code> holds the numbers of the repeat (<code>{first: 0.4, rate0: 6, rate1: 30, fast: 3}</code>: it starts after <code>first</code> seconds, at <code>rate0</code> a second, faster up to <code>rate1</code> at <code>fast</code> seconds; the same as the classic frontend), for a theme that repeats by itself. <code>fliperos.input.text(true)</code> turns typing on: the keyboard's letters come as <code>char:X</code>. <code>fliperos.input.press("down")</code> fakes a press on your page only, to try the theme in a PC browser without the cabinet's controls. Holding Esc on a keyboard for 3 seconds always closes the frontend, whatever the theme does.</p>
 <h3 id="Themes-the-games">The games</h3>
 <ul>
-<li><code>fliperos.library.categories()</code>: the systems, <code>[{key, name, arcade, platform, count, icon, logo, logo_key, system, emulator, recomp}]</code>. <code>key</code> is the system's folder (<code>mame</code>, <code>batocera/snes</code>...), <code>count</code> its number of games (<code>null</code> until it was counted once), <code>icon</code> the name of its emulator's icon (<code>null</code> when FliperOS has none for it: draw your own or nothing) and <code>logo</code> the name of its written logo (both drawn by FliperOS: see <a href="#Themes-fliperos-pictures-fonts-and-libraries">FliperOS pictures</a>); <code>logo_key</code> is the default theme's own logo file for it, only for that theme. <code>emulator</code> is the program that opens its games, <code>{key, name, core}</code>: <code>{key: "retroarch", name: "RetroArch", core: "snes9x"}</code>, <code>{key: "groovymame", name: "GroovyMAME", core: null}</code> (<code>core</code> only for RetroArch; <code>null</code> for a group of your own games or a program FliperOS does not know). <code>recomp</code> is <code>true</code> for a system whose games are recompiled to native code rather than emulated (Neo Geo Launcher, CPS-2 Recomp): the default theme puts a RECOMP tag on its tile. <code>system</code> is what FliperOS knows about it (<code>null</code> for a group of your own games): <code>type</code> (<code>arcade</code>, <code>console</code>, <code>computer</code>, <code>handheld</code>, <code>pinball</code>, <code>collection</code>, <code>other</code>), <code>maker</code> (who made the hardware), <code>year</code>, <code>label</code> (its full name), <code>short</code>, <code>display</code> (<code>crt</code> or <code>lcd</code>), <code>resolution</code>, <code>vertical</code>, <code>media</code> (<code>rom</code>, <code>disc</code>, <code>folder</code>, <code>file</code>), <code>control</code> and <code>controllers</code>. Esqueleto's <code>js/catalog.js</code> and README show what a theme can make of it: kinds of system, its own logos, every tag of a game, logos for the companies.</li>
+<li><code>fliperos.library.categories(kind)</code>: the systems, <code>[{key, name, arcade, kind, group, platform, count, icon, logo, logo_key, system, emulator, recomp}]</code>. <code>kind</code> is the tab the system is under (<code>arcade</code>, <code>console</code> or <code>computer</code>) and <code>group</code> is <code>true</code> on an ALL tile, all of a tab's systems together (it comes first, only when the tab has two or more). Leave <code>kind</code> out for the ALL tab (every system); <code>"arcade"</code>, <code>"console"</code> or <code>"computer"</code> give one tab, and <code>"every"</code> gives every system with every tab's ALL tile. <code>fliperos.library.kinds()</code> gives the tabs, <code>[[kind, label, icon]]</code> with <code>all</code> first, or <code>[]</code> when every system is of one kind: the default theme draws them above its ribbon. <code>key</code> is the system's folder (<code>mame</code>, <code>batocera/snes</code>...), <code>count</code> its number of games (<code>null</code> until it was counted once), <code>icon</code> the name of its emulator's icon (<code>null</code> when FliperOS has none for it: draw your own or nothing) and <code>logo</code> the name of its written logo (both drawn by FliperOS: see <a href="#Themes-fliperos-pictures-fonts-and-libraries">FliperOS pictures</a>); <code>logo_key</code> is the default theme's own logo file for it, only for that theme. <code>emulator</code> is the program that opens its games, <code>{key, name, core}</code>: <code>{key: "retroarch", name: "RetroArch", core: "snes9x"}</code>, <code>{key: "groovymame", name: "GroovyMAME", core: null}</code> (<code>core</code> only for RetroArch; <code>null</code> for a group of your own games or a program FliperOS does not know). <code>recomp</code> is <code>true</code> for a system whose games are recompiled to native code rather than emulated (Neo Geo Launcher, CPS-2 Recomp): the default theme puts a RECOMP tag on its tile. <code>system</code> is what FliperOS knows about it (<code>null</code> for a group of your own games): <code>type</code> (<code>arcade</code>, <code>console</code>, <code>computer</code>, <code>handheld</code>, <code>pinball</code>, <code>collection</code>, <code>other</code>), <code>maker</code> (who made the hardware), <code>year</code>, <code>label</code> (its full name), <code>short</code>, <code>display</code> (<code>crt</code> or <code>lcd</code>), <code>resolution</code>, <code>vertical</code>, <code>media</code> (<code>rom</code>, <code>disc</code>, <code>folder</code>, <code>file</code>), <code>control</code> and <code>controllers</code>. Esqueleto's <code>js/catalog.js</code> and README show what a theme can make of it: kinds of system, its own logos, every tag of a game, logos for the companies.</li>
 <li><code>fliperos.library.games(key, filter, ctrl)</code>: <code>{key, generation, items, recent}</code>, without the hidden games. <code>filter</code> is a filter's name and <code>ctrl</code> a control type, both from <code>fliperos.library.filtersOf(key)</code> (leave them out for all the games). <code>recent</code> lists the ids of the last games played; <code>generation</code> changes whenever the lists change.</li>
 <li><code>fliperos.library.filtersOf(key)</code>: the filter menu of a system, <code>{items, present, ctrls}</code>: all the filters, the ones that have games in this system, and the control types of its games (joystick, lightgun, wheel...). <code>fliperos.library.filters()</code> gives only the names of all the filters.</li>
 <li><code>fliperos.library.game(id)</code>: one game, plus <code>text</code>, its history (the start of the arcade-history the scrape saved, or <code>~/media/texto</code>).</li>
@@ -4729,8 +4734,8 @@ const was = boot.state;   // what the provider returned last time
 </thead>
 <tbody>
 <tr>
-<td>Systems, with their logos and icons</td>
-<td><code>library.categories()</code>, <code>systemLogo()</code>, <code>systemIcon()</code>, <code>system</code> facts</td>
+<td>Systems, with their logos and icons, by tab (ALL, ARCADE, CONSOLES, COMPUTERS)</td>
+<td><code>library.categories(kind)</code>, <code>library.kinds()</code>, <code>systemLogo()</code>, <code>systemIcon()</code>, <code>system</code> facts</td>
 </tr>
 <tr>
 <td>The emulator of each system (its icon, name and RetroArch core), the RECOMP tag</td>
@@ -4877,6 +4882,7 @@ const was = boot.state;   // what the provider returned last time
 <li><strong>The page is shut in.</strong> It loads files only from the theme and from FliperOS, and talks only to the cabinet's backend; the internet and your home network do not exist for it, and running text as code is blocked. It cannot open windows, downloads, file pickers, the camera, the microphone or any permission, and cannot leave its page.</li>
 <li><strong>What changes the cabinet needs a person.</strong> The theme cannot press a button: the buttons come from the controller, through FliperOS. Opening a game, renaming, classifying or hiding one, changing the Frontend options, switching the theme, the Frontend sounds, joining or opening a party, reading a disc and leaving the frontend work only right after a real button press (3 seconds). Deleting a game opens FliperOS's own question (<code>confirm</code> above), which only the controller answers; the <code>deleted</code> event <code>{id, files}</code> says it is done. A call refused this way fails with <code>refused:</code> and the reason, in the log.</li>
 <li><strong>Limits.</strong> The theme's settings and state are up to 64 KB each, and its log up to 120 lines a minute.</li>
+<li><strong>Checked by the group's bot.</strong> A theme sent to the FliperOS Telegram group is scanned and signed by the group's bot, the same check custom game packages get (see <a href="#Custom-games-verified-packages">Custom games</a>). A theme FliperOS blocked or withdrew does not install: its <code>.erro.txt</code> says why. A theme from anywhere else still installs.</li>
 <li><strong>In the theme simulator</strong> the theme's page runs in a sandboxed frame: a blank origin of its own, no network, no access to the web panel or its login. It talks to the simulator only with messages.</li>
 </ul>
 <h2 id="Themes-when-something-goes-wrong">When something goes wrong</h2>
@@ -6091,6 +6097,11 @@ launch: /opt/fliperos/bin/fliperos-x11-run myemu-run &quot;{file.path}&quot;
 <td>PCSX2</td>
 </tr>
 <tr>
+<td><code>psp</code></td>
+<td>PSP: UMD images (<code>.iso</code>, <code>.cso</code>, <code>.chd</code>), PSN games and homebrew (<code>.pbp</code>, <code>.elf</code>); no BIOS</td>
+<td>PPSSPP, installed when its first game is opened (<a href="#More-emulators-ppsspp-playstation-portable">More emulators</a>)</td>
+</tr>
+<tr>
 <td><code>namco2x6</code></td>
 <td>Namco System 246/256 games</td>
 <td>PCSX2x6 (<a href="#Namco-246-256">Emulators</a>)</td>
@@ -7079,6 +7090,7 @@ Each frontend opens a game with one command, through FliperOS's wrappers: <code>
 <li><a href="#Custom-games-pictures-video-and-text">Pictures, video and text</a></li>
 <li><a href="#Custom-games-packing-a-game-folder-squashfs">Packing a game folder (squashfs)</a></li>
 <li><a href="#Custom-games-opening-a-custom-game-from-another-frontend">Opening a custom game from another frontend</a></li>
+<li><a href="#Custom-games-security">Security</a></li>
 <li><a href="#Custom-games-where-everything-is">Where everything is</a></li>
 <li><a href="#Custom-games-under-the-hood">Under the hood</a></li>
 <li><a href="#Custom-games-problems">Problems</a></li>
@@ -7650,6 +7662,94 @@ p2_b1=LEFTCTRL
 <li><code>fliperos-customgame run &lt;name&gt;.cfg</code> opens the game: the command in the game folder, or the <code>.exe</code> in PortProton (the system's Wine without it), with the controller mapper next to it.</li>
 </ul>
 <p>Changing the video mode or the information in the Setup rewrites the script, so call the <code>.sh</code> rather than a copy of its line.</p>
+<h2 id="Custom-games-security">Security</h2>
+<p>A package can come from anyone, and the <code>fliperos</code> user can become root (<code>sudo</code>). So a custom game never runs loose: it runs in a <strong>sandbox</strong> (<code>fliperos-sandbox</code>, made with <a href="https://github.com/containers/bubblewrap">bubblewrap</a>, the same tool Flatpak uses).</p>
+<p>Inside the sandbox the game sees:</p>
+<table>
+<thead>
+<tr>
+<th>What</th>
+<th>How</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>its own folder (<code>~/games/&lt;group&gt;/&lt;name&gt;</code>)</td>
+<td>read and write</td>
+</tr>
+<tr>
+<td><code>~/roms</code>, <code>~/bios</code>, <code>~/.mame</code>, <code>~/.hbmame</code></td>
+<td>read only (a native game can open <code>groovymame</code>)</td>
+</tr>
+<tr>
+<td>PortProton (<code>~/PortProton</code>) or the Wine prefix (<code>~/.wine</code>), for Windows games</td>
+<td>read and write</td>
+</tr>
+<tr>
+<td>its own home: <code>~/.local/share/fliperos/sandbox/&lt;group&gt;/&lt;name&gt;</code></td>
+<td>whatever the game saves in "the home" lands here, and stays for the next time</td>
+</tr>
+<tr>
+<td>the system (<code>/usr</code>, <code>/etc</code>, <code>/opt</code>...)</td>
+<td>read only</td>
+</tr>
+<tr>
+<td>the screen, the sound, the video card and the controllers</td>
+<td>yes</td>
+</tr>
+</tbody>
+</table>
+<p>And it does not see:</p>
+<ul>
+<li>the rest of your home: <code>.bashrc</code>, <code>.config</code>, <code>.ssh</code>, the other games' homes;</li>
+<li><code>sudo</code>: it does not work in the sandbox (the <em>no new privileges</em> flag);</li>
+<li>the other programs (its own process list), D-Bus, the user's systemd, <code>/dev/uinput</code> and the disks;</li>
+<li>the network. A game that needs the internet says <code>net=yes</code> in its <code>.cfg</code>. The Setup and the web panel warn when you install one (the card shows <strong>Internet</strong>): only install it if you trust who made the package.</li>
+</ul>
+<p>Some things are checked when a package is installed:</p>
+<ul>
+<li><code>command=</code> (native games) is a plain command: programs, arguments, quotes, <code>$PWD</code> and <code>$HOME</code>. No <code>;</code>, <code>&amp;</code>, <code>|</code>, <code>&lt;</code>, <code>&gt;</code>, <code>(</code>, <code>)</code> outside quotes, no <code>`...`</code> or <code>$(...)</code>, no other variables. Example: <code>groovymame -rompath "$PWD;$HOME/roms/mame" hsf2</code> is fine.</li>
+<li>the <code>.ppdb</code> (PortProton runs it with bash) keeps only the lines <code>export NAME="value"</code> of PortProton, Wine, DXVK and VKD3D (<code>PW_*</code>, <code>WINE*</code>, <code>DXVK_*</code>, <code>VKD3D_*</code>, <code>PROTON_*</code>, <code>LAUNCH_PARAMETERS</code>...), with no <code>$</code>, <code>`</code> or <code>\</code> in the value. Every other line is dropped. The same goes for any <code>.ppdb</code> inside the game folder.</li>
+</ul>
+<p>PortProton itself (its window on the desktop, <code>edit-db</code>, the first download) also runs in a sandbox: what a game writes in <code>~/PortProton</code> never runs outside of one.</p>
+<p>If a game does not open, the log says why (<code>/opt/fliperos/logs/custom_&lt;group&gt;_&lt;name&gt;.log</code>). Without bubblewrap the game does not open at all. <code>FLIPEROS_CUSTOMGAME_SANDBOX=off</code> opens it outside the sandbox, to find a problem: never with a package from someone you do not know.</p>
+<p>Entries <a href="#Custom-games-adding-a-game-by-its-command">added by their command</a> are your own commands and run as they are, outside the sandbox.</p>
+<h3 id="Custom-games-verified-packages">Verified packages</h3>
+<p>A package sent to the <a href="https://t.me/fliperos15khz">FliperOS Telegram group</a> is checked by the group's bot before its card goes to the Files topic. The bot:</p>
+<ol>
+<li>downloads the whole zip;</li>
+<li>runs the <strong>ClamAV</strong> antivirus on every file inside that can run something (programs, libraries, scripts, other archives);</li>
+<li>asks <strong>VirusTotal</strong> about the programs, by their fingerprint (hash) only. The file itself is never sent anywhere.</li>
+</ol>
+<p>It then signs its verdict with the FliperOS key. The card says <strong>Verified by FliperOS</strong> and which scanners ran.</p>
+<p>When you install a package, the cabinet computes the zip's fingerprint, asks for its verdict and checks the signature. The install screen says one of these:</p>
+<table>
+<thead>
+<tr>
+<th>Install says</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Verified by FliperOS</strong></td>
+<td>the bot checked this very zip and found nothing</td>
+</tr>
+<tr>
+<td><strong>Package not verified</strong></td>
+<td>it did not come through the group, it was changed after it was posted, or there was no internet to ask. It installs, and the game still runs in the sandbox: only install it if you trust who made it</td>
+</tr>
+<tr>
+<td><strong>FliperOS blocked this package</strong></td>
+<td>a scanner found a virus in it. It does not install</td>
+</tr>
+<tr>
+<td><strong>FliperOS withdrew this package</strong></td>
+<td>it was taken down after it was posted (the reason follows). It does not install</td>
+</tr>
+</tbody>
+</table>
+<p>A package where ClamAV finds something, where VirusTotal flags a program, or with a program VirusTotal has never seen, does not get a card. Its sender gets an answer saying it waits for a moderator. Frontend <a href="#Themes">themes</a> go through the same check: one FliperOS blocked or withdrew does not install.</p>
 <h2 id="Custom-games-where-everything-is">Where everything is</h2>
 <table>
 <thead>
@@ -7659,6 +7759,10 @@ p2_b1=LEFTCTRL
 </tr>
 </thead>
 <tbody>
+<tr>
+<td>a game's own home (sandbox)</td>
+<td><code>~/.local/share/fliperos/sandbox/&lt;group&gt;/&lt;name&gt;</code></td>
+</tr>
 <tr>
 <td>groups and entries</td>
 <td><code>~/roms/custom/&lt;group&gt;/&lt;name&gt;.sh</code></td>
@@ -7733,6 +7837,14 @@ p2_b1=LEFTCTRL
 <tr>
 <td><code>fliperos-portproton-curl</code></td>
 <td>the curl of PortProton's downloads, over https</td>
+</tr>
+<tr>
+<td><code>fliperos-sandbox</code></td>
+<td>the <a href="#Custom-games-security">sandbox</a> (bubblewrap) of the games and of PortProton. <code>--check</code> says whether it works here. Inside, the flicker filter writes the FPS with the game's own process numbers: <code>fliperos-sandbox</code> turns them into the real ones for the on-screen menu and the web panel</td>
+</tr>
+<tr>
+<td><code>fliperos-verify ZIP</code></td>
+<td>asks the group's bot for the <a href="#Custom-games-verified-packages">verdict</a> of a zip and checks its signature: <code>state=verified</code>, <code>unverified</code>, <code>offline</code>, <code>flagged</code> or <code>revoked</code>, and what ran (<code>clamav=</code>, <code>vt=</code>). Each zip's fingerprint is kept in <code>~/.cache/fliperos/package-sha.json</code></td>
 </tr>
 <tr>
 <td><code>fliperos-buttons gamekeys KEY</code></td>
@@ -7907,7 +8019,7 @@ launch: /opt/fliperos/bin/fliperos-x11-run myemu-run &quot;{file.path}&quot;
 </tr>
 <tr>
 <td><a href="#More-emulators">More emulators</a></td>
-<td>Dolphin, DuckStation, Hypseus Singe (laserdisc), KOF Final Attack, Odin (Sega Hikaru), xemu (Sega Chihiro), Neo Geo Launcher, CPS-2 Recomp, Copperline and Amiberry (Amiga), AmigaVision</td>
+<td>Dolphin, DuckStation, Hypseus Singe (laserdisc), KOF Final Attack, Odin (Sega Hikaru), xemu (Sega Chihiro), Neo Geo Launcher, CPS-2 Recomp, Copperline and Amiberry (Amiga), AmigaVision, PPSSPP (PSP)</td>
 </tr>
 <tr>
 <td><a href="#Fightcade-2">Fightcade 2</a></td>
@@ -8033,6 +8145,12 @@ launch: /opt/fliperos/bin/fliperos-x11-run myemu-run &quot;{file.path}&quot;
 <td>Commodore Amiga, CD32 and CDTV (<code>~/roms/amiberry</code>)</td>
 <td>Downloads itself when you open its first game; updates itself</td>
 <td>640x288 at 49.92 Hz</td>
+</tr>
+<tr>
+<td><a href="#More-emulators-ppsspp-playstation-portable">PPSSPP</a></td>
+<td>Sony PlayStation Portable (<code>~/roms/psp</code>)</td>
+<td>Downloads itself when you open its first game; updates itself</td>
+<td>640x240</td>
 </tr>
 <tr>
 <td><a href="#More-emulators-kof-final-attack-ikemen-go-43">KOF Final Attack</a></td>
@@ -8993,6 +9111,15 @@ media=DVD
 <li><strong>Files.</strong> <code>~/roms/amigavision</code> keeps <code>AmigaVision.hdf</code> (the games and the launcher), <code>AmigaVision-Saves.hdf</code> (your saves, favourites and settings), <code>AmigaVision.rom</code> (its own ROM: no Kickstart needed), <code>AmigaVision.uae</code> and <code>AmigaVision.toml</code> (its Amiberry and Copperline configurations), <code>listings</code> (the lists of its games and demos) and <code>Shared</code>, a folder the Amiga sees as a disk. Installing a newer package replaces the image, the ROM and the configurations, never <code>AmigaVision-Saves.hdf</code> nor your files in <code>Shared</code>.</li>
 <li><strong>Its games in the FliperOS frontend.</strong> They are inside the disk image and open from AmigaVision's own launcher: AmigaVision is one game in the Amiga list, not a list of its games.</li>
 <li><strong>Video and keys.</strong> As the emulator's: 640x288 at 49.92 Hz on the tube, in the 4:3 screen that fills the glass. In Copperline, FliperOS replaces the package's integer scaling, crop and scanlines with the same picture as its games (above). AmigaVision boots straight into its launcher; the pad's Menu button held closes it (in Copperline also Alt+Q; F12 opens Amiberry's menu, Alt+E Copperline's).</li>
+</ul>
+<h2 id="More-emulators-ppsspp-playstation-portable">PPSSPP (PlayStation Portable)</h2>
+<p><a href="https://www.ppsspp.org">PPSSPP</a> (by Henrik Rydgård, GPL-2.0) is the PlayStation Portable emulator. Its games go in <strong><code>~/roms/psp</code></strong>: UMD images (<code>.iso</code>, <code>.cso</code>, <code>.chd</code>), PSN games and homebrew (<code>.pbp</code>, also a game folder with its <code>EBOOT.PBP</code>; <code>.elf</code>). It needs <strong>no BIOS</strong>: the PSP system is rewritten inside it.</p>
+<ul>
+<li><strong>It installs itself.</strong> Like Amiberry: when the first game of <code>~/roms/psp</code> opens in the frontend, or by hand in <strong>Setup &gt; Games &gt; Emulators &amp; Games &gt; PPSSPP</strong>. It is the Sony PSP system in every frontend, and the PSP of the Batocera filesystem.</li>
+<li><strong>Folders.</strong> Its memory stick is <code>~/.config/ppsspp</code> (with its settings, <code>PSP/SYSTEM/ppsspp.ini</code>). What the games save (<code>SAVEDATA</code>) and the save states (<code>PPSSPP_STATE</code>) are in <strong><code>~/save/psp</code></strong>, and the cheats (CWCheat <code>.ini</code>, one per game ID) in <strong><code>~/cheats/psp</code></strong>: FliperOS links them into the memory stick at each start.</li>
+<li><strong>Video.</strong> The PSP is 480x272, wider than 4:3 and with more lines than a 15 kHz mode at 60 Hz has: on the tube it opens at 640x240 with the picture stretched to the whole screen, like the other consoles, and at 640x480 on the other monitors; with no game, its game list at 640x480. The first time, FliperOS turns on full screen, the stretch and cheats; after that they are yours to change on its screen.</li>
+<li><strong>Keys.</strong> <strong>Esc</strong> (coin + button 1 on the panel) opens its pause menu; <strong>Exit</strong> there closes PPSSPP and the frontend comes back, as does coin + start.</li>
+<li><strong>Updates.</strong> Like Amiberry: a copy of the release in <code>~/.local/share/fliperos-ppsspp</code>, brought up to the newest release once a day (<code>ppsspp_update=0</code> in <code>/etc/fliperos/fliperos.conf</code> turns that off); its own updater stays off. FliperOS rewrites only the games folder and the "check for new versions" line of <code>ppsspp.ini</code> at each start.</li>
 </ul>
 <h2 id="More-emulators-how-it-works">How it works</h2>
 <ul>
@@ -38992,7 +39119,7 @@ tools/publish-changed-packages.sh --run --bump NAME…    # rebuilds the named o
 </ul>
 <p>After the push, an update has to carry the new list to the machines: see <a href="#Publishing-updates">Publishing updates</a> and <a href="#Making-a-release">Making a release</a>.</p>
 <h2 id="Packages-optional-packages">Optional packages</h2>
-<p>A recipe with <code>PKG_OPTIONAL=1</code> (<code>fliperos-hbgroovymame</code>: HBMAME with Switchres, which takes hours to compile; <code>fliperos-odin</code>: the Sega Hikaru and Gaelco 3D emulator; <code>fliperos-xemu-chihiro</code>: xemu with the Sega Chihiro board; <code>fliperos-neogeo-launcher</code>: the official Neo Geo Launcher AppImage, downloaded rather than compiled, which then updates itself from its own releases; <code>fliperos-cps2recomp</code>: the official CPS-2 Recomp release, its games already recompiled by the project, which updates itself the same way; <code>fliperos-copperline</code> and <code>fliperos-amiberry</code>: the official Copperline and Amiberry AppImages (Amiga), also updated from their own releases; <code>fliperos-anybor</code>: the AnyBOR core, which opens OpenBOR paks in RetroArch) is <strong>not in the ISO</strong> and not built on the cabinet: it is compiled and published like the others (<code>tools/publish-changed-packages.sh</code> builds it, and it enters <code>updates/packages.list</code> as <code>installed</code>, so no cabinet gets it by itself), and the cabinet downloads the finished <code>.deb</code>. <code>bash packaging/build-deb.sh --list-optional</code> lists them, and the Release workflow leaves them out of the image's repository.</p>
+<p>A recipe with <code>PKG_OPTIONAL=1</code> (<code>fliperos-hbgroovymame</code>: HBMAME with Switchres, which takes hours to compile; <code>fliperos-odin</code>: the Sega Hikaru and Gaelco 3D emulator; <code>fliperos-xemu-chihiro</code>: xemu with the Sega Chihiro board; <code>fliperos-neogeo-launcher</code>: the official Neo Geo Launcher AppImage, downloaded rather than compiled, which then updates itself from its own releases; <code>fliperos-cps2recomp</code>: the official CPS-2 Recomp release, its games already recompiled by the project, which updates itself the same way; <code>fliperos-copperline</code> and <code>fliperos-amiberry</code>: the official Copperline and Amiberry AppImages (Amiga), also updated from their own releases; <code>fliperos-ppsspp</code>: the official PPSSPP AppImage (PSP), updated the same way; <code>fliperos-anybor</code>: the AnyBOR core, which opens OpenBOR paks in RetroArch) is <strong>not in the ISO</strong> and not built on the cabinet: it is compiled and published like the others (<code>tools/publish-changed-packages.sh</code> builds it, and it enters <code>updates/packages.list</code> as <code>installed</code>, so no cabinet gets it by itself), and the cabinet downloads the finished <code>.deb</code>. <code>bash packaging/build-deb.sh --list-optional</code> lists them, and the Release workflow leaves them out of the image's repository.</p>
 <p>The Setup installs it when the person asks: <strong>Setup &gt; Games &gt; Emulators &amp; Games</strong>, or the frontend, when a game of its folder is opened and the program is missing (<code>config/fliperos-emulators install NAME</code>, kind <code>package</code>: it reads the row of the list, downloads the file from the <code>packages</code> release, checks the sha256 and installs it with <code>apt-get</code>). From then on the cabinet has the package, and the updates raise its version like any other.</p>
 <h2 id="Packages-programs-built-on-demand">Programs built on demand</h2>
 <p>A recipe with <code>PKG_ON_DEMAND=1</code> is not in the ISO and not in the list: the Setup builds the program on the cabinet when someone chooses it (<code>config/fliperos-frontend-build</code>). EmulationStation (ES-DE) and Pegasus are like that. Their <code>.deb</code> is still kept on the release as a copy.</p>

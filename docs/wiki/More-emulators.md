@@ -152,6 +152,16 @@ Tested on the cabinet (Core i7-870, Radeon R7 240, 15 kHz tube) with Metal Slug:
 - **Its games in the FliperOS frontend.** They are inside the disk image and open from AmigaVision's own launcher: AmigaVision is one game in the Amiga list, not a list of its games.
 - **Video and keys.** As the emulator's: 640x288 at 49.92 Hz on the tube, in the 4:3 screen that fills the glass. In Copperline, FliperOS replaces the package's integer scaling, crop and scanlines with the same picture as its games (above). AmigaVision boots straight into its launcher; the pad's Menu button held closes it (in Copperline also Alt+Q; F12 opens Amiberry's menu, Alt+E Copperline's).
 
+## PPSSPP (PlayStation Portable)
+
+[PPSSPP](https://www.ppsspp.org) (by Henrik Rydgård, GPL-2.0) is the PlayStation Portable emulator. Its games go in **`~/roms/psp`**: UMD images (`.iso`, `.cso`, `.chd`), PSN games and homebrew (`.pbp`, also a game folder with its `EBOOT.PBP`; `.elf`). It needs **no BIOS**: the PSP system is rewritten inside it.
+
+- **It installs itself.** Like Amiberry: when the first game of `~/roms/psp` opens in the frontend, or by hand in **Setup > Games > Emulators & Games > PPSSPP**. It is the Sony PSP system in every frontend, and the PSP of the Batocera filesystem.
+- **Folders.** Its memory stick is `~/.config/ppsspp` (with its settings, `PSP/SYSTEM/ppsspp.ini`). What the games save (`SAVEDATA`) and the save states (`PPSSPP_STATE`) are in **`~/save/psp`**, and the cheats (CWCheat `.ini`, one per game ID) in **`~/cheats/psp`**: FliperOS links them into the memory stick at each start.
+- **Video.** The PSP is 480x272, wider than 4:3 and with more lines than a 15 kHz mode at 60 Hz has: on the tube it opens at 640x240 with the picture stretched to the whole screen, like the other consoles, and at 640x480 on the other monitors; with no game, its game list at 640x480. The first time, FliperOS turns on full screen, the stretch and cheats; after that they are yours to change on its screen.
+- **Keys.** **Esc** (coin + button 1 on the panel) opens its pause menu; **Exit** there closes PPSSPP and the frontend comes back, as does coin + start.
+- **Updates.** Like Amiberry: a copy of the release in `~/.local/share/fliperos-ppsspp`, brought up to the newest release once a day (`ppsspp_update=0` in `/etc/fliperos/fliperos.conf` turns that off); its own updater stays off. FliperOS rewrites only the games folder and the "check for new versions" line of `ppsspp.ini` at each start.
+
 ## How it works
 
 - **DuckStation** is unpacked in `/opt/duckstation` (`config/fliperos-duckstation`); a `~/roms/duckstation` or `~/roms/psx` from before moves to `~/roms/ps1`, with its art. Its settings are `[Cheevos]`, `AspectRatio` and the BIOS path in its `settings.ini`, written at each launch by `fliperos-x11-run`; `-batch` closes it with the game.

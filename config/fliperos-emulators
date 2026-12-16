@@ -18,7 +18,7 @@
 #                                              para ~/config-backup/NOME-DATA)
 #
 # tipo: image (compilado na imagem: nao se instala depois), package (um .deb
-# pronto, fora da imagem: o hbgroovymame, o odin, o xemu-chihiro, o neogeo-launcher, o cps2recomp, o copperline e o amiberry; baixado do release
+# pronto, fora da imagem: o hbgroovymame, o odin, o xemu-chihiro, o neogeo-launcher, o cps2recomp, o copperline, o amiberry e o ppsspp; baixado do release
 # "packages" pela updates/packages.list), fetch (baixado do
 # site de quem o faz: o Fightcade, config/fliperos-fightcade, e o DuckStation,
 # config/fliperos-duckstation) e source (um jogo convertido: config/
@@ -40,6 +40,7 @@ ngl=${FLIPEROS_NGL:-$root/usr/local/bin/fliperos-neogeo-launcher}
 cps2=${FLIPEROS_CPS2:-$root/usr/local/bin/fliperos-cps2recomp}
 copperline=${FLIPEROS_COPPERLINE:-$root/usr/local/bin/fliperos-copperline}
 amiberry=${FLIPEROS_AMIBERRY:-$root/usr/local/bin/fliperos-amiberry}
+ppsspp=${FLIPEROS_PPSSPP:-$root/usr/local/bin/fliperos-ppsspp}
 
 # nome|tipo|o arquivo que diz que esta instalado|descricao. Os caminhos sao
 # os do TryExec de config/applications: o que o menu do desktop mostra.
@@ -54,6 +55,7 @@ neogeo-launcher|package|$root/usr/local/bin/neogeo-launcher|Neo Geo Launcher (Ne
 cps2recomp|package|$root/usr/local/bin/cps2recomp|CPS-2 Recomp (Capcom CPS-2 and CPS-1, recompiled)
 copperline|package|$root/usr/local/bin/copperline|Copperline (Commodore Amiga, CD32 and CDTV)
 amiberry|package|$root/usr/local/bin/amiberry|Amiberry (Commodore Amiga, CD32 and CDTV)
+ppsspp|package|$root/usr/local/bin/ppsspp|PPSSPP (Sony PlayStation Portable)
 anybor|package|$root/opt/fliperos/retroarch/cores/anybor_libretro.so|AnyBOR (OpenBOR core for RetroArch)
 flycast|image|$root/usr/local/bin/flycast|Flycast (Dreamcast, Naomi, Atomiswave)
 pcsx2|image|$root/usr/local/bin/pcsx2|PCSX2 (PlayStation 2)
@@ -105,6 +107,7 @@ own_copy() {
     cps2recomp) cmd=$cps2 ;;
     copperline) cmd=$copperline ;;
     amiberry) cmd=$amiberry ;;
+    ppsspp) cmd=$ppsspp ;;
     *) return 1 ;;
   esac
   [[ -x $cmd ]] && printf '%s\n' "$cmd"
@@ -180,7 +183,7 @@ emulator_latest() {
     duckstation) remote_head https://github.com/stenzek/duckstation refs/tags/latest ;;
     # O ultimo release do projeto (sai quase todo dia): o install o traz para a copia
     # que roda, sem esperar um pacote novo do FliperOS.
-    neogeo-launcher | cps2recomp | copperline | amiberry)
+    neogeo-launcher | cps2recomp | copperline | amiberry | ppsspp)
       local cmd
       cmd=$(own_copy "$name") && timeout "$((net_timeout * 4))" "$cmd" latest 2> /dev/null
       ;;
@@ -446,6 +449,7 @@ restore_paths() {
     cps2recomp) printf '%s\n' '.local/share/CPS-2 Recomp' ;;
     copperline) printf '%s\n' .local/share/copperline ;;
     amiberry) printf '%s\n' .config/amiberry ;;
+    ppsspp) printf '%s\n' .config/ppsspp ;;
   esac
 }
 

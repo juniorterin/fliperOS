@@ -207,6 +207,10 @@ ln -sfn /usr/local/bin/fliperos-copperline "$root/opt/fliperos/bin/fliperos-copp
 # comando vem com o sistema e o programa so com o pacote; o AmigaVision roda num dos dois.
 install -Dm755 "$src/config/fliperos-amiberry" "$root/usr/local/bin/fliperos-amiberry"
 ln -sfn /usr/local/bin/fliperos-amiberry "$root/opt/fliperos/bin/fliperos-amiberry"
+# PPSSPP (PSP, pacote opcional fliperos-ppsspp, o AppImage oficial): como o Amiberry, o
+# comando vem com o sistema e o programa so com o pacote.
+install -Dm755 "$src/config/fliperos-ppsspp" "$root/usr/local/bin/fliperos-ppsspp"
+ln -sfn /usr/local/bin/fliperos-ppsspp "$root/opt/fliperos/bin/fliperos-ppsspp"
 # Os dois supoem pixel quadrado: no tubo, rodam numa tela 4:3 virtual (o 4:3 so nas
 # linhas que o vidro mostra).
 install -Dm755 "$src/config/fliperos-crt43" "$root/usr/local/bin/fliperos-crt43"

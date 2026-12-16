@@ -20,6 +20,7 @@ QMamehook has no icon of its own and keeps its initial.
 | `cps2recomp.png` | CPS-2 Recomp, `icon.png` of the github.com/tmcleroy/cps2recomp release (GPL-3.0), 64x64; the frontend item and the Emulators & Games item |
 | `copperline.png` | Copperline, the icon inside the github.com/LinuxJedi/Copperline AppImage (GPL-3.0), 64x64; the Emulators & Games item |
 | `amiberry.png` | Amiberry, the 64x64 icon inside the github.com/BlitterStudio/amiberry AppImage (GPL-3.0); the Emulators & Games item |
+| `ppsspp.png` | PPSSPP, the icon inside the github.com/hrydgard/ppsspp AppImage (GPL-2.0), scaled to 64x64; the Emulators & Games item |
 | `amigavision.png` | AmigaVision, `build/windows/assets/AmigaVision.ico` of github.com/amigavision/AmigaVision, 64x64; the AmigaVision item |
 | `batocera.png` | Batocera, the avatar of its GitHub organization (github.com/batocera-linux), the joystick on the gradient triangle; the item and the card of the Batocera filesystem (Setup > Games > Folders > External storage) |
 
