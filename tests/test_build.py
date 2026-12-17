@@ -27949,7 +27949,7 @@ class OnDemandFrontendTests(unittest.TestCase):
         return run.stdout.split()
 
     def test_the_iso_repository_keeps_only_the_recipes_that_are_not_on_demand(self):
-        iso = ('fliperos-attractplus', 'fliperos-dolphin', 'fliperos-flycast', 'fliperos-groovymame', 'fliperos-gum',
+        iso = ('fliperos-attractplus', 'fliperos-dolphin', 'fliperos-fbneo-ggpo', 'fliperos-flycast', 'fliperos-groovymame', 'fliperos-gum',
                'fliperos-keisho', 'fliperos-openbor', 'fliperos-pcsx2', 'fliperos-rahasher', 'fliperos-retroarch',
                'fliperos-sdl2-kms')
         self.assertEqual(self.list_recipes('--list-iso'), list(iso))
@@ -28175,7 +28175,49 @@ class PackagingTests(unittest.TestCase):
         for recipe in self.recipe_files():
             name = recipe.stem[len('fliperos-'):]
             self.assertTrue(recipe.stem in table or name in emulators
-                            or recipe.stem in ('fliperos-sdl2-kms', 'fliperos-gum', 'fliperos-rahasher'), recipe.stem)
+                            or recipe.stem in ('fliperos-sdl2-kms', 'fliperos-gum', 'fliperos-rahasher',
+                                               # o FBNeo das partidas online, fora do Setup > Emulators &
+                                               # Games: um build mais novo num gabinete so quebraria a party
+                                               'fliperos-fbneo-ggpo'), recipe.stem)
+
+    def test_fbneo_ggpo_is_pinned_with_flycasts_ggpo_and_the_isos_switchres(self):
+        # O FBNeo das partidas online: o GGPO e o do Flycast do sistema (com os
+        # patches de rede dele) e a libswitchres a da ISO, estatica.
+        recipe = (self.RECIPES / 'fliperos-fbneo-ggpo.sh').read_text()
+        flycast = (self.RECIPES / 'fliperos-flycast.sh').read_text()
+        pin = lambda text, var: re.search(r'^%s="([^"]+)"' % var, text, re.M).group(1)
+        self.assertEqual(pin(recipe, 'FBNEO_GGPO_FLYCAST'), pin(flycast, 'FLYCAST_COMMIT'))
+        self.assertEqual(pin(recipe, 'FBNEO_SWITCHRES_TAG'), pin(MKISO, 'SWITCHRES_TAG'))
+        self.assertRegex(pin(recipe, 'FBNEO_COMMIT'), r'^[0-9a-f]{40}$')
+        self.assertIn("git -C \"$fc\" apply --include='core/deps/ggpo/*' \"$patch\" || return 1", recipe)
+        self.assertIn('INCLUDE_SWITCHRES=1', recipe)
+        self.assertIn('fliperos-fbneo-ggpo', MKISO)
+        patches = sorted((ROOT / 'packaging/patches/fbneo').glob('*.patch'))
+        self.assertEqual([p.name for p in patches], ['0001-ggpo-rollback.patch', '0002-switchres-2.2.patch'])
+        for patch in patches:
+            self.assertNotIn(b'\r', patch.read_bytes(), patch.name)
+        glue = patches[0].read_text()
+        # O que o Fightcade faz em cima do GGPO, e o clock original.
+        for text in ('nBurnCPUSpeedAdjust = 0x0100;', 'bForce60Hz = false;', 'EnableHiscores = 0;',
+                     'bCheatsAllowed = false;', 'v[socd[0]] = v[socd[1]] = 0;', 'v[socd[3]] = 0;',
+                     'n.find("service")', 'n.find("diag")', 'n.find("tilt")', 'n.find("volume")',
+                     # o estado de net play do FBNeo (o EEPROM do CPS2) e a soma de verdade
+                     'ACB_FULLSCAN | ACB_NET_OPT', 'fnv(scratch.data(), scratch.size())',
+                     # todo quadro desenhado, tambem os refeitos
+                     'pBurnDraw = pVidImage;', 'if (ggpoFrame) bDraw = 1;',
+                     # o log que o felink.net_summary le e o estado da conexao para a OSD
+                     'logLine("f %d %.2f %.2f %d %d\\n"', 'logLine("frame %d sum %08x\\n"',
+                     'the party ended at frame', 'fliperos-net-state.json',
+                     'ggpo_set_disconnect_timeout(session, 5000);', 'ggpo_set_disconnect_notify_start(session, 750);'):
+            self.assertIn(text, glue, text)
+        # Na party nao ha NVRAM salva, avancar, estados, pausa nem menu.
+        for text in ('if (!GGPONetWanted())\n+#endif\n \tStatedAuto(0);', 'if (!GGPONetWanted())\n+#endif\n \tStatedAuto(1);',
+                     'SDLK_F9 ||', 'if (GGPONetActive()) break;'):
+            self.assertIn(text, glue, text)
+        switchres = patches[1].read_text()
+        self.assertIn('sr_init_disp("auto", sdlWindow);', switchres)
+        self.assertIn('getenv("FBNEO_SR_SIZE")', switchres)
+        self.assertIn('double rr = nBurnFPS / 100.0;', switchres)
 
     def test_attractplus_patches_apply_on_linux_and_keep_the_kernel_joystick_order(self):
         # patch -p1 no container: um patch em CRLF nao se aplica.

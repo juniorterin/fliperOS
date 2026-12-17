@@ -1,0 +1,62 @@
+diff --git a/src/intf/video/sdl/vid_sdl2.cpp b/src/intf/video/sdl/vid_sdl2.cpp
+index 80cab01..6c09302 100644
+--- a/src/intf/video/sdl/vid_sdl2.cpp
++++ b/src/intf/video/sdl/vid_sdl2.cpp
+@@ -18,6 +18,9 @@ extern SDL_Window* sdlWindow;
+ SDL_Renderer* sdlRenderer = NULL;
+ static SDL_Texture* sdlTexture = NULL;
+ static int  nRotateGame = 0;
++#ifdef INCLUDE_SWITCHRES
++static int  nSrFlags = 0;
++#endif
+ static bool bFlipped = false;
+ static SDL_Rect dstrect;
+ static char Windowtitle[512];
+@@ -163,7 +166,7 @@ static int Init()
+ 		display_w = nVidImageWidth;
+ 		display_h = nVidImageHeight;
+ 		sr_init();
+-		if (nRotateGame) sr_set_rotation(1);
++		nSrFlags = nRotateGame ? SR_MODE_ROTATED : 0;
+ #else
+ 		if (nRotateGame) {
+ 			display_w = nVidImageHeight * GameAspectX / GameAspectY;
+@@ -195,14 +198,6 @@ static int Init()
+ 	printf("Game resolution: %dx%d@%f\n", nVidImageWidth, nVidImageHeight, nBurnFPS/100.0);
+ #endif
+ 
+-#ifdef INCLUDE_SWITCHRES
+-	sr_mode srm;
+-	unsigned char interlace = 0; // FBN doesn't handle interlace yet, force it to disabled
+-	double rr = nBurnFPS / 100.0;
+-	sr_init_disp();
+-	sr_add_mode(display_w, display_h, rr, interlace, &srm);
+-	sr_switch_to_mode(display_w, display_h, rr, interlace, &srm);
+-#endif
+ 
+ 	if (nRotateGame)
+ 	{
+@@ -235,6 +230,23 @@ static int Init()
+ 		return 1;
+ 	}
+ 
++#ifdef INCLUDE_SWITCHRES
++	{
++		int sw = display_w, sh = display_h, mw, mh;
++		const char* size = getenv("FBNEO_SR_SIZE");
++		if (size && sscanf(size, "%dx%d", &mw, &mh) == 2 && mw > 0 && mh > 0) {
++			sw = nRotateGame ? mh : mw;
++			sh = nRotateGame ? mw : mh;
++		}
++		double rr = nBurnFPS / 100.0;
++		sr_mode srm;
++		sr_init_disp("auto", sdlWindow);
++		sr_add_mode(sw, sh, rr, nSrFlags, &srm);
++		sr_switch_to_mode(sw, sh, rr, nSrFlags, &srm);
++		printf("switchres: %dx%d@%.6f%s\n", sw, sh, rr, nRotateGame ? " rotated" : "");
++	}
++#endif
++
+ 	Uint32 renderflags = SDL_RENDERER_ACCELERATED;
+ 
+ 	if (vsync)

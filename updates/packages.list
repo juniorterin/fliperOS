@@ -4,6 +4,7 @@
 # Nao edite a mao: tools/publish-packages.sh a refaz.
 fliperos-attractplus	3.2.3-1fliperos4	2e5a505d24b3370c0e022eb0869b9d5a7a5564c0f629323f922aec4e105b8411	always
 fliperos-dolphin	2609b-1fliperos1	7169c69c94f339012e0f6fa6a9c2481a8eae976bb6d7645046e3ef2a3f7ff799	always
+fliperos-fbneo-ggpo	1.0.0.3.20261217-1fliperos1	e7e2b2f710947407449182f05ca107af61b11ee2330cb654ca185138525bee00	installed
 fliperos-flycast	2.7.20261031-1fliperos5	4c8a49394ee5289d53b7dfccd54e8cf6788d3c3ad353b74cea29232c34378816	always
 fliperos-groovymame	0.289.222f-1fliperos6	543d29e8058835914c29a2773d93fd495a913724b8783d1c37f2a0b3babba9e2	installed
 fliperos-gum	2.0.2-1fliperos1	08ba3979e96bf2b22b5383f2e23ba9be91ddfe45851e72d27cbb53074bcdd938	installed

@@ -1,0 +1,951 @@
+diff --git a/makefile.sdl2 b/makefile.sdl2
+index 8edd436..7e950e0 100644
+--- a/makefile.sdl2
++++ b/makefile.sdl2
+@@ -83,6 +83,10 @@ depobj	+=	un7z.o \
+ 			Delta.o LzFindOpt.o LzmaDec.o Lzma2Dec.o MtDec.o Ppmd7.o Ppmd7Dec.o Ppmd7aDec.o Sha256.o Sha1Opt.o Sha256Opt.o Threads.o Xxh64.o Xz.o XzCrc64.o XzCrc64Opt.o XzDec.o ZstdDec.o
+ endif
+ 
++ifdef GGPO_LIB
++depobj	+=	ggpo_sdl.o
++endif
++
+ autobj += $(depobj)
+ 
+ 
+@@ -113,6 +117,11 @@ incdir += `pkg-config --cflags switchres`
+ lib += `pkg-config --libs switchres`
+ endif
+ 
++ifdef GGPO_LIB
++incdir += -I$(GGPO_INC) -DFLIPEROS_GGPO
++lib += $(GGPO_LIB)
++endif
++
+ autdep	= $(depobj:.o=.d)
+ drvdep	= $(drvsrc:.o=.d)
+ 
+diff --git a/src/burner/sdl/ggpo_sdl.cpp b/src/burner/sdl/ggpo_sdl.cpp
+new file mode 100755
+index 0000000..33da23c
+--- /dev/null
++++ b/src/burner/sdl/ggpo_sdl.cpp
+@@ -0,0 +1,748 @@
++// FliperOS: GGPO rollback net play for the SDL2 burner.
++//
++// One machine is one player (the FliperOS Matchmaker: each cabinet plays
++// with the controls it has as P1). Every frame each machine sends its P1
++// controls; GGPO gives back every machine's, and they go to P1..Pn of the
++// game. What Fightcade's FBNeo does on top of GGPO (fbn_ggpo.cpp,
++// fbn_network.cpp), done here in the open:
++// - the DIP switches of the host (machine 1) go with its input and every
++//   machine applies them; the game resets on the first frame, so the boot
++//   reads the same switches everywhere;
++// - Reset, Service, Test, Diagnostic, Tilt and Volume never reach the game;
++// - SOCD: left+right is neutral, up+down is up, before the input leaves;
++// - the original clock: CPU at 100%, the driver's own refresh, no run-ahead,
++//   no hiscore, no cheats, no saved NVRAM (every machine starts from the
++//   factory memory).
++// The session checks at the start (GGPO verification) that every machine has
++// the same FBNeo, the same set (the CRC of every ROM) and the same input size.
++//
++// The GGPO library is Flycast's (with FliperOS's patches: ggpo_poll_network
++// every millisecond from its own thread, so inputs and acks never wait for a
++// frame). The network log (--ggpo-log) is in the format of the GroovyMAME
++// party log that FliperOS reads (felink.net_summary): a line per frame, the
++// state sums every 60 confirmed frames for FairPlay, and a summary at the end.
++
++#include "burner.h"
++#include "ggpo_sdl.h"
++#include "ggponet.h"
++
++#include <atomic>
++#include <chrono>
++#include <ctype.h>
++#include <mutex>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <string>
++#include <thread>
++#include <time.h>
++#include <vector>
++
++namespace {
++
++constexpr int MAX_MACHINES = GGPO_MAX_PLAYERS;
++constexpr int SUM_EVERY = 60;          // a state sum in the log every so many frames
++constexpr int SUM_LAG = 10;            // ...once the frame can no longer be rolled back (window 8)
++constexpr int SUM_RING = 64;
++constexpr int BARRIER_MS = 50;         // longest wait for the others at the prediction limit, per frame
++// The whole state, as FBNeo's net play wants it: ACB_NET_OPT adds what a
++// rollback needs and a save state does not (the EEPROM contents: without
++// them CPS2 desyncs at the first EEPROM write) and leaves out what it never
++// changes (CPS3's sprite ROM).
++constexpr INT32 SCAN_FLAGS = ACB_FULLSCAN | ACB_NET_OPT;
++
++// The command line.
++bool wanted;
++int localPort = 7000;
++int me = 1;                            // this machine's place (1..n): the player it plays
++int delayFrames = 0;
++int synctestFrames = 0;                // --ggpo-synctest N: one machine, every frame rolled back N
++std::vector<std::string> peerIp;       // every machine, in order (this one's entry is not used)
++std::vector<int> peerPort;
++std::string logPath;
++std::string partyConfig;
++
++// The session.
++GGPOSession* session;
++std::recursive_mutex ggpoMutex;
++std::thread netThread;
++std::atomic<bool> netRunning;
++std::atomic<bool> quitNow;
++bool inRollback;
++bool running;
++GGPOPlayerHandle localHandle = GGPO_INVALID_HANDLE;
++std::vector<GGPOPlayerHandle> remoteHandles;
++int machines = 2;
++int netFrame;                          // the frame GGPO is on (the state saved for frame F is the one before running it)
++int skipFrames;                        // time sync: frames this machine waits
++
++// The input map.
++struct Field { int index; bool analog; std::string suffix; };
++std::vector<Field> playerFields[MAX_MACHINES + 4];   // P1..P8 of the game, by the "Pn " of the name
++std::vector<int> playerTarget[MAX_MACHINES + 4];     // for each P1 field, the index of the same one in Pn (-1: none)
++std::vector<Field> hostFields;         // DIP switches and inputs of no player: the host's values
++std::vector<int> blocked;              // Reset, Service, Test, Diagnostic, Tilt, Volume
++int resetIndex = -1;
++int playerBytes, inputSize;
++int socd[4] = { -1, -1, -1, -1 };      // the P1 fields Left, Right, Up, Down
++
++// The state buffers.
++std::vector<UINT8> scratch;
++size_t readPos;
++const UINT8* readBuf;
++size_t readLen;
++bool readShort;
++struct StateHead { UINT32 magic; INT32 frame; UINT32 currentFrame; UINT32 sum; };
++struct Sum { int frame; UINT32 sum; };
++Sum sums[SUM_RING];
++
++// The log.
++FILE* logFile;
++double lastFrameMs, waitedMs, waitedTotal;
++int framesRun, rollbacks, resimFrames, deepest, syncFrames;
++
++double nowMs()
++{
++	return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
++}
++
++void writeNetState(const char* state)
++{
++	const char* run = getenv("XDG_RUNTIME_DIR");
++	std::string path = std::string(run && *run ? run : "/tmp") + "/fliperos-net-state.json";
++	std::string tmp = path + ".tmp";
++	FILE* f = fopen(tmp.c_str(), "w");
++	if (f == NULL) return;
++	fprintf(f, "{\"state\": \"%s\", \"at\": %ld}\n", state, (long)time(NULL));
++	fclose(f);
++	rename(tmp.c_str(), path.c_str());
++}
++
++void logLine(const char* fmt, ...)
++{
++	if (logFile == NULL) return;
++	va_list ap;
++	va_start(ap, fmt);
++	vfprintf(logFile, fmt, ap);
++	va_end(ap);
++	fflush(logFile);
++}
++
++UINT32 fnv(const UINT8* p, size_t n)
++{
++	UINT32 h = 2166136261u;
++	for (size_t i = 0; i < n; i++) {
++		h ^= p[i];
++		h *= 16777619u;
++	}
++	return h;
++}
++
++std::string lower(const char* s)
++{
++	std::string out(s ? s : "");
++	for (auto& c : out) c = (char)tolower((unsigned char)c);
++	return out;
++}
++
++// By the input's info, FBNeo's own mapping name ("p2 fire 1", "p1 left";
++// the shown names vary: Galaga's P2 is "Left (Cocktail)"):
++// "p2 fire 1" -> 2, "fire 1"; 0 for an input of no player.
++int playerOf(const struct BurnInputInfo& bii, std::string& suffix)
++{
++	const char* info = bii.szInfo && *bii.szInfo ? bii.szInfo : bii.szName;
++	if (info && (info[0] == 'P' || info[0] == 'p') && info[1] >= '1' && info[1] <= '8' && info[2] == ' ') {
++		suffix = lower(info + 3);
++		return info[1] - '0';
++	}
++	suffix = lower(info);
++	return 0;
++}
++
++bool isBlocked(const std::string& n)
++{
++	return n.find("reset") != std::string::npos || n.find("service") != std::string::npos
++		|| n.find("test") != std::string::npos || n.find("diag") != std::string::npos
++		|| n.find("tilt") != std::string::npos
++		|| n.find("volume") != std::string::npos;      // CPS2: the volume is not in the state and the game reads it
++}
++
++void buildInputMap()
++{
++	for (auto& v : playerFields) v.clear();
++	for (auto& v : playerTarget) v.clear();
++	hostFields.clear();
++	blocked.clear();
++	resetIndex = -1;
++	for (UINT32 i = 0; i < nGameInpCount; i++) {
++		struct BurnInputInfo bii;
++		memset(&bii, 0, sizeof(bii));
++		if (BurnDrvGetInputInfo(&bii, i)) break;
++		if (GameInp[i].Input.pVal == NULL) continue;
++		std::string suffix;
++		int p = playerOf(bii, suffix);
++		std::string low = lower(bii.szName) + " " + lower(bii.szInfo);
++		bool analog = (bii.nType & BIT_GROUP_ANALOG) != 0 && bii.nType != BIT_DIPSWITCH;
++		if (bii.nType == BIT_DIPSWITCH) {
++			hostFields.push_back({ (int)i, false, suffix });
++		} else if (bii.nType & BIT_GROUP_CONSTANT) {
++			continue;
++		} else if (isBlocked(low)) {
++			if (low.find("reset") != std::string::npos && p == 0) resetIndex = i;
++			blocked.push_back(i);
++		} else if (p >= 1 && p <= MAX_MACHINES + 4) {
++			playerFields[p - 1].push_back({ (int)i, analog, suffix });
++		} else {
++			hostFields.push_back({ (int)i, analog, suffix });
++		}
++	}
++	// For each player, where each P1 field goes (same name after "Pn ").
++	for (int p = 0; p < MAX_MACHINES + 4; p++) {
++		for (const Field& f : playerFields[0]) {
++			int to = -1;
++			for (const Field& g : playerFields[p])
++				if (g.suffix == f.suffix && g.analog == f.analog) { to = g.index; break; }
++			playerTarget[p].push_back(to);
++		}
++	}
++	playerBytes = 0;
++	for (int k = 0; k < (int)playerFields[0].size(); k++) {
++		const Field& f = playerFields[0][k];
++		playerBytes += f.analog ? 2 : 1;
++		std::string s = lower(f.suffix.c_str());
++		if (s == "left") socd[0] = k;
++		else if (s == "right") socd[1] = k;
++		else if (s == "up") socd[2] = k;
++		else if (s == "down") socd[3] = k;
++	}
++	int hostBytes = 0;
++	for (const Field& f : hostFields) hostBytes += f.analog ? 2 : 1;
++	inputSize = playerBytes + hostBytes;
++	if (inputSize < 1) inputSize = 1;
++}
++
++UINT16 readValue(int index, bool analog)
++{
++	struct GameInp* pgi = &GameInp[index];
++	return analog ? *pgi->Input.pShortVal : *pgi->Input.pVal;
++}
++
++void writeValue(int index, bool analog, UINT16 v)
++{
++	struct GameInp* pgi = &GameInp[index];
++	if (analog) *pgi->Input.pShortVal = v;
++	else *pgi->Input.pVal = (UINT8)v;
++}
++
++// This machine's controls (P1 as mapped here, after InputMake) into buf.
++void packLocal(UINT8* buf)
++{
++	std::vector<UINT16> v;
++	for (const Field& f : playerFields[0]) v.push_back(readValue(f.index, f.analog));
++	// Test rigs (FBNEO_GGPO_RANDOM=seed): random digital controls, a new set
++	// every 6 frames, so two machines with nobody at them still play.
++	static const char* rnd = getenv("FBNEO_GGPO_RANDOM");
++	static UINT32 seed = rnd ? (UINT32)atoi(rnd) * 2654435761u + me : 0;
++	static std::vector<UINT16> held;
++	if (rnd) {
++		if (held.size() != v.size() || netFrame % 6 == 0) {
++			held.assign(v.size(), 0);
++			for (size_t k = 0; k < v.size(); k++) {
++				seed = seed * 1103515245u + 12345u;
++				if (!playerFields[0][k].analog && ((seed >> 16) & 3) == 0) held[k] = 1;
++			}
++		}
++		for (size_t k = 0; k < v.size(); k++) if (!playerFields[0][k].analog) v[k] = held[k];
++	}
++	// SOCD: both sides is neutral, both up and down is up.
++	if (socd[0] >= 0 && socd[1] >= 0 && v[socd[0]] && v[socd[1]]) v[socd[0]] = v[socd[1]] = 0;
++	if (socd[2] >= 0 && socd[3] >= 0 && v[socd[2]] && v[socd[3]]) v[socd[3]] = 0;
++	int o = 0;
++	memset(buf, 0, inputSize);
++	for (size_t k = 0; k < v.size(); k++) {
++		if (playerFields[0][k].analog) { buf[o++] = v[k] & 0xff; buf[o++] = v[k] >> 8; }
++		else buf[o++] = (UINT8)v[k];
++	}
++	if (me == 1)
++		for (const Field& f : hostFields) {
++			UINT16 x = readValue(f.index, f.analog);
++			if (f.analog) { buf[o++] = x & 0xff; buf[o++] = x >> 8; }
++			else buf[o++] = (UINT8)x;
++		}
++}
++
++// Every machine's input to the game: machine k plays Pk; players without a
++// machine get nothing; the host's switches; Reset only on the first frame.
++void applyAll(const UINT8* all, int frame)
++{
++	for (int p = 0; p < MAX_MACHINES + 4; p++) {
++		const UINT8* in = p < machines ? all + p * inputSize : NULL;
++		int o = 0;
++		for (size_t k = 0; k < playerFields[0].size(); k++) {
++			bool analog = playerFields[0][k].analog;
++			UINT16 v = 0;
++			if (in) v = analog ? (UINT16)(in[o] | (in[o + 1] << 8)) : in[o];
++			o += analog ? 2 : 1;
++			int to = playerTarget[p][k];
++			if (to >= 0) writeValue(to, analog, in ? v : (analog ? readValue(to, true) : 0));
++		}
++	}
++	int o = playerBytes;
++	for (const Field& f : hostFields) {
++		UINT16 v = f.analog ? (UINT16)(all[o] | (all[o + 1] << 8)) : all[o];
++		o += f.analog ? 2 : 1;
++		writeValue(f.index, f.analog, v);
++	}
++	for (int i : blocked) writeValue(i, false, 0);
++	if (resetIndex >= 0 && frame == 0) writeValue(resetIndex, false, 1);
++}
++
++// ── State ──
++
++// FBNEO_GGPO_DUMP=dir: the state every 60 frames and where each area is in it, to find what differs.
++const char* dumpDir = getenv("FBNEO_GGPO_DUMP");
++std::string areaMap;
++
++INT32 __cdecl stateRead(struct BurnArea* pba)   // the game -> scratch
++{
++	const UINT8* p = (const UINT8*)pba->Data;
++	if (dumpDir) {
++		char line[160];
++		snprintf(line, sizeof(line), "%zu %u %s\n", scratch.size(), pba->nLen, pba->szName ? pba->szName : "?");
++		areaMap += line;
++	}
++	scratch.insert(scratch.end(), p, p + pba->nLen);
++	return 0;
++}
++
++void dumpState(int frame)
++{
++	char path[512];
++	snprintf(path, sizeof(path), "%s/%06d.bin", dumpDir, frame);
++	FILE* f = fopen(path, "wb");
++	if (f) { fwrite(scratch.data(), 1, scratch.size(), f); fclose(f); }
++	snprintf(path, sizeof(path), "%s/%06d.map", dumpDir, frame);
++	f = fopen(path, "w");
++	if (f) { fputs(areaMap.c_str(), f); fclose(f); }
++}
++
++INT32 __cdecl stateWrite(struct BurnArea* pba)  // the buffer -> the game
++{
++	if (readPos + pba->nLen > readLen) { readShort = true; return 0; }
++	memcpy(pba->Data, readBuf + readPos, pba->nLen);
++	readPos += pba->nLen;
++	return 0;
++}
++
++bool __cdecl cbSave(unsigned char** buffer, int* len, int* checksum, int frame)
++{
++	scratch.clear();
++	areaMap.clear();
++	BurnAcb = stateRead;
++	BurnAreaScan(SCAN_FLAGS | ACB_READ, NULL);
++	static int dumpEvery = getenv("FBNEO_GGPO_DUMP_EVERY") ? atoi(getenv("FBNEO_GGPO_DUMP_EVERY")) : SUM_EVERY;
++	if (dumpDir && dumpEvery > 0 && frame % dumpEvery == 0) dumpState(frame);
++	StateHead head = { 0x46424e47, frame, nCurrentFrame, fnv(scratch.data(), scratch.size()) };
++	*len = (int)(sizeof(head) + scratch.size());
++	*buffer = (unsigned char*)malloc(*len);
++	if (*buffer == NULL) { *len = 0; return false; }
++	memcpy(*buffer, &head, sizeof(head));
++	memcpy(*buffer + sizeof(head), scratch.data(), scratch.size());
++	*checksum = (int)head.sum;
++	sums[frame % SUM_RING] = { frame, head.sum };
++	return true;
++}
++
++bool __cdecl cbLoad(unsigned char* buffer, int len)
++{
++	StateHead head;
++	memcpy(&head, buffer, sizeof(head));
++	readBuf = buffer + sizeof(head);
++	readLen = len - sizeof(head);
++	readPos = 0;
++	readShort = false;
++	BurnAcb = stateWrite;
++	BurnAreaScan(SCAN_FLAGS | ACB_WRITE, NULL);
++	if (readShort) logLine("state of frame %d shorter than the game's\n", head.frame);
++	int back = netFrame - head.frame;
++	rollbacks++;
++	if (back > deepest) deepest = back;
++	netFrame = head.frame;
++	nCurrentFrame = head.currentFrame;
++	return true;
++}
++
++bool __cdecl cbLog(char*, unsigned char*, int)
++{
++	return true;
++}
++
++void __cdecl cbFree(void* buffer)
++{
++	free(buffer);
++}
++
++bool __cdecl cbBegin(const char*)
++{
++	return true;
++}
++
++// A frame again during a rollback: nothing seen or heard.
++bool __cdecl cbAdvance(int)
++{
++	std::vector<UINT8> all(inputSize * machines);
++	int disconnected = 0;
++	ggpo_synchronize_input(session, all.data(), (int)all.size(), &disconnected);
++	applyAll(all.data(), netFrame);
++	UINT8* draw = pBurnDraw;
++	INT16* sound = pBurnSoundOut;
++	// Drawn and with sound, into buffers nobody shows or plays: some drivers
++	// move state while drawing (Galaga's stars), so a frame run without the
++	// picture is not the same frame.
++	static std::vector<INT16> mute;
++	mute.resize(nBurnSoundLen * 2 + 64);
++	pBurnSoundOut = sound ? mute.data() : NULL;
++	pBurnDraw = pVidImage;
++	inRollback = true;
++	nCurrentFrame++;
++	BurnDrvFrame();
++	inRollback = false;
++	pBurnDraw = draw;
++	pBurnSoundOut = sound;
++	netFrame++;
++	resimFrames++;
++	ggpo_advance_frame(session);
++	return true;
++}
++
++bool __cdecl cbEvent(GGPOEvent* info)
++{
++	switch (info->code) {
++	case GGPO_EVENTCODE_RUNNING:
++		running = true;
++		writeNetState("ok");
++		logLine("running\n");
++		break;
++	case GGPO_EVENTCODE_CONNECTION_INTERRUPTED:
++		writeNetState("interrupted");
++		logLine("interrupted at frame %d\n", netFrame);
++		break;
++	case GGPO_EVENTCODE_CONNECTION_RESUMED:
++		writeNetState("resumed");
++		logLine("resumed at frame %d\n", netFrame);
++		break;
++	case GGPO_EVENTCODE_DISCONNECTED_FROM_PEER:
++		logLine("the party ended at frame %d (no answer from the other cabinet)\n", netFrame);
++		quitNow = true;
++		break;
++	case GGPO_EVENTCODE_TIMESYNC:
++		// The one ahead gives back a frame at a time (as Flycast does).
++		skipFrames++;
++		syncFrames++;
++		logLine("time sync at frame %d: 1 frames back (%d ahead)\n", netFrame, info->u.timesync.frames_ahead);
++		break;
++	default:
++		break;
++	}
++	return true;
++}
++
++void __cdecl cbMessage(unsigned char*, int)
++{
++}
++
++void networkLoop()
++{
++	while (netRunning) {
++		{
++			std::unique_lock<std::recursive_mutex> lock(ggpoMutex, std::try_to_lock);
++			if (lock.owns_lock() && session != NULL && !inRollback)
++				ggpo_poll_network(session);
++		}
++		std::this_thread::sleep_for(std::chrono::milliseconds(1));
++	}
++}
++
++int worstPing(int* lead)
++{
++	int ping = 0;
++	*lead = 0;
++	for (GGPOPlayerHandle h : remoteHandles) {
++		GGPONetworkStats st;
++		memset(&st, 0, sizeof(st));
++		if (ggpo_get_network_stats(session, h, &st) == GGPO_OK) {
++			if (st.network.ping > ping) ping = st.network.ping;
++			if (-st.timesync.local_frames_behind > *lead) *lead = -st.timesync.local_frames_behind;
++		}
++	}
++	return ping;
++}
++
++struct Verification {
++	char magic[8];
++	UINT32 burnVer, drvHash, romHash, dipHash, cpuSpeed, inputSize, machines;
++};
++
++// The switches as this machine starts (the Neo Geo BIOS among them, which
++// counts only at start): the Matchmaker gives every machine the host's, so a
++// difference here means they did not arrive and the party must not start.
++UINT32 dipHash()
++{
++	UINT32 h = 2166136261u;
++	for (UINT32 i = 0; i < nGameInpCount; i++) {
++		struct BurnInputInfo bii;
++		memset(&bii, 0, sizeof(bii));
++		if (BurnDrvGetInputInfo(&bii, i)) break;
++		if (bii.nType != BIT_DIPSWITCH || GameInp[i].Input.pVal == NULL) continue;
++		h = (h ^ *GameInp[i].Input.pVal) * 16777619u;
++	}
++	return h;
++}
++
++UINT32 romHash()
++{
++	UINT32 h = 2166136261u;
++	for (UINT32 i = 0; ; i++) {
++		struct BurnRomInfo ri;
++		memset(&ri, 0, sizeof(ri));
++		if (BurnDrvGetRomInfo(&ri, i)) break;
++		if (ri.nLen == 0) continue;
++		h = (h ^ ri.nCrc) * 16777619u;
++		h = (h ^ ri.nLen) * 16777619u;
++	}
++	return h;
++}
++
++bool splitPeer(const char* s, std::string& ip, int& port)
++{
++	const char* colon = strrchr(s, ':');
++	if (colon == NULL) { ip = s; port = 7000; return !ip.empty(); }
++	ip.assign(s, colon - s);
++	port = atoi(colon + 1);
++	return !ip.empty() && port > 0;
++}
++
++}  // namespace
++
++int GGPONetSwitch(int argc, char* argv[], int i)
++{
++	const char* a = argv[i];
++	bool more = i + 1 < argc;
++	if (strcmp(a, "--ggpo-port") == 0 && more) { localPort = atoi(argv[i + 1]); wanted = true; return 2; }
++	if (strcmp(a, "--ggpo-me") == 0 && more) { me = atoi(argv[i + 1]); return 2; }
++	if (strcmp(a, "--ggpo-delay") == 0 && more) { delayFrames = atoi(argv[i + 1]); return 2; }
++	if (strcmp(a, "--ggpo-log") == 0 && more) { logPath = argv[i + 1]; return 2; }
++	if (strcmp(a, "--ggpo-config") == 0 && more) {
++		// The party's own folder for the game's .ini (controls, the host's switches),
++		// so no saved NVRAM, hiscore or quick state of this machine comes in.
++		partyConfig = argv[i + 1];
++		if (!partyConfig.empty() && partyConfig.back() != '/') partyConfig += '/';
++		return 2;
++	}
++	if (strcmp(a, "--ggpo-synctest") == 0 && more) { synctestFrames = atoi(argv[i + 1]); wanted = true; return 2; }
++	if (strcmp(a, "--ggpo-peers") == 0 && more) {
++		// ip:port,ip:port,... every machine in order, this one included
++		peerIp.clear();
++		peerPort.clear();
++		std::string list = argv[i + 1];
++		size_t start = 0;
++		while (start <= list.size()) {
++			size_t comma = list.find(',', start);
++			std::string item = list.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
++			std::string ip;
++			int port;
++			if (!item.empty() && splitPeer(item.c_str(), ip, port)) { peerIp.push_back(ip); peerPort.push_back(port); }
++			if (comma == std::string::npos) break;
++			start = comma + 1;
++		}
++		wanted = true;
++		return 2;
++	}
++	return 0;
++}
++
++bool GGPONetWanted()
++{
++	return wanted;
++}
++
++void GGPONetForceSettings()
++{
++	if (!wanted) return;
++	nBurnCPUSpeedAdjust = 0x0100;      // the original clock
++	bForce60Hz = false;                // the driver's own refresh
++	bRunAhead = 0;
++	EnableHiscores = 0;                // the hiscore writes in the game's memory
++	bCheatsAllowed = false;
++	bDrvSaveAll = 0;
++	bAppDoFast = 0;
++	if (!partyConfig.empty()) snprintf(szAppEEPROMPath, MAX_PATH, "%s", partyConfig.c_str());
++}
++
++int GGPONetStart()
++{
++	if (!wanted) return 0;
++	GGPONetForceSettings();                     // again: nothing the game's own config set counts
++	buildInputMap();
++	machines = synctestFrames > 0 ? 1 : (int)peerIp.size();
++	if (synctestFrames == 0 && (machines < 2 || machines > MAX_MACHINES || me < 1 || me > machines)) {
++		fprintf(stderr, "ggpo: %d machines (2 to %d), this one %d\n", machines, MAX_MACHINES, me);
++		return 1;
++	}
++	if (!logPath.empty()) {
++		logFile = fopen(logPath.c_str(), "w");
++		if (logFile) setvbuf(logFile, NULL, _IOLBF, 0);
++	}
++	logLine("fbneo ggpo: game %s, me %d of %d, delay %d, %d ports, %d bytes of input\n",
++		BurnDrvGetTextA(DRV_NAME), me, machines, delayFrames, machines, inputSize);
++	logLine("rollback: window %d\n", GGPO_MAX_PREDICTION_FRAMES);
++	GGPOSessionCallbacks cb;
++	memset(&cb, 0, sizeof(cb));
++	cb.begin_game = cbBegin;
++	cb.save_game_state = cbSave;
++	cb.load_game_state = cbLoad;
++	cb.log_game_state = cbLog;
++	cb.free_buffer = cbFree;
++	cb.advance_frame = cbAdvance;
++	cb.on_event = cbEvent;
++	cb.on_message = cbMessage;
++	netFrame = 0;
++	GGPOErrorCode err;
++	if (synctestFrames > 0) {
++		err = ggpo_start_synctest(&session, &cb, (char*)BurnDrvGetTextA(DRV_NAME), 1, inputSize, synctestFrames);
++		if (err != GGPO_OK) { fprintf(stderr, "ggpo: synctest failed to start (%d)\n", err); return 1; }
++		GGPOPlayer local;
++		memset(&local, 0, sizeof(local));
++		local.size = sizeof(local);
++		local.type = GGPO_PLAYERTYPE_LOCAL;
++		local.player_num = 1;
++		ggpo_add_player(session, &local, &localHandle);
++		running = true;
++		return 0;
++	}
++	Verification v;
++	memset(&v, 0, sizeof(v));
++	memcpy(v.magic, "FBNGGPO1", 8);
++	v.burnVer = nBurnVer;
++	v.drvHash = fnv((const UINT8*)BurnDrvGetTextA(DRV_NAME), strlen(BurnDrvGetTextA(DRV_NAME)));
++	v.romHash = romHash();
++	InputMake(true);
++	v.dipHash = dipHash();
++	v.cpuSpeed = nBurnCPUSpeedAdjust;
++	v.inputSize = inputSize;
++	v.machines = machines;
++	err = ggpo_start_session(&session, &cb, BurnDrvGetTextA(DRV_NAME), machines, inputSize, localPort, &v, sizeof(v));
++	if (err != GGPO_OK) { fprintf(stderr, "ggpo: the session did not start (%d)\n", err); return 1; }
++	ggpo_set_disconnect_timeout(session, 5000);
++	ggpo_set_disconnect_notify_start(session, 750);
++	remoteHandles.clear();
++	for (int k = 0; k < machines; k++) {
++		GGPOPlayer p;
++		memset(&p, 0, sizeof(p));
++		p.size = sizeof(p);
++		p.player_num = k + 1;
++		GGPOPlayerHandle h;
++		if (k + 1 == me) {
++			p.type = GGPO_PLAYERTYPE_LOCAL;
++			err = ggpo_add_player(session, &p, &localHandle);
++		} else {
++			p.type = GGPO_PLAYERTYPE_REMOTE;
++			snprintf(p.u.remote.ip_address, sizeof(p.u.remote.ip_address), "%s", peerIp[k].c_str());
++			p.u.remote.port = (unsigned short)peerPort[k];
++			err = ggpo_add_player(session, &p, &h);
++			remoteHandles.push_back(h);
++		}
++		if (err != GGPO_OK) { fprintf(stderr, "ggpo: player %d not added (%d)\n", k + 1, err); return 1; }
++	}
++	ggpo_set_frame_delay(session, localHandle, delayFrames);
++	writeNetState("ok");
++	netRunning = true;
++	netThread = std::thread(networkLoop);
++	lastFrameMs = nowMs();
++	return 0;
++}
++
++void GGPONetStop()
++{
++	netRunning = false;
++	if (netThread.joinable()) netThread.join();
++	std::lock_guard<std::recursive_mutex> lock(ggpoMutex);
++	if (session == NULL) return;
++	ggpo_close_session(session);
++	session = NULL;
++	logLine("end: %d frames, %d ms waited, 0 resends\n", framesRun, (int)waitedTotal);
++	logLine("rollback: %d times back, %d frames again (deepest %d)\n", rollbacks, resimFrames, deepest);
++	logLine("time sync: %d frames given back\n", syncFrames);
++	if (logFile) { fclose(logFile); logFile = NULL; }
++	const char* run = getenv("XDG_RUNTIME_DIR");
++	std::string path = std::string(run && *run ? run : "/tmp") + "/fliperos-net-state.json";
++	remove(path.c_str());
++}
++
++bool GGPONetActive()
++{
++	return session != NULL;
++}
++
++bool GGPONetQuit()
++{
++	return quitNow;
++}
++
++int GGPONetFrameInputs()
++{
++	std::lock_guard<std::recursive_mutex> lock(ggpoMutex);
++	if (session == NULL || quitNow) return 0;
++	ggpo_idle(session, 0);                      // may roll back (cbLoad, cbAdvance)
++	if (quitNow) return 0;
++	if (skipFrames > 0) {
++		skipFrames--;
++		return 0;
++	}
++	InputMake(true);                            // this machine's controls, as mapped here
++	std::vector<UINT8> local(inputSize);
++	packLocal(local.data());
++	double t0 = nowMs();
++	GGPOErrorCode err;
++	for (;;) {
++		err = ggpo_add_local_input(session, localHandle, local.data(), inputSize);
++		if (err != GGPO_ERRORCODE_PREDICTION_THRESHOLD || nowMs() - t0 > BARRIER_MS) break;
++		std::this_thread::sleep_for(std::chrono::milliseconds(1));
++		ggpo_idle(session, 0);
++		if (quitNow) return 0;
++	}
++	waitedMs = nowMs() - t0;
++	if (err != GGPO_OK) return 0;               // not synchronized yet, or still at the limit
++	std::vector<UINT8> all(inputSize * machines);
++	int disconnected = 0;
++	if (ggpo_synchronize_input(session, all.data(), (int)all.size(), &disconnected) != GGPO_OK) return 0;
++	static const char* debug = getenv("FBNEO_GGPO_DEBUG");
++	if (debug && netFrame % 30 == 0) {
++		std::string hex;
++		char b[4];
++		for (UINT8 c : all) { snprintf(b, sizeof(b), "%02x", c); hex += b; }
++		hex += " local ";
++		for (UINT8 c : local) { snprintf(b, sizeof(b), "%02x", c); hex += b; }
++		logLine("input %d %s (%d fields, random %s)\n", netFrame, hex.c_str(), (int)playerFields[0].size(), getenv("FBNEO_GGPO_RANDOM") ? "on" : "off");
++	}
++	applyAll(all.data(), netFrame);
++	return 1;
++}
++
++void GGPONetFrameDone()
++{
++	std::lock_guard<std::recursive_mutex> lock(ggpoMutex);
++	if (session == NULL) return;
++	netFrame++;
++	framesRun++;
++	ggpo_advance_frame(session);                // saves the state of the new frame
++	double now = nowMs();
++	int lead = 0, ping = synctestFrames ? 0 : worstPing(&lead);
++	logLine("f %d %.2f %.2f %d %d\n", netFrame, now - lastFrameMs, waitedMs, lead, ping);
++	lastFrameMs = now;
++	waitedTotal += waitedMs;
++	waitedMs = 0;
++	int confirmed = netFrame - SUM_LAG;
++	if (confirmed > 0 && confirmed % SUM_EVERY == 0 && sums[confirmed % SUM_RING].frame == confirmed)
++		logLine("frame %d sum %08x\n", confirmed, sums[confirmed % SUM_RING].sum);
++}
+diff --git a/src/burner/sdl/ggpo_sdl.h b/src/burner/sdl/ggpo_sdl.h
+new file mode 100755
+index 0000000..60f89cb
+--- /dev/null
++++ b/src/burner/sdl/ggpo_sdl.h
+@@ -0,0 +1,22 @@
++// FliperOS: GGPO rollback net play for the SDL2 burner (ggpo_sdl.cpp).
++#ifndef GGPO_SDL_H
++#define GGPO_SDL_H
++
++// Reads the --ggpo-* switches; returns how many argv entries it used at i (0: not one of them).
++int GGPONetSwitch(int argc, char* argv[], int i);
++// A net game was asked for on the command line.
++bool GGPONetWanted();
++// After ConfigAppLoad: the settings every machine must share (original clock, no hiscore, no cheats...).
++void GGPONetForceSettings();
++// After DrvInit: builds the input map and starts the session. Non-zero on failure.
++int GGPONetStart();
++void GGPONetStop();
++bool GGPONetActive();
++// The frame's inputs, in place of InputMake(true). 0: do not run this frame (waiting for the others).
++int GGPONetFrameInputs();
++// After the frame ran.
++void GGPONetFrameDone();
++// The session ended (the other cabinet left or stopped answering): leave the game.
++bool GGPONetQuit();
++
++#endif
+diff --git a/src/burner/sdl/main.cpp b/src/burner/sdl/main.cpp
+index 599bd78..288bb25 100644
+--- a/src/burner/sdl/main.cpp
++++ b/src/burner/sdl/main.cpp
+@@ -14,6 +14,9 @@
+  * ------------------*/
+ 
+ #include "burner.h"
++#ifdef FLIPEROS_GGPO
++#include "ggpo_sdl.h"
++#endif
+ 
+ INT32 display_set_controls();
+ 
+@@ -50,6 +53,10 @@ int parseSwitches(int argc, char* argv[])
+ {
+ 	for (int i = 1; i < argc; i++)
+ 	{
++#ifdef FLIPEROS_GGPO
++		int ggpoUsed = GGPONetSwitch(argc, argv, i);
++		if (ggpoUsed) { i += ggpoUsed - 1; bSaveconfig = 0; continue; }
++#endif
+ 		if (*argv[i] != '-' && !gamefound)
+ 		{
+ 			romname = argv[i];
+@@ -419,6 +426,9 @@ int main(int argc, char* argv[])
+ 		#endif
+ 		ConfigAppSave();		// for SDL2 this will also create folders in ~/.local/share/fbneo/
+ 	}
++#ifdef FLIPEROS_GGPO
++	GGPONetForceSettings();
++#endif
+ 	ComputeGammaLUT();
+ #if defined(BUILD_SDL2) && !defined(SDL_WINDOWS)
+ 	bprintf = AppDebugPrintf;
+diff --git a/src/burner/sdl/run.cpp b/src/burner/sdl/run.cpp
+index e2493fd..0cde30b 100644
+--- a/src/burner/sdl/run.cpp
++++ b/src/burner/sdl/run.cpp
+@@ -1,5 +1,8 @@
+ // Run module
+ #include "burner.h"
++#ifdef FLIPEROS_GGPO
++#include "ggpo_sdl.h"
++#endif
+ #ifdef BUILD_SDL2
+ #include "sdl2_gui_common.h"
+ #endif
+@@ -137,6 +140,14 @@ static int RunFrame(int bDraw, int bPause)
+ 	{
+ 		return 1;
+ 	}
++#ifdef FLIPEROS_GGPO
++	bool ggpoFrame = GGPONetActive() && !bPause;
++	if (ggpoFrame) bDraw = 1;			// every machine draws every frame: drawing moves state in some drivers
++	if (ggpoFrame && !GGPONetFrameInputs()) {	// waiting for the others: no frame, silence
++		if (pBurnSoundOut) memset(pBurnSoundOut, 0, nBurnSoundLen * 4);
++		return 0;
++	}
++#endif
+ 
+ 	// SlowMo stuff
+ 	flippy++;
+@@ -153,6 +164,9 @@ static int RunFrame(int bDraw, int bPause)
+ 	{
+ 		nFramesEmulated++;
+ 		nCurrentFrame++;
++#ifdef FLIPEROS_GGPO
++		if (!ggpoFrame)
++#endif
+ 		InputMake(true);
+ 	}
+ 
+@@ -198,6 +212,10 @@ static int RunFrame(int bDraw, int bPause)
+ 		BurnDrvFrame();
+ 	}
+ 
++#ifdef FLIPEROS_GGPO
++	if (ggpoFrame) GGPONetFrameDone();
++#endif
++
+ 	if (bAppShowFPS) {
+ 		if (nDoFPS < nFramesRendered) {
+ 			DisplayFPS();
+@@ -349,6 +367,9 @@ int RunInit()
+ 	AudSoundPlay();
+ 
+ 	RunReset();
++#ifdef FLIPEROS_GGPO
++	if (!GGPONetWanted())
++#endif
+ 	StatedAuto(0);
+ 	return 0;
+ }
+@@ -356,6 +377,10 @@ int RunInit()
+ int RunExit()
+ {
+ 	nNormalLast = 0;
++#ifdef FLIPEROS_GGPO
++	GGPONetStop();
++	if (!GGPONetWanted())
++#endif
+ 	StatedAuto(1);
+ 	return 0;
+ }
+@@ -434,10 +459,16 @@ int RunMessageLoop()
+ 	int quit = 0;
+ 
+ 	RunInit();
++#ifdef FLIPEROS_GGPO
++	if (GGPONetWanted() && GGPONetStart()) quit = 1;
++#endif
+ 	GameInpCheckMouse();                                                                     // Hide the cursor
+ 
+ 	while (!quit)
+ 	{
++#ifdef FLIPEROS_GGPO
++		if (GGPONetQuit()) break;
++#endif
+ 
+ 		SDL_Event event;
+ 		while (SDL_PollEvent(&event))
+@@ -450,6 +481,9 @@ int RunMessageLoop()
+ 
+ #ifdef BUILD_SDL2
+ 			case SDL_WINDOWEVENT:  // Window Event
++#ifdef FLIPEROS_GGPO
++				if (GGPONetActive()) break;
++#endif
+ 				switch (event.window.event)
+ 				{
+ 					case SDL_WINDOWEVENT_MINIMIZED:
+@@ -461,6 +495,9 @@ int RunMessageLoop()
+ #endif
+ 
+ 			case SDL_KEYDOWN:                                                // need to find a nicer way of doing this...
++#ifdef FLIPEROS_GGPO
++				if (GGPONetActive() && (event.key.keysym.sym == SDLK_F1 || event.key.keysym.sym == SDLK_F9 || event.key.keysym.sym == SDLK_F10 || event.key.keysym.sym == SDLK_TAB)) break;
++#endif
+ 				switch (event.key.keysym.sym)
+ 				{
+ 				case SDLK_F1:
