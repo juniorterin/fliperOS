@@ -1593,6 +1593,36 @@ class ProgramTests(unittest.TestCase):
             self.assertEqual(mm.outcome_view()["counted"], status)
             mm.draw(time.monotonic())
 
+    def test_fairplay_of_the_ggpo_fbneo_reads_its_own_log_and_binary(self):
+        # O FBNeo do GGPO (fliperos-fbneo-ggpo) escreve as somas e o fim no
+        # formato do lockstep, no log dele; o build e o do binario do pacote.
+        argv = ["/opt/fliperos/bin/fliperos-fbneo-ggpo", "--ggpo-me", "1", "/roms/fbneo/sf2ce.zip"]
+        self.assertEqual(self.prog.duel_log(argv), self.prog.FBNEO_NET_LOG)
+        self.assertTrue(self.prog.FBNEO_NET_LOG.endswith(os.path.join(".cache", "fliperos", "fbneo-net.log")))
+        self.assertEqual(self.prog.duel_log(["groovymame", "sf2ce"]), self.prog.LOCKSTEP_LOG)
+        self.assertEqual(self.prog.duel_log(["fliperos-kms-run", "retroarch", "-L", "x.so", "a.zip"]),
+                         self.prog.LOCKSTEP_LOG)
+        tmp = tempfile.mkdtemp()
+        log = os.path.join(tmp, "fbneo-net.log")
+        with open(log, "w") as f:
+            f.write("fbneo ggpo: game sf2ce, me 1 of 2, delay 0, 2 ports, 4 bytes of input\nf 60 16.70 0.00 0 31\n"
+                    "frame 50 sum 0a1b2c3d\nf 61 16.70 0.00 0 31\n"
+                    "the party ended at frame 900 (no answer from the other cabinet)\n"
+                    "end: 900 frames, 12 ms waited, 0 resends\n")
+        self.assertEqual(self.prog.read_checks(log), [[50, "0a1b2c3d"]])
+        self.assertEqual(self.prog.read_quit(log), "them")
+        binary = os.path.join(tmp, "fbneo")
+        with open(binary, "wb") as f:
+            f.write(b"fbneo one")
+        saved = self.prog.FBNEO_BIN
+        self.prog.FBNEO_BIN = binary
+        self.addCleanup(setattr, self.prog, "FBNEO_BIN", saved)
+        one = self.prog.build_of(argv)
+        self.assertRegex(one, r"^[0-9a-f]{64}$")
+        with open(binary, "wb") as f:
+            f.write(b"fbneo two")
+        self.assertNotEqual(self.prog.build_of(argv), one)
+
     def test_fairplay2_who_left_goes_with_the_fights_and_the_forfeit_shows(self):
         tmp = tempfile.mkdtemp()
         log = os.path.join(tmp, "lockstep.log")

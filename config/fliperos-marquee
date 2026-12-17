@@ -981,7 +981,8 @@ ft_on() {
 versus_source() {
   case ${1##*/} in
     groovymame | hbgroovymame) echo mame ;;
-    retroarch) echo retroarch ;;
+    # o FBNeo do GGPO (config/fliperos-fbneo-ggpo) responde como o RetroArch
+    retroarch | fliperos-fbneo-ggpo) echo retroarch ;;
     fliperos-model2 | keisho | sm2-emu) echo model2 ;;
   esac
 }
@@ -1313,6 +1314,8 @@ launch() {
   for ((i = 2; i < $#; i++)); do
     if [[ ${!i} == -L || ${!i} == --libretro ]]; then next=$((i + 1)) core=${!next}; fi
   done
+  # O FBNeo do GGPO le a memoria do jogo como o core do FBNeo.
+  [[ $prog == fliperos-fbneo-ggpo ]] && core=fbneo
   # O first to ligado num jogo com placar: o marquee abre no placar.
   local ft_game=""
   if ft_on && scoreboard_on && [[ -n $(versus_source "$prog") && -x $versus ]] &&

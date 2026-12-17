@@ -1519,14 +1519,35 @@ def fbneo_code(index, element):
     return base | (2 * int(element[2:]) + (1 if element[0] == '+' else 0))
 
 
-def fbneo_preset(players, version):
+# As teclas no FBNeo (FBK_*, os scancodes do DirectInput): as do bloco
+# principal sao o codigo do evdev; as setas, o Ctrl e o Enter da direita sao
+# as estendidas (0x80 | o scancode).
+FBNEO_EXTENDED_KEYS = {103: 0xC8, 108: 0xD0, 105: 0xCB, 106: 0xCD, 97: 0x9D, 96: 0x9C}
+
+
+def fbneo_key(name):
+    """O codigo do FBNeo da tecla do MAME (LCONTROL), ou None."""
+    code = EVDEV_KEYS.get(name)
+    if code is None:
+        return None
+    return FBNEO_EXTENDED_KEYS.get(code, code if code < 0x59 else None)
+
+
+def fbneo_preset(players, version, keys=False):
+    """keys: tambem as teclas de um encoder de teclado (o FBNeo SDL2 do
+    fliperos-fbneo-ggpo; no do Fightcade, no Wine, elas ficam como estavam)."""
     lines = ['// Gerado pelo Setup > Joysticks > Button mapping (fliperos-buttons).',
              'version 0x%06X' % version, '']
     for player in sorted(players):
         for control in CONTROLS:
-            if control not in players[player] or is_key(players[player][control][1]):
+            if control not in players[player]:
                 continue
-            code = fbneo_code(*players[player][control])
+            if is_key(players[player][control][1]):
+                code = fbneo_key(players[player][control][1][2:]) if keys else None
+                if code is None:
+                    continue
+            else:
+                code = fbneo_code(*players[player][control])
             for name in FBNEO_NAMES[control]:
                 lines.append('input  "P%d %s"  switch 0x%04X' % (player, name, code))
             lines.append('input  "p%d %s"  switch 0x%04X' % (player, FBNEO_NAMES[control][0].lower(), code))
@@ -1537,7 +1558,7 @@ def cmd_fbneo(args):
     players, _ = read_map(args.map)
     if not players:
         sys.exit('mapa vazio: %s' % args.map)
-    sys.stdout.write(fbneo_preset(players, int(args.version, 0)))
+    sys.stdout.write(fbneo_preset(players, int(args.version, 0), args.keys))
 
 
 def sdl_devices():
@@ -3778,6 +3799,7 @@ def main():
     p.add_argument('program')
     p.set_defaults(func=cmd_menukey)
     p = sub.add_parser('fbneo')
+    p.add_argument('--keys', action='store_true')
     p.add_argument('map')
     p.add_argument('version')
     p.set_defaults(func=cmd_fbneo)

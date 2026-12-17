@@ -236,6 +236,8 @@ install -m644 "$src"/config/oscr/*.hex "$src/config/oscr/README.md" "$root/usr/l
 # openbox dele (Alt+Tab entre a sala de jogos e o emulador). O programa em si
 # nao vem na imagem (codigo fechado).
 install -Dm755 "$src/config/fliperos-fightcade" "$root/opt/fliperos/bin/fliperos-fightcade"
+# O FBNeo das partidas online (o pacote fliperos-fbneo-ggpo): o lancador da party.
+install -Dm755 "$src/config/fliperos-fbneo-ggpo" "$root/opt/fliperos/bin/fliperos-fbneo-ggpo"
 install -Dm644 "$src/config/openbox-fightcade.xml" "$root/etc/fliperos/openbox-fightcade.xml"
 # EmulationStation-DE e Pegasus (Setup > Frontend): nao vem na imagem. O
 # Setup os compila no gabinete na primeira escolha, com a receita e os patches

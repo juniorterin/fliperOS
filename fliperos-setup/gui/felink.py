@@ -104,6 +104,15 @@ GROOVYMAME = os.environ.get("FLIPEROS_GROOVYMAME_BIN", "/usr/local/libexec/groov
 # patch: a party dos jogos da pasta hbmame e a mesma, com o binario dele.
 HBMAME_SYSTEMS = ("hbmame",)
 HBGROOVYMAME = os.environ.get("FLIPEROS_HBGROOVYMAME_BIN", "/usr/local/libexec/hbgroovymame")
+# O FBNeo das partidas online (o pacote fliperos-fbneo-ggpo, config/fliperos-fbneo-ggpo):
+# o FBNeo SDL2 com o GGPO aberto, nos sets da pasta do FBNeo do RetroArch. De
+# dois a quatro gabinetes, um jogador em cada, todos do comeco (UDP
+# PORT_FBNEO). Com as regras do Fightcade: os DIPs de fabrica para todos,
+# Reset/Service/Test bloqueados, SOCD, o clock e o Hz originais. Sem o pacote, a
+# pasta continua no net play do RetroArch.
+PORT_FBNEO = 55450
+FBNEO_GGPO = os.environ.get("FLIPEROS_FBNEO_GGPO_BIN", "/usr/local/bin/fbneo")
+FBNEO_GGPO_RUN = os.environ.get("FLIPEROS_FBNEO_GGPO_RUN", "/opt/fliperos/bin/fliperos-fbneo-ggpo")
 BUTTONS_MAP = os.environ.get("FLIPEROS_BUTTONS_MAP", "/etc/fliperos/buttons.map")
 # O lancador; FLIPEROS_KMS_RUN e o PID que o fliperos-kms-run exporta (o
 # frontend roda nele), nao um caminho.
@@ -1108,6 +1117,8 @@ def net_log(profile, home):
         return party_log(home)
     if profile.get("ggpo"):
         return os.path.join(cache, "flycast-net.log")
+    if profile.get("fbneo"):
+        return os.path.join(cache, "fbneo-net.log")
     if profile.get("emulator") == "retroarch":
         return os.path.join(cache, "retroarch-net.log")
     return None
@@ -1440,6 +1451,12 @@ def flycast_lockstep(path=None):
     return binary_has(path or FLYCAST, b"GGPOMaxPrediction")
 
 
+def fbneo_ggpo():
+    """O FBNeo das partidas online (o pacote fliperos-fbneo-ggpo) esta aqui? So
+    o pacote poe um fbneo em /usr/local/bin."""
+    return os.access(FBNEO_GGPO, os.X_OK) and os.access(FBNEO_GGPO_RUN, os.X_OK)
+
+
 def mame_lockstep(path=None):
     """O GroovyMAME instalado tem o lockstep patch (o do pacote; o release que
     o mais novo do Setup baixa nao tem)?"""
@@ -1560,6 +1577,13 @@ def netplay_profile(system_key, name, players, local, sets=None):
         return None
     if system_key == "retroarch/fbneo" and name not in (fbneo_sets() if sets is None else sets):
         return None
+    if system_key == "retroarch/fbneo" and fbneo_ggpo():
+        # O FBNeo com o GGPO (fliperos-fbneo-ggpo): um jogador por gabinete, de
+        # dois ate os jogadores do jogo (no maximo quatro), todos do comeco.
+        m = min(n, 4)
+        return {"id": "netplay", "title": name, "emulator": "fbneo", "systems": [system_key], "sets": [name],
+                "min": 2, "max": m, "players": m, "take": 1, "fixed": False, "order": "master-first", "step": 3,
+                "port": PORT_FBNEO, "netplay": True, "fbneo": True, "rollback": True}
     return {"id": "netplay", "title": name, "emulator": "retroarch", "systems": [system_key], "sets": [name],
             "min": 2, "max": n, "players": n, "fixed": False, "order": "master-first", "step": 6,
             "port": PORT_NETPLAY, "netplay": True, "late": True, "core": core}
@@ -1640,6 +1664,18 @@ def netplay_command(profile, plan, number, rom, name, cfg, core=None):
         return argv + ["--host", rom]
     host = next(m["ip"] for m in plan["members"] if m["number"] == 1)
     return argv + ["--connect", host, rom]
+
+
+def fbneo_command(profile, plan, number, rom, log):
+    """O FBNeo do GGPO (config/fliperos-fbneo-ggpo): todos os gabinetes na
+    ordem da party (o numero de cada um e o lugar dele no jogo), o atraso de
+    entrada do plano (online, pelo ping; no cabo, nenhum: o rollback refaz o
+    raro atraso) e o log de rede que o net_summary e o FairPlay leem. A ROM por
+    ultimo, como no RetroArch."""
+    members = sorted(plan["members"], key=lambda m: m["number"])
+    return [FBNEO_GGPO_RUN, "--ggpo-port", str(profile["port"]), "--ggpo-me", str(number),
+            "--ggpo-peers", ",".join("%s:%d" % (m["ip"], profile["port"]) for m in members),
+            "--ggpo-delay", str(plan.get("input_delay") or 0), "--ggpo-log", log, rom]
 
 
 def ini_set(path, keys):
@@ -1941,7 +1977,7 @@ def sha256_of(path):
 COUNTDOWN = 3.0          # segundos de "STARTING" depois que a festa manda o plano
 WIRE_CHECK = 5.0         # de quantos em quantos segundos olha se o cabo mudou
 REASONS = {"closed": "THE PARTY ALREADY STARTED", "full": "THE PARTY IS FULL", "game": "NOT THE SAME GAME",
-           "down": "NO ANSWER FROM THE OTHER CABINET"}
+           "down": "NO ANSWER FROM THE OTHER CABINET", "fbneo": "THIS PARTY NEEDS THE ONLINE FBNEO: UPDATE THE SYSTEM"}
 
 
 def machine_id():
@@ -2138,6 +2174,10 @@ class Link:
         """Entra na festa de outro gabinete. False (e self.message) se nao deu.
         take: os jogadores que este gabinete pede (None, um por controle)."""
         self.leave()
+        if (profile or {}).get("fbneo") and not fbneo_ggpo():
+            # A party de quem abriu e a do FBNeo do GGPO, que este gabinete nao tem.
+            self.message = REASONS["fbneo"]
+            return False
         guest = PartyGuest(self.wire, self.ident, self.name, port=self.ports.get("party", PORT_PARTY))
         want = max(1, min(self.max_take(profile), take or 99))
         if not guest.join(party["host_ip"], name, want=want):
@@ -2252,6 +2292,12 @@ class Link:
             saves = flycast_saves(self.home, base[-1], is_dreamcast(prof))
             self.undo.append(place_files(self.home, [(p, None) for p in saves]))
             return command(prof, base, plan, number, self.game)
+        if prof.get("fbneo"):
+            # O FBNeo do GGPO: a pasta da party ele mesmo refaz a cada jogo
+            # (DIPs de fabrica, sem NVRAM salva), nada a desfazer aqui.
+            log = net_log(prof, self.home)
+            os.makedirs(os.path.dirname(log), exist_ok=True)
+            return fbneo_command(prof, plan, number, self.rom, log)
         if prof.get("dolphin"):
             # O net play do Dolphin: o comando do jogo com as opcoes dele, sem
             # NVRAM por numero.

@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# O FBNeo das partidas online (o pacote fliperos-fbneo-ggpo: o FBNeo SDL2 com o
+# GGPO aberto), como o felink o chama numa party do Matchmaker:
+#
+#   fliperos-fbneo-ggpo --ggpo-port P --ggpo-me N --ggpo-peers IP:P,... \
+#       [--ggpo-delay D] [--ggpo-log LOG] ROM
+#
+# ROM e o zip do set (~/roms/retroarch/fbneo/sf2ce.zip); a pasta dele (com o
+# neogeo.zip e os pais) e a pasta de ROMs do FBNeo.
+#
+# Cada party parte do zero, igual em todos os gabinetes: uma pasta so dela
+# (PARTY), apagada a cada jogo, com a config do FBNeo (XDG_DATA_HOME: o
+# fbneo.ini e o resto que o SDL guarda) e a do jogo (--ggpo-config: sem o .ini
+# do jogo, os DIPs de fabrica para todos; sem NVRAM nem EEPROM salvas). O GGPO
+# confere os DIPs no comeco.
+#
+# Os controles: o jogador 1 do Setup > Joysticks > Button mapping (o
+# fliperos-buttons fbneo, com as teclas de um encoder de teclado), no P1 do
+# FBNeo; o GGPO o leva para o lugar deste gabinete no jogo.
+#
+# A tela: o modo nativo do jogo pelo Switchres do FBNeo, no Hz do driver.
+# FBNEO_SR_SIZE e o tamanho da placa (o -listxml do GroovyMAME, os nomes sao
+# os mesmos): o Neo Geo abre em 320 com os 304 do FBNeo no meio, como na
+# placa. Num cache, como o fliperos-fightcade.
+set -euo pipefail
+
+fbneo=${FLIPEROS_FBNEO_GGPO_BIN:-/usr/local/bin/fbneo}
+kmsrun=${FLIPEROS_KMS_RUN_BIN:-/opt/fliperos/bin/fliperos-kms-run}
+kmssdl=${FLIPEROS_SDL2_KMS:-/usr/local/lib/fliperos/sdl2-kms}
+mame=${FLIPEROS_GROOVYMAME:-groovymame}
+buttons=${FLIPEROS_BUTTONS:-/opt/fliperos/bin/fliperos-buttons}
+buttons_map=${FLIPEROS_BUTTONS_MAP:-/etc/fliperos/buttons.map}
+party=${FLIPEROS_FBNEO_PARTY:-${XDG_CACHE_HOME:-$HOME/.cache}/fliperos/party-fbneo}
+sizes=${FLIPEROS_FBNEO_SIZES:-${XDG_CACHE_HOME:-$HOME/.cache}/fliperos/fbneo-board-sizes}
+# A versao das linhas "input" do preset: a do FBNeo do pacote (BURN_VERSION 1.0.0.3).
+preset_version=0x100003
+
+(($# > 0)) || { echo "Usage: fliperos-fbneo-ggpo [--ggpo-... options] ROM" >&2; exit 2; }
+[[ -x $fbneo ]] || { echo "Not installed: $fbneo (package fliperos-fbneo-ggpo)" >&2; exit 127; }
+# Pelo fliperos-kms-run (o log, o marquee, o placar, a OSD), se este processo
+# ainda nao e ele: o exec mantem o PID que ele exporta.
+if [[ -z ${DISPLAY:-} && ${FLIPEROS_KMS_RUN:-} != "$$" && -x $kmsrun ]]; then
+  exec "$kmsrun" "$0" "$@"
+fi
+rom=${!#}
+set -- "${@:1:$#-1}"
+game=$(basename -- "$rom")
+game=${game%.*}
+romdir=$(cd -- "$(dirname -- "$rom")" && pwd)
+[[ $game =~ ^[a-z0-9_]+$ ]] || { echo "Not an FBNeo set: $rom" >&2; exit 2; }
+
+# board_size JOGO: "LARGURAxALTURA" da placa, sem girar (o -listxml do
+# GroovyMAME), ou nada se ele nao conhece o jogo.
+board_size() {
+  local game=$1 size
+  size=$(awk -v g="$game" '$1 == g { print $2; exit }' "$sizes" 2> /dev/null)
+  if [[ -z $size ]]; then
+    command -v "$mame" > /dev/null || return 0
+    size=$("$mame" "$game" -listxml 2> /dev/null | awk '
+      /<display / && /type="raster"/ {
+        match($0, /width="[0-9]+"/); w = substr($0, RSTART + 7, RLENGTH - 8)
+        match($0, /height="[0-9]+"/); h = substr($0, RSTART + 8, RLENGTH - 9)
+        if (w > 0 && h > 0) print w "x" h
+        exit
+      }')
+    mkdir -p "$(dirname "$sizes")"
+    printf '%s %s\n' "$game" "${size:--}" >> "$sizes"
+  fi
+  [[ $size == - ]] || printf '%s\n' "$size"
+}
+
+# O mesmo comeco em todos: a pasta da party nova a cada jogo.
+rm -rf -- "$party"
+mkdir -p "$party/data/fbneo/config" "$party/game"
+ln -s "$romdir" "$party/roms"
+if [[ -r $buttons_map && -x $buttons ]]; then
+  "$buttons" fbneo --keys "$buttons_map" "$preset_version" > "$party/data/fbneo/config/p1defaults.ini" 2> /dev/null ||
+    rm -f "$party/data/fbneo/config/p1defaults.ini"
+fi
+size=$(board_size "$game")
+[[ -z $size ]] || export FBNEO_SR_SIZE=$size
+
+# O SDL2 do fliperos-sdl2-kms le de novo os modos do conector depois do
+# Switchres (o do Ubuntu ficava no modo do boot), sem o DRM master que
+# desfaria a troca (como no config/fliperos-groovymame).
+if [[ -f $kmssdl/libSDL2-2.0.so.0 ]]; then
+  export LD_LIBRARY_PATH="$kmssdl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  unset SDL_KMSDRM_REQUIRE_DRM_MASTER
+fi
+export XDG_DATA_HOME=$party/data
+cd "$party"
+exec "$fbneo" "$@" --ggpo-config "$party/game" -joy -fullscreen "$game"

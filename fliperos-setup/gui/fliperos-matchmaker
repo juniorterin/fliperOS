@@ -182,6 +182,9 @@ DUEL_RESULT, VERSUS_FEED = "fliperos-duel.result", "fliperos-versus.feed"
 # do lockstep ([quadro, soma] a cada 60 quadros) vao com as lutas; o servidor
 # nao conta builds diferentes nem um quadro com duas somas.
 LOCKSTEP_LOG = os.path.join(os.path.expanduser("~"), ".cache", "fliperos", "party-mame", "lockstep.log")
+# O FBNeo do GGPO (fliperos-fbneo-ggpo) escreve as somas e o fim no formato do lockstep, no log dele.
+FBNEO_NET_LOG = os.path.join(os.path.expanduser("~"), ".cache", "fliperos", "fbneo-net.log")
+FBNEO_RUN, FBNEO_BIN = "fliperos-fbneo-ggpo", "/usr/local/bin/fbneo"
 VERSUS_PLUGIN = "/usr/local/share/fliperos/mame-plugins/fliperos-versus"
 LIBEXEC = "/usr/local/libexec"
 CHECKS = 64
@@ -214,6 +217,12 @@ def read_fights(path):
     return out
 
 
+def duel_log(argv):
+    """O log das somas e do fim do duelo pelo comando do jogo: o do FBNeo do
+    GGPO ou o do lockstep do GroovyMAME (o RetroArch nao escreve um)."""
+    return FBNEO_NET_LOG if any(os.path.basename(a) == FBNEO_RUN for a in argv or []) else LOCKSTEP_LOG
+
+
 def read_checks(path, most=CHECKS):
     """As ultimas somas do lockstep ("... frame N sum HEX ..."): [[N, "hex"], ...]."""
     out = []
@@ -240,6 +249,9 @@ def build_of(argv):
     else:
         for arg in argv:
             name = os.path.basename(arg)
+            if name == FBNEO_RUN:
+                files.append(FBNEO_BIN)
+                break
             if name in ("groovymame", "hbgroovymame"):
                 real = os.path.join(LIBEXEC, name)
                 files.append(real if os.path.isfile(real) else (shutil.which(name) or ""))
@@ -2757,6 +2769,7 @@ class Matchmaker(fefront.Frontend):
         """O fliperos-versus tally do duelo, aberto antes do jogo: (processo,
         arquivo), ou None (sem placar para o jogo). O feed de um jogo de antes
         sai antes (sem o PID do jogo, o tally ficaria com ele)."""
+        self.duel_log = duel_log(argv)       # (as somas e o fim, tambem num jogo sem placar)
         source, core = self.fd.web.versus_source(argv)
         path = getattr(self.fd.web, "VERSUS", "")
         if not source or not path or not os.access(path, os.X_OK):
@@ -2770,7 +2783,7 @@ class Matchmaker(fefront.Frontend):
                 pass
         game = os.path.splitext(os.path.basename(argv[-1]))[0]
         try:
-            os.unlink(LOCKSTEP_LOG)                 # (as somas sao as deste jogo)
+            os.unlink(self.duel_log)                # (as somas sao as deste jogo)
         except OSError:
             pass
         self.duel_build = {}
@@ -2817,9 +2830,9 @@ class Matchmaker(fefront.Frontend):
         rival = dict(rival or {"nick": names[1 if side == 1 else 0], "tag": ""})
         if self.online is not None:
             self.online.send({"t": "duel", "op": "result", "party": party.party_id, "fights": fights,
-                              "check": read_checks(LOCKSTEP_LOG),
+                              "check": read_checks(getattr(self, "duel_log", LOCKSTEP_LOG)),
                               "build": (getattr(self, "duel_build", None) or {}).get("build"),
-                              "quit": read_quit(LOCKSTEP_LOG)})
+                              "quit": read_quit(getattr(self, "duel_log", LOCKSTEP_LOG))})
         self.outcome = {"party": party.party_id, "game": g, "ft": ft, "side": side, "fights": fights,
                         "names": names[:2], "rival": rival, "since": time.monotonic(), "server": None,
                         "me": False, "them": False, "sel": 0, "reported": None}

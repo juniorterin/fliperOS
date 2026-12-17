@@ -4127,6 +4127,9 @@ def versus_source(argv):
             source = "model2"
         elif name == "retroarch":
             source = "retroarch"
+        elif name == "fliperos-fbneo-ggpo":
+            # O FBNeo do GGPO responde a memoria do jogo como o core do FBNeo do RetroArch.
+            return "retroarch", "fbneo"
         if source:
             break
     core = argv[argv.index("-L") + 1] if "-L" in argv[:-1] else ""

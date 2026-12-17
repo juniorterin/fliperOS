@@ -16948,6 +16948,9 @@ class WebPanelTests(unittest.TestCase):
         self.assertEqual(web.versus_source(['kms-run', 'retroarch', '-L', '/c/fbneo_libretro.so', '/r/sf2.zip']),
                          ('retroarch', '/c/fbneo_libretro.so'))
         self.assertEqual(web.versus_source(['x11-run', 'flycast', 'vf4.zip']), (None, ''))
+        # O FBNeo do GGPO (fliperos-fbneo-ggpo) responde a memoria como o core do FBNeo.
+        self.assertEqual(web.versus_source(['/opt/fliperos/bin/fliperos-fbneo-ggpo', '--ggpo-me', '1', '/r/sf2ce.zip']),
+                         ('retroarch', 'fbneo'))
         # Um jogo sem placar nao abre em FT.
         cookie = self.login()
         status, _, data = self.request('POST', '/api/launch', {'system': 'naomi', 'game': 'vf4.zip',
@@ -28180,6 +28183,71 @@ class PackagingTests(unittest.TestCase):
                                                # Games: um build mais novo num gabinete so quebraria a party
                                                'fliperos-fbneo-ggpo'), recipe.stem)
 
+    def test_the_fbneo_ggpo_launcher_starts_every_party_from_scratch(self):
+        # config/fliperos-fbneo-ggpo (o felink o chama numa party): a pasta da
+        # party nova (sem o .ini do jogo: DIPs de fabrica para todos), as ROMs
+        # da pasta do zip, o P1 do Button mapping com as teclas, o tamanho da
+        # placa do -listxml do GroovyMAME (num cache) e o SDL2 do KMS.
+        launcher = ROOT / 'config/fliperos-fbneo-ggpo'
+        self.assertIn('install -Dm755 "$src/config/fliperos-fbneo-ggpo" "$root/opt/fliperos/bin/fliperos-fbneo-ggpo"',
+                      (ROOT / 'fliperos-rootfs.sh').read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            roms = tmp / 'roms/retroarch/fbneo'
+            roms.mkdir(parents=True)
+            (roms / 'sf2ce.zip').write_bytes(b'')
+            bin_ = tmp / 'bin'
+            bin_.mkdir()
+            out = tmp / 'out'
+            (bin_ / 'fbneo').write_text(
+                '#!/bin/sh\n{ echo "cwd=$PWD"; echo "data=$XDG_DATA_HOME"; echo "size=$FBNEO_SR_SIZE";'
+                ' echo "lib=$LD_LIBRARY_PATH"; echo "args=$*"; ls roms/;'
+                ' cat "$XDG_DATA_HOME/fbneo/config/p1defaults.ini"; } > %s\n' % out)
+            (bin_ / 'groovymame').write_text(
+                '#!/bin/sh\necho called >> %s\n[ "$2" = -listxml ] && echo \'<display tag="screen" type="raster"'
+                ' rotate="0" width="384" height="224" refresh="59.637405" />\'\n' % (tmp / 'mame-calls'))
+            (bin_ / 'buttons').write_text('#!/bin/sh\necho "buttons $*"\n')
+            sdl = tmp / 'sdl'
+            sdl.mkdir()
+            (sdl / 'libSDL2-2.0.so.0').write_bytes(b'')
+            for f in bin_.iterdir():
+                f.chmod(0o755)
+            (tmp / 'buttons.map').write_text('1 up 0 -a1 Pad\n')
+            env = dict(os.environ, HOME=str(tmp), XDG_CACHE_HOME=str(tmp / 'cache'),
+                       FLIPEROS_FBNEO_GGPO_BIN=str(bin_ / 'fbneo'), FLIPEROS_GROOVYMAME=str(bin_ / 'groovymame'),
+                       FLIPEROS_BUTTONS=str(bin_ / 'buttons'), FLIPEROS_BUTTONS_MAP=str(tmp / 'buttons.map'),
+                       FLIPEROS_KMS_RUN_BIN=str(tmp / 'none'), FLIPEROS_SDL2_KMS=str(sdl), LD_LIBRARY_PATH='')
+            env.pop('DISPLAY', None)
+            party = tmp / 'cache/fliperos/party-fbneo'
+            (party / 'game').mkdir(parents=True)
+            (party / 'game/sf2ce.ini').write_text('old dips')                  # a party de antes
+            argv = ['bash', str(launcher), '--ggpo-me', '2', '--ggpo-peers', '10.9.0.1:55450,10.9.0.2:55450',
+                    str(roms / 'sf2ce.zip')]
+            for _ in range(2):
+                run = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30)
+                self.assertEqual(run.returncode, 0, run.stderr)
+            text = out.read_text()
+            self.assertIn('cwd=%s\n' % party, text)
+            self.assertIn('data=%s/data\n' % party, text)
+            self.assertIn('size=384x224\n', text)
+            self.assertIn('lib=%s\n' % sdl, text)
+            self.assertIn('args=--ggpo-me 2 --ggpo-peers 10.9.0.1:55450,10.9.0.2:55450 --ggpo-config %s/game -joy'
+                          ' -fullscreen sf2ce\n' % party, text)
+            self.assertIn('sf2ce.zip\n', text)                                  # roms -> a pasta do zip
+            self.assertIn('buttons fbneo --keys %s 0x100003' % (tmp / 'buttons.map'), text)
+            self.assertFalse((party / 'game/sf2ce.ini').exists())
+            self.assertEqual((tmp / 'mame-calls').read_text(), 'called\n')     # (o cache na segunda)
+            # Um set fora do padrao nao abre; sem o pacote, nada.
+            bad = subprocess.run(['bash', str(launcher), str(roms / '../x y.zip')], env=env, capture_output=True,
+                                 timeout=30)
+            self.assertEqual(bad.returncode, 2)
+            env['FLIPEROS_FBNEO_GGPO_BIN'] = str(tmp / 'missing')
+            self.assertEqual(subprocess.run(argv, env=env, capture_output=True, timeout=30).returncode, 127)
+        # O placar do marquee: o lancador responde como o core do FBNeo do RetroArch.
+        marquee = (ROOT / 'config/fliperos-marquee').read_text()
+        self.assertIn('retroarch | fliperos-fbneo-ggpo) echo retroarch ;;', marquee)
+        self.assertIn('[[ $prog == fliperos-fbneo-ggpo ]] && core=fbneo', marquee)
+
     def test_fbneo_ggpo_is_pinned_with_flycasts_ggpo_and_the_isos_switchres(self):
         # O FBNeo das partidas online: o GGPO e o do Flycast do sistema (com os
         # patches de rede dele) e a libswitchres a da ISO, estatica.
@@ -32517,6 +32585,26 @@ class ButtonMappingTests(unittest.TestCase):
             path.write_text('')
             self.assertEqual(subprocess.run(['python3', str(ROOT / 'config/fliperos-buttons'), 'fbneo', str(path), '0'],
                                             capture_output=True, timeout=30).returncode, 1)
+
+    def test_fbneo_preset_with_the_keys_of_a_keyboard_encoder(self):
+        # O FBNeo SDL2 do fliperos-fbneo-ggpo: as teclas (k:, as do MAME) viram
+        # os FBK_* do FBNeo (os scancodes do DirectInput: o do evdev no bloco
+        # principal, as setas e o Ctrl/Enter da direita estendidos). Sem
+        # --keys (o FBNeo do Fightcade, no Wine) elas ficam de fora, como antes.
+        key = self.rc.fbneo_key
+        self.assertEqual((key('LCONTROL'), key('LALT'), key('SPACE'), key('1'), key('5'), key('Z')),
+                         (0x1D, 0x38, 0x39, 0x02, 0x06, 0x2C))
+        self.assertEqual((key('UP'), key('DOWN'), key('LEFT'), key('RIGHT')), (0xC8, 0xD0, 0xCB, 0xCD))
+        self.assertEqual((key('RCONTROL'), key('ENTER_PAD')), (0x9D, 0x9C))
+        self.assertIsNone(key('NOPE'))
+        players = {1: {'up': (-1, 'k:UP'), 'b1': (-1, 'k:LCONTROL'), 'coin': (-1, 'k:5'), 'b2': (0, 'b1')}}
+        text = self.rc.fbneo_preset(players, 0x100003, keys=True)
+        for line in ('version 0x100003', 'input  "p1 up"  switch 0x00C8', 'input  "p1 fire 1"  switch 0x001D',
+                     'input  "p1 coin"  switch 0x0006', 'input  "p1 fire 2"  switch 0x4081'):
+            self.assertIn(line, text.split('\r\n'))
+        old = self.rc.fbneo_preset(players, 0x100003)
+        self.assertNotIn('p1 up', old)
+        self.assertIn('input  "p1 fire 2"  switch 0x4081', old)
 
     def test_retroarch_binds(self):
         # Os botoes do painel no layout dos cores de arcade: 1 2 3 = Y X L,
