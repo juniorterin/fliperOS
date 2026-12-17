@@ -150,6 +150,9 @@ ONLINE_STATE = "fliperos-osd-online.json"
 # A partida online (gui/onlinebar.py MATCH): com quem se joga e a conexao, em
 # cima do menu.
 MATCH_STATE = "fliperos-osd-match.json"
+# O estado da conexao que o emulador escreve (gui/onlinebar.py NET): mais novo
+# que o quadro do Matchmaker, lido junto com ele.
+NET_STATE = "fliperos-net-state.json"
 # O radar online do frontend (gui/feradar.py): ligado ou nao ({"on": bool}) e
 # o pedido do menu ("radar on" / "radar off").
 RADAR_STATUS, RADAR_COMMAND = "fliperos-radar.json", "fliperos-radar.cmd"
@@ -603,7 +606,12 @@ def read_online(runtime=None):
 def read_match(runtime):
     """A partida online de quem esta na tela (gui/onlinebar.py match_state), ou None."""
     data = read_user_json(runtime, MATCH_STATE) if runtime else None
-    return data if data is not None and data.get("kind") == "match" else None
+    if data is None or data.get("kind") != "match":
+        return None
+    net = read_user_json(runtime, NET_STATE)
+    if net is not None and net.get("state") in ("ok", "interrupted", "resumed"):
+        data["net"] = net["state"]
+    return data
 
 
 def read_radar(runtime):

@@ -105,15 +105,24 @@ def write_state(spec, folder=None):
 # quadro em cima do menu da OSD (draw_match). Um arquivo a parte do da barra:
 # no jogo, sem o menu aberto, nada aparece.
 MATCH = "fliperos-osd-match.json"
+# O estado da conexao que o proprio emulador escreve quando ele muda
+# ({"state": "ok" | "interrupted" | "resumed", "at": segundos}): o OSD o le a
+# cada segundo, mais novo que o quadro do Matchmaker. Sem o arquivo (um
+# emulador que nao o escreve), o quadro nao diz nada da conexao.
+NET = "fliperos-net-state.json"
+NET_STATES = ("ok", "interrupted", "resumed")
 
 
 def write_match(spec, folder=None):
     """O estado da partida (match_state), trocado de uma vez."""
-    path = os.path.join(folder or runtime(), MATCH)
+    return _write_json(os.path.join(folder or runtime(), MATCH), spec)
+
+
+def _write_json(path, data):
     tmp = path + ".tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(spec, f)
+            json.dump(data, f)
         os.replace(tmp, path)
         return True
     except OSError:
@@ -121,19 +130,31 @@ def write_match(spec, folder=None):
 
 
 def clear_match(folder=None):
-    try:
-        os.unlink(os.path.join(folder or runtime(), MATCH))
-    except OSError:
-        pass
+    for name in (MATCH, NET):
+        try:
+            os.unlink(os.path.join(folder or runtime(), name))
+        except OSError:
+            pass
 
 
-def match_state(game, ft, players, mode, delay=None, rtt=None, live=None, warn=()):
+def write_net(state, folder=None):
+    """O estado da conexao (NET_STATES), para o quadro da partida."""
+    if state not in NET_STATES:
+        return False
+    return _write_json(os.path.join(folder or runtime(), NET), {"state": state, "at": time.time()})
+
+
+def match_state(game, ft, players, mode, delay=None, rtt=None, live=None, warn=(), score=None, net=None):
     """A partida: o jogo, o FT (None sem duelo, 0 o jogo livre), os
-    jogadores ([{"n": [2], "you": True} ou {"n", "nick", "tag", "path",
-    "rtt"}]), o modo (ROLLBACK, LOCKSTEP, NET PLAY), o atraso de entrada, o
-    ping do tunel, o do jogo e as voltas (live: felink.net_summary) e os avisos."""
+    jogadores ([{"n": [2], "you": True, "nick", "conn"} ou {"n", "nick",
+    "tag", "path", "rtt", "conn"}]; conn "cable" ou "wifi"), o modo
+    (ROLLBACK, LOCKSTEP, NET PLAY), o atraso de entrada, o ping do tunel, o
+    do jogo e as voltas (live: felink.net_summary), os avisos, o placar do
+    duelo ([lutas do lado 1, do lado 2]) e o estado da conexao (NET_STATES,
+    None sem saber)."""
     return {"kind": "match", "game": game, "ft": ft, "players": list(players), "mode": mode, "delay": delay,
-            "rtt": rtt, "live": live, "warn": list(warn), "at": time.time()}
+            "rtt": rtt, "live": live, "warn": list(warn), "score": list(score) if score else None, "net": net,
+            "at": time.time()}
 
 
 def ping_color(t, ms):
@@ -142,103 +163,265 @@ def ping_color(t, ms):
     return t.GREEN if ms < 60 else t.YELLOW if ms < 120 else t.RED
 
 
-def match_lines(t, spec):
-    """As linhas do quadro: [(prioridade, [(texto, cor)], direita)]. Faltando
-    lugar, saem as de prioridade maior primeiro (as voltas, depois a conexao,
-    depois o jogo); os jogadores e os avisos ficam."""
-    mode = str(spec.get("mode") or "")
-    lines = [(0, [("ONLINE MATCH", t.GREEN)], (mode, t.CYAN))]
+def ping_level(ms):
+    """As barrinhas do ping, de 0 (sem medida) a 4: as faixas do Matchmaker
+    (mmview.ping_level)."""
+    if not isinstance(ms, (int, float)):
+        return 0
+    return 4 if ms <= 40 else 3 if ms <= 80 else 2 if ms <= 130 else 1
+
+
+def player_label(p):
+    return "/".join("P%d" % n for n in p.get("n") or []) or "P?"
+
+
+def ft_label(spec):
     ft = spec.get("ft")
-    game = [(str(spec.get("game") or "").upper(), t.CYAN)]
-    if ft is not None:
-        game.append(("  " + ("FREE PLAY" if ft == 0 else "FT%d" % ft), t.YELLOW))
-    lines.append((3, game, None))
-    for pl in spec.get("players") or []:
-        nums = pl.get("n") or []
-        label = "/".join("P%d" % n for n in nums) or "P?"
-        if pl.get("you"):
-            lines.append((0, [(label + "  ", t.COMMENT), ("YOU", t.PINK)], None))
-            continue
-        path = str(pl.get("path") or "").upper() or "..."
-        rtt = pl.get("rtt")
-        lines.append((0, [(label + "  ", t.COMMENT), (str(pl.get("nick") or "?").upper(), t.YELLOW),
-                          ("#" + str(pl.get("tag") or ""), _fade(t.YELLOW, t.BG_DEEP, 0.55)),
-                          ("  " + path, t.ORANGE if path == "RELAY" else t.GREEN)],
-                      ("%d MS" % round(rtt) if isinstance(rtt, (int, float)) else "", ping_color(t, rtt))))
+    if ft is None:
+        return ""
+    return "FREE PLAY" if ft == 0 else "FT%d" % ft
+
+
+def net_status(t, spec, now):
+    """(texto, cor) do estado da conexao, ou None sem saber. Interrompida pisca."""
+    net = spec.get("net")
+    if net == "interrupted":
+        return "CONNECTION INTERRUPTED", t.ORANGE if int(now * 3) % 2 == 0 else _fade(t.ORANGE, t.BG_DEEP, 0.5)
+    if net == "resumed":
+        return "CONNECTION BACK", t.CYAN
+    if net == "ok":
+        return "LINK OK", t.GREEN
+    return None
+
+
+def stats_parts(t, spec):
+    """Os numeros da rede, do rodape: [(texto, cor)]."""
     live = spec.get("live") or {}
-    conn = []
-    med, worst = live.get("rtt_med"), live.get("rtt_max")
+    out = []
+    med = live.get("rtt_med")
     if med is None:
         med = spec.get("rtt")
     if isinstance(med, (int, float)):
-        conn += [("PING ", t.COMMENT), ("%d MS" % round(med), ping_color(t, med))]
+        out += [("PING ", t.COMMENT), ("%d" % round(med), ping_color(t, med))]
+    worst = live.get("rtt_max")
     if isinstance(worst, (int, float)):
-        conn += [("  WORST ", t.COMMENT), ("%d MS" % round(worst), ping_color(t, worst))]
+        out += [("  WORST ", t.COMMENT), ("%d" % round(worst), ping_color(t, worst))]
     delay = spec.get("delay")
     if delay is None:
         delay = live.get("delay")
     if isinstance(delay, int):
-        conn += [("  DELAY ", t.COMMENT), ("%d" % delay, t.FG)]
-    if conn:
-        lines.append((2, conn, None))
+        out += [("  DELAY ", t.COMMENT), ("%d" % delay, t.FG)]
     if live.get("frames"):
-        row = []
         if live.get("rollbacks") is not None:
-            row += [("ROLLBACKS ", t.COMMENT), ("%d" % live["rollbacks"], t.FG), ("  ", t.FG)]
-        row += [("WAITS ", t.COMMENT), ("%d" % (live.get("waits") or 0), t.FG)]
-        worst_wait = live.get("worst_ms") or 0
-        row += [("  LONGEST ", t.COMMENT),
-                ("%d MS" % round(worst_wait), t.RED if worst_wait > 100 else t.YELLOW if worst_wait > 20 else t.GREEN)]
+            out += [("  ROLLBACKS ", t.COMMENT), ("%d" % live["rollbacks"], t.FG)]
+        wait = live.get("worst_ms") or 0
+        out += [("  LONGEST ", t.COMMENT),
+                ("%d MS" % round(wait), t.RED if wait > 100 else t.YELLOW if wait > 20 else t.GREEN)]
         if live.get("synced"):
-            row += [("  IN STEP ", t.COMMENT), ("+%d" % live["synced"], t.CYAN)]    # (a sincronia de tempo)
-        lines.append((1, row, None))
-    for w in spec.get("warn") or []:
-        lines.append((0, [(str(w).upper(), t.ORANGE)], None))
-    return lines
+            out += [("  IN STEP ", t.COMMENT), ("+%d" % live["synced"], t.CYAN)]    # (a sincronia de tempo)
+    return [(s.lstrip() if i == 0 else s, c) for i, (s, c) in enumerate(out)]
+
+
+ICONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "matchmaker")
+_images, _fonts = {}, {}
+
+
+def _icon(pg, name):
+    if name not in _images:
+        try:
+            _images[name] = pg.image.load(os.path.join(ICONS, name + ".png"))
+        except Exception:
+            _images[name] = None
+    return _images[name]
+
+
+def _font8(pg, t):
+    if "f" not in _fonts:
+        if not pg.font.get_init():
+            pg.font.init()
+        _fonts["f"] = pg.font.Font(t.FONT_FILE, 8)
+    return _fonts["f"]
+
+
+def _big(pg, t, surface, s, color, x, y, center=False):
+    """A letra do menu (8 px), com a sombra de 1 px."""
+    import tiny
+    f = _font8(pg, t)
+    s = tiny.upper(s)
+    img = f.render(s, False, color)
+    if center:
+        x -= img.get_width() // 2
+    surface.blit(f.render(s, False, (0x06, 0x06, 0x0A)), (x + 1, y + 1))
+    surface.blit(img, (x, y))
+    return img.get_width()
+
+
+def _run(pg, surface, parts, x, y, w, now, right=False):
+    """Uma linha da fonte pequena em w px; a que nao cabe corre."""
+    import tiny
+    w = max(0, w)
+    total = sum(tiny.width(s) for s, _ in parts)
+    if total <= w:
+        cx = x + w - total if right else x
+        for s, c in parts:
+            cx += tiny.text(surface, s, c, cx, y)
+        return
+    img = pg.Surface((max(1, total + 1), 7), pg.SRCALPHA)
+    cx = 0
+    for s, c in parts:
+        cx += tiny.text(img, s, c, cx, 0)
+    surface.set_clip(pg.Rect(x, y, w, 7))
+    surface.blit(img, (x - scroll_offset(total - w, now), y))
+    surface.set_clip(None)
+
+
+def _bars(t, surface, x, y, ms):
+    level, color = ping_level(ms), ping_color(t, ms)
+    for i in range(4):
+        h = 3 + i
+        surface.fill(color if i < level else t.LINE, (x + i * 3, y + 7 - h, 2, h))
+    return 11
+
+
+def _frame(pg, t, surface, rect):
+    """A caixa da OSD com os cantos cortados."""
+    x, y, w, h = rect
+    edge = t.PURPLE
+    pg.draw.rect(surface, t.BG_DEEP + (236,), (x + 1, y + 1, w - 2, h - 2))
+    pg.draw.line(surface, edge, (x + 2, y), (x + w - 3, y))
+    pg.draw.line(surface, edge, (x + 2, y + h - 1), (x + w - 3, y + h - 1))
+    pg.draw.line(surface, edge, (x, y + 2), (x, y + h - 3))
+    pg.draw.line(surface, edge, (x + w - 1, y + 2), (x + w - 1, y + h - 3))
+    for cx, cy in ((x + 1, y + 1), (x + w - 2, y + 1), (x + 1, y + h - 2), (x + w - 2, y + h - 2)):
+        surface.fill(edge, (cx, cy, 1, 1))
+
+
+def _card(pg, t, surface, p, x, y, w, h, now):
+    """O cartao de um jogador: P1 e o nick em cima; embaixo o cabo ou o Wi-Fi,
+    as barrinhas, o ping e o caminho (o seu: YOU)."""
+    import tiny
+    you = p.get("you")
+    edge = t.PINK if you else t.CYAN
+    pg.draw.rect(surface, _fade(edge, t.BG_DEEP, 0.16), (x, y, w, h))
+    pg.draw.rect(surface, _fade(edge, t.BG_DEEP, 0.55), (x, y, w, h), 1)
+    surface.fill(edge, (x, y, 2, h))
+    lab = player_label(p)
+    tiny.text(surface, lab, _fade(edge, t.BG_DEEP, 0.7), x + 5, y + 3)
+    nick = str(p.get("nick") or ("YOU" if you else "?"))
+    color = t.PINK if you else t.YELLOW
+    lx = x + 5 + tiny.width(lab) + 4
+    if h >= 20 and _font8(pg, t).size(tiny.upper(nick))[0] <= x + w - lx - 4:
+        _big(pg, t, surface, nick, color, lx, y + 2)
+    else:
+        _run(pg, surface, [(nick, color)], lx, y + 3, x + w - lx - 4, now)
+    if h < 20:
+        return
+    ly = y + h - 11
+    ix = x + 5
+    img = _icon(pg, "wifi_10" if p.get("conn") == "wifi" else "cable_10") if p.get("conn") else None
+    if img is not None:
+        surface.blit(img, (ix, ly))
+        ix += img.get_width() + 3
+    if you:
+        tiny.text(surface, "YOU", t.PINK, ix, ly + 3)
+        return
+    ms = p.get("rtt")
+    ix += _bars(t, surface, ix, ly + 2, ms) + 2
+    if isinstance(ms, (int, float)):
+        ix += tiny.text(surface, "%d MS" % round(ms), ping_color(t, ms), ix, ly + 3) + 4
+    path = str(p.get("path") or "").upper()
+    if path and ix + tiny.width(path) < x + w - 3:
+        tiny.text(surface, path, _fade(t.GREEN, t.BG_DEEP, 0.35), ix, ly + 3)
+
+
+# Os degraus do quadro quando falta lugar (o primeiro que cabe): (cabecalho,
+# rodape, avisos, alto do cartao). Os cartoes ficam sempre.
+MATCH_STEPS = ((True, True, True, 26), (True, True, False, 26), (True, False, False, 22), (False, False, False, 20),
+               (False, False, False, 12))
+
+
+def match_layout(spec, room):
+    """O degrau do quadro que cabe em room px de alto: (cabecalho, rodape,
+    avisos, alto do cartao, alto do quadro), ou None."""
+    players = spec.get("players") or []
+    rows = 1 if len(players) <= 2 else (len(players) + 1) // 2
+    warns = len(spec.get("warn") or [])
+    for head, foot, warn, card in MATCH_STEPS:
+        if warn and not warns:
+            continue
+        height = (12 if head else 4) + rows * (card + 2) + (9 if foot else 2) + (warns * 8 if warn else 0)
+        if height <= room:
+            return head, foot, warn, card, height
+    return None
 
 
 def draw_match(pg, t, surface, spec, bottom, now=0.0):
     """O quadro da partida em surface, terminando em bottom (o alto do menu
-    da OSD): so as linhas que cabem (match_lines), o que nao cabe na largura
-    corre. Devolve o alto do quadro, ou None sem lugar nem para o basico."""
+    da OSD): um cartao por jogador (o duelo: os dois lado a lado, com as
+    luvas, o placar e o FT no meio; a party: dois por linha), o jogo e o modo
+    em cima, o estado da conexao e os numeros da rede embaixo. Faltando
+    lugar, saem os avisos, o rodape, o cabecalho (match_layout). O que nao
+    cabe na largura corre. Devolve o alto do quadro, ou None sem lugar."""
     import tiny
     W, H = surface.get_size()
     safe_x, safe_y = min(t.SAFE_X, W // 20), min(t.SAFE_Y, H // 24)
-    lines = match_lines(t, spec)
-    row = 8
-    room = bottom - safe_y
-    keep = sorted({pri for pri, _, _ in lines})
-    while lines and len(lines) * row + 6 > room:
-        worst = max(pri for pri, _, _ in lines)
-        if worst == 0:
-            break
-        lines = [ln for ln in lines if ln[0] != worst]
-    del keep
-    height = len(lines) * row + 6
-    if height > room or not lines:
+    fit = match_layout(spec, bottom - safe_y)
+    if fit is None:
         return None
+    head, foot, warn, card_h, height = fit
     x0, width = safe_x, W - 2 * safe_x
     y0 = bottom - height
-    box = pg.Rect(x0, y0, width, height)
-    pg.draw.rect(surface, t.BG_DEEP + (232,), box)
-    pg.draw.rect(surface, t.PURPLE + (255,), box, 1)
-    tx, aw = x0 + 6, width - 12
-    for i, (_, parts, right) in enumerate(lines):
-        y = y0 + 4 + i * row
-        side = ""
-        if right and right[0]:
-            side = right[0]
-            tiny.text(surface, side, right[1], x0 + width - 6, y, right=True)
-        avail = aw - (tiny.width(side) + 8 if side else 0)
-        total = sum(tiny.width(text) for text, _ in parts)
-        img = pg.Surface((max(1, total + 1), 7), pg.SRCALPHA)
-        x = 0
-        for text, color in parts:
-            tiny.text(img, text, color, x, 0)
-            x += tiny.width(text)
-        surface.set_clip(pg.Rect(tx, y, max(0, avail), 7))
-        surface.blit(img, (tx - scroll_offset(total - avail, now), y))
-        surface.set_clip(None)
+    _frame(pg, t, surface, (x0, y0, width, height))
+    players = spec.get("players") or []
+    if head:
+        chip = str(spec.get("mode") or "")
+        if isinstance(spec.get("delay"), int):
+            chip += " D%d" % spec["delay"]
+        cw = tiny.width(chip) + 6 if chip else 0
+        if chip:
+            surface.fill(t.CYAN, (x0 + width - 4 - cw, y0 + 3, cw, 7))
+            tiny.text(surface, chip, t.BG_DEEP, x0 + width - 1 - cw, y0 + 4)
+        _run(pg, surface, [(str(spec.get("game") or ""), t.FG)], x0 + 5, y0 + 4, width - cw - 14, now)
+    cy = y0 + (12 if head else 4)
+    if len(players) <= 2:
+        mid = 46 if width >= 260 else 34
+        cwid = (width - 8 - mid) // 2
+        for i, p in enumerate(players):
+            _card(pg, t, surface, p, x0 + 4 + i * (cwid + mid), cy, cwid, card_h, now)
+        # O meio: as luvas, o placar (ou VS) e o FT.
+        mx = x0 + 4 + cwid + mid // 2
+        gloves = _icon(pg, "gloves_14") if card_h >= 20 else None
+        top = cy - 1
+        if gloves is not None:
+            surface.blit(gloves, (mx - gloves.get_width() // 2, top))
+            top += 14
+        score = spec.get("score")
+        _big(pg, t, surface, "%d-%d" % tuple(score[:2]) if score else "VS", t.YELLOW, mx + 1,
+             top if gloves is not None else cy + max(0, (card_h - 8) // 2), center=True)
+        ft = ft_label(spec)
+        if ft and card_h >= 26 and tiny.width(ft) <= mid:
+            tiny.centered(surface, ft, _fade(t.YELLOW, t.BG_DEEP, 0.7), mx + 1, top + 9)
+    else:
+        cwid = (width - 10) // 2
+        for i, p in enumerate(players):
+            _card(pg, t, surface, p, x0 + 4 + (i % 2) * (cwid + 2), cy + (i // 2) * (card_h + 2), cwid, card_h,
+                  now)
+    y = y0 + height - (9 if foot else 2) - (len(spec.get("warn") or []) * 8 if warn else 0)
+    if foot:
+        fy = y + 1
+        x = x0 + 5
+        status = net_status(t, spec, now)
+        if status:
+            text, color = status
+            surface.fill(color, (x + 1, fy, 3, 5))
+            surface.fill(color, (x, fy + 1, 5, 3))
+            x += 7 + tiny.text(surface, text, color, x + 7, fy) + 6
+        _run(pg, surface, stats_parts(t, spec), x, fy, x0 + width - 5 - x, now, right=True)
+        y += 9
+    if warn:
+        for w in spec.get("warn") or []:
+            _run(pg, surface, [(str(w), t.ORANGE)], x0 + 5, y, width - 10, now)
+            y += 8
     return y0
 
 

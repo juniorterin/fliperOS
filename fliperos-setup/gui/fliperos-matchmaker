@@ -2449,6 +2449,7 @@ class Matchmaker(fefront.Frontend):
         # Com quem se joga e a conexao, no menu da OSD (onlinebar.draw_match),
         # de novo a cada MATCH_EVERY s enquanto o jogo roda.
         shown = {"at": time.monotonic()}
+        self.match_tally = tally            # (o placar do quadro: as lutas que o tally ja viu)
         self.write_match(p, g, started)
 
         def poll():
@@ -2466,6 +2467,7 @@ class Matchmaker(fefront.Frontend):
             self.run_outside(argv, should_stop=poll)
         finally:
             self.ob.clear_match()
+            self.match_tally = None
             if ft_path:
                 # O "end" do marquee o apaga; sem marquee, ele ficaria e poria
                 # em FT o proximo jogo daqui: sai aqui tambem.
@@ -2484,8 +2486,9 @@ class Matchmaker(fefront.Frontend):
 
     def write_match(self, p, g, started):
         """O quadro da partida da OSD: os jogadores (o numero de cada um no
-        plano, o caminho e o ping do tunel), o modo, o atraso e, no
-        GroovyMAME, como a rede anda (o lockstep.log desta partida)."""
+        plano, o nick, o cabo ou o Wi-Fi, o caminho e o ping do tunel), o
+        modo, o atraso, o placar do duelo (o tally) e como a rede anda (o log
+        de rede do emulador desta partida)."""
         try:
             st = p.state()
         except Exception:
@@ -2500,11 +2503,17 @@ class Matchmaker(fefront.Frontend):
                 return []
             first = m.get("first", m.get("number", 1))
             return list(range(first, first + (m.get("take") or 1)))
-        rows = [{"n": numbers(tunnel.get("addr")), "you": True}]
+        try:
+            mine = self.fo.conn_type()
+        except Exception:
+            mine = None
+        rows = [{"n": numbers(tunnel.get("addr")), "you": True, "nick": self.my_nick(), "conn": mine}]
         peers = tunnel.get("peers") or []
+        room = (self.snap.get("rooms") or {}).get((self.party_row or {}).get("id")) or []
+        conns = {q.get("id"): q.get("conn") for q in room}
         for q in peers:
             rows.append({"n": numbers(q.get("addr")), "nick": q.get("nick"), "tag": q.get("tag"),
-                         "path": q.get("path"), "rtt": q.get("rtt")})
+                         "path": q.get("path"), "rtt": q.get("rtt"), "conn": conns.get(q.get("id"))})
         rows.sort(key=lambda r: (r["n"] or [99])[0])
         prof = (p.game or {}).get("profile") or {}
         live = None
@@ -2519,15 +2528,17 @@ class Matchmaker(fefront.Frontend):
         warn = []
         if any(q.get("path") == "relay" and q.get("via") != "race" for q in peers):
             warn.append("THROUGH THE RELAY: NO DIRECT PATH")
-        try:
-            if self.fo.conn_type() == "wifi":
-                warn.append("ON WI-FI: A CABLE IS STEADIER")
-        except Exception:
-            pass
+        if mine == "wifi":
+            warn.append("ON WI-FI: A CABLE IS STEADIER")
+        score = None
+        tally = getattr(self, "match_tally", None)
+        if tally is not None:
+            fights = read_fights(tally[1])
+            score = [fights.count(1), fights.count(2)]
         title = self.game_title((self.party_row or {}).get("id")) or (g or {}).get("Name") or ""
         self.ob.write_match(self.ob.match_state(title, (p.game or {}).get("ft"), rows, mode,
                                                 delay=plan.get("input_delay"), rtt=st.get("rtt"), live=live,
-                                                warn=warn))
+                                                warn=warn, score=score))
 
     # ── A espera dentro do jogo ──
     def solo_ready(self):

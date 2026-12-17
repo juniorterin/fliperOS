@@ -35320,9 +35320,11 @@ class OsdTests(unittest.TestCase):
 
     def test_menu_shows_the_online_match_in_any_frame(self):
         # Na partida online, o menu principal mostra com quem se joga e a
-        # conexao (gui/onlinebar.py match_state) em cima do menu; num quadro
-        # baixo saem primeiro as voltas, depois a conexao, o jogo; os
-        # jogadores ficam. O arquivo e lido do /run/user de quem esta na tela.
+        # conexao (gui/onlinebar.py match_state) em cima do menu: um cartao
+        # por jogador, o placar e o FT no meio de um duelo, o estado da conexao
+        # (escrito pelo emulador) e os numeros da rede embaixo. Num quadro
+        # baixo saem os avisos, o rodape, o cabecalho; os cartoes ficam. O
+        # arquivo e lido do /run/user de quem esta na tela.
         painter = self.painter()
         t = painter.theme
         sys.path.insert(0, str(ROOT / 'fliperos-setup/gui'))
@@ -35330,20 +35332,37 @@ class OsdTests(unittest.TestCase):
         live = {'frames': 3600, 'waits': 4, 'worst_ms': 33, 'rtt_med': 41, 'rtt_max': 88, 'delay': 2,
                 'rollbacks': 239}
         spec = onlinebar.match_state('Street Fighter II: Champion Edition', 3,
-                                     [{'n': [1], 'nick': 'MANGO', 'tag': 'a7k2', 'path': 'direct', 'rtt': 41},
-                                      {'n': [2], 'you': True}], 'ROLLBACK', delay=2, live=live,
-                                     warn=['ON WI-FI: A CABLE IS STEADIER'])
-        texts = [''.join(x for x, _ in parts) for _, parts, _ in onlinebar.match_lines(t, spec)]
-        self.assertIn('P2  YOU', texts)
-        self.assertIn('P1  MANGO#a7k2  DIRECT', texts)
-        self.assertTrue(any('ROLLBACKS 239' in x for x in texts), texts)
+                                     [{'n': [1], 'nick': 'MANGO', 'tag': 'a7k2', 'path': 'direct', 'rtt': 41,
+                                       'conn': 'wifi'},
+                                      {'n': [2], 'you': True, 'nick': 'BIGBLUE', 'conn': 'cable'}],
+                                     'ROLLBACK', delay=2, live=live, warn=['ON WI-FI: A CABLE IS STEADIER'],
+                                     score=[2, 1])
+        self.assertEqual(spec['score'], [2, 1])
+        self.assertIsNone(spec['net'])
+        stats = ''.join(x for x, _ in onlinebar.stats_parts(t, spec))
+        self.assertIn('PING 41', stats)
+        self.assertIn('ROLLBACKS 239', stats)
+        self.assertEqual(onlinebar.ping_level(41), 3)
+        self.assertEqual(onlinebar.ft_label(spec), 'FT3')
+        # Sem o arquivo do emulador, nada sobre a conexao; com ele, o estado.
+        self.assertIsNone(onlinebar.net_status(t, spec, 0))
+        self.assertEqual(onlinebar.net_status(t, dict(spec, net='interrupted'), 0)[0], 'CONNECTION INTERRUPTED')
+        # Os degraus: tudo num quadro alto, so os cartoes num baixo, nada sem lugar.
+        self.assertEqual(onlinebar.match_layout(spec, 200)[:3], (True, True, True))
+        self.assertEqual(onlinebar.match_layout(spec, 30)[:3], (False, False, False))
+        self.assertIsNone(onlinebar.match_layout(spec, 10))
         run = Path(self.tmp.name) / 'run' / '1000'
         run.mkdir(parents=True)
         self.assertIsNone(self.osd.read_match(str(run)))
         self.assertTrue(onlinebar.write_match(spec, str(run)))
         self.assertEqual(self.osd.read_match(str(run))['mode'], 'ROLLBACK')
+        self.assertIsNone(self.osd.read_match(str(run))['net'])
+        self.assertFalse(onlinebar.write_net('lost', str(run)))
+        self.assertTrue(onlinebar.write_net('interrupted', str(run)))
+        self.assertEqual(self.osd.read_match(str(run))['net'], 'interrupted')
         onlinebar.clear_match(str(run))
         self.assertIsNone(self.osd.read_match(str(run)))
+        self.assertFalse((run / onlinebar.NET).exists())
         worker = self.osd.Worker()
         try:
             for orient, frame in (('', (320, 240)), ('', (256, 224)), ('', (384, 224)), ('', (160, 144)),
