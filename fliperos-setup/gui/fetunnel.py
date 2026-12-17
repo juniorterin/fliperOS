@@ -378,7 +378,10 @@ class Tunnel:
         if not peer["sent"] or again:
             peer["sent"] = self.clock()
             extra = {"again": 1} if again else {}
-            self.signal(pid, key=self.key, cands=self.mine, **extra)
+            # race: este gabinete corre o direto lento contra o relay. Um par
+            # sem ele (update 175 ou antes) nao corre: o sinal do relay faria
+            # ele passar ao relay sem medir.
+            self.signal(pid, key=self.key, cands=self.mine, race=1, **extra)
 
     def on_message(self, msg):
         kind, op = msg.get("t"), msg.get("op")
@@ -404,7 +407,9 @@ class Tunnel:
             return
         if data.get("again"):
             peer["sent"] = self.clock()             # o outro perdeu o meu: vai de novo
-            self.signal(pid, key=self.key, cands=self.mine)
+            self.signal(pid, key=self.key, cands=self.mine, race=1)
+        if data.get("race"):
+            peer["can_race"] = True
         relay = clean_addr(data.get("relay"))
         if relay:
             peer["relay"] = relay                  # guardado: vale quando a chave chegar
@@ -544,7 +549,7 @@ class Tunnel:
         race = p.get("race")
         if race is None:
             direct_ms = median(p.get("rtts")) if len(p.get("rtts") or []) >= 3 else None
-            if p["path"] != "direct" or direct_ms is None or direct_ms <= SLOW:
+            if p["path"] != "direct" or direct_ms is None or direct_ms <= SLOW or not p.get("can_race"):
                 return False
             p.update(race="asking", race_at=now, direct_ms=direct_ms, relay_ms=None, prefer_relay=None)
             self.log("race", p["id"], "direct", direct_ms)

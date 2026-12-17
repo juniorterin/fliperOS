@@ -546,6 +546,16 @@ class TunnelStateTests(unittest.TestCase):
         self.assertIsNone(self.a.peers[2].get("race"))
         self.assertEqual(self.a.worst_rtt(), 40)
 
+    def test_a_cabinet_that_cannot_race_keeps_the_slow_direct_way(self):
+        self.slow_direct()
+        for t in (self.a, self.b):
+            for p in t.peers.values():
+                p.pop("can_race", None)                 # an older cabinet: no race in its signal
+        self.run_for(fetunnel.RACE_TIME + fetunnel.SWITCH_AFTER)
+        self.assertEqual(self.turn_asked(), [])          # never asks for the relay: the other would jump to it
+        self.assertEqual((self.path(self.a), self.path(self.b)), ("direct", "direct"))
+        self.assertEqual(self.a.worst_rtt(), 280)
+
     def test_the_switch_waits_while_a_file_passes(self):
         self.slow_direct()
         self.run_for(fetunnel.RACE_TIME + fetunnel.SWITCH_AFTER, step=0.5)
