@@ -1696,7 +1696,8 @@ class ProgramTests(unittest.TestCase):
         plan = {"members": [{"number": 1, "ip": "10.207.0.1"}, {"number": 2, "ip": "10.207.0.2"}], "rtc": "20260101"}
         prof = {"port": 55440, "max": 2}
         free = fl.mame_lockstep_args(prof, plan, 1, home)
-        self.assertNotIn("-nocheat", free)
+        self.assertIn("-nocheat", free)                                  # toda party, duelo ou nao
+        self.assertNotIn("-norewind", free)
         args = fl.mame_lockstep_args(prof, plan, 1, home, fairplay=True)
         for opt in ("-nocheat", "-norewind"):
             self.assertIn(opt, args)

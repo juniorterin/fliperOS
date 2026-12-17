@@ -1774,13 +1774,14 @@ class NetplayTests(unittest.TestCase):
             argv = link.command(["/opt/fliperos/bin/fliperos-kms-run", "groovymame", "xmen"])
             self.assertEqual(argv[:2], ["/opt/fliperos/bin/fliperos-kms-run", "groovymame"])
             self.assertEqual(argv[-1], "xmen")                               # o jogo por ultimo
-            middle = [a for a in argv[2:-1] if a != "-noautosave"]
+            middle = [a for a in argv[2:-1] if a not in ("-noautosave", "-nocheat")]
             opts = dict(zip(middle[::2], middle[1::2]))
             self.assertEqual(opts["-cfg_directory"], str(base / "cfg"))
             self.assertEqual(opts["-nvram_directory"], str(base / "nvram"))
             self.assertEqual(opts["-noplugin"], "hiscore")                  # o hiscore escreve na memoria do jogo
             self.assertEqual(opts["-rtc"], link.plan["rtc"])
             self.assertIn("-noautosave", argv)
+            self.assertIn("-nocheat", argv)                                  # sem truques em toda party
             self.assertEqual(os.listdir(base / "nvram"), [])                 # a memoria de fabrica
             self.assertFalse(Path(base, "old").exists())
             ini = Path(base, "cfg", "fliperos-lockstep.ini").read_text().splitlines()

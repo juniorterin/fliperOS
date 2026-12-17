@@ -866,10 +866,11 @@ MAME_PARTY_DELAY = 0
 MAME_ROLLBACK_WINDOW = 8        # quadros que o rollback refaz no maximo (mais atras, espera)
 
 # O FairPlay v2 num duelo online (Link.fairplay): o GroovyMAME sem truques
-# (-nocheat, sem os plugins cheat e autofire) e, no default.cfg da pasta da
-# party, as teclas da interface que mudam o jogo de um lado so sem atalho
-# (salvar e carregar o estado, pausa, avanco rapido, voltar, o truque, o
-# reset): o lockstep seguiria, mas os dois jogos ja nao seriam o mesmo.
+# (o -nocheat de toda party, sem os plugins cheat e autofire) e, no
+# default.cfg da pasta da party, as teclas da interface que mudam o jogo de
+# um lado so sem atalho (salvar e carregar o estado, pausa, avanco rapido,
+# voltar, o truque, o reset): o lockstep seguiria, mas os dois jogos ja nao
+# seriam o mesmo.
 # O mapeamento do painel no GroovyMAME (config/fliperos-buttons): o ctrlr com
 # os comandos de cada jogador. Numa party em que este gabinete e o jogador 2
 # (ou 3...), a party usa uma copia com os jogadores trocados (mame_party_ctrlr):
@@ -948,7 +949,7 @@ def write_party_ctrlr(home, base, first, take):
     return ["-ctrlrpath", folder, "-ctrlr", MAME_PARTY_CTRLR]
 
 
-MAME_FAIRPLAY_ARGS = ["-nocheat", "-noplugin", "cheat", "-noplugin", "autofire", "-norewind"]
+MAME_FAIRPLAY_ARGS = ["-noplugin", "cheat", "-noplugin", "autofire", "-norewind"]
 MAME_FAIRPLAY_KEYS = ("UI_SAVE_STATE", "UI_LOAD_STATE", "UI_SAVE_STATE_QUICK", "UI_LOAD_STATE_QUICK", "UI_PAUSE",
                       "UI_PAUSE_SINGLE", "UI_REWIND_SINGLE", "UI_FAST_FORWARD", "UI_THROTTLE", "UI_FRAMESKIP_DEC",
                       "UI_FRAMESKIP_INC", "UI_TOGGLE_CHEAT", "UI_RESET_MACHINE", "UI_SOFT_RESET")
@@ -1203,11 +1204,14 @@ def mame_lockstep_args(profile, plan, number, home, fairplay=False, game=None, r
     vazia. Todos partem do mesmo: a memoria de fabrica, os ajustes de fabrica
     do jogo (sem o cfg de cada um; o mapeamento do painel e o ctrlr, que
     fica), a mesma hora (-rtc), sem o hiscore (que escreve na memoria do jogo)
-    e sem o autosave. Sem atraso de entrada: no cabo o controle dos outros
-    chega no mesmo quadro. fairplay (um duelo online): sem truques, sem
-    estados salvos, sem pausa nem avanco rapido (MAME_FAIRPLAY_ARGS). Online,
-    com o rollback no plano: mode=rollback (ninguem espera o quadro do outro; o
-    GroovyMAME volta e refaz os quadros quando o controle de verdade chega).
+    e sem o autosave. Sem os truques (-nocheat) em toda party, duelo ou nao: o
+    truque e os sliders de overclock da CPU so existem com o cheat ligado e
+    mudam o jogo de um lado so (os dois jogos se separam). Sem atraso de
+    entrada: no cabo o controle dos outros chega no mesmo quadro. fairplay
+    (um duelo online): sem os plugins de truque, sem estados salvos, sem
+    pausa nem avanco rapido (MAME_FAIRPLAY_ARGS). Online, com o rollback no
+    plano: mode=rollback (ninguem espera o quadro do outro; o GroovyMAME volta
+    e refaz os quadros quando o controle de verdade chega).
     game (o set): o jogo em free play, quando ele tem a DIP (mame_freeplay_cfg):
     na party ninguem poe ficha."""
     import shutil
@@ -1227,7 +1231,7 @@ def mame_lockstep_args(profile, plan, number, home, fairplay=False, game=None, r
         if plan.get("rollback"):
             f.write("mode=rollback\nwindow=%d\n" % MAME_ROLLBACK_WINDOW)
     args = ["-cfg_directory", cfg, "-nvram_directory", nvram, "-noplugin", "hiscore", "-noautosave",
-            "-rtc", plan.get("rtc") or time.strftime("%Y%m%d%H%M%S")]
+            "-nocheat", "-rtc", plan.get("rtc") or time.strftime("%Y%m%d%H%M%S")]
     # O jogador 2 (ou 3...) da party joga com o controle do P1 daqui.
     args += write_party_ctrlr(home, base, first, take)
     if fairplay:
