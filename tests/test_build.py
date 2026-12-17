@@ -23821,7 +23821,8 @@ class VersusTests(unittest.TestCase):
         panel.write_text('#!/bin/sh\necho "$*" >> %s\n' % self.events)
         panel.chmod(0o755)
         self.env = dict(os.environ, VERSUS_TABLES='%s:%s' % (self.table, self.tmp / 'mine.conf'),
-                        FLIPEROS_PIXELCADE=str(panel), VERSUS_EVERY='0')
+                        FLIPEROS_PIXELCADE=str(panel), VERSUS_EVERY='0',
+                        VERSUS_SESSION=str(self.tmp / 'no-session.ft'))
         old = dict(os.environ)
         os.environ.update(self.env)
         try:
@@ -24195,6 +24196,34 @@ class VersusTests(unittest.TestCase):
         # aparece: a tela da vitoria fica), depois 1 x 0 e 1 x 1 da serie nova.
         self.assertEqual(self.events.read_text().splitlines(),
                          ['versus 1 0 - -', 'versus 1 1 - -', 'versus-win 1 2 1', 'versus 1 0 - -', 'versus 1 1 - -'])
+
+    def test_play_ft_closes_the_game_after_the_win(self):
+        # O Jogar FT do painel e uma partida so: depois do WIN! o jogo fecha.
+        # O arquivo do duelo do Matchmaker (com o versus_side) segue aberto.
+        lines = ['mame_start = sf2ce', 'fliperos_rounds1 = 1', 'fliperos_rounds1 = 2', 'fliperos_rounds1 = 0',
+                 'fliperos_rounds2 = 1', 'fliperos_rounds2 = 2', 'fliperos_rounds2 = 0',
+                 'fliperos_rounds1 = 1', 'fliperos_rounds1 = 2', 'fliperos_rounds1 = 0',
+                 'fliperos_rounds1 = 1', 'fliperos_rounds1 = 2', 'fliperos_rounds1 = 0', 'mame_stop = 1']
+        session = self.tmp / 'session.ft'
+        for text, closed in (('versus_ft=2\nversus_p1=ZE\nversus_p2=JOAO\nversus_game=sf2ce\n', True),
+                             ('versus_ft=2\nversus_p1=ZE\nversus_p2=JOAO\nversus_side=1\nversus_game=sf2ce\n', False)):
+            session.write_text(text)
+            self.events.write_text('')
+            feed = self.serve_mame(lines)
+            game = subprocess.Popen(['/bin/sleep', '60'])
+            self.addCleanup(game.wait)
+            self.addCleanup(game.kill)
+            env = dict(self.env, VERSUS_FEED=feed, VERSUS_SESSION=str(session), VERSUS_CLOSE_AFTER='0.2')
+            subprocess.run([sys.executable, str(self.SCRIPT), 'run', 'mame', 'sf2ce', str(game.pid)], env=env,
+                           timeout=30, check=True)
+            if closed:
+                self.assertEqual(game.wait(timeout=5), -signal.SIGTERM)
+                self.assertEqual(self.events.read_text().splitlines(),
+                                 ['versus 1 0 - -', 'versus 1 1 - -', 'versus-win 1 2 1'])
+            else:
+                self.assertIsNone(game.poll())
+                self.assertEqual(self.events.read_text().splitlines(),
+                                 ['versus 1 0 - -', 'versus 1 1 - -', 'versus-win 1 2 1', 'versus 1 0 - -'])
 
     def test_reset_from_the_panel_zeroes_the_set(self):
         # O Zerar placar do painel encosta no arquivo de reset: a serie do jogo

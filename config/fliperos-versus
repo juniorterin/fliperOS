@@ -46,6 +46,7 @@
 import io
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -622,6 +623,43 @@ def first_to():
     return 0
 
 
+# O Jogar FT do painel e uma partida so: quando o FT fecha, o jogo fecha
+# sozinho, CLOSE_AFTER segundos depois do WIN! (o nome e os fogos no LED).
+# O arquivo do duelo do Matchmaker tem o versus_side e segue aberto (ele
+# conta varias series e manda o resultado no fim), e o FT do fliperos.conf
+# emenda uma serie na outra.
+CLOSE_AFTER = float(os.environ.get('VERSUS_CLOSE_AFTER', '5'))
+# Como o Quit da OSD: o SIGKILL no jogo que nao saiu com o SIGTERM nesse tempo.
+CLOSE_KILL = 5.0
+
+
+def closes_at_ft():
+    try:
+        with open(SESSION, encoding='utf-8', errors='replace') as f:
+            keys = [line.split('=', 1)[0] for line in f]
+    except OSError:
+        return False
+    return 'versus_ft' in keys and 'versus_side' not in keys
+
+
+def close_game(pid):
+    if pid <= 1:
+        return
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        return
+    end = time.monotonic() + CLOSE_KILL
+    while time.monotonic() < end:
+        if not alive(pid):
+            return
+        time.sleep(0.2)
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
 # -- Comandos --------------------------------------------------------
 
 def run(source, game, pid, core=''):
@@ -658,6 +696,10 @@ def run(source, game, pid, core=''):
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 tally.reset()
                 sent, last, dirty = None, now, False
+                if closes_at_ft() and pid > 1:
+                    time.sleep(CLOSE_AFTER)
+                    close_game(pid)
+                    return 0
                 continue
             state = tally.state(names)
             # Enquanto ninguem ganhou e nao ha pontos, o painel fica com a
