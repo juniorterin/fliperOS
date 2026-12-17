@@ -28208,7 +28208,10 @@ class PackagingTests(unittest.TestCase):
                      # o log que o felink.net_summary le e o estado da conexao para a OSD
                      'logLine("f %d %.2f %.2f %d %d\\n"', 'logLine("frame %d sum %08x\\n"',
                      'the party ended at frame', 'fliperos-net-state.json',
-                     'ggpo_set_disconnect_timeout(session, 5000);', 'ggpo_set_disconnect_notify_start(session, 750);'):
+                     'ggpo_set_disconnect_timeout(session, 5000);', 'ggpo_set_disconnect_notify_start(session, 750);',
+                     # o placar do duelo (fliperos-versus, fonte retroarch) le a
+                     # RAM do jogo como no RetroArch: a area do core libretro
+                     'int port = 55355;', 'strcmp(cmd, "READ_CORE_RAM") != 0', 'hit = strcmp(n, "CpsRamFF") == 0;'):
             self.assertIn(text, glue, text)
         # Na party nao ha NVRAM salva, avancar, estados, pausa nem menu.
         for text in ('if (!GGPONetWanted())\n+#endif\n \tStatedAuto(0);', 'if (!GGPONetWanted())\n+#endif\n \tStatedAuto(1);',

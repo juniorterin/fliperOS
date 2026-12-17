@@ -27,10 +27,10 @@ index 8edd436..7e950e0 100644
  
 diff --git a/src/burner/sdl/ggpo_sdl.cpp b/src/burner/sdl/ggpo_sdl.cpp
 new file mode 100755
-index 0000000..33da23c
+index 0000000..099c60e
 --- /dev/null
 +++ b/src/burner/sdl/ggpo_sdl.cpp
-@@ -0,0 +1,748 @@
+@@ -0,0 +1,849 @@
 +// FliperOS: GGPO rollback net play for the SDL2 burner.
 +//
 +// One machine is one player (the FliperOS Matchmaker: each cabinet plays
@@ -59,8 +59,13 @@ index 0000000..33da23c
 +#include "ggpo_sdl.h"
 +#include "ggponet.h"
 +
++#include <arpa/inet.h>
 +#include <atomic>
 +#include <chrono>
++#include <fcntl.h>
++#include <netinet/in.h>
++#include <sys/socket.h>
++#include <unistd.h>
 +#include <ctype.h>
 +#include <mutex>
 +#include <stdio.h>
@@ -496,6 +501,98 @@ index 0000000..33da23c
 +	}
 +}
 +
++// ── The game's memory for the scoreboard ──
++// fliperos-versus reads the Fightcade detectors' areas from RetroArch's
++// Network Command Interface (READ_CORE_RAM addr size). The same here, on
++// 127.0.0.1:55355 (RA_COMMAND), with the libretro core's main RAM
++// (retro_memory.cpp): CPS1/2 CpsRamFF, CPS3 Main RAM, Neo Geo and PGM 68K RAM,
++// the rest All Ram. Answered between frames, from the main thread.
++UINT8* mainRam;
++UINT32 mainRamLen;
++int memSock = -1;
++
++INT32 __cdecl findMainRam(struct BurnArea* pba)
++{
++	if (pba->szName == NULL || mainRam != NULL) return 0;
++	const char* n = pba->szName;
++	bool hit;
++	switch (BurnDrvGetHardwareCode() & HARDWARE_PUBLIC_MASK) {
++	case HARDWARE_CAPCOM_CPS1: case HARDWARE_CAPCOM_CPS1_QSOUND: case HARDWARE_CAPCOM_CPS1_GENERIC:
++	case HARDWARE_CAPCOM_CPSCHANGER: case HARDWARE_CAPCOM_CPS2:
++		hit = strcmp(n, "CpsRamFF") == 0; break;
++	case HARDWARE_CAPCOM_CPS3:
++		hit = strcmp(n, "Main RAM") == 0; break;
++	case HARDWARE_SNK_NEOGEO: case HARDWARE_IGS_PGM:
++		hit = strcmp(n, "68K RAM") == 0; break;
++	case HARDWARE_PSIKYO:
++		hit = strcmp(n, "All RAM") == 0 || strcmp(n, "68K RAM") == 0; break;
++	case HARDWARE_CAVE_68K_Z80: case HARDWARE_CAVE_68K_ONLY:
++		hit = strcmp(n, "RAM") == 0 || strcmp(n, "68K RAM") == 0; break;
++	case HARDWARE_TOAPLAN_RAIZING:
++		hit = strcmp(n, "All Ram") == 0 || strcmp(n, "All RAM") == 0 || strcmp(n, "RAM") == 0; break;
++	default:
++		hit = strcmp(n, "All Ram") == 0 || strcmp(n, "All RAM") == 0; break;
++	}
++	if (hit) { mainRam = (UINT8*)pba->Data; mainRamLen = pba->nLen; }
++	return 0;
++}
++
++void memoryOpen()
++{
++	mainRam = NULL;
++	mainRamLen = 0;
++	BurnAcb = findMainRam;
++	BurnAreaScan(ACB_FULLSCAN | ACB_READ, NULL);
++	const char* at = getenv("RA_COMMAND");
++	int port = 55355;
++	if (at && strchr(at, ':')) port = atoi(strchr(at, ':') + 1);
++	memSock = socket(AF_INET, SOCK_DGRAM, 0);
++	if (memSock < 0) return;
++	sockaddr_in addr;
++	memset(&addr, 0, sizeof(addr));
++	addr.sin_family = AF_INET;
++	addr.sin_port = htons(port);
++	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++	if (bind(memSock, (sockaddr*)&addr, sizeof(addr)) != 0) { close(memSock); memSock = -1; return; }
++	fcntl(memSock, F_SETFL, O_NONBLOCK);
++}
++
++void memoryAnswer()
++{
++	if (memSock < 0) return;
++	for (int n = 0; n < 16; n++) {
++		char in[128];
++		sockaddr_in from;
++		socklen_t fromLen = sizeof(from);
++		ssize_t got = recvfrom(memSock, in, sizeof(in) - 1, 0, (sockaddr*)&from, &fromLen);
++		if (got <= 0) return;
++		in[got] = 0;
++		char cmd[32];
++		unsigned int addr = 0;
++		int size = 0;
++		if (sscanf(in, "%31s %x %d", cmd, &addr, &size) != 3) continue;
++		if (strcmp(cmd, "READ_CORE_RAM") != 0 && strcmp(cmd, "READ_CORE_MEMORY") != 0) continue;
++		std::string out = std::string(cmd);
++		char b[16];
++		snprintf(b, sizeof(b), " %x", addr);
++		out += b;
++		if (mainRam == NULL || size < 1 || size > 256 || (UINT64)addr + size > mainRamLen) {
++			out += " -1";
++		} else {
++			for (int i = 0; i < size; i++) { snprintf(b, sizeof(b), " %02x", mainRam[addr + i]); out += b; }
++		}
++		out += "\n";
++		sendto(memSock, out.data(), out.size(), 0, (sockaddr*)&from, fromLen);
++	}
++}
++
++void memoryClose()
++{
++	if (memSock >= 0) close(memSock);
++	memSock = -1;
++	mainRam = NULL;
++}
++
 +int worstPing(int* lead)
 +{
 +	int ping = 0;
@@ -651,6 +748,7 @@ index 0000000..33da23c
 +		local.player_num = 1;
 +		ggpo_add_player(session, &local, &localHandle);
 +		running = true;
++		memoryOpen();
 +		return 0;
 +	}
 +	Verification v;
@@ -689,6 +787,7 @@ index 0000000..33da23c
 +	}
 +	ggpo_set_frame_delay(session, localHandle, delayFrames);
 +	writeNetState("ok");
++	memoryOpen();
 +	netRunning = true;
 +	netThread = std::thread(networkLoop);
 +	lastFrameMs = nowMs();
@@ -699,6 +798,7 @@ index 0000000..33da23c
 +{
 +	netRunning = false;
 +	if (netThread.joinable()) netThread.join();
++	memoryClose();
 +	std::lock_guard<std::recursive_mutex> lock(ggpoMutex);
 +	if (session == NULL) return;
 +	ggpo_close_session(session);
@@ -778,6 +878,7 @@ index 0000000..33da23c
 +	int confirmed = netFrame - SUM_LAG;
 +	if (confirmed > 0 && confirmed % SUM_EVERY == 0 && sums[confirmed % SUM_RING].frame == confirmed)
 +		logLine("frame %d sum %08x\n", confirmed, sums[confirmed % SUM_RING].sum);
++	memoryAnswer();
 +}
 diff --git a/src/burner/sdl/ggpo_sdl.h b/src/burner/sdl/ggpo_sdl.h
 new file mode 100755

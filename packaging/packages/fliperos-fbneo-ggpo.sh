@@ -20,7 +20,10 @@
 #   desenhar). O log de rede no formato do lockstep do GroovyMAME, que o
 #   felink.net_summary le, com as somas para o FairPlay; o estado da conexao
 #   (ok, interrupted, resumed) em $XDG_RUNTIME_DIR/fliperos-net-state.json,
-#   para o menu da OSD; a party acaba 5 s depois do outro sumir.
+#   para o menu da OSD; a party acaba 5 s depois do outro sumir. E a RAM do
+#   jogo em 127.0.0.1:55355, como a Network Command Interface do RetroArch
+#   (READ_CORE_RAM, a area do core libretro): o placar do duelo
+#   (fliperos-versus, fonte retroarch) le os detectores do Fightcade dali.
 # - 0002: o Switchres do FBNeo na libswitchres 2.2 (a da ISO), como o pacote
 #   fbneo do GroovyArcade (0001-fx_sr_2_2.patch): cada jogo no modo nativo, no
 #   Hz do driver. FBNEO_SR_SIZE=LxA da o tamanho da placa (o -listxml do
@@ -40,7 +43,7 @@ FBNEO_COMMIT="7c29a80cf59c9222dc67bbc65cd18139a3a3fba0"
 FBNEO_GGPO_FLYCAST="7adbf3caef251b153e348df3f469a0f35878339d"
 FBNEO_SWITCHRES_TAG="v2.2.1"
 PKG_VERSION="1.0.0.3.20261217"
-PKG_REVISION="1fliperos1"
+PKG_REVISION="1fliperos2"
 PKG_SECTION="games"
 PKG_HOMEPAGE="https://github.com/finalburnneo/FBNeo"
 PKG_SUMMARY="FBNeo (SDL2) with GGPO rollback for online matches"
