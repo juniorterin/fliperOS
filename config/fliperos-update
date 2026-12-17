@@ -805,6 +805,18 @@ def go_back(patch, index, args, lines):
     log('back to update %d' % n)
 
 
+def report_level():
+    """O relatorio de uso com o nivel novo (fliperos-report: ele mesmo ve se
+    esta ligado e se o nivel mudou). So no sistema de verdade, sem esperar."""
+    if ROOT != '/':
+        return
+    try:
+        subprocess.run(['systemctl', 'start', '--no-block', 'fliperos-report.service'],
+                       capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def cmd_apply(args):
     lines = []
     with lock():
@@ -816,6 +828,8 @@ def cmd_apply(args):
             clear_hold()
     lines.append('level=%d' % read_level())
     write_result(args, lines)
+    if todo:
+        report_level()
     say(args.progress, '@step 100 FliperOS is up to date')
 
 
@@ -874,6 +888,8 @@ def cmd_goto(args):
     lines.append('level=%d' % read_level())
     lines.append('hold=%s' % (n if n < latest else ''))
     write_result(args, lines)
+    if n != level:
+        report_level()
     say(args.progress, '@step 100 FliperOS is at update %d' % read_level())
 
 

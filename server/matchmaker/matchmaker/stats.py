@@ -146,7 +146,7 @@ def installs(db, now, tz=0):
         "on_newest": sum(1 for r in rows if r["level"] == newest) if newest else 0,
         "days": [{"day": d, "active": active.get(d, 0), "new": new.get(d, 0)} for d in days],
         "versions": count(r["version"] for r in rows),
-        "levels": count((r["level"] for r in rows), 15),
+        "levels": sorted(count((r["level"] for r in rows), 1000), key=lambda x: -x["name"])[:40],
         "countries": count((r["country"] for r in rows), 30),
         "gpus": count(gpus), "drivers": count(r["driver"] for r in rows),
         "cpus": count(d.get("hw", {}).get("cpu") for d in data),

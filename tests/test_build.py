@@ -39665,12 +39665,17 @@ class UsageReportTests(unittest.TestCase):
         self.assertFalse((self.plays_file().parent / 'plays.sending.jsonl').exists())
         self.assertEqual(r.send(), 0)                         # a second boot the same day: nothing
         self.assertEqual(len(got), 1)
+        (self.etc / 'patch-level').write_text('129\n')        # an update applied: it goes at once
+        self.assertEqual(r.send(), 0)
+        self.assertEqual(self.decode(got[1][0])['level'], 129)
+        self.assertEqual(r.send(), 0)                         # and then once a day again
+        self.assertEqual(len(got), 2)
         self.assertEqual(r.send(now=True), 0)
-        self.assertEqual(self.decode(got[1][0])['seq'], 2)
-        self.assertEqual(self.decode(got[1][0])['id'], sent['id'])
+        self.assertEqual(self.decode(got[2][0])['seq'], 3)
+        self.assertEqual(self.decode(got[2][0])['id'], sent['id'])
         self.machine.write_text('another machine\n')         # a cloned disk: another install
         r.send(now=True)
-        self.assertNotEqual(self.decode(got[2][0])['id'], sent['id'])
+        self.assertNotEqual(self.decode(got[3][0])['id'], sent['id'])
 
     def card(self, name, mac, usb=False, wifi=False, assign='0'):
         base = self.tmp / 'net' / name

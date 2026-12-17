@@ -210,7 +210,10 @@ class Admin:
         if op == "games":
             return await self.query(stats.games, time.time(), num(msg.get("days"), 1, 400, 30))
         if op == "installs":
-            return await self.query(stats.installs, time.time(), tz)
+            data = await self.query(stats.installs, time.time(), tz)
+            seen = getattr(getattr(self.server, "levels", None), "seen", None) or {}
+            data["published"] = max(seen) if seen else None     # the newest update in updates/index
+            return data
         if op == "played":
             return await self.query(stats.played, time.time(), num(msg.get("days"), 1, 400, 30))
         if op == "parties":

@@ -152,6 +152,16 @@ class UsageServerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class UsageStatsTests(unittest.TestCase):
+    def test_the_update_levels_go_newest_first_even_with_one_cabinet(self):
+        store = Store(":memory:")
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        for i, level in enumerate([131] * 5 + [173, 176]):
+            r = usage.clean(report(level=level), today)
+            r["id"] = "%032x" % (i + 1)
+            store.usage_report(r, "BR", today)
+        s = stats.installs(store.db, time.time())
+        self.assertEqual([(x["name"], x["n"]) for x in s["levels"]], [(176, 1), (173, 1), (131, 5)])
+
     def test_the_cabinets_and_games_pages(self):
         store = Store(":memory:")
         today = time.strftime("%Y-%m-%d", time.gmtime())
@@ -165,6 +175,7 @@ class UsageStatsTests(unittest.TestCase):
         self.assertEqual(s["library"][0], {"name": "mame", "cabinets": 3, "games": 3 * 2232})
         self.assertEqual(s["features"], [{"name": "matchmaker", "n": 3}])
         self.assertEqual(s["days"][-1]["active"], 3)
+        self.assertEqual([x["name"] for x in s["levels"]], [128, 127])
         g = stats.played(store.db, time.time())
         self.assertEqual((g["top"][0]["game"], g["top"][0]["seconds"], g["top"][0]["cabinets"]), ("sf2ce", 3600, 3))
         self.assertEqual(g["perf"][0]["speed"], round(57.4 / 59.6, 3))

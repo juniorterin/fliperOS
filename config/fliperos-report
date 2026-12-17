@@ -5,8 +5,9 @@ default; Setup > System > USAGE REPORT (usage_report=0 in
 /etc/fliperos/fliperos.conf) turns it off, and then nothing is sent and what
 was waiting is deleted.
 
-    fliperos-report send        what fliperos-report.service runs (fliperos-setup --services-late):
-                                at most one report every MIN_GAP hours
+    fliperos-report send        what fliperos-report.service runs (fliperos-setup --services-late,
+                                and fliperos-update after it applies one): at most one report
+                                every MIN_GAP hours, or at once when the update level changed
     fliperos-report send --now  now, whatever the time of the last one
     fliperos-report show        the report that would go (JSON), sending nothing
 
@@ -468,14 +469,17 @@ def send(now=False, show=False):
     identity(s)
     s["days"] = sorted(set(s.get("days", [])) | {today})[-35:]
     save_state(s)
-    if not now and time.time() - s.get("last", 0) < MIN_GAP:
+    # Um update aplicado manda o relatorio na hora (o admin ve o nivel novo),
+    # mesmo antes das MIN_GAP horas; senao, um por dia.
+    level = number(os.path.join(ETC, "patch-level"))
+    if not now and time.time() - s.get("last", 0) < MIN_GAP and level == s.get("level_sent"):
         return 0
     report = build(web, s, take_plays(web))
     status = post(pack(report))
     if status is None:
         save_state(s)
         return 1
-    s.update(seq=report["seq"], days=[], last=time.time())
+    s.update(seq=report["seq"], days=[], last=time.time(), level_sent=report.get("level"))
     save_state(s)
     try:
         os.unlink(plays_paths(web)[1])
