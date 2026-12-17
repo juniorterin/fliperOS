@@ -1402,11 +1402,10 @@ class RomFoldersTests(unittest.TestCase):
             self.assertIn('Arcade (MAME 2010). This is the MAME 3D: MAME 0.139 sets of the PlayStation-based (PSX)',
                           (roms / 'retroarch/mame2010/_info.txt').read_text())
 
-    def test_the_fbneo_core_folder_moves_once_to_the_standalone_fbneo(self):
-        # ~/roms/retroarch/fbneo vai para ~/roms/fbneo (o FBNeo standalone),
-        # juntando as subpastas, com a arte, os favoritos, onde o cursor parou,
-        # a lista e as vezes jogadas. Uma vez so: o que for posto depois na
-        # pasta do core fica nela (o core continua).
+    def test_the_fbneo_core_folder_and_the_standalone_folder_stay_apart(self):
+        # ~/roms/retroarch/fbneo e do core do RetroArch e ~/roms/fbneo do FBNeo
+        # standalone: sao coisas separadas, e nada passa de uma para a outra
+        # sozinho (o update 177 mudava a pasta do core; o usuario nao queria).
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             info = tmp / 'info'
@@ -1415,57 +1414,24 @@ class RomFoldersTests(unittest.TestCase):
             env = {k: v for k, v in os.environ.items() if not k.startswith('XDG_') and not k.startswith('FLIPEROS_')}
             env.update(HOME=str(tmp), FLIPEROS_CORE_INFO=str(info), FIGHTCADE_DIR=str(tmp / 'nenhum'))
             old = tmp / 'roms/retroarch/fbneo'
-            for rel in ('arcade/sf2ce.zip', 'arcade/neogeo.zip', 'nes/smb.zip'):
-                (old / rel).parent.mkdir(parents=True, exist_ok=True)
-                (old / rel).write_text(rel)
-            (old / '_info.txt').write_text('RetroArch, core fbneo\n')
-            (tmp / 'roms/fbneo/arcade').mkdir(parents=True)
-            (tmp / 'roms/fbneo/arcade/kof98.zip').write_text('kof98')
-            (tmp / 'roms/fbneo/arcade/neogeo.zip').write_text('mine')        # nada e sobrescrito
+            (old / 'arcade').mkdir(parents=True)
+            (old / 'arcade/sf2ce.zip').write_text('sf2ce')
             (tmp / 'media/snap/retroarch/fbneo').mkdir(parents=True)
             (tmp / 'media/snap/retroarch/fbneo/sf2ce.png').write_text('png')
             conf = tmp / '.config/fliperos'
             conf.mkdir(parents=True)
-            (conf / 'favourites').write_text('retroarch/fbneo\tsf2ce\nmame\tsf2\nretroarch/fbneo2\tx\n')
-            (conf / 'hidden').write_text('retroarch/fbneo\tsmb\n')
-            (conf / 'frontend.json').write_text('{"positions": {"retroarch/fbneo": "sf2ce", "mame": "sf2"},'
-                                                ' "seen": {"retroarch/fbneo/sf2ce": 1}}')
-            share = tmp / '.local/share/fliperos'
-            (share / 'lists').mkdir(parents=True)
-            for ext in ('meta', 'names', 'txt'):
-                (share / 'lists' / ('Arcade (various) (FinalBurn Neo).' + ext)).write_text(ext)
-            (share / 'stats/Arcade (various) (FinalBurn Neo)').mkdir(parents=True)
-            (share / 'stats/Arcade (various) (FinalBurn Neo)/sf2ce.stat').write_text('3\n600\n')
+            (conf / 'favourites').write_text('retroarch/fbneo\tsf2ce\n')
             for _ in range(2):
                 subprocess.run(['bash', str(ROOT / 'config/fliperos-roms')], env=env, check=True)
-            new = tmp / 'roms/fbneo'
-            self.assertEqual((new / 'arcade/sf2ce.zip').read_text(), 'arcade/sf2ce.zip')
-            self.assertEqual((new / 'arcade/kof98.zip').read_text(), 'kof98')
-            self.assertEqual((new / 'arcade/neogeo.zip').read_text(), 'mine')
-            self.assertEqual((new / 'nes/smb.zip').read_text(), 'nes/smb.zip')
-            self.assertIn('FinalBurn Neo (standalone', (new / '_info.txt').read_text())
+            self.assertEqual((old / 'arcade/sf2ce.zip').read_text(), 'sf2ce')
+            self.assertIn('RetroArch, core fbneo', (old / '_info.txt').read_text())
+            self.assertFalse((tmp / 'roms/fbneo/arcade/sf2ce.zip').exists())
+            self.assertIn('FinalBurn Neo (standalone', (tmp / 'roms/fbneo/_info.txt').read_text())
             self.assertTrue((tmp / 'nvram/fbneo/_info.txt').is_file())
-            # A que nao pode ir (o nome ja estava la) fica onde estava.
-            self.assertEqual((old / 'arcade/neogeo.zip').read_text(), 'arcade/neogeo.zip')
-            self.assertFalse((old / 'nes').exists())
-            self.assertIn('RetroArch, core fbneo', (old / '_info.txt').read_text())   # o core continua
-            self.assertEqual((tmp / 'media/snap/fbneo/sf2ce.png').read_text(), 'png')
-            self.assertEqual((conf / 'favourites').read_text(), 'fbneo\tsf2ce\nmame\tsf2\nretroarch/fbneo2\tx\n')
-            self.assertEqual((conf / 'hidden').read_text(), 'fbneo\tsmb\n')
-            self.assertEqual(json.loads((conf / 'frontend.json').read_text()),
-                             {"positions": {"fbneo": "sf2ce", "mame": "sf2"}, "seen": {"fbneo/sf2ce": 1}})
-            self.assertEqual((share / 'lists/FinalBurn Neo.meta').read_text(), 'meta')
-            self.assertEqual((share / 'lists/FinalBurn Neo.names').read_text(), 'names')
-            self.assertFalse((share / 'lists/Arcade (various) (FinalBurn Neo).txt').exists())
-            self.assertTrue((share / 'stats/FinalBurn Neo/sf2ce.stat').is_file())
-            # Depois disso, a pasta do core e do core.
-            (old / 'mslug.zip').write_text('mslug')
-            subprocess.run(['bash', str(ROOT / 'config/fliperos-roms')], env=env, check=True)
-            self.assertTrue((old / 'mslug.zip').is_file())
-        # O update instala o FBNeo standalone onde havia jogos na pasta do core.
-        update = (ROOT / 'tools/cabinet-update.sh').read_text()
-        self.assertIn('/opt/fliperos/bin/fliperos-emulators install fbneo-ggpo', update)
-        self.assertLess(update.index('install fbneo-ggpo'), update.index('runuser -u fliperos -- /opt/fliperos/bin/fliperos-roms'))
+            self.assertTrue((tmp / 'media/snap/retroarch/fbneo/sf2ce.png').is_file())
+            self.assertEqual((conf / 'favourites').read_text(), 'retroarch/fbneo\tsf2ce\n')
+        self.assertNotIn('mergetree', (ROOT / 'config/fliperos-roms').read_text())
+        self.assertNotIn('install fbneo-ggpo', (ROOT / 'tools/cabinet-update.sh').read_text())
 
     def test_the_fbneo_folder_opens_in_the_standalone_fbneo(self):
         # A pasta fbneo nos frontends (scraper_attract_emulator), no Setup >

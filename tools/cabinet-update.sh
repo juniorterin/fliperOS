@@ -516,17 +516,6 @@ fi
 echo "== FBNeo sets (the system of each one, for the RetroArch core)"
 /opt/fliperos/bin/fliperos-fbneo fetch /usr/local/share/fliperos/fbneo-sets.tsv.xz || echo "failed (no network?)"
 
-echo "== FinalBurn Neo standalone (~/roms/retroarch/fbneo moves to ~/roms/fbneo)"
-# Os jogos da pasta do core FBNeo passam para a do FBNeo standalone (o do
-# GGPO) no fliperos-roms logo abaixo: quem ja tinha jogos ali ganha o
-# programa agora, para eles continuarem abrindo sem perguntar. Sem rede, o
-# primeiro jogo aberto o instala.
-if [[ ! -x /usr/local/bin/fbneo && ! -e /home/fliperos/.local/share/fliperos/fbneo-standalone ]] &&
-  find -L /home/fliperos/roms/retroarch/fbneo -mindepth 1 -maxdepth 2 -type f \( -iname '*.zip' -o -iname '*.7z' \) -print -quit 2> /dev/null | grep -q .; then
-  /opt/fliperos/bin/fliperos-emulators install fbneo-ggpo || echo "not installed (no network?): the first game opened from ~/roms/fbneo installs it"
-else
-  echo "nothing to do"
-fi
 
 echo "== Folders in ~ (roms, bios, media, config)"
 # A home e da pessoa: a ISO 0.18/0.19 trouxe ~/.local, ~/nvram e ~/save de
