@@ -521,7 +521,12 @@
       async kinds() { return (await get("categories")).kinds || []; },
       /* A system's games: {key, items [{id, name, title, year, manufacturer,
        * players, category, cloneof, favourite, played, playtime, art, ...}],
-       * recent [ids]}. filter: a filter's name. */
+       * recent [ids]}. filter: a filter's name.
+       * Clones: cloneof is the parent's (the main set's) name, "" for a
+       * parent. Every game comes on its own row, the clones too, whatever
+       * boot.frontend.clones says: putting them under their parent and
+       * hiding them is the theme's work. A clone whose parent is not in
+       * items stands alone (Themes.md, "Clones and their parent"). */
       games(key, filter, ctrl) {
         return get("games?cat=" + encodeURIComponent(key) + (filter ? "&filter=" + encodeURIComponent(filter) : "")
           + (ctrl ? "&ctrl=" + encodeURIComponent(ctrl) : ""));

@@ -238,12 +238,38 @@ The screen is always the same 320x240 page, whatever the tube shows (240p, 480i,
 | `year`, `manufacturer` | When known. `manufacturer` may name several companies: `Capcom / Sega` |
 | `players`, `buttons`, `control` | From MAME's lists and the ROM packs: `2P SIM`, `6`, `joystick (8-way)`, `lightgun`... |
 | `category` | The genre, `Fighter / Versus` (genre / subgenre) |
-| `cloneof` | The parent's `name`, for a clone |
+| `cloneof` | For a clone, the `name` of its parent (the main set); empty for a parent. See [Clones and their parent](#clones-and-their-parent) |
 | `rotation` | `90` or `270` for a vertical game |
 | `folder` | The subfolder it is in (with Group by folder) |
 | `series` | The series it belongs to |
 | `status` | MAME's emulation status: `good`, `imperfect`, `preliminary` |
 | `dmd` | `true` when the game has a live score for the DMD (an ArcadeDMD scene): the default theme shows a DMD chip on it. Not the same as the `dmd` picture below |
+
+#### Clones and their parent
+
+FliperOS knows which game is the parent (the main set) of each clone, so a theme does not need a list of its own: `cloneof` holds the parent's `name` (`sf2ce` → `sf2`). For arcade systems it comes from MAME's lists; for consoles and computers the versions of one game (regions, revisions) get it too, with one version as the parent. Pictures and videos already fall back to the parent's (below).
+
+What FliperOS leaves to the theme:
+
+- **Grouping.** `games()` gives every game on its own row, parents and clones mixed. Putting the clones under their parent, or in a versions dialog, is the theme's work.
+- **Show clones.** `games()` gives the clones whatever the person chose in Frontend options. Read `boot.frontend.clones` (and `r.frontend.clones` when the Tab menu closes) and leave them out yourself when it is `false`.
+- **A clone without its parent.** A ROM folder may hold `sf2ce` without `sf2`. Treat a game as a clone only when its parent is in the same list, or it disappears. FliperOS does the same in the classic frontend and in a system's game count, which counts the parents only.
+
+```js
+const { items } = await fliperos.library.games(key);
+const byName = new Map(items.map(g => [g.name, g]));
+const isClone = g => g.cloneof && g.cloneof !== g.name && byName.has(g.cloneof);
+const clonesOf = new Map();          // parent name -> [its clones]
+for (const g of items) if (isClone(g)) {
+  if (!clonesOf.has(g.cloneof)) clonesOf.set(g.cloneof, []);
+  clonesOf.get(g.cloneof).push(g);
+}
+const showClones = boot.frontend.clones !== false;
+const rows = items.filter(g => !isClone(g))
+  .map(g => ({ game: g, clones: showClones ? clonesOf.get(g.name) || [] : [] }));
+```
+
+Esqueleto does this in `js/data.js` (the clones under their parent in LIST) and `js/boxes.js` (a versions box in TILES and SHOWCASE).
 
 **Media.** `fliperos.library.media(game, kind)` gives the address of a game's picture, video or text, for an `<img>` or `<video>`, or `null` when `art` says the game does not have it. A clone without its own uses its parent's. Each kind has a folder per system, named after the game's file (`~/media/snap/mame/sf2.png`; pictures may be PNG, JPEG, WebP or GIF).
 
@@ -424,7 +450,7 @@ What the classic frontend shows, and where a theme gets it. Both themes that com
 | Switching systems, with the marquee following | `left`/`right`, `marquee("logo")` |
 | The game list, by system, filter and control type | `library.games(key, filter, ctrl)`, `filtersOf()` |
 | RECENT and FAVOURITES groups | `recent` of `games()`, `favourite` of each game |
-| Clones under their parent, a versions dialog | `cloneof`; `boot.frontend.clones` (show them or not) |
+| Clones under their parent, a versions dialog | `cloneof` (the parent is known, the grouping is yours: [Clones and their parent](#clones-and-their-parent)); `boot.frontend.clones` (show them or not) |
 | Folders (Group by folder) | `folder`; `boot.frontend.folders` |
 | Hidden games | left out of `games()` already; hiding is in the Tab menu |
 | Views (list, full screen, grid...) and their transitions | your own, in Theme options (`menu.open` `options`) |
