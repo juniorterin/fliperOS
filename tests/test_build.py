@@ -24400,7 +24400,11 @@ class VersusTests(unittest.TestCase):
                      'local a = base + (ptr ~ 1)', 'base = 0xFF0000', 'base = 0x100000',
                      # O CPS3 (SH-2): blocos de 32 bits invertidos.
                      "if area == 'Main RAM' and system == 'cps3' then", 'local base = 0x02000000',
-                     'local a = base + (ptr ~ 3)', 'local a = base + ((ptr & ~1) ~ 2)'):
+                     'local a = base + (ptr ~ 3)', 'local a = base + ((ptr & ~1) ~ 2)',
+                     # So a luta de duas pessoas conta: um lado sem controle tocado e a CPU.
+                     "local side = tonumber(name:match('^P([12]) '))",
+                     'if (f.port:read() & f.mask) ~= f.default then',
+                     'touched = { false, false }', 'local versus = not inputs or (touched[1] and touched[2])'):
             self.assertIn(line, plugin)
         self.assertEqual(json.loads((ROOT / 'config/mame-plugins/fliperos-versus/plugin.json').read_text())
                          ['plugin']['name'], 'fliperos-versus')

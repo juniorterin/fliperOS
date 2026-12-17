@@ -196,6 +196,38 @@ local function update_detector(d, start_detected)
 	d.frames = found and d.frames + 1 or 0
 end
 
+-- Os controles digitais de cada lado ("P1 ...", "P2 ..."), para saber quem
+-- jogou: o detector do Fightcade foi feito para o net play dele, sempre com
+-- duas pessoas, e conta tambem a luta contra a CPU (o perdedor que nao volta
+-- e o outro segue contra a CPU: a vitoria da CPU ia para o lado vazio). Sem
+-- os controles dos dois lados no driver, nao ha como saber: conta como antes.
+local function side_inputs()
+	local sides = { {}, {} }
+	for _, port in pairs(manager.machine.ioport.ports) do
+		for name, field in pairs(port.fields) do
+			local side = tonumber(name:match('^P([12]) '))
+			if side and not field.is_analog then
+				table.insert(sides[side], { port = port, mask = field.mask, default = field.defvalue & field.mask })
+			end
+		end
+	end
+	if #sides[1] == 0 or #sides[2] == 0 then
+		return nil
+	end
+	return sides
+end
+
+-- pressed: algum controle do lado esta fora do valor de repouso neste quadro
+-- (o lockstep do jogo online poe o do outro gabinete nas mesmas portas).
+local function pressed(list)
+	for _, f in ipairs(list) do
+		if (f.port:read() & f.mask) ~= f.default then
+			return true
+		end
+	end
+	return false
+end
+
 local function detected(list)
 	for _, d in ipairs(list) do
 		if d.frames >= DETECTOR_FRAMES then
@@ -213,6 +245,9 @@ function versus.startplugin()
 	local wins = { 0, 0 }
 	local waiting_start = true
 	local frame_start = 0
+	-- Os controles de cada lado e se cada um mexeu desde que a luta comecou.
+	local inputs = nil
+	local touched = { false, false }
 
 	-- Uma linha no arquivo, ja gravada (o leitor a ve na hora).
 	local feed = nil
@@ -265,6 +300,8 @@ function versus.startplugin()
 		waiting_start = true
 		frame_start = 0
 		detectors = nil
+		inputs = nil
+		touched = { false, false }
 		local counted = false
 		if fields then
 			for _, f in ipairs(fields) do
@@ -294,6 +331,9 @@ function versus.startplugin()
 				if not detectors and parent then
 					detectors = read_detector(parent, space, system)
 				end
+			end
+			if detectors then
+				inputs = side_inputs()
 			end
 		end
 		-- O arquivo recomeca a cada jogo (e a cada reset da maquina).
@@ -325,19 +365,36 @@ function versus.startplugin()
 		if detectors.char2 then
 			update_detector(detectors.char2, start_detected)
 		end
+		if inputs then
+			for side = 1, 2 do
+				touched[side] = touched[side] or pressed(inputs[side])
+			end
+		end
 		if waiting_start then
 			if start_detected then
 				waiting_start = false
+				-- A luta comecou: quem jogou conta daqui.
+				touched = { false, false }
 			end
 		elseif frame - frame_start > START_FRAMES then
 			local won = false
+			-- So uma luta de duas pessoas conta: um lado sem nenhum controle
+			-- tocado na luta e a CPU (ou ninguem).
+			local versus = not inputs or (touched[1] and touched[2])
 			if detected(detectors.player1) then
-				wins[1] = wins[1] + 1
+				if versus then
+					wins[1] = wins[1] + 1
+				end
 				won = true
 			end
 			if detected(detectors.player2) then
-				wins[2] = wins[2] + 1
+				if versus then
+					wins[2] = wins[2] + 1
+				end
 				won = true
+			end
+			if won and not versus then
+				emu.print_verbose('fliperos-versus: a fight against the CPU, not counted')
 			end
 			if won then
 				waiting_start = true
