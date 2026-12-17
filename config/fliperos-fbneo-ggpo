@@ -1,27 +1,39 @@
 #!/usr/bin/env bash
-# O FBNeo das partidas online (o pacote fliperos-fbneo-ggpo: o FBNeo SDL2 com o
-# GGPO aberto), como o felink o chama numa party do Matchmaker:
+# O FBNeo do FliperOS (o pacote fliperos-fbneo-ggpo: o FBNeo SDL2 com o GGPO
+# aberto): os jogos da pasta ~/roms/fbneo, na frente do frontend e nas
+# partidas online (o felink o chama numa party do Matchmaker):
 #
+#   fliperos-fbneo-ggpo ROM
 #   fliperos-fbneo-ggpo --ggpo-port P --ggpo-me N --ggpo-peers IP:P,... \
 #       [--ggpo-delay D] [--ggpo-log LOG] ROM
 #
-# ROM e o zip do set (~/roms/retroarch/fbneo/sf2ce.zip); a pasta dele (com o
-# neogeo.zip e os pais) e a pasta de ROMs do FBNeo.
+# ROM e o zip do set: ~/roms/fbneo/arcade/sf2ce.zip, ou um jogo de console na
+# subpasta do sistema, ~/roms/fbneo/nes/smb.zip, como no core do RetroArch. O
+# FBNeo chama esse de nes_smb: a subpasta da o prefixo (o mesmo do core,
+# libretro.cpp), e uma pasta de trabalho tem os zips do sistema (o jogo, o pai
+# e a BIOS) com o prefixo, como links.
 #
-# Cada party parte do zero, igual em todos os gabinetes: uma pasta so dela
-# (PARTY), apagada a cada jogo, com a config do FBNeo (XDG_DATA_HOME: o
+# As pastas de ROMs (o szAppRomPaths do fbneo.ini, regravado a cada jogo): a
+# de trabalho, a do jogo, ~/roms/fbneo/arcade (o neogeo.zip e as outras BIOS de
+# arcade), ~/bios/fbneo e ~/roms/fbneo.
+#
+# Na party, cada jogo parte do zero, igual em todos os gabinetes: uma pasta so
+# dela (PARTY), apagada a cada jogo, com a config do FBNeo (XDG_DATA_HOME: o
 # fbneo.ini e o resto que o SDL guarda) e a do jogo (--ggpo-config: sem o .ini
 # do jogo, os DIPs de fabrica para todos; sem NVRAM nem EEPROM salvas). O GGPO
-# confere os DIPs no comeco.
+# confere os DIPs no comeco. Fora dela, a config e a de sempre
+# (~/.local/share/fbneo), com a memoria dos jogos (config/games: NVRAM, EEPROM,
+# DIPs e controles de cada jogo) em ~/nvram/fbneo.
 #
-# Os controles: o jogador 1 do Setup > Joysticks > Button mapping (o
-# fliperos-buttons fbneo, com as teclas de um encoder de teclado), no P1 do
-# FBNeo; o GGPO o leva para o lugar deste gabinete no jogo.
+# Os controles: os do Setup > Joysticks > Button mapping (o fliperos-buttons
+# fbneo, com as teclas de um encoder de teclado), um preset por jogador; o
+# FBNeo os usa no que o jogo ainda nao tem. Na party so o P1 daqui conta: o GGPO
+# o leva para o lugar deste gabinete no jogo.
 #
 # A tela: o modo nativo do jogo pelo Switchres do FBNeo, no Hz do driver.
-# FBNEO_SR_SIZE e o tamanho da placa (o -listxml do GroovyMAME, os nomes sao
-# os mesmos): o Neo Geo abre em 320 com os 304 do FBNeo no meio, como na
-# placa. Num cache, como o fliperos-fightcade.
+# FBNEO_SR_SIZE e o tamanho da placa de um jogo de arcade (o -listxml do
+# GroovyMAME, os nomes sao os mesmos): o Neo Geo abre em 320 com os 304 do
+# FBNeo no meio, como na placa. Num cache, como o fliperos-fightcade.
 set -euo pipefail
 
 fbneo=${FLIPEROS_FBNEO_GGPO_BIN:-/usr/local/bin/fbneo}
@@ -30,6 +42,9 @@ kmssdl=${FLIPEROS_SDL2_KMS:-/usr/local/lib/fliperos/sdl2-kms}
 mame=${FLIPEROS_GROOVYMAME:-groovymame}
 buttons=${FLIPEROS_BUTTONS:-/opt/fliperos/bin/fliperos-buttons}
 buttons_map=${FLIPEROS_BUTTONS_MAP:-/etc/fliperos/buttons.map}
+roms=${FLIPEROS_ROMS:-$HOME/roms}
+bios=${FLIPEROS_BIOS:-$HOME/bios}
+nvram=${FLIPEROS_NVRAM:-$HOME/nvram}
 party=${FLIPEROS_FBNEO_PARTY:-${XDG_CACHE_HOME:-$HOME/.cache}/fliperos/party-fbneo}
 sizes=${FLIPEROS_FBNEO_SIZES:-${XDG_CACHE_HOME:-$HOME/.cache}/fliperos/fbneo-board-sizes}
 # A versao das linhas "input" do preset: a do FBNeo do pacote (BURN_VERSION 1.0.0.3).
@@ -44,10 +59,44 @@ if [[ -z ${DISPLAY:-} && ${FLIPEROS_KMS_RUN:-} != "$$" && -x $kmsrun ]]; then
 fi
 rom=${!#}
 set -- "${@:1:$#-1}"
-game=$(basename -- "$rom")
-game=${game%.*}
+online=""
+for arg; do
+  if [[ $arg == --ggpo-* ]]; then online=1; fi
+done
+
+# prefix_of SUBPASTA: o prefixo do FBNeo dos jogos de console daquela
+# subpasta (o do core do RetroArch, libretro.cpp), ou nada (arcade).
+prefix_of() {
+  case ${1,,} in
+    coleco | colecovision) echo cv_ ;;
+    gamegear) echo gg_ ;;
+    sms | mastersystem) echo sms_ ;;
+    megadriv | megadrive | genesis) echo md_ ;;
+    s32x | 32x | sega32x) echo s32x_ ;;
+    msx | msx1) echo msx_ ;;
+    pce | pcengine) echo pce_ ;;
+    tg16) echo tg_ ;;
+    sgx | supergrafx) echo sgx_ ;;
+    sg1000) echo sg1k_ ;;
+    spectrum | zxspectrum) echo spec_ ;;
+    nes) echo nes_ ;;
+    fds) echo fds_ ;;
+    snes) echo snes_ ;;
+    gba) echo gba_ ;;
+    ngp) echo ngp_ ;;
+    chf | channelf) echo chf_ ;;
+    astro | astrohome | astrocade) echo astro_ ;;
+    a2600 | atari2600) echo a26_ ;;
+  esac
+}
+
+name=$(basename -- "$rom")
+name=${name%.*}
 romdir=$(cd -- "$(dirname -- "$rom")" && pwd)
-[[ $game =~ ^[a-z0-9_]+$ ]] || { echo "Not an FBNeo set: $rom" >&2; exit 2; }
+[[ $name =~ ^[A-Za-z0-9_]+$ ]] || { echo "Not an FBNeo set: $rom" >&2; exit 2; }
+prefix=$(prefix_of "$(basename -- "$romdir")")
+game=$name
+[[ -z $prefix || $name == "$prefix"* ]] || game=$prefix$name
 
 # board_size JOGO: "LARGURAxALTURA" da placa, sem girar (o -listxml do
 # GroovyMAME), ou nada se ele nao conhece o jogo.
@@ -69,24 +118,84 @@ board_size() {
   [[ $size == - ]] || printf '%s\n' "$size"
 }
 
-# O mesmo comeco em todos: a pasta da party nova a cada jogo.
-rm -rf -- "$party"
-mkdir -p "$party/data/fbneo/config" "$party/game"
-ln -s "$romdir" "$party/roms"
-if [[ -r $buttons_map && -x $buttons ]]; then
-  "$buttons" fbneo --keys "$buttons_map" "$preset_version" > "$party/data/fbneo/config/p1defaults.ini" 2> /dev/null ||
-    rm -f "$party/data/fbneo/config/p1defaults.ini"
+if [[ -n $online ]]; then
+  # O mesmo comeco em todos: a pasta da party nova a cada jogo.
+  rm -rf -- "$party"
+  mkdir -p "$party/data" "$party/game"
+  data=$party/data
+  set -- "$@" --ggpo-config "$party/game"
+else
+  data=${XDG_DATA_HOME:-$HOME/.local/share}
+  # A memoria dos jogos (NVRAM, EEPROM, DIPs e controles de cada um) em
+  # ~/nvram/fbneo; o que ja estava na pasta do FBNeo vai para la.
+  games=$data/fbneo/config/games
+  mkdir -p "$nvram/fbneo" "$data/fbneo/config"
+  if [[ -d $games && ! -L $games ]]; then
+    cp -an "$games/." "$nvram/fbneo/" 2> /dev/null || true
+    rm -rf -- "$games"
+  fi
+  [[ -L $games ]] || ln -sfn "$nvram/fbneo" "$games"
 fi
-size=$(board_size "$game")
-[[ -z $size ]] || export FBNEO_SR_SIZE=$size
+config=$data/fbneo/config
+mkdir -p "$config"
+
+# Os zips do sistema com o prefixo, numa pasta de trabalho nova a cada jogo:
+# os da subpasta do jogo (ele, os pais, a BIOS do console, coleco.zip) e os de
+# ~/bios/fbneo (fdsbios.zip). O nome que ja tem o prefixo fica como esta.
+work=$data/fbneo/fliperos-roms
+rm -rf -- "$work"
+mkdir -p "$work"
+if [[ -n $prefix ]]; then
+  python3 - "$work" "$prefix" "$romdir" "$bios/fbneo" << 'EOF'
+import os, sys
+work, prefix = sys.argv[1], sys.argv[2]
+for folder in sys.argv[3:]:
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        continue
+    for name in names:
+        stem, ext = os.path.splitext(name)
+        if ext.lower() not in (".zip", ".7z") or stem.startswith(prefix):
+            continue
+        try:
+            os.symlink(os.path.join(folder, name), os.path.join(work, prefix + name))
+        except FileExistsError:
+            pass
+EOF
+fi
+# As pastas de ROMs no fbneo.ini (o FBNeo regrava o arquivo ao fechar, com o
+# resto que a pessoa mudou).
+ini=$config/fbneo.ini
+paths=("$work" "$romdir" "$roms/fbneo/arcade" "$bios/fbneo" "$roms/fbneo")
+{
+  grep -v '^szAppRomPaths\[' "$ini" 2> /dev/null || true
+  for i in "${!paths[@]}"; do printf 'szAppRomPaths[%d] %s/\n' "$i" "${paths[$i]}"; done
+} > "$ini.new"
+mv -f "$ini.new" "$ini"
+
+# Os controles do Setup, um preset por jogador (cada arquivo vale para o seu).
+if [[ -r $buttons_map && -x $buttons ]]; then
+  if "$buttons" fbneo --keys "$buttons_map" "$preset_version" > "$config/p1defaults.ini.new" 2> /dev/null; then
+    for player in 2 3 4; do cp -f "$config/p1defaults.ini.new" "$config/p${player}defaults.ini"; done
+    mv -f "$config/p1defaults.ini.new" "$config/p1defaults.ini"
+  else
+    rm -f "$config/p1defaults.ini.new"
+  fi
+fi
+if [[ -z $prefix ]]; then
+  size=$(board_size "$game")
+  [[ -z $size ]] || export FBNEO_SR_SIZE=$size
+fi
 
 # O SDL2 do fliperos-sdl2-kms le de novo os modos do conector depois do
 # Switchres (o do Ubuntu ficava no modo do boot), sem o DRM master que
 # desfaria a troca (como no config/fliperos-groovymame).
-if [[ -f $kmssdl/libSDL2-2.0.so.0 ]]; then
+# Num X (o desktop) fica o SDL2 do sistema.
+if [[ -z ${DISPLAY:-} && -f $kmssdl/libSDL2-2.0.so.0 ]]; then
   export LD_LIBRARY_PATH="$kmssdl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   unset SDL_KMSDRM_REQUIRE_DRM_MASTER
 fi
-export XDG_DATA_HOME=$party/data
-cd "$party"
-exec "$fbneo" "$@" --ggpo-config "$party/game" -joy -fullscreen "$game"
+export XDG_DATA_HOME=$data
+cd "$data/fbneo"
+exec "$fbneo" "$@" -joy -fullscreen "$game"

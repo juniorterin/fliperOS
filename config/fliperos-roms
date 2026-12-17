@@ -98,6 +98,64 @@ renameto() {
   fi
   return 0
 }
+# O FBNeo standalone (o do GGPO, pacote fliperos-fbneo-ggpo) usa a pasta
+# fbneo, como o GroovyMAME usa a mame: arcade/ com os sets e uma subpasta por
+# console (nes, megadrive, pce, msx...), o mesmo jeito da pasta do core do
+# RetroArch. Ela existe desde a instalacao; o primeiro jogo aberto dela instala
+# o programa. O que estava na pasta do core (~/roms/retroarch/fbneo) vem para
+# ca uma vez, com a arte de ~/media, os favoritos, os escondidos, onde o cursor
+# parou, a lista e as vezes jogadas; o core continua para o que for posto na
+# pasta dele depois disso.
+mergetree() {
+  [[ -d $1 && ! -L $1 ]] || return 0
+  mkdir -p "$2" 2> /dev/null || return 0
+  local e
+  for e in "$1"/* "$1"/.[!.]*; do
+    [[ -e $e || -L $e ]] || continue
+    if [[ -d $e && ! -L $e && -d $2/${e##*/} && ! -L $2/${e##*/} ]]; then
+      mergetree "$e" "$2/${e##*/}"
+    else
+      mv -n "$e" "$2/" 2> /dev/null
+    fi
+  done
+  rmdir "$1" 2> /dev/null
+  return 0
+}
+fbneo_moved=${XDG_DATA_HOME:-$HOME/.local/share}/fliperos/fbneo-standalone
+if [[ ! -e $fbneo_moved ]]; then
+  old="$roms/retroarch/fbneo"
+  if [[ -L $old ]]; then
+    renameto "$old" "$roms/fbneo"
+  elif [[ -d $old ]]; then
+    rm -f "$old/_info.txt"
+    mergetree "$old" "$roms/fbneo"
+  fi
+  for dir in "$media"/*/retroarch/fbneo; do
+    if [[ -L $dir ]]; then
+      renameto "$dir" "${dir%/retroarch/fbneo}/fbneo"
+    else
+      mergetree "$dir" "${dir%/retroarch/fbneo}/fbneo"
+    fi
+  done
+  conf=${XDG_CONFIG_HOME:-$HOME/.config}/fliperos
+  share=${XDG_DATA_HOME:-$HOME/.local/share}/fliperos
+  for f in "$conf/favourites" "$conf/hidden"; do
+    [[ -f $f ]] && sed -i 's#^retroarch/fbneo\t#fbneo\t#' "$f" 2> /dev/null
+  done
+  for f in "$conf/frontend.json" "$share/scrape-state.json"; do
+    [[ -f $f ]] && sed -i -E 's#"retroarch/fbneo([/"])#"fbneo\1#g' "$f" 2> /dev/null
+  done
+  oldname="Arcade (various) (FinalBurn Neo)"
+  for ext in meta names; do
+    [[ -f $share/lists/$oldname.$ext && ! -e $share/lists/FinalBurn\ Neo.$ext ]] &&
+      mv "$share/lists/$oldname.$ext" "$share/lists/FinalBurn Neo.$ext"
+  done
+  rm -f "$share/lists/$oldname.txt"
+  [[ -d $share/stats/$oldname && ! -e $share/stats/FinalBurn\ Neo ]] &&
+    mv "$share/stats/$oldname" "$share/stats/FinalBurn Neo"
+  mkdir -p "${fbneo_moved%/*}" 2> /dev/null && : > "$fbneo_moved"
+fi
+folder "$roms/fbneo" "FinalBurn Neo (standalone, the one used online with GGPO): arcade sets (.zip/.7z, without unzipping) in arcade/, neogeo.zip too, and console games in subfolders named like the system: nes, fds, snes, megadrive, sms, gamegear, sg1000, pce, tg16, sgx, msx, coleco, spectrum, ngp, channelf, a2600 (the games keep their own names). BIOS files (fdsbios.zip, coleco.zip, msx.zip...) go in ~/bios/fbneo or next to the games. The first time you open a game from here, FinalBurn Neo is downloaded and installed."
 if [[ -d $roms/psx && ! -L $roms/psx ]] && grep -qs DuckStation "$roms/psx/_info.txt"; then
   rm -f "$roms/psx/_info.txt"
   renameto "$roms/psx" "$roms/ps1"
@@ -330,6 +388,7 @@ fi
 folder "$nvram" "Arcade memory kept without power (dip settings, credits, scores, what a game has unlocked): one folder per emulator and RetroArch core, as in ~/roms."
 folder "$nvram/mame" "GroovyMAME: one folder per game set. To start a game from zero, delete its folder."
 folder "$nvram/hbmame" "hbgroovymame (HBMAME): one folder per game set. To start a game from zero, delete its folder."
+folder "$nvram/fbneo" "FinalBurn Neo (standalone): the memory of each game (EEPROM, NVRAM, hiscores), one file per game set. To start a game from zero, delete its files. Online games start from zero and do not use it."
 folder "$nvram/odin" "Odin: one folder per game set with what its board keeps without power (EEPROM, NVRAM, clock, the Virtual-On card). To start a game from zero, delete its folder."
 folder "$nvram/flycast" "Flycast: Naomi and Atomiswave memory (<set>.zip.nvmem, .nvmem2, .eeprom) and the Dreamcast memory cards (vmu_save_*.bin)."
 folder "$nvram/model2" "Keisho (Sega Model 2): the NVRAM and EEPROM of each game, and its save states in states/."

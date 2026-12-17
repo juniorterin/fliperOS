@@ -1,0 +1,136 @@
+--- a/src/intf/audio/sdl/aud_sdl.cpp
++++ b/src/intf/audio/sdl/aud_sdl.cpp
+@@ -66,6 +66,14 @@
+ 
+ #define WRAP_INC(x) { x++; if (x >= nAudSegCount) x = 0; }
+ 
++// FliperOS, vsync lock (burner/sdl/media.cpp, with Switchres and vsync): the
++// sound plays as many frames a second as the screen shows (the length of a
++// frame's sound times the screen Hz) and the screen leads, one drawn frame
++// per vblank.
++double fFliperosAudioHz = 0.0;
++extern int bAlwaysDrawFrames;
++static int bSDLLockStarted = 0;
++
+ static int SDLSoundCheck()
+ {
+ 	int nPlaySeg, nFollowingSeg;
+@@ -85,6 +93,31 @@
+ 		nPlaySeg = nAudSegCount - 1;
+ 	}
+ 
++	if (bAlwaysDrawFrames) {
++		// One drawn frame per call: its present waits for the vblank. The sound
++		// asked for in big pieces (ALSA periods of 21 ms, more than a frame) made
++		// two frames one vblank and none the next. The ring starts half full
++		// and is only corrected at its ends: full, the frame waits a vblank;
++		// nearly empty, one frame runs undrawn. With the sound at the screen's
++		// rate that only happens when the two crystals drift apart (minutes).
++		// (Corrected at a third and two thirds, the ring sat at the edge and
++		// the jitter of the ALSA periods held a frame every few seconds.)
++		int nFree = nPlaySeg - nSDLFillSeg;
++		if (nFree < 0) nFree += nAudSegCount;
++		if (!bSDLLockStarted && nFree >= nAudSegCount / 2) bSDLLockStarted = 1;
++		if (!bSDLLockStarted || nFree == 0) {
++			SDL_Delay(1);
++			return 0;
++		}
++		for (int n = nFree >= nAudSegCount - 1 ? 2 : 1; n > 0; n--) {
++			GetNextSound(n == 1);
++			if (nAudDSPModule[0]) DspDo(nAudNextSound, nAudSegLen);
++			memcpy((char*)SDLAudBuffer + nSDLFillSeg * (nAudSegLen << 2), nAudNextSound, nAudSegLen << 2);
++			WRAP_INC(nSDLFillSeg);
++		}
++		return 0;
++	}
++
+ 	if (nSDLFillSeg == nPlaySeg) {
+ 		//	delay_ticks(1);
+ 			return 0;
+@@ -162,7 +195,10 @@
+ 
+ 	}
+ 
+-	audiospec_req.freq = nAudSampleRate[0];
++	// (A frame's sound is a whole number of samples, 740 at 44100 Hz for
++	// 59.63 Hz: played at 44100 it lasted 59.595 frames a second, and the
++	// ring filled up one frame every half a minute.)
++	audiospec_req.freq = fFliperosAudioHz > 0 ? (int)(nAudSegLen * fFliperosAudioHz + 0.5) : nAudSampleRate[0];
+ 	audiospec_req.format = AUDIO_S16;
+ 	audiospec_req.channels = 2;
+ 	audiospec_req.samples = nSDLBufferSize;
+@@ -186,12 +222,14 @@
+ 
+ 	nSDLPlayPos = 0;
+ 	nSDLFillSeg = nAudSegCount - 1;
++	bSDLLockStarted = 0;
+ 
+ 	if (SDL_OpenAudio(&audiospec_req, &audiospec))
+ 	{
+ 		fprintf(stderr, "Couldn't open audio: %s\n", SDL_GetError());
+ 		return 1;
+ 	}
++	printf("SDL audio: asked %d Hz, got %d Hz\n", audiospec_req.freq, audiospec.freq);
+ 	DspInit();
+ 	SDLSetCallback(NULL);
+ 
+--- a/src/burner/sdl/media.cpp
++++ b/src/burner/sdl/media.cpp
+@@ -46,6 +46,32 @@
+ 			printf("Initialized video: %s\n", VidGetModuleName());
+ 		}
+ 
++#ifdef INCLUDE_SWITCHRES
++		// FliperOS: on the CRT Switchres puts the screen at the game's Hz (the
++		// mode it gets can be a few hundredths off). Paced by the sound, which
++		// ALSA asks for in pieces bigger than a frame, FBNeo ran two frames in
++		// one vblank and drew only the last (46.9 FPS on a 59.63 Hz screen).
++		// Vsync lock: the screen leads, one drawn frame per vblank, and the
++		// sound plays at the screen's rate (aud_sdl.cpp). The emulation and the
++		// sound of each frame (what GGPO checks) stay the driver's.
++		{
++			extern double fFliperosScreenHz, fFliperosAudioHz;
++			extern int bAlwaysDrawFrames, vsync;
++			double game = nBurnFPS / 100.0, scale = game > 0 ? fFliperosScreenHz / game : 0;
++			if (bVidOkay && vsync && scale > 0.98 && scale < 1.02) {
++				bAlwaysDrawFrames = 1;
++				if (bAudOkay && fFliperosAudioHz != fFliperosScreenHz) {
++					fFliperosAudioHz = fFliperosScreenHz;
++					AudSoundExit();
++					AudSoundInit();
++					nBurnSoundRate = bAudOkay ? nAudSampleRate[nAudSelect] : 0;
++					nBurnSoundLen = bAudOkay ? nAudSegLen : 0;
++				}
++				printf("vsync lock: screen %.6f Hz, game %.6f Hz\n", fFliperosScreenHz, game);
++			}
++		}
++#endif
++
+ 		if (bVidOkay && (bRunPause || !bDrvOkay))
+ 		{
+ 			VidRedraw();
+--- a/src/intf/video/sdl/vid_sdl2.cpp
++++ b/src/intf/video/sdl/vid_sdl2.cpp
+@@ -21,6 +21,8 @@
+ #ifdef INCLUDE_SWITCHRES
+ static int  nSrFlags = 0;
+ #endif
++// FliperOS: the refresh of the mode Switchres set (0 without it), for media.cpp.
++double fFliperosScreenHz = 0.0;
+ static bool bFlipped = false;
+ static SDL_Rect dstrect;
+ static char Windowtitle[512];
+@@ -243,7 +245,12 @@
+ 		sr_init_disp("auto", sdlWindow);
+ 		sr_add_mode(sw, sh, rr, nSrFlags, &srm);
+ 		sr_switch_to_mode(sw, sh, rr, nSrFlags, &srm);
+-		printf("switchres: %dx%d@%.6f%s\n", sw, sh, rr, nRotateGame ? " rotated" : "");
++		// The Hz the screen really runs at: DRM takes the pixel clock in whole kHz
++		// (7841345 Hz -> 7841 kHz: 59.627 Hz for the 59.630 asked by CPS-1).
++		fFliperosScreenHz = srm.vfreq;
++		if (srm.pclock && srm.htotal && srm.vtotal)
++			fFliperosScreenHz = (double)(srm.pclock / 1000) * 1000.0 / ((double)srm.htotal * srm.vtotal) * (srm.interlace ? 2 : 1);
++		printf("switchres: %dx%d@%.6f%s, screen at %.6f Hz\n", sw, sh, rr, nRotateGame ? " rotated" : "", fFliperosScreenHz);
+ 	}
+ #endif
+ 

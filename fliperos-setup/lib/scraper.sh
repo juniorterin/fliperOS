@@ -368,6 +368,9 @@ PY
 scraper_platform() {
   case $1 in
     mame | hbmame | odin) echo arcade ;;
+    # O FBNeo (o standalone do pacote fliperos-fbneo-ggpo): os sets do FBNeo, com os
+    # consoles numa subpasta por sistema (arcade/, nes/, megadrive/...), como no core.
+    fbneo) echo fba ;;
     # A Sega Chihiro: o xemu abre as imagens de netboot (.bin) dos sets do MAME.
     chihiro) echo arcade ;;
     # O Neo Geo Launcher: os sets do MAME/FBNeo (e os discos do Neo Geo CD).
@@ -621,6 +624,11 @@ scraper_attract_emulator() {
     # A pasta amiberry: o Amiberry (Amiga), as pastas so dele; instalado como o Copperline.
     amiberry)
       echo "Amiberry|$FLIPEROS_BIN/fliperos-x11-run|fliperos-amiberry \"[romfilename]\"|.adf;.adz;.dms;.ipf;.lha;.lzh;.zip;.hdf;.cue;.iso;.chd;.amigavision" ;;
+    # A pasta fbneo: o FBNeo standalone (o pacote fliperos-fbneo-ggpo, o mesmo das partidas
+    # online), instalado quando chega o primeiro jogo (fliperos-emulators, tipo package). Os
+    # consoles na subpasta do sistema (nes/smb.zip), como no core do RetroArch.
+    fbneo)
+      echo "FinalBurn Neo|$FLIPEROS_BIN/fliperos-kms-run|$FLIPEROS_BIN/fliperos-fbneo-ggpo \"[romfilename]\"|.zip;.7z" ;;
     ps2)
       echo "PCSX2|$FLIPEROS_BIN/fliperos-x11-run|pcsx2 \"[romfilename]\"|.iso;.chd;.cso;.bin;.gz" ;;
     # A pasta psp: o PPSSPP, instalado quando chega o primeiro jogo (fliperos-emulators,
@@ -898,7 +906,7 @@ scraper_arcade() {
     declare -F batocera_resolve > /dev/null && key=$(batocera_resolve "$key") && [[ $key != batocera/* ]] || return 1
   fi
   case $key in
-    mame | hbmame | naomi | naomi2 | atomiswave | model2 | model3 | odin | neogeolauncher | cps2recomp) return 0 ;;
+    mame | hbmame | naomi | naomi2 | atomiswave | model2 | model3 | odin | neogeolauncher | cps2recomp | fbneo) return 0 ;;
     retroarch/*) [[ $(scraper_core_info "${key#retroarch/}" systemid) =~ ^(mame|hbmame|fb_alpha)$ ]] ;;
     *) return 1 ;;
   esac

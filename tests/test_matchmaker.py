@@ -51,6 +51,16 @@ class PagesTests(unittest.TestCase):
         self.assertEqual([s["key"] for s in pages[2]["systems"]], ["naomi"])
         self.assertEqual(mmdata.page_of({"key": "naomi2"}), ("naomi2", "NAOMI 2"))
 
+    def test_the_standalone_fbneo_shares_the_page_and_the_ids_of_the_core(self):
+        # ~/roms/fbneo (o FBNeo do GGPO) e ~/roms/retroarch/fbneo: uma pagina so,
+        # FBNEO, e o mesmo id online ("fbneo:sf2ce") de antes da mudanca de pasta.
+        standalone = {"key": "fbneo", "exe": "/x/fliperos-kms-run", "args": "fliperos-fbneo-ggpo"}
+        self.assertEqual(mmdata.page_of(standalone), ("fbneo", "FBNEO"))
+        pages = mmdata.pages(SYSTEMS + [standalone], deterministic)
+        fbneo = [p for p in pages if p["key"] == "fbneo"]
+        self.assertEqual([s["key"] for s in fbneo[0]["systems"]], ["retroarch/fbneo", "fbneo"])
+        self.assertEqual(mmdata.game_id("fbneo", {"Name": "sf2ce", "_system": standalone}), "fbneo:sf2ce")
+
     def test_cores_without_rollback_and_other_emulators_are_left_out(self):
         self.assertIsNone(mmdata.page_of({"key": "retroarch/mame2010"}, deterministic))
         self.assertIsNone(mmdata.page_of({"key": "model2"}, deterministic))

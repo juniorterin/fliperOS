@@ -1522,7 +1522,8 @@ def netplay_profile(system_key, name, players, local, sets=None):
     gabinetes com um jogador cada. No Dolphin, de dois a quatro gabinetes,
     um jogador cada. Na pasta do MAME, com o lockstep patch do GroovyMAME,
     todos os jogadores do jogo (ate 10), de dois gabinetes a um por jogador,
-    cada um com os seus controles. Quem abre e o primeiro. No RetroArch (late) quem abre
+    cada um com os seus controles. Na pasta do FBNeo standalone (fbneo), o
+    GGPO dele: de dois a quatro gabinetes, um jogador cada. Quem abre e o primeiro. No RetroArch (late) quem abre
     nao espera ninguem: o jogo abre na hora e os outros entram com ele
     andando, como o net play do RetroArch deixa; o GGPO e o Dolphin precisam
     de todos no comeco. Um console do Batocera filesystem vale pelo que o
@@ -1572,18 +1573,21 @@ def netplay_profile(system_key, name, players, local, sets=None):
         return {"id": "netplay", "title": name, "emulator": "dolphin", "systems": [system_key], "sets": [name],
                 "min": 2, "max": min(n, 4), "players": min(n, 4), "take": 1, "fixed": False,
                 "order": "master-first", "step": 3, "port": PORT_DOLPHIN, "netplay": True, "dolphin": True}
+    if (system_key or "").split("/")[0] == "fbneo":
+        # A pasta do FBNeo standalone, com o GGPO (fliperos-fbneo-ggpo): um
+        # jogador por gabinete, de dois ate os jogadores do jogo (no maximo
+        # quatro), todos do comeco. So um set que o FBNeo conhece.
+        if n < 2 or not fbneo_ggpo() or name not in (fbneo_sets() if sets is None else sets):
+            return None
+        m = min(n, 4)
+        return {"id": "netplay", "title": name, "emulator": "fbneo", "systems": [system_key], "sets": [name],
+                "min": 2, "max": m, "players": m, "take": 1, "fixed": False, "order": "master-first", "step": 3,
+                "port": PORT_FBNEO, "netplay": True, "fbneo": True, "rollback": True}
     core = netplay_core(system_key)
     if not core or n <= local:
         return None
     if system_key == "retroarch/fbneo" and name not in (fbneo_sets() if sets is None else sets):
         return None
-    if system_key == "retroarch/fbneo" and fbneo_ggpo():
-        # O FBNeo com o GGPO (fliperos-fbneo-ggpo): um jogador por gabinete, de
-        # dois ate os jogadores do jogo (no maximo quatro), todos do comeco.
-        m = min(n, 4)
-        return {"id": "netplay", "title": name, "emulator": "fbneo", "systems": [system_key], "sets": [name],
-                "min": 2, "max": m, "players": m, "take": 1, "fixed": False, "order": "master-first", "step": 3,
-                "port": PORT_FBNEO, "netplay": True, "fbneo": True, "rollback": True}
     return {"id": "netplay", "title": name, "emulator": "retroarch", "systems": [system_key], "sets": [name],
             "min": 2, "max": n, "players": n, "fixed": False, "order": "master-first", "step": 6,
             "port": PORT_NETPLAY, "netplay": True, "late": True, "core": core}

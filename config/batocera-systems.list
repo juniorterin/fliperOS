@@ -68,15 +68,15 @@ tg16|NEC TurboGrafx-16|pcengine|retroarch/mednafen_pce_fast|retroarch/mednafen_p
 tg16cd|NEC TurboGrafx-CD|pcenginecd|retroarch/mednafen_pce_fast|retroarch/mednafen_pce
 supergrafx|NEC SuperGrafx|pcengine|retroarch/mednafen_supergrafx|retroarch/mednafen_pce
 pcfx|NEC PC-FX|pcfx|retroarch/mednafen_pcfx|
-neogeo|SNK Neo Geo|neogeo|retroarch/fbneo|retroarch/mame2010
+neogeo|SNK Neo Geo|neogeo|retroarch/fbneo|retroarch/mame2010,fbneo
 neogeocd|SNK Neo Geo CD|neogeocd|retroarch/fbneo|retroarch/neocd
 ngp|SNK Neo Geo Pocket|ngp|retroarch/mednafen_ngp|retroarch/race
 ngpc|SNK Neo Geo Pocket Color|ngpc|retroarch/mednafen_ngp|retroarch/race
 mame|Arcade (MAME)|arcade|mame|retroarch/mame2010,retroarch/mame2003_plus
-fbneo|Arcade (FinalBurn Neo)|fba|retroarch/fbneo|retroarch/mame2010
-cps1|Capcom CPS-1|arcade|retroarch/fbneo|retroarch/mame2010
-cps2|Capcom CPS-2|arcade|retroarch/fbneo|retroarch/mame2010
-cps3|Capcom CPS-3|arcade|retroarch/fbneo|retroarch/mame2010
+fbneo|Arcade (FinalBurn Neo)|fba|retroarch/fbneo|retroarch/mame2010,fbneo
+cps1|Capcom CPS-1|arcade|retroarch/fbneo|retroarch/mame2010,fbneo
+cps2|Capcom CPS-2|arcade|retroarch/fbneo|retroarch/mame2010,fbneo
+cps3|Capcom CPS-3|arcade|retroarch/fbneo|retroarch/mame2010,fbneo
 openbor|OpenBOR|openbor|openbor|
 3do|3DO|3do|retroarch/opera|
 cdi|Philips CD-i|cdi|retroarch/same_cdi|

@@ -4,7 +4,6 @@
 # Nao edite a mao: tools/publish-packages.sh a refaz.
 fliperos-attractplus	3.2.3-1fliperos4	2e5a505d24b3370c0e022eb0869b9d5a7a5564c0f629323f922aec4e105b8411	always
 fliperos-dolphin	2609b-1fliperos1	7169c69c94f339012e0f6fa6a9c2481a8eae976bb6d7645046e3ef2a3f7ff799	always
-fliperos-fbneo-ggpo	1.0.0.3.20261217-1fliperos2	e06a5941eeb579453cd352d3282eb602026622013420312ba9a38630b51e0854	installed
 fliperos-flycast	2.7.20261031-1fliperos5	4c8a49394ee5289d53b7dfccd54e8cf6788d3c3ad353b74cea29232c34378816	always
 fliperos-groovymame	0.289.222f-1fliperos6	543d29e8058835914c29a2773d93fd495a913724b8783d1c37f2a0b3babba9e2	installed
 fliperos-gum	2.0.2-1fliperos1	08ba3979e96bf2b22b5383f2e23ba9be91ddfe45851e72d27cbb53074bcdd938	installed
@@ -18,6 +17,7 @@ fliperos-amiberry	8.5.0-1fliperos1	96223bb635e6d773e2909a559b94e23e4a6006fb1d8e5
 fliperos-anybor	0.2.48.20261120-1fliperos1	1d9b5ff326b543873088688c1eb4af685ef7abb5d5e3e0f3176be9b859817fdf	installed
 fliperos-copperline	1.4.0-1fliperos1	f237e097375438ef3c9f3fb19da500d1a4e75cf4d82c7ab30477931da03d8838	installed
 fliperos-cps2recomp	2.5.0-1fliperos1	472b350fbf55edf8111c2a6a4521c4158080c008239cb5725ddb8cda6fcce7fd	installed
+fliperos-fbneo-ggpo	1.0.0.3.20261217-1fliperos3	241463a3f3329c39f8e13c910f079b5df67eb028720214f6c7983eab9a98d17f	installed
 fliperos-hbgroovymame	0.289.6-1fliperos5	4fff698ae9644ea1dc09625216278eec41bc00e558dc0252098078b8a6b8674d	installed
 fliperos-neogeo-launcher	0.18-1fliperos1	0b0a7e3eb5d47b71706d1ee81e74cb29b15672f26117c8061a810cfdd6dcafb0	installed
 fliperos-odin	0.1.1.20261118-1fliperos1	914af16819da01531115bfe656bd37cac7f49985b670180a044e4ef075453c59	installed

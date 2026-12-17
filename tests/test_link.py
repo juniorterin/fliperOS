@@ -242,8 +242,9 @@ class CommandTests(unittest.TestCase):
 
 
 class FbneoGgpoTests(unittest.TestCase):
-    """O FBNeo das partidas online (o pacote fliperos-fbneo-ggpo): a pasta do
-    FBNeo do RetroArch passa para ele quando o pacote esta aqui."""
+    """O FBNeo standalone (o pacote fliperos-fbneo-ggpo): a pasta dele,
+    ~/roms/fbneo, joga online com o GGPO; a do core do RetroArch fica no net
+    play do RetroArch."""
     SETS = frozenset({"sf2ce", "xmen"})
 
     def install(self, present=True):
@@ -267,42 +268,45 @@ class FbneoGgpoTests(unittest.TestCase):
     def test_the_online_party_of_the_fbneo_folder_is_the_ggpo_fbneo(self):
         self.install()
         self.assertTrue(felink.fbneo_ggpo())
-        prof = felink.online_profile("retroarch/fbneo", "sf2ce", "2", 1)
+        prof = felink.online_profile("fbneo", "sf2ce", "2", 1)
         self.assertEqual((prof["emulator"], prof["port"], prof["min"], prof["max"], prof["take"]), ("fbneo", 55450, 2, 2, 1))
         # Rollback, todos do comeco (o GGPO nao recebe ninguem no meio), um jogador por gabinete.
         self.assertTrue(prof["fbneo"] and prof["rollback"] and prof["netplay"])
         self.assertNotIn("late", prof)
         self.assertNotIn("ggpo", prof)            # (o "ggpo" e o do Flycast)
-        self.assertEqual(felink.netplay_profile("retroarch/fbneo", "xmen", "4", 1, self.SETS)["max"], 4)
-        self.assertIsNone(felink.netplay_profile("retroarch/fbneo", "gaiaone", "2", 1, self.SETS))   # o FBNeo nao roda
+        self.assertEqual(felink.netplay_profile("fbneo", "xmen", "4", 1, self.SETS)["max"], 4)
+        self.assertIsNone(felink.netplay_profile("fbneo", "gaiaone", "2", 1, self.SETS))   # o FBNeo nao roda
+        self.assertIsNone(felink.netplay_profile("fbneo", "sf2ce", "1", 1, self.SETS))     # um jogador so
+        # A pasta do core do RetroArch continua no net play dele, com o pacote ou sem.
+        self.assertEqual(felink.online_profile("retroarch/fbneo", "sf2ce", "2", 1)["emulator"], "retroarch")
         # Online: o atraso do Dojo e o plano em rollback.
         self.assertEqual(felink.online_delay(150, prof), 2)
         plan = felink.make_plan(dict(prof, input_delay=1), [{"number": 1, "name": "A", "ip": "10.9.0.1"},
                                                             {"number": 2, "name": "B", "ip": "10.9.0.2"}])
         self.assertTrue(plan["rollback"])
 
-    def test_without_the_package_the_folder_stays_in_retroarch(self):
+    def test_without_the_package_the_fbneo_folder_has_no_online(self):
         self.install(present=False)
         self.assertFalse(felink.fbneo_ggpo())
-        prof = felink.online_profile("retroarch/fbneo", "sf2ce", "2", 1)
-        self.assertEqual(prof["emulator"], "retroarch")
+        self.assertIsNone(felink.online_profile("fbneo", "sf2ce", "2", 1))
+        self.assertEqual(felink.online_profile("retroarch/fbneo", "sf2ce", "2", 1)["emulator"], "retroarch")
 
     def test_the_command_has_every_cabinet_the_delay_and_the_log(self):
         tmp = self.install()
-        prof = felink.netplay_profile("retroarch/fbneo", "sf2ce", "2", 1, self.SETS)
+        prof = felink.netplay_profile("fbneo", "sf2ce", "2", 1, self.SETS)
         members = [{"number": 2, "name": "B", "ip": "10.9.0.2"}, {"number": 1, "name": "A", "ip": "10.9.0.1"}]
         plan = felink.make_plan(dict(prof, input_delay=2), members)
-        argv = felink.fbneo_command(prof, plan, 2, "/home/f/roms/retroarch/fbneo/sf2ce.zip", "/l/fbneo-net.log")
+        argv = felink.fbneo_command(prof, plan, 2, "/home/f/roms/fbneo/arcade/sf2ce.zip", "/l/fbneo-net.log")
         self.assertEqual(argv, [os.path.join(tmp, "fliperos-fbneo-ggpo"), "--ggpo-port", "55450", "--ggpo-me", "2",
                                 "--ggpo-peers", "10.9.0.1:55450,10.9.0.2:55450", "--ggpo-delay", "2",
-                                "--ggpo-log", "/l/fbneo-net.log", "/home/f/roms/retroarch/fbneo/sf2ce.zip"])
+                                "--ggpo-log", "/l/fbneo-net.log", "/home/f/roms/fbneo/arcade/sf2ce.zip"])
         # No cabo, sem atraso.
         self.assertEqual(felink.fbneo_command(prof, felink.make_plan(prof, members), 1, "x.zip", "l")[7:9], ["--ggpo-delay", "0"])
         self.assertEqual(felink.net_log(prof, "/home/f"), "/home/f/.cache/fliperos/fbneo-net.log")
         # Link.command: o mesmo, com o log no cache deste gabinete.
         link = felink.Link.__new__(felink.Link)
         link.profile, link.plan, link.number, link.home, link.rom = prof, plan, 1, tmp, "/r/sf2ce.zip"
-        argv = link.command(["fliperos-kms-run", "retroarch", "-L", "fbneo_libretro.so", "/r/sf2ce.zip"])
+        argv = link.command(["fliperos-kms-run", "fliperos-fbneo-ggpo", "/r/sf2ce.zip"])
         self.assertEqual((argv[0], argv[-1], argv[argv.index("--ggpo-log") + 1]),
                          (felink.FBNEO_GGPO_RUN, "/r/sf2ce.zip", os.path.join(tmp, ".cache", "fliperos", "fbneo-net.log")))
         self.assertTrue(os.path.isdir(os.path.join(tmp, ".cache", "fliperos")))
@@ -312,7 +316,7 @@ class FbneoGgpoTests(unittest.TestCase):
         link = felink.Link.__new__(felink.Link)
         link.leave = lambda: None
         prof = {"id": "netplay", "emulator": "fbneo", "fbneo": True, "netplay": True, "max": 2, "players": 2}
-        self.assertFalse(link.join_party({"host_ip": "10.9.0.1"}, prof, "retroarch/fbneo", "sf2ce"))
+        self.assertFalse(link.join_party({"host_ip": "10.9.0.1"}, prof, "fbneo", "sf2ce"))
         self.assertEqual(link.message, felink.REASONS["fbneo"])
 
 

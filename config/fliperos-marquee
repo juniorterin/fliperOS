@@ -629,6 +629,11 @@ system_of() {
     mame | naomi | naomi2 | atomiswave | model2 | model3 | odin | fightcade) echo mame ;;
     dolphin) echo nintendo_gamecube ;;
     ps1) echo psx ;;
+    fbneo)
+      # O FBNeo standalone: arcade/ e os arcades; nes/, megadrive/... o console.
+      core=${rel#fbneo/}
+      if [[ $core == */* && ${core%%/*} != arcade ]]; then printf '%s\n' "${core%%/*}"; else echo mame; fi
+      ;;
     retroarch)
       core=${rel#retroarch/}
       core=${core%%/*}

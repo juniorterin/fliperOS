@@ -29,6 +29,15 @@
 #   Hz do driver. FBNEO_SR_SIZE=LxA da o tamanho da placa (o -listxml do
 #   GroovyMAME, como o fliperos-fightcade ja faz): o Neo Geo abre em 320 com
 #   os 304 do FBNeo no meio, como na placa.
+# - 0003: um quadro por vblank no CRT (com Switchres e vsync). O FBNeo SDL
+#   anda pelo som, que o ALSA pede em pedacos maiores que um quadro (21 ms):
+#   saiam dois quadros num vblank e o FBNeo so desenhava o ultimo (46,9 FPS
+#   numa tela de 59,63 Hz, visto no gabinete). Agora a tela manda: um quadro
+#   desenhado por vblank, o anel do som comeca pela metade e so e corrigido
+#   nas pontas, e o SDL toca o som de um quadro por quadro da tela (o tamanho
+#   do som de um quadro x o Hz de verdade da tela, o do relogio em kHz que o
+#   DRM usa). A emulacao e o som de cada quadro, que o GGPO confere, ficam os
+#   do driver.
 # A libswitchres entra estatica (a mesma tag do fliperos-mkiso.sh): a da ISO
 # fica em /usr/local, fora de qualquer pacote.
 #
@@ -43,7 +52,11 @@ FBNEO_COMMIT="7c29a80cf59c9222dc67bbc65cd18139a3a3fba0"
 FBNEO_GGPO_FLYCAST="7adbf3caef251b153e348df3f469a0f35878339d"
 FBNEO_SWITCHRES_TAG="v2.2.1"
 PKG_VERSION="1.0.0.3.20261217"
-PKG_REVISION="1fliperos2"
+PKG_REVISION="1fliperos3"
+# Opcional, como o hbgroovymame: fora da ISO; o fliperos-emulators o instala quando
+# o primeiro jogo da pasta fbneo abre (e o update, onde a pasta ja tem jogos).
+# Sem PKG_UPSTREAM: nada de "compilar o mais novo", que quebraria as partidas.
+PKG_OPTIONAL=1
 PKG_SECTION="games"
 PKG_HOMEPAGE="https://github.com/finalburnneo/FBNeo"
 PKG_SUMMARY="FBNeo (SDL2) with GGPO rollback for online matches"

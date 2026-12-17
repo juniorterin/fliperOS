@@ -240,7 +240,7 @@ DOC_EXTS = (".txt", ".pdf", ".nfo", ".md", ".htm", ".html", ".url", ".jpg", ".jp
 # As pastas de sets do MAME (o scraper_arcade de lib/scraper.sh): os filtros do
 # MAME (genero, jogadores, botoes, controle, clones) so valem nelas.
 ARCADE_KEYS = ("mame", "hbmame", "naomi", "naomi2", "atomiswave", "model2", "model3", "odin", "neogeolauncher",
-               "cps2recomp")
+               "cps2recomp", "fbneo")
 ARCADE_SYSTEMIDS = ("mame", "hbmame", "fb_alpha")
 # Os arcades do Flycast, uma pasta cada (config/fliperos-roms).
 FLYCAST_ARCADES = (("naomi", "Sega Naomi"), ("naomi2", "Sega Naomi 2"), ("atomiswave", "Sammy Atomiswave"))
@@ -326,6 +326,10 @@ def all_targets(home):
                devices=False),
         target("cps2recomp", "CPS-2 Recomp (Capcom CPS-2)", ["roms/cps2recomp"], deps="groovymame", devices=False,
                beside=True),
+        # O FBNeo standalone (fliperos-fbneo-ggpo): arcade/ e uma subpasta por console,
+        # como a do core; a memoria dos jogos em nvram/fbneo (config/fliperos-fbneo-ggpo).
+        target("fbneo", "FinalBurn Neo", ["roms/fbneo"], bios=["bios/fbneo", "bios/mame"], deps="groovymame",
+               nvram=["nvram/fbneo"], depth=2),
         target("hypseus", "Hypseus Singe (laserdisc)", ["roms/hypseus/roms"],
                companions=["roms/hypseus/vldp", "roms/hypseus/singe"], nvram=["nvram/hypseus"]),
     ]
@@ -1308,6 +1312,9 @@ def launch_argv(key, stem, path):
         return [X11, by_name[key], stem]
     if key in by_file:
         return [X11] + by_file[key] + [path]
+    # O FBNeo standalone abre pelo KMS, como na linha do scraper_attract_emulator.
+    if key == "fbneo":
+        return [KMS, "fliperos-fbneo-ggpo", path]
     # O OpenBOR abre no core AnyBOR (a linha openbor do scraper_attract_emulator).
     if key == "openbor":
         key = "retroarch/anybor"

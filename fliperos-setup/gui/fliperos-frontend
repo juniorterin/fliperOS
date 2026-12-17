@@ -299,6 +299,7 @@ EMULATOR_OF = {"groovymame": "groovymame", "hbgroovymame": "hbgroovymame", "flyc
                "fliperos-cps2recomp": "cps2recomp", "cps2recomp": "cps2recomp", "fliperos-copperline": "copperline", "copperline": "copperline",
                "fliperos-amiberry": "amiberry", "amiberry": "amiberry",
                "fliperos-ppsspp": "ppsspp", "ppsspp": "ppsspp",
+               "fliperos-fbneo-ggpo": "fbneo-ggpo", "fbneo": "fbneo-ggpo",
                "duckstation": "duckstation", "fightcade": "fightcade",
                "retroarch": "retroarch"}
 

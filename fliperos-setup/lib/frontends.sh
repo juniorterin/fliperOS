@@ -233,7 +233,7 @@ frontends_esde_batocera() {
 frontends_esde_theme() {
   case $1 in
     model2 | model3) echo "$1" ;;
-    retroarch/fbneo*) echo fbneo ;;
+    retroarch/fbneo* | fbneo) echo fbneo ;;
     retroarch/*)
       if [[ $(scraper_core_info "${1#retroarch/}" systemid) =~ ^(mame|hbmame)$ ]]; then
         echo mame
@@ -354,6 +354,8 @@ frontends_system_names() {
       copperline | amiberry) systems="commodore amiga|amiga" ;;
       naomi2) systems="naomi 2" ;;
       dolphin) systems=gamecube ;;
+      # O FBNeo standalone (a pasta fbneo): o logo do FBNeo, como o do core.
+      fbneo) systems="fbneo|arcade" ;;
       retroarch/*)
         core=${key#retroarch/}
         corename=$(scraper_core_info "$core" corename)

@@ -1402,6 +1402,88 @@ class RomFoldersTests(unittest.TestCase):
             self.assertIn('Arcade (MAME 2010). This is the MAME 3D: MAME 0.139 sets of the PlayStation-based (PSX)',
                           (roms / 'retroarch/mame2010/_info.txt').read_text())
 
+    def test_the_fbneo_core_folder_moves_once_to_the_standalone_fbneo(self):
+        # ~/roms/retroarch/fbneo vai para ~/roms/fbneo (o FBNeo standalone),
+        # juntando as subpastas, com a arte, os favoritos, onde o cursor parou,
+        # a lista e as vezes jogadas. Uma vez so: o que for posto depois na
+        # pasta do core fica nela (o core continua).
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            info = tmp / 'info'
+            info.mkdir()
+            (info / 'fbneo_libretro.info').write_text('display_name = "Arcade (FinalBurn Neo)"\n')
+            env = {k: v for k, v in os.environ.items() if not k.startswith('XDG_') and not k.startswith('FLIPEROS_')}
+            env.update(HOME=str(tmp), FLIPEROS_CORE_INFO=str(info), FIGHTCADE_DIR=str(tmp / 'nenhum'))
+            old = tmp / 'roms/retroarch/fbneo'
+            for rel in ('arcade/sf2ce.zip', 'arcade/neogeo.zip', 'nes/smb.zip'):
+                (old / rel).parent.mkdir(parents=True, exist_ok=True)
+                (old / rel).write_text(rel)
+            (old / '_info.txt').write_text('RetroArch, core fbneo\n')
+            (tmp / 'roms/fbneo/arcade').mkdir(parents=True)
+            (tmp / 'roms/fbneo/arcade/kof98.zip').write_text('kof98')
+            (tmp / 'roms/fbneo/arcade/neogeo.zip').write_text('mine')        # nada e sobrescrito
+            (tmp / 'media/snap/retroarch/fbneo').mkdir(parents=True)
+            (tmp / 'media/snap/retroarch/fbneo/sf2ce.png').write_text('png')
+            conf = tmp / '.config/fliperos'
+            conf.mkdir(parents=True)
+            (conf / 'favourites').write_text('retroarch/fbneo\tsf2ce\nmame\tsf2\nretroarch/fbneo2\tx\n')
+            (conf / 'hidden').write_text('retroarch/fbneo\tsmb\n')
+            (conf / 'frontend.json').write_text('{"positions": {"retroarch/fbneo": "sf2ce", "mame": "sf2"},'
+                                                ' "seen": {"retroarch/fbneo/sf2ce": 1}}')
+            share = tmp / '.local/share/fliperos'
+            (share / 'lists').mkdir(parents=True)
+            for ext in ('meta', 'names', 'txt'):
+                (share / 'lists' / ('Arcade (various) (FinalBurn Neo).' + ext)).write_text(ext)
+            (share / 'stats/Arcade (various) (FinalBurn Neo)').mkdir(parents=True)
+            (share / 'stats/Arcade (various) (FinalBurn Neo)/sf2ce.stat').write_text('3\n600\n')
+            for _ in range(2):
+                subprocess.run(['bash', str(ROOT / 'config/fliperos-roms')], env=env, check=True)
+            new = tmp / 'roms/fbneo'
+            self.assertEqual((new / 'arcade/sf2ce.zip').read_text(), 'arcade/sf2ce.zip')
+            self.assertEqual((new / 'arcade/kof98.zip').read_text(), 'kof98')
+            self.assertEqual((new / 'arcade/neogeo.zip').read_text(), 'mine')
+            self.assertEqual((new / 'nes/smb.zip').read_text(), 'nes/smb.zip')
+            self.assertIn('FinalBurn Neo (standalone', (new / '_info.txt').read_text())
+            self.assertTrue((tmp / 'nvram/fbneo/_info.txt').is_file())
+            # A que nao pode ir (o nome ja estava la) fica onde estava.
+            self.assertEqual((old / 'arcade/neogeo.zip').read_text(), 'arcade/neogeo.zip')
+            self.assertFalse((old / 'nes').exists())
+            self.assertIn('RetroArch, core fbneo', (old / '_info.txt').read_text())   # o core continua
+            self.assertEqual((tmp / 'media/snap/fbneo/sf2ce.png').read_text(), 'png')
+            self.assertEqual((conf / 'favourites').read_text(), 'fbneo\tsf2ce\nmame\tsf2\nretroarch/fbneo2\tx\n')
+            self.assertEqual((conf / 'hidden').read_text(), 'fbneo\tsmb\n')
+            self.assertEqual(json.loads((conf / 'frontend.json').read_text()),
+                             {"positions": {"fbneo": "sf2ce", "mame": "sf2"}, "seen": {"fbneo/sf2ce": 1}})
+            self.assertEqual((share / 'lists/FinalBurn Neo.meta').read_text(), 'meta')
+            self.assertEqual((share / 'lists/FinalBurn Neo.names').read_text(), 'names')
+            self.assertFalse((share / 'lists/Arcade (various) (FinalBurn Neo).txt').exists())
+            self.assertTrue((share / 'stats/FinalBurn Neo/sf2ce.stat').is_file())
+            # Depois disso, a pasta do core e do core.
+            (old / 'mslug.zip').write_text('mslug')
+            subprocess.run(['bash', str(ROOT / 'config/fliperos-roms')], env=env, check=True)
+            self.assertTrue((old / 'mslug.zip').is_file())
+        # O update instala o FBNeo standalone onde havia jogos na pasta do core.
+        update = (ROOT / 'tools/cabinet-update.sh').read_text()
+        self.assertIn('/opt/fliperos/bin/fliperos-emulators install fbneo-ggpo', update)
+        self.assertLess(update.index('install fbneo-ggpo'), update.index('runuser -u fliperos -- /opt/fliperos/bin/fliperos-roms'))
+
+    def test_the_fbneo_folder_opens_in_the_standalone_fbneo(self):
+        # A pasta fbneo nos frontends (scraper_attract_emulator), no Setup >
+        # Emulators & Games (package, instalado pelo primeiro jogo), no painel e
+        # no Matchmaker, e no menu do emulador (TAB, o do FBNeo SDL).
+        scraper = (ROOT / 'fliperos-setup/lib/scraper.sh').read_text()
+        self.assertIn('    fbneo)\n      echo "FinalBurn Neo|$FLIPEROS_BIN/fliperos-kms-run|'
+                      '$FLIPEROS_BIN/fliperos-fbneo-ggpo \\"[romfilename]\\"|.zip;.7z" ;;', scraper)
+        self.assertIn('fbneo-ggpo|package|$root/usr/local/bin/fbneo|', (ROOT / 'config/fliperos-emulators').read_text())
+        self.assertIn('"fliperos-fbneo-ggpo": "fbneo-ggpo"', (ROOT / 'fliperos-setup/gui/fliperos-frontend').read_text())
+        self.assertIn("'fliperos-fbneo-ggpo': 'TAB', 'fbneo': 'TAB'", (ROOT / 'config/fliperos-buttons').read_text())
+        web = load_script('fliperos_web_fbneo', 'config/fliperos-web')
+        self.assertIn('fbneo', web.EMULATORS)
+        self.assertEqual(web.game_file('fbneo', ['/usr/local/bin/fbneo', '-joy', '-fullscreen', 'sf2ce']), 'sf2ce')
+        self.assertTrue(web.fbneo_system({'key': 'fbneo'}))
+        self.assertTrue(web.fbneo_system({'key': 'retroarch/fbneo'}))
+        self.assertFalse(web.fbneo_system({'key': 'fbneo2'}))
+
     def test_openbor_folder_is_a_link_to_the_anybor_core_folder(self):
         # ~/roms/openbor e um link para ~/roms/retroarch/anybor (o core AnyBOR):
         # a pasta de antes (paks, Saves, Logs, v3) vai para a do core sem
@@ -1921,7 +2003,7 @@ class RomFoldersTests(unittest.TestCase):
             for kind in ('snap', 'preview', 'logo', 'box', 'marquee', 'dmd', 'texto'):
                 names = sorted(p.name for p in (tmp / 'media' / kind).iterdir())
                 # (o amigavision nao: e um frontend numa imagem de disco, sem jogos para arte)
-                self.assertEqual(names, ['_info.txt', 'amiberry', 'atomiswave', 'chihiro', 'copperline', 'cps2recomp', 'dolphin', 'dreamcast', 'hbmame', 'mame', 'model2',
+                self.assertEqual(names, ['_info.txt', 'amiberry', 'atomiswave', 'chihiro', 'copperline', 'cps2recomp', 'dolphin', 'dreamcast', 'fbneo', 'hbmame', 'mame', 'model2',
                                          'model3', 'namco2x6', 'naomi', 'naomi2', 'neogeolauncher', 'odin', 'ps1', 'ps2',
                                          'psp', 'retroarch'], kind)
                 self.assertEqual([p.name for p in (tmp / 'media' / kind / 'retroarch').iterdir()], ['mame2010'], kind)
@@ -27952,17 +28034,17 @@ class OnDemandFrontendTests(unittest.TestCase):
         return run.stdout.split()
 
     def test_the_iso_repository_keeps_only_the_recipes_that_are_not_on_demand(self):
-        iso = ('fliperos-attractplus', 'fliperos-dolphin', 'fliperos-fbneo-ggpo', 'fliperos-flycast', 'fliperos-groovymame', 'fliperos-gum',
+        iso = ('fliperos-attractplus', 'fliperos-dolphin', 'fliperos-flycast', 'fliperos-groovymame', 'fliperos-gum',
                'fliperos-keisho', 'fliperos-openbor', 'fliperos-pcsx2', 'fliperos-rahasher', 'fliperos-retroarch',
                'fliperos-sdl2-kms')
         self.assertEqual(self.list_recipes('--list-iso'), list(iso))
         # O anybor, o hbgroovymame, o neogeo-launcher, o odin e o xemu-chihiro sao opcionais: compilados (ou baixados)
         # e publicados, fora da ISO e da compilacao no gabinete.
         self.assertEqual(self.list_recipes('--list-optional'),
-                         ['fliperos-amiberry', 'fliperos-anybor', 'fliperos-copperline', 'fliperos-cps2recomp', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher',
+                         ['fliperos-amiberry', 'fliperos-anybor', 'fliperos-copperline', 'fliperos-cps2recomp', 'fliperos-fbneo-ggpo', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher',
                           'fliperos-odin', 'fliperos-ppsspp', 'fliperos-xemu-chihiro'])
         self.assertEqual(sorted(self.list_recipes('--list')),
-                         sorted(iso + self.ON_DEMAND + ('fliperos-amiberry', 'fliperos-anybor', 'fliperos-copperline', 'fliperos-cps2recomp', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher',
+                         sorted(iso + self.ON_DEMAND + ('fliperos-amiberry', 'fliperos-anybor', 'fliperos-copperline', 'fliperos-cps2recomp', 'fliperos-fbneo-ggpo', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher',
                                                         'fliperos-odin', 'fliperos-ppsspp', 'fliperos-xemu-chihiro')))
         self.assertIn('build-deb.sh --list-iso', (ROOT / '.github/workflows/release.yml').read_text())
 
@@ -28178,31 +28260,35 @@ class PackagingTests(unittest.TestCase):
         for recipe in self.recipe_files():
             name = recipe.stem[len('fliperos-'):]
             self.assertTrue(recipe.stem in table or name in emulators
-                            or recipe.stem in ('fliperos-sdl2-kms', 'fliperos-gum', 'fliperos-rahasher',
-                                               # o FBNeo das partidas online, fora do Setup > Emulators &
-                                               # Games: um build mais novo num gabinete so quebraria a party
-                                               'fliperos-fbneo-ggpo'), recipe.stem)
+                            or recipe.stem in ('fliperos-sdl2-kms', 'fliperos-gum', 'fliperos-rahasher'), recipe.stem)
 
     def test_the_fbneo_ggpo_launcher_starts_every_party_from_scratch(self):
-        # config/fliperos-fbneo-ggpo (o felink o chama numa party): a pasta da
-        # party nova (sem o .ini do jogo: DIPs de fabrica para todos), as ROMs
-        # da pasta do zip, o P1 do Button mapping com as teclas, o tamanho da
-        # placa do -listxml do GroovyMAME (num cache) e o SDL2 do KMS.
+        # config/fliperos-fbneo-ggpo (o frontend e o felink o chamam): na party,
+        # a pasta nova (sem o .ini do jogo: DIPs de fabrica para todos), as
+        # pastas de ROMs no fbneo.ini, o P1 do Button mapping com as teclas, o
+        # tamanho da placa do -listxml do GroovyMAME (num cache) e o SDL2 do KMS.
+        # Fora dela, a config de sempre com a memoria em ~/nvram/fbneo, e um
+        # jogo de console com o prefixo do sistema (nes/smb.zip -> nes_smb).
         launcher = ROOT / 'config/fliperos-fbneo-ggpo'
         self.assertIn('install -Dm755 "$src/config/fliperos-fbneo-ggpo" "$root/opt/fliperos/bin/fliperos-fbneo-ggpo"',
                       (ROOT / 'fliperos-rootfs.sh').read_text())
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
-            roms = tmp / 'roms/retroarch/fbneo'
-            roms.mkdir(parents=True)
-            (roms / 'sf2ce.zip').write_bytes(b'')
+            roms = tmp / 'roms/fbneo'
+            (roms / 'arcade').mkdir(parents=True)
+            (roms / 'arcade/sf2ce.zip').write_bytes(b'')
+            (roms / 'nes').mkdir()
+            (roms / 'nes/smb.zip').write_bytes(b'')
+            (tmp / 'bios/fbneo').mkdir(parents=True)
+            (tmp / 'bios/fbneo/fdsbios.zip').write_bytes(b'')
             bin_ = tmp / 'bin'
             bin_.mkdir()
             out = tmp / 'out'
             (bin_ / 'fbneo').write_text(
                 '#!/bin/sh\n{ echo "cwd=$PWD"; echo "data=$XDG_DATA_HOME"; echo "size=$FBNEO_SR_SIZE";'
-                ' echo "lib=$LD_LIBRARY_PATH"; echo "args=$*"; ls roms/;'
-                ' cat "$XDG_DATA_HOME/fbneo/config/p1defaults.ini"; } > %s\n' % out)
+                ' echo "lib=$LD_LIBRARY_PATH"; echo "args=$*"; ls "$XDG_DATA_HOME/fbneo/fliperos-roms/";'
+                ' cat "$XDG_DATA_HOME/fbneo/config/fbneo.ini" "$XDG_DATA_HOME/fbneo/config/p1defaults.ini"; } > %s\n'
+                % out)
             (bin_ / 'groovymame').write_text(
                 '#!/bin/sh\necho called >> %s\n[ "$2" = -listxml ] && echo \'<display tag="screen" type="raster"'
                 ' rotate="0" width="384" height="224" refresh="59.637405" />\'\n' % (tmp / 'mame-calls'))
@@ -28214,6 +28300,7 @@ class PackagingTests(unittest.TestCase):
                 f.chmod(0o755)
             (tmp / 'buttons.map').write_text('1 up 0 -a1 Pad\n')
             env = dict(os.environ, HOME=str(tmp), XDG_CACHE_HOME=str(tmp / 'cache'),
+                       XDG_DATA_HOME=str(tmp / 'share'),
                        FLIPEROS_FBNEO_GGPO_BIN=str(bin_ / 'fbneo'), FLIPEROS_GROOVYMAME=str(bin_ / 'groovymame'),
                        FLIPEROS_BUTTONS=str(bin_ / 'buttons'), FLIPEROS_BUTTONS_MAP=str(tmp / 'buttons.map'),
                        FLIPEROS_KMS_RUN_BIN=str(tmp / 'none'), FLIPEROS_SDL2_KMS=str(sdl), LD_LIBRARY_PATH='')
@@ -28222,23 +28309,43 @@ class PackagingTests(unittest.TestCase):
             (party / 'game').mkdir(parents=True)
             (party / 'game/sf2ce.ini').write_text('old dips')                  # a party de antes
             argv = ['bash', str(launcher), '--ggpo-me', '2', '--ggpo-peers', '10.9.0.1:55450,10.9.0.2:55450',
-                    str(roms / 'sf2ce.zip')]
+                    str(roms / 'arcade/sf2ce.zip')]
             for _ in range(2):
                 run = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30)
                 self.assertEqual(run.returncode, 0, run.stderr)
             text = out.read_text()
-            self.assertIn('cwd=%s\n' % party, text)
+            self.assertIn('cwd=%s/data/fbneo\n' % party, text)
             self.assertIn('data=%s/data\n' % party, text)
             self.assertIn('size=384x224\n', text)
             self.assertIn('lib=%s\n' % sdl, text)
             self.assertIn('args=--ggpo-me 2 --ggpo-peers 10.9.0.1:55450,10.9.0.2:55450 --ggpo-config %s/game -joy'
                           ' -fullscreen sf2ce\n' % party, text)
-            self.assertIn('sf2ce.zip\n', text)                                  # roms -> a pasta do zip
+            for i, folder in enumerate(('%s/data/fbneo/fliperos-roms' % party, roms / 'arcade', roms / 'arcade',
+                                        tmp / 'bios/fbneo', roms)):
+                self.assertIn('szAppRomPaths[%d] %s/\n' % (i, folder), text)
             self.assertIn('buttons fbneo --keys %s 0x100003' % (tmp / 'buttons.map'), text)
             self.assertFalse((party / 'game/sf2ce.ini').exists())
             self.assertEqual((tmp / 'mame-calls').read_text(), 'called\n')     # (o cache na segunda)
+            # Fora da party: a config de sempre, a memoria em ~/nvram/fbneo (a de
+            # antes vai para la) e o jogo de console com o prefixo, os zips do
+            # sistema e da ~/bios/fbneo como links; sem tamanho de placa.
+            old = tmp / 'share/fbneo/config/games'
+            old.mkdir(parents=True)
+            (old / 'smb.nv').write_text('saved')
+            run = subprocess.run(['bash', str(launcher), str(roms / 'nes/smb.zip')], env=env, capture_output=True,
+                                 text=True, timeout=30)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            text = out.read_text()
+            self.assertIn('cwd=%s/share/fbneo\n' % tmp, text)
+            self.assertIn('size=\n', text)
+            self.assertIn('args=-joy -fullscreen nes_smb\n', text)
+            self.assertIn('nes_smb.zip\n', text)
+            self.assertIn('nes_fdsbios.zip\n', text)
+            self.assertIn('szAppRomPaths[1] %s/\n' % (roms / 'nes'), text)
+            self.assertTrue(old.is_symlink())
+            self.assertEqual((tmp / 'nvram/fbneo/smb.nv').read_text(), 'saved')
             # Um set fora do padrao nao abre; sem o pacote, nada.
-            bad = subprocess.run(['bash', str(launcher), str(roms / '../x y.zip')], env=env, capture_output=True,
+            bad = subprocess.run(['bash', str(launcher), str(roms / 'x y.zip')], env=env, capture_output=True,
                                  timeout=30)
             self.assertEqual(bad.returncode, 2)
             env['FLIPEROS_FBNEO_GGPO_BIN'] = str(tmp / 'missing')
@@ -28259,11 +28366,27 @@ class PackagingTests(unittest.TestCase):
         self.assertRegex(pin(recipe, 'FBNEO_COMMIT'), r'^[0-9a-f]{40}$')
         self.assertIn("git -C \"$fc\" apply --include='core/deps/ggpo/*' \"$patch\" || return 1", recipe)
         self.assertIn('INCLUDE_SWITCHRES=1', recipe)
-        self.assertIn('fliperos-fbneo-ggpo', MKISO)
+        # Opcional, como o hbgroovymame: fora da ISO, instalado pelo primeiro jogo de ~/roms/fbneo.
+        self.assertNotIn('fliperos-fbneo-ggpo', MKISO)
+        self.assertIn('PKG_OPTIONAL=1', recipe)
         patches = sorted((ROOT / 'packaging/patches/fbneo').glob('*.patch'))
-        self.assertEqual([p.name for p in patches], ['0001-ggpo-rollback.patch', '0002-switchres-2.2.patch'])
+        self.assertEqual([p.name for p in patches],
+                         ['0001-ggpo-rollback.patch', '0002-switchres-2.2.patch', '0003-vsync-lock.patch'])
+        # Sem CR, menos nas linhas do aud_sdl.cpp, que no upstream e CRLF (o
+        # .gitattributes guarda os patches como estao).
         for patch in patches:
-            self.assertNotIn(b'\r', patch.read_bytes(), patch.name)
+            current = ''
+            for line in patch.read_bytes().split(b'\n'):
+                if line.startswith(b'--- a/'):
+                    current = line[len(b'--- a/'):].decode()
+                elif b'\r' in line:
+                    self.assertEqual(current, 'src/intf/audio/sdl/aud_sdl.cpp', patch.name)
+        # Um quadro por vblank: todo quadro desenhado e o som na taxa da tela.
+        lock = patches[2].read_text(errors='replace')
+        for text in ('fFliperosScreenHz = (double)(srm.pclock / 1000) * 1000.0', 'bAlwaysDrawFrames = 1;',
+                     'audiospec_req.freq = fFliperosAudioHz > 0 ? (int)(nAudSegLen * fFliperosAudioHz + 0.5)',
+                     'if (!bSDLLockStarted || nFree == 0) {', 'GetNextSound(n == 1);'):
+            self.assertIn(text, lock)
         glue = patches[0].read_text()
         # O que o Fightcade faz em cima do GGPO, e o clock original.
         for text in ('nBurnCPUSpeedAdjust = 0x0100;', 'bForce60Hz = false;', 'EnableHiscores = 0;',
@@ -31561,7 +31684,7 @@ class EmulatorsMenuTests(unittest.TestCase):
                 (tmp / path).chmod(0o755)
             rows = [r.split('|') for r in self.run_cmd('fliperos-emulators', 'list', env=env).stdout.splitlines()]
             # Os do menu do desktop (config/applications), na ordem dele, e o KOF.
-            self.assertEqual([r[0] for r in rows], ['retroarch', 'groovymame', 'hbgroovymame', 'odin', 'xemu-chihiro',
+            self.assertEqual([r[0] for r in rows], ['retroarch', 'groovymame', 'hbgroovymame', 'fbneo-ggpo', 'odin', 'xemu-chihiro',
                                                     'neogeo-launcher', 'cps2recomp', 'copperline', 'amiberry', 'ppsspp', 'anybor', 'flycast', 'pcsx2', 'pcsx2x6',
                                                     'dolphin', 'openbor', 'keisho', 'fightcade', 'duckstation', 'kof'])
             state = {r[0]: (r[1], r[2]) for r in rows}

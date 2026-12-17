@@ -245,7 +245,7 @@ FIGHTCADE_EMULATORS = ("fcadefbneo.exe", "fcv39.exe", "ggpofba-ng.exe", "fcadesn
 # FliperOS que o abriu sai sozinho depois.
 EMULATORS = ("retroarch", "groovymame", "hbgroovymame", "mame", "flycast", "pcsx2", "pcsx2-qt", "pcsx2x6", "duckstation", "duckstation-qt",
              "dolphin-emu", "keisho", "sm2-emu", "odin", "hypseus", "singe", "openbor", "xemu-chihiro", "copperline", "amiberry",
-             "PPSSPPSDL") + FIGHTCADE_EMULATORS
+             "PPSSPPSDL", "fbneo") + FIGHTCADE_EMULATORS
 # O frontend do FliperOS nas telas em HTML (ui_engine=web) e o gui/fliperos-ui:
 # sem ele aqui, o Jogar do painel gravava o pedido e o tty1 nunca o abria (o
 # frontend nao fechava).
@@ -1226,6 +1226,9 @@ def game_file(name, args):
     if name in ("groovymame", "hbgroovymame", "mame", "fliperos-model2", "fliperos-model3", "fliperos-odin", "odin", "fcadefbneo.exe", "fcv39.exe",
                 "ggpofba-ng.exe") and len(args) > 1 and not args[-1].startswith("-") and not args[-2].startswith("-"):
         return args[-1]
+    # O FBNeo standalone (config/fliperos-fbneo-ggpo): o set no fim, depois das opcoes.
+    if name == "fbneo" and len(args) > 1 and not args[-1].startswith("-"):
+        return args[-1]
     return None
 
 
@@ -1408,7 +1411,9 @@ FBNEO_PLATFORMS = {
 
 
 def fbneo_system(system):
-    return re.match(r"^retroarch/(fbneo|fbalpha)", system["key"]) is not None
+    """A pasta do core FBNeo do RetroArch ou a do FBNeo standalone (~/roms/fbneo):
+    as duas com arcade/ e uma subpasta por console."""
+    return re.match(r"^(retroarch/(fbneo|fbalpha)|fbneo(/|$))", system["key"]) is not None
 
 
 def dats_dir():
