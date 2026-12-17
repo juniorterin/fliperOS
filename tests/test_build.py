@@ -23822,7 +23822,8 @@ class VersusTests(unittest.TestCase):
         panel.chmod(0o755)
         self.env = dict(os.environ, VERSUS_TABLES='%s:%s' % (self.table, self.tmp / 'mine.conf'),
                         FLIPEROS_PIXELCADE=str(panel), VERSUS_EVERY='0',
-                        VERSUS_SESSION=str(self.tmp / 'no-session.ft'))
+                        VERSUS_SESSION=str(self.tmp / 'no-session.ft'),
+                        FLIPEROS_INPUT_DEVICES=str(self.tmp / 'no-devices'))
         old = dict(os.environ)
         os.environ.update(self.env)
         try:
@@ -24225,6 +24226,84 @@ class VersusTests(unittest.TestCase):
                 self.assertEqual(self.events.read_text().splitlines(),
                                  ['versus 1 0 - -', 'versus 1 1 - -', 'versus-win 1 2 1', 'versus 1 0 - -'])
 
+    def test_a_fight_against_the_cpu_does_not_count_in_retroarch_and_keisho(self):
+        v = self.versus
+        # Os controles: os que tem jsN e nao sao mouse (a pistola), na ordem dos eventN.
+        devices = self.tmp / 'devices'
+        devices.write_text('H: Handlers=kbd event3\n\nH: Handlers=event12 js1\n\nH: Handlers=mouse2 event5 js2\n\n'
+                           'H: Handlers=event7 js0\n')
+        v.INPUT_DEVICES = str(devices)
+        self.assertEqual(v.pads(), ['/dev/input/event7', '/dev/input/event12'])
+        # No RetroArch, o indice de cada jogador do buttons.cfg; um painel de
+        # teclado (um controle so, ou os dois lados no mesmo): sem a regra.
+        buttons = self.tmp / 'buttons.cfg'
+        v.RA_BUTTONS = str(buttons)
+        self.assertEqual(v.player_pads('retroarch'), ['/dev/input/event7', '/dev/input/event12'])
+        buttons.write_text('input_player1_joypad_index = "1"\ninput_player2_joypad_index = "0"\n')
+        self.assertEqual(v.player_pads('retroarch'), ['/dev/input/event12', '/dev/input/event7'])
+        self.assertEqual(v.player_pads('model2'), ['/dev/input/event7', '/dev/input/event12'])
+        buttons.write_text('input_player2_joypad_index = "0"\n')
+        self.assertIsNone(v.player_pads('retroarch'))
+        devices.write_text('H: Handlers=event7 js0\n')
+        self.assertIsNone(v.player_pads('model2'))
+        # Online (o duelo do Matchmaker, ou o net play do RetroArch): sem a regra.
+        session = self.tmp / 'duel.ft'
+        v.SESSION = str(session)
+        self.assertFalse(v.online(os.getpid()))
+        session.write_text('versus_ft=2\nversus_side=1\n')
+        self.assertTrue(v.online(os.getpid()))
+        session.unlink()
+        # Os eventos de cada controle: um botao, o direcional ou o analogico.
+        fifos = [self.tmp / 'pad1', self.tmp / 'pad2']
+        for f in fifos:
+            os.mkfifo(f)
+        hands = v.Hands([str(f) for f in fifos])
+        writers = [os.open(f, os.O_WRONLY) for f in fifos]
+        for fd in writers:
+            self.addCleanup(os.close, fd)
+
+        def press(side, kind, code, value):
+            os.write(writers[side], v.EVENT.pack(0, 0, kind, code, value))
+        hands.reset()
+        press(0, v.EV_KEY, 304, 1)
+        press(1, v.EV_KEY, 304, 0)            # (soltar nao e mexer)
+        self.assertFalse(hands.both())
+        press(1, v.EV_ABS, v.ABS_HAT0X, -1)
+        self.assertTrue(hands.both())
+        hands.reset()
+        self.assertEqual(hands.touched, [False, False])
+        # Os rounds do Keisho: a luta em que um lado nao mexeu (a CPU) nao conta.
+        rounds = v.Tally({'rounds1': 0, 'rounds2': 0})
+        rounds.hands = hands
+        press(0, v.EV_KEY, 304, 1)
+        for value in (1, 2, 0):
+            rounds.update('rounds1', value)
+        self.assertEqual(rounds.wins, [0, 0])
+        press(0, v.EV_KEY, 304, 1)
+        press(1, v.EV_KEY, 305, 1)
+        for value in (1, 2, 0):
+            rounds.update('rounds2', value)
+        self.assertEqual(rounds.wins, [0, 1])
+        # O detector do RetroArch: a vitoria depois de uma luta so de um lado nao conta.
+        old = (v.HOLD, v.START_WAIT)
+        v.HOLD, v.START_WAIT = 0, 0
+        self.addCleanup(setattr, v, 'HOLD', old[0])
+        self.addCleanup(setattr, v, 'START_WAIT', old[1])
+        entry = {'area': 'CpsRamFF', 'op': 'eq', 'ptr': 1, 'value': 1, 'bits': 8}
+        det = v.Detector({'start': [dict(entry, ptr=0)], 'player1': [dict(entry, ptr=1)],
+                          'player2': [dict(entry, ptr=2)], 'char1': [], 'char2': []}, hands)
+        memory = {0: 1, 1: 0, 2: 0}
+        det.step(lambda d: memory[d['ptr']], 1.0)          # a luta comecou
+        press(1, v.EV_KEY, 304, 1)                          # so o P2 joga (contra a CPU)
+        memory.update({0: 0, 1: 1})
+        self.assertEqual(det.step(lambda d: memory[d['ptr']], 2.0)['wins1'], 0)
+        memory.update({0: 1, 1: 0})
+        det.step(lambda d: memory[d['ptr']], 3.0)          # a proxima luta
+        press(0, v.EV_KEY, 304, 1)
+        press(1, v.EV_KEY, 304, 1)
+        memory.update({0: 0, 2: 1})
+        self.assertEqual(det.step(lambda d: memory[d['ptr']], 4.0)['wins2'], 1)
+
     def test_reset_from_the_panel_zeroes_the_set(self):
         # O Zerar placar do painel encosta no arquivo de reset: a serie do jogo
         # aberto volta ao 0 x 0 (o versus-reset o mostra) e conta de novo dali.
@@ -24433,7 +24512,9 @@ class VersusTests(unittest.TestCase):
                      # So a luta de duas pessoas conta: um lado sem controle tocado e a CPU.
                      "local side = tonumber(name:match('^P([12]) '))",
                      'if (f.port:read() & f.mask) ~= f.default then',
-                     'touched = { false, false }', 'local versus = not inputs or (touched[1] and touched[2])'):
+                     'touched = { false, false }', 'local versus = not inputs or (touched[1] and touched[2])',
+                     # No duelo online do Matchmaker (versus_side no arquivo da partida) a regra fica desligada.
+                     "return text:find('versus_side=', 1, true) ~= nil", 'if online_duel() then'):
             self.assertIn(line, plugin)
         self.assertEqual(json.loads((ROOT / 'config/mame-plugins/fliperos-versus/plugin.json').read_text())
                          ['plugin']['name'], 'fliperos-versus')

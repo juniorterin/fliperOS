@@ -43,11 +43,13 @@
 #   fliperos-versus watch SOURCE GAME        mostra cada valor quando muda (para conferir um jogo)
 #   fliperos-versus tally SOURCE GAME OUT [PID]  cada luta ganha num arquivo (o duelo online do Matchmaker)
 #   fliperos-versus fetch                    baixa os detectores do Fightcade (de novo: atualiza)
+import fcntl
 import io
 import os
 import re
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tarfile
@@ -286,6 +288,144 @@ def decode(data, fmt, mult=1):
     return value * mult
 
 
+# -- Quem jogou ------------------------------------------------------
+
+# Os detectores do Fightcade (e os rounds do Keisho) contam tambem a luta
+# contra a CPU: o perdedor que nao volta e o outro segue contra ela, e a
+# vitoria da CPU ia para o lado vazio. No GroovyMAME o plugin olha os
+# controles de cada lado; no RetroArch e no Keisho quem olha e daqui, pelos
+# controles do Linux: so conta a luta em que os dois lados mexeram. So com um
+# controle para cada lado (um painel de teclado, I-PAC, manda os dois lados
+# por um dispositivo so: ai conta como antes), e nunca online (o controle do
+# outro gabinete nao passa por aqui).
+INPUT_DEVICES = os.environ.get('FLIPEROS_INPUT_DEVICES', '/proc/bus/input/devices')
+RA_BUTTONS = os.environ.get('FLIPEROS_RA_BUTTONS', '/etc/fliperos/retroarch/buttons.cfg')
+EVENT = struct.Struct('llHHi')
+EV_KEY, EV_ABS = 1, 3
+ABS_X, ABS_Y, ABS_HAT0X, ABS_HAT0Y = 0, 1, 0x10, 0x11
+
+
+def eviocgabs(code):
+    return (2 << 30) | (24 << 16) | (ord('E') << 8) | (0x40 + code)
+
+
+# pads: os /dev/input/eventN dos controles (os que tem um jsN e nao sao
+# mouse, como a pistola), na ordem dos eventN: a do SDL e a do kms-run.
+def pads():
+    try:
+        with open(INPUT_DEVICES, encoding='utf-8', errors='replace') as f:
+            text = f.read()
+    except OSError:
+        return []
+    found = []
+    for line in text.splitlines():
+        if line.startswith('H: Handlers='):
+            words = line.split('=', 1)[1].split()
+            event = [w for w in words if re.fullmatch(r'event\d+', w)]
+            if event and any(re.fullmatch(r'js\d+', w) for w in words) and \
+                    not any(re.fullmatch(r'mouse\d+', w) for w in words):
+                found.append(int(event[0][5:]))
+    return ['/dev/input/event%d' % n for n in sorted(found)]
+
+
+# player_pads: o controle de cada lado. No RetroArch, o indice de cada
+# jogador do buttons.cfg (input_playerN_joypad_index; sem ele, o N-1).
+def player_pads(source):
+    found = pads()
+    index = {1: 0, 2: 1}
+    if source == 'retroarch':
+        try:
+            with open(RA_BUTTONS, encoding='utf-8', errors='replace') as f:
+                for line in f:
+                    m = re.match(r'\s*input_player([12])_joypad_index\s*=\s*"?(\d+)"?', line)
+                    if m:
+                        index[int(m.group(1))] = int(m.group(2))
+        except OSError:
+            pass
+    if index[1] == index[2] or max(index.values()) >= len(found):
+        return None
+    return [found[index[1]], found[index[2]]]
+
+
+class Hands:
+    """Se cada lado mexeu no controle desde o reset (o comeco da luta)."""
+
+    def __init__(self, paths):
+        self.devices = []
+        for path in paths:
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+            axes = {}
+            for code in (ABS_X, ABS_Y):
+                try:
+                    info = fcntl.ioctl(fd, eviocgabs(code), bytes(24))
+                    _, low, high = struct.unpack('6i', info)[:3]
+                    if high > low:
+                        axes[code] = ((low + high) / 2, (high - low) / 4)
+                except OSError:
+                    pass
+            self.devices.append((fd, axes))
+        self.touched = [False, False]
+
+    @classmethod
+    def open(cls, source, pid):
+        if source not in ('retroarch', 'model2') or online(pid):
+            return None
+        paths = player_pads(source)
+        if not paths or paths[0] == paths[1]:
+            return None
+        try:
+            return cls(paths)
+        except OSError:
+            return None
+
+    def poll(self):
+        for side, (fd, axes) in enumerate(self.devices):
+            while True:
+                try:
+                    data = os.read(fd, EVENT.size * 64)
+                except BlockingIOError:
+                    break
+                except OSError:
+                    # O controle saiu: nao da mais para saber, conta como antes.
+                    self.touched[side] = True
+                    break
+                if not data:
+                    break
+                for i in range(0, len(data) - EVENT.size + 1, EVENT.size):
+                    _, _, kind, code, value = EVENT.unpack_from(data, i)
+                    if kind == EV_KEY and value == 1:
+                        self.touched[side] = True
+                    elif kind == EV_ABS and code in (ABS_HAT0X, ABS_HAT0Y) and value:
+                        self.touched[side] = True
+                    elif kind == EV_ABS and code in axes and abs(value - axes[code][0]) > axes[code][1]:
+                        self.touched[side] = True
+
+    def reset(self):
+        self.poll()
+        self.touched = [False, False]
+
+    def both(self):
+        self.poll()
+        return all(self.touched)
+
+
+# online: o jogo e um duelo do Matchmaker (o arquivo da partida com o
+# versus_side) ou o net play do RetroArch.
+def online(pid):
+    try:
+        with open(SESSION, encoding='utf-8', errors='replace') as f:
+            if any(line.startswith('versus_side=') for line in f):
+                return True
+    except OSError:
+        pass
+    try:
+        with open('/proc/%d/cmdline' % pid, 'rb') as f:
+            args = f.read().split(b'\0')
+    except OSError:
+        args = []
+    return any(a in (b'--host', b'-H', b'--connect', b'-C') or a.startswith(b'--connect=') for a in args)
+
+
 # -- Vitorias da sessao ----------------------------------------------
 
 class Tally:
@@ -300,6 +440,8 @@ class Tally:
         # O que o jogo (ou o detector) ja contava quando a serie do first to
         # recomecou: as vitorias da serie sao as de depois.
         self.base = [0, 0]
+        # Os controles de cada lado (Hands), no run do RetroArch e do Keisho.
+        self.hands = None
 
     def counted(self):
         return self.own_wins or self.rounds
@@ -323,8 +465,11 @@ class Tally:
             # Os rounds voltaram a zero: a partida acabou, e ganhou quem
             # tinha mais. (Um empate nao conta para ninguem.)
             if now == [0, 0] and self.best != [0, 0]:
-                if self.best[0] != self.best[1]:
+                # (contra a CPU, um lado sem controle tocado: nao conta)
+                if self.best[0] != self.best[1] and (self.hands is None or self.hands.both()):
                     self.wins[0 if self.best[0] > self.best[1] else 1] += 1
+                if self.hands is not None:
+                    self.hands.reset()
                 self.best = [0, 0]
             else:
                 self.best = [max(self.best[0], now[0]), max(self.best[1], now[1])]
@@ -419,12 +564,14 @@ class Detector:
     """O detector de um jogo, avaliado como o GameDetector do Fightcade
     (vid_overlay.cpp), com o tempo no lugar da contagem de quadros."""
 
-    def __init__(self, detector):
+    def __init__(self, detector, hands=None):
         self.lists = {t: [dict(d, since=None, start=0, current=0) for d in detector[t]]
                       for t in ('start', 'player1', 'player2', 'char1', 'char2')}
         self.wins = [0, 0]
         self.waiting_start = True
         self.began = None
+        # Os controles de cada lado (Hands): so a luta de duas pessoas conta.
+        self.hands = hands
 
     # Detector::Update: "eq" e o valor igual ao do arquivo; "gts" e o valor
     # maior que o guardado quando a partida comecou.
@@ -464,11 +611,15 @@ class Detector:
         if self.waiting_start:
             if start_detected:
                 self.waiting_start = False
+                if self.hands is not None:
+                    self.hands.reset()
         elif now - self.began > START_WAIT:
             won = False
+            versus = self.hands is None or self.hands.both()
             for side, target in enumerate(('player1', 'player2')):
                 if self.detected(self.lists[target], now):
-                    self.wins[side] += 1
+                    if versus:
+                        self.wins[side] += 1
                     won = True
             if won:
                 self.waiting_start = True
@@ -486,12 +637,12 @@ class Detector:
 # (a memoria principal do core FBNeo, no arranjo que o detector descreve: o
 # valor de 16 ou 32 bits com o byte menos significativo primeiro). A
 # resposta e "COMANDO endereco b0 b1..." ou "... -1" sem aquele endereco.
-def retroarch_source(fields, pid, detector=None):
+def retroarch_source(fields, pid, detector=None, hands=None):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.settimeout(0.5)
     target = address(RA_COMMAND)
     silent = time.monotonic()
-    game = Detector(detector) if detector else None
+    game = Detector(detector, hands) if detector else None
 
     def ask(command, addr, size):
         nonlocal silent
@@ -575,12 +726,12 @@ def model2_source(fields, pid):
             yield None
 
 
-def source_of(name, fields, pid, detector=None):
+def source_of(name, fields, pid, detector=None, hands=None):
     if name == 'mame':
         return mame_source(fields, pid)
     if name == 'model2':
         return model2_source(fields, pid)
-    return retroarch_source(fields, pid, detector)
+    return retroarch_source(fields, pid, detector, hands)
 
 
 # first_to: o N do first to (versus_ft= do fliperos.conf; Setup > Live screen
@@ -671,7 +822,10 @@ def run(source, game, pid, core=''):
     sent, last, dirty = None, 0.0, False
     detector = detector_of(source, game, tables, core) if fields.get('wins1', 0) is None else None
     reset_seen = reset_time()
-    for item in source_of(source, fields, pid, detector):
+    # So a luta de duas pessoas conta (no GroovyMAME, o plugin ja cuida).
+    hands = Hands.open(source, pid)
+    tally.hands = hands if tally.rounds else None
+    for item in source_of(source, fields, pid, detector, hands):
         if item is not None:
             dirty = tally.update(*item) or dirty
         now = time.monotonic()

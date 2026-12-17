@@ -201,7 +201,25 @@ end
 -- duas pessoas, e conta tambem a luta contra a CPU (o perdedor que nao volta
 -- e o outro segue contra a CPU: a vitoria da CPU ia para o lado vazio). Sem
 -- os controles dos dois lados no driver, nao ha como saber: conta como antes.
+-- Num duelo online do Matchmaker (o arquivo da partida com o versus_side) os
+-- dois lados sao sempre pessoas: a regra fica desligada, e o duelo nunca deixa
+-- de contar por um controle do outro gabinete que nao chegasse aqui.
+local DUEL = os.getenv('FLIPEROS_VERSUS_FT') or ((os.getenv('XDG_RUNTIME_DIR') or '/tmp') .. '/fliperos-versus.ft')
+
+local function online_duel()
+	local file = io.open(DUEL, 'r')
+	if not file then
+		return false
+	end
+	local text = file:read('a') or ''
+	file:close()
+	return text:find('versus_side=', 1, true) ~= nil
+end
+
 local function side_inputs()
+	if online_duel() then
+		return nil
+	end
 	local sides = { {}, {} }
 	for _, port in pairs(manager.machine.ioport.ports) do
 		for name, field in pairs(port.fields) do
