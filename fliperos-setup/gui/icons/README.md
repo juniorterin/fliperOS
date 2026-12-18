@@ -21,6 +21,7 @@ QMamehook has no icon of its own and keeps its initial.
 | `copperline.png` | Copperline, the icon inside the github.com/LinuxJedi/Copperline AppImage (GPL-3.0), 64x64; the Emulators & Games item |
 | `amiberry.png` | Amiberry, the 64x64 icon inside the github.com/BlitterStudio/amiberry AppImage (GPL-3.0); the Emulators & Games item |
 | `ppsspp.png` | PPSSPP, the icon inside the github.com/hrydgard/ppsspp AppImage (GPL-2.0), scaled to 64x64; the Emulators & Games item |
+| `fbneo.png` | FinalBurn Neo, `src/burner/resource/fba.ico` of github.com/finalburnneo/FBNeo (128 px frame), 64x64; the frontend system badge, and the Emulators & Games item (`fbneo-ggpo`, an alias in `theme.py`) |
 | `amigavision.png` | AmigaVision, `build/windows/assets/AmigaVision.ico` of github.com/amigavision/AmigaVision, 64x64; the AmigaVision item |
 | `batocera.png` | Batocera, the avatar of its GitHub organization (github.com/batocera-linux), the joystick on the gradient triangle; the item and the card of the Batocera filesystem (Setup > Games > Folders > External storage) |
 

@@ -9895,6 +9895,7 @@ class FrontendDataTests(unittest.TestCase):
                     (Path(tmp) / d).mkdir(parents=True)
                 lib = self.fd.Library.__new__(self.fd.Library)
                 lib.systems = []
+                lib.subs = lib.sub_folders()
                 lib.stamps = lib.folder_stamps()
                 self.assertEqual(lib.changed(), [])
                 for d, game in (('roms/neogeolauncher', 'mslug.zip'), ('roms/retroarch/fbneo', 'kof98.zip')):
@@ -9902,6 +9903,30 @@ class FrontendDataTests(unittest.TestCase):
                     os.utime(Path(tmp) / d, (time.time() + 5, time.time() + 5))
                     self.assertEqual(lib.changed(), ['dir:' + str(Path(tmp) / d)])
                     self.assertEqual(lib.changed(), [])
+            finally:
+                web.player_home = old
+
+    def test_games_copied_into_a_subfolder_refresh_the_lists(self):
+        # O FBNeo standalone tem os sets em ~/roms/fbneo/arcade e os consoles em nes/, megadrive/...: copiar
+        # jogos ali nao muda a data de ~/roms/fbneo, e o frontend nao via ate reabrir. As subpastas contam.
+        web = self.fd.web
+        with tempfile.TemporaryDirectory() as tmp:
+            old = web.player_home
+            web.player_home = lambda: tmp
+            try:
+                fb = Path(tmp) / 'roms/fbneo'
+                for d in ('arcade', 'nes', '.hidden'):
+                    (fb / d).mkdir(parents=True)
+                lib = self.fd.Library.__new__(self.fd.Library)
+                lib.systems = [{'key': 'fbneo', 'folder': str(fb)}]
+                lib.subs = lib.sub_folders()
+                self.assertEqual(lib.subs, [str(fb / 'arcade'), str(fb / 'nes')])
+                lib.stamps = lib.folder_stamps()
+                self.assertEqual(lib.changed(), [])
+                (fb / 'arcade/sf2ce.zip').write_bytes(b'x')
+                os.utime(fb / 'arcade', (time.time() + 5, time.time() + 5))
+                self.assertEqual(lib.changed(), ['sub:' + str(fb / 'arcade')])
+                self.assertEqual(lib.changed(), [])
             finally:
                 web.player_home = old
 

@@ -5524,6 +5524,8 @@ EMULATORS = (
     ("hypseus", "Hypseus Singe", ("hypseus",), None),
     ("flycast", "Flycast", ("flycast", "fightcade-flycast"), None),
     ("fightcade", "Fightcade", ("fightcade",), None),
+    # O FBNeo standalone (a pasta fbneo): o lancador dele, ou o programa.
+    ("fbneo", "FinalBurn Neo", ("fliperos-fbneo-ggpo", "fbneo"), None),
     ("retroarch", "RetroArch", ("retroarch",), None),
 )
 RECOMP_EMULATORS = {"neogeolauncher", "cps2recomp"}

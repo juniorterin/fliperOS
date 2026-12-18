@@ -1005,6 +1005,11 @@ class EmulatorTests(unittest.TestCase):
         self.assertEqual(self.emu('/opt/fliperos/bin/fliperos-model2')['key'], 'keisho')
         self.assertTrue(self.emu('/opt/fliperos/bin/fliperos-neogeo-launcher')['recomp'])
         self.assertEqual(self.emu('/opt/fliperos/bin/fliperos-odin')['key'], 'odin')
+        # O FBNeo standalone abre pelo kms-run + lancador: o icone dele, nao nenhum.
+        fb = self.emu('/opt/fliperos/bin/fliperos-kms-run', '/opt/fliperos/bin/fliperos-fbneo-ggpo "[romfilename]"')
+        self.assertEqual((fb['key'], fb['icon']), ('fbneo', 'fbneo'))
+        self.assertEqual(self.emu('/opt/fliperos/bin/fliperos-kms-run',
+                                  'retroarch -L /c/fbneo_libretro.so "[romfilename]"')['key'], 'retroarch')
         self.assertIsNone(self.emu('/bin/sh', '"Jogo.sh"'))
 
     def test_duckstation_is_not_pcsx2(self):

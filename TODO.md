@@ -6,6 +6,9 @@ O que já foi pedido e ainda não foi feito. Quando um item fica pronto, ele sai
 
 É o padrão desde 2026-10-23 (c5bc185), e o que foi decidido no desenho está na wiki ([Frontends](docs/wiki/Frontends.md)). Falta conferir com o painel de verdade, segurando o direcional, a rolagem que acelera aos poucos e o modo letra.
 
+- **Troca de sistema que volta ao mesmo (pedido de 2026-12-18):** apertando para os lados e voltando ao sistema em que já estava, a lista refaz a animação dos jogos entrando, mesmo sendo a mesma lista. Se o sistema que fica depois da troca é o de antes, a lista fica como estava, sem a animação.
+- **Jogos de 1 jogador fora do online (pedido de 2026-12-18):** um jogo de um jogador só (o nplayers da lista) não aparece no Matchmaker, não ganha a luvinha no frontend, não abre conexão (party nem duel) e não gera avisos de outros jogando nem convites.
+
 ## Mídia física: CD, DVD e o leitor de cartuchos
 
 Pedido de 2026-11-07. Os discos (a fileira PHYSICAL MEDIA, o cartão com PLAY / EMULATOR / RIP TO FOLDER e o Boot from media) estão feitos e testados só com imagens de disco e drives de mentira; nunca rodou um drive de verdade. Falta num gabinete com um drive:

@@ -338,6 +338,7 @@ def elsewhere(extra):
 LISTS = "lists"              # ~/.cache/fliperos/lists: a lista de cada sistema da ultima vez
 LIST_VERSION = 1
 CHECK_WAIT = 2.0             # a conferencia das listas guardadas comeca depois da abertura
+SUBDIRS = 32                 # as subpastas de cada sistema que o folder_stamps olha
 
 
 def strip(rows):
@@ -365,6 +366,7 @@ class Library:
         self.count_lock = threading.Lock()
         self.preload_job = None    # (romlists, count) que a pre-leitura ainda vai fazer
         self.preloading = False
+        self.subs = self.sub_folders()
         self.stamps = self.folder_stamps()
         self.refreshing = False
         self.generation = 0        # muda a cada releitura (a tela refaz a lista)
@@ -807,6 +809,20 @@ class Library:
         return web.media_file(game["_system"]["key"], (game["Name"], game.get("CloneOf")), "preview", VIDEO_EXTS)
 
     # ── Pastas que mudaram ──
+    def sub_folders(self):
+        """As subpastas de cada sistema (as primeiras SUBDIRS de cada um, para
+        uma pasta de rede com muitas), listadas a cada leitura das pastas e nao
+        a cada conferencia: uma subpasta nova muda a data da pasta de cima."""
+        subs = []
+        for s in self.systems:
+            try:
+                with os.scandir(s["folder"]) as entries:
+                    found = [e.path for e in entries if not e.name.startswith(".") and e.is_dir()]
+            except OSError:
+                continue
+            subs.extend(sorted(found)[:SUBDIRS])
+        return subs
+
     def folder_stamps(self):
         out = {}
         for s in self.systems:
@@ -814,6 +830,13 @@ class Library:
                 out[s["key"]] = os.stat(s["folder"]).st_mtime
             except OSError:
                 out[s["key"]] = None
+        # Os jogos numa subpasta (o FBNeo: arcade/, nes/...) nao mudam a data
+        # da pasta do sistema: as subpastas tambem contam.
+        for path in self.subs:
+            try:
+                out["sub:" + path] = os.stat(path).st_mtime
+            except OSError:
+                out["sub:" + path] = None
         # As pastas ainda sem jogos (o --systems so traz as com jogos): as
         # mesmas que o scraper_detect olha. Jogos copiados numa pasta vazia
         # (ou uma pasta nova) refazem as listas sem reabrir o frontend.
@@ -859,6 +882,7 @@ class Library:
                     self.cache.clear()
                     self.epoch += 1
                     self.generation += 1
+                self.subs = self.sub_folders()
                 self.stamps = self.folder_stamps()
             finally:
                 self.refreshing = False
