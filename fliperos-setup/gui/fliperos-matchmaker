@@ -473,6 +473,10 @@ class Matchmaker(fefront.Frontend):
         self.mm_rows, self.mm_cursor, self.mm_repeat = [], 0, {}
         self.lobby_id = self.lobby_game = None
         self.lobby_open, self.lobby_subs = {}, {}
+        # O lobby publico do CPS-2 Recomp (cps2lobby): as partidas de fora do
+        # FliperOS, perguntadas so com a pagina dele aberta; xlobby_seen: o
+        # serial da ultima vez que as telas foram refeitas com elas.
+        self.xlobby, self.xlobby_seen = None, 0
         self.offline, self.offline_choice = "server", 0
         # A party online: o cartao do jogo, o pedido ao servidor que ainda nao
         # voltou, a party (mmparty.OnlineParty) e um aviso curto (texto, ate).
@@ -1115,7 +1119,22 @@ class Matchmaker(fefront.Frontend):
 
     def counts_of(self, g):
         gid = self.gid_of(g)
-        return (self.snap.get("counts") or {}).get(gid) or {} if gid else {}
+        return self.all_counts().get(gid) or {} if gid else {}
+
+    def all_counts(self):
+        """As contas do servidor com as partidas de fora do lobby publico do
+        CPS-2 Recomp (cps2lobby). O gabinete FliperOS que espera desafiante
+        tambem esta la (o SONAR): conta o maior dos dois, nao a soma."""
+        counts = self.snap.get("counts") or {}
+        extra = self.xlobby.counts() if self.xlobby is not None else {}
+        if not extra:
+            return counts
+        out = dict(counts)
+        for gid, n in extra.items():
+            c = dict(out.get(gid) or {"players": 0, "looking": 0})
+            c["players"] = max(c.get("players", 0), n)
+            out[gid] = c
+        return out
 
     def filtered(self, cat=None):
         """Os jogos da lista com o filtro (o do frontend), guardados para o ONLINE NOW
@@ -1161,7 +1180,7 @@ class Matchmaker(fefront.Frontend):
         shown = ({self.game_id_in(cat, g) for g in getattr(self, "shown_games", None) or []}
                  if filtering else ids)
         pages = set(self.pages_of(cat["page"]))
-        live = sorted(((gid, c) for gid, c in (self.snap.get("counts") or {}).items()
+        live = sorted(((gid, c) for gid, c in self.all_counts().items()
                        if gid.split(":", 1)[0] in pages and (c.get("players") or c.get("looking"))
                        and (gid in shown if gid in ids else
                             not filtering and self.savestate_ok({"key": gid.split(":", 1)[0]},
@@ -1454,6 +1473,10 @@ class Matchmaker(fefront.Frontend):
         """As linhas do lobby (a sala refaz as dela a cada quadro, tick)."""
         keep = row_key(self.mm_rows[self.mm_cursor]) if 0 <= self.mm_cursor < len(self.mm_rows) else None
         self.mm_rows = self.md.lobby_rows(self.room(), self.lobby_open, self.lobby_subs, self.me_id())
+        if self.xlobby is not None and self.lobby_id:
+            import cps2lobby
+            outside = self.xlobby.players(self.lobby_id, [p.get("nick") for p in self.room()])
+            self.mm_rows += cps2lobby.rows(outside, self.lobby_open.get(cps2lobby.GROUP, True))
         keys = [row_key(r) for r in self.mm_rows]
         if keep in keys:
             self.mm_cursor = keys.index(keep)
@@ -3063,9 +3086,132 @@ class Matchmaker(fefront.Frontend):
             elif row["kind"] == "sub":
                 self.lobby_subs[row["id"]] = not row["open"]
                 self.rebuild_mm()
+            elif row["kind"] == "player" and row["player"].get("outside"):
+                self.open_outside(row["player"])
             elif row["kind"] == "player" and row["player"].get("id") != self.me_id():
                 self.open_player(row["player"])
         return None
+
+    # -- O lobby publico do CPS-2 Recomp (cps2lobby): quem joga fora do FliperOS --
+    def cps2_tick(self, now):
+        """Pergunta ao servico so com a pagina do CPS-2 Recomp (ou o lobby de um
+        jogo dele) na tela; as partidas novas refazem a lista e o lobby."""
+        cat = self.category()
+        want = ((self.screen == "lobby" and str(self.lobby_id or "").startswith("cps2recomp:"))
+                or (self.screen == "home" and cat is not None and "cps2recomp" in self.pages_of(cat.get("page"))))
+        if want and self.xlobby is None and not self.shot:
+            import cps2lobby
+            self.xlobby = cps2lobby.Lobby()
+        if self.xlobby is None:
+            return
+        self.xlobby.want = want
+        self.xlobby.tick(now)
+        if self.xlobby.serial != self.xlobby_seen:
+            self.xlobby_seen = self.xlobby.serial
+            if self.screen == "lobby":
+                self.rebuild_mm()
+            elif self.screen == "home" and self.overlay is None:
+                self.rebuild()
+
+    def outside_tile(self, p):
+        """O azulejo de uma partida de fora: JOIN MATCH, ou UPDATE TO PLAY (a
+        versao dela e mais nova que a daqui)."""
+        if p.get("status") == "update":
+            return {"kind": "join", "label": "UPDATE TO PLAY", "outside": p,
+                    "hint": "CPS-2 RECOMP %s, THEN JOIN %s" % (p.get("version", "?"), p.get("nick", "?"))}
+        return {"kind": "join", "label": "JOIN MATCH", "outside": p,
+                "hint": "JOIN %s: PRESS START IN THE GAME TO COME IN" % p.get("nick", "?")}
+
+    def open_outside(self, p):
+        """B1 numa partida de fora: o menu com JOIN MATCH (ou UPDATE TO PLAY);
+        sem o set do jogo aqui, so o aviso."""
+        if p.get("status") == "norom":
+            self.warn("NO ROM FOR THIS GAME IN THE CPS2RECOMP FOLDER", 4)
+            return
+        self.overlay, self.ov = "player", {"who": dict(p), "sel": 0, "tiles": [self.outside_tile(p)],
+                                           "page": "menu"}
+
+    def outside_argv(self, p):
+        """O comando do jogo para entrar na partida de fora: o da lista com
+        --join CODIGO (o servico do autor) e o apelido."""
+        import cps2lobby
+        g = self.lobby_game
+        base = self.lib.command(g) if g is not None and not g.get("_missing") and g.get("_system") else None
+        return base + cps2lobby.join_args(p["code"], self.my_nick()) if base else None
+
+    def join_outside(self, p):
+        """JOIN MATCH: o jogo abre ja entrando (a pessoa de la aperta START no
+        dela); UPDATE TO PLAY: antes, a versao nova (a tela UPDATING)."""
+        argv = self.outside_argv(p)
+        if argv is None:
+            self.warn("CANNOT OPEN THIS GAME", 3)
+            return
+        if p.get("status") == "update":
+            self.begin_cps2_update(p)
+            return
+        self.play_outside(argv)
+
+    def play_outside(self, argv):
+        self.remember()
+
+        def poll():
+            self.take_messages(time.monotonic())     # (a conexao com o servidor segue viva)
+            return False
+        self.run_outside(argv, should_stop=poll)
+        self.played = True
+        if self.xlobby is not None:
+            self.xlobby.next = 0.0                     # (a lista de novo, ja)
+
+    def begin_cps2_update(self, p):
+        """UPDATE TO PLAY: fliperos-cps2recomp update --progress numa thread, na
+        tela UPDATING (o titulo e a versao no upd); depois, a partida."""
+        self.cps2_back = self.screen
+        self.screen = "updating"
+        self.upd = {"pct": 0, "msg": "ASKING GITHUB FOR THE NEWEST CPS-2 RECOMP", "rc": None, "reboot": False,
+                    "level": None, "applied": False, "title": "UPDATING CPS-2 RECOMP",
+                    "sub": "TO VERSION %s" % p.get("version", "?"), "cps2": dict(p)}
+        if self.shot:
+            return
+        threading.Thread(target=self.run_cps2_update, args=(self.upd,), daemon=True).start()
+
+    def run_cps2_update(self, upd):
+        rc = 1
+        try:
+            proc = subprocess.Popen([self.fl.CPS2_RUN, "update", "--progress"], stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, text=True)
+            for line in proc.stdout:
+                line = line.strip()
+                if line.startswith("@step "):
+                    head, _, text = line[6:].partition(" ")
+                    if head.isdigit():
+                        upd["pct"] = min(100, int(head))
+                    if text:
+                        upd["msg"] = text.upper()
+                elif line.startswith("@fail "):
+                    upd["fail"] = line.partition("|")[2].strip().upper()
+            rc = proc.wait()
+        except OSError:
+            rc = 1
+        upd["rc"] = rc
+
+    def cps2_update_done(self, upd):
+        """A versao nova entrou: a partida abre; nao entrou (ou ficou outra
+        versao que a da partida), o aviso no lobby."""
+        p = upd["cps2"]
+        self.screen = getattr(self, "cps2_back", None) or "lobby"
+        self.upd = None
+        have = self.fl.cps2recomp_version()
+        if self.xlobby is not None:
+            self.xlobby.local_at, self.xlobby.protocol, self.xlobby.next = None, None, 0.0   # (a versao nova)
+        if upd["rc"] != 0:
+            self.warn(upd.get("fail") or "COULD NOT UPDATE CPS-2 RECOMP", 5)
+        elif have != p.get("version"):
+            self.warn("CPS-2 RECOMP %s IS THE NEWEST: %s HAS %s" % (have or "?", p.get("nick", "?"),
+                                                                     p.get("version", "?")), 5)
+        else:
+            argv = self.outside_argv(p)
+            if argv is not None:
+                self.play_outside(argv)
 
     # -- O menu de um jogador do lobby (JOIN PARTY, PROFILE) e o perfil --
     def player_party(self, p):
@@ -3114,6 +3260,9 @@ class Matchmaker(fefront.Frontend):
                 ov.update(page="profile", card=None, asked=time.monotonic())
                 if self.online is not None:
                     self.online.send({"t": "profile-of", "id": ov["who"].get("id"), "game": self.lobby_id})
+            elif tile["kind"] == "join" and tile.get("outside"):
+                self.overlay, self.ov = None, {}
+                self.join_outside(tile["outside"])
             elif tile["kind"] == "join":
                 party = tile["party"]
                 self.overlay, self.ov = None, {}
@@ -3328,6 +3477,7 @@ class Matchmaker(fefront.Frontend):
             self.update_tick(now)
         self.show_guide()                   # (o que esperava a pergunta de sair fechar)
         self.prober_tick()
+        self.cps2_tick(now)
         self.preload_tick(now)
         self.take_messages(now)
         self.notices_tick(now)
@@ -3785,6 +3935,10 @@ class Matchmaker(fefront.Frontend):
         """O update acabou: UP TO DATE e reabre (ou reinicia); falhou, o
         aviso; nada entrou e o servidor quer um mais novo, ALMOST THERE."""
         upd = self.upd
+        if self.screen == "updating" and upd is not None and upd.get("cps2") is not None:
+            if upd["rc"] is not None:
+                self.cps2_update_done(upd)      # (o UPDATE TO PLAY do CPS-2 Recomp)
+            return
         if self.screen == "updating" and upd is not None and upd["rc"] is not None:
             if upd["rc"] != 0:
                 self.offline, self.offline_choice, self.screen = "updatefail", 0, "offline"

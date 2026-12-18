@@ -1551,7 +1551,7 @@ class MenuTests(unittest.TestCase):
         for text in list(tables['GAME_HINTS']) + list(tables['FE_HINTS'].values()):
             self.assertIn('"%s"' % text, view)
         card = re.findall(r'"hint": "([^"]+)"', mm)
-        self.assertEqual(len(card), 6)
+        self.assertEqual(len(card), 8)
         for text in card:
             self.assertLessEqual(width(text), 200, text)
         self.assertIn('draw_hint(ui, option_hint(fe, what), vx + label_x(what), sy + 15', view)
@@ -1737,6 +1737,7 @@ class MatchmakerDrawStateTests(unittest.TestCase):
         "lan", "lan_spec",                  # (nem o aviso da party da rede local: e do frontend)
         "in_folder",                        # -> view.js in_folder (group_folders, mode, rows)
         "version",                          # (a versao da dialog dos clones: o Matchmaker abre o cartao)
+        "all_counts", "xlobby",             # -> snap.counts (as do servidor com as do lobby do CPS-2 Recomp)
         # as contas do Matchmaker cujo resultado o retrato manda pronto
         "counts_of", "deck_order", "duel_cards", "fav_id", "fav_meta", "favs", "fists_in", "fists_out",
         "game_meta", "rank", "seen", "system_of", "netplay_core", "ids",

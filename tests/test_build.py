@@ -5349,6 +5349,42 @@ class CPS2RecompTests(unittest.TestCase):
             self.assertEqual(self.run_cps2(tmp, 'sets').stdout.splitlines(),
                              ['sfa2u\tsfa2', 'vsavj\tvampire_savior', 'sfa2\tsfa2\tparent', 'vsav\tvampire_savior\tparent'])
 
+    def test_the_online_protocol_comes_from_a_log_or_a_quick_run(self):
+        # O lobby publico do autor separa as partidas pelo protocolo do online (cps2lobby, o Matchmaker): ele sai do
+        # game.log de um jogo desta versao ja jogado online, ou de um jogo aberto um instante sem tela; fica guardado
+        # ate a versao mudar.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '2.5.0')
+            roms = tmp / 'home/roms/cps2recomp'
+            roms.mkdir(parents=True)
+            self.run_cps2(tmp, 'sets')
+            # Sem log e sem set na pasta: nada.
+            run = self.run_cps2(tmp, 'protocol')
+            self.assertEqual((run.returncode, run.stdout), (1, ''))
+            # Um jogo aberto um instante (sem tela, sem rede): a linha do online, e ele fecha ai.
+            game = tmp / 'data/fliperos-cps2recomp/CPS2Recomp/sfa2'
+            game.write_text('#!/bin/sh\ncase "$*" in *--host*--net-service\\ off*) '
+                            'echo "online: sfa2 2.5.0 (commit 99b9c051), protocol 31, game signature 1" >&2; '
+                            'echo "$SDL_VIDEODRIVER $SDL_AUDIODRIVER" >&2; exec sleep 30;; esac\n'
+                            'echo "  --rom PATH             the ROM set (sfa2u): x"\n')
+            (roms / 'sfa2u.zip').write_text('')
+            started = time.monotonic()
+            run = self.run_cps2(tmp, 'protocol')
+            self.assertEqual(run.stdout, '2.5.0 31\n', run.stderr)
+            self.assertLess(time.monotonic() - started, 8)
+            self.assertEqual((tmp / 'data/fliperos-cps2recomp/protocol').read_text(), '2.5.0 31\n')
+            # Guardado: nem roda mais o jogo.
+            game.write_text('#!/bin/sh\nexit 1\n')
+            self.assertEqual(self.run_cps2(tmp, 'protocol').stdout, '2.5.0 31\n')
+            # Outra versao: o log de um jogo jogado online nela.
+            (tmp / 'data/fliperos-cps2recomp/protocol').write_text('2.4.0 29\n')
+            logs = tmp / 'data/Street Fighter Alpha 2/logs'
+            logs.mkdir(parents=True)
+            (logs / 'game.log').write_text('online: sfa2 2.4.0 (commit 1), protocol 29, game signature 1\n'
+                                           'online: sfa2 2.5.0 (commit 2), protocol 32, game signature 2\r\n')
+            self.assertEqual(self.run_cps2(tmp, 'protocol').stdout, '2.5.0 32\n')
+
     def test_with_the_sonar_on_the_game_waits_for_challengers_in_its_lobby(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)

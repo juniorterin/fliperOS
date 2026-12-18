@@ -235,6 +235,9 @@ def player_row(ui, y, row, on, now, me_id=None):
     if on:
         select(ui, x, y, now)
     p = row["player"]
+    if p.get("outside"):
+        outside_row(ui, x, y, p, on)
+        return
     mid(ui, icon("wifi_10" if p.get("conn") == "wifi" else "cable_10"), x, y + 2)
     x += 12
     you = me_id is not None and p.get("id") == me_id
@@ -250,6 +253,30 @@ def player_row(ui, y, row, on, now, me_id=None):
     right = lx + lw - 6
     if downloading and p.get("pct") is not None:
         W.text(ui, "%d%%" % p["pct"], T.ORANGE, right, y + 2, right=True)
+    else:
+        img = ping_icon(p.get("rtt"))
+        if img is not None:
+            mid(ui, img, right - img.get_width(), y + 2)
+
+
+OUTSIDE_RIGHT = {"update": ("UPDATE", "ORANGE"), "norom": ("NO ROM", "COMMENT")}
+
+
+def outside_row(ui, x, y, p, on):
+    """Uma partida do lobby publico do CPS-2 Recomp (cps2lobby, fora do FliperOS):
+    o globo no lugar do cabo, o nome sem #tag e, na ponta, o ping (o palpite do
+    servico), UPDATE (uma versao mais nova) ou NO ROM (o set nao esta aqui)."""
+    lx, lw = geom()[:2]
+    mid(ui, icon("online_10"), x, y + 2)
+    x += 12
+    status = p.get("status")
+    color = T.FG if on else T.COMMENT if status == "norom" else T.CYAN
+    right = lx + lw - 6
+    label = OUTSIDE_RIGHT.get(status)
+    room = right - x - (W.width(label[0]) + 6 if label else 0)
+    W.text(ui, feview.fit(p.get("nick", "?"), room), color, x, y + 2)
+    if label:
+        W.text(ui, label[0], getattr(T, label[1]), right, y + 2, right=True)
     else:
         img = ping_icon(p.get("rtt"))
         if img is not None:
@@ -590,8 +617,11 @@ def draw_updating(mm, ui, now):
     upd = getattr(mm, "upd", None) or {}
     info = getattr(mm, "update_info", None) or {}
     feview.card(ui, (14, 30, WW - 28, 170))
-    shadowed(ui, "UPDATING FliperOS", T.CYAN, WW // 2, 38)
-    if info.get("latest") is not None:
+    # (o UPDATE TO PLAY do CPS-2 Recomp usa a mesma tela: title e sub no upd)
+    shadowed(ui, upd.get("title") or "UPDATING FliperOS", T.CYAN, WW // 2, 38)
+    if upd.get("sub"):
+        centered(ui, upd["sub"], T.FG, 58)
+    elif info.get("latest") is not None:
         centered(ui, "TO UPDATE %s" % info["latest"], T.FG, 58)
     lit = int(now * 6) % 7
     for i in range(6):
@@ -658,7 +688,7 @@ def draw_lobby(mm, ui, now):
             player_row(s, y, row, on, now, me)
     draw_rows(mm, ui, rows, mm.mm_cursor, now, kinds, top=1)
     row = rows[mm.mm_cursor] if 0 <= mm.mm_cursor < len(rows) else None
-    if row is not None and row["kind"] == "player":
+    if row is not None and row["kind"] == "player" and not row["player"].get("outside"):
         panel_player(mm, ui, row["player"], mm.lobby_game, players)
     else:
         art_box(mm, ui, mm.lobby_game)
@@ -1566,7 +1596,9 @@ def player_head(mm, ui, p, px, py, pw):
     ui.blit(W.big(nick, 2, [T.PURPLE]), (px + 11, py + 9))
     big = W.big(nick, 2, [T.FG])
     ui.blit(big, (px + 10, py + 8))
-    W.text(ui, "#" + p.get("tag", ""), T.CYAN, px + 12 + big.get_width(), py + 16)
+    outside = bool(p.get("outside"))
+    if not outside:
+        W.text(ui, "#" + p.get("tag", ""), T.CYAN, px + 12 + big.get_width(), py + 16)
     right = px + pw - 10
     rtt = p.get("rtt")
     x = right
@@ -1578,13 +1610,13 @@ def player_head(mm, ui, p, px, py, pw):
         if bars is not None:
             x -= bars.get_width()
             ui.blit(bars, (x, py + 11))
-    conn = icon("wifi_10" if p.get("conn") == "wifi" else "cable_10")
+    conn = icon("online_10" if outside else "wifi_10" if p.get("conn") == "wifi" else "cable_10")
     if conn is not None:
         ui.blit(conn, (x - conn.get_width() - 4, py + 11))
     st = p.get("state") or "idle"
     game = p.get("game") or mm.lobby_id
     doing = {"playing": "PLAYING ", "party": "IN A PARTY OF ", "download": "GETTING ",
-             "looking": "LOOKING IN "}.get(st, "IDLE IN ")
+             "looking": "LOOKING IN ", "outside": "WAITING IN "}.get(st, "IDLE IN ")
     x = px + 10
     x += W.text(ui, doing, T.COMMENT, x, py + 32)
     feview.ticker(ui, feview.text_img(short_title(mm, game), T.CYAN), x, py + 32, right - x, mm_now(mm))

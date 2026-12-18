@@ -386,7 +386,9 @@ def snapshot(mm, now, encode=None, cache=None, full=False):
         if hasattr(mm, "pages_of") else {cat.get("page") or ""}
     out["snap"] = enc({"status": snap.get("status"), "me": snap.get("me"), "rtt": snap.get("rtt"),
                        "until": snap.get("until"), "error": snap.get("error"), "need": snap.get("need"),
-                       "counts": {k: v for k, v in (snap.get("counts") or {}).items()
+                       # (com as partidas de fora do lobby publico do CPS-2 Recomp: all_counts)
+                       "counts": {k: v for k, v in (call(mm.all_counts, default=None) if hasattr(mm, "all_counts")
+                                                    else snap.get("counts") or {}).items()
                                   if k.split(":", 1)[0] in pages}})
     # O que os metodos do Matchmaker dao (o desenho chama, aqui vai pronto).
     screen = getattr(mm, "screen", None)

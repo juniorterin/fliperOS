@@ -16,6 +16,8 @@
 #   fliperos-cps2recomp version                  a versao que roda
 #   fliperos-cps2recomp latest                   a do ultimo release (precisa da rede)
 #   fliperos-cps2recomp sets                     "set<TAB>jogo" de cada set que ele abre
+#   fliperos-cps2recomp protocol                 "versao protocolo" do online desta versao (o lobby
+#                                                publico do autor separa as partidas por ele)
 #   fliperos-cps2recomp info                     refaz o _info.txt da pasta de jogos
 #
 # O programa vem no pacote opcional fliperos-cps2recomp: a pasta CPS2Recomp do
@@ -313,6 +315,49 @@ os.replace(tmp, path)
 EOF
 }
 
+# protocol: "versao protocolo" do online da copia ("2.7.0 30"), guardado em $app/protocol
+# ate a versao mudar. O jogo so o diz no log, ao entrar no online ("online: sfa3 2.7.0
+# (commit ...), protocol 30, ..."): sai do game.log de um jogo desta versao ja jogado online
+# ou, sem nenhum, de um jogo aberto um instante sem tela, sem som e sem rede (--net-service
+# off), com uma pasta de dados de mentira.
+protocol() {
+  local v cache=$app/protocol have="" p="" f id tmp pid
+  v=$(folder_version "$dir")
+  [[ -n $v ]] || return 1
+  [[ -f $cache ]] && read -r have p < "$cache"
+  if [[ $have == "$v" && $p =~ ^[0-9]+$ ]]; then
+    printf '%s %s\n' "$v" "$p"
+    return 0
+  fi
+  p=$(cat -- "$data"/*/logs/*.log 2> /dev/null | tr -d '\r' |
+    sed -n "s/^online: [a-z0-9_]* ${v//./\\.} (commit [0-9a-f]*), protocol \([0-9]*\),.*/\1/p" | tail -n 1)
+  if [[ -z $p ]]; then
+    tmp=$(mktemp -d) || return 1
+    while IFS=$'\t' read -r set id _; do
+      for f in "$roms/$set".{zip,7z,rar}; do
+        [[ -f $f && -x $dir/$id ]] || continue
+        HOME=$tmp XDG_DATA_HOME=$tmp XDG_CONFIG_HOME=$tmp SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
+          timeout 10 "$dir/$id" --rom "$f" --host 55469 --net-service off < /dev/null > "$tmp/log" 2>&1 &
+        pid=$!
+        # (a linha sai logo que o online comeca: o jogo fecha ai, sem esperar o tempo todo)
+        for _ in {1..50}; do
+          p=$(sed -n 's/^online: .*, protocol \([0-9]*\),.*/\1/p' "$tmp/log" | head -n 1)
+          [[ -n $p ]] && break
+          kill -0 "$pid" 2> /dev/null || break
+          sleep 0.2
+        done
+        kill "$pid" 2> /dev/null
+        wait "$pid" 2> /dev/null
+        break 2
+      done
+    done < <(sets 2> /dev/null)
+    rm -rf -- "$tmp"
+  fi
+  [[ $p =~ ^[0-9]+$ ]] || return 1
+  printf '%s %s\n' "$v" "$p" > "$cache.$$" && mv -f -- "$cache.$$" "$cache"
+  printf '%s %s\n' "$v" "$p"
+}
+
 # game_of SET: o programa que abre esse set.
 game_of() {
   sets 2> /dev/null | awk -F'\t' -v s="$1" '$1 == s { print $2; exit }'
@@ -592,6 +637,11 @@ case ${1:-} in
   sets)
     sync_seed
     sets
+    exit
+    ;;
+  protocol)
+    sync_seed
+    protocol
     exit
     ;;
   info)

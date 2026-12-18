@@ -201,6 +201,7 @@
     let x = lx + IND * level;
     if (on) select(ui, x, y, now);
     const p = row.player;
+    if (p.outside) { outside_row(ui, x, y, p, on); return; }
     mid(ui, icon(p.conn === "wifi" ? "wifi_10" : "cable_10"), x, y + 2);
     x += 12;
     const you = me_id != null && p.id === me_id;
@@ -219,6 +220,25 @@
       const img = ping_icon(p.rtt);
       if (img) mid(ui, img, right - img.w, y + 2);
       else W.text(ui, ping_text(null), T.COMMENT, right, y + 2, true);
+    }
+  }
+
+  // Uma partida do lobby publico do CPS-2 Recomp (cps2lobby.py): mmview.outside_row.
+  const OUTSIDE_RIGHT = { update: ["UPDATE", "ORANGE"], norom: ["NO ROM", "COMMENT"] };
+  function outside_row(ui, x, y, p, on) {
+    const [lx, lw] = geom();
+    mid(ui, icon("online_10"), x, y + 2);
+    x += 12;
+    const status = p.status;
+    const color = on ? T.FG : status === "norom" ? T.COMMENT : T.CYAN;
+    const right = lx + lw - 6;
+    const label = OUTSIDE_RIGHT[status];
+    const room = right - x - (label ? W.width(label[0]) + 6 : 0);
+    W.text(ui, V.fit(p.nick || "?", room), color, x, y + 2);
+    if (label) W.text(ui, label[0], T[label[1]], right, y + 2, true);
+    else {
+      const img = ping_icon(p.rtt);
+      if (img) mid(ui, img, right - img.w, y + 2);
     }
   }
 
@@ -491,8 +511,10 @@
     draw_title(mm, ui);
     const upd = mm.upd || {}, info = mm.update_info || {};
     V.card(ui, [14, 30, WW() - 28, 170]);
-    shadowed(ui, "UPDATING FliperOS", T.CYAN, fl(WW() / 2), 38);
-    if (info.latest != null) centered(ui, "TO UPDATE " + info.latest, T.FG, 58);
+    // (o UPDATE TO PLAY do CPS-2 Recomp usa a mesma tela: title e sub no upd)
+    shadowed(ui, upd.title || "UPDATING FliperOS", T.CYAN, fl(WW() / 2), 38);
+    if (upd.sub) centered(ui, upd.sub, T.FG, 58);
+    else if (info.latest != null) centered(ui, "TO UPDATE " + info.latest, T.FG, 58);
     const lit = ipmod(now * 6, 7);
     for (let i = 0; i < 6; i++) V.play_icon(ui, 118 + i * 16, 78, i < lit ? T.GREEN : V.GREEN_DIM, 0.6);
     const pct = Math.max(0, Math.min(100, Math.trunc(upd.pct || 0)));
@@ -547,7 +569,7 @@
     };
     draw_rows(mm, ui, rows, mm.mm_cursor, now, kinds, 1);
     const row = mm.mm_cursor >= 0 && mm.mm_cursor < rows.length ? rows[mm.mm_cursor] : null;
-    if (row && row.kind === "player") panel_player(mm, ui, row.player, mm.lobby_game, players);
+    if (row && row.kind === "player" && !row.player.outside) panel_player(mm, ui, row.player, mm.lobby_game, players);
     else art_box(mm, ui, mm.lobby_game);
     status_line(mm, ui);
   }
@@ -1233,7 +1255,8 @@
     ui.blit(W.big(nick, 2, [T.PURPLE]), [px + 11, py + 9]);
     const big = W.big(nick, 2, [T.FG]);
     ui.blit(big, [px + 10, py + 8]);
-    W.text(ui, "#" + (p.tag || ""), T.CYAN, px + 12 + big.w, py + 16);
+    const outside = !!p.outside;
+    if (!outside) W.text(ui, "#" + (p.tag || ""), T.CYAN, px + 12 + big.w, py + 16);
     const right = px + pw - 10;
     const rtt = p.rtt;
     let x = right;
@@ -1244,11 +1267,12 @@
       const bars = ping_icon(rtt);
       if (bars) { x -= bars.w; ui.blit(bars, [x, py + 11]); }
     }
-    const conn = icon(p.conn === "wifi" ? "wifi_10" : "cable_10");
+    const conn = icon(outside ? "online_10" : p.conn === "wifi" ? "wifi_10" : "cable_10");
     if (conn) ui.blit(conn, [x - conn.w - 4, py + 11]);
     const st = p.state || "idle";
     const game = p.game || mm.lobby_id;
-    const doing = { playing: "PLAYING ", party: "IN A PARTY OF ", download: "GETTING ", looking: "LOOKING IN " }[st] || "IDLE IN ";
+    const doing = { playing: "PLAYING ", party: "IN A PARTY OF ", download: "GETTING ", looking: "LOOKING IN ",
+                    outside: "WAITING IN " }[st] || "IDLE IN ";
     let tx = px + 10;
     tx += W.text(ui, doing, T.COMMENT, tx, py + 32);
     V.ticker(ui, V.text_img(short_title(mm, game), T.CYAN), tx, py + 32, right - tx, mm.abs_now || 0);

@@ -415,6 +415,68 @@ class Clock:
         return getattr(real_time, name)
 
 
+class FakeOutside:
+    """The public lobby of CPS-2 Recomp (gui/cps2lobby.Lobby) with its matches
+    already in: the players outside FliperOS, one of each state."""
+    serial, want, next = 1, False, 0.0
+
+    def __init__(self, players):
+        self._players = players
+
+    def tick(self, now=None):
+        pass
+
+    def players(self, gid, hide=()):
+        return [dict(p) for p in self._players if p["nick"] not in set(hide)]
+
+    def counts(self):
+        return {}
+
+
+def outside_player(nick, status, code, version="2.7.0", rtt=None):
+    return {"id": "x:" + code, "nick": nick, "tag": "", "outside": True, "status": status, "code": code,
+            "version": version, "rtt": rtt, "state": "outside", "conn": None}
+
+
+def outside_shots(mm, save):
+    """The lobby's OUTSIDE FliperOS group (cps2lobby): JOIN MATCH, UPDATE TO
+    PLAY (a newer version), NO ROM, and the CPS-2 Recomp update screen."""
+    mm.xlobby = FakeOutside([outside_player("KIWI_BR", "ok", "AB12CD", rtt=48),
+                             outside_player("RAVEN", "update", "NEW222", "2.8.0"),
+                             outside_player("BISON", "norom", "NOROM1")])
+    opened = dict(mm.lobby_open)
+    mm.lobby_open.update({"PLAYING": False, "IN PARTY": False})
+    mm.rebuild_mm()
+
+    def to(nick):
+        mm.mm_cursor = next(i for i, r in enumerate(mm.mm_rows)
+                            if r["kind"] == "player" and r["player"]["nick"] == nick)
+    to("KIWI_BR")
+    save(mm, "07f-lobby-outside")
+    mm.act("b1")
+    assert mm.overlay == "player" and mm.ov["tiles"][0]["label"] == "JOIN MATCH", mm.ov
+    save(mm, "07g-outside-join-match")
+    mm.overlay, mm.ov = None, {}
+    to("RAVEN")
+    mm.act("b1")
+    assert mm.ov["tiles"][0]["label"] == "UPDATE TO PLAY", mm.ov
+    save(mm, "07h-outside-update-to-play")
+    mm.overlay, mm.ov = None, {}
+    to("BISON")
+    mm.act("b1")
+    assert mm.overlay is None and mm.message[0].startswith("NO ROM"), mm.message
+    save(mm, "07i-outside-no-rom", real_time.monotonic() + 1)
+    mm.message = None
+    back = mm.screen
+    mm.begin_cps2_update(outside_player("RAVEN", "update", "NEW222", "2.8.0"))
+    mm.upd.update(pct=42, msg="DOWNLOADING CPS-2 RECOMP 2.8.0 (61 OF 145 MB)")
+    save(mm, "07j-outside-updating")
+    mm.screen, mm.upd, mm.xlobby = back, None, None
+    mm.lobby_open.clear()
+    mm.lobby_open.update(opened)
+    mm.rebuild_mm()
+
+
 def shots(out, art, logos=None):
     home = tempfile.mkdtemp()
     os.environ["HOME"] = home                        # matchmaker.json and frontend.json go there
@@ -581,6 +643,7 @@ def shots(out, art, logos=None):
         save(mm, "07c-lobby-calling")
         mm.invite, mm.message = None, None
         del mm.host_party
+    outside_shots(mm, save)
     online.state["rooms"]["mame:sf2ce"] = ROOM
     mm.refresh()
     mm.rebuild_mm()
