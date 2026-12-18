@@ -2,6 +2,46 @@
 
 What changed in each ISO published in [Releases](https://github.com/juniorterin/fliperOS/releases), in the format of GroovyArcade's releases. Each version's section is the text of its release: `tools/release-publish.sh` doesn't publish an ISO without its section.
 
+## 0.36
+
+**PSP games, FinalBurn Neo online with GGPO, and updates 173 to 179**: 0.36 brings PPSSPP for PlayStation Portable games, FinalBurn Neo online with GGPO rollback in the Matchmaker, and CPS-2 Recomp matches between FliperOS cabinets. The system list gets tabs (ALL, ARCADE, CONSOLES, COMPUTERS) and is up to 6 times faster, the Matchmaker takes the faster path through Cloudflare's relay when the direct route goes a long way round, and 480i games fit the tube on amdgpu with GCN 2 cards, with a new 15 kHz kernel. Also: the web panel's Packages area for ROMs, PC games and themes, a game-box card before installing a package, and no more getting stuck when the internet is down.
+
+**System changes:**
+
+- **System tabs** (update 173): ALL, ARCADE, CONSOLES and COMPUTERS above the system ribbon in the frontend and the Matchmaker, each with an ALL tile; lists kept ready, so switching is up to 6 times faster; an hourglass from the first frame. Left and right go on to the next tab in a tab with one system (update 175)
+- **PPSSPP** (update 174): PSP games in `~/roms/psp` (`.iso`, `.cso`, `.chd`, `.pbp`), full screen at 640x240 on the tube, with the OSD and the web panel's live screen; saves in `~/save/psp`, cheats in `~/cheats/psp`
+- **A missing emulator is asked for first** (update 174): INSTALL THE EMULATOR? or DOWNLOAD THE CORE?, then the progress bar; the web panel closes PPSSPP, Copperline, Amiberry and xemu
+- **Windows games get their Wine first** (update 175): a custom game whose Wine PortProton has not downloaded yet shows DOWNLOADING WINE and then opens, instead of "failed to fetch metadata"
+- **Matchmaker** (update 176): when the direct path is slower than 120 ms the cabinets also measure Cloudflare's relay and move the match to it when it is clearly faster (Brazil to Chile from about 250 ms to about 60 ms); the RELAY ONLY option is gone
+- **A window when a game does not open** (update 176): what happened and what to try, with a QR code for the log in the web panel and a LOG button
+- **FinalBurn Neo online with GGPO** (updates 177 and 178): the FBNEO page of the Matchmaker plays in a standalone FinalBurn Neo with GGPO rollback, 2 to 4 cabinets, original clocks and refresh rates, one frame per frame of the tube; its games go in `~/roms/fbneo` (`~/roms/retroarch/fbneo` stays in the RetroArch core). The online match in the OSD menu as cards; the versus score counts only fights between two people; no cheats in any GroovyMAME party
+- **480i on amdgpu with GCN 2** (update 179): on Kaveri, Kabini and Mullins and on the HD 7790, R7 260/360 and R9 290/390, a 480i game no longer comes out twice as tall on `amdgpu` (kernel 6.18.54-15khz.3, patch 11)
+- **CPS-2 Recomp in the Matchmaker** (update 179): two FliperOS cabinets in the same match, its games get the SONAR gloves and a lobby, and the matches of its public lobby show in OUTSIDE FliperOS; its launcher no longer shows "Version X is out"
+- **Packages in the web panel** (update 179): ROMs, PC games and themes in one Packages area, an upload board with one line per file, and Create a theme starting from the original theme
+- **A game-box card before installing a package** (update 179), on the desktop and in Setup > Install games; PPSSPP, Amiberry and Copperline in Create package
+- **Online without getting stuck** (update 179): SONAR, the frontend downloads and the Setup show TRY AGAIN / BACK when the internet or the server do not answer; big downloads give up after a minute almost stopped
+- **Also in update 179**: FinalBurn Neo's icon and new games in its subfolders showing up on their own, HIDE THIS CLONE and DELETE PARENT ROM for clones of merged sets, and the splash preview working from the graphical Setup
+
+**Package changes:**
+
+- `fliperos-ppsspp` (new, 2.0-1fliperos1): PPSSPP, installed on demand
+- `fliperos-fbneo-ggpo` (new, 1.0.0.3.20261217-1fliperos3): the standalone FinalBurn Neo with GGPO rollback, Switchres and the vsync lock, installed on demand
+- `linux-image-6.18.54-15khz.3` and `linux-headers-6.18.54-15khz.3`: the 15 kHz kernel with the DCE8 interlace fix; cabinets updated over the network get it from `updates/kernel.list`
+
+**fliperos-setup changes:**
+
+- `gui/fliperos-frontend`, `gui/feview.py`, `gui/fenet.py` (new) and the HTML SDK: the system tabs, the emulator question, the game error window, the network notice, the package card and the clone options
+- `gui/fliperos-matchmaker`, `gui/mmview.py`, `gui/cps2lobby.py` (new): the relay race, FBNeo and CPS-2 Recomp lobbies
+- `screens/splash.sh`: the preview through `ui_text`
+
+**Tool changes:**
+
+- `config/fliperos-ppsspp` and `config/fliperos-fbneo-ggpo` (new): the launchers of PPSSPP and of the GGPO FinalBurn Neo
+- `config/fliperos-cps2recomp`: party games and the launcher defaults
+- `config/fliperos-portproton`: the Wine download before the game
+- `config/web/customgames.js` and `config/web/rompacks.js`: the Packages area and the upload board
+- `tools/publish-kernel.sh` (new) and `updates/kernel.list`: the kernel for cabinets updated over the network
+
 ## 0.35
 
 **Shared games and themes checked for viruses, and updates 170 to 172**: 0.35 makes the packages people share safer. A custom game or a theme posted in the FliperOS Telegram group is checked by the FliperOS robot with ClamAV and VirusTotal and signed; the cabinet says "Verified by FliperOS" when you install it, warns when a package was not verified, and refuses one FliperOS found harmful or withdrew. Custom games now run in a closed box that sees only their own folder. Also: the live screen on Intel cards, games kept in region subfolders, the SONAR keeping the cabinet up to date, and game art back in the Matchmaker on HTML themes.

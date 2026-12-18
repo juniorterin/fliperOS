@@ -129,7 +129,7 @@ const enUS = {
     },
   },
   hero: {
-    eyebrow: 'fliperos 0.35 · in development',
+    eyebrow: 'fliperos 0.36 · in development',
     titleLine1: 'Arcade Linux.',
     titleLine2: 'Built for CRT.',
     description:
@@ -414,6 +414,7 @@ const enUS = {
     current: 'Current',
     all: 'All releases on GitHub',
     notes: {
+      '0.36': ['PlayStation Portable games in PPSSPP, and FinalBurn Neo online with GGPO rollback in the Matchmaker', 'CPS-2 Recomp matches between FliperOS cabinets, system tabs and lists up to 6 times faster', 'The Matchmaker takes the faster path, 480i on amdgpu with GCN 2 cards and the Packages area in the web panel'],
       '0.35': ['Custom games and themes shared in the Telegram group checked by ClamAV and VirusTotal and signed by FliperOS; the cabinet says Verified, warns or refuses', 'Custom games in a closed box that sees only their own folder, with no internet unless the package asks', 'The live screen on Intel cards, games in region subfolders, and the SONAR keeping the cabinet up to date'],
       '0.34': ['The Commodore Amiga, CD32 and CDTV in Copperline and Amiberry, at 49.92 Hz and filling the tube in 4:3', 'AmigaVision as a game in the Amiga list, downloaded in the background like the MAME ROM sets', 'CPS-2 Recomp with Capcom\'s CPS-2 games in native code, the SONAR in every theme and the whole Setup in the web panel'],
       '0.33': ['Frontend themes in HTML, CSS and JavaScript, the default now: the default theme is the classic frontend frame by frame, Esqueleto the example', 'The SONAR and online play straight from the frontend, and the Matchmaker on the LED marquee with ArcadeDMD\'s live score', 'Neo Geo Launcher with Neo Geo in native code, console games with their real names and a PowerVR flicker filter'],
@@ -488,7 +489,7 @@ const enUS = {
       { id: 'pc', title: 'An ordinary 64-bit PC', text: '2 cores and 4 GB of RAM play up to PlayStation 1; 4 cores and 16 GB play everything in the image.' },
       { id: 'network', title: 'Open over the network', text: 'Copy games from any PC to \\\\fliperos\\roms. SSH is on from the first boot.' },
       { id: 'updates', title: 'Updates at boot', text: 'Updates come over the network and show what they change before asking. No new ISO needed.' },
-      { id: 'status', title: 'Still in development', text: 'Version 0.35. Some features, like the vertical monitor and the LED displays, have not been seen on real hardware yet.' },
+      { id: 'status', title: 'Still in development', text: 'Version 0.36. Some features, like the vertical monitor and the LED displays, have not been seen on real hardware yet.' },
     ],
     cta: 'Full requirements',
   },
