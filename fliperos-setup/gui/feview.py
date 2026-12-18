@@ -5605,6 +5605,12 @@ GAME_HINTS = ["GENRE, PLAYERS, BUTTONS, CONTROL, YEAR, MAKER: THE FILTERS USE TH
               "FETCH THE ART, VIDEO AND INFO OF THIS GAME FROM THE INTERNET",
               "TAKE IT OFF THE LIST. HIDDEN GAMES, BELOW, BRINGS IT BACK",
               "ERASE THE GAME'S FILES FROM THE DISK (IT ASKS FIRST)"]
+# Um clone de set merged (o arquivo dele e o zip do pai, fe.tab_merged):
+# esconder e so o clone; apagar e o zip do pai, com todos os clones. As
+# mesmas em sdk/pixel/view.js.
+MERGED_ITEMS = {3: "HIDE THIS CLONE", 4: "DELETE PARENT ROM"}
+MERGED_HINTS = {3: "TAKE THIS CLONE OFF THE LIST. THE PARENT AND THE OTHER CLONES STAY",
+                4: "THIS CLONE IS IN THE PARENT'S ZIP: ERASE THE PARENT ROM AND ALL ITS CLONES (IT ASKS FIRST)"}
 FE_HINTS = {"mode": "HOW THE GAMES SHOW: A LIST, FULL SCREEN ART OR A GRID",
             "transition": "THE ANIMATION WHEN LEFT AND RIGHT CHANGE THE SYSTEM",
             "clones": "THE OTHER VERSIONS OF A GAME (REGIONS, SETS, BOOTLEGS) UNDER IT",
@@ -5665,15 +5671,19 @@ def option_hint(fe, sel):
         f = getattr(fe, "tab_hint", None)
         return f(sel[1]) if f else ""
     if isinstance(sel, int) and 0 <= sel < 5:
+        if sel in MERGED_HINTS and getattr(fe, "tab_merged", None):
+            return MERGED_HINTS[sel]
         return GAME_HINTS[sel]
     if isinstance(sel, int) and 0 <= sel - 5 < len(FE_OPTIONS):
         return FE_HINTS.get(FE_OPTIONS[sel - 5][0], "")
     return ""
 
 
-def game_option(ui, i, rect, on, now):
-    """Uma linha das opcoes do jogo: o icone e o rotulo."""
+def game_option(ui, i, rect, on, now, merged=False):
+    """Uma linha das opcoes do jogo: o icone e o rotulo (merged: o clone de
+    set merged, MERGED_ITEMS)."""
     label, color = GAME_ITEMS[i]
+    label = MERGED_ITEMS.get(i, label) if merged else label
     option_row(ui, rect, label, on, now)
     ix, iy = rect[0] + 12, rect[1] + 8
     if i == 0:
@@ -5810,7 +5820,7 @@ def draw_options(fe, ui, now):
         elif isinstance(what, tuple):
             fe.draw_tab_row(ui, what[1], (vx, sy, vw - 8, lh - 1), what == sel, right, now)
         elif what < 5:
-            game_option(ui, what, (vx, sy, vw - 8, lh - 1), what == sel, now)
+            game_option(ui, what, (vx, sy, vw - 8, lh - 1), what == sel, now, bool(getattr(fe, "tab_merged", None)))
         else:
             draw_option(fe, ui, what, (vx, sy, vw - 8, lh - 1), what == sel, right, now)
         if what == sel and lh > 17:
@@ -6529,8 +6539,12 @@ def draw_delete(fe, ui, now):
     pw, ph = min(248, WW - 6), 98
     px, py = (WW - pw) // 2, (HH - ph) // 2
     card(ui, (px, py, pw, ph))
-    W.centered(ui, "DELETE THIS GAME?", T.RED, py + 10)
-    tiny.centered(ui, tiny.fit(g.get("Title") or g["Name"], pw - 16), T.FG, WW // 2, py + 24)
+    # (o clone de set merged apaga o pai: ov "clone", o clone escolhido)
+    W.centered(ui, "DELETE THE PARENT ROM?" if fe.ov.get("clone") else "DELETE THIS GAME?", T.RED, py + 10)
+    title = g.get("Title") or g["Name"]
+    if fe.ov.get("clone"):
+        title += " AND ALL ITS CLONES"
+    tiny.centered(ui, tiny.fit(title, pw - 16), T.FG, WW // 2, py + 24)
     names = ", ".join(os.path.basename(f) + ("/" if os.path.isdir(f) else "") for f in files)
     tiny.centered(ui, tiny.fit(names, pw - 16), T.COMMENT, WW // 2, py + 34)
     tiny.centered(ui, "THE FILES CANNOT BE BROUGHT BACK", T.ORANGE, WW // 2, py + 44)

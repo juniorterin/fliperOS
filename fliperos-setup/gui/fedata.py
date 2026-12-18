@@ -779,6 +779,18 @@ class Library:
             out.append(chd)
         return [p for p in out if os.path.lexists(p)]
 
+    def merged_parent(self, game):
+        """Um clone de set merged (sem arquivo seu: ele mora no zip do pai): o
+        jogo pai, com arquivos na pasta. None num jogo com arquivo proprio, num
+        pai ou num clone cujo pai nao esta na pasta. No Tab o clone mostra
+        HIDE THIS CLONE e DELETE PARENT ROM (apagar e apagar o zip do pai, com
+        todos os clones; esconder e so o clone)."""
+        parent = game.get("CloneOf")
+        if not parent or not game.get("_system") or self.rom_files(game):
+            return None
+        pg = next((g for g in self.games(game["_system"]) if g["Name"] == parent), None)
+        return pg if pg and self.rom_files(pg) else None
+
     def delete(self, game):
         """Apaga o jogo da pasta (rom_files). Devolve quantos itens sairam;
         a lista e lida de novo (a pasta mudou: o frontend pede ao Setup as

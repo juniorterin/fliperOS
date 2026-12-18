@@ -708,8 +708,18 @@ class Backend:
             return self.status()
         if name == "romfiles":
             # Os arquivos que Delete this game apaga (a ROM e, no MAME, a pasta dos CHDs).
+            # Um clone de set merged (sem arquivo seu, mora no zip do pai): "parent"
+            # com o pai e os arquivos dele (DELETE PARENT ROM apaga esses).
             g = self.find(q.get("id", ""))
-            return {"files": [os.path.basename(p) + ("/" if os.path.isdir(p) else "") for p in self.lib.rom_files(g)]} if g else None
+            if not g:
+                return None
+            names = lambda paths: [os.path.basename(p) + ("/" if os.path.isdir(p) else "") for p in paths]
+            out = {"files": names(self.lib.rom_files(g))}
+            parent = None if out["files"] else self.lib.merged_parent(g)
+            if parent:
+                out["parent"] = {"name": parent["Name"], "title": parent.get("Title") or parent["Name"],
+                                 "files": names(self.lib.rom_files(parent))}
+            return out
         if name == "classify":
             # Tab > Classify: [campo, os valores que as listas ja tem, o do jogo].
             g = self.find(q.get("id", ""))
@@ -1674,13 +1684,20 @@ class Backend:
             if not self.recently_pressed():
                 raise PermissionError("delete: only after a button press")
             gid = str(a["id"])
+            # Clone de set merged: o arquivo e o zip do pai; apaga-se o pai
+            # (DELETE PARENT ROM), e com ele todos os clones.
+            parent = None if self.lib.rom_files(g) else self.lib.merged_parent(g)
+            target = parent or g
 
             def yes():
-                n = self.lib.delete(g)
+                n = self.lib.delete(target)
                 self.index.clear()
                 self.event("deleted", id=gid, files=n)
                 self.event("library")
-            self.flow.ask("DELETE THIS GAME?", [self.flow.short(g), "ITS FILES GO AWAY. THE ART STAYS."], yes)
+            if parent:
+                self.flow.ask("DELETE THE PARENT ROM?", [self.flow.short(parent), "ALL ITS CLONES GO TOO. THE ART STAYS."], yes)
+            else:
+                self.flow.ask("DELETE THIS GAME?", [self.flow.short(g), "ITS FILES GO AWAY. THE ART STAYS."], yes)
             return -1
         if call == "hide":
             # Esconder (id do jogo) ou trazer de volta (key + name, da lista dos escondidos).

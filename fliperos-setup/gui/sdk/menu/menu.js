@@ -102,6 +102,13 @@
       },
     };
     if (m.game_) m.game_.Favourite = g.favourite ? "1" : "";
+    // A clone of a merged set (its file is the parent's zip): HIDE THIS CLONE
+    // and DELETE PARENT ROM (view.js MERGED_ITEMS); tab_merged is the parent.
+    if (g && opts.kind !== "game" && opts.kind !== "sonar") {
+      const mine = m;
+      fetch("/api/romfiles?id=" + encodeURIComponent(g.id), { cache: "no-store" }).then(r => r.json())
+        .then(d => { if (m === mine && d && d.parent) mine.tab_merged = d.parent; }).catch(() => {});
+    }
     if (opts.kind === "game") {
       m.overlay = "popup";
       m.ov = { sel: 0, t0: clock(), keep_dim: !!opts.keep_dim };
@@ -701,6 +708,12 @@
     fetch("/api/romfiles?id=" + encodeURIComponent(g.id), { cache: "no-store" }).then(r => r.json()).then(d => {
       if (!m) return;
       const files = d.files || [];
+      // (a clone of a merged set: DELETE PARENT ROM, the parent's zip and with it every clone)
+      if (!files.length && d.parent) {
+        m.overlay = "delete";
+        m.ov = { sel: 1, game: { Title: d.parent.title, Name: d.parent.name }, clone: g, files: d.parent.files || [] };
+        return;
+      }
       if (!files.length) { m.say("NO FILE OF ITS OWN (IT IS IN THE PARENT'S)", 2.5); close(); return; }
       m.overlay = "delete"; m.ov = { sel: 1, game: g, files };
     }).catch(() => {});
@@ -712,9 +725,11 @@
     else if (a === "b1") {
       if (ov.sel === 0) {
         m.result.refresh = true;
-        m.result.deleted = ov.game.id;
+        // (a merged clone: FliperOS deletes its parent, from the clone's id)
+        const gid = (ov.clone || ov.game).id;
+        m.result.deleted = gid;
         // -1: FliperOS asks again on its own screen (the "deleted" event says the end).
-        sdk.call("delete", { id: ov.game.id }).then(n => { if (m) { if (n !== -1) m.say(n ? "GAME DELETED" : "COULD NOT DELETE IT"); close(); } })
+        sdk.call("delete", { id: gid }).then(n => { if (m) { if (n !== -1) m.say(n ? "GAME DELETED" : "COULD NOT DELETE IT"); close(); } })
           .catch(() => close());
       } else { m.overlay = "options"; m.ov = { sel: 4 }; }
     } else if (a === "b2" || a === "esc") { m.overlay = "options"; m.ov = { sel: 4 }; }

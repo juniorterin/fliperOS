@@ -1680,8 +1680,12 @@ class Frontend:
             self.set_mode(1)
             self.say(MODE_NAMES[self.mode])
         elif a == "tab":
-            # Sem jogo na lista, so as opcoes do frontend.
-            self.overlay, self.ov = "options", {"sel": 0 if self.game() else self.tab_rows()[OPT_MODE]}
+            # Sem jogo na lista, so as opcoes do frontend. Um clone de set
+            # merged (o arquivo e o zip do pai): HIDE THIS CLONE e DELETE
+            # PARENT ROM (feview.MERGED_ITEMS).
+            g = self.game()
+            self.tab_merged = self.lib.merged_parent(g) if g else None
+            self.overlay, self.ov = "options", {"sel": 0 if g else self.tab_rows()[OPT_MODE]}
         return None
 
     def set_mode(self, step):
@@ -2304,6 +2308,12 @@ class Frontend:
                 elif self.lib.rom_files(g):
                     # Apagar pergunta antes, com o NO escolhido.
                     self.overlay, self.ov = "delete", {"sel": 1, "game": g, "files": self.lib.rom_files(g)}
+                elif self.lib.merged_parent(g):
+                    # Clone de set merged: DELETE PARENT ROM apaga o zip do pai
+                    # (e com ele todos os clones), perguntando antes.
+                    parent = self.lib.merged_parent(g)
+                    self.overlay, self.ov = "delete", {"sel": 1, "game": parent, "clone": g,
+                                                       "files": self.lib.rom_files(parent)}
                 else:
                     self.overlay = None
                     self.say("NO FILE OF ITS OWN (IT IS IN THE PARENT'S)", 2.5)
@@ -2363,7 +2373,8 @@ class Frontend:
                     self.media.clear()
                     self.ready.clear()
                     self.rebuild(keep=None)
-                    self.say("GAME DELETED" if n else "COULD NOT DELETE IT")
+                    done = "PARENT ROM DELETED" if self.ov.get("clone") else "GAME DELETED"
+                    self.say(done if n else "COULD NOT DELETE IT")
                 self.overlay = None
             return None
         if o == "classify":

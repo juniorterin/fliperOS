@@ -3402,8 +3402,9 @@
     const g = fe.ov.game, files = fe.ov.files || [];
     const pw = Math.min(248, WW() - 6), ph = 98, px = (WW() - pw) >> 1, py = (HH() - ph) >> 1;
     card(ui, [px, py, pw, ph]);
-    W.centered(ui, "DELETE THIS GAME?", T.RED, py + 10);
-    tiny.centered(ui, tiny.fit(g.Title || g.Name, pw - 16), T.FG, WW() >> 1, py + 24);
+    // (a merged clone deletes its parent: ov.clone, the clone picked)
+    W.centered(ui, fe.ov.clone ? "DELETE THE PARENT ROM?" : "DELETE THIS GAME?", T.RED, py + 10);
+    tiny.centered(ui, tiny.fit((g.Title || g.Name) + (fe.ov.clone ? " AND ALL ITS CLONES" : ""), pw - 16), T.FG, WW() >> 1, py + 24);
     tiny.centered(ui, tiny.fit(files.join(", "), pw - 16), T.COMMENT, WW() >> 1, py + 34);
     tiny.centered(ui, "THE FILES CANNOT BE BROUGHT BACK", T.ORANGE, WW() >> 1, py + 44);
     W.button(ui, "YES", (WW() >> 1) - 50, py + 60, fe.ov.sel === 0, 88, "ok");
@@ -4292,6 +4293,11 @@
     "FETCH THE ART, VIDEO AND INFO OF THIS GAME FROM THE INTERNET",
     "TAKE IT OFF THE LIST. HIDDEN GAMES, BELOW, BRINGS IT BACK",
     "ERASE THE GAME'S FILES FROM THE DISK (IT ASKS FIRST)"];
+  // A clone of a merged set (its file is the parent's zip, fe.tab_merged):
+  // hiding is only the clone; deleting is the parent's zip, every clone with it.
+  const MERGED_ITEMS = { 3: "HIDE THIS CLONE", 4: "DELETE PARENT ROM" };
+  const MERGED_HINTS = { 3: "TAKE THIS CLONE OFF THE LIST. THE PARENT AND THE OTHER CLONES STAY",
+    4: "THIS CLONE IS IN THE PARENT'S ZIP: ERASE THE PARENT ROM AND ALL ITS CLONES (IT ASKS FIRST)" };
   const FE_HINTS = { mode: "HOW THE GAMES SHOW: A LIST, FULL SCREEN ART OR A GRID",
     transition: "THE ANIMATION WHEN LEFT AND RIGHT CHANGE THE SYSTEM",
     clones: "THE OTHER VERSIONS OF A GAME (REGIONS, SETS, BOOTLEGS) UNDER IT",
@@ -4345,7 +4351,7 @@
     if (Array.isArray(sel)) return fe.tab_hint ? fe.tab_hint(sel[1]) : "";
     if (typeof sel === "string") return hint_text(((fe.theme_items || [])[Number(sel.slice(1))] || {}).hint);
     if (typeof sel !== "number") return "";
-    if (sel >= 0 && sel < 5) return GAME_HINTS[sel];
+    if (sel >= 0 && sel < 5) return (fe.tab_merged && MERGED_HINTS[sel]) || GAME_HINTS[sel];
     const row = V.FE_OPTIONS[sel - 5];
     return row ? FE_HINTS[row[0]] || "" : "";
   }
@@ -4382,9 +4388,9 @@
   }
   V.loader = loader;
 
-  function game_option(ui, i, rect, on, now) {
+  function game_option(ui, i, rect, on, now, merged) {
     const [label, color] = GAME_ITEMS[i];
-    option_row(ui, rect, label, on, now);
+    option_row(ui, rect, (merged && MERGED_ITEMS[i]) || label, on, now);
     const ix = rect[0] + 12, iy = rect[1] + 8;
     if (i === 0) {
       D.polygon(ui, color, [[ix - 6, iy - 4], [ix + 2, iy - 4], [ix + 6, iy], [ix + 2, iy + 4], [ix - 6, iy + 4]]);
@@ -4578,7 +4584,7 @@
       } else if (what === "fe-title") ui.blit(W.big("FRONTEND OPTIONS", 1, W.LABEL), [px + 10, sy + 2]);
       else if (Array.isArray(what) && what[0] === "title") ui.blit(W.big(what[1], 1, W.LABEL), [px + 10, sy + 2]);
       else if (Array.isArray(what)) fe.draw_tab_row(ui, what[1], [vx, sy, vw - 8, lh - 1], same(what, sel), right, now);
-      else if (typeof what === "number" && what < 5) game_option(ui, what, [vx, sy, vw - 8, lh - 1], what === sel, now);
+      else if (typeof what === "number" && what < 5) game_option(ui, what, [vx, sy, vw - 8, lh - 1], what === sel, now, !!fe.tab_merged);
       else draw_option(fe, ui, what, [vx, sy, vw - 8, lh - 1], what === sel, right, now);
       if (same(what, sel) && lh > 17) draw_hint(ui, option_hint(fe, what), vx + label_x(what), sy + 15, hint_w(what), now);
     }

@@ -9685,6 +9685,39 @@ class FrontendDataTests(unittest.TestCase):
         # O clone sem arquivo proprio (dentro do zip do pai) nao tem o que apagar.
         self.assertEqual(lib.rom_files({'Name': 'sf2ce', '_system': system}), [])
 
+    def test_merged_clone_deletes_parent(self):
+        # Tab num clone de set merged (o arquivo dele e o zip do pai): HIDE
+        # THIS CLONE e DELETE PARENT ROM, que apaga o zip do pai (e todos os
+        # clones com ele). Com arquivo proprio (split), o clone e um jogo comum.
+        fd = self.fd
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / 'sf2.zip').write_bytes(b'x')
+        (tmp / 'sf2ua.zip').write_bytes(b'x')
+        system = {'key': 'mame', 'arcade': True, 'folder': str(tmp)}
+        parent = {'Name': 'sf2', 'file': 'sf2.zip', '_system': system}
+        merged = {'Name': 'sf2ce', 'CloneOf': 'sf2', '_system': system}
+        split = {'Name': 'sf2ua', 'CloneOf': 'sf2', 'file': 'sf2ua.zip', '_system': system}
+        lib = fd.Library.__new__(fd.Library)
+        lib.lock = threading.Lock()
+        lib.cache, lib.epoch = {'mame': [parent, merged, split]}, 0
+        self.assertIs(lib.merged_parent(merged), parent)
+        self.assertIsNone(lib.merged_parent(split))
+        self.assertIsNone(lib.merged_parent(parent))
+        self.assertEqual(lib.delete(lib.merged_parent(merged)), 1)
+        self.assertEqual(sorted(p.name for p in tmp.iterdir()), ['sf2ua.zip'])
+        # Sem o zip do pai na pasta nao ha o que apagar.
+        lib.cache = {'mame': [parent, merged]}
+        self.assertIsNone(lib.merged_parent(merged))
+        # Os dois frontends (pygame e HTML) trocam os rotulos e a pergunta.
+        gui = ROOT / 'fliperos-setup' / 'gui'
+        for path in (gui / 'feview.py', gui / 'sdk' / 'pixel' / 'view.js'):
+            text = path.read_text(encoding='utf-8')
+            for label in ('HIDE THIS CLONE', 'DELETE PARENT ROM', 'DELETE THE PARENT ROM?', 'tab_merged'):
+                self.assertIn(label, text, path.name)
+        self.assertIn('lib.merged_parent', (gui / 'fliperos-ui').read_text(encoding='utf-8'))
+        self.assertIn('tab_merged', (gui / 'sdk' / 'menu' / 'menu.js').read_text(encoding='utf-8'))
+
     def test_game_counts_cached_and_lists_read_ahead(self):
         # A tira dos sistemas mostra o numero de jogos de cada romlist ja ao
         # passar por ela (o da ultima vez, em ~/.cache/fliperos), e as listas
