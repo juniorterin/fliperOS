@@ -19374,7 +19374,7 @@ class FightcadeTests(unittest.TestCase):
         bin_dir.mkdir(exist_ok=True)
         (tmp / 'pgrep.checks').write_text(''.join(line + '\n' for line in checks))
         (tmp / 'n').write_text('0\n')
-        for name in ('xrandr.log', 'xrandr.modes'):
+        for name in ('xrandr.log', 'xrandr.modes', 'xrandr.current'):
             (tmp / name).unlink(missing_ok=True)
         fakes = {
             # A vigia do FBNeo (a resolucao de cada jogo) ve tmp/native.procs.
@@ -19393,7 +19393,17 @@ class FightcadeTests(unittest.TestCase):
                       '    echo "  SR-1_640x480@60i (0x4a) 13.0MHz -HSync -VSync Interlace *current +preferred" ;;\n'
                       '  --addmode) echo "$*" >> "$FAKE/xrandr.log"; echo "$3" >> "$FAKE/xrandr.modes" ;;\n'
                       '  --delmode) echo "$*" >> "$FAKE/xrandr.log"; sed -i "/^$3\\$/d" "$FAKE/xrandr.modes" ;;\n'
-                      '  --newmode | --output) echo "$*" >> "$FAKE/xrandr.log" ;;\n'
+                      '  --newmode) echo "$*" >> "$FAKE/xrandr.log" ;;\n'
+                      # O modo atual (--current); a placa recusa os modos de
+                      # FAKE_REFUSE (o xrandr volta com erro, como no gabinete).
+                      '  --current)\n'
+                      '    echo "VGA-1 connected primary 640x480+0+0 (normal left inverted right) 0mm x 0mm"\n'
+                      '    echo "   $(cat "$FAKE/xrandr.current" 2> /dev/null || echo 640x480)  59.94*+" ;;\n'
+                      '  --output)\n'
+                      '    echo "$*" >> "$FAKE/xrandr.log"\n'
+                      '    [[ -n ${FAKE_REFUSE:-} && $4 =~ $FAKE_REFUSE ]] && exit 1\n'
+                      '    size=${4#fliperos-}; [[ $4 == 0x4a ]] && size=640x480\n'
+                      '    echo "${size%@*}" > "$FAKE/xrandr.current" ;;\n'
                       'esac\n',
             # As janelas: tmp/windows, com o PID de cada uma em tmp/windows.pid.
             'xwininfo': 'cat "$FAKE/windows" 2> /dev/null\n',
@@ -19407,7 +19417,9 @@ class FightcadeTests(unittest.TestCase):
             (bin_dir / name).chmod(0o755)
         (tmp / 'fliperos.conf').write_text('frequency=%s\n' % frequency)
         (tmp / 'modes.conf').write_text(modes or (ROOT / 'config/fliperos-emulator-modes.conf').read_text())
+        # (o XRandR de 32 bits do Wine: o que existir serve)
         env = self.env(tmp, DISPLAY=':9', FLIPEROS_RES_H='480', FIGHTCADE_QUIT_WAIT='1', FAKE=str(tmp),
+                       FIGHTCADE_XRANDR32=str(tmp / 'fliperos.conf'),
                        FLIPEROS_CONF=str(tmp / 'fliperos.conf'), FLIPEROS_MODES=str(tmp / 'modes.conf'),
                        PATH='%s:%s' % (bin_dir, os.environ['PATH']))
         env.update(extra)
@@ -19648,6 +19660,57 @@ class FightcadeTests(unittest.TestCase):
             self.assertIn('input  "p1 fire 1"  switch 0x4085\r\n',
                           (config / 'presets/fliperos.ini').read_bytes().decode())
 
+    def test_fbneo_falls_back_to_a_mode_the_card_makes(self):
+        # Uma placa que recusa o modo do jogo (o "Problem setting 480x254
+        # display mode" de um gabinete com tubo de 15 kHz): a super resolucao
+        # do jogo; sem ela, a da tabela; sem nenhuma, o modo da sala (480i).
+        # A tela cheia do FBNeo no tamanho do modo que entrou, sem o ArcadeRes.
+        mame = ('echo \'<display tag="screen" type="raster" rotate="0" width="400" height="254" '
+                'refresh="54.706840" />\'\n')
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            fightcade_package(tmp / 'pkg.tar.gz')
+            self.assertEqual(self.fetch(tmp).returncode, 0)
+            config = tmp / 'fc/emulator/fbneo/config'
+            (config / 'fcadefbneo.default.ini').write_bytes(self.FBNEO_INI.encode())
+            (tmp / 'bin').mkdir()
+            (tmp / 'bin/groovymame').write_text('#!/bin/bash\n' + mame)
+            (tmp / 'bin/groovymame').chmod(0o755)
+            for refuse, mode, size in (
+                    ('^fliperos-400x', 'fliperos-2560x254@54.707', '2560 254'),
+                    ('^fliperos-(400|2560x254)', 'fliperos-320x240@54.707', '320 240'),
+                    ('^fliperos-', None, '640 480'),
+                    # Sem o XRandR de 32 bits o Wine nao troca: nem tenta o
+                    # modo do jogo com o ArcadeRes, a tela ja vai no modo.
+                    ('^$', 'fliperos-2560x254@54.707', '2560 254')):
+                emulator = subprocess.Popen(['sleep', '60'])
+                try:
+                    line = '%d /usr/lib/wine/wine /opt/fc/emulator/fbneo/fcadefbneo.exe mk2' % emulator.pid
+                    (tmp / 'native.procs').write_text(line + '\n')
+                    match = self.CLIENT + '|' + line
+                    extra = {'FIGHTCADE_XRANDR32': str(tmp / 'none')} if refuse == '^$' else {}
+                    run = self.session(tmp, [self.CLIENT, self.CLIENT, match, match, self.CLIENT],
+                                       FIGHTCADE_NATIVE='1', FAKE_REFUSE=refuse, **extra)
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    log = self.xrandr_log(tmp)
+                    tried = [x.split()[-1] for x in log if x.startswith('--output')]
+                    self.assertEqual(tried[0], mode if extra else 'fliperos-400x254@54.707', refuse)
+                    if mode:
+                        self.assertIn(mode, tried, refuse)
+                        self.assertNotIn('no game mode works', run.stderr)
+                    else:
+                        self.assertIn('no game mode works', run.stderr)
+                    self.assertEqual(log[-1], '--output VGA-1 --mode 0x4a', refuse)
+                    ini = (config / 'fcadefbneo.ini').read_bytes().decode()
+                    w, h = size.split()
+                    self.assertIn('\r\nbVidArcaderesHor 0\r\n', ini, refuse)
+                    self.assertIn('nVidHorWidth %s\r\nnVidHorHeight %s\r\n' % (w, h), ini, refuse)
+                    state = Path('/proc/%d/stat' % emulator.pid).read_text().split(') ')[1][0]
+                    self.assertNotEqual(state, 'T', refuse)
+                finally:
+                    emulator.kill()
+                    emulator.wait()
+
     def test_fbneo_runs_each_game_in_its_own_mode(self):
         # No 15 kHz o FBNeo para logo que abre, ganha o modo do jogo (do
         # GroovyMAME) e o bVidArcaderesHor, e segue; a tela vai para esse modo.
@@ -19702,13 +19765,13 @@ class FightcadeTests(unittest.TestCase):
                                        FIGHTCADE_NATIVE='1', LC_ALL='pt_BR.UTF-8')
                     self.assertEqual(run.returncode, 0, run.stderr)
                     log = self.xrandr_log(tmp)
-                    if arcaderes == '0':
-                        self.assertIn('--output VGA-1 --mode %s' % mode, log, game)
-                    else:
-                        # O modo do jogo na lista; quem troca e o Wine, na tela
-                        # cheia (com a tela ja nele o emulador pediria 512x224).
-                        self.assertIn('--addmode VGA-1 %s' % mode, log, game)
-                        self.assertNotIn('--output VGA-1 --mode %s' % mode, log, game)
+                    self.assertIn('--output VGA-1 --mode %s' % mode, log, game)
+                    if arcaderes == '1':
+                        # O modo do jogo conferido na placa e a tela de volta a
+                        # sala antes de o emulador seguir: quem troca e o Wine,
+                        # na tela cheia (com a tela ja nele o emulador pediria 512x224).
+                        i = log.index('--output VGA-1 --mode %s' % mode)
+                        self.assertEqual(log[i + 1], '--output VGA-1 --mode 0x4a', game)
                     self.assertEqual(log[-1], '--output VGA-1 --mode 0x4a', game)
                     self.assertIn('\r\n%s %s\r\n' % (key, arcaderes), ini.read_bytes().decode(), game)
                     # Na saida, so esse modo no tamanho dele: o emulador pede

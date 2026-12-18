@@ -294,6 +294,35 @@ mode_lobby() {
   [[ -n $output && -n $lobby_id ]] && xrandr --output "$output" --mode "$lobby_id"
 }
 
+# mode_size: o tamanho do modo em que a saida esta agora (LARGURAxALTURA).
+mode_size() {
+  xrandr --current 2> /dev/null | awk -v o="$output" '
+    /^[^ \t]/ { inside = ($1 == o) }
+    inside && /\*/ { print $1; exit }'
+}
+
+# mode_try MODO: troca a saida para o modo e confere que entrou (a placa que
+# nao faz o modo faz o xrandr voltar com erro); imprime o tamanho de verdade,
+# que pode ser outro (o Switchres alarga o modo ate o dotclock minimo da placa).
+mode_try() {
+  local name size
+  name=$(mode_add "$1") || return 1
+  xrandr --output "$output" --mode "$name" 2> /dev/null || return 1
+  size=$(mode_size)
+  [[ $size =~ ^[0-9]+x[0-9]+$ ]] || return 1
+  printf '%s\n' "$size"
+}
+
+# super_mode MODO: o mesmo modo na largura da super resolucao (2560, ou o
+# super_width do switchres.ini): so a largura muda, as linhas e a frequencia
+# ficam. Toda placa faz, porque o pixel clock fica alto.
+super_mode() {
+  local width
+  width=$(awk '$1 == "super_width" && $2 + 0 > 0 { w = int($2) } END { print w }' "$switchres_ini" 2> /dev/null)
+  [[ $width =~ ^[1-9][0-9]*$ ]] || width=2560
+  [[ $1 =~ ^[0-9]+(x.*)$ ]] && printf '%s%s\n' "$width" "${BASH_REMATCH[1]}"
+}
+
 # idle_close: o FBNeo (e o FBA, do mesmo codigo) que nao acha a ROM mostra o
 # erro e, no OK, fica aberto sem jogo ("[no game loaded]" no titulo): a tela
 # ficaria no modo da partida, sem como fechar pelo controle. Parado assim
@@ -388,37 +417,81 @@ native_game() {
   done
 }
 
+# native_pick MODO HZ NOME INI CHAVE CHAVE_LARGURA CHAVE_ALTURA: o modo em que
+# o emulador parado abre, o primeiro que a placa faz de verdade (cada um e
+# trocado e conferido com o xrandr antes de o emulador seguir; numa placa que
+# recusa o modo, o FBNeo daria "Problem setting ... display mode"):
+#   1. o modo do jogo, com o ArcadeRes (quem troca e o Wine: a tela volta a
+#      sala antes, com ela ja no modo o emulador pediria o dobro da largura);
+#   2. a super resolucao do jogo (2560 de largura, as linhas e a frequencia
+#      dele);
+#   3. o modo da tabela (na frequencia do jogo, se ela e conhecida) e a super
+#      resolucao dele;
+#   4. o modo da sala (480i no tubo), sem troca nenhuma.
+# Do 2 em diante a tela ja fica no modo, e a tela cheia do emulador vai no
+# tamanho de verdade dele (o Switchres pode alargar um modo ate o dotclock
+# minimo da placa), sem o ArcadeRes: o emulador nunca pede um modo que nao ha.
+xrandr32=${FIGHTCADE_XRANDR32:-/usr/lib/i386-linux-gnu/libXrandr.so.2}
+native_pick() {
+  local mode=$1 refresh=$2 name=$3 ini=$4 key=$5 wkey=$6 hkey=$7 table size="" want="" how=lobby candidate
+  local -a candidates=()
+  # (sem o XRandR de 32 bits o Wine dos emuladores nao troca modo nenhum: o
+  # passo 1 so com ele; a libxrandr2:i386 vem com o Wine, num update)
+  if [[ $mode != - && -e $xrandr32 ]] && size=$(mode_try "$mode") && [[ $size == "${mode%@*}" ]]; then
+    mode_lobby
+    keyval_set "$ini" "$key" 1
+    printf 'arcade %s\n' "$mode" > "$native"
+    return 0
+  fi
+  [[ $mode != - ]] && candidates+=("$(super_mode "$mode")")
+  table=$(table_mode "$name")
+  if [[ -n $table ]]; then
+    [[ $refresh != - ]] && candidates+=("${table%@*}@$refresh")
+    candidates+=("$table")
+    [[ $refresh != - ]] && candidates+=("$(super_mode "${table%@*}@$refresh")")
+    candidates+=("$(super_mode "$table")")
+  fi
+  size=""
+  for candidate in "${candidates[@]}"; do
+    [[ -n $candidate ]] || continue
+    if size=$(mode_try "$candidate"); then
+      want=$candidate how=table
+      break
+    fi
+    size=""
+  done
+  if [[ -z $size ]]; then
+    echo "fliperos-fightcade: no game mode works on this card; the game opens in the lobby mode" >&2
+    mode_lobby
+    size=$(mode_size)
+  fi
+  keyval_set "$ini" "$key" 0
+  if [[ $size =~ ^([0-9]+)x([0-9]+)$ ]]; then
+    keyval_set "$ini" "$wkey" "${BASH_REMATCH[1]}"
+    keyval_set "$ini" "$hkey" "${BASH_REMATCH[2]}"
+  fi
+  printf '%s %s\n' "$how" "$want" > "$native"
+}
+
 # native_watch: a cada FBNeo ou FBA que abre, para o processo (SIGSTOP)
 # antes de o Wine ler o ini, poe o modo do jogo na lista, liga ou desliga o
 # ArcadeRes e o solta. O modo fica em $native para o laco abaixo: "arcade
 # MODO" (o do jogo, que o Wine poe), "table MODO" (o da tabela, que o laco
 # poe) ou "wait" enquanto decide.
 native_watch() {
-  local pid line mode refresh how ini key name seen=" "
+  local pid line mode refresh ini key name wkey hkey seen=" "
   while sleep "${FIGHTCADE_NATIVE_POLL:-0.1}"; do
     while read -r pid line; do
       [[ $seen == *" $pid "* ]] && continue
       seen+="$pid "
       case $line in
-        *ggpofba-ng.exe*) ini=$fba_ini key=bVidArcaderes name=fightcade-fc1 ;;
-        *) ini=$fbneo_ini key=bVidArcaderesHor name=fightcade-fbneo ;;
+        *ggpofba-ng.exe*) ini=$fba_ini key=bVidArcaderes name=fightcade-fc1 wkey=nVidWidth hkey=nVidHeight ;;
+        *) ini=$fbneo_ini key=bVidArcaderesHor name=fightcade-fbneo wkey=nVidHorWidth hkey=nVidHorHeight ;;
       esac
       kill -STOP "$pid" 2> /dev/null || continue
       echo wait > "$native"
       read -r mode refresh <<< "$(game_video "$(native_game "$line")")"
-      if [[ $mode != - ]] && mode_add "$mode" > /dev/null; then
-        how=arcade
-        keyval_set "$ini" "$key" 1
-      else
-        how=table mode=$(table_mode "$name")
-        if [[ -n $mode && $refresh != - ]] && mode_add "${mode%@*}@$refresh" > /dev/null; then
-          mode="${mode%@*}@$refresh"
-        elif [[ -n $mode ]]; then
-          mode_add "$mode" > /dev/null
-        fi
-        keyval_set "$ini" "$key" 0
-      fi
-      printf '%s %s\n' "$how" "$mode" > "$native"
+      native_pick "$mode" "$refresh" "$name" "$ini" "$key" "$wkey" "$hkey"
       kill -CONT "$pid" 2> /dev/null
     done < <(pgrep -u "$(id -u)" -af '[f]cadefbneo\.exe |[g]gpofba-ng\.exe ')
   done
@@ -663,7 +736,8 @@ fi
 rm -f "$native"
 native_pid=""
 if [[ ${FIGHTCADE_NATIVE:-1} != 0 && (-f $fbneo_ini || -f $fba_ini) && $(sed -n 's/^frequency=//p' "$conf" 2> /dev/null) == 15* ]]; then
-  native_watch < /dev/null > /dev/null 2>&1 &
+  # (o stderr fica: o aviso do native_pick vai ao log do Fightcade)
+  native_watch < /dev/null > /dev/null &
   native_pid=$!
 fi
 
@@ -708,8 +782,13 @@ while ((gone < ${FIGHTCADE_QUIT_WAIT:-5})); do
       # 16:9) pediria 512x224.
       case $how in
         wait) continue ;;
-        arcade)
+        arcade | table)
+          # (o native_pick ja deixou a tela no modo: o Wine troca no arcade)
           current=$want
+          continue
+          ;;
+        lobby)
+          current=""
           continue
           ;;
       esac
