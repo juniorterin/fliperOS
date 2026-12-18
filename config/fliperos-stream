@@ -63,7 +63,7 @@ fetch() {
   mkdir -p "$dir" || fail "could not create $dir"
   tmp=$(mktemp "$dir/go2rtc.XXXXXX") || fail "no space in $dir"
   say 60 "Downloading go2rtc $GO2RTC_VERSION"
-  if ! curl -sSfL --retry 3 --max-time 600 -o "$tmp" "$GO2RTC_URL" >&2; then
+  if ! curl -sSfL --connect-timeout 20 --speed-limit 1024 --speed-time 60 --retry 3 --max-time 600 -o "$tmp" "$GO2RTC_URL" >&2; then
     rm -f "$tmp"
     fail "the download failed (no network?)"
   fi

@@ -120,7 +120,7 @@ fetch_qmamehook() {
   # shellcheck disable=SC2064
   trap "rm -rf '$tmp'" EXIT
   say 60 "Downloading the QMamehook $QMH_VERSION source from GitHub"
-  curl -sSfL --retry 3 --max-time 300 -o "$tmp/src.tar.gz" "$qmh_url" >&2 || fail "the download failed (no network?)"
+  curl -sSfL --connect-timeout 20 --speed-limit 1024 --speed-time 60 --retry 3 --max-time 300 -o "$tmp/src.tar.gz" "$qmh_url" >&2 || fail "the download failed (no network?)"
   echo "$QMH_SHA256  $tmp/src.tar.gz" | sha256sum -c --quiet - >&2 ||
     fail "the downloaded file is not the QMamehook $QMH_VERSION source"
   say 75 "Building QMamehook"
@@ -172,7 +172,7 @@ fetch_hotr() {
   mkdir -p "$hotr_dir" 2> /dev/null && [[ -w $hotr_dir ]] || fail "$hotr_dir is not writable"
   zip="$hotr_dir/.hotr.zip"
   say 60 "Downloading Hook Of The Reaper $HOTR_VERSION from hotr.6bolt.com"
-  if ! curl -sSfL --retry 3 --max-time 900 -o "$zip" "$hotr_url" >&2; then
+  if ! curl -sSfL --connect-timeout 20 --speed-limit 1024 --speed-time 60 --retry 3 --max-time 900 -o "$zip" "$hotr_url" >&2; then
     rm -f "$zip"
     fail "the download failed (no network?)"
   fi

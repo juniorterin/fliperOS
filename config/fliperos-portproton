@@ -142,7 +142,7 @@ cmd_install() {
   say 20 "Downloading the PortProton scripts"
   tmp=$(mktemp -d) || fail "no temporary folder"
   chmod 755 "$tmp"
-  curl -fsSL --retry 3 -o "$tmp/portwine.tar.gz" "$PORTWINE_URL" >&2 || { rm -rf "$tmp"; fail "could not download $PORTWINE_URL"; }
+  curl -fsSL --connect-timeout 20 --speed-limit 1024 --speed-time 60 --retry 3 -o "$tmp/portwine.tar.gz" "$PORTWINE_URL" >&2 || { rm -rf "$tmp"; fail "could not download $PORTWINE_URL"; }
   if [[ $(sha256sum "$tmp/portwine.tar.gz" | cut -d' ' -f1) != "$PORTWINE_SHA256" ]]; then
     rm -rf "$tmp"
     fail "the PortProton scripts did not match their checksum"

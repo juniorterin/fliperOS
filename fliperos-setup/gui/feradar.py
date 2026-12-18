@@ -118,6 +118,7 @@ class Radar:
         self.notice = None          # {"msg", "since", "fill"}
         self.joined = None          # o aviso em que START foi segurado: o frontend abre o Matchmaker
         self.counts, self.counts_at = {}, 0.0
+        self.down_since = None      # desde quando ligado e sem o servidor (down_for)
         self.in_game = False        # o jogo aberto joga online (set_game)
         self.write_status()
 
@@ -175,7 +176,13 @@ class Radar:
                 self.notice = {"msg": m, "since": now, "fill": 0.0, "wall": time.time()}
         if now - self.counts_at >= COUNTS_EVERY:
             self.counts_at = now
-            self.counts = self.online.snapshot().get("counts") or {}
+            snap = self.online.snapshot()
+            self.counts = snap.get("counts") or {}
+            # online, ou recusado (o update: o frontend cuida): nao esta "sem o servidor".
+            if snap.get("status") in ("online", "refused"):
+                self.down_since = None
+            elif self.down_since is None:
+                self.down_since = now
 
     def hold(self, seconds):
         """START segurado ha tantos segundos (None: solto). Cheio, o aviso vira
@@ -246,6 +253,20 @@ class Radar:
         level = feonline.update_level()
         return None if need and level is not None and level >= need else need
 
+    def down_for(self, now=None):
+        """Ha quantos s o SONAR esta ligado e sem o servidor (o feonline
+        tentando de novo), ou None (conectado, ou desligado)."""
+        if self.online is None or self.down_since is None:
+            return None
+        return (self.clock() if now is None else now) - self.down_since
+
+    def reconnect(self):
+        """TRY AGAIN no aviso da conexao perdida: a rede voltou, uma conexao
+        nova ja (sem esperar a proxima tentativa do feonline)."""
+        if self.online is not None:
+            self.drop()
+            self.connect()
+
     def stop(self):
         self.drop()
         self.hide_status()
@@ -287,6 +308,7 @@ class Radar:
             self.online = None
             return
         self.online.start()
+        self.down_since = self.clock()          # (ate o primeiro "online")
         self.send_presence()
         self.online.favourites(self.favs, wide=True)
 
@@ -314,6 +336,7 @@ class Radar:
         if self.online is not None:
             self.online.stop()
         self.online = None
+        self.down_since = None
         self.queue, self.notice, self.counts = [], None, {}
 
     def write_status(self):

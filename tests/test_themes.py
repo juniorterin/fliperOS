@@ -821,10 +821,28 @@ class SonarTests(unittest.TestCase):
         self.assertIsNone(self.sonar.radar)
 
     def test_the_answer_is_kept_and_starts_it(self):
-        started = []
-        with mock.patch.object(self.ur.Sonar, 'radar_start', lambda s: started.append(1)):
+        started, asked = [], []
+        # Ligando: a internet e o servidor conferidos antes (gui/fenet.py), na
+        # tela do FliperOS (o flow); ok, liga.
+        def prompt(s, what, on_ok=None, on_back=None, server=False, **kw):
+            asked.append((what, server))
+            on_ok()
+        with mock.patch.object(self.ur.Sonar, 'radar_start', lambda s: started.append(1)), \
+                mock.patch.object(self.ur.Sonar, 'net_prompt', prompt):
             self.sonar.radar_answer(True)
+        self.assertEqual(asked, [('THE SONAR', True)])
         self.assertEqual((started, self.fe.load_config()['radar'], self.notices[-1]), ([1], True, 'SONAR ON'))
+        # Pela tela do FliperOS de verdade: ela abre conferindo (com outra aberta, nada).
+        import types
+        flow = types.SimpleNamespace(overlay=None, pushed=[])
+        flow.net_prompt = lambda *a, **k: setattr(flow, 'overlay', 'netcheck')
+        flow.push = lambda force=False: flow.pushed.append(force)
+        self.be.flow = flow
+        self.sonar.net_prompt('THE SONAR', server=True)
+        self.assertEqual((flow.overlay, flow.pushed), ('netcheck', [True]))
+        flow.overlay = 'storage'
+        self.sonar.net_prompt('THE SONAR', server=True)
+        self.assertEqual(flow.pushed, [True])
         self.sonar.radar_answer(False)
         self.assertEqual((self.fe.load_config()['radar'], self.notices[-1]), (False, 'SONAR OFF'))
 

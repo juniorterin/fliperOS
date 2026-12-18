@@ -131,6 +131,8 @@ class Env:
             "LATENCY_STATE": str(self.dir / "run" / "governor"),
             "NM_STATE": str(self.dir / "nm" / "NetworkManager.state"),
             "FLIPEROS_NO_SPEECH": "1",
+            # (a internet "responde": net_reaches nao sai para a rede nos testes)
+            "FLIPEROS_NET_REACHES": "1",
             "LC_ALL": "C.UTF-8",
         })
         e.update(env or {})
@@ -2895,9 +2897,10 @@ class NetworkTests(Base):
         self.env.stub("ip", ":")
         self.assertEqual(self.env.run("net_online").returncode, 1)
 
-    def need_internet(self, wifi, answer):
+    def need_internet(self, wifi, answer, state_text="disconnected", reaches="1", retry=1):
         state = self.env.dir / "nmstate"
-        state.write_text("disconnected\n")
+        state.write_text(state_text + "\n")
+        (self.env.dir / "tries").unlink(missing_ok=True)
         self.env.stub("nmcli", 'case "$*" in "-t -f STATE general") cat %s ;; '
                                '"-t -f DEVICE,TYPE device status") echo eth0:ethernet; %s ;; esac'
                       % (state, "echo wlan0:wifi" if wifi else ":"))
@@ -2906,11 +2909,15 @@ class NetworkTests(Base):
             source %s/screens/progress.sh
             source %s/screens/setup-menu.sh
             ui_msg() { echo "msg:$*"; }
+            ui_info() { echo "info:$2"; }
             ui_yesno() { echo "yesno:$2"; return %d; }
+            # TRY AGAIN as primeiras RETRY-1 vezes, depois BACK.
+            ui_choice2() { echo "choice:$2|$3|${*:4}"; echo x >> %s; (( $(wc -l < %s) < %d )); }
             screen_wifi() { echo "wifi:$*"; echo connected > %s; }
             run_with_progress() { echo "run:$*"; }
             run_online "Installing X" "" emulators_install x
-        """ % (SETUP, SETUP, SETUP, 0 if answer else 1, state))
+        """ % (SETUP, SETUP, SETUP, 0 if answer else 1, self.env.dir / "tries", self.env.dir / "tries", retry, state),
+            {"FLIPEROS_NET_REACHES": reaches})
 
     def test_offline_with_wifi_offers_it_and_goes_on_once_connected(self):
         r = self.need_internet(wifi=True, answer=True)
@@ -2926,9 +2933,40 @@ class NetworkTests(Base):
         self.assertNotIn("wifi:", r.stdout)
         r = self.need_internet(wifi=False, answer=True)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("msg:Installing X", r.stdout)
+        self.assertIn("choice:Try again|Back|", r.stdout)
         self.assertIn("Plug in a network cable", r.stdout)
         self.assertNotIn("yesno:", r.stdout)
+        self.assertNotIn("run:", r.stdout)
+
+    def test_connected_but_the_internet_does_not_answer_offers_try_again_and_back(self):
+        # A placa conectada, mas nada de fora responde no prazo (net_reaches):
+        # o aviso com TRY AGAIN e BACK, como o Matchmaker; BACK nao roda nada.
+        r = self.need_internet(wifi=True, answer=True, state_text="connected", reaches="0")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("info:Checking the internet...", r.stdout)
+        self.assertIn("choice:Try again|Back|", r.stdout)
+        self.assertIn("The internet does not answer.", r.stdout)
+        self.assertNotIn("run:", r.stdout)
+        self.assertNotIn("wifi:", r.stdout)
+        # TRY AGAIN volta a conferir (de novo sem resposta: o aviso outra vez).
+        r = self.need_internet(wifi=True, answer=True, state_text="connected", reaches="0", retry=3)
+        self.assertEqual(r.stdout.count("info:Checking the internet..."), 3)
+        self.assertEqual(r.stdout.count("choice:"), 3)
+        # Respondendo: segue sem aviso.
+        r = self.need_internet(wifi=True, answer=True, state_text="connected", reaches="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("choice:", r.stdout)
+        self.assertIn("run:Installing X  emulators_install x", r.stdout)
+
+    def test_net_reaches_has_a_time_limit(self):
+        # Sem o atalho dos testes: o DNS e a conexao de fora, cada um com o
+        # timeout (um DNS que nao responde da status 1, nao prende).
+        self.env.stub("getent", "exit 2")
+        r = self.env.run("net_reaches", {"FLIPEROS_NET_REACHES": ""})
+        self.assertEqual(r.returncode, 1)
+        net = (SETUP / "lib" / "network.sh").read_text().split("net_reaches() {")[1].split("\n}")[0]
+        self.assertIn('timeout "${NET_TIMEOUT:-6}" getent ahosts', net)
+        self.assertIn('timeout "${NET_TIMEOUT:-6}" bash -c "exec 3<> /dev/tcp/$host/443"', net)
 
     def test_menus_that_download_check_the_internet_first(self):
         menu = (SETUP / "screens" / "setup-menu.sh").read_text()
@@ -8781,13 +8819,15 @@ class UpdateTests(Base):
     def test_install_waits_then_lets_apt_wait_too(self):
         calls = self.env.dir / "apt.calls"
         self.env.stub("apt-get", 'echo "$*" >> "%s"' % calls)
+        # Um espelho que nao responde desiste em 30 s (o padrao do apt e de minutos).
+        NET = "-o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Retries=2"
         out = self.env.out("update_install_package fliperos-pegasus",
                            {"APT_LOCKS": str(self.env.dir / "nao-existe")}).splitlines()
         self.assertEqual(out[-1], "@step 100 fliperos-pegasus installed")
         self.assertEqual(calls.read_text().splitlines(),
-                         ["update", "-y -o DPkg::Lock::Timeout=120 -o APT::Status-Fd=3 install fliperos-pegasus"])
+                         [NET + " update", "-y " + NET + " -o DPkg::Lock::Timeout=120 -o APT::Status-Fd=3 install fliperos-pegasus"])
         body = (SETUP / "lib" / "update.sh").read_text().split("update_run() {")[1]
-        self.assertLess(body.index("update_wait_lock || return 1"), body.index("ev_run apt-get update"))
+        self.assertLess(body.index("update_wait_lock || return 1"), body.index('ev_run apt-get "${APT_NET[@]}" update'))
 
 
 class GeometryTests(Base):
@@ -11946,6 +11986,30 @@ class RomCleanerTests(Base):
         self.assertIn("The change did not finish.", out)
         self.assertIn("System > FliperOS version", (ROOT / "fliperos-setup/screens/patches.sh").read_text())
         self.assertIn("version) screen_update_version ;;", (ROOT / "fliperos-setup/screens/setup-menu.sh").read_text())
+
+    def test_version_screen_without_the_list_offers_try_again_and_back(self):
+        # A lista nao veio (a rede caiu ou demorou demais): Try again le de
+        # novo, Back sai; a tela nao fica presa.
+        out, calls = self.version_screen("", """
+            ui_choice2() { echo "choice:$2|$3|${*:4}" >&2; echo x >> "$TRIES"; (( $(wc -l < "$TRIES") < 3 )); }
+            ui_menu() { echo "menu" >&2; return 1; }
+            screen_update_version
+        """.replace("$TRIES", str(self.env.dir / "tries")))
+        self.assertEqual(calls.count("versions"), 3)
+        self.assertEqual(out.count("choice:Try again|Back|"), 3)
+        self.assertIn("Could not read the update list.", out)
+        self.assertNotIn("menu", out)
+        patches = (SETUP / "screens" / "patches.sh").read_text().split("screen_update_version() {")[1]
+        self.assertLess(patches.index('screen_need_internet "$title"'), patches.index("patch_versions"))
+
+    def test_the_cloud_gives_up_on_a_dead_network(self):
+        # Os prazos do rclone sao de minutos: conectar em 15 s, parado 60 s,
+        # e a conferencia da conta com uma tentativa a mais so.
+        cloud = (ROOT / "config" / "fliperos-cloud").read_text()
+        self.assertIn("NET_ARGS=(--contimeout 15s --timeout 60s)", cloud)
+        self.assertIn('--stats-log-level NOTICE "${NET_ARGS[@]}")', cloud)
+        self.assertEqual(cloud.count('"$RCLONE" mkdir "${CHECK_ARGS[@]}"'), 2)
+        self.assertNotRegex(cloud, r'"\$RCLONE" mkdir "\$REMOTE')
 
     def test_wifi_connected_checks_for_the_update_right_away(self):
         # O boot so procura o update com a rede no ar: quem liga o Wi-Fi pelo

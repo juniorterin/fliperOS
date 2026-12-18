@@ -167,7 +167,7 @@ update() {
   say 10 "Downloading PPSSPP $version"
   part=$app/.download.part
   rm -f "$part"
-  curl -fsSL -m 900 -H 'User-Agent: fliperos-ppsspp' -o "$part" "$url" &
+  curl -fsSL --connect-timeout 20 --speed-limit 1024 --speed-time 60 -m 900 -H 'User-Agent: fliperos-ppsspp' -o "$part" "$url" &
   pid=$!
   while kill -0 "$pid" 2> /dev/null; do
     sleep 1

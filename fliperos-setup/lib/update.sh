@@ -26,6 +26,10 @@ update_parse_status() {
 APT_LOCKS=${APT_LOCKS:-/var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock /var/cache/apt/archives/lock}
 # Quanto esperar por elas, em segundos.
 APT_LOCK_WAIT=${APT_LOCK_WAIT:-300}
+# Os prazos da rede do apt: um espelho que nao responde desiste em 30 s (o
+# padrao e de minutos por conexao), e tenta de novo 2 vezes; a barra do
+# System Update nao fica parada e a falha oferece Retry / Return.
+APT_NET=(-o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Retries=2)
 
 # update_locked: outro programa esta com uma das travas? Sao travas de
 # registro (fcntl), que o flock(1) nao enxerga: tenta pega-la e solta.
@@ -72,10 +76,10 @@ update_install_package() {
   ev_step 2 "Updating the package lists"
   update_wait_lock || return 1
   update_heal_sources
-  ev_run apt-get update || return 1
+  ev_run apt-get "${APT_NET[@]}" update || return 1
   ev_step 10 "Installing $pkg"
   log_line cmd "\$ apt-get install $pkg"
-  apt-get -y -o DPkg::Lock::Timeout=120 -o APT::Status-Fd=3 install "$pkg" 3>&1 >> "$FLIPEROS_LOG" 2>&1 |
+  apt-get -y "${APT_NET[@]}" -o DPkg::Lock::Timeout=120 -o APT::Status-Fd=3 install "$pkg" 3>&1 >> "$FLIPEROS_LOG" 2>&1 |
     update_parse_status
   rc=${PIPESTATUS[0]}
   if ((rc != 0)); then
@@ -116,12 +120,12 @@ update_run() {
   ev_step 2 "Updating the package lists"
   update_wait_lock || return 1
   update_heal_sources
-  ev_run apt-get update || return 1
+  ev_run apt-get "${APT_NET[@]}" update || return 1
   ev_step 10 "Downloading updates"
   log_line cmd "\$ apt-get upgrade"
   # 3>&1 antes de mandar a saida normal para o log: pelo cano so passa o
   # Status-Fd.
-  apt-get -y -o DPkg::Lock::Timeout=120 -o APT::Status-Fd=3 \
+  apt-get -y "${APT_NET[@]}" -o DPkg::Lock::Timeout=120 -o APT::Status-Fd=3 \
     -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
     upgrade 3>&1 >> "$FLIPEROS_LOG" 2>&1 | update_parse_status
   rc=${PIPESTATUS[0]}

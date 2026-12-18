@@ -6747,6 +6747,78 @@ def draw_radarask(fe, ui, now):
     W.button(ui, "NO", WW // 2 + 50, py + ph - 24, fe.ov.get("sel", 0) == 1, w=88, icon="cancel")
 
 
+# Os icones chapados do aviso da rede, os do Matchmaker (mmview._retry,
+# _back, _close: o frontend nao carrega nada do online), e as cores dele.
+def _net_flat(ui, name, cx, cy, c, k):
+    leaf = pygame.Surface((16 * k, 16 * k), pygame.SRCALPHA)
+    o = 8 * k
+    if name == "retry":
+        r, w = 5 * k, 2 * k
+        pygame.draw.circle(leaf, c, (o, o), r, w)
+        pygame.draw.polygon(leaf, (0, 0, 0, 0), [(o, o), (o, 0), (o + 8 * k, 0), (o + 8 * k, o - k)])
+        tip = o + r - w // 2
+        pygame.draw.polygon(leaf, c, [(tip - 3 * k, o - k), (tip + 3 * k, o - k), (tip, o - 5 * k)])
+    elif name == "back":
+        pygame.draw.polygon(leaf, c, [(o - 6 * k, o), (o - k, o - 5 * k), (o - k, o + 5 * k)])
+        leaf.fill(c, (o - k, o - 2 * k, 7 * k, 4 * k))
+    else:
+        pygame.draw.line(leaf, c, (o - 4 * k, o - 4 * k), (o + 4 * k, o + 4 * k), 3 * k)
+        pygame.draw.line(leaf, c, (o - 4 * k, o + 4 * k), (o + 4 * k, o - 4 * k), 3 * k)
+    ui.blit(leaf, (cx - leaf.get_width() // 2, cy - leaf.get_height() // 2))
+
+
+NET_GLOBE_DIM = (0x3C, 0x6E, 0x50)
+NET_COLORS = (T.CYAN, T.PINK)
+
+
+def draw_netcheck(fe, ui, now):
+    """O aviso da rede (gui/fenet.py), o mesmo do Matchmaker sem internet:
+    conferindo, o globo aceso e CONNECTING; falhou, o globo apagado com o X, o
+    titulo grande, o motivo e os azulejos TRY AGAIN e BACK."""
+    st = fe.ov["p"].state()
+    if st["checking"]:
+        pw, ph = 200, 76
+        px, py = (WW - pw) // 2, (HH - ph) // 2
+        card(ui, (px, py, pw, ph))
+        globe_icon(ui, WW // 2, py + 22, 14, True)
+        dots = int(now * 3) % 4
+        label = "CONNECTING" + "." * dots + " " * (3 - dots)
+        W.text(ui, label, T.CYAN, (WW - W.width(label)) // 2, py + 44)
+        tiny.centered(ui, tiny.fit(st["what"], pw - 12), T.COMMENT, WW // 2, py + ph - 12)
+        return
+    w, h = 240, 190
+    x0, y0 = (WW - w) // 2, 24
+    W.block(ui, (x0, y0, w, h), T.BG_DEEP, T.PURPLE)
+    pygame.draw.rect(ui, T.PINK, (x0, y0, w, h), 1)
+    gx, gy = WW // 2, y0 + 25
+    globe_icon(ui, gx, gy, 13, False, NET_GLOBE_DIM)
+    W.block(ui, (gx + 6, gy + 3, 13, 13), T.BG_DEEP, None)
+    _net_flat(ui, "close", gx + 12, gy + 9, T.RED, 1)
+    big = W.big(st["title"], 2, [T.ORANGE, T.ORANGE, T.YELLOW])
+    shadow = W.big(st["title"], 2, [T.PURPLE])
+    bx = (WW - big.get_width()) // 2
+    ui.blit(shadow, (bx + 1, y0 + 47))
+    ui.blit(big, (bx, y0 + 46))
+    y = y0 + 70
+    for ln in st["lines"]:
+        W.text(ui, ln, T.ORANGE, (WW - W.width(ln)) // 2, y)
+        y += 12
+    y += 4
+    for ln in st["hint"]:
+        W.text(ui, ln, T.COMMENT, (WW - W.width(ln)) // 2, y)
+        y += 12
+    size, gap = 44, 10
+    tx, ty = (WW - (2 * size + gap)) // 2, y0 + h - size - 22
+    for i, name in enumerate(("retry", "back")):
+        x = tx + i * (size + gap)
+        on = st["sel"] == i
+        tile_frame(ui, (x, ty, size, size), on, now)
+        pygame.draw.rect(ui, T.PINK if on else T.LINE, (x, ty, size, size), 2 if on else 1)
+        _net_flat(ui, name, x + size // 2, ty + size // 2, NET_COLORS[i] if on else T.COMMENT, 2)
+    label = st["choices"][st["sel"]]
+    W.text(ui, label, T.YELLOW, (WW - W.width(label)) // 2, ty + size + 6)
+
+
 def draw_onlinepick(fe, ui, now):
     """O ONLINE num jogo com placar versus: PARTY (as luvas, quem chegar) ou
     DUEL (o FT, nas setas de cima e de baixo; 0 e o jogo livre). Os dois
@@ -7584,6 +7656,8 @@ def draw_top(fe, back, now, t):
             draw_radarask(fe, top, t)
         elif o == "onlinepick":
             draw_onlinepick(fe, top, t)
+        elif o == "netcheck":
+            draw_netcheck(fe, top, t)
         elif o == "delete":
             draw_delete(fe, top, t)
         elif o == "emuask":

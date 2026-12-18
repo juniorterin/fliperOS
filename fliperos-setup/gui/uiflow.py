@@ -28,6 +28,7 @@ BORROW = (
     "media_list", "media_act", "media_play", "media_rip", "none_ov", "boot_leave", "media_tick",
     "unpack_start", "core_start", "emulator_start", "chihiro_start", "recomp_start", "wine_start", "fetch_start",
     "unpack_tick", "launch_pending", "storage_tick", "storage_act",
+    "net_prompt", "net_close", "netcheck_tick", "netcheck_act",
 )
 # As teclas que vao para a tela aberta (o resto nao faz nada nela).
 KEYS = ("up", "down", "left", "right", "b1", "b2")
@@ -416,6 +417,8 @@ class Flow:
             self.storage_act(a)
         elif o == "confirm":
             self.confirm_act(a)
+        elif o == "netcheck":
+            self.netcheck_act(a)
 
     def tick(self, now):
         """A cada volta do laco do backend: a rede, o disco lido, a barra que
@@ -425,6 +428,7 @@ class Flow:
         self.link_tick(now)
         self.media_tick(now)
         self.unpack_tick()
+        self.netcheck_tick()
         if not self.overlay and self.be.ready and not self.commercial:
             self.storage_tick(now)
         self.push()
@@ -549,6 +553,15 @@ class Flow:
         elif o == "confirm":
             # (os campos do storage: um tema que desenha a pergunta do disco desenha esta)
             s.update(stage="ask", sel=ov["sel"], title=ov["title"], lines=ov["lines"], buttons=["YES", "NO"])
+        elif o == "netcheck":
+            # O aviso da rede (gui/fenet.py): conferindo, ou falhou com TRY AGAIN / BACK.
+            st = ov["p"].state()
+            if st["checking"]:
+                s.update(checking=True, what=st["what"], title="CONNECTING", lines=[st["what"]], buttons=["b2:BACK"])
+            else:
+                s.update(checking=False, what=st["what"], net=st["kind"], sel=st["sel"], title=st["title"],
+                         text=st["lines"], hint=st["hint"], choices=st["choices"], lines=st["lines"] + st["hint"],
+                         buttons=["b1:" + st["choices"][st["sel"]], "b2:BACK"])
         else:
             return None
         return s

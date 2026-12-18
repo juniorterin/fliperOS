@@ -166,7 +166,7 @@ update() {
   say 10 "Downloading CPS-2 Recomp $version"
   part=$app/.download.part extract=$app/.extract.part
   rm -rf -- "$part" "$extract"
-  curl -fsSL -m 1800 -H 'User-Agent: fliperos-cps2recomp' -o "$part" "$url" &
+  curl -fsSL --connect-timeout 20 --speed-limit 1024 --speed-time 60 -m 1800 -H 'User-Agent: fliperos-cps2recomp' -o "$part" "$url" &
   pid=$!
   while kill -0 "$pid" 2> /dev/null; do
     sleep 1

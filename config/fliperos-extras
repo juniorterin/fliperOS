@@ -210,7 +210,7 @@ install_heroic() {
   local deb
   deb=$(mktemp /tmp/heroic.XXXXXX.deb) || fail "no space in /tmp"
   say 3 "Downloading Heroic $HEROIC_VERSION"
-  if ! curl -sSfL --retry 3 --max-time 900 -o "$deb" "$HEROIC_URL" >&2; then
+  if ! curl -sSfL --connect-timeout 20 --speed-limit 1024 --speed-time 60 --retry 3 --max-time 900 -o "$deb" "$HEROIC_URL" >&2; then
     rm -f "$deb"
     fail "the download failed (no network?)"
   fi

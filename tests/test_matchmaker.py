@@ -2306,6 +2306,11 @@ class ProgramTests(unittest.TestCase):
         run, feradar, onlinebar = self.radar_env()
         self.addCleanup(setattr, feradar, "has_network", feradar.has_network)
         feradar.has_network = lambda: True
+        import fenet
+        from unittest import mock
+        quiet = mock.patch.object(fenet, "Check", lambda *a, **k: types.SimpleNamespace(result=lambda: None))
+        quiet.start()                   # (a conferencia nao sai para a rede no teste)
+        self.addCleanup(quiet.stop)
         fe = self.frontend()
         started = []
         fe.radar_start = lambda: started.append(1)
@@ -2316,9 +2321,29 @@ class ProgramTests(unittest.TestCase):
         fe.act("right")
         fe.act("left")
         fe.act("b1")
+        # SIM: a internet e o servidor conferidos antes (gui/fenet.py), como o
+        # Matchmaker ao abrir; so com eles o SONAR liga.
+        self.assertEqual(fe.overlay, "netcheck")
+        self.assertEqual(started, [])
+        fe.ov["p"].check = types.SimpleNamespace(result=lambda: "ok")
+        fe.netcheck_tick()
         self.assertIsNone(fe.overlay)
         self.assertIs(fe.radar_cfg, True)
         self.assertEqual(started, [1])
+        # Sem eles: TRY AGAIN / BACK; BACK deixa o SONAR desligado.
+        fe.radar_set(False)
+        fe.radar_answer(True)
+        fe.ov["p"].check = types.SimpleNamespace(result=lambda: "internet")
+        fe.netcheck_tick()
+        self.assertEqual(fe.ov["p"].state()["title"], "NO INTERNET")
+        fe.draw(time.monotonic())
+        fe.act("right")
+        fe.act("b1")
+        self.assertIsNone(fe.overlay)
+        self.assertIs(fe.radar_cfg, False)
+        self.assertEqual(started, [1])
+        self.assertIsInstance(fenet.TIMEOUT, float)
+        fe.radar_set(True)
         self.assertIs(read_json(self.fe_config)["radar"], True)
         # O guia aberto de novo (Tab) nao pergunta; o frontend aberto de novo,
         # sim (toda vez, com a ultima resposta guardada); sem rede, nao.

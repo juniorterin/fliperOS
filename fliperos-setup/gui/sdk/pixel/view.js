@@ -5650,6 +5650,74 @@
     } else if (s.buttons && s.buttons.length) W.button(ui, s.buttons[0], cx, py + 90, true);
   }
 
+  // The network notice (gui/fenet.py, feview.draw_netcheck): checking, the lit
+  // globe and CONNECTING; failed, the Matchmaker's offline notice with TRY
+  // AGAIN and BACK. (Its flat icons are the Matchmaker's: sdk/pixel/mmview.js.)
+  const NET_CLEAR = [0, 0, 0, 0];
+  const NET_FLAT = {
+    retry(leaf, c, k) {
+      const o = 8 * k, r = 5 * k, w = 2 * k;
+      D.circle(leaf, c, [o, o], r, w);
+      D.polygon(leaf, NET_CLEAR, [[o, o], [o, 0], [o + 8 * k, 0], [o + 8 * k, o - k]]);
+      const tip = o + r - Math.floor(w / 2);
+      D.polygon(leaf, c, [[tip - 3 * k, o - k], [tip + 3 * k, o - k], [tip, o - 5 * k]]);
+    },
+    back(leaf, c, k) {
+      const o = 8 * k;
+      D.polygon(leaf, c, [[o - 6 * k, o], [o - k, o - 5 * k], [o - k, o + 5 * k]]);
+      leaf.fill(c, [o - k, o - 2 * k, 7 * k, 4 * k]);
+    },
+    close(leaf, c, k) {
+      const o = 8 * k;
+      D.line(leaf, c, [o - 4 * k, o - 4 * k], [o + 4 * k, o + 4 * k], 3 * k);
+      D.line(leaf, c, [o - 4 * k, o + 4 * k], [o + 4 * k, o - 4 * k], 3 * k);
+    },
+  };
+  function net_flat(ui, name, cx, cy, color, scale) {
+    const leaf = new Surface(16 * scale, 16 * scale);
+    NET_FLAT[name](leaf, color, scale);
+    ui.blit(leaf, [cx - Math.floor(leaf.w / 2), cy - Math.floor(leaf.h / 2)]);
+  }
+  const NET_GLOBE_DIM = [0x3C, 0x6E, 0x50];
+  const NET_COLORS = [T.CYAN, T.PINK];
+  function draw_netcheck(fe, ui, now, s) {
+    const cx = WW() >> 1;
+    const textc = (ln, color, y) => W.text(ui, ln, color, (WW() - W.width(ln)) >> 1, y);
+    if (s.checking) {
+      const pw = 200, ph = 76, px = (WW() - pw) >> 1, py = (HH() - ph) >> 1;
+      card(ui, [px, py, pw, ph]);
+      globe_icon(ui, cx, py + 22, 14, true);
+      const dots = ipmod(now * 3, 4);
+      textc("CONNECTING" + ".".repeat(dots) + " ".repeat(3 - dots), T.CYAN, py + 44);
+      tiny.centered(ui, tiny.fit(s.what || "", pw - 12), T.COMMENT, cx, py + ph - 12);
+      return;
+    }
+    const w = 240, h = 190, x0 = (WW() - w) >> 1, y0 = 24;
+    W.block(ui, [x0, y0, w, h], T.BG_DEEP, T.PURPLE);
+    D.rect(ui, T.PINK, [x0, y0, w, h], 1);
+    const gy = y0 + 25;
+    globe_icon(ui, cx, gy, 13, false, NET_GLOBE_DIM);
+    W.block(ui, [cx + 6, gy + 3, 13, 13], T.BG_DEEP, null);
+    net_flat(ui, "close", cx + 12, gy + 9, T.RED, 1);
+    const big = W.big(s.title, 2, [T.ORANGE, T.ORANGE, T.YELLOW]);
+    const shadow = W.big(s.title, 2, [T.PURPLE]);
+    const bx = (WW() - big.w) >> 1;
+    ui.blit(shadow, [bx + 1, y0 + 47]);
+    ui.blit(big, [bx, y0 + 46]);
+    let y = y0 + 70;
+    for (const ln of s.text || []) { textc(ln, T.ORANGE, y); y += 12; }
+    y += 4;
+    for (const ln of s.hint || []) { textc(ln, T.COMMENT, y); y += 12; }
+    const size = 44, gap = 10, tx = (WW() - (2 * size + gap)) >> 1, ty = y0 + h - size - 22;
+    ["retry", "back"].forEach((name, i) => {
+      const x = tx + i * (size + gap), on = s.sel === i;
+      tile_frame(ui, [x, ty, size, size], on, now);
+      D.rect(ui, on ? T.PINK : T.LINE, [x, ty, size, size], on ? 2 : 1);
+      net_flat(ui, name, x + (size >> 1), ty + (size >> 1), on ? NET_COLORS[i] : T.COMMENT, 2);
+    });
+    textc((s.choices || ["TRY AGAIN", "BACK"])[s.sel] || "", T.YELLOW, ty + size + 6);
+  }
+
   // The FliperOS screen open (fliperos.flow), over the dimmed screen; the
   // boot from media without a disc takes the whole screen.
   function draw_flow_screen(fe, back, now, t) {
@@ -5669,7 +5737,7 @@
     }
     const draw = { lobby: draw_lobby, transfer: draw_transfer, unpack: draw_unpack, mediaload: draw_media_load,
       mediacard: draw_media_card, medialist: draw_media_list, mediacarts: draw_media_carts, mediarip: draw_media_rip,
-      storage: draw_storage, confirm: draw_storage }[s.kind];
+      storage: draw_storage, confirm: draw_storage, netcheck: draw_netcheck }[s.kind];
     if (draw) draw(fe, top, t, s);
     back.blit(top, [0, 0]);
   }

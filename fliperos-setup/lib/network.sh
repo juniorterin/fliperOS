@@ -94,6 +94,25 @@ net_online() {
   [[ -n $(ip route show default 2> /dev/null) ]]
 }
 
+# net_reaches: a internet responde de verdade, nao so a placa conectada? Um
+# nome resolvido (o DNS) e uma conexao a um servidor de fora, cada um em ate
+# NET_TIMEOUT s: um Wi-Fi sem saida, o DNS quebrado ou uma rede lenta demais
+# dao status 1 nesse tempo, em vez de prender quem chama (o download que
+# viria depois ficaria parado). FLIPEROS_NET_REACHES=1/0 decide sem a rede
+# (os testes).
+net_reaches() {
+  local host
+  case ${FLIPEROS_NET_REACHES:-} in
+    1) return 0 ;;
+    0) return 1 ;;
+  esac
+  timeout "${NET_TIMEOUT:-6}" getent ahosts "${NET_PROBE_NAME:-github.com}" > /dev/null 2>&1 || return 1
+  for host in ${NET_PROBE_HOSTS:-1.1.1.1 8.8.8.8}; do
+    timeout "${NET_TIMEOUT:-6}" bash -c "exec 3<> /dev/tcp/$host/443" 2> /dev/null && return 0
+  done
+  return 1
+}
+
 # net_connecting: alguma placa ainda esta conectando (o cabo acabou de
 # entrar, o Wi-Fi salvo subindo depois do boot)?
 net_connecting() {

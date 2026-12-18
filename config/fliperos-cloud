@@ -61,6 +61,12 @@ RCLONE=${FLIPEROS_RCLONE:-rclone}
 HOME_DIR=${FLIPEROS_CLOUD_HOME:-$HOME}
 STATE=${FLIPEROS_CLOUD_STATE:-$HOME_DIR/.config/fliperos/cloud.conf}
 RCLONE_CONF=${RCLONE_CONFIG:-$HOME_DIR/.config/rclone/rclone.conf}
+# Os prazos da rede (os do rclone sao de minutos): conectar em 15 s e, parado
+# sem trafego, 60 s; quem espera (a barra, o "Checking the account") nao fica
+# preso com a nuvem ou o NAS fora do ar. CHECK_ARGS: a conferencia da conta,
+# que desiste logo (uma tentativa a mais).
+NET_ARGS=(--contimeout 15s --timeout 60s)
+CHECK_ARGS=("${NET_ARGS[@]}" --retries 1 --low-level-retries 2)
 LOG=${FLIPEROS_CLOUD_LOG:-/opt/fliperos/logs/cloud.log}
 REMOTE=fliperos
 ROOT_DIR=FliperOS
@@ -169,7 +175,7 @@ FOLDERS_CLI=${FLIPEROS_CLOUD_FOLDERS:-sudo -n /usr/local/bin/fliperos-setup --fo
 # pequenos), sem avisar dos links simbolicos (os saves e as nvram do
 # RetroArch apontam para ~/save e ~/nvram, que ja vao) e as estatisticas.
 COPY_ARGS=(--update --fast-list --skip-links --transfers 8 --checkers 16
-  --use-json-log --stats 1s --stats-log-level NOTICE)
+  --use-json-log --stats 1s --stats-log-level NOTICE "${NET_ARGS[@]}")
 
 # tree_build push|pull GRUPOS: o lado de ca como uma arvore so, com as pastas
 # no mesmo lugar que tem em FliperOS/ na nuvem. Cada pasta do meio (a raiz,
@@ -378,7 +384,7 @@ cmd_remote() {
   [[ ${f[user]:-} != *$'\n'* ]] || return 2
   write_remote "$kind" "$body" || return 1
   # Confere ja: a pasta FliperOS na nuvem (cria se falta).
-  if ! out=$("$RCLONE" mkdir "$REMOTE:$ROOT_DIR" 2>&1); then
+  if ! out=$("$RCLONE" mkdir "${CHECK_ARGS[@]}" "$REMOTE:$ROOT_DIR" 2>&1); then
     log "remote $kind: $out"
     write_remote "" ""
     echo "The cloud did not accept the account: $(tail -1 <<< "$out")"
@@ -588,7 +594,7 @@ google_save() {
   [[ $token == *access_token* && $token == *refresh_token* ]] || { log "google: $REPLY"; GERR="Google gave no token."; return 1; }
   write_remote drive "$(printf 'client_id = %s\nclient_secret = %s\nscope = drive.file\ntoken = %s' "$GID" "$GSECRET" "$token")" ||
     { GERR="Could not save the account."; return 1; }
-  if ! out=$("$RCLONE" mkdir "$REMOTE:$ROOT_DIR" 2>&1); then
+  if ! out=$("$RCLONE" mkdir "${CHECK_ARGS[@]}" "$REMOTE:$ROOT_DIR" 2>&1); then
     log "google: $out"
     write_remote "" ""
     GERR="Google Drive did not accept the account: $(tail -1 <<< "$out")"

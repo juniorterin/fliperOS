@@ -377,6 +377,9 @@
     medianone: { kind: "medianone", title: "NO DISC IN THE DRIVE", sub: "PUT A DISC IN, OR GO TO THE GAME LIST", cart: false, lines: ["PUT A DISC IN"], buttons: ["b2:GAME LIST"], progress: null },
     confirm: { kind: "confirm", stage: "ask", title: "DELETE THIS GAME?", sel: 1, lines: ["NEON RACER", "ITS FILES GO AWAY. THE ART STAYS."],
       buttons: ["YES", "NO"], progress: null },
+    netcheck: { kind: "netcheck", checking: false, what: "THE SONAR", net: "internet", sel: 0, title: "NO INTERNET",
+      text: ["THE SONAR", "NEEDS THE INTERNET."], hint: ["CHECK THE CABLE", "OR THE WI-FI."], choices: ["TRY AGAIN", "BACK"],
+      lines: ["THE SONAR", "NEEDS THE INTERNET.", "CHECK THE CABLE", "OR THE WI-FI."], buttons: ["b1:TRY AGAIN", "b2:BACK"], progress: null },
     storage: { kind: "storage", stage: "ask", title: "NEW DISK", sel: 0, lines: ["SAMSUNG - EXFAT - 1 TB", "USE IT FOR THE ROMS, BIOS, ART, SAVES AND DOWNLOADS OF FliperOS?", "NOTHING IS DELETED"], buttons: ["YES", "NO"], progress: null },
   };
   let flow = null;

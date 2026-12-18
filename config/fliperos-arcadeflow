@@ -217,7 +217,7 @@ fetch() {
   mkdir -p "$layouts" 2> /dev/null && [[ -w $layouts ]] || fail "$layouts is not writable"
   [[ -f $dir/layout.nut ]] && first=0
   say 0 "Downloading Arcadeflow $version from GitHub (55 MB)"
-  if ! curl -sSfL --retry 3 --max-time 1800 -o "$part" "$url" >&2; then
+  if ! curl -sSfL --connect-timeout 20 --speed-limit 1024 --speed-time 60 --retry 3 --max-time 1800 -o "$part" "$url" >&2; then
     rm -f "$part"
     fail "the download failed (no network?)"
   fi

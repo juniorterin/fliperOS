@@ -640,30 +640,41 @@ screen_network() {
 }
 
 # screen_need_internet O_QUE: antes do que precisa da internet (baixar,
-# instalar, o update). Sem conexao e com uma placa Wi-Fi, oferece conectar e,
-# conectado, volta para o que foi pedido; sem placa Wi-Fi, pede o cabo.
-# Status 1: continua sem internet.
+# instalar, o update). Conectado, confere se a internet responde mesmo
+# (net_reaches, com tempo limite); sem resposta, ou sem cabo e sem Wi-Fi, o
+# aviso com TRY AGAIN e BACK, como o Matchmaker. Sem conexao e com uma placa
+# Wi-Fi, oferece conectar e, conectado, volta para o que foi pedido.
+# Status 1: a pessoa voltou sem internet.
 screen_need_internet() {
   local what=$1 i
-  net_online && return 0
-  # O cabo recem-ligado ou o Wi-Fi salvo ainda subindo: espera um pouco.
-  if net_connecting; then
-    ui_info "$what" "Waiting for the network to connect..."
-    for ((i = 0; i < 15; i++)); do
-      sleep 1
-      net_online && return 0
-    done
-  fi
-  log_info "sem internet para: $what"
-  if [[ -z $(net_wifi_devices) ]]; then
-    ui_msg "$what" "$(ui_bad "This needs the internet, and this computer is not connected.")" "" \
-      "Plug in a network cable and try again (Setup > Network Setup shows the status)."
-    return 1
-  fi
-  ui_yesno "$what" "This needs the internet, and this computer is not connected. Connect to a Wi-Fi network now?" yes ||
-    return 1
-  screen_wifi 0 quiet
-  net_online
+  while :; do
+    # O cabo recem-ligado ou o Wi-Fi salvo ainda subindo: espera um pouco.
+    if ! net_online && net_connecting; then
+      ui_info "$what" "Waiting for the network to connect..."
+      for ((i = 0; i < 15; i++)); do
+        sleep 1
+        net_online && break
+      done
+    fi
+    if net_online; then
+      ui_info "$what" "Checking the internet..."
+      net_reaches && return 0
+      log_info "a internet nao responde para: $what"
+      ui_choice2 "$what" "Try again" "Back" "$(ui_bad "The internet does not answer.")" "" \
+        "The network is connected, but nothing outside answered in time. Check the router, or try again in a while." ||
+        return 1
+      continue
+    fi
+    log_info "sem internet para: $what"
+    if [[ -z $(net_wifi_devices) ]]; then
+      ui_choice2 "$what" "Try again" "Back" "$(ui_bad "This needs the internet, and this computer is not connected.")" "" \
+        "Plug in a network cable and try again (Setup > Network Setup shows the status)." || return 1
+      continue
+    fi
+    ui_yesno "$what" "This needs the internet, and this computer is not connected. Connect to a Wi-Fi network now?" yes ||
+      return 1
+    screen_wifi 0 quiet
+  done
 }
 
 # screen_wifi OCULTA [quiet] segue o worker_configure_wifi do gasetup: placa,

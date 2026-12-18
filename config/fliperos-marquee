@@ -195,7 +195,7 @@ fetch() {
   fi
   mkdir -p "$dir" 2> /dev/null && [[ -w $dir ]] || fail "$dir is not writable"
   say 0 "Downloading pixelweb from GitHub (alinke/pixelcade-linux-builds)"
-  if ! curl -sSfL --retry 3 --max-time 900 -o "$part" "$base_url" >&2; then
+  if ! curl -sSfL --connect-timeout 20 --speed-limit 1024 --speed-time 60 --retry 3 --max-time 900 -o "$part" "$base_url" >&2; then
     rm -f "$part"
     fail "the download failed (no network?)"
   fi
@@ -282,7 +282,7 @@ fetch_hi2txt() {
     if [[ -f $dir/hi2txt/hi2txt.$name ]] && echo "$sum  $dir/hi2txt/hi2txt.$name" | sha256sum -c --quiet - 2> /dev/null; then
       continue
     fi
-    if ! curl -sSfL --retry 3 --max-time 300 -o "$part" "$hi2txt_url/hi2txt.$name" >&2 ||
+    if ! curl -sSfL --connect-timeout 20 --speed-limit 1024 --speed-time 60 --retry 3 --max-time 300 -o "$part" "$hi2txt_url/hi2txt.$name" >&2 ||
       ! echo "$sum  $part" | sha256sum -c --quiet - >&2; then
       rm -f "$part"
       return 1
@@ -326,7 +326,7 @@ fetch_zedmd() {
   mkdir -p "$zedmd_dir" 2> /dev/null && [[ -w $zedmd_dir ]] || fail "$zedmd_dir is not writable"
   tgz="$zedmd_dir/.libdmdutil.tar.gz"
   say 60 "Downloading dmdserver $DMDUTIL_VERSION from GitHub (vpinball/libdmdutil)"
-  if ! curl -sSfL --retry 3 --max-time 900 -o "$tgz" "$zedmd_url" >&2; then
+  if ! curl -sSfL --connect-timeout 20 --speed-limit 1024 --speed-time 60 --retry 3 --max-time 900 -o "$tgz" "$zedmd_url" >&2; then
     rm -f "$tgz"
     fail "the download failed (no network?)"
   fi
@@ -413,7 +413,7 @@ fetch_doflinx() {
   mkdir -p "$doflinx_dir/config" 2> /dev/null && [[ -w $doflinx_dir ]] || fail "$doflinx_dir is not writable"
   tgz="$doflinx_dir/.doflinx.tar.gz"
   say 0 "Downloading DOFLinx from GitHub (DOFLinx/CurrentExecutable, about 230 MB)"
-  if ! curl -sSfL --retry 3 --max-time 1800 -o "$tgz" "$doflinx_url" >&2; then
+  if ! curl -sSfL --connect-timeout 20 --speed-limit 1024 --speed-time 60 --retry 3 --max-time 1800 -o "$tgz" "$doflinx_url" >&2; then
     rm -f "$tgz"
     fail "the download failed (no network?)"
   fi
@@ -428,7 +428,7 @@ fetch_doflinx() {
   say 70 "DOFLinx configuration"
   for name in DOFLinx.ini colours.ini; do
     tmp="$doflinx_dir/config/.$name.part"
-    if ! curl -sSfL --retry 3 --max-time 120 -o "$tmp" "$doflinx_cfg_url/$name" >&2; then
+    if ! curl -sSfL --connect-timeout 20 --speed-limit 1024 --speed-time 60 --retry 3 --max-time 120 -o "$tmp" "$doflinx_cfg_url/$name" >&2; then
       rm -f "$tmp"
       fail "the download of $name failed (no network?)"
     fi

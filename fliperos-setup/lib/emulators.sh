@@ -62,7 +62,7 @@ emulators_ensure() {
     image)
       pkg=fliperos-$name
       ev_step 1 "Looking for the $pkg package"
-      if apt-cache show "$pkg" > /dev/null 2>&1 || { apt-get update > /dev/null 2>&1 && apt-cache show "$pkg" > /dev/null 2>&1; }; then
+      if apt-cache show "$pkg" > /dev/null 2>&1 || { apt-get "${APT_NET[@]}" update > /dev/null 2>&1 && apt-cache show "$pkg" > /dev/null 2>&1; }; then
         update_install_package "$pkg" || return 1
       elif emulators_edge_available "$name"; then
         emulators_edge "$name" || return 1

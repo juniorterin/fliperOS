@@ -116,6 +116,12 @@ SPLASH_AFTER = 0.6
 MEDIA_FIRST = 2.0
 MM_CONFIG = os.path.join(os.path.expanduser("~"), ".config", "fliperos", "matchmaker.json")
 RADAR_FAVS_EVERY = 2.0
+# O SONAR ligado sem o servidor ha tanto tempo (s), nos menus: o aviso de
+# conexao perdida (fenet, TRY AGAIN / BACK). A reconexao sozinha do feonline
+# costuma voltar antes disso.
+RADAR_LOST_AFTER = 30.0
+# As conquistas buscadas ha tanto tempo (s) sem resposta: o aviso NO ANSWER.
+CHEEVOS_TIMEOUT = 25.0
 # O som de cada botao (Tab > Frontend options > Frontend sounds): o cursor
 # andando, entrar e voltar. O que abre uma pergunta toca o alerta.
 SOUND_OF = {"up": "move", "down": "move", "left": "move", "right": "move", "b3": "move", "b6": "move",
@@ -2036,6 +2042,8 @@ class Frontend:
             return self.emulator_ask_act(a)
         if o == "gamefail":
             return self.gamefail_act(a)
+        if o == "netcheck":
+            return self.netcheck_act(a)
         if o == "radarask":
             if a in ("left", "right", "up", "down"):
                 self.ov["sel"] ^= 1
@@ -2688,11 +2696,13 @@ class Frontend:
         self.cheevos_wait = ov
 
         def work():
+            import fenet
             try:
                 ov["list"] = self.cheevos.achievements(g)
                 ov["error"] = ov["list"] is None
-            except Exception:      # sem rede, o site fora: a tela diz
+            except Exception as e:      # sem rede, o site fora: a tela diz
                 ov["error"] = True
+                ov["net"] = isinstance(e, OSError) or fenet.network_error(str(e))
             ov["loading"] = False
 
         threading.Thread(target=work, daemon=True).start()
@@ -2706,9 +2716,14 @@ class Frontend:
         if self.overlay != "popup" or self.game() is not ov["game"]:
             self.cheevos_wait = None
             return
-        if ov["loading"]:
+        if ov["loading"] and time.monotonic() - ov["t0"] < CHEEVOS_TIMEOUT:
             return
         self.cheevos_wait = None
+        if ov["loading"] or ov.get("net"):
+            # Sem rede (ou o site sem responder): o aviso, e TRY AGAIN busca de novo.
+            self.net_prompt("THE ACHIEVEMENTS LIST", kind="timeout" if ov["loading"] else "internet",
+                            retry=self.open_cheevos)
+            return
         self.overlay, self.ov = "cheevos", ov
 
     def open_more(self):
@@ -3208,7 +3223,8 @@ class Frontend:
         """Um comando com os eventos @step/@fail na barra do centro; B cancela.
         ready(): o que o comando devia trazer esta aqui."""
         ov = {"game": g, "argv": argv, "kind": kind, "title": title,
-              "progress": (0, 100, name), "result": None, "cancel": threading.Event(), "error": ""}
+              "progress": (0, 100, name), "result": None, "cancel": threading.Event(), "error": "",
+              "again": lambda: self.fetch_start(g, argv, kind, title, name, cmd, ready, media, env)}
         if media:
             ov["back"] = (self.overlay, self.ov)
         self.overlay, self.ov = "unpack", ov
@@ -3253,6 +3269,7 @@ class Frontend:
         if self.overlay != "unpack" or self.ov.get("result") is None:
             return
         result, error, g = self.ov["result"], self.ov.get("error", ""), self.ov["game"]
+        again = self.ov.get("again")        # (o ov vira o de antes: o cartao do disco)
         self.overlay = None
         if self.ov.get("kind") == "chihiro":
             back, argv = self.ov.get("back"), self.ov["argv"]
@@ -3264,6 +3281,8 @@ class Frontend:
                 self.launch(argv, g)
             elif result == "cancel":
                 self.say("PREPARING CANCELLED", 3)
+            elif (error or "").split(" ", 1)[0] == "network":
+                self.net_prompt("THE GAME KEY", kind="internet", retry=again)
             else:
                 self.say(chihiro_failure(error), 4)
             return
@@ -3290,7 +3309,7 @@ class Frontend:
             elif result == "cancel":
                 self.say("DOWNLOAD CANCELLED", 3)
             elif "network" in error:
-                self.say("NO INTERNET: THE GAME NEEDS ITS WINE", 4)
+                self.net_prompt("WINE", kind="internet", retry=again)
             else:
                 self.say("COULD NOT DOWNLOAD THE WINE", 4)
             return
@@ -3310,12 +3329,12 @@ class Frontend:
                 self.launch(argv, g)
             elif result == "cancel":
                 self.say("DOWNLOAD CANCELLED" if core else "INSTALL CANCELLED", 3)
+            elif "network" in (error or "").lower() and "not published" not in (error or "").lower():
+                self.net_prompt("THE CORE" if core else "THE EMULATOR", kind="internet", retry=again)
             elif not core:
                 self.say(emulator_failure(error), 4)
             elif "not available" in error:
                 self.say("CORE NOT AVAILABLE", 4)
-            elif "network" in error:
-                self.say("NO NETWORK FOR THE CORE", 4)
             elif "space" in error:
                 self.say("NOT ENOUGH SPACE", 4)
             else:
@@ -4054,6 +4073,16 @@ class Frontend:
             self.sfx.play("alert")
 
     def radar_answer(self, on):
+        """SIM na pergunta, ou o Tab > SONAR: ligando, a internet e o servidor
+        conferidos antes, como o Matchmaker ao abrir (fenet); sem eles, o
+        aviso com TRY AGAIN e BACK (BACK: o SONAR fica desligado)."""
+        if on and self.RADAR and not self.shot and (self.radar is None or not self.radar.on):
+            self.net_prompt("THE SONAR", on_ok=lambda: self.radar_set(True),
+                            on_back=lambda: self.radar_set(False, quiet=True), server=True)
+            return
+        self.radar_set(on)
+
+    def radar_set(self, on, quiet=False):
         self.radar_cfg = bool(on)
         self.remember()
         if on:
@@ -4062,7 +4091,63 @@ class Frontend:
         else:
             if self.radar is not None:
                 self.radar.set_on(False)
-            self.say("SONAR OFF", 2)
+            if not quiet:
+                self.say("SONAR OFF", 2)
+
+    def radar_lost_check(self, radar, now):
+        """O SONAR ligado e sem o servidor ha RADAR_LOST_AFTER s, nos menus:
+        o aviso CONNECTION LOST (TRY AGAIN confere e reconecta ja; BACK
+        desliga). Uma vez por queda."""
+        down = radar.down_for(now)
+        if down is None:
+            self.radar_lost_told = False
+            return
+        if (down < RADAR_LOST_AFTER or getattr(self, "radar_lost_told", False) or self.overlay
+                or self.in_link_party()):
+            return
+        self.radar_lost_told = True
+        self.net_prompt("THE SONAR", on_ok=lambda: radar.reconnect(), on_back=lambda: self.radar_set(False),
+                        server=True, kind="lost")
+
+    # ── A checagem online (gui/fenet.py) ──
+    def net_prompt(self, what, on_ok=None, on_back=None, server=False, kind=None, retry=None):
+        """O aviso da rede: conferindo (a ampulheta; ok, on_ok) ou ja falhou
+        (kind). TRY AGAIN: retry(), ou uma nova conferencia; BACK: on_back().
+        O que estava aberto volta quando ele fecha."""
+        import fenet
+        back = (self.overlay, self.ov) if self.overlay and self.overlay != "netcheck" else None
+        p = fenet.Prompt(what, on_ok, on_back, server, kind, retry)
+        self.overlay, self.ov = "netcheck", {"p": p, "back": back}
+        if kind and getattr(self, "sfx", None) is not None:
+            self.sfx.play("alert")
+
+    def net_close(self):
+        back = self.ov.get("back")
+        self.overlay, self.ov = back if back else (None, {})
+
+    def netcheck_tick(self):
+        if self.overlay != "netcheck":
+            return
+        p = self.ov["p"]
+        r = p.tick()
+        if r == "fail" and getattr(self, "sfx", None) is not None:
+            self.sfx.play("alert")
+        elif r == "ok":
+            self.net_close()
+            if p.on_ok:
+                p.on_ok()
+
+    def netcheck_act(self, a):
+        p = self.ov["p"]
+        r = p.act(a)
+        if r == "back":
+            self.net_close()
+            if p.on_back:
+                p.on_back()
+        elif r == "retry":
+            self.net_close()
+            p.retry()
+        return None
 
     def radar_start(self):
         if not self.RADAR or self.shot:
@@ -4204,6 +4289,7 @@ class Frontend:
         radar.tick(now)
         if self.in_link_party():
             radar.quiet()               # numa party do link, nada de aviso do radar
+        self.radar_lost_check(radar, now)
         if radar.on != (self.radar_cfg is True):
             # Ligado ou desligado no menu da OSD: o Tab mostra o mesmo.
             self.radar_cfg = radar.on
@@ -4657,6 +4743,7 @@ class Frontend:
             self.link_tick(now)
             self.lan_tick(now)
             self.radar_tick(now)
+            self.netcheck_tick()
             self.capture_tick(now)
             # O tempo do modo comercial acabou aqui no frontend.
             paid = self.commercial and self.left() > 0

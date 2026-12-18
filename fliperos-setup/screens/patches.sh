@@ -109,11 +109,15 @@ screen_update_version() {
   local title="FliperOS version" list key value level=0 latest=0 hold="" reboot=no n state flag name text
   local choice default result ask applied
   local -a entries
-  ui_info "$title" "Reading the update list..."
-  if ! list=$(patch_versions) || [[ -z $list ]]; then
-    ui_msg "$title" "$(ui_bad "Could not read the update list.")" "Check the network and try again."
-    return 0
-  fi
+  screen_need_internet "$title" || return 0
+  # A lista vem do servidor: sem ela (a rede caiu, ou demorou demais), Try
+  # again ou Back, sem prender a tela.
+  while :; do
+    ui_info "$title" "Reading the update list..."
+    list=$(patch_versions) && [[ -n $list ]] && break
+    ui_choice2 "$title" "Try again" "Back" "$(ui_bad "Could not read the update list.")" "" \
+      "The network or the update server did not answer in time." || return 0
+  done
   entries=()
   while IFS=$'\t' read -r n state flag name; do
     if [[ $n == *=* ]]; then

@@ -15,7 +15,8 @@ import time
 
 BORROW = ("radar_answer", "radar_start", "radar_in_game", "radar_game_tick", "radar_game_end", "online_id",
           "radar_tick", "radar_spec", "game_title", "online_tile", "ft_ok", "last_ft", "play_online",
-          "open_matchmaker", "game_of", "radar_genre", "radar_wanted", "radar_capable")
+          "open_matchmaker", "game_of", "radar_genre", "radar_wanted", "radar_capable", "radar_set",
+          "radar_lost_check")
 
 
 class Sonar:
@@ -62,6 +63,15 @@ class Sonar:
     def in_link_party(self):
         flow = self.be.flow
         return flow.link_game is not None or flow.overlay in ("lobby", "transfer")
+
+    def net_prompt(self, *args, **kw):
+        """O aviso da rede (o SONAR ligando, a conexao perdida): uma tela do
+        FliperOS (gui/uiflow.py), que todo tema mostra; com outra aberta, nada."""
+        flow = self.be.flow
+        if flow.overlay:
+            return
+        flow.net_prompt(*args, **kw)
+        flow.push(force=True)
 
     def run_matchmaker(self, argv):
         self.be.run_matchmaker(argv)
