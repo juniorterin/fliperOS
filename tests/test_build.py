@@ -6901,7 +6901,7 @@ class UpdateTests(unittest.TestCase):
         cabinet = (ROOT / 'tools/cabinet-update.sh').read_text()
         self.assertLess(cabinet.index('python3 "$src/config/fliperos-update" apt-heal'),
                         cabinet.index('apt-mark manual'))
-        self.assertIn('update_heal_sources\n  ev_run apt-get update',
+        self.assertIn('update_heal_sources\n  ev_run apt-get "${APT_NET[@]}" update',
                       (ROOT / 'fliperos-setup/lib/update.sh').read_text())
         self.assertIn('"$UPDATE_TOOL" apt-heal >&2 || true', (ROOT / 'config/fliperos-extras').read_text())
         # O ensaio do patch num tmpfs dele (o /run enchia).
@@ -22145,6 +22145,8 @@ class NewEmulatorBuildTests(unittest.TestCase):
             fe = types.SimpleNamespace(overlay=None, ov={}, said=[])
             fe.say = lambda text, *a: fe.said.append(text)
             fe.launch = lambda argv, g=None, media=False: opened.append(argv)
+            prompts = []
+            fe.net_prompt = lambda what, **kw: prompts.append((what, kw.get('kind')))
             for name in ('wine_start', 'fetch_start', 'unpack_tick'):
                 setattr(fe, name, types.MethodType(getattr(fm.Frontend, name), fe))
 
@@ -22167,7 +22169,8 @@ class NewEmulatorBuildTests(unittest.TestCase):
             fe.wine_start({'Name': 'Toki'}, argv, str(cfg))
             finish()
             fe.unpack_tick()
-            self.assertEqual((opened, fe.said), ([], ['NO INTERNET: THE GAME NEEDS ITS WINE']))
+            # O aviso da rede com TRY AGAIN / BACK (fenet), como nos outros downloads.
+            self.assertEqual((opened, fe.said, prompts), ([], [], [('WINE', 'internet')]))
 
     def test_wine_staging_from_winehq_in_place_of_wine(self):
         branch = EXTRAS.split('\n    wine-staging)\n')[1].split(';;')[0]
@@ -36619,7 +36622,7 @@ class PhysicalMediaTests(unittest.TestCase):
         fe.act('b2')
         self.assertEqual((fe.overlay, fe.boot), (None, None))
         frontend = (ROOT / 'fliperos-setup/gui/fliperos-frontend').read_text()
-        self.assertIn('if self.picking and self.strip is None and now - self.pick_at >= PICK_WAIT:', frontend)
+        self.assertIn('if self.picking and self.strip is None and now - self.pick_at >= wait:', frontend)
 
     def fake_oscr(self, carts, files, firmware=True, bad_crc=False):
         """Um OSCR de mentira num pseudo-terminal, que responde como o firmware
