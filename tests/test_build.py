@@ -5305,7 +5305,10 @@ class CPS2RecompTests(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stderr)
             # O --play do launcher (os saves e a regiao dele), em tela cheia; o set do arquivo no launcher.ini, o resto fica.
             self.assertEqual(run.stdout.splitlines(), ['launcher --play sfa2 -- --fullscreen'])
-            self.assertEqual(ini.read_text(), '[launcher]\nlanguage = pt_br\n\n[game.sfa2]\nrom = %s\nrom_version = sfa2u\n'
+            # O jeito do FliperOS no launcher tambem aqui (sem o "Version X is out" quando a pessoa abrir a
+            # biblioteca depois), so o que faltava: a lingua dela fica.
+            self.assertEqual(ini.read_text(), '[launcher]\nlanguage = pt_br\nfullscreen = 1\n\n[game.sfa2]\nrom = %s\n'
+                             'rom_version = sfa2u\n\n[update]\ncheck = 0\n\n[games]\ninstalled_only = 1\npictures = cover\n'
                              % (roms / 'sfa2u.zip'))
             # Um set que dois programas leem fica com o primeiro pelo nome; o pai (num acervo merged) tambem abre.
             self.assertEqual(self.run_cps2(tmp, str(roms / 'VSAVJ.zip')).stdout.splitlines(),

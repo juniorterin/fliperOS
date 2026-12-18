@@ -517,16 +517,23 @@ print("\n".join(["--host", "--net-list", "--net-arcade", "--net-name", name]))
 EOF
 }
 
-library() {
-  local f set id ids want
+# launcher_defaults: o launcher.ini no jeito do FliperOS, so na primeira vez (o que a
+# pessoa muda nele fica): tela cheia, sem a pergunta ao GitHub a cada abertura (a copia
+# ja se atualiza pelo FliperOS, que so troca de versao quando os jogos abrem), so os
+# jogos com set na pasta (Only mine) e os flyers nos cards (Pictures > Cover) no lugar
+# dos blocos de cor. Tambem num jogo aberto direto pelo frontend (o --play passa pelo
+# launcher): sem isso, quem so abria jogos pelo frontend via o aviso "Version X is out"
+# na primeira vez que abrisse a biblioteca.
+launcher_defaults() {
   ini_set "$player/launcher.ini" launcher fullscreen 1 --if-missing
-  # O jeito do FliperOS, so na primeira vez (o que a pessoa muda nele fica): sem a
-  # pergunta ao GitHub a cada abertura (a copia ja se atualiza pelo FliperOS, que so
-  # troca de versao quando os jogos abrem), so os jogos com set na pasta (Only mine)
-  # e os flyers nos cards (Pictures > Cover) no lugar dos blocos de cor.
   ini_set "$player/launcher.ini" update check 0 --if-missing
   ini_set "$player/launcher.ini" games installed_only 1 --if-missing
   ini_set "$player/launcher.ini" games pictures cover --if-missing
+}
+
+library() {
+  local f set id ids want
+  launcher_defaults
   # Os jogos que a biblioteca pode abrir (um programa por jogo) ja no jeito do FliperOS, para
   # a tela em que eles jogam: a do modo da placa (game_watch), nao a da biblioteca.
   want=$(table_mode cps2recomp)
@@ -623,6 +630,7 @@ cd "$dir" || exit 1
 if [[ -n $id ]]; then
   # O set desse jogo e o deste arquivo; o --play o abre direto, em tela cheia.
   ini_set "$player/launcher.ini" "game.$id" rom "$rom"
+  launcher_defaults
   game_setup "$id"
   mapfile -t online < <(challengers)
   "$launcher" --play "$id" -- --fullscreen "${online[@]}"
