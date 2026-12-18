@@ -5997,13 +5997,6 @@ def draw_sounds(fe, ui, now):
     tiny.centered(ui, "B4 PLAY   B5 DEFAULT   RED BACK", T.COMMENT, px + pw // 2, py + ph - 14)
 
 
-def tiny_img(s, color):
-    """O texto pequeno numa surface (para o ticker)."""
-    surf = pygame.Surface((tiny.width(s) + 1, 7), pygame.SRCALPHA)
-    tiny.text(surf, s, color, 0, 0)
-    return surf
-
-
 def draw_sndpick(fe, ui, now):
     """O seletor de arquivos do Frontend sounds: o padrao e o mudo no alto,
     depois as pastas e os arquivos de som (so os da pasta fliperos-sounds para
