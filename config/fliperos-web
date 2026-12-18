@@ -65,7 +65,8 @@ API (JSON; tudo menos o login pede a sessao, o cookie fliperos_session):
     POST /api/mkdir {"root", "path", "name"}   POST /api/delete {"root", "path"}
     (root: roms, bios, media, nvram, save, cheats, splashscreen ou themes, as pastas de ~)
     GET  /api/themes      os temas do frontend (config/fliperos-theme), os zips
-                      recusados de ~/themes e o motor; /api/themes/preview?id=
+                      recusados de ~/themes e o motor; /api/themes/preview?id=;
+                      /api/themes/download?id= o tema como ID.fliperos-theme.zip
     POST /api/themes  {"action": "activate", "part", "id"}, {"action": "remove",
                       "id"}, {"action": "dismiss", "id": ZIP} ou {"action": "scan"}
     POST /api/themes/upload?name=NOME.fliperos-theme.zip (o corpo e o zip): instala
@@ -5750,7 +5751,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.osd_sounds_get(url)
         if url.path == "/api/zedmd-emu":
             return self.send(200, zedmd_emu_state())
-        if url.path in ("/api/themes", "/api/themes/preview"):
+        if url.path in ("/api/themes", "/api/themes/preview", "/api/themes/download"):
             return self.themes_get(url)
         if url.path == "/api/themesim/key":
             return self.send(200, {"key": sim_key()})
@@ -7060,6 +7061,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, themes_state())
             tid = (parse_qs(url.query).get("id") or [""])[0]
             man = theme_module().themes().get(tid)
+            if url.path == "/api/themes/download":
+                return self.theme_download(man)
             rel = (man or {}).get("preview")
             ctype = THEME_PREVIEW_TYPES.get(rel.rsplit(".", 1)[-1].lower()) if rel else None
             if not ctype or man.get("error"):
@@ -7071,6 +7074,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_inline(path, ctype, MEDIA_CACHE)
         except (OSError, ValueError, ImportError, SyntaxError) as exc:
             return self.send(500, {"error": str(exc)})
+
+    def theme_download(self, man):
+        """/api/themes/download?id=: o tema como ID.fliperos-theme.zip, feito na hora pelo pack do fliperos-theme numa
+        pasta temporaria que some depois do envio. O padrao (fliperos) nao: o pack o recusa, e ele ja vem em todo gabinete."""
+        if not man or man.get("error"):
+            return self.send(404, {"error": "no such theme"})
+        tmp = tempfile.mkdtemp(prefix="fliperos-theme-")
+        try:
+            mod = theme_module()
+            try:
+                out, _ = mod.pack(man["path"], tmp)
+            except mod.Bad as bad:
+                return self.send(400, {"error": bad.text("en")})
+            return self.send_file(out, man["id"] + THEME_SUFFIX)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def themes_post(self, url):
         """/api/themes: activate (part, id), remove (id) ou scan (os zips de

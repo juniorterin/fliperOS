@@ -14172,8 +14172,35 @@ console.log(JSON.stringify(names.map((n) => [cgShortZip(n, false), cgShortZip(n,
             self.assertEqual(self.call('POST', '/api/customgames/join', {'zip': zip_name})[0], 400, zip_name)
         js = (ROOT / 'config/web/customgames.js').read_text()
         for needle in ('async function cgUploadParts(set)', '"/api/customgames/join"', 'function cgPartSets(files)',
-                       'jobs.push({ name: set.zip, send: () => cgUploadParts(set) });', 'async function cgSendFile(file)'):
+                       'send: () => cgUploadParts(set) });', 'async function cgSendFile(file)'):
             self.assertIn(needle, js, needle)
+        # O quadro do envio: uma linha por arquivo, a area de soltar travada, e sair da pagina pergunta e cancela (o que ja
+        # subiu e ainda nao e pacote sai do gabinete).
+        for needle in ('async function cgUploadRun(progress, files, run)', 'await cgUploadRun(cg.el.progress, jobs.flatMap(',
+                       'if (!files.length || cgUp) return;', 'window.addEventListener("beforeunload"', 'ev.stopImmediatePropagation();',
+                       'if (cgUp) cgUp.xhr = xhr;', '"/api/delete"', 'if (cgUp) cgUp.keep(job.files);'):
+            self.assertIn(needle, js, needle)
+        self.assertIn('await cgUploadRun(rp.el.progress, jobs.flatMap(', (ROOT / 'config/web/rompacks.js').read_text())
+        # O ouvinte do hashchange do quadro vem antes do showPage do app.js (registrado depois), que ele para.
+        html = (ROOT / 'config/web/index.html').read_text()
+        self.assertLess(html.index('src="customgames.js"'), html.index('src="app.js"'))
+        # Packages: o tipo, o que fazer e o caminho em cima (#customgames/roms/upload); cada pagina e o painel de sempre
+        # com a parte dela, e os temas tem as tres paginas (usar, baixar e apagar; enviar com o quadro; o editor).
+        for needle in ('const PK_KINDS = ["roms", "pc", "themes"];', 'const PK_PAGES = ["mine", "upload", "create"];',
+                       'location.hash = "#customgames" + (kind ?', 'cg.el.panes[pane].dataset.page = page;',
+                       '"/api/themes/download?id="', 'await cgUploadRun(progress, good,', 'window.open(href, "_blank", "noopener")'):
+            self.assertIn(needle, js, needle)
+        css = (ROOT / 'config/web/setup.css').read_text()
+        self.assertIn('.cg-pane[data-page="upload"] > :not(.cg-telegram):not(.cg-upload):not(.cg-progress) { display: none; }', css)
+        ptext = (ROOT / 'config/web/setup-text.js').read_text()
+        for lang_block in ptext.split('Object.assign(TEXT.')[1:]:
+            if 'pk_root' in lang_block:
+                for key in ('pk_mine_roms', 'pk_upload_pc', 'pk_create_themes', 'pk_sub_upload_themes', 'pk_th_editor', 'up_leave_text'):
+                    self.assertIn(key + ':', lang_block, key)
+        self.assertEqual(ptext.count('pk_root:'), 2)
+        web = (ROOT / 'config/fliperos-web').read_text()
+        self.assertIn('"/api/themes/download"', web)
+        self.assertIn('out, _ = mod.pack(man["path"], tmp)', web)
         self.assertNotIn('accept: ".zip"', js)                                 # o seletor deixa escolher as partes (.001...)
         text = (ROOT / 'config/web/setup-text.js').read_text()
         for key in ('cg_parts_missing', 'cg_parts_sizes', 'cg_joining', 'cg_parts_bad'):

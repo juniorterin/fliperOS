@@ -534,6 +534,10 @@ def demo(tmp):
     env = dict(os.environ, FLIPEROS_SHADOW=os.path.join(tmp, "shadow"), FLIPEROS_WEB_STATIC=os.path.join(ROOT, "config/web"),
                FLIPEROS_WEB_GUI=os.path.join(ROOT, "fliperos-setup/gui"), FLIPEROS_HOME=home, FLIPEROS_USER="root",
                FLIPEROS_CUSTOMGAME=os.path.join(ROOT, "config/fliperos-customgame"),
+               # Os temas: a ferramenta e os do repositorio, e a pasta ~/themes da casa de exemplo.
+               FLIPEROS_THEME_TOOL=os.path.join(ROOT, "config/fliperos-theme"), FLIPEROS_THEMES=os.path.join(home, "themes"),
+               FLIPEROS_SYSTEM_THEMES=os.path.join(ROOT, "fliperos-setup/gui/themes"),
+               FLIPEROS_THEMES_CONFIG=os.path.join(home, ".config", "fliperos"),
                FLIPEROS_ROMPACK=os.path.join(ROOT, "config/fliperos-rompack"), FLIPEROS_ROMPACK_HOME=home,
                FLIPEROS_CORE_INFO=os.path.join(tmp, "info"), FLIPEROS_EMULATORS=emulators,
                FLIPEROS_GAMEMETA_TOOL=os.path.join(ROOT, "config/fliperos-gamemeta"), FLIPEROS_GAMEMETA_HOME=home,

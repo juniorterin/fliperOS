@@ -9,7 +9,9 @@
 "use strict";
 
 const cg = { root: null, info: null, packages: [], rows: [], seq: 0, el: null, busy: false, installGroup: "", tab: "games",
-  createMode: "one", createKind: "pc", createRow: null, highlight: "", shown: {}, manyBusy: false };
+  createMode: "one", createKind: "pc", createRow: null, highlight: "", shown: {}, manyBusy: false,
+  // O caminho no Packages (pkShow): o tipo (roms, pc, themes) e a pagina (mine, upload, create); loaded: o cgLoad ja leu.
+  route: { kind: "", page: "" }, loaded: false };
 // A pasta dos pacotes nos textos: onde ela esta de verdade quando e um atalho
 // para outro disco (o Setup diz, lib/folders.sh); packages_dir segue sendo o
 // caminho para achar os arquivos.
@@ -52,7 +54,13 @@ const CG_PASTE_ORDER = ["name", "platform", "folder", "run", "mode", "category",
 // Setup > Jogos > Jogos custom. Ja feita, ela so muda de caixa e le de novo.
 async function cgMount(box) {
   if (!cg.root) return customGamesPage(box);
-  if (cg.root.parentNode !== box) box.append(cg.root);
+  const moved = cg.root.parentNode !== box;
+  if (moved) box.append(cg.root);
+  // Dentro da area, o caminho (Packages > ROMs > Upload) vem do endereco: so andar nele nao le tudo de novo.
+  const before = cg.route.kind + "/" + cg.route.page;
+  pkSyncRoute();
+  if (!moved && cg.loaded && before !== cg.route.kind + "/" + cg.route.page) return pkShow();
+  pkShow();
   return cgLoad();
 }
 
@@ -67,42 +75,268 @@ async function customGamesPage(box) {
     if (CG_CREATE_KINDS.includes(localStorage.getItem(CG_CREATE_KIND))) cg.createKind = localStorage.getItem(CG_CREATE_KIND);
   } catch (e) { /* sem armazenamento */ }
   cg.el = {
-    tabs: el("nav", { class: "subtabs", role: "tablist" }),
+    crumbs: el("nav", { class: "pk-crumbs", "aria-label": t("pk_path") }),
+    stage: el("div", { class: "pk-stage" }),
     games: el("div", { class: "cg-pane" }),
     roms: el("div", { class: "cg-pane" }),
     create: el("div", { class: "cg-pane" }),
+    themes: el("div", { class: "cg-pane" }),
   };
-  cg.el.panes = { games: cg.el.games, roms: cg.el.roms, create: cg.el.create };
-  box.append(el("div", { class: "cg-head" }, el("h2", {}, t("cg_title")), el("p", { class: "lead" }, t("cg_intro")),
-    el("div", { class: "subtabs-bar cg-tabs" }, cg.el.tabs)), cg.el.games, cg.el.roms, cg.el.create);
+  cg.el.panes = { games: cg.el.games, roms: cg.el.roms, create: cg.el.create, themes: cg.el.themes };
+  box.append(el("div", { class: "cg-head" }, el("h2", {}, t("cg_title")), el("p", { class: "lead" }, t("cg_intro")), cg.el.crumbs),
+    cg.el.stage, cg.el.games, cg.el.roms, cg.el.create, cg.el.themes);
   cgDraftLoad();
   // Ate o Setup responder (o describe leva uns segundos no gabinete), o loader em
-  // cada aba: a pagina nunca fica vazia.
+  // cada pagina: ela nunca fica vazia.
   for (const pane of [cg.el.games, cg.el.create]) pane.replaceChildren(loader(t("cg_loading")));
-  cgShowTab(cg.tab);
+  pkSyncRoute();
+  pkShow();
   await cgLoad();
 }
 
-// As abas: Jogos (com quantos pacotes ha para instalar) e Criar pacote. A
-// escolhida fica no navegador.
+// cgShowTab: o painel a mostra (games, roms ou create; themes e o dos temas). Quem escolhe e o caminho do Packages (pkShow).
 function cgShowTab(tab) {
-  cg.tab = CG_TABS.includes(tab) ? tab : "games";
-  try { localStorage.setItem(CG_TAB, cg.tab); } catch (e) { /* sem armazenamento */ }
-  const waiting = (cg.packages || []).filter((p) => p.state === "new" || p.state === "update").length;
-  // ROMs: quantos pacotes de ROM ainda nao estao inteiros no gabinete.
-  const roms = typeof rp === "undefined" ? 0 : rp.packages.filter((p) => p.state === "new" || p.state === "partial").length;
-  const count = { games: waiting, roms };
-  cg.el.tabs.replaceChildren(...CG_TABS.map((k) => {
-    const label = count[k] ? t("cg_tab_" + k) + " (" + count[k] + ")" : t("cg_tab_" + k);
-    const a = el("a", { href: "#", role: "tab", class: cg.tab === k ? "on" : "", "aria-selected": String(cg.tab === k) }, label);
-    a.addEventListener("click", (ev) => { ev.preventDefault(); cgShowTab(k); });
-    return a;
-  }));
-  for (const k of CG_TABS) cg.el.panes[k].hidden = k !== cg.tab;
+  cg.tab = cg.el.panes[tab] ? tab : "games";
+  for (const k of Object.keys(cg.el.panes)) cg.el.panes[k].hidden = k !== cg.tab;
   if (cg.tab === "roms" && typeof rpRenderRoms === "function" && !cg.el.roms.dataset.built) {
     cg.el.roms.dataset.built = "1";
     rpRenderRoms(cg.el.roms);
   }
+}
+
+// ── Packages: o tipo, o que fazer nele e o caminho em cima ──
+// Primeiro o tipo (ROMs, jogos de PC, temas), depois o que fazer (os meus, enviar, criar), cada um um botao grande com o
+// icone; dentro, o caminho feito (Packages > ROMs > Upload ROMs) leva de volta a cada passo. Na area Packages o caminho
+// e o endereco (#customgames/roms/upload: o Voltar do navegador anda nele); no Setup > Jogos > Jogos custom, so a pagina.
+const PK_KINDS = ["roms", "pc", "themes"];
+const PK_PAGES = ["mine", "upload", "create"];
+const PK_ICON = { root: "px-install", roms: "px-arcade", pc: "px-customgames", themes: "px-frontend", mine: "g-grid", upload: "g-upload",
+  create: "g-plus" };
+const pkInArea = () => !!(cg.root && $("cg-area") && $("cg-area").contains(cg.root));
+
+function pkSyncRoute() {
+  if (!pkInArea()) return;
+  const parts = location.hash.slice(1).split("/");
+  const kind = parts[0] === "customgames" && PK_KINDS.includes(parts[1]) ? parts[1] : "";
+  cg.route = { kind, page: kind && PK_PAGES.includes(parts[2]) ? parts[2] : "" };
+}
+
+function pkGo(kind, page) {
+  if (pkInArea()) {
+    location.hash = "#customgames" + (kind ? "/" + kind + (page ? "/" + page : "") : "");
+    return;
+  }
+  cg.route = { kind: kind || "", page: kind && page ? page : "" };
+  pkShow();
+}
+
+// Quantos ha de cada tipo (o numero no botao): os pacotes de ROM, os de jogo de PC e os temas.
+function pkCount(kind) {
+  if (kind === "roms") return typeof rp === "undefined" ? 0 : rp.packages.length;
+  if (kind === "pc") return (cg.packages || []).length;
+  return (cg.themes && cg.themes.themes || []).length;
+}
+
+// pkShow: o caminho em cima e a pagina dele. Na mesma pagina de antes so os numeros mudam (uma pagina de criar nao e
+// refeita no meio do que a pessoa escreve).
+function pkShow() {
+  if (!cg.el) return;
+  const { kind, page } = cg.route;
+  const key = kind + "/" + page;
+  const kindName = (k) => t("pk_" + k);
+  const pageName = (k, p) => t("pk_" + p + "_" + k);
+  const steps = [{ name: t("pk_root"), icon: PK_ICON.root, go: ["", ""] }];
+  if (kind) steps.push({ name: kindName(kind), icon: PK_ICON[kind], go: [kind, ""] });
+  if (page) steps.push({ name: pageName(kind, page), icon: PK_ICON[page], go: [kind, page] });
+  cg.el.crumbs.replaceChildren(...steps.flatMap((s, i) => {
+    const last = i === steps.length - 1;
+    const item = last ? el("span", { class: "cur", "aria-current": "page" }, icon(s.icon), s.name)
+      : el("a", { href: "#" }, icon(s.icon), s.name);
+    if (!last) item.addEventListener("click", (ev) => { ev.preventDefault(); pkGo(...s.go); });
+    return i ? [icon("g-chev", "pk-sep"), item] : [item];
+  }));
+  if (!page) {
+    for (const k of Object.keys(cg.el.panes)) cg.el.panes[k].hidden = true;
+    const choices = kind
+      ? PK_PAGES.map((p) => ({ name: pageName(kind, p), icon: PK_ICON[p], sub: t("pk_sub_" + p + "_" + kind),
+        count: p === "mine" ? pkCount(kind) : 0, go: [kind, p] }))
+      : PK_KINDS.map((k) => ({ name: kindName(k), icon: PK_ICON[k], sub: t("pk_sub_" + k), count: pkCount(k), go: [k, ""] }));
+    cg.el.stage.replaceChildren(el("p", { class: "pk-q" }, kind ? t("pk_q_what").replace("%s", kindName(kind)) : t("pk_q_kind")),
+      el("div", { class: "pk-choices" }, ...choices.map((c) => {
+        const b = el("button", { type: "button", class: "pk-choice" }, el("span", { class: "pk-ico" }, icon(c.icon)),
+          el("span", { class: "pk-txt" }, el("b", {}, c.name), el("small", {}, c.sub)));
+        if (c.count) b.append(el("span", { class: "pk-count" }, String(c.count)));
+        b.append(icon("g-chev", "pk-chev"));
+        b.addEventListener("click", () => pkGo(...c.go));
+        return b;
+      })));
+    if (!kind && !cg.themes) pkThemesLoad().then(() => { if (!cg.route.kind) pkShow(); }).catch(() => {});
+    cg.shownRoute = key;
+    return;
+  }
+  // Criar: o tipo certo assim que a pagina de criar existe (o cgLoad a faz; antes dele so o loader).
+  const createKind = kind === "roms" ? "rom" : "pc";
+  if (page === "create" && kind !== "themes" && cg.el.kindBar && cg.el.create.dataset.kindShown !== createKind) {
+    cg.el.create.dataset.kindShown = createKind;
+    cgCreateKind(createKind);
+  }
+  if (cg.shownRoute === key) return;
+  cg.shownRoute = key;
+  cg.el.stage.replaceChildren();
+  if (kind === "themes") {
+    cgShowTab("themes");
+    pkThemesPage(page);
+    return;
+  }
+  if (page === "create") {
+    cgShowTab("create");
+    cg.el.create.dataset.page = "create";
+    return;
+  }
+  // Os meus e enviar: o painel de sempre, cada pagina com a parte dela (setup.css, .cg-pane[data-page]).
+  const pane = kind === "roms" ? "roms" : "games";
+  cgShowTab(pane);
+  cg.el.panes[pane].dataset.page = page;
+}
+
+// ── Os temas (config/fliperos-theme, /api/themes) ──
+
+async function pkThemesLoad() {
+  const res = await api("/api/themes");
+  const data = await res.json().catch(() => ({}));
+  cg.themes = res.ok ? data : { themes: [], broken: [], engine: "web", error: data.error || res.statusText || "?" };
+  return cg.themes;
+}
+
+function pkThemesPage(page) {
+  const box = cg.el.themes;
+  if (page === "create") {
+    // Criar: o editor de temas (o simulador, com os jogos inventados e o CSS num editor) e o guia.
+    const open = (href) => () => window.open(href, "_blank", "noopener");
+    const choice = (ico, name, sub, fn) => {
+      const b = el("button", { type: "button", class: "pk-choice" }, el("span", { class: "pk-ico" }, icon(ico)),
+        el("span", { class: "pk-txt" }, el("b", {}, name), el("small", {}, sub)), icon("g-ext", "pk-chev pk-ext"));
+      b.addEventListener("click", fn);
+      return b;
+    };
+    box.replaceChildren(el("div", { class: "pk-choices" },
+      choice("px-edit", t("pk_th_editor"), t("pk_th_editor_sub"), open("/themesim.html")),
+      choice("g-info", t("pk_th_guide"), t("pk_th_guide_sub"), open("https://github.com/juniorterin/fliperOS/wiki/Themes"))));
+    return;
+  }
+  if (page === "upload") {
+    if (!cg.el.thUpload) cg.el.thUpload = pkThemeUpload();
+    box.replaceChildren(cg.el.thUpload.upload, cg.el.thUpload.progress);
+    return;
+  }
+  box.replaceChildren(loader(t("cg_loading")));
+  pkThemesLoad().then(() => pkThemesDraw()).catch(() => {});
+}
+
+// Os temas em cartoes: a previa, a versao, as partes, a descricao; usar (todas as partes dele), baixar e apagar.
+function pkThemesDraw() {
+  const box = cg.el.themes;
+  if (cg.route.kind !== "themes" || cg.route.page !== "mine") return;
+  const data = cg.themes || {};
+  const cards = (data.themes || []).map((th) => {
+    const desc = (th.description || {})[lang] || (th.description || {}).en || "";
+    const tag = th.error ? { cls: "bad", text: t("cg_problem_1") }
+      : th.active.length ? { cls: "ok", text: t("pk_th_active") } : { cls: "new", text: t("pk_th_installed") };
+    const actions = [];
+    if (!th.error) {
+      const off = th.parts.filter((p) => !th.active.includes(p));
+      const use = el("button", { type: "button", class: "btn small cg-main" + (off.length ? "" : " ghost") },
+        icon(off.length ? "g-play" : "g-check"), off.length ? t("pk_th_use") : t("pk_th_active"));
+      use.disabled = !off.length;
+      if (off.length) use.addEventListener("click", async () => {
+        for (const p of off) {
+          const r = await api("/api/themes", { method: "POST", body: JSON.stringify({ action: "activate", part: p, id: th.id }) });
+          if (!r.ok) return toast((await r.json().catch(() => ({}))).error || r.statusText, "bad");
+        }
+        toast(t("pk_th_used").replace("%s", th.name), "ok");
+        pkThemesLoad().then(() => pkThemesDraw()).catch(() => {});
+      });
+      actions.push(use);
+      if (th.id !== "fliperos") {
+        actions.push(cgIconButton("g-download", t("cg_download") + ": " + th.name, () => {
+          location.href = "/api/themes/download?id=" + encodeURIComponent(th.id);
+        }));
+      }
+    }
+    if (th.origin !== "system") {
+      actions.push(cgIconButton("px-remove", t("th_delete").replace("%s", th.name), async () => {
+        if (!(await ask({ title: th.name, text: t("th_delete_ask").replace("%s", th.name), yes: t("fe_delete"), danger: true }))) return;
+        const r = await api("/api/themes", { method: "POST", body: JSON.stringify({ action: "remove", id: th.id }) });
+        if (!r.ok) return toast((await r.json().catch(() => ({}))).error || r.statusText, "bad");
+        toast(t("th_deleted").replace("%s", th.name), "ok");
+        pkThemesLoad().then(() => pkThemesDraw()).catch(() => {});
+      }));
+    }
+    const card = cgCard({ name: th.name, file: th.id, snap: th.preview ? "/api/themes/preview?id=" + encodeURIComponent(th.id) : "", tag,
+      problems: th.error ? [(lang === "pt" && th.text_pt) || th.text || th.error] : [] }, actions);
+    const facts = card.querySelector(".cg-cfacts");
+    if (facts && !th.error) {
+      if (th.version) facts.append(el("span", { class: "tag on" }, "v" + th.version));
+      for (const p of th.parts) facts.append(el("span", { class: "tag" + (th.active.includes(p) ? " on" : "") }, t("th_part_" + p)));
+      if (th.vertical) facts.append(el("span", { class: "tag" }, t("pk_th_vertical")));
+    }
+    const body = card.querySelector(".cg-cbody");
+    if (body && !th.error) body.append(el("div", { class: "cg-ccat" }, [th.author, desc].filter(Boolean).join(" · ")));
+    return card;
+  });
+  const parts = [];
+  if (data.error) parts.push(el("p", { class: "error" }, data.error));
+  if (data.engine !== "web") parts.push(el("p", { class: "pk-note" }, icon("px-alert"), t("pk_th_engine_off")));
+  parts.push(el("p", { class: "dim cg-folder" }, t("pk_th_folder")), el("div", { class: "cg-cards" }, ...cards));
+  for (const z of data.broken || []) {
+    const dismiss = cgIconButton("g-close", t("th_dismiss").replace("%s", z.zip), async () => {
+      const r = await api("/api/themes", { method: "POST", body: JSON.stringify({ action: "dismiss", id: z.zip }) });
+      if (!r.ok) toast((await r.json().catch(() => ({}))).error || r.statusText, "bad");
+      pkThemesLoad().then(() => pkThemesDraw()).catch(() => {});
+    });
+    parts.push(el("p", { class: "pk-note bad" }, el("b", {}, z.zip), " ",
+      z.text === "waiting" ? t("th_waiting") : t("th_zip_bad").replace("%s", (lang === "pt" && z.text_pt) || z.text || "?"), dismiss));
+  }
+  box.replaceChildren(...parts);
+}
+
+// Enviar temas: a area de soltar e o quadro do envio; cada zip se instala ao chegar (/api/themes/upload).
+function pkThemeUpload() {
+  const input = el("input", { type: "file", multiple: "", hidden: "", accept: ".zip,application/zip" });
+  const drop = el("div", { class: "cg-drop", tabindex: "0", role: "button" },
+    icon("g-upload"), el("strong", {}, t("pk_th_drop_title")), el("span", { class: "dim" }, t("pk_th_drop_sub")));
+  const progress = el("div", { class: "cg-progress" });
+  const send = async (files) => {
+    if (cgUp || !files.length) return;
+    const good = files.filter((f) => f.name.toLowerCase().endsWith(".fliperos-theme.zip") && f.size <= 300 * 1024 * 1024);
+    if (good.length < files.length) toast(t("th_only_zip"), "bad");
+    await cgUploadRun(progress, good, async () => {
+      for (const f of good) {
+        if (cgUp && cgUp.cancelled) break;
+        cgUp.begin(f);
+        const res = await cgPostFile("/api/themes/upload?name=" + encodeURIComponent(f.name), f, (frac) => cgUp.progress(f, frac), true);
+        const ok = res.status === 200;
+        cgUp.end(f, ok);
+        if (ok) {
+          cgUp.keep([f]);
+          toast(t("th_installed").replace("%s", res.data.installed.name + " " + (res.data.installed.version || "")), "ok");
+        } else if (!cgUp.cancelled) toast(f.name + ": " + ((res.data && res.data.error) || res.status || "network error"), "bad");
+      }
+    });
+    cg.themes = null;
+  };
+  input.addEventListener("change", () => { const files = [...input.files]; input.value = ""; send(files).catch(() => {}); });
+  drop.addEventListener("click", () => input.click());
+  drop.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); input.click(); } });
+  drop.addEventListener("dragover", (ev) => { ev.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (ev) => {
+    ev.preventDefault();
+    drop.classList.remove("over");
+    send([...(ev.dataTransfer ? ev.dataTransfer.files : [])]).catch(() => {});
+  });
+  const upload = el("div", { class: "cg-upload" }, drop, el("div", { class: "cg-uopts" }, el("span", { class: "dim cg-uhint" }, t("pk_th_upload_hint"))), input);
+  return { upload, progress };
 }
 
 // A estrutura do pacote, sempre a mesma: JOGO.fliperos-customgame.zip com
@@ -167,7 +401,8 @@ async function cgLoad() {
   if (!cg.installGroup || !cgGroups().includes(cg.installGroup)) cg.installGroup = info.last_group || cgGroups()[0] || "";
   cgRenderGames();
   cgRenderCreate();
-  cgShowTab(cg.tab);
+  cg.loaded = true;
+  pkShow();
   if (typeof rpLoad === "function") rpLoad().catch(() => {});
 }
 
@@ -1109,7 +1344,8 @@ async function cgDeletePackage(p, sure) {
 // instalado com esse pacote se atualiza no grupo dele). Um pacote que nao serve
 // fica na lista com os problemas.
 async function cgUploadFiles(files) {
-  if (!files.length) return;
+  // Um envio por vez: a area de soltar fica travada enquanto o quadro do envio esta na tela.
+  if (!files.length || cgUp) return;
   if (!cg.installGroup) {
     // Sem nenhum grupo ainda: o primeiro nasce aqui.
     const name = await cgNewGroup();
@@ -1120,27 +1356,33 @@ async function cgUploadFiles(files) {
   // Os zips, e as partes de cada pacote dividido (.zip.001, .002...: o que o painel faz de um pacote maior que o arquivo do plano
   // gratuito do Telegram) como um envio so: todas sobem e o gabinete as junta no zip.
   const sets = cgPartSets(files);
-  const jobs = files.filter((file) => !CG_PART_RE.test(file.name)).map((file) => ({ name: file.name, send: () => cgUploadZip(file) }));
+  const jobs = files.filter((file) => !CG_PART_RE.test(file.name))
+    .map((file) => ({ name: file.name, files: [file], send: () => cgUploadZip(file) }));
   for (const set of sets.values()) {
     if (set.problems.length) {
       toast(t("cg_parts_bad").replace("%s", set.zip).replace("%s", set.problems.join("; ")), "bad");
       continue;
     }
-    jobs.push({ name: set.zip, send: () => cgUploadParts(set) });
+    jobs.push({ name: set.zip, files: [...set.parts.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]), send: () => cgUploadParts(set) });
   }
-  for (const job of jobs) {
-    if (!(await job.send())) continue;
-    const res = await api("/api/customgames/packages");
-    cg.packages = res.ok ? ((await res.json().catch(() => ({}))).packages || []) : cg.packages;
-    const p = cg.packages.find((x) => x.file === job.name);
-    if (!p) continue;
-    if (p.state === "bad") {
-      toast(job.name + ": " + cgProblems(p).join(" "), "bad");
-      continue;
+  // Todos os arquivos no quadro do envio (cgUploadRun), um pacote depois do outro; cancelado, o resto nao sobe.
+  await cgUploadRun(cg.el.progress, jobs.flatMap((job) => job.files), async () => {
+    for (const job of jobs) {
+      if (cgUp && cgUp.cancelled) break;
+      if (!(await job.send())) continue;
+      if (cgUp) cgUp.keep(job.files);
+      const res = await api("/api/customgames/packages");
+      cg.packages = res.ok ? ((await res.json().catch(() => ({}))).packages || []) : cg.packages;
+      const p = cg.packages.find((x) => x.file === job.name);
+      if (!p) continue;
+      if (p.state === "bad") {
+        toast(job.name + ": " + cgProblems(p).join(" "), "bad");
+        continue;
+      }
+      // O mesmo pacote ja instalado (o zip trocado): o jogo e atualizado onde ele esta.
+      await cgInstallPackage(p, p.group || cg.installGroup);
     }
-    // O mesmo pacote ja instalado (o zip trocado): o jogo e atualizado onde ele esta.
-    await cgInstallPackage(p, p.group || cg.installGroup);
-  }
+  });
   cgLoad().catch(() => {});
 }
 
@@ -1206,6 +1448,7 @@ async function cgUploadZip(file) {
   if (!file.name.toLowerCase().endsWith(CG_SUFFIX)) {
     const stem = file.name.replace(/\.zip$/i, "").replace(/\.fliperos-customgame$/i, "") || t("cg_game_word");
     toast(t("cg_zip_name").replace("%s", file.name).replace("%s", stem + CG_SUFFIX), "bad");
+    if (cgUp) cgUp.end(file, false);
     return false;
   }
   return cgSendFile(file);
@@ -1213,16 +1456,19 @@ async function cgUploadZip(file) {
 
 // cgSendFile: um arquivo para a pasta dos pacotes, com a barra de envio (o zip, ou uma parte dele).
 async function cgSendFile(file) {
-  const prog = cgProgress(t("cg_uploading").replace("%s", file.name));
-  prog.set(0, "0%");
+  const up = cgUp;
+  if (up && up.cancelled) return false;
+  // Com o quadro do envio, a linha do arquivo e a dele; sem ele (um envio de fora do quadro), a barra de sempre.
+  const prog = up ? null : cgProgress(t("cg_uploading").replace("%s", file.name));
+  if (up) up.begin(file); else prog.set(0, "0%");
   const status = await cgPostFile("/api/upload?root=roms&path=custom-packages&name=" + encodeURIComponent(file.name) +
-    "&overwrite=1", file, (frac) => prog.set(frac * 100, Math.round(frac * 100) + "%"));
+    "&overwrite=1", file, (frac) => (up ? up.progress(file, frac) : prog.set(frac * 100, Math.round(frac * 100) + "%")));
   if (status !== 200) {
-    prog.end(false, String(status || "network error"));
-    toast(file.name + ": " + (status || "network error"), "bad");
+    if (up) up.end(file, false); else prog.end(false, String(status || "network error"));
+    if (!(up && up.cancelled)) toast(file.name + ": " + (status || "network error"), "bad");
     return false;
   }
-  prog.end(true, t("cg_zip_sent").replace("%s", file.name));
+  if (up) up.end(file, true); else prog.end(true, t("cg_zip_sent").replace("%s", file.name));
   cg.highlight = (cg.info.packages_dir || "") + "/" + file.name;
   return true;
 }
@@ -1802,6 +2048,9 @@ async function cgCreate(button) {
 function cgPostFile(url, file, onProgress, json) {
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
+    // O envio em andamento pode ser cancelado (o quadro do envio): o pedido cortado nao deixa nada no gabinete (o .part sai).
+    if (cgUp) cgUp.xhr = xhr;
+    xhr.onabort = () => resolve(json ? { status: 0, data: {} } : 0);
     xhr.open("POST", url);
     xhr.setRequestHeader("X-FliperOS", "1");
     if (onProgress) xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) onProgress(ev.loaded / ev.total); };
@@ -1814,6 +2063,159 @@ function cgPostFile(url, file, onProgress, json) {
     xhr.send(file);
   });
 }
+
+// ── O quadro do envio ──
+// Enquanto os arquivos sobem (um pacote, as partes de um dividido, varios de uma vez): a barra de blocos do Setup com o
+// total, o placar (enviado, velocidade, quanto falta, o tempo, os arquivos) e uma linha por arquivo, em cima da area de
+// soltar, que fica travada. A pagina tambem: sair dela (outra area do painel, o Voltar, fechar a aba) pergunta antes, e
+// sair cancela o envio e apaga do gabinete o que ja tinha subido dele.
+let cgUp = null;
+const UP_SEGS = 32, UP_ROW_SEGS = 20;
+const UP_COLORS = ["#ff5555", "#ffb86c", "#f1fa8c", "#50fa7b", "#8be9fd"];
+
+function upSize(bytes) {
+  if (bytes >= 1e9) return (bytes / 1e9).toFixed(bytes >= 1e11 ? 0 : 1) + " GB";
+  if (bytes >= 1e6) return (bytes / 1e6).toFixed(bytes >= 1e7 ? 0 : 1) + " MB";
+  return Math.max(0, Math.round(bytes / 1e3)) + " KB";
+}
+function upClock(seconds) {
+  if (!isFinite(seconds) || seconds < 0) return "--:--";
+  const s = Math.round(seconds), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : String(m).padStart(2, "0")) + ":" + String(s % 60).padStart(2, "0");
+}
+function upSegs(n, cls) {
+  return el("div", { class: "up-seg" + (cls ? " " + cls : "") }, ...Array.from({ length: n }, () => el("span", {})));
+}
+function upFill(bar, frac) {
+  const spans = bar.children, lit = Math.round(Math.max(0, Math.min(1, frac)) * spans.length);
+  for (let i = 0; i < spans.length; i++) {
+    spans[i].style.background = i < lit ? UP_COLORS[Math.floor(i * UP_COLORS.length / spans.length)] : "";
+  }
+}
+
+// cgUploadRun(PROGRESS, FILES, RUN): o envio dos FILES com o quadro em PROGRESS (a .cg-progress da aba; a area de soltar e
+// a .cg-upload ao lado dela). RUN faz o envio (cada cgSendFile/rpSendFile avisa o quadro). Um envio por vez.
+async function cgUploadRun(progress, files, run) {
+  if (cgUp || !files.length) return;
+  const total = files.reduce((a, f) => a + f.size, 0);
+  const rows = new Map();
+  const score = {};
+  const cell = (key) => { score[key] = el("b", {}, "–"); return el("div", {}, el("small", {}, t("up_" + key)), score[key]); };
+  const bar = upSegs(UP_SEGS);
+  const big = el("div", { class: "up-big" }, "0%");
+  const list = el("div", { class: "up-rows" }, ...files.map((file) => {
+    const r = { file, loaded: 0, state: "wait", kept: false, seg: upSegs(UP_ROW_SEGS, "small"), pct: el("span", { class: "up-p" }, "0%"),
+      chip: el("span", { class: "up-chip wait" }) };
+    r.row = el("div", { class: "up-row" }, el("span", { class: "up-f", title: file.name }, file.name), r.seg, r.pct, r.chip);
+    rows.set(file, r);
+    return r.row;
+  }));
+  const board = el("div", { class: "up-board", role: "status" },
+    el("div", { class: "up-arcade" }, bar, big, el("div", { class: "up-score" }, ...["sent", "speed", "left", "time", "files"].map(cell))),
+    list, el("div", { class: "up-banner" }, icon("px-alert"), el("span", {}, el("b", {}, t("up_stay")), " ", t("up_stay_text"))));
+  const upload = progress.parentElement && progress.parentElement.querySelector(".cg-upload");
+  const cancel = el("button", { type: "button", class: "btn small red" }, icon("g-close"), t("up_cancel"));
+  const lock = el("div", { class: "up-lock" }, icon("px-password"),
+    el("div", {}, el("b", {}, t("up_locked_title")), el("span", { class: "dim" }, t("up_locked_text").replace("%n", files.length))), cancel);
+  const start = performance.now();
+  const samples = [];
+  const up = {
+    xhr: null, cancelled: false, hash: location.hash,
+    sent() { let s = 0; for (const r of rows.values()) s += r.state === "ok" ? r.file.size : r.loaded; return s; },
+    done() { let n = 0; for (const r of rows.values()) if (r.state === "ok") n++; return n; },
+    speed() {
+      const now = performance.now();
+      while (samples.length > 2 && now - samples[0][0] > 4000) samples.shift();
+      if (samples.length < 2) return 0;
+      const [t0, s0] = samples[0], [t1, s1] = samples[samples.length - 1];
+      return t1 > t0 ? (s1 - s0) / ((t1 - t0) / 1000) : 0;
+    },
+    draw() {
+      const sent = up.sent(), speed = up.speed(), secs = (performance.now() - start) / 1000;
+      upFill(bar, total ? sent / total : 0);
+      big.textContent = Math.floor(total ? sent / total * 100 : 0) + "%";
+      score.sent.textContent = upSize(sent) + " / " + upSize(total);
+      score.speed.textContent = speed ? upSize(speed) + "/s" : "–";
+      score.left.textContent = speed ? upClock((total - sent) / speed) : "--:--";
+      score.time.textContent = upClock(secs);
+      score.files.textContent = up.done() + " / " + files.length;
+      for (const r of rows.values()) {
+        const frac = r.state === "ok" ? 1 : r.file.size ? r.loaded / r.file.size : 0;
+        upFill(r.seg, frac);
+        r.pct.textContent = Math.floor(frac * 100) + "%";
+        const label = { wait: [icon("g-recent"), t("up_state_wait")], go: [icon("g-upload"), t("up_state_go").replace("%s", speed ? upSize(speed) + "/s" : "…")],
+          ok: [icon("g-check"), t("up_state_ok")], bad: [icon("g-close"), t("up_state_bad")] }[r.state];
+        r.chip.className = "up-chip " + r.state;
+        r.chip.replaceChildren(...label);
+        r.row.classList.toggle("go", r.state === "go");
+      }
+    },
+    // Os avisos de cgSendFile/rpSendFile.
+    begin(file) { const r = rows.get(file); if (r) { r.state = "go"; r.loaded = 0; } up.draw(); },
+    progress(file, frac) {
+      const r = rows.get(file);
+      if (r) r.loaded = frac * file.size;
+      samples.push([performance.now(), up.sent()]);
+    },
+    end(file, ok) { const r = rows.get(file); if (r) r.state = ok ? "ok" : "bad"; up.draw(); },
+    // keep: o que ja subiu e esta inteiro no gabinete (o zip, ou as partes juntas nele) nao sai se o envio for cancelado.
+    keep(list) { for (const f of list) { const r = rows.get(f); if (r) r.kept = true; } },
+  };
+  // Cancelar (o botao, ou sair da pagina): o envio em andamento para e o que ja subiu deste envio, e ainda nao virou
+  // pacote, sai do gabinete (/api/delete na pasta dos pacotes).
+  up.cancel = async () => {
+    if (up.cancelled) return;
+    up.cancelled = true;
+    if (up.xhr) up.xhr.abort();
+    for (const r of rows.values()) {
+      if (r.state !== "ok" || r.kept) continue;
+      await api("/api/delete", { method: "POST", body: JSON.stringify({ root: "roms", path: "custom-packages/" + r.file.name }) }).catch(() => {});
+    }
+    toast(t("up_canceled"), "bad");
+  };
+  up.ask = () => {
+    const left = up.speed() ? upClock((total - up.sent()) / up.speed()) : "--:--";
+    return ask({ title: t("up_leave_title"), text: t("up_leave_text").replace("%a", up.done()).replace("%b", files.length)
+      .replace("%c", upSize(up.sent())).replace("%d", upSize(total)).replace("%e", left), yes: t("up_leave_yes"), no: t("up_leave_no"), danger: true });
+  };
+  cancel.addEventListener("click", async () => { if (await up.ask()) await up.cancel(); });
+  cgUp = up;
+  document.body.classList.add("up-locked");
+  if (upload) { upload.classList.add("up-locked"); upload.prepend(lock); }
+  progress.prepend(board);
+  up.draw();
+  const timer = setInterval(() => up.draw(), 500);
+  try {
+    await run();
+  } finally {
+    clearInterval(timer);
+    cgUp = null;
+    document.body.classList.remove("up-locked");
+    if (upload) { upload.classList.remove("up-locked"); lock.remove(); }
+    up.draw();
+    setTimeout(() => board.remove(), up.cancelled ? 0 : 3000);
+  }
+}
+
+// Fechar a aba ou recarregar no meio do envio: o aviso do navegador.
+window.addEventListener("beforeunload", (ev) => {
+  if (!cgUp) return;
+  ev.preventDefault();
+  ev.returnValue = "";
+});
+// Outra area do painel (um link, o Voltar): antes do showPage do app.js (este ouvinte foi registrado antes, e para os
+// outros), o endereco volta e a pergunta vem. Sair cancela o envio e entao vai.
+window.addEventListener("hashchange", (ev) => {
+  if (!cgUp || location.hash === cgUp.hash) return;
+  ev.stopImmediatePropagation();
+  const target = location.hash;
+  history.replaceState(null, "", cgUp.hash || location.pathname);
+  cgUp.ask().then(async (leave) => {
+    if (!leave || !cgUp) return;
+    await cgUp.cancel();
+    location.hash = target;
+  });
+});
 
 // ── As pastas compactadas ──
 
@@ -2610,7 +3012,7 @@ async function cgOfferInstall(made) {
   });
   if (!wanted || wanted === "+new") return;
   await cgLoad();
-  cgShowTab("games");
+  pkGo("pc", "mine");
   for (const m of made) {
     const p = (cg.packages || []).find((x) => x.file === m.file);
     if (!p || p.state === "bad") continue;

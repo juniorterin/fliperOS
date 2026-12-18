@@ -122,7 +122,7 @@ async function rpLoad() {
   }
   rp.packages = data.packages || [];
   rpDraw();
-  if (typeof cgShowTab === "function" && cg.el) cgShowTab(cg.tab);
+  if (typeof pkShow === "function" && cg.el) pkShow();
 }
 
 function rpRenderRoms(box) {
@@ -287,6 +287,8 @@ async function rpDelete(p) {
 const RP_PART_RE = /^(.+\.fliperos-([a-z0-9][a-z0-9_-]*)\.zip)\.(\d{3})$/i;
 
 async function rpUpload(files) {
+  // Um envio por vez: a area de soltar fica travada enquanto o quadro do envio esta na tela.
+  if (cgUp) return;
   const sets = new Map();
   const jobs = [];
   for (const file of files) {
@@ -305,36 +307,44 @@ async function rpUpload(files) {
       toast(t("rp_name_bad").replace("%s", file.name), "bad");
       continue;
     }
-    jobs.push({ name: file.name, send: () => rpSendFile(file) });
+    jobs.push({ name: file.name, files: [file], send: () => rpSendFile(file) });
   }
   // As mesmas conferencias das partes de um jogo de PC (cgPartProblems), antes de subir gigabytes.
   for (const set of sets.values()) {
     const problems = cgPartProblems(set);
     if (problems.length) { toast(t("cg_parts_bad").replace("%s", set.zip).replace("%s", problems.join("; ")), "bad"); continue; }
-    jobs.push({ name: set.zip, send: () => rpUploadParts(set) });
+    jobs.push({ name: set.zip, files: [...set.parts.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]), send: () => rpUploadParts(set) });
   }
-  for (const job of jobs) {
-    if (!(await job.send())) continue;
-    await rpLoad();
-    const p = rp.packages.find((x) => x.file === job.name);
-    if (!p) continue;
-    if (p.state === "bad") { toast(job.name + ": " + (p.why || ""), "bad"); continue; }
-    await rpInstall(p);
-  }
+  // Todos os arquivos no quadro do envio (cgUploadRun), um pacote depois do outro; cancelado, o resto nao sobe.
+  await cgUploadRun(rp.el.progress, jobs.flatMap((job) => job.files), async () => {
+    for (const job of jobs) {
+      if (cgUp && cgUp.cancelled) break;
+      if (!(await job.send())) continue;
+      if (cgUp) cgUp.keep(job.files);
+      await rpLoad();
+      const p = rp.packages.find((x) => x.file === job.name);
+      if (!p) continue;
+      if (p.state === "bad") { toast(job.name + ": " + (p.why || ""), "bad"); continue; }
+      await rpInstall(p);
+    }
+  });
 }
 
 // rpSendFile: um arquivo (o zip, ou uma parte dele) para a pasta dos pacotes, com a barra.
 async function rpSendFile(file) {
-  const prog = rpProgress(rp.el.progress, t("cg_uploading").replace("%s", file.name));
-  prog.set(0, "0%");
+  const up = cgUp;
+  if (up && up.cancelled) return false;
+  // Com o quadro do envio (cgUploadRun), a linha do arquivo e a dele.
+  const prog = up ? null : rpProgress(rp.el.progress, t("cg_uploading").replace("%s", file.name));
+  if (up) up.begin(file); else prog.set(0, "0%");
   const status = await cgPostFile("/api/upload?root=roms&path=custom-packages&name=" + encodeURIComponent(file.name) + "&overwrite=1",
-    file, (frac) => prog.set(frac * 100, Math.round(frac * 100) + "%"));
+    file, (frac) => (up ? up.progress(file, frac) : prog.set(frac * 100, Math.round(frac * 100) + "%")));
   if (status !== 200) {
-    prog.end(false, String(status || "network error"));
-    toast(file.name + ": " + (status || "network error"), "bad");
+    if (up) up.end(file, false); else prog.end(false, String(status || "network error"));
+    if (!(up && up.cancelled)) toast(file.name + ": " + (status || "network error"), "bad");
     return false;
   }
-  prog.end(true, t("cg_zip_sent").replace("%s", file.name));
+  if (up) up.end(file, true); else prog.end(true, t("cg_zip_sent").replace("%s", file.name));
   return true;
 }
 
