@@ -269,7 +269,7 @@ class Server:
         self.shot(name)
         self.marquee(screen)
         # Um aviso ou uma pergunta que abre: o som de alerta (Audio > Menu sounds).
-        if isinstance(screen, (self.W.Message, self.W.YesNo)):
+        if isinstance(screen, (self.W.Message, self.W.YesNo, self.W.PackageBox)):
             app.play("alert")
         if leaving:
             app.swap(leaving[0], screen, self.ctx, leaving[1])
@@ -508,6 +508,11 @@ class Server:
         if cmd == "yesno":
             screen = W.YesNo(plain(a[0]), self.lines(a[4:]), a[1], plain(a[2]).upper(), plain(a[3]).upper())
             action, value = self.ask(screen, cmd)
+            return (0 if action == "select" and value == "yes" else 1), ""
+        if cmd == "package":
+            # titulo e os campos "chave=valor" do card (ui_package).
+            fields = [tuple(plain(arg).split("=", 1)) for arg in a[1:] if "=" in arg]
+            action, value = self.ask(self.W.PackageBox(plain(a[0]), fields), cmd)
             return (0 if action == "select" and value == "yes" else 1), ""
         if cmd in ("msg", "info"):
             lines = self.lines(a[1:])

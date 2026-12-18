@@ -1893,7 +1893,59 @@ def cmd_inspect(args):
         print("differ=%d" % len(differ))
     for g in pkg.games:
         print("game=%s" % g)
+    if args.art:
+        for line in package_art(pkg, args.art):
+            print(line)
     return 0
+
+
+ART_TYPES = ("snap", "box")
+ART_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+ART_MAX = 8
+
+
+def package_art(pkg, out):
+    """O card do instalador (ui_package): logo=NOMES (os nomes do sistema, do
+    mais certo ao menos, para o logotipo do tema) e art=ARQUIVO<TAB>JOGO, a
+    imagem de ate ART_MAX jogos (a captura, senao a capa) tirada do pacote
+    para a pasta out."""
+    names = []
+    m = re.search(r"\(([^()]+)\)\s*$", pkg.cfg.get("label", ""))
+    if m:
+        names.append(m.group(1))
+    for n in sorted(pkg.files):
+        if kind_of(n) == "roms":
+            parts = n.split("/")
+            key = "/".join(parts[1:3]) if parts[1] in ("retroarch", "batocera") and len(parts) > 3 else parts[1]
+            names += [key.rsplit("/", 1)[-1]]
+            break
+    names.append(pkg.cfg.get("label", pkg.target))
+    yield "logo=" + "\x1d".join(dict.fromkeys(n for n in names if n))
+    # (tipo, nome do arquivo sem a extensao) -> o arquivo no zip.
+    found = {}
+    for n in pkg.files:
+        parts = n.split("/")
+        if len(parts) >= 4 and parts[0] == "media" and parts[1] in ART_TYPES and \
+                os.path.splitext(n)[1].lower() in ART_EXTS and pkg.files[n].file_size <= (8 << 20):
+            found.setdefault((parts[1], os.path.splitext(parts[-1])[0]), n)
+    done = 0
+    for game in pkg.games:
+        if done >= ART_MAX:
+            break
+        # "sf2 (nes)": o mesmo nome em duas pastas; a arte tem o do arquivo.
+        stems = dict.fromkeys((game, re.sub(r" \([^()]*\)$", "", game)))
+        name = next((found[(t, s)] for t in ART_TYPES for s in stems if (t, s) in found), None)
+        if not name:
+            continue
+        path = os.path.join(out, "%02d%s" % (done, os.path.splitext(name)[1].lower()))
+        try:
+            os.makedirs(out, exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(pkg.zf.read(pkg.files[name]))
+        except (OSError, zipfile.BadZipFile):
+            continue
+        done += 1
+        yield "art=%s\t%s" % (path, game.replace("\t", " "))
 
 
 def is_rompack(name):
@@ -2026,6 +2078,7 @@ def main():
     s = sub.add_parser("inspect")
     s.add_argument("zip")
     s.add_argument("--compare", action="store_true")
+    s.add_argument("--art", metavar="DIR")
     s = sub.add_parser("packages")
     s.add_argument("--text", action="store_true")
     s = sub.add_parser("install")

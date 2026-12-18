@@ -600,6 +600,52 @@ class Lock:
         os.close(self.fd)
 
 
+# O veredito (verdict) como etiqueta do card: (rotulo, cor).
+VERDICT_TAGS = {"verified": ("Verified", "green"), "flagged": ("Blocked", "red"), "revoked": ("Blocked", "red")}
+PART_NAMES = {"frontend": "Frontend", "matchmaker": "Matchmaker"}
+
+
+def card_fields(pkg, out):
+    """Os campos do card do instalador (ui_package, lib/ui.sh) de um zip de
+    tema: a previa (art=, tirada para a pasta out), o nome, a versao, o autor,
+    as partes, o tamanho, a descricao e as etiquetas (o veredito, os sons, a
+    musica, o video de abertura)."""
+    man = pkg.manifest
+    yield "kind=theme"
+    yield "color=pink"
+    yield "name=%s" % man["name"]
+    yield "system=FliperOS theme"
+    preview = man.get("preview")
+    if preview and pkg.files[preview].file_size <= (8 << 20):
+        path = os.path.join(out, "preview" + os.path.splitext(preview)[1].lower())
+        try:
+            os.makedirs(out, exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(pkg.zf.read(pkg.files[preview]))
+            yield "art=%s\t%s" % (path, man["name"])
+        except (OSError, zipfile.BadZipFile, RuntimeError):
+            pass
+    if man.get("version"):
+        yield "row=Version|%s" % man["version"]
+    if man.get("author"):
+        yield "row=By|%s" % man["author"]
+    yield "row=Parts|%s" % ", ".join(PART_NAMES.get(p, p) for p in man["parts"])
+    yield "row=Size|%s" % human(pkg.bytes)
+    about = man["description"].get("en") or next(iter(man["description"].values()), "")
+    if about:
+        yield "row=About|%s" % " ".join(about.split())
+    label, color = VERDICT_TAGS.get(verdict(pkg.path).get("state", ""), ("Not checked", "gray"))
+    yield "tag=%s|%s" % (label, color)
+    if man.get("vertical"):
+        yield "tag=Vertical|cyan"
+    if man.get("sounds"):
+        yield "tag=Sounds|yellow"
+    if man.get("music"):
+        yield "tag=Music|pink"
+    if man.get("intro"):
+        yield "tag=Intro|orange"
+
+
 def verdict(zip_path):
     """O veredito do robo do grupo sobre o zip (config/fliperos-verify: verified, unverified, offline, nocrypto, flagged,
     revoked), como dict; {} sem a ferramenta."""
@@ -1031,6 +1077,7 @@ def main(argv=None):
     s.add_argument("--message", action="store_true", help="mostra o resultado numa janela (o duplo clique no desktop)")
     s = sub.add_parser("inspect")
     s.add_argument("path")
+    s.add_argument("--card", metavar="DIR", help="os campos do card do instalador (ui_package), a previa em DIR")
     s = sub.add_parser("list")
     s.add_argument("--tsv", action="store_true",
                    help="uma linha por tema: id, nome, versao, origem, partes, ativo em, erro (o Setup)")
@@ -1092,6 +1139,11 @@ def main(argv=None):
             else:
                 pkg = Package(args.path)
                 man = pkg.manifest
+                if args.card:
+                    for line in card_fields(pkg, args.card):
+                        print(line.replace("\n", " "))
+                    pkg.close()
+                    return 0
                 pkg.close()
             emit({"ok": True, **man})
             return 0

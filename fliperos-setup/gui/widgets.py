@@ -3469,3 +3469,214 @@ def hourglass(surf, t, cx=T.SAFE_X + T.SAFE_W - 8, cy=T.HEIGHT - 20):
     angle = 0 if phase < 0.6 else (phase - 0.6) / 0.4 * 180
     img = pygame.transform.rotate(_hourglass, -angle)
     surf.blit(img, (cx - img.get_width() // 2, cy - img.get_height() // 2))
+
+
+# ── O card de um pacote (ui_package) ──
+
+LOGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "themes", "fliperos", "logos")
+_logo_names = None
+
+
+def theme_logo(names):
+    """O logotipo do sistema (o PNG branco do tema fliperos, o mesmo do frontend
+    HTML) pelo primeiro dos nomes que o indice dele conhece, ou None."""
+    global _logo_names
+    if _logo_names is None:
+        import json
+        try:
+            with open(os.path.join(LOGO_DIR, "index.json"), encoding="utf-8") as f:
+                data = json.load(f)
+            _logo_names = dict(data.get("names", {}))
+            _logo_names.update({k.replace("-", " "): v for k, v in data.get("extra", {}).items()})
+        except (OSError, ValueError):
+            _logo_names = {}
+    for name in names:
+        low = name.lower().strip()
+        for key in (low, re.sub(r"[_/-]+", " ", low), low.replace(" ", "")):
+            if key in _logo_names:
+                try:
+                    return pygame.image.load(os.path.join(LOGO_DIR, _logo_names[key])).convert_alpha()
+                except (pygame.error, OSError):
+                    return None
+    return None
+
+
+def tiny_scroll(surf, s, color, x, y, w, right=False):
+    """Um texto da letra pequena em w pixels: inteiro se cabe (encostado a
+    direita com right); senao ele corre, ida e volta, como o scroll_text."""
+    import tiny
+    full = tiny.width(s)
+    if full <= w:
+        tiny.text(surf, s, color, x + w if right else x, y, right=right)
+        return
+    img = pygame.Surface((full, 5), pygame.SRCALPHA)
+    tiny.text(img, s, color, 0, 0)
+    travel = full - w
+    t = time.monotonic() * 30 % (2 * travel + 60)
+    offset = min(travel, max(0, t - 30)) if t < travel + 30 else max(0, travel - (t - travel - 60))
+    surf.blit(img, (x, y), (round(offset), 0, w, 5))
+
+
+class PackageBox(Animated):
+    """O card de um pacote antes de instalar (ui_package): o pacote como a
+    caixa do jogo (a faixa com o logotipo do sistema, a
+    imagem do jogo na capa, o nome embaixo) e, ao lado, o nome, o sistema, os
+    numeros e as etiquetas, com INSTALL e CANCEL. Num pacote de varios jogos
+    as capas se revezam, e a de tras ja e a seguinte. fields: os pares
+    (chave, valor) de ui_package."""
+
+    COLORS = {"cyan": T.CYAN, "orange": T.ORANGE, "green": T.GREEN, "pink": T.PINK, "purple": T.PURPLE,
+              "yellow": T.YELLOW, "red": T.RED, "gray": T.COMMENT}
+    TURN = 2.5      # os segundos de cada capa
+    BOX = (34, 40, 92, 132)
+
+    def __init__(self, title, fields, yes="INSTALL", no="CANCEL"):
+        self.title = title
+        self.labels = (yes, no)
+        self.choice = 0
+        get = {}
+        self.art, self.rows, self.tags = [], [], []
+        for key, value in fields:
+            if key == "art":
+                path, _, game = value.partition("\t")
+                self.art.append((path, game))
+            elif key == "row":
+                self.rows.append(tuple((value.split("|", 1) + [""])[:2]))
+            elif key == "tag":
+                label, _, color = value.partition("|")
+                self.tags.append((label, self.COLORS.get(color, T.CYAN)))
+            else:
+                get[key] = value
+        self.name = get.get("name", "")
+        self.system = get.get("system", "")
+        self.color = self.COLORS.get(get.get("color", ""), T.CYAN)
+        self.logo_names = [n for n in get.get("logo", "").split("\x1d") if n]
+        self.gamelogo = get.get("gamelogo", "")
+        self.kind = get.get("kind", "")
+        self._img = {}
+        self._logo = False
+
+    def key(self, k):
+        if k in ("left", "right", "up", "down"):
+            self.choice ^= 1
+        elif k == "esc":
+            return ("back", None)
+        elif k == "enter":
+            return ("select", "yes" if self.choice == 0 else "no")
+        return None
+
+    def image(self, path, w, h, cover=True):
+        """A imagem do arquivo em w x h (cover: cobrindo, cortada no meio;
+        senao inteira dentro dele), ou None."""
+        key = (path, w, h, cover)
+        if key not in self._img:
+            try:
+                src = pygame.image.load(path).convert_alpha()
+            except (pygame.error, OSError):
+                self._img[key] = None
+                return None
+            iw, ih = src.get_size()
+            k = (max if cover else min)(w / iw, h / ih)
+            img = pygame.transform.smoothscale(src, (max(1, round(iw * k)), max(1, round(ih * k))))
+            if cover:
+                out = pygame.Surface((w, h), pygame.SRCALPHA)
+                out.blit(img, ((w - img.get_width()) // 2, (h - img.get_height()) // 2))
+                img = out
+            self._img[key] = img
+        return self._img[key]
+
+    def system_logo(self, w, h):
+        """O logotipo do sistema em w x h, escuro (na faixa colorida), ou None."""
+        if self._logo is False:
+            self._logo = theme_logo(self.logo_names)
+        if self._logo is None:
+            return None
+        key = ("logo", w, h)
+        if key not in self._img:
+            iw, ih = self._logo.get_size()
+            k = min(w / iw, h / ih)
+            img = pygame.transform.smoothscale(self._logo, (max(1, round(iw * k)), max(1, round(ih * k))))
+            img.fill(T.SPACE + (255,), special_flags=pygame.BLEND_RGBA_MULT)
+            self._img[key] = img
+        return self._img[key]
+
+    def draw_box(self, surf, now):
+        import tiny
+        bx, by, bw, bh = self.BOX
+        side = [(bx + bw, by), (bx + bw + 10, by + 6), (bx + bw + 10, by + bh + 4), (bx + bw, by + bh)]
+        pygame.draw.polygon(surf, T.BG_DEEP, side)
+        pygame.draw.polygon(surf, T.LINE, side, 1)
+        pygame.draw.rect(surf, (12, 12, 16), (bx, by, bw, bh))
+        # A faixa do sistema: o logotipo dele ou, sem logotipo, o nome.
+        pygame.draw.rect(surf, self.color, (bx, by, bw, 14))
+        logo = self.system_logo(bw - 10, 9)
+        if logo:
+            surf.blit(logo, (bx + (bw - logo.get_width()) // 2, by + 3))
+        else:
+            tiny_scroll(surf, self.system.upper(), T.SPACE, bx + 4, by + 5, bw - 8)
+        cw, ch = bw - 14, bh - 34
+        arts = [a for a in self.art if self.image(a[0], cw, ch)]
+        if len(arts) > 1:
+            turn = int(now / self.TURN) % len(arts)
+            surf.blit(self.image(arts[(turn + 1) % len(arts)][0], cw, ch), (bx + 10, by + 22))
+            front = self.image(arts[turn][0], cw, ch)
+            pygame.draw.rect(surf, T.FG, (bx + 3, by + 17, cw + 2, ch + 2))
+            surf.blit(front, (bx + 4, by + 18))
+            caption = "%d/%d %s" % (turn + 1, len(arts), arts[turn][1])
+        elif arts:
+            surf.blit(self.image(arts[0][0], bw - 8, ch), (bx + 4, by + 18))
+            caption = self.name
+        else:
+            # Sem imagem: o desenho do tipo de pacote no meio da capa.
+            pygame.draw.rect(surf, T.BG_DEEP, (bx + 4, by + 18, bw - 8, ch))
+            icon = T.icon({"custom": "customgames", "theme": "frontend"}.get(self.kind, "games"), 2)
+            if icon:
+                surf.blit(icon, (bx + (bw - icon.get_width()) // 2, by + 18 + (ch - icon.get_height()) // 2))
+            caption = self.name
+        # Embaixo da capa: o logotipo do jogo, quando o pacote traz um; senao o nome.
+        glogo = self.image(self.gamelogo, bw - 8, 10, cover=False) if self.gamelogo and len(arts) < 2 else None
+        if glogo:
+            surf.blit(glogo, (bx + (bw - glogo.get_width()) // 2, by + bh - 13))
+        elif tiny.width(caption.upper()) <= bw - 8:
+            tiny.centered(surf, caption, T.FG, bx + bw // 2, by + bh - 11)
+        else:
+            tiny_scroll(surf, caption.upper(), T.FG, bx + 4, by + bh - 11, bw - 8)
+        pygame.draw.rect(surf, T.LINE, (bx, by, bw, bh), 1)
+
+    def draw(self, surf, ctx):
+        import tiny
+        frame(surf, ctx, self.title, [("< >", "SELECT"), ("ENTER", "OK"), ("ESC", "BACK")])
+        now = ctx.get("now", time.monotonic()) if isinstance(ctx, dict) else time.monotonic()
+        self.draw_box(surf, now)
+        x, y, w = 164, 42, 140
+        # O nome em ate duas linhas; o que sobra corre na segunda.
+        lines = wrap(self.name, w) or [""]
+        if len(lines) > 2:
+            lines = [lines[0], " ".join(lines[1:])]
+        for line in lines:
+            scroll_text(surf, line, T.FG, x, y, w)
+            y += 11
+        tiny_scroll(surf, self.system.upper(), self.color, x, y + 1, w)
+        y += 14
+        for label, value in self.rows[:6]:
+            label = label.upper()
+            tiny.text(surf, label, T.COMMENT, x, y)
+            lw = tiny.width(label) + 6
+            tiny_scroll(surf, value.upper(), T.YELLOW, x + lw, y, w - lw, right=True)
+            pygame.draw.line(surf, T.LINE, (x, y + 7), (x + w, y + 7))
+            y += 11
+        if self.tags:
+            y += 4
+            tx = x
+            for label, color in self.tags:
+                label = label.upper()
+                cw = tiny.width(label) + 6
+                if tx + cw > x + w:
+                    tx, y = x, y + 12
+                pygame.draw.rect(surf, color, (tx, y, cw, 9))
+                tiny.text(surf, label, T.SPACE, tx + 3, y + 2)
+                tx += cw + 3
+            y += 9
+        y = min(max(y + 8, 140), footer_y() - 52)
+        button(surf, self.labels[0], x + w // 2, y, self.choice == 0, w, "ok")
+        button(surf, self.labels[1], x + w // 2, y + 24, self.choice == 1, w, "cancel")

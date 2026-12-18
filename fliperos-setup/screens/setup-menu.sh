@@ -994,7 +994,18 @@ screen_frontend_themes() {
 # screen_theme_install ZIP: um tema aberto pelo --install-package (o duplo
 # clique, um arquivo de fora de ~/themes). Status 1: nao instalou.
 screen_theme_install() {
-  local title="Install a theme" out name text
+  local title="Install a theme" out name text art rc=0
+  local -a fields
+  # O card do tema (ui_package) antes de instalar; um zip que nao e tema segue
+  # direto para a instalacao, que diz o problema.
+  art=$(mktemp -d) || art=""
+  if [[ -n $art ]] && out=$(python3 "$THEME_TOOL" inspect --card "$art" "$1" 2> /dev/null); then
+    mapfile -t fields <<< "$out"
+    name=$(card_field name "$out")
+    ui_package "$title" "Install the theme ${name:-$(basename "$1")}?" "${fields[@]}" || rc=1
+  fi
+  [[ -n $art ]] && rm -rf "$art"
+  ((rc == 0)) || return 1
   ui_info "$title" "Installing $(basename "$1")..."
   if out=$(python3 "$THEME_TOOL" install --keep "$1" 2> /dev/null); then
     name=$(python3 -c 'import json, sys; d = json.loads(sys.stdin.read()); print(d["name"], d["version"])' <<< "$out" 2> /dev/null)
@@ -1479,6 +1490,44 @@ screen_custom_package_installed() {
   esac
 }
 
+# card_field CHAVE INFO: o valor de CHAVE= nas linhas de INFO (o primeiro).
+card_field() {
+  sed -n "s/^$1=//p" <<< "$2" | head -n 1
+}
+
+# screen_custom_card ZIP GRUPO INFO TEXTO: o card do jogo (ui_package) antes de
+# instalar, com a imagem e o logotipo que o pacote traz; TEXTO e a pergunta no
+# modo texto. Status 0: instalar.
+screen_custom_card() {
+  local zip=$1 group=$2 info=$3 text=$4 art platform c rc
+  local -a fields
+  platform=$(card_field platform "$info")
+  art=$(mktemp -d) || art=""
+  [[ -n $art ]] && mapfile -t -O 0 fields < <(customgames_tool inspect --art "$art" "$zip" 2> /dev/null |
+    sed -n 's/^\(art=\|gamelogo=\)/\1/p')
+  fields+=("kind=custom" "color=orange" "name=$(card_field name "$info")" "system=${platform^} game"
+    "logo=${platform}"$'\x1d'"${platform/windows/microsoft windows}")
+  [[ -n $(card_field year "$info") ]] && fields+=("row=Year|$(card_field year "$info")")
+  [[ -n $(card_field developer "$info") ]] && fields+=("row=By|$(card_field developer "$info")")
+  [[ -n $(card_field players "$info") ]] && fields+=("row=Players|$(card_field players "$info")")
+  fields+=("row=Size|$(package_size_text "$(card_field bytes "$info")")" "row=Group|$group")
+  for c in $(card_field controls "$info" | tr ',' ' '); do
+    case $c in
+      joy8 | joy4 | joy2) fields+=("tag=Joystick|cyan") ;;
+      twin) fields+=("tag=Twin stick|cyan") ;;
+      lightgun) fields+=("tag=Light gun|orange") ;;
+      spinner) fields+=("tag=Dial|purple") ;;
+      analog) fields+=("tag=Analog|purple") ;;
+      *) fields+=("tag=$c|purple") ;;
+    esac
+  done
+  [[ -n $(card_field category "$info") ]] && fields+=("tag=$(card_field category "$info")|pink")
+  ui_package "Install games" "$text" "${fields[@]}"
+  rc=$?
+  [[ -n $art ]] && rm -rf "$art"
+  return "$rc"
+}
+
 # screen_custom_install ZIP GRUPO [noask|nopre]: confere, pergunta e instala
 # um pacote (ja existindo o jogo, pergunta se troca) e, no fim, pergunta se
 # o zip sai. Com noask, nao pergunta antes nem depois (o "instalar todos"
@@ -1503,7 +1552,8 @@ screen_custom_install() {
       return 1
     replace=replace
   elif [[ -z ${3:-} ]]; then
-    ui_yesno "$title" "Install $name (${platform^} game, $((bytes / 1048576)) MB) in $group?" yes || return 1
+    screen_custom_card "$zip" "$group" "$info" "Install $name (${platform^} game, $((bytes / 1048576)) MB) in $group?" ||
+      return 1
   fi
   run_with_progress "Adding $name" "" customgames_install "$zip" "$group" $replace
   rc=$?
@@ -1732,12 +1782,64 @@ screen_rom_packages() {
 # versao) so e trocado se a pessoa disser. No fim, se o zip da pasta dos
 # pacotes sai. Status 1: nao instalou.
 screen_rom_install() {
-  local zip=$1 title="ROMs" info ptitle label games fresh differ bytes replace="" group
+  local zip=$1 title="ROMs" info ptitle label games fresh differ bytes replace="" group art rc
   ui_info "$title" "Checking $(basename "$zip")..." > /dev/tty 2>&1 || true
-  if ! info=$(rompack_tool inspect --compare "$zip" 2>&1); then
+  # As imagens dos jogos para o card (ui_package): numa pasta que some no fim.
+  art=$(mktemp -d) || art=""
+  info=$(rompack_tool inspect --compare ${art:+--art "$art"} "$zip" 2>&1)
+  rc=$?
+  if ((rc)); then
+    [[ -n $art ]] && rm -rf "$art"
     ui_msg "$title" "$(ui_bad "$(basename "$zip") is not a FliperOS ROM package.")" "" "$info"
     return 1
   fi
+  screen_rom_install_run "$zip" "$info"
+  rc=$?
+  [[ -n $art ]] && rm -rf "$art"
+  return "$rc"
+}
+
+# package_size_text BYTES: o tamanho de um pacote no card (180 MB, 1.4 GB).
+package_size_text() {
+  awk -v b="${1:-0}" 'BEGIN { if (b >= 1e9) printf "%.1f GB\n", b / 1e9; else if (b >= 1e6) printf "%.0f MB\n", b / 1e6; else printf "%.0f KB\n", b / 1e3 }'
+}
+
+# rompack_card_fields INFO: os campos do card (ui_package) de um pacote de ROM, do
+# fliperos-rompack inspect --compare --art: o nome, o emulador, as imagens, os
+# numeros e o que vem no pacote, um por linha.
+rompack_card_fields() {
+  local info=$1 kinds k n same differ group
+  printf '%s\n' "kind=rom" "color=cyan" "name=$(sed -n 's/^title=//p' <<< "$info")" \
+    "system=$(sed -n 's/^label=//p' <<< "$info")"
+  sed -n 's/^\(logo=\|art=\)/\1/p' <<< "$info"
+  same=$(sed -n 's/^same=//p' <<< "$info")
+  differ=$(sed -n 's/^differ=//p' <<< "$info")
+  group=$(sed -n 's/^group=//p' <<< "$info")
+  printf '%s\n' "row=Games|$(sed -n 's/^games=//p' <<< "$info")" \
+    "row=Size|$(package_size_text "$(sed -n 's/^bytes=//p' <<< "$info")")" \
+    "row=New|$(sed -n 's/^new=//p' <<< "$info") files" "row=Already here|${same:-0}"
+  ((${differ:-0})) && printf '%s\n' "row=Different|$differ"
+  [[ -n $group ]] && printf '%s\n' "row=Group|$group"
+  kinds=$(sed -n 's/^kinds=//p' <<< "$info")
+  for k in ${kinds//,/ }; do
+    n=${k%%:*}
+    case $n in
+      roms) echo "tag=ROMs|cyan" ;;
+      bios) echo "tag=BIOS|purple" ;;
+      media) echo "tag=Art|pink" ;;
+      nvram) echo "tag=Memory|orange" ;;
+      save) echo "tag=Saves|green" ;;
+      cheats) echo "tag=Cheats|yellow" ;;
+      config) echo "tag=Settings|gray" ;;
+    esac
+  done
+}
+
+# screen_rom_install_run ZIP INFO: o resto do screen_rom_install, com o que o
+# inspect disse.
+screen_rom_install_run() {
+  local zip=$1 info=$2 title="ROMs" ptitle label games fresh differ bytes replace="" group
+  local -a fields
   ptitle=$(sed -n 's/^title=//p' <<< "$info")
   label=$(sed -n 's/^label=//p' <<< "$info")
   games=$(sed -n 's/^games=//p' <<< "$info")
@@ -1749,8 +1851,9 @@ screen_rom_install() {
     ui_msg "$title" "Everything in $ptitle is already on this cabinet."
     return 0
   fi
-  ui_yesno "$title" "Install $ptitle? $games games of $label: $fresh new files ($((bytes / 1048576)) MB in the package)." yes ||
-    return 1
+  mapfile -t fields < <(rompack_card_fields "$info")
+  ui_package "$title" "Install $ptitle? $games games of $label: $fresh new files ($((bytes / 1048576)) MB in the package)." \
+    "${fields[@]}" || return 1
   if ((differ)); then
     ui_yesno "$title" "$differ files of the package are already here with other contents (a save, the memory or a ROM of another version). Replace them with the ones in the package? No keeps yours." no &&
       replace=replace

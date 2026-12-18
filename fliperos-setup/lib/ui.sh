@@ -991,6 +991,22 @@ ui_yesno() {
   gum confirm --padding "0 4" --affirmative "Yes" --negative "No" "${args[@]}" "" < /dev/tty 2> /dev/tty
 }
 
+# ui_package TITULO TEXTO CAMPO...: a pergunta antes de instalar um pacote. Na
+# interface grafica e o card do pacote (a caixa do jogo, gui/widgets.py
+# PackageBox) com os CAMPOS "chave=valor": name, system (o texto embaixo do
+# nome), logo (os nomes do sistema separados por GS, para o logotipo do tema),
+# art (ARQUIVO<TAB>JOGO, um por imagem), gamelogo, row (ROTULO|VALOR) e tag
+# (ROTULO|cor). No texto, o TEXTO num sim/nao, como antes. Status 0 = instalar.
+ui_package() {
+  local title=$1 text=$2
+  shift 2
+  if ui_gui_alive; then
+    ui_gui_call package "$title" "$@"
+    return
+  fi
+  ui_yesno "$title" "$text" yes
+}
+
 # ui_choice2 TITULO SIM NAO TEXTO... pergunta com dois botoes de texto
 # proprio (Validate settings / Repeat test). Status 0 = primeiro botao.
 ui_choice2() {

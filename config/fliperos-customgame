@@ -717,10 +717,25 @@ def print_bad(path, name, problems, platform=""):
 
 def cmd_inspect(args):
     try:
-        print(Package(args.zip).summary())
+        pkg = Package(args.zip)
+        print(pkg.summary())
     except Bad as exc:
         print(str(exc), file=sys.stderr)
         return 1
+    # --art: a imagem do jogo (snap) e o logotipo dele numa pasta, para o card do
+    # instalador (ui_package): art=ARQUIVO e gamelogo=ARQUIVO.
+    if args.art:
+        for kind, key in (("snap", "art"), ("logo", "gamelogo")):
+            if kind not in pkg.extra or pkg.extra[kind][0].file_size > (16 << 20):
+                continue
+            path = os.path.join(args.art, "%s.%s" % (kind, pkg.extra[kind][1]))
+            try:
+                os.makedirs(args.art, exist_ok=True)
+                with open(path, "wb") as f:
+                    f.write(pkg.zf.read(pkg.extra[kind][0]))
+            except (OSError, zipfile.BadZipFile):
+                continue
+            print("%s=%s" % (key, path))
     return 0
 
 
@@ -2305,6 +2320,7 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("inspect")
     s.add_argument("zip")
+    s.add_argument("--art", metavar="DIR")
     sub.add_parser("pending")
     s = sub.add_parser("install")
     s.add_argument("zip")
