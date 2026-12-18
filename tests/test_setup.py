@@ -11554,6 +11554,14 @@ class SplashTests(Base):
         self.assertIn("More themes: $SPLASH_MORE_URL", (SETUP / "screens" / "splash.sh").read_text())
         self.assertIn("More themes: %s" % url, (ROOT / "config/fliperos-roms").read_text())
 
+    def test_preview_releases_the_gui_video(self):
+        # O plymouthd precisa do DRM: com a interface grafica no ar ele nao
+        # abria e embaralhava a tela dela. A previa passa pelo ui_text
+        # (suspend, plymouthd, resume).
+        screen = (SETUP / "screens" / "splash.sh").read_text()
+        self.assertIn('ui_text splash_preview "$name"', screen)
+        self.assertNotRegex(screen, r'\n\s+splash_preview "\$name"')
+
 
 def load_engine():
     """O config/fliperos-romclean como modulo (nao tem extensao .py)."""

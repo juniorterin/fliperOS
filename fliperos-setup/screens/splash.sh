@@ -47,7 +47,9 @@ screen_splash_theme() {
           continue
         fi
         ui_clear
-        splash_preview "$name" || ui_msg "$title" "$(ui_bad "The preview did not open.")" "Log: $FLIPEROS_LOG"
+        # O plymouthd precisa do video: com a interface grafica no ar ele nao
+        # abria (ela e a dona do DRM) e, ao sair, embaralhava a tela dela.
+        ui_text splash_preview "$name" || ui_msg "$title" "$(ui_bad "The preview did not open.")" "Log: $FLIPEROS_LOG"
         ui_flush_input
         ;;
       use)
