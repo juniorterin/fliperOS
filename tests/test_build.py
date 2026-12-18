@@ -9697,6 +9697,77 @@ class FrontendDataTests(unittest.TestCase):
             os.environ.pop('FLIPEROS_LISTS', None)
             os.environ.pop('SKY_FAIL', None)
 
+    def test_neo_geo_cd_disc_in_the_neo_geo_folder_is_scraped_as_neo_geo_cd(self):
+        # O .chd do Neo Geo CD na pasta do Neo Geo Launcher: arcade, ia ao Arcade Database (que nao o conhece) e,
+        # pelo Skyscraper, ao sistema do Neo Geo no ScreenScraper, onde os discos do CD nao estao. Agora e jogo
+        # de console (Platform neogeocd), procurado no sistema do CD e gravado no cache da pasta (-d).
+        import feharvest
+        fd = self.fd
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        roms = tmp / 'roms/neogeolauncher'
+        roms.mkdir(parents=True)
+        for name in ('kof98.zip', 'Samurai Shodown RPG (Japan).chd'):
+            (roms / name).write_bytes(b'x')
+        (tmp / '.skyscraper').mkdir()
+        (tmp / '.skyscraper/peas.json').write_text('{"neogeo": {}, "neogeocd": {}}')
+        calls = tmp / 'calls'
+        fake = tmp / 'Skyscraper'
+        fake.write_text('#!/usr/bin/env python3\nimport os, sys\nargs = sys.argv[1:]\n'
+                        'open(%r, "a").write(" ".join(args) + "\\n")\n'
+                        'listing = open(args[args.index("--includefrom") + 1]).read().splitlines()\n'
+                        'cache = args[args.index("-d") + 1] if "-d" in args else os.path.join('
+                        'os.environ["FLIPEROS_HOME"], ".skyscraper/cache", args[args.index("-p") + 1])\n'
+                        'os.makedirs(cache, exist_ok=True)\n'
+                        'from xml.sax.saxutils import quoteattr\n'
+                        'open(os.path.join(cache, "quickid.xml"), "w").write("<quickids>" + "".join('
+                        '"<quickid filepath=%%s timestamp=\\"1\\" id=\\"bb\\"/>" %% quoteattr(p) for p in listing) + "</quickids>")\n'
+                        'open(os.path.join(cache, "db.xml"), "w").write("<resources>'
+                        '<resource id=\\"bb\\" type=\\"releasedate\\" source=\\"screenscraper\\" timestamp=\\"1\\">'
+                        '1997</resource></resources>")\n' % str(calls))
+        fake.chmod(0o755)
+        neogeo = {'key': 'neogeolauncher', 'folder': str(roms), 'platform': 'neogeo', 'name': 'Neo Geo Launcher',
+                  'arcade': True, 'extensions': ['.zip', '.chd'], 'args': '', 'exe': ''}
+        disc = 'Samurai Shodown RPG (Japan).chd'
+
+        class Lib:
+            info = None
+            systems = [neogeo]
+            generation = 0
+
+            def games(self, system):
+                return [dict(g, _system=system) for g in fd.web.games(system)]
+
+            def forget(self, key=None):
+                pass
+
+        fe = type('Fe', (), {})()
+        fe.fd, fe.lib, fe.scraping, fe.dirty = fd, Lib(), None, set()
+        os.environ['FLIPEROS_HOME'] = str(tmp)
+        os.environ['FLIPEROS_LISTS'] = str(tmp / 'lists')
+        old = feharvest.SKYSCRAPER, feharvest.SKY_PEAS
+        try:
+            feharvest.SKYSCRAPER = str(fake)
+            feharvest.SKY_PEAS = (str(tmp / '.skyscraper/peas.json'),)
+            games = {g['file']: g for g in fd.web.games(neogeo)}
+            self.assertEqual(games[disc].get('Platform'), 'neogeocd')
+            self.assertFalse(fd.web.arcade_game(neogeo, games[disc]))
+            self.assertTrue(fd.web.arcade_game(neogeo, games['kof98.zip']))
+            h = feharvest.Harvester(fe)
+            h.lock = lambda wait: None
+            h.unlock = lambda lock: None
+            h.skyscrape()
+            call, = calls.read_text().splitlines()       # o .zip e arcade: o Arcade Database
+            self.assertIn('-p neogeocd -s screenscraper -i %s --includefrom' % roms, call)
+            self.assertIn('--addext *.chd', call)
+            self.assertIn('-d %s' % (tmp / '.skyscraper/cache/neogeo'), call)
+            games = {g['file']: g for g in fd.web.games(neogeo)}
+            self.assertEqual(games[disc].get('Year'), '1997')
+        finally:
+            feharvest.SKYSCRAPER, feharvest.SKY_PEAS = old
+            os.environ.pop('FLIPEROS_HOME', None)
+            os.environ.pop('FLIPEROS_LISTS', None)
+
     def test_logo_and_video_from_art_packs(self):
         # O logo e o video que o Arcade Database nao tem saem dos pacotes do
         # archive.org da lista do Setup, um arquivo so: solto, ou de dentro

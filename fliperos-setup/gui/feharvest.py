@@ -440,9 +440,22 @@ class Harvester:
                     f.write((aliases or "").rstrip("\n") + ("\n" if aliases else "") + extra)
             except OSError:
                 extra = ""
+        cmd = [SKYSCRAPER, "-p", platform, "-s", "screenscraper", "-i", folder,
+               "--includefrom", listing, "--flags", "unattend"]
+        # As extensoes do lote: a que o Skyscraper nao tem para a plataforma
+        # tambem entra.
+        exts = sorted({os.path.splitext(g["file"])[1].lower() for g in games} - {""})
+        if exts:
+            cmd += ["--addext", " ".join("*" + e for e in exts)]
+        # O disco do Neo Geo CD na pasta do Neo Geo (disc_platform) e procurado
+        # no sistema do CD, mas fica no cache da pasta, onde o
+        # skyscraper_import o le.
+        web = self.fd.web
+        cache = web.fbneo_platform(system, games[0]["file"]) or system.get("platform")
+        if cache and cache != platform:
+            cmd += ["-d", web.skyscraper_dir(cache)]
         try:
-            run = subprocess.run([SKYSCRAPER, "-p", platform, "-s", "screenscraper", "-i", folder,
-                                  "--includefrom", listing, "--flags", "unattend"],
+            run = subprocess.run(cmd,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                  text=True, errors="replace", timeout=SKY_TIMEOUT)
             out, ok = run.stdout or "", run.returncode == 0

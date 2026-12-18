@@ -1777,6 +1777,18 @@ def fbneo_platform(system, rel):
     return None
 
 
+# Os discos de console numa pasta de arcade: a do Neo Geo (o Neo Geo Launcher)
+# tem os sets do MAME e os discos do Neo Geo CD, que o ScreenScraper so acha
+# no sistema do CD. O mesmo que o scraper_file_platform do lib/scraper.sh.
+DISC_PLATFORMS = {"neogeo": ((".chd", ".cue", ".iso"), "neogeocd")}
+
+
+def disc_platform(system, rel):
+    """A plataforma de console do disco numa pasta de arcade, ou None."""
+    exts, platform = DISC_PLATFORMS.get(system.get("platform") or "", ((), None))
+    return platform if rel.lower().endswith(exts) else None
+
+
 def skyscraper_import(system, only=None):
     """Grava o que o cache do Skyscraper tem dos jogos da pasta (so os
     arquivos de only, se dado). (jogos com dados, arquivos novos)."""
@@ -2142,9 +2154,10 @@ def games(system, favs=frozenset()):
                         entry["Title"] = value
                 elif field in ROMLIST_FIELDS and not entry.get(field):
                     entry[field] = value
-    # Os jogos das subpastas de console do FBNeo: Platform (arcade_game).
+    # Os jogos das subpastas de console do FBNeo e os discos de console numa
+    # pasta de arcade: Platform (arcade_game).
     for entry in out:
-        platform = fbneo_platform(system, entry.get("file") or "")
+        platform = fbneo_platform(system, entry.get("file") or "") or disc_platform(system, entry.get("file") or "")
         if platform:
             entry["Platform"] = platform
     # O nome de verdade (name_games) onde o titulo ainda e o do arquivo. O do

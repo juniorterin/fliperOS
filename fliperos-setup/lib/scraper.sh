@@ -16,6 +16,8 @@
 
 ROMS_DIR=${ROMS_DIR:-/home/fliperos/roms}
 SKYSCRAPER=${SKYSCRAPER:-Skyscraper}
+# O cache do Skyscraper (uma pasta por plataforma), o do usuario que o roda.
+SKYSCRAPER_CACHE=${SKYSCRAPER_CACHE:-/home/fliperos/.skyscraper/cache}
 RA_INFO_DIR=${RA_INFO_DIR:-/opt/fliperos/retroarch/info}
 RA_CORES_DIR=${RA_CORES_DIR:-/opt/fliperos/retroarch/cores}
 ATTRACT_DIR=${ATTRACT_DIR:-/home/fliperos/.attract}
@@ -393,6 +395,17 @@ scraper_platform() {
     ps1) echo psx ;;
     dolphin) echo gc ;;
     *) return 1 ;;
+  esac
+}
+
+# scraper_file_platform PLATAFORMA ARQUIVO: a plataforma em que o
+# ScreenScraper procura o jogo. Uma pasta pode ter jogos de dois sistemas: a
+# do Neo Geo (o Neo Geo Launcher) tem os sets do MAME e os discos do Neo Geo
+# CD, que o ScreenScraper so acha no sistema do CD (o .chd voltava sem nada).
+scraper_file_platform() {
+  case $1:${2,,} in
+    neogeo:*.chd | neogeo:*.cue | neogeo:*.iso) echo neogeocd ;;
+    *) echo "$1" ;;
   esac
 }
 
@@ -1196,6 +1209,7 @@ scraper_files() {
 scraper_run() {
   local key=$1 dir=$2 platform=$3 source=$4 media creds=${6:-} clones=${7:-0} refresh=0
   local flags format name exe cmd args gen input done_file chunk farm list="" files=() todo=() i n from to
+  local exts f p gather=() parts=()
   if [[ $source == progettosnaps ]]; then
     scraper_snaps_run "$key" "$dir" "$platform" "$clones"
     return
@@ -1217,6 +1231,10 @@ scraper_run() {
   media_move "$dir/media" "$key" $SCRAPER_MEDIA_LINKS
   farm=$(scraper_media "$key") || { ev_fail "Could not create the folders in $MEDIA_DIR"; return 1; }
   args=(-p "$platform" -i "$input" --flags "$flags")
+  # Todas as extensoes que o emulador abre: as que o Skyscraper nao tem para a
+  # plataforma (o .neo do Neo Geo Launcher) ficavam fora da lista.
+  IFS='|' read -r _ _ _ exts <<< "$(scraper_attract_emulator "$key")"
+  [[ -n $exts ]] && args+=(--addext "${exts//;/ }")
   case $format in
     attractmode)
       name=$(scraper_attract_prepare "$key" "$dir" "$platform") ||
@@ -1258,18 +1276,28 @@ scraper_run() {
   chmod 644 "$chunk"
   n=${#todo[@]}
   for ((i = 0; i < n; i += SCRAPER_CHUNK)); do
-    printf '%s\n' "${todo[@]:i:SCRAPER_CHUNK}" > "$chunk"
     from=$((5 + 75 * i / n))
     to=$((5 + 75 * (i + SCRAPER_CHUNK < n ? i + SCRAPER_CHUNK : n) / n))
-    local gather=("$SKYSCRAPER" "${args[@]}" -s "$source" --includefrom "$chunk")
-    [[ -n $creds ]] && gather+=(-u "$creds")
-    ((refresh)) && gather+=(--refresh)
-    if ! scraper_stream "$from" "$to" runuser -u "$FLIPEROS_USER" -- "${gather[@]}"; then
-      rm -f "$chunk"
-      ev_fail "Skyscraper could not fetch the $platform data"
-      return 1
-    fi
-    cat "$chunk" >> "$done_file"
+    # Um lote por plataforma de busca (scraper_file_platform). O de outra
+    # plataforma grava no cache da pasta (-d), onde a lista o procura.
+    mapfile -t parts < <(for f in "${todo[@]:i:SCRAPER_CHUNK}"; do
+      scraper_file_platform "$platform" "$f"
+    done | sort -u)
+    for p in "${parts[@]}"; do
+      for f in "${todo[@]:i:SCRAPER_CHUNK}"; do
+        [[ $(scraper_file_platform "$platform" "$f") == "$p" ]] && printf '%s\n' "$f"
+      done > "$chunk"
+      gather=("$SKYSCRAPER" "${args[@]}" -s "$source" --includefrom "$chunk")
+      [[ $p != "$platform" ]] && gather+=(-p "$p" -d "$SKYSCRAPER_CACHE/$platform")
+      [[ -n $creds ]] && gather+=(-u "$creds")
+      ((refresh)) && gather+=(--refresh)
+      if ! scraper_stream "$from" "$to" runuser -u "$FLIPEROS_USER" -- "${gather[@]}"; then
+        rm -f "$chunk"
+        ev_fail "Skyscraper could not fetch the $p data"
+        return 1
+      fi
+    done
+    printf '%s\n' "${todo[@]:i:SCRAPER_CHUNK}" >> "$done_file"
   done
   rm -f "$chunk"
   ev_step 85 "Building the $(scraper_format_label "$format") game list"

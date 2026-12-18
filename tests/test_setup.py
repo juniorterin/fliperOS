@@ -10942,6 +10942,35 @@ class ScraperTests(Base):
         farm = self.env.dir / "media" / ".skyscraper" / "mame"
         self.assertIn("-f emulationstation -g %s -o %s" % (farm, farm), lots[2])
 
+    def test_neo_geo_cd_discs_are_fetched_as_neo_geo_cd(self):
+        # A pasta do Neo Geo Launcher vai como neogeo, e o ScreenScraper so
+        # acha os discos do Neo Geo CD no sistema do CD: o .chd voltava sem
+        # nada. Os discos vao num lote -p neogeocd, gravados no cache da pasta
+        # (-d), onde a lista os procura; o .neo entra pelo --addext.
+        env, roms, _ = self.scraper_env()
+        (roms / "neogeolauncher").mkdir()
+        for g in ("kof98.zip", "samsho_rpg.chd", "crsword2.cue", "mslug.neo"):
+            (roms / "neogeolauncher" / g).write_text(g)
+        env.update({"SCRAPER_JOB_DIR": str(self.env.dir / "job"), "SCRAPER_STAGE": str(self.env.dir / "stage"),
+                    "SKYSCRAPER_CACHE": "/c"})
+        (self.env.etc / "sessions.conf").write_text("emulationstation|kms|es-de|fliperos-emulationstation|ES-DE\n")
+        (self.env.etc / "session").write_text("emulationstation\n")
+        log = self.fake_tools()
+        args = Path(str(log) + ".args")
+        self.assertEqual(self.env.out("scraper_file_platform neogeo X.CHD; scraper_file_platform neogeo x.zip;"
+                                      "scraper_file_platform psx x.chd", env).split(), ["neogeocd", "neogeo", "psx"])
+        self.env.out("scraper_run neogeolauncher %s/neogeolauncher neogeo screenscraper 0" % roms, env)
+        lots = log.read_text().splitlines()
+        self.assertEqual(lots[:2], ["lote:kof98.zip mslug.neo ",
+                                    "lote:crsword2.cue samsho_rpg.chd "])
+        calls = [line for line in args.read_text().splitlines() if "--includefrom" in line]
+        self.assertNotIn(" -d ", calls[0])
+        self.assertTrue(calls[1].endswith("-p neogeocd -d /c/neogeo"), calls[1])
+        self.assertIn("--addext .zip .neo .chd .cue", calls[0])
+        gen = [line for line in lots if line.startswith("gera")][0]
+        self.assertTrue(gen.startswith("gera -p neogeo "), gen)
+        self.assertNotIn("neogeocd", gen)
+
 
 class FrontendsTests(Base):
     """lib/frontends.sh: as pastas de ~/roms e o comando de cada uma no
