@@ -59,6 +59,89 @@ def set_orientation(orientation):
         WIDTH, HEIGHT = 320, 240
         SAFE_X, SAFE_Y = 16, 10
     SAFE_W = WIDTH - 2 * SAFE_X
+    set_screen(SCREEN)
+
+
+# Uma tela de pixel quadrado (monitor=lcd no fliperos.conf: um LCD, uma TV
+# pelo HDMI), que pode ser 16:9, 16:10, 5:4... A altura logica parte de 240 e
+# a largura e a altura acompanham a tela: a escala e inteira (k = altura // 240) e
+# o tamanho logico e o da tela dividido por ela (1920x1080 da k=4 e 480x270; 1280x720 e
+# 3840x2160 dao 426x240). O quadro vai no meio, so o que sobra fica preto
+# (fit). No tubo (15, 25 ou 31 kHz) a tela e 4:3 com o pixel que o modo der:
+# 320x240 esticado na tela toda, como sempre. FLIPEROS_GUI_SCREEN muda a
+# escolha: crt, fit, a largura logica ou LxA (os prints e os testes; sem ele, o
+# driver dummy dos prints fica em 320x240).
+SCREEN = None              # o tamanho da tela (current_w, current_h), ou None
+FIT = False                # pixel quadrado: escala inteira no meio da tela
+FIT_MAX = 640              # a largura logica de uma tela muito larga (21:9)
+FIT_MAX_H = 300            # a altura logica (1080 da 270)
+
+
+def monitor_is_crt():
+    """O monitor do Video Setup e um tubo (sem a escolha, o de um gabinete)."""
+    try:
+        with open(os.environ.get("FLIPEROS_CONF", "/etc/fliperos/fliperos.conf")) as f:
+            for line in f:
+                if line.startswith("monitor="):
+                    return line.split("=", 1)[1].strip() != "lcd"
+    except OSError:
+        pass
+    return True
+
+
+def set_screen(size):
+    """A tela logica para a tela de verdade (size: o modo dela). Chamar antes
+    de importar o que guarda o tamanho, como set_orientation, que a refaz."""
+    global WIDTH, HEIGHT, SAFE_W, SCREEN, FIT
+    SCREEN, FIT = size, False
+    forced = os.environ.get("FLIPEROS_GUI_SCREEN", "")
+    if forced == "crt" or VERTICAL is not None:
+        return
+    if not forced and (os.environ.get("SDL_VIDEODRIVER") == "dummy" or monitor_is_crt()):
+        return
+    if re.fullmatch(r"\d+x\d+", forced):
+        w, h = (int(n) for n in forced.split("x"))
+        WIDTH, HEIGHT = max(240, min(w, FIT_MAX)), max(240, min(h, FIT_MAX_H))
+    elif forced.isdigit():
+        WIDTH = max(240, min(int(forced), FIT_MAX))
+    elif size and size[0] > 0 and size[1] > 0:
+        # A altura tambem e a da tela na mesma escala (1080 da 270): sem
+        # faixa preta em cima e embaixo.
+        k = max(1, size[1] // 240)
+        WIDTH = max(240, min(size[0] // k, FIT_MAX))
+        HEIGHT = max(240, min(size[1] // k, FIT_MAX_H))
+    else:
+        return
+    FIT = True
+    SAFE_W = WIDTH - 2 * SAFE_X
+
+
+def fit_rect(window, frame):
+    """Onde o quadro (frame: o tamanho dele, ja de pe) vai na janela: a janela
+    toda no tubo; com fit, a maior escala inteira no meio (menor que 1x, a
+    proporcao certa sem ser inteira)."""
+    ww, wh = window
+    fw, fh = frame
+    if not FIT or fw <= 0 or fh <= 0:
+        return pygame.Rect(0, 0, ww, wh)
+    k = min(ww // fw, wh // fh)
+    if k >= 1:
+        w, h = fw * k, fh * k
+    else:
+        s = min(ww / fw, wh / fh)
+        w, h = max(1, round(fw * s)), max(1, round(fh * s))
+    return pygame.Rect((ww - w) // 2, (wh - h) // 2, w, h)
+
+
+def present(frame, window):
+    """O quadro pronto na janela (sem o flip): esticado no tubo, com escala
+    inteira e borda preta numa tela de pixel quadrado."""
+    rect = fit_rect(window.get_size(), frame.get_size())
+    if rect.size == window.get_size():
+        pygame.transform.scale(frame, rect.size, window)
+        return
+    window.fill((0, 0, 0))
+    pygame.transform.scale(frame, rect.size, window.subsurface(rect))
 
 
 def upright(surface):
@@ -1656,6 +1739,26 @@ MMPDDDDDYYYYDDP.
 # caixa com as ondas), e o triangulo do dialogo de alerta (o mesmo da barra de
 # aviso da OSD).
 ICONS.update({
+    # Video Setup > Screen filter: uma tela plana (fina, no pe) com a imagem
+    # de um tubo dentro: as linhas acesas e as escuras, mais claras no meio.
+    "shader": """
+................
+................
+PPPPPPPPPPPPPPPP
+PDDDDDDDDDDDDDDP
+PDCCCCCCCCCCCCDP
+PDDDDDDDDDDDDDDP
+PDCCCFFFFFFCCCDP
+PDDDDDDDDDDDDDDP
+PDCCCFFFFFFCCCDP
+PDDDDDDDDDDDDDDP
+PDCCCCCCCCCCCCDP
+PDDDDDDDDDDDDDDP
+PPPPPPPPPPPPPPPP
+.......PP.......
+....PPPPPPPP....
+................
+""",
     "sounds": """
 ................
 ................
@@ -1821,6 +1924,10 @@ for _alias, _name in {
     "calibrate": "colour", "values": "romlist",
     # Scanlines: ligar e desligar, e o ajuste na tela.
     "toggle": "scanlines", "adjust": "scanlines",
+    # Screen filter: cada preset do RetroArch (os de ~/shaders, user/..., caem no do item).
+    "crt-lottes": "shader", "crt-geom": "shader", "crt-easymode": "shader", "zfast-crt": "shader",
+    "crt-hyllian": "shader", "crt-guest": "shader", "crt-royale": "shader", "lcd-grid": "shader",
+    "sharp": "shader",
     # Video Setup > Video driver (radeon ou amdgpu).
     "driver": "system", "radeon": "video", "amdgpu": "video",
     # Low resolutions, a faixa do RGB, comparar os drivers, o KOF (baixar ou
@@ -1921,7 +2028,7 @@ def guess(title, value, label):
         return "alert"          # um tema que nao abre (Frontend themes)
     if value.startswith("theme:"):
         return "frontend"       # um tema (Frontend themes)
-    for word, name in (("screen switch", "screens"),
+    for word, name in (("screen switch", "screens"), ("screen filter", "shader"),
                        ("wi-fi", "network"), ("network", "network"), ("monitor", "video"), ("output", "outputs"),
                        ("card", "audio"), ("audio", "audio"), ("folder", "dest"), ("usb", "usb"),
                        ("quirk", "quirks"), ("torrent", "torrent"), ("browser", "network"), ("frontend", "frontend"),

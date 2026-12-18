@@ -109,6 +109,9 @@ export FLIPEROS_SYSLOGO=/config/fliperos-syslogo FLIPEROS_SYSLOGO_DATA=/config/s
 # A rede dos gabinetes e a do lan-relay.py: o frontend ve as festas, mas nao
 # se anuncia e nao entra em nenhuma.
 export FLIPEROS_LINK_FAKE=/tmp/link-table.json
+# A tela e a de um PC (pixel quadrado): a tela logica da largura dela
+# (theme.set_screen), como num LCD. FE_EMU_SCREEN=crt volta ao 320x240 esticado.
+export FLIPEROS_GUI_SCREEN=${FE_EMU_SCREEN:-fit}
 cd /g
 while true; do
   python3 -I /g/fliperos-frontend || echo "fe-emulator: o frontend saiu com erro ($?)"

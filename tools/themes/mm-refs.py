@@ -5,6 +5,9 @@ state the HTML page gets for the same frame (NAME.json, gui/uimm.py). The
 page tools/themes/mm-compare.html draws each JSON and mm-compare.py compares.
 
     python3 tools/themes/mm-refs.py OUT [ART]
+
+FLIPEROS_GUI_SCREEN=480x270 draws them on a wide screen (theme.set_screen);
+mm-compare.py with the same variable draws the page at that size.
 """
 import importlib.util
 import json

@@ -87,13 +87,17 @@ class App:
         # da varredura (theme.request_vsync).
         self.theme.request_vsync()
         pygame.display.init()
+        # Uma tela de pixel quadrado (LCD, TV): a tela logica da largura dela
+        # (theme.set_screen), no modo em que ela ja esta.
+        info = pygame.display.Info()
+        self.theme.set_screen(PREVIEW if self.preview else (info.current_w, info.current_h))
         flags = 0
         size = PREVIEW if self.preview else self.theme.MODE
         driver = os.environ.get("SDL_VIDEODRIVER")
         if driver == "kmsdrm":
             flags = pygame.FULLSCREEN
             modes = pygame.display.list_modes()
-            if not isinstance(modes, list) or size not in modes:
+            if self.theme.FIT or not isinstance(modes, list) or size not in modes:
                 info = pygame.display.Info()
                 size = (info.current_w, info.current_h)
         elif driver == "x11" and not self.preview:
@@ -102,7 +106,11 @@ class App:
         self.window = pygame.display.set_mode(size, flags)
         self.size = self.window.get_size()
         pygame.display.set_caption("FliperOS Setup")
+        # O ponteiro do sistema fica escondido: o do FliperOS (pointer.py) e
+        # desenhado no quadro, no tamanho dos pixels da interface.
         pygame.mouse.set_visible(False)
+        import pointer
+        self.pointer = pointer.Pointer(self.theme)
         self.mute_console(True)
 
     def close(self):
@@ -194,10 +202,15 @@ class App:
             out.append(self.queue.pop(0))
         if self.window is None:
             return out
+        mouse = getattr(self, "pointer", None)
         for event in pygame.event.get():
+            if mouse is not None and mouse.event(event, self.window.get_size(), out):
+                continue
             if event.type == pygame.QUIT:
                 out.append("quit")
             elif event.type == pygame.KEYDOWN:
+                if mouse is not None:
+                    mouse.hide()
                 key = self.names.get(event.key)
                 if key is None and event.unicode and event.unicode.isprintable():
                     key = event.unicode
@@ -219,6 +232,8 @@ class App:
         self.now = now
         if redraw:
             self.ui.fill((0, 0, 0, 0))
+            import widgets
+            widgets.HITS.clear()
             if screen is not None:
                 # O relogio das animacoes da tela (o azulejo escolhido): o
                 # mesmo do fundo, parado nos prints.
@@ -236,8 +251,12 @@ class App:
 
     def present(self, frame):
         """O quadro pronto no video. O flip espera a volta vertical (vsync):
-        e ele que marca os 60 quadros por segundo."""
-        self.pygame.transform.scale(self.final(frame), self.size, self.window)
+        e ele que marca os 60 quadros por segundo. O ponteiro do mouse por
+        cima de tudo, na tela logica."""
+        mouse = getattr(self, "pointer", None)
+        if mouse is not None:
+            mouse.draw(frame)
+        self.theme.present(self.final(frame), self.window)
         self.pygame.display.flip()
 
     def show(self, screen, ctx, redraw=True, busy=False):
@@ -286,6 +305,10 @@ class App:
 
     def save(self, screen, ctx, prefix):
         frame = self.final(self.compose(screen, ctx))
+        if os.environ.get("FLIPEROS_SHOT_LOGICAL"):
+            # O catalogo das telas (tools/screens): o quadro da tela logica, 1x.
+            self.pygame.image.save(frame, prefix + ".png")
+            return
         scale = self.pygame.transform.scale
         self.pygame.image.save(scale(frame, self.theme.MODE), prefix + "-640x240.png")
         self.pygame.image.save(scale(frame, PREVIEW), prefix + "-crt.png")

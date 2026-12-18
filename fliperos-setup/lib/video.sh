@@ -1966,3 +1966,94 @@ scanline_reset() {
     conf_unset "scanlines_$key"
   done < <(scanline_table)
 }
+
+# ── Screen filter (os shaders do RetroArch) numa tela de LED/LCD ──
+# Setup > Video Setup > Screen filter, so com monitor=lcd: no tubo a opcao nem
+# aparece (e a camada nunca filtra). As camadas config/fliperos-deflicker.c
+# (OpenGL) e config/fliperos-vkfps.c (Vulkan) leem shader_preset= (o caminho
+# do .slangp) no fliperos.conf, com monitor=lcd, e passam a imagem de todo
+# programa pelo preset com o librashader (pacote fliperos-librashader): a
+# mudanca vale na hora, mesmo com o jogo aberto. shader= guarda a escolha (a
+# chave da tabela, ou user/CAMINHO de um preset em ~/shaders).
+SHADER_DIR=${FLIPEROS_SHADER_DIR:-/usr/local/share/fliperos/shaders}
+SHADER_LIB=${FLIPEROS_SHADER_LIB:-/usr/local/lib/fliperos/librashader.so}
+
+# shader_table: chave|rotulo|preset (relativo a SHADER_DIR)|ajuda. So os que
+# existem aparecem (shader_choices).
+shader_table() {
+  cat << 'TABLE'
+crt-lottes|CRT Lottes|crt/crt-lottes.slangp|A light arcade tube: scanlines and a shadow mask.
+crt-geom|CRT Geom|crt/crt-geom.slangp|A curved tube with scanlines, the classic.
+crt-easymode|CRT Easymode|crt/crt-easymode.slangp|Sharp scanlines and a soft mask, flat.
+zfast-crt|zfast CRT|crt/zfast-crt.slangp|The lightest CRT look, for slow graphics cards.
+crt-hyllian|CRT Hyllian|crt/crt-hyllian.slangp|Strong scanlines, sharp pixels.
+crt-guest|CRT Guest Advanced|crt/crt-guest-advanced.slangp|Detailed tube with glow and mask; needs a strong card.
+crt-royale|CRT Royale|crt/crt-royale.slangp|The most detailed tube; needs a strong card.
+lcd-grid|LCD grid|handheld/lcd-grid-v2.slangp|The pixel grid of a handheld screen.
+sharp|Sharp pixels|pixel-art-scaling/sharp-bilinear.slangp|No scanlines: just crisp pixels without shimmer.
+TABLE
+}
+
+# shader_available: a saida e uma tela de LED/LCD?
+shader_available() {
+  [[ $(conf_get monitor 2> /dev/null) == lcd ]]
+}
+
+# shader_user_dir: os presets da pessoa (~/shaders).
+shader_user_dir() {
+  printf '%s/shaders\n' "$(dirname "$ROMS_DIR")"
+}
+
+# shader_choices: chave|rotulo|ajuda de cada filtro que existe aqui: Off, os da
+# tabela e os .slangp de ~/shaders (user/CAMINHO, ate 3 pastas para dentro).
+shader_choices() {
+  local key label path help user rel
+  echo "off|Off|The picture as it is, no filter."
+  while IFS='|' read -r key label path help; do
+    [[ -f $SHADER_DIR/$path ]] && printf '%s|%s|%s\n' "$key" "$label" "$help"
+  done < <(shader_table)
+  user=$(shader_user_dir)
+  [[ -d $user ]] || return 0
+  while IFS= read -r rel; do
+    label=${rel%.slangp}
+    printf 'user/%s|%s|%s\n' "$rel" "${label^^}" "Your preset in ~/shaders."
+  done < <(cd "$user" && find . -maxdepth 3 -name '*.slangp' -printf '%P\n' 2> /dev/null | sort | head -60)
+}
+
+# shader_preset KEY: o caminho do .slangp da escolha (nada: Off ou nao existe).
+shader_preset() {
+  local key=$1 path
+  case $key in
+    off | "") return 1 ;;
+    user/*) path=$(shader_user_dir)/${key#user/} ;;
+    *) path=$(shader_table | awk -F'|' -v k="$key" '$1 == k { print $3; exit }')
+       [[ -n $path ]] && path=$SHADER_DIR/$path ;;
+  esac
+  [[ -n $path && -f $path ]] && printf '%s\n' "$path"
+}
+
+# shader_get: a escolha gravada (off sem nenhuma).
+shader_get() {
+  conf_get shader 2> /dev/null || echo off
+}
+
+# shader_label KEY: o nome que a tela mostra.
+shader_label() {
+  shader_choices | awk -F'|' -v k="$1" '$1 == k { print $2; found = 1; exit } END { if (!found) print "Off" }'
+}
+
+# shader_set KEY: grava a escolha e o caminho do preset (a camada le este). Status
+# 1 = sem tela de LED/LCD ou preset que nao existe.
+shader_set() {
+  local path
+  shader_available || return 1
+  if [[ $1 == off ]]; then
+    conf_set shader off
+    conf_unset shader_preset
+  else
+    path=$(shader_preset "$1") || return 1
+    conf_set shader "$1"
+    conf_set shader_preset "$path"
+  fi
+  log_info "Screen filter: $1"
+}

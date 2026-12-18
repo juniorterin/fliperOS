@@ -33,7 +33,10 @@ T0 = time.time()
 ap = argparse.ArgumentParser()
 ap.add_argument("--url", required=True)
 ap.add_argument("--port", type=int, required=True)
-ap.add_argument("--logical", default="320x240", help="o tamanho da pagina; 'native' = o da tela")
+ap.add_argument("--logical", default="320x240",
+                help="o tamanho da pagina; 'native' = o da tela; 'fit' = a largura da tela em 240 linhas ou mais")
+ap.add_argument("--fit", action="store_true",
+                help="tela plana: a pagina na maior escala inteira, no meio (sem, estica ate a tela)")
 ap.add_argument("--rotate", type=int, default=0, choices=(0, 90, -90))
 ap.add_argument("--smooth", action="store_true", help="esticar com filtro (o padrao e sem: pixel nitido)")
 ap.add_argument("--shot", default="", help="grava o quadro neste PNG em --shot-at segundos")
@@ -185,8 +188,19 @@ screen = app.primaryScreen()
 sw, sh = screen.size().width(), screen.size().height()
 if args.logical == "native":
     lw, lh = (sh, sw) if args.rotate else (sw, sh)
+elif args.logical == "fit":
+    # Como o theme.set_screen do frontend: 240 linhas (270 numa de 1080) e a
+    # largura na mesma escala, de 320 ate 640 (21:9).
+    k = max(1, sh // 240)
+    lw, lh = max(320, min(sw // k, 640)), max(240, min(sh // k, 300))
 else:
     lw, lh = (int(v) for v in args.logical.lower().split("x"))
+# Numa tela plana, a pagina (ja de pe) na maior escala inteira; menor que 1x,
+# a proporcao certa. 0: estica ate a tela (o tubo).
+fit_scale = 0.0
+if args.fit:
+    bw, bh = (lh, lw) if args.rotate in (90, -90) else (lw, lh)
+    fit_scale = float(min(sw // bw, sh // bh)) or min(sw / bw, sh / bh)
 engine = QQmlApplicationEngine()
 ctx = engine.rootContext()
 ctx.setContextProperty("shell", shell)
@@ -194,10 +208,14 @@ ctx.setContextProperty("lw", lw)
 ctx.setContextProperty("lh", lh)
 ctx.setContextProperty("rot", args.rotate)
 ctx.setContextProperty("smoothLayer", args.smooth)
+ctx.setContextProperty("fitScale", fit_scale)
 ctx.setContextProperty("startUrl", QUrl(args.url))
 # A ampulheta e a etapa ate a pagina carregar (o backend troca os PNGs da etapa).
 ctx.setContextProperty("loadingPrefix", QUrl.fromLocalFile(args.loading).toString() if args.loading else "")
 hx, hy = (int(v) for v in args.hourglass.split(","))
+if args.logical == "fit":
+    # (o backend a da na pagina de 320x240: o canto de baixo a direita)
+    hx, hy = hx + lw - 320, hy + lh - 240
 ctx.setContextProperty("hgX", hx)
 ctx.setContextProperty("hgY", hy)
 engine.load(QUrl.fromLocalFile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "uishell.qml")))
@@ -206,7 +224,8 @@ if not engine.rootObjects():
     sys.exit(4)
 win = engine.rootObjects()[0]
 web = win.findChild(QObject, "web")
-log("window", screen=[sw, sh], refresh=round(screen.refreshRate(), 3), logical=[lw, lh], rotate=args.rotate)
+log("window", screen=[sw, sh], refresh=round(screen.refreshRate(), 3), logical=[lw, lh], rotate=args.rotate,
+    fit=fit_scale)
 
 
 def shot(path):

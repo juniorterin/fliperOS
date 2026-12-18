@@ -118,7 +118,7 @@ To share it, zip the folder. The zip may have `theme.json` at the top or everyth
 | `name`, `version`, `author` | Shown in the Setup and the web panel. |
 | `api` | The SDK version the theme was written for. Today it is `1`. A newer number is refused until the cabinet is updated. |
 | `parts` | The pages of the theme: `frontend` and `matchmaker` (the [FliperOS Matchmaker](#the-matchmaker-part)). A theme without the `matchmaker` page opens the default theme's one there. The Setup menu always looks the same. |
-| `screen` | `320x240` (default): the page is 320x240 and the cabinet scales it to the tube with sharp pixels. `native`: the page is the size of the screen mode. |
+| `screen` | `320x240` (default): the page is 320x240 and the cabinet scales it to the tube with sharp pixels. `fit`: the same on the tube and on a vertical monitor, but on a flat LED or LCD screen (Video Setup) the page is 240 lines high (270 on a 1080 screen) and as wide as the screen at that scale, from 240 to 640 pixels (480x270 on a 1920x1080 TV, 426x240 on 720p or 4K), scaled up by a whole number with sharp pixels; `boot.screen.fit` says so and `boot.screen.width`/`height` give the size. `native`: the page is the size of the screen mode. |
 | `vertical` | `true` if the theme also works on a [vertical monitor](Monitors.md), where the page is 240x320. Without it, a vertical cabinet opens a theme that does (Esqueleto). |
 | `sounds` | Your sounds for the events `move`, `enter`, `back`, `open`, `close` and `alert`. With the theme's **Theme sounds** option on (the default) they play instead of the frontend sounds, at the volume set in Frontend sounds. |
 | `music` | Background music: with **Theme sounds** on, the folder of these files plays instead of the frontend music. |
@@ -180,7 +180,7 @@ fliperos.input.on(ev => {
 | `api` | The SDK version of the cabinet (`1`) |
 | `part` | `frontend` |
 | `theme` | `{id, name, version, settings}`: `settings` is what the theme saved with `fliperos.settings.set` |
-| `screen` | `{width, height, vertical, orientation, native}`: 320x240, or 240x320 on a vertical monitor (`orientation` says which way it turns); `native` when theme.json asks for `"screen": "native"` |
+| `screen` | `{width, height, vertical, orientation, native, fit}`: 320x240, or 240x320 on a vertical monitor (`orientation` says which way it turns); `native` when theme.json asks for `"screen": "native"`; `fit` when theme.json asks for `"screen": "fit"` and the screen is a flat one, and then `width` and `height` are the page's size (480x270 on a 1920x1080 TV) |
 | `lang` | The language of the cabinet (`en`, `pt`...) |
 | `version` | The FliperOS version |
 | `state` | What the theme saved before the last game (see below) |
@@ -215,6 +215,8 @@ The screen is always the same 320x240 page, whatever the tube shows (240p, 480i,
 | `esc`, `delete`, `backspace`, `char:X` | Only from a real keyboard. `char:X` comes while `fliperos.input.text(true)` is on |
 
 `fliperos.input.held("b1")` says for how many seconds a button has been held (or `null`). `fliperos.input.off(fn)` stops a function from getting them. `fliperos.input.repeat` holds the numbers of the repeat (`{first: 0.4, rate0: 6, rate1: 30, fast: 3}`: it starts after `first` seconds, at `rate0` a second, faster up to `rate1` at `fast` seconds; the same as the classic frontend), for a theme that repeats by itself. `fliperos.input.text(true)` turns typing on: the keyboard's letters come as `char:X`. `fliperos.input.press("down")` fakes a press on your page only, to try the theme in a PC browser without the cabinet's controls. Holding Esc on a keyboard for 3 seconds always closes the frontend, whatever the theme does.
+
+**A mouse.** A USB mouse on the cabinet needs nothing from the theme: its left button comes as `b1`, the right one as `b2` and the wheel as `up` and `down`, the same actions as the controls, in every theme and in FliperOS's own screens. FliperOS draws its arrow over the page, at the page's pixel size: it shows when the mouse moves and hides after 3 seconds still, or at a button of the controls. Where the arrow is, the page gets a `mousemove` event (`clientX` and `clientY` in page pixels): use it to pick what is under the arrow, as the default theme does with the games of its list and its grid (the click then plays the one picked).
 
 ### The games
 

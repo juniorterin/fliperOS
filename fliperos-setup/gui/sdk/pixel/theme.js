@@ -117,6 +117,16 @@
     T.SAFE_W = T.WIDTH - 2 * T.SAFE_X;
   };
 
+  // A flat screen (theme.set_screen; boot.screen.fit): the page as wide as the
+  // screen at 240 lines or more. The tube and the upright monitor stay as they are.
+  T.FIT = false;
+  T.set_screen = function (w, h) {
+    if (T.VERTICAL || !(w > 0 && h > 0)) return;
+    T.WIDTH = Math.max(240, Math.min(w | 0, 640)); T.HEIGHT = Math.max(240, Math.min(h | 0, 300));
+    T.SAFE_W = T.WIDTH - 2 * T.SAFE_X;
+    T.FIT = true;
+  };
+
   const font = new PG.Font(A.font8);
   T.font = () => font;
 

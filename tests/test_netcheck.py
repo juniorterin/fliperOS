@@ -241,7 +241,7 @@ class SourceTests(unittest.TestCase):
 
     def test_drawn_alike_in_pygame_and_in_the_default_theme(self):
         view = (GUI / "feview.py").read_text()
-        self.assertIn('elif o == "netcheck":\n            draw_netcheck(fe, top, t)', view)
+        self.assertIn('elif o == "netcheck":\n                draw_netcheck(fe, dlg, t)', view)
         js = (GUI / "sdk" / "pixel" / "view.js").read_text()
         self.assertIn("netcheck: draw_netcheck", js)
         py = view.split("def draw_netcheck(")[1].split("\ndef ")[0]

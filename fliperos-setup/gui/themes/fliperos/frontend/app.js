@@ -204,7 +204,7 @@
     if (fe.mode === "full") return [fe.cursor, fe.cursor];
     if (fe.mode === "flow") {
       const rows = fe.vertical ? 3 : 2;
-      return [fe.top, Math.min(n - 1, fe.top + V.GRID_COLS * rows - 1)];
+      return [fe.top, Math.min(n - 1, fe.top + V.grid_cols(fe) * rows - 1)];
     }
     return [fe.top, Math.min(n - 1, fe.top + (fe.vertical ? 10 : 13) - 1)];
   }
@@ -1039,6 +1039,21 @@
   fe.press = press;
   fliperos.input.on(ev => { if (ev.type === "press" && !ev.repeat) press(ev.action); });
 
+  // The mouse: FliperOS draws the arrow and sends "mousemove" at its tip; over
+  // a game it picks it (its buttons come as b1 and b2, the wheel up and down).
+  let hover = null;
+  canvas.addEventListener("mousemove", e => {
+    const r = canvas.getBoundingClientRect();
+    const x = (e.clientX - r.left) * canvas.width / r.width, y = (e.clientY - r.top) * canvas.height / r.height;
+    let t = null;
+    for (let i = V.HITS.length - 1; i >= 0 && !t; i--) {
+      const [[hx, hy, hw, hh], target] = V.HITS[i];
+      if (x >= hx && x < hx + hw && y >= hy && y < hy + hh) t = target;
+    }
+    if (t && (!hover || hover[1] !== t[1])) act("goto:" + t[1]);
+    hover = t;
+  });
+
   // The classic one's tick: the repeats while held, the acceleration and letter mode.
   function inputTick() {
     const now = performance.now() / 1000;
@@ -1082,7 +1097,7 @@
         if (n) {
           fe.acc -= n;
           const before = fe.cursor;
-          move(step * n * (fe.mode === "flow" ? V.GRID_COLS : 1), false);
+          move(step * n * (fe.mode === "flow" ? V.grid_cols(fe) : 1), false);
           // Holding: one tick only when the list moved (at its end, nothing).
           if (fe.cursor !== before) { fliperos.buzz("up"); fliperos.sound("move"); }
         }
@@ -1136,6 +1151,11 @@
   }
 
   function listAct(a) {
+    if (a.startsWith("goto:")) {
+      // The mouse over a game of the list or the grid (V.HITS).
+      if (!fe.picking && fe.rows.length) fe.cursor = Math.max(0, Math.min(fe.rows.length - 1, +a.slice(5) || 0));
+      return;
+    }
     if (fe.picking) {
       // The ribbon moving: left and right go on in it, 1 picks, 2 goes back to
       // the previous system; another button picks and does what it does. Down,
@@ -1184,7 +1204,7 @@
       // (an intro still waiting for its list, start Infinity, keeps waiting)
       if (fe.intro && fe.intro.start !== Infinity && fe.intro.start > fe.ribbon_until) fe.intro.start = fe.ribbon_until;
     }
-    const page = { list: ROWS_PAGE, full: 1, flow: V.GRID_COLS * (fe.vertical ? 3 : 2) }[fe.mode];
+    const page = { list: V.list_geom()[0][3], full: 1, flow: V.grid_cols(fe) * (fe.vertical ? 3 : 2) }[fe.mode];
     if (fe.letter_mode && (a === "up" || a === "down")) {
       // In letter mode, each touch moves one letter; holding repeats it (inputTick).
       fe.letter_mode.press = fe.clock();
@@ -1194,7 +1214,7 @@
     }
     if (fe.letter_mode) { fe.letter_mode = null; fe.letter = null; }
     if (a === "up" || a === "down") {
-      move((a === "down" ? 1 : -1) * (fe.mode === "flow" ? V.GRID_COLS : 1));
+      move((a === "down" ? 1 : -1) * (fe.mode === "flow" ? V.grid_cols(fe) : 1));
       repeat[a] = performance.now() / 1000 + FIRST;
       fe.acc = 0;
     }
@@ -1203,8 +1223,8 @@
     else if (a === "left" || a === "right") {
       const step = a === "right" ? 1 : -1;
       if (fe.mode === "flow") {
-        const col = fe.cursor % V.GRID_COLS;
-        const edge = (step < 0 && col === 0) || (step > 0 && (col === V.GRID_COLS - 1 || fe.cursor === fe.rows.length - 1));
+        const col = fe.cursor % V.grid_cols(fe);
+        const edge = (step < 0 && col === 0) || (step > 0 && (col === V.grid_cols(fe) - 1 || fe.cursor === fe.rows.length - 1));
         if (!edge) { move(step); return; }
       }
       switchCategory(step);
@@ -1424,7 +1444,10 @@
     if (fe.paid && !paid) fe.say("TIME IS UP - INSERT COIN", 3);
     fe.paid = paid;
     autoScrapeTick(fe.clock());
+    V.HITS.length = 0;
     V.draw(fe, now);
+    // A menu on top, or the ribbon: the mouse does not pick the game under it.
+    if (fe.overlay || fe.picking) V.HITS.length = 0;
     launchTick();
     if (!fe.video_used && player.want) { player.want = null; stopVideo(); }
     requestAnimationFrame(frame);
@@ -1437,6 +1460,14 @@
       // Upright: the 240x320 screen, and the ones born lying down (before boot)
       // at the new size.
       T.set_orientation(boot.screen.orientation);
+      canvas.width = T.WIDTH; canvas.height = T.HEIGHT;
+      back.ctx.imageSmoothingEnabled = false;
+      fe.ui = new PG.Surface(T.WIDTH, T.HEIGHT);
+      fe.top_layer = new PG.Surface(T.WIDTH, T.HEIGHT);
+    } else if (boot.screen && boot.screen.fit) {
+      // "screen": "fit" on a flat screen: the page as wide as the screen at
+      // 240 lines or more (theme.set_screen); the dialogs stay 320 wide.
+      T.set_screen(boot.screen.width, boot.screen.height);
       canvas.width = T.WIDTH; canvas.height = T.HEIGHT;
       back.ctx.imageSmoothingEnabled = false;
       fe.ui = new PG.Surface(T.WIDTH, T.HEIGHT);

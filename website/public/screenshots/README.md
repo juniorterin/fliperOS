@@ -35,13 +35,19 @@ MAME linked in a ring (`m2comm`), frame by frame together. Made by
 steps are in `tools/link-tests/README.md`.
 
 `frontend/` holds the FliperOS frontend in its three views, each with what
-opens in it: 320x240 captures of `fliperos-frontend` (the `--shot` rig),
-scaled 3x nearest-neighbour to 960x720 and saved as lossless WebP.
+opens in it, and `matchmaker/` the Matchmaker: the 320x240 captures of the
+screen catalog (`docs/screens/frontend` and `docs/screens/matchmaker`, rendered
+with the snaps and logos of a cabinet: `sh tools/screens/cabinet-art.sh IP`
+before `tools/screens/render.sh`), scaled 3x nearest-neighbour to 960x720 and
+saved as lossless WebP.
 
-`gui/` holds every screen of the graphical interface: the `-crt` 960x720 PNGs
-that `sh tools/gui-shots.sh` writes to `.shots/gui` (how the 640x240 frame shows
-on a 4:3 tube), named without the number and converted to lossless WebP. When
-the interface changes, run it again and convert them all.
+`gui/` holds every screen of the graphical interface: the 320x240 captures of
+the screen catalog (`docs/screens/setup/320x240`, made by `tools/screens/render.sh`
+from `tools/gui-shots.sh`), named without the number, scaled 3x
+nearest-neighbour to 960x720 and saved as lossless WebP. `gui/video-driver` is
+`docs/screens/setup-real/320x240/demo_nvidia_driver.png` (a state of
+`tools/ui-demo.sh`). When the interface changes, render the catalog again and
+convert them all.
 
 `desktop.webp` is the LXDE desktop with the Dracula theme.
 
@@ -54,6 +60,6 @@ cut into one image per screen (4x nearest-neighbour, lossless WebP).
 
 Captures must be 4:3: the frame shows the whole image without cropping it.
 
-Ids used in a row of a page with no file yet are simply left out (the row becomes a card with the text only). Waiting for a capture: `gui/video-driver`, `gui/unsupported` and `gui/lab` (Setup screens, to add to `tools/gui-shots.sh`) and `frontend/options` (the `--shot` rig of the frontend). An empty file never counts: `npm run build` fails on one.
+Ids used in a row of a page with no file yet are simply left out (the row becomes a card with the text only). Waiting for a capture: `gui/unsupported` and `gui/lab` (Setup screens, to add to `tools/gui-shots.sh`) and `frontend/options` (the `--shot` rig of the frontend). An empty file never counts: `npm run build` fails on one.
 
 The pixel-art rooms of the home are not captures: they live in `public/art` and are drawn by `node tools/site-art/iso-arcade.mjs`.

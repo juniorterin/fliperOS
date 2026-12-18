@@ -49,7 +49,7 @@
       edit: "Editor", ref: "Elements", files: "Files", pick_hint: "Hover the screen to see what each part is called; click to write a CSS rule for it.",
       g_screen: "Screen", g_games: "The games", g_list: "The list", g_net: "Other cabinets", g_media: "Physical media",
       g_coin: "Commercial mode", g_keys: "Buttons", g_flow: "FliperOS screens", g_fx: "Events",
-      monitor: "Monitor", horizontal: "Horizontal", vertical: "Vertical", zoom: "Zoom", crt: "Scanlines", reload: "Reload the page",
+      monitor: "Monitor", horizontal: "Horizontal", vertical: "Vertical", wide: "LED 16:9", zoom: "Zoom", crt: "Scanlines", reload: "Reload the page",
       target: "Change", all: "Every game", picture: "Picture", snap: "Yes", none: "None", broken: "Broken file",
       logo: "Logo", video: "Video", text: "Text", long: "Long", short: "Short", data: "Data (year, maker, genre)", full: "Yes",
       favourite: "Favourite", recent: "Recent", trophies: "Achievements", some: "Some", all_t: "All", played: "Played",
@@ -71,7 +71,7 @@
       edit: "Editor", ref: "Elementos", files: "Arquivos", pick_hint: "Passe o mouse na tela para ver o nome de cada parte; clique para escrever uma regra de CSS para ela.",
       g_screen: "Tela", g_games: "Os jogos", g_list: "A lista", g_net: "Outros gabinetes", g_media: "Mídia física",
       g_coin: "Modo comercial", g_keys: "Botões", g_flow: "Telas do FliperOS", g_fx: "Eventos",
-      monitor: "Monitor", horizontal: "Horizontal", vertical: "Vertical", zoom: "Zoom", crt: "Scanlines", reload: "Recarregar a página",
+      monitor: "Monitor", horizontal: "Horizontal", vertical: "Vertical", wide: "LED 16:9", zoom: "Zoom", crt: "Scanlines", reload: "Recarregar a página",
       target: "Mudar", all: "Todos os jogos", picture: "Foto", snap: "Sim", none: "Sem", broken: "Arquivo quebrado",
       logo: "Logo", video: "Vídeo", text: "Texto", long: "Longo", short: "Curto", data: "Dados (ano, fabricante, gênero)", full: "Sim",
       favourite: "Favorito", recent: "Recente", trophies: "Conquistas", some: "Algumas", all_t: "Todas", played: "Jogado",
@@ -198,7 +198,13 @@
   const frameWin = () => $("frame").contentWindow;
   const send = msg => { const w = frameWin(); if (w) w.postMessage(Object.assign({ sim: true }, msg), "*"); };
   // The made-up cabinet in the frame asks for the switches when it starts.
-  const init = () => send({ op: "init", SW: sim.SW, focus: sim.focus(), theme: { id: base.id, name: base.name, version: base.version || "" },
+  // The theme asks for the wide page on a flat screen ("screen": "fit" in its theme.json).
+  function themeFit() {
+    const f = base && (base.files || []).find(x => x.path === "theme.json");
+    try { return !!f && JSON.parse(f.text).screen === "fit"; } catch (e) { return false; }
+  }
+  const init = () => send({ op: "init", SW: sim.SW, focus: sim.focus(),
+    theme: { id: base.id, name: base.name, version: base.version || "", screen: themeFit() ? "fit" : "" },
     settings: pageSettings, saved });
   function startFrame() {
     ready = false;
@@ -247,8 +253,9 @@
 
   let zoom = 0;
   function size() {
-    const v = sim.SW.vertical;
-    const w = v ? 240 : 320, hgt = v ? 320 : 240;
+    // (LED 16:9: the wide page of a theme with "screen": "fit", as on a 1080p TV)
+    const v = sim.SW.vertical, wide = !v && sim.SW.wide && themeFit();
+    const w = v ? 240 : wide ? 480 : 320, hgt = v ? 320 : wide ? 270 : 240;
     const room = $("preview").clientWidth - 60;
     const k = zoom || Math.max(1, Math.min(4, Math.floor(room / w)));
     const f = $("frame");
@@ -347,8 +354,9 @@
   function buildStates() {
     $("states").replaceChildren(
       group(t("g_screen"), true,
-        row(t("monitor"), seg([["h", t("horizontal")], ["v", t("vertical")]], () => (sim.SW.vertical ? "v" : "h"),
-          v => { sim.SW.vertical = v === "v"; size(); reloadFrame(); })),
+        row(t("monitor"), seg([["h", t("horizontal")], ["v", t("vertical")], ["w", t("wide")]],
+          () => (sim.SW.vertical ? "v" : sim.SW.wide ? "w" : "h"),
+          v => { sim.SW.vertical = v === "v"; sim.SW.wide = v === "w"; size(); reloadFrame(); })),
         row(t("zoom"), seg([["0", "AUTO"], ["1", "1x"], ["2", "2x"], ["3", "3x"], ["4", "4x"]], () => String(zoom), v => { zoom = +v; size(); })),
         row(t("crt"), sw(() => $("screen").classList.contains("crt"), v => $("screen").classList.toggle("crt", v))),
         acts([[t("reload"), reloadFrame]])),

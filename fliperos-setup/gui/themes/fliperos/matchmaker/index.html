@@ -30,6 +30,11 @@
   "use strict";
   const canvas = document.getElementById("screen");
   const boot = await fliperos.start();
+  if (boot.screen && boot.screen.fit && !boot.screen.vertical) {
+    // "screen": "fit" on a flat screen (theme.set_screen): the page as wide as the screen.
+    T.set_screen(boot.screen.width, boot.screen.height);
+    canvas.width = T.WIDTH; canvas.height = T.HEIGHT;
+  }
   if (boot.screen && boot.screen.vertical) {
     T.set_orientation(boot.screen.orientation);
     canvas.width = T.WIDTH; canvas.height = T.HEIGHT;

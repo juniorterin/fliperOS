@@ -1816,6 +1816,82 @@ class ScanlineTests(Base):
                 self.assertIn(key, source, layer)
 
 
+class ShaderTests(Base):
+    """Video Setup > Screen filter, so numa tela de LED/LCD (lib/video.sh,
+    shader_*): os presets do RetroArch pelo librashader nas camadas. No tubo a
+    opcao nem aparece (no Video Setup, no painel web e no OSD)."""
+
+    def setUp(self):
+        super().setUp()
+        shaders = self.env.dir / "shaders"
+        for rel in ("crt/crt-lottes.slangp", "crt/zfast-crt.slangp"):
+            (shaders / rel).parent.mkdir(parents=True, exist_ok=True)
+            (shaders / rel).write_text("shaders = 1\n")
+        home = self.env.dir / "home"
+        (home / "roms").mkdir(parents=True)
+        (home / "shaders/mine").mkdir(parents=True)
+        (home / "shaders/mine/my-crt.slangp").write_text("shaders = 1\n")
+        self.envs = {"FLIPEROS_SHADER_DIR": str(shaders), "ROMS_DIR": str(home / "roms"),
+                     "COLOR_BIN": str(self.env.dir / "none")}
+        self.shaders, self.home = shaders, home
+
+    def conf(self):
+        return (self.env.etc / "fliperos.conf").read_text()
+
+    def keys(self):
+        return [line.split("|")[0] for line in self.env.out("settings_list", self.envs).splitlines()]
+
+    def test_never_on_a_tube(self):
+        self.env.out("conf_set monitor generic_15")
+        self.assertNotEqual(self.env.run("shader_available", self.envs).returncode, 0)
+        self.assertNotIn("shader", self.keys())
+        self.assertIn("item|shader|0", self.env.out("setup_items", self.envs))
+        self.assertEqual(self.env.run("settings_set shader crt-lottes", self.envs).returncode, 2)
+        self.assertNotIn("shader", self.conf())
+
+    def test_lcd_choices_and_the_preset_path(self):
+        self.env.out("conf_set monitor lcd")
+        self.assertIn("item|shader|1", self.env.out("setup_items", self.envs))
+        rows = {r.split("|")[0]: r.split("|") for r in self.env.out("settings_list", self.envs).splitlines()}
+        self.assertEqual(rows["shader"][1:5], ["Screen filter", "Screen filter", "choice", "off"])
+        # So os presets que existem: os da tabela que estao na pasta e os de ~/shaders.
+        options = rows["shader"][5].split(";")
+        self.assertEqual(options[:3], ["off=Off", "crt-lottes=CRT Lottes", "zfast-crt=zfast CRT"])
+        self.assertIn("user/mine/my-crt.slangp=MINE/MY-CRT", options)
+        self.assertNotIn("crt-royale=CRT Royale", options)
+        self.env.out("settings_set shader crt-lottes", self.envs)
+        self.assertIn("shader=crt-lottes\n", self.conf())
+        self.assertIn("shader_preset=%s\n" % (self.shaders / "crt/crt-lottes.slangp"), self.conf())
+        self.env.out("settings_set shader user/mine/my-crt.slangp", self.envs)
+        self.assertIn("shader_preset=%s\n" % (self.home / "shaders/mine/my-crt.slangp"), self.conf())
+        self.assertEqual(self.env.out("shader_label user/mine/my-crt.slangp", self.envs).strip(), "MINE/MY-CRT")
+        # Um preset que nao existe nao entra; Off tira o caminho (a camada para).
+        self.assertEqual(self.env.run("settings_set shader crt-royale", self.envs).returncode, 2)
+        self.env.out("settings_set shader off", self.envs)
+        self.assertIn("shader=off\n", self.conf())
+        self.assertNotIn("shader_preset", self.conf())
+
+    def test_in_video_setup_osd_and_layers(self):
+        screen = (ROOT / "fliperos-setup/screens/video-setup.sh").read_text()
+        menu = screen.split("screen_video_setup() {")[1]
+        self.assertIn('shader_available && shader=("shader|Screen filter|', menu)
+        self.assertIn('"${shader[@]}"', menu)
+        self.assertIn("shader) screen_shader ;;", menu)
+        osd = (ROOT / "config/fliperos-osd").read_text()
+        self.assertIn('if conf.get("monitor", "") == "lcd":\n            rows.append(Row("page", "Screen filter"', osd)
+        self.assertIn("def rows_shader(self):", osd)
+        # As duas camadas: so com monitor=lcd, o caminho inteiro, a escala da
+        # interface e o librashader aberto por dlopen.
+        for layer in ("config/fliperos-deflicker.c", "config/fliperos-vkfps.c"):
+            source = (ROOT / layer).read_text()
+            for key in ('!strcmp(value, "lcd")', '"shader_preset"', "FLIPEROS_SHADER_FILE",
+                        '"/usr/local/lib/fliperos/librashader.so"', "/ 240 > 1 ?", "LIBRA_ABI 2"):
+                self.assertIn(key, source, layer)
+        recipe = (ROOT / "packaging/packages/fliperos-librashader.sh").read_text()
+        self.assertIn('PKG_VERSION="0.12.1"', recipe)
+        self.assertIn("usr/local/lib/fliperos/librashader.so", recipe)
+
+
 class WebVideoSettingsTests(Base):
     """O monitor e a resolucao de boot pelo painel web: com outro monitor o
     tubo fica sem imagem, e o painel e o caminho de volta (lib/system.sh,
@@ -4609,7 +4685,7 @@ class NamcoPackTests(unittest.TestCase):
         data = (SETUP / "gui/fedata.py").read_text()
         self.assertIn("fenamco.merge(system, rows)", data)
         view = (SETUP / "gui/feview.py").read_text()
-        self.assertIn("draw_unpack(fe, top, t)", view)
+        self.assertIn("draw_unpack(fe, dlg, t)", view)
         body = view.split("def draw_unpack(")[1].split("\n\n\n")[0]
         # No centro da tela, na altura.
         self.assertIn("(HH - ph) // 2", body)
@@ -14099,7 +14175,7 @@ class StorageOfferTests(unittest.TestCase):
         self.assertIn("if ov[\"result\"][0] and not self.lib.refreshing:\n                    self.lib.refresh()", tick)
         self.assertIn("kind = self.fst.kind_of(ov[\"offer\"])", act)
         view = (SETUP / "gui/feview.py").read_text()
-        self.assertIn('elif o == "storage":\n            draw_storage(fe, top, t)', view)
+        self.assertIn('elif o == "storage":\n                draw_storage(fe, dlg, t)', view)
         draw = view.split("def draw_storage(")[1].split("\ndef draw_letter(")[0]
         self.assertIn("where[0]", draw)
         # Onde mudar depois: Setup > Games > Folders > External storage (cabe numa linha da fonte pequena).

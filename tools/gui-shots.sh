@@ -21,11 +21,13 @@ if [ "${GUI_SHOTS_IN:-0}" != 1 ]; then
 fi
 
 n=0
+# GUI_SHOTS_DIR: outra pasta (o catalogo das telas, tools/screens/render.sh).
+out=${GUI_SHOTS_DIR:-/out}
 shot() {
   name=$1 screen=$2 keys=${3:-}
   n=$((n + 1))
   python3 fliperos-setup/gui/fliperos-gui --demo "$screen" --keys "$keys" \
-    --shot "/out/$(printf '%02d' "$n")-$name"
+    --shot "$out/$(printf '%02d' "$n")-$name"
   echo "$(printf '%02d' "$n")-$name"
 }
 
@@ -72,3 +74,11 @@ shot padcolor padcolor
 shot latency latency
 shot recovery recovery
 shot extras extras "left"
+# As demonstracoes que faltavam (o catalogo das telas tem todas: cada nome de
+# demo.SCREENS aparece aqui pelo menos uma vez, ScreenCatalogTests).
+for screen in bluetooth capture8 confirm confirm2 controllers customgames customgroup engine \
+  frontend kind marquee marqueefit marqueeimages marqueelogo marqueelook marqueemethod marqueesat \
+  marqueescore marqueetheme mode480 padcapture padcapture2 panelbuttons player themes themes2 \
+  themes3 themesbuttons wifipass; do
+  shot "$screen" "$screen"
+done

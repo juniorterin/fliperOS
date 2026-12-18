@@ -376,6 +376,12 @@ class Matchmaker(fefront.Frontend):
 
     def __init__(self, args, library=None, online=None, check=None, netplay_core=None, nick=None, prober=None, host=None,
                  update_check=None, update_run=None):
+        # A tela logica (em pe, larga) antes dos modulos que guardam o tamanho
+        # dela (mmview, onlinebar), como o frontend faz antes do feview.
+        if args.shot:
+            os.environ["SDL_VIDEODRIVER"] = "dummy"
+        if host is None:
+            fefront.setup_screen()
         import felink
         import feonline
         import feping
@@ -3600,6 +3606,8 @@ class Matchmaker(fefront.Frontend):
         """O inicio e a lista do frontend (feview.draw), com o cartao e o aviso
         por cima; as outras telas sao as do mmview (com os menus do frontend
         por cima). Vindo do frontend, antes da sala, so a tela grande."""
+        import widgets
+        widgets.HITS.clear()     # (o mouse aqui: o clique, o direito e a roda)
         if self.early():
             self.mmv.draw_early(self, self.back, now)
             if self.message:

@@ -18,7 +18,7 @@
 #                                              para ~/config-backup/NOME-DATA)
 #
 # tipo: image (compilado na imagem: nao se instala depois), package (um .deb
-# pronto, fora da imagem: o hbgroovymame, o fbneo-ggpo (o FBNeo standalone da pasta fbneo e das partidas online), o odin, o xemu-chihiro, o neogeo-launcher, o cps2recomp, o copperline, o amiberry e o ppsspp; baixado do release
+# pronto, fora da imagem: o hbgroovymame, o fbneo-ggpo (o FBNeo standalone da pasta fbneo e das partidas online), o odin, o xemu-chihiro, o neogeo-launcher, o cps2recomp, o copperline, o amiberry e o ppsspp, e o librashader do filtro da tela, que fica fora do list; baixado do release
 # "packages" pela updates/packages.list), fetch (baixado do
 # site de quem o faz: o Fightcade, config/fliperos-fightcade, e o DuckStation,
 # config/fliperos-duckstation) e source (um jogo convertido: config/
@@ -58,6 +58,7 @@ copperline|package|$root/usr/local/bin/copperline|Copperline (Commodore Amiga, C
 amiberry|package|$root/usr/local/bin/amiberry|Amiberry (Commodore Amiga, CD32 and CDTV)
 ppsspp|package|$root/usr/local/bin/ppsspp|PPSSPP (Sony PlayStation Portable)
 anybor|package|$root/opt/fliperos/retroarch/cores/anybor_libretro.so|AnyBOR (OpenBOR core for RetroArch)
+librashader|package|$root/usr/local/lib/fliperos/librashader.so|Screen filter (RetroArch shaders on an LED/LCD screen)
 flycast|image|$root/usr/local/bin/flycast|Flycast (Dreamcast, Naomi, Atomiswave)
 pcsx2|image|$root/usr/local/bin/pcsx2|PCSX2 (PlayStation 2)
 pcsx2x6|image|$root/usr/local/bin/pcsx2x6|PCSX2x6 (Namco System 246/256)
@@ -580,6 +581,8 @@ case ${1:-} in
     ;;
   list)
     while IFS='|' read -r name kind file desc; do
+      # O librashader nao e um emulador: o Video Setup > Screen filter o instala.
+      [[ $name == librashader ]] && continue
       if [[ -x $file ]]; then inst=1; else inst=0; fi
       printf '%s|%s|%s|%s\n' "$name" "$inst" "$kind" "$desc"
     done < <(table)

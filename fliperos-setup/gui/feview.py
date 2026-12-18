@@ -10,6 +10,7 @@ import math
 import os
 import random
 import re
+import sys
 import time
 import zlib
 
@@ -21,11 +22,60 @@ import widgets as W
 
 SX, SW = T.SAFE_X, T.SAFE_W
 WW, HH = T.WIDTH, T.HEIGHT
+# Os dialogos (o guia, o menu do jogo, as paginas por cima da lista) tem a
+# largura da tela de 320: numa tela larga (theme.set_screen) so o fundo se
+# espalha, e eles ficam no meio (dialog_space).
+DIALOG_W = 320
+
+
+@contextlib.contextmanager
+def dialog_space(surface):
+    """(superficie, dx) onde um dialogo se desenha: numa tela larga, a faixa
+    de DIALOG_W no meio de surface, com WW, SX e SW (e os do tema) dessa
+    faixa enquanto ele desenha; senao a propria surface e 0."""
+    global WW, SW
+    if WW <= DIALOG_W or T.VERTICAL is not None:
+        yield surface, 0
+        return
+    dx = (WW - DIALOG_W) // 2
+    saved = WW, SW, T.WIDTH, T.SAFE_W
+    WW = T.WIDTH = DIALOG_W
+    SW = T.SAFE_W = DIALOG_W - 2 * SX
+    DIALOG_WIDE.append(saved)
+    try:
+        yield surface.subsurface((dx, 0, DIALOG_W, HH)), dx
+    finally:
+        DIALOG_WIDE.pop()
+        WW, SW, T.WIDTH, T.SAFE_W = saved
+
+
+DIALOG_WIDE = []           # as medidas da tela larga, dentro de dialog_space
+
+
+def page_room():
+    """A largura do nome no cabecalho de uma pagina (240 em 320)."""
+    return (DIALOG_WIDE[-1][0] if DIALOG_WIDE else WW) - 80
+
+
+def page_frame(ui, title):
+    """O cabecalho de uma pagina (W.frame: o nome e as faixas): sempre na
+    largura toda da tela, tambem de dentro de dialog_space."""
+    global WW, SW
+    parent = ui.get_parent()
+    if not DIALOG_WIDE or parent is None:
+        W.frame(ui, {}, title, [])
+        return
+    narrow = WW, SW, T.WIDTH, T.SAFE_W
+    WW, SW, T.WIDTH, T.SAFE_W = DIALOG_WIDE[-1]
+    try:
+        W.frame(parent, {}, title, [])
+    finally:
+        WW, SW, T.WIDTH, T.SAFE_W = narrow
 
 
 # ── Imagens ────────────────────────────────────────────────────────
 
-LIST_W, LIST_SH = 174, 74  # a lista do modo lista e a altura da imagem dela
+LIST_PW, LIST_SH = 100, 74  # a imagem do modo lista (4:3); a lista fica com o resto da largura
 GRID_COLS = 3              # a grade (o COLS do fliperos-frontend)
 PRELOAD_ROWS = 3           # fileiras da grade com o video pronto, antes e depois
 
@@ -35,7 +85,40 @@ def grid_geom(fe):
     monitor em pe (orientation=vertical-* no fliperos.conf)."""
     if getattr(fe, "vertical", False):
         return (54, 72), (72, 96), (3 if T.VERTICAL else 2), 14
-    return (80, 60), (112, 84), 2, 10
+    if WW <= 320 and HH <= 240:
+        return (80, 60), (112, 84), 2, 10
+    return grid_wide()[:4]
+
+
+def grid_cols(fe):
+    """As colunas da grade: 3 no tubo e em pe; numa tela larga, as que
+    couberem sem a miniatura encolher (o COLS do fliperos-frontend)."""
+    if getattr(fe, "vertical", False) or (WW <= 320 and HH <= 240):
+        return GRID_COLS
+    return grid_wide()[4]
+
+
+def grid_wide():
+    """A grade de uma tela maior que 320x240 (theme.set_screen): duas
+    fileiras de miniaturas 4:3 na altura que sobra entre o cabecalho e os
+    textos do jogo, e tantas colunas quantas couberem perdendo no maximo um
+    decimo do tamanho (a grade enche a largura em vez de sobrar dos lados)."""
+    key = (SW, HH)
+    if GRID_WIDE.get("key") != key:
+        gap, aw = 10, SW - 16                   # (a barra de rolagem no canto)
+        th_h = (HH - 46 - 18 - 38) // 2 - 4     # dos 38 do topo ate os textos
+        sizes = []
+        for cols in range(GRID_COLS, 9):
+            tw = (aw - (cols - 1) * gap) // cols
+            sizes.append((min(th_h, tw * 3 // 4), cols))
+        best = max(th for th, _ in sizes)
+        th, cols = [s for s in sizes if s[0] >= best * 9 // 10][-1]
+        tw = th * 4 // 3
+        GRID_WIDE.update(key=key, geom=((tw, th), (tw * 7 // 5, th * 7 // 5), 2, gap, cols))
+    return GRID_WIDE["geom"]
+
+
+GRID_WIDE = {}
 SLIDE = 0.3                # segundos da troca de romlist
 CACHE = 400              # imagens e caminhos guardados (os mais antigos saem)
 
@@ -1280,8 +1363,11 @@ def list_geom():
     cima, larga, e a lista embaixo."""
     if T.VERTICAL:
         return (SX, SW - 8, 164, 10), (SX + SW - 87, 34, 87, 116)
-    px = SX + LIST_W + 14
-    return (SX, LIST_W, 36, 13), (px, 36, SX + SW - px, LIST_SH)
+    # A imagem fica 4:3 em qualquer largura (theme.set_screen): numa tela
+    # larga, o que sobra vai para os nomes dos jogos (174 em 320).
+    px = SX + SW - LIST_PW
+    # Mais alta, mais linhas (13 em 240; 15 em 270).
+    return (SX, px - 14 - SX, 36, 13 + (HH - 240) // 14), (px, 36, LIST_PW, LIST_SH)
 
 
 def draw_list(fe, ui, now):
@@ -1302,6 +1388,7 @@ def draw_list(fe, ui, now):
         y = y0 + (i - fe.top) * 14 + (sep if shown and not fe.fd.elsewhere(fe.rows[i][2]) else 0)
         with part(fe, ui, "row", i - fe.top) as s:
             list_row(fe, s, i, lx, lw, y, sep, now)
+        W.hit(pygame.Rect(lx, y, lw, 14), ("goto", i))
     with part(fe, ui, "chrome") as s:
         if len(fe.rows) > rows:
             W.scrollbar(s, lx + lw + 4, y0, rows * 14 - 2 + sep, fe.top, rows, len(fe.rows))
@@ -2621,7 +2708,7 @@ def grid_videos(fe, top_row, rows_shown, w, h):
     if not getattr(fe, "video_ok", False):
         fe.grid.stop()
         return
-    cols = GRID_COLS
+    cols = grid_cols(fe)
 
     def paths(r0, r1):
         out = []
@@ -2649,7 +2736,7 @@ def draw_flow(fe, ui, now):
     # tela do jogo (sem ela, a capa inteira); a esquerda as setas de quando
     # ha mais fileiras, no canto direito a barra de rolagem.
     (tw, th), (bw, bh), rows_shown, gap = grid_geom(fe)
-    cols = GRID_COLS
+    cols = grid_cols(fe)
     x0 = SX + (SW - 8 - (cols * tw + (cols - 1) * gap)) // 2
     y0 = 40 if th <= 60 else 38
     step_y = th + (8 if th <= 60 else 4)
@@ -2678,6 +2765,7 @@ def draw_flow(fe, ui, now):
         # As cartas viram na diagonal, do canto de cima a esquerda.
         with part(fe, ui, "thumb", r - first_row + c) as s:
             flow_thumb(fe, s, i, x, y, tw, th)
+        W.hit(pygame.Rect(x, y, tw, th).clip(ui.get_clip()), ("goto", i))
     grid_videos(fe, top_row, rows_shown, tw - 2, th - 2)
     with part(fe, ui, "chrome") as s:
         fx = round(x0 + fcol * (tw + gap))
@@ -4455,14 +4543,6 @@ def draw_lobby(fe, ui, now):
     g = fe.link_game
     if not lob or not g:
         return
-    pw, ph = WW - 16, HH - 24
-    px, py = 8, 12
-    card(ui, (px, py, pw, ph))
-    W.text(ui, fit(fe.fd.short_title(g), pw - 40), T.YELLOW, px + 8, py + 8)
-    if lob["profile"].get("netplay"):
-        pads_icon(ui, px + pw - 14, py + 12, True)
-    else:
-        globe_icon(ui, px + pw - 14, py + 12, 7, True)
     net = bool(lob["profile"].get("netplay"))
     members = len(lob["members"])
     # No net play so os gabinetes que ja entraram (cada um com os seus jogadores)
@@ -4470,8 +4550,19 @@ def draw_lobby(fe, ui, now):
     total = max(1, members) if net else lob["max"]
     # Em pe (240 de largura), tres por linha: o nome de 12 letras cabe na caixa.
     cols = 4 if WW >= 300 else 3
-    cw = (pw - 16) // cols
     rows = (total + cols - 1) // cols
+    # A caixa tem a altura do que mostra (o titulo, as fileiras de gabinetes,
+    # os jogadores, a palavra e os botoes), no meio da tela; so com mais
+    # fileiras do que cabem ela vai ate a borda e as caixas encolhem.
+    pw, ph = WW - 16, min(HH - 24, 100 + rows * 56)
+    px, py = 8, (HH - ph) // 2
+    cw = (pw - 16) // cols
+    card(ui, (px, py, pw, ph))
+    W.text(ui, fit(fe.fd.short_title(g), pw - 40), T.YELLOW, px + 8, py + 8)
+    if net:
+        pads_icon(ui, px + pw - 14, py + 12, True)
+    else:
+        globe_icon(ui, px + pw - 14, py + 12, 7, True)
     y0 = py + 28
     # Embaixo dos gabinetes vem os jogadores, a palavra de estado e os botoes.
     # Com muitos gabinetes (a party do MAME vai ate 10) a caixa encolhe e
@@ -4621,6 +4712,36 @@ def ticker(ui, img, x, y, w, now, always=False):
     ui.blit(img, (x - off, y))
     ui.blit(img, (x - off + period, y))
     ui.set_clip(old)
+
+
+TICKER_FADE = 16           # o degrade do comeco e do fim de um letreiro que corre (ticker_fade)
+EDGE_MASKS = {}
+
+
+def edge_mask(w, h, fade=TICKER_FADE):
+    """A mascara do degrade dos lados: transparente nas pontas (fade pixels
+    de cada lado), opaca no meio."""
+    if (w, h, fade) not in EDGE_MASKS:
+        mask = pygame.Surface((w, h), pygame.SRCALPHA)
+        mask.fill((255, 255, 255, 255))
+        for i in range(fade):
+            a = round(255 * i / fade)
+            mask.fill((255, 255, 255, a), (i, 0, 1, h))
+            mask.fill((255, 255, 255, a), (w - 1 - i, 0, 1, h))
+        EDGE_MASKS[(w, h, fade)] = mask
+    return EDGE_MASKS[(w, h, fade)]
+
+
+def ticker_fade(ui, img, x, y, w, now):
+    """Um texto na faixa de w pixels: o que cabe fica parado no meio dela; o
+    que nao cabe corre (ticker) e some num degrade no comeco e no fim."""
+    if img.get_width() <= w:
+        ui.blit(img, (x + (w - img.get_width()) // 2, y))
+        return
+    view = pygame.Surface((w, img.get_height()), pygame.SRCALPHA)
+    ticker(view, img, 0, 0, w, now)
+    view.blit(edge_mask(w, img.get_height()), (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    ui.blit(view, (x, y))
 
 
 def is_clone(fe, game):
@@ -4866,7 +4987,7 @@ def more_page(fe, ui, now, page, fx, scroll=None, arrows=True):
     arcade-history. fx: ver fx_age; scroll: a rolagem de quem esta saindo."""
     g = fe.ov["game"]
     info = fe.ov.get("info") or {}
-    W.frame(ui, {}, fit(fe.fd.short_title(g), 240) or "Game", [])
+    page_frame(ui, fit(fe.fd.short_title(g), page_room()) or "Game")
     y0 = 34
     lw = 34 if T.VERTICAL else 62       # a coluna dos rotulos
     right = SX + SW - 8                 # a direita fica a seta
@@ -4949,7 +5070,7 @@ def draw_cheevos(fe, ui, now):
     descricao; as feitas primeiro. A escolhida fica acesa, e o que nao cabe
     dela corre (marquee); nas outras, o fim sai com "...". """
     g = fe.ov["game"]
-    W.frame(ui, {}, fit(fe.fd.short_title(g), 240) or "Game", [])
+    page_frame(ui, fit(fe.fd.short_title(g), page_room()) or "Game")
     y0 = 34
     right = SX + SW
     rows = fe.ov.get("list")
@@ -5053,7 +5174,9 @@ def draw_filter(fe, ui, now):
 
 
 RIBBON_WIDE = 2.2        # o azulejo com logotipo vai ate 2,2 vezes a altura
-RIBBON_STEP = 112        # entre os centros (o do meio, largo, mais um vao)
+# Entre os centros: o do meio no mais largo (2,2 x 56), o vizinho (2,2 x 40),
+# o icone do emulador que vaza do canto e um vao de uns 12 pixels.
+RIBBON_STEP = 124
 
 
 # Os sistemas que rodam jogos recompilados (o codigo do processador traduzido
@@ -5308,7 +5431,18 @@ def draw_ribbon(fe, ui, now):
 # guardado em ~/.cache (a fonte e a tabela vem na imagem); sem o sistema na
 # tabela, o azulejo fica so com
 # o icone, como antes.
-SYSLOGO = os.environ.get("FLIPEROS_SYSLOGO", "/opt/fliperos/bin/fliperos-syslogo")
+def installed_or_repo(env, installed, repo):
+    """O caminho de env; sem ele, o instalado, e fora do gabinete (os prints,
+    o fe-emulator, os testes, sem o instalado) o do repositorio, em config/
+    ao lado desta pasta: o logotipo certo sai em qualquer lugar."""
+    path = os.environ.get(env)
+    if path:
+        return path
+    repo = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config", repo))
+    return installed if os.path.exists(installed) or not os.path.exists(repo) else repo
+
+
+SYSLOGO = installed_or_repo("FLIPEROS_SYSLOGO", "/opt/fliperos/bin/fliperos-syslogo", "fliperos-syslogo")
 SYSLOGO_CACHE = os.path.join(os.path.expanduser("~"), ".cache", "fliperos", "syslogo")
 SYSLOGO_HEIGHT = 48
 _logos = {}          # nome -> surface, None (sem logotipo) ou "..." (sendo feito)
@@ -5346,7 +5480,7 @@ def group_logo_stamp(name):
 # (config/syslogo/extra/NOME.png, config/fliperos-syslogo): a data dele entra na chave dos
 # caches como a do logotipo do grupo, e o PNG feito antes (o do apelido "arcade", sem o do
 # sistema) deixa de valer sem apagar nada a mao.
-SYSLOGO_DATA = os.environ.get("FLIPEROS_SYSLOGO_DATA", "/usr/local/share/fliperos/syslogo")
+SYSLOGO_DATA = installed_or_repo("FLIPEROS_SYSLOGO_DATA", "/usr/local/share/fliperos/syslogo", "syslogo")
 _extra_logo_seen = {}    # nome -> (quando foi lida, a data do PNG extra ou 0)
 
 
@@ -5396,9 +5530,12 @@ def logo_file(name, stamp=0):
     tmp = path[:-len(".png")] + ".tmp.png"
     try:
         os.makedirs(SYSLOGO_CACHE, exist_ok=True)
-        r = subprocess.run([SYSLOGO, "png", name, tmp, str(SYSLOGO_HEIGHT), "f8f8f2"],
+        # (a copia do repositorio pode vir sem o bit de execucao: o python a roda)
+        tool = [SYSLOGO] if os.access(SYSLOGO, os.X_OK) else [sys.executable, SYSLOGO]
+        r = subprocess.run(tool + ["png", name, tmp, str(SYSLOGO_HEIGHT), "f8f8f2"],
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           timeout=20, env=dict(os.environ, FLIPEROS_CUSTOM_DIR=CUSTOM_ROMS))
+                           timeout=20, env=dict(os.environ, FLIPEROS_CUSTOM_DIR=CUSTOM_ROMS,
+                                                FLIPEROS_SYSLOGO_DATA=SYSLOGO_DATA))
     except (OSError, subprocess.SubprocessError):
         return None
     if r.returncode != 0 or not os.path.isfile(tmp):
@@ -5470,6 +5607,11 @@ def logo_source(name):
                 except (pygame.error, OSError):
                     surf = None
             _logos[key] = surf
+        if os.environ.get("SDL_VIDEODRIVER") == "dummy":
+            # Sem video (os prints, os testes): um quadro so, o logotipo ja nele.
+            work()
+            got = _logos[key]
+            return got if isinstance(got, pygame.Surface) else None
         import threading
         threading.Thread(target=work, daemon=True).start()
         return None
@@ -6117,8 +6259,10 @@ def music_right(title):
     """Onde a barra termina de crescer: logo depois do nome (e do "NOW
     PLAYING"), se ele e mais curto que a barra inteira; um nome que nao cabe
     leva a barra ate a margem (e corre)."""
+    import onlinebar
     _, _, right_full, _, tx, _ = music_metrics()
-    return min(right_full, tx + max(W.width(title.upper()) + 1, tiny.width("NOW PLAYING")) + 6)
+    need = max(W.width(title.upper()) + 1, tiny.width("NOW PLAYING")) + 6
+    return min(right_full, tx + need + onlinebar.bar_fade(T, WW))
 
 
 def music_seconds(title):
@@ -6136,9 +6280,11 @@ def draw_music_bar(ui, title, age, y):
     seconds = music_seconds(title)
     if age >= seconds + MUSIC_LEAVE:
         return
+    import onlinebar
     h, r, _, cx, tx, _ = music_metrics()
     right_full = music_right(title)       # a barra diminui ate caber o nome
-    aw = right_full - 6 - tx
+    fade = onlinebar.bar_fade(T, WW)      # e acaba no degrade
+    aw = right_full - 6 - tx - fade
     cy = y + h // 2
     if age < MUSIC_ENTER:
         sweep, grow = ease_out(age / 0.2), ease_out((age - 0.15) / 0.3)
@@ -6149,9 +6295,7 @@ def draw_music_bar(ui, title, age, y):
         sweep = grow = 1.0
     right = round(cx + (right_full - cx) * grow)
     if right - cx > 2:
-        bar = (cx, y, right - cx, h)
-        ui.fill(T.BG_DEEP, bar)
-        pygame.draw.rect(ui, T.PURPLE, bar, 1)
+        onlinebar.bar_box(pygame, T, ui, (cx, y, right - cx, h), fade)
         old = ui.get_clip()
         ui.set_clip(pygame.Rect(tx, y + 1, max(0, min(aw, right - 2 - tx)), h - 2).clip(old))
         tiny.text(ui, "NOW PLAYING", T.PINK, tx, y + 4)
@@ -6232,7 +6376,7 @@ def draw_controls(fe, ui, now):
     dica diz o que fazer."""
     import feinput
     import fepads
-    W.frame(ui, {}, "Controls", [])
+    page_frame(ui, "Controls")
     sync = getattr(fe, "sync_guide", None)
     if sync:
         sync()
@@ -6447,7 +6591,7 @@ LABELS = {"Category": "GENRE", "Players": "PLAYERS", "Buttons": "BUTTONS", "Cont
 
 def draw_classify(fe, ui, now):
     g = fe.ov["game"]
-    W.frame(ui, {}, "Classify", [])
+    page_frame(ui, "Classify")
     tiny.centered(ui, tiny.fit(g.get("Title") or g["Name"], SW), T.COMMENT, WW // 2, 32)
     y0 = 42
     fields = fe.ov["fields"]
@@ -6474,7 +6618,7 @@ def draw_classify(fe, ui, now):
 def draw_rename(fe, ui, now):
     # Um pedido com "title" e "note" (o apelido do Matchmaker) diz o titulo
     # dele e a linha de ajuda no lugar do nome original do jogo.
-    W.frame(ui, {}, fe.ov.get("title") or "Rename", [])
+    page_frame(ui, fe.ov.get("title") or "Rename")
     g = fe.game()
     value = fe.ov["value"]
     W.block(ui, (SX, 36, SW, 22), T.BG_DEEP, T.PURPLE)
@@ -6608,28 +6752,46 @@ def draw_gamefail(fe, ui, now):
             tiny.centered(ui, "THE LOG IS EMPTY", T.COMMENT, WW // 2, py + 60)
         W.button(ui, "BACK", WW // 2, py + ph - 28, True, w=88, icon="cancel")
         return
-    pw, ph = 268, 152
-    px, py = (WW - pw) // 2, (HH - ph) // 2
-    card(ui, (px, py, pw, ph))
-    W.centered(ui, "OOPS! THE GAME DID NOT OPEN", T.YELLOW, py + 9)
-    ticker(ui, text_img(tiny.upper(f.get("title") or ""), T.FG), px + 10, py + 23, pw - 20, now)
+    # Numa tela estreita (em pe) o cartao cabe nela, o titulo quebra em duas
+    # linhas e o QR code (ou o aviso sem rede) vai embaixo dos textos.
     rows = f.get("qr") or []
     side = (len(rows) + 4) * 2 if rows else 66
-    right = px + pw - 12 - side
-    tw = right - 8 - (px + 12)
-    y = py + 40
+    pw = min(268, WW - 8)
+    narrow = pw < 268
+    heads = ["OOPS! THE GAME DID NOT OPEN"]
+    if W.width(heads[0]) > pw - 16:
+        heads = ["OOPS!", "THE GAME DID NOT OPEN"]
+    dh = 14 * (len(heads) - 1)
+    below = (side + 14 if rows else 12) if narrow else 0
+    ph = 152 + dh + below
+    px, py = (WW - pw) // 2, (HH - ph) // 2
+    card(ui, (px, py, pw, ph))
+    for i, head in enumerate(heads):
+        W.centered(ui, head, T.YELLOW, py + 9 + 14 * i)
+    ticker(ui, text_img(tiny.upper(f.get("title") or ""), T.FG), px + 10, py + 23 + dh, pw - 20, now)
+    if narrow:
+        right = px + (pw - side) // 2
+        tw = pw - 24
+        qy = py + 98 + dh
+    else:
+        right = px + pw - 12 - side
+        tw = right - 8 - (px + 12)
+        qy = py + 38 + dh
+    y = py + 40 + dh
     tiny.text(ui, "WHAT HAPPENED", T.PINK, px + 12, y)
     ticker(ui, tiny_img(f.get("what") or "", T.FG), px + 12, y + 10, tw, now)
     tiny.text(ui, "WHAT TO TRY", T.PINK, px + 12, y + 26)
     for i, line in enumerate((f.get("try") or [])[:2]):
         ticker(ui, tiny_img(line, T.FG), px + 12, y + 36 + 9 * i, tw, now)
     if rows:
-        draw_qr(ui, rows, right, py + 38, 2)
-        tiny.centered(ui, "THE LOG", T.YELLOW, right + side // 2, py + 42 + side)
+        draw_qr(ui, rows, right, qy, 2)
+        tiny.centered(ui, "THE LOG", T.YELLOW, right + side // 2, qy + 4 + side)
+    elif narrow:
+        tiny.centered(ui, "NO NETWORK: PRESS LOG", T.COMMENT, WW // 2, qy)
     else:
         # Sem rede (ou sem o qrencode): o log so aqui, no LOG.
-        tiny.centered(ui, "NO NETWORK:", T.COMMENT, right + side // 2, py + 58)
-        tiny.centered(ui, "PRESS LOG", T.COMMENT, right + side // 2, py + 67)
+        tiny.centered(ui, "NO NETWORK:", T.COMMENT, right + side // 2, py + 58 + dh)
+        tiny.centered(ui, "PRESS LOG", T.COMMENT, right + side // 2, py + 67 + dh)
     W.button(ui, "OK", WW // 2 - 50, py + ph - 26, ov.get("sel", 0) == 0, w=88, icon="ok")
     W.button(ui, "LOG", WW // 2 + 50, py + ph - 26, ov.get("sel", 0) == 1, w=88, icon="info")
 
@@ -7321,7 +7483,7 @@ def draw_media_none(fe, back, now):
     ov = fe.ov
     fe.bg.draw(back, now - fe.start)
     ui = pygame.Surface((WW, HH), pygame.SRCALPHA)
-    W.frame(ui, {}, "FliperOS", [])
+    page_frame(ui, "FliperOS")
     if ov.get("cart"):
         draw_cart_none(ui, ov, now)
         back.blit(ui, (0, 0))
@@ -7613,70 +7775,78 @@ def draw_top(fe, back, now, t):
             back.blit(top, (0, 0))
             dim(back, 120)
             top = pygame.Surface((WW, HH), pygame.SRCALPHA)
-        if o == "guide":
-            draw_guide(fe, top)
-        elif o == "mediaload":
-            draw_media_load(fe, top, t)
-        elif o == "mediacard":
-            draw_media_card(fe, top, t)
-        elif o == "medialist":
-            draw_media_list(fe, top, t)
-        elif o == "mediarip":
-            draw_media_rip(fe, top, t)
-        elif o == "mediacarts":
-            draw_media_carts(fe, top, t)
-        elif o == "popup" and fe.rows:
-            top = popup_fx(fe, top, draw_popup(fe, top, t), now)
-            wait = getattr(fe, "cheevos_wait", None)
-            if wait is not None:
-                # As conquistas chegando: so a ampulheta do canto (a do Setup).
-                W.hourglass(top, now - wait["t0"])
-        elif o == "clones":
-            draw_clones(fe, top, t)
-        elif o == "more":
-            draw_more(fe, top, t)
-        elif o == "cheevos":
-            draw_cheevos(fe, top, t)
-        elif o == "filter":
-            draw_filter(fe, top, t)
-        elif o == "lobby":
-            draw_lobby(fe, top, t)
-        elif o == "transfer":
-            draw_transfer(fe, top, t)
-        elif o == "unpack":
-            draw_unpack(fe, top, t)
-        elif o == "options":
-            draw_options(fe, top, t)
-        elif o == "hidden":
-            draw_hidden(fe, top, t)
-        elif o == "controls":
-            draw_controls(fe, top, t)
-        elif o == "sounds":
-            draw_sounds(fe, top, t)
-        elif o == "sndpick":
-            draw_sndpick(fe, top, t)
-        elif o == "classify":
-            draw_classify(fe, top, t)
-        elif o == "rename":
-            draw_rename(fe, top, t)
-        elif o == "exit":
-            draw_exit(fe, top, t)
-        elif o == "radarask":
-            draw_radarask(fe, top, t)
-        elif o == "onlinepick":
-            draw_onlinepick(fe, top, t)
-        elif o == "netcheck":
-            draw_netcheck(fe, top, t)
-        elif o == "delete":
-            draw_delete(fe, top, t)
-        elif o == "emuask":
-            draw_emuask(fe, top, t)
-        elif o == "gamefail":
-            draw_gamefail(fe, top, t)
-        elif o == "storage":
-            draw_storage(fe, top, t)
-        elif o in ("exitkey", "exitpad"):
-            draw_capture(fe, top, t)
+        # O dialogo na faixa de 320 no meio (numa tela larga).
+        popup = None
+        with dialog_space(top) as (dlg, dx):
+            if o == "guide":
+                draw_guide(fe, dlg)
+            elif o == "mediaload":
+                draw_media_load(fe, dlg, t)
+            elif o == "mediacard":
+                draw_media_card(fe, dlg, t)
+            elif o == "medialist":
+                draw_media_list(fe, dlg, t)
+            elif o == "mediarip":
+                draw_media_rip(fe, dlg, t)
+            elif o == "mediacarts":
+                draw_media_carts(fe, dlg, t)
+            elif o == "popup" and fe.rows:
+                popup = draw_popup(fe, dlg, t)
+                wait = getattr(fe, "cheevos_wait", None)
+                if wait is not None:
+                    # As conquistas chegando: so a ampulheta do canto (a do Setup).
+                    W.hourglass(top, now - wait["t0"])
+            elif o == "clones":
+                draw_clones(fe, dlg, t)
+            elif o == "more":
+                draw_more(fe, dlg, t)
+            elif o == "cheevos":
+                draw_cheevos(fe, dlg, t)
+            elif o == "filter":
+                draw_filter(fe, dlg, t)
+            elif o == "lobby":
+                draw_lobby(fe, dlg, t)
+            elif o == "transfer":
+                draw_transfer(fe, dlg, t)
+            elif o == "unpack":
+                draw_unpack(fe, dlg, t)
+            elif o == "options":
+                draw_options(fe, dlg, t)
+            elif o == "hidden":
+                draw_hidden(fe, dlg, t)
+            elif o == "controls":
+                draw_controls(fe, dlg, t)
+            elif o == "sounds":
+                draw_sounds(fe, dlg, t)
+            elif o == "sndpick":
+                draw_sndpick(fe, dlg, t)
+            elif o == "classify":
+                draw_classify(fe, dlg, t)
+            elif o == "rename":
+                draw_rename(fe, dlg, t)
+            elif o == "exit":
+                draw_exit(fe, dlg, t)
+            elif o == "radarask":
+                draw_radarask(fe, dlg, t)
+            elif o == "onlinepick":
+                draw_onlinepick(fe, dlg, t)
+            elif o == "netcheck":
+                draw_netcheck(fe, dlg, t)
+            elif o == "delete":
+                draw_delete(fe, dlg, t)
+            elif o == "emuask":
+                draw_emuask(fe, dlg, t)
+            elif o == "gamefail":
+                draw_gamefail(fe, dlg, t)
+            elif o == "storage":
+                draw_storage(fe, dlg, t)
+            elif o in ("exitkey", "exitpad"):
+                draw_capture(fe, dlg, t)
+        if dx and o == "guide" and getattr(fe, "guide_box", None):
+            # A montagem do guia (guide_build) e em back, a tela toda.
+            fe.guide_box = pygame.Rect(fe.guide_box).move(dx, 0)
+        if popup is not None:
+            top = popup_fx(fe, top, pygame.Rect(popup).move(dx, 0), now)
         age = guide_age(fe, now) if o == "guide" else None
         if age is not None:
             guide_build(fe, back, top, age)

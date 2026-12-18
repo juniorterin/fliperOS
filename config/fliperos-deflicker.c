@@ -65,6 +65,18 @@
  * hold ou off, e gun_flash_level= (10 a 100, o brilho). FLIPEROS_GUN_DEVICES:
  * os eventos lidos, separados por ":" (os testes).
  *
+ * O filtro da tela de LED/LCD (Setup > Video Setup > Screen filter, o
+ * shader_* de lib/video.sh): com monitor=lcd e shader_preset= (um .slangp dos
+ * libretro/slang-shaders) no fliperos.conf, a imagem pronta passa pelo preset
+ * do RetroArch com o librashader (o pacote fliperos-librashader, aberto por
+ * dlopen: sem ele, nada muda). Antes, o quadro e reduzido na mesma escala da
+ * interface (theme.set_screen: a altura dividida por altura/240), e o preset
+ * desenha a tela inteira dele: um shader de CRT poe uma linha por linha do
+ * jogo, nao por pixel da tela. No tubo, nunca. FLIPEROS_SHADER_FILE: um
+ * arquivo com a linha shader_preset= (o preview), relido a cada 30 quadros;
+ * FLIPEROS_SHADER_LIB: outra biblioteca (os testes). So no OpenGL 3.3 de PC
+ * (o librashader nao tem o OpenGL ES).
+ *
  * O SDL e outros abrem a libGL por dlopen e pegam o glXSwapBuffers por
  * dlsym: o dlsym tambem passa por aqui. O estado do OpenGL do programa e
  * guardado e devolvido em volta do filtro.
@@ -141,7 +153,7 @@ static void log_once(const char *msg)
  * "gun_flash...=" do fliperos.conf. Relidas
  * quando o arquivo muda (conf_changed): a cor mudada pelo painel web ou
  * pelo SSH com o jogo aberto vale na hora. */
-static char conf_lines[4096];
+static char conf_lines[8192];
 static struct timespec conf_mtime;
 
 static const char *conf_path(void)
@@ -170,7 +182,8 @@ static void load_conf(void)
     while (f && fgets(line, sizeof(line), f)) {
         size_t n = strlen(line);
         if ((strncmp(line, "deflicker", 9) && strncmp(line, "color_", 6) && strncmp(line, "scanlines", 9) &&
-             strncmp(line, "frequency=", 10) && strncmp(line, "gun_flash", 9)) ||
+             strncmp(line, "frequency=", 10) && strncmp(line, "gun_flash", 9) && strncmp(line, "monitor=", 8) &&
+             strncmp(line, "shader_preset=", 14)) ||
             used + n + 1 >= sizeof(conf_lines))
             continue;
         memcpy(conf_lines + used, line, n);
@@ -354,6 +367,48 @@ static void read_scanlines(void)
     scan_boost = scan_int(lines, "scanlines_brightness", 115, 100, 200) / 100.0f;
     if (scan_strength <= 0.0f)
         scan_on = 0;
+}
+
+/* O filtro da tela (ver o comeco): o .slangp, so com monitor=lcd. A linha
+ * inteira (o caminho pode ter espaco). */
+static char shader_path[512];
+
+static int line_rest(const char *lines, const char *key, char *out, size_t size)
+{
+    size_t k = strlen(key);
+    int found = 0;
+    for (const char *p = lines; *p;) {
+        const char *end = strchr(p, '\n');
+        size_t n = end ? (size_t)(end - p) : strlen(p);
+        if (n > k && !strncmp(p, key, k) && p[k] == '=') {
+            n -= k + 1;
+            if (n >= size)
+                n = size - 1;
+            memcpy(out, p + k + 1, n);
+            out[n] = 0;
+            found = 1;
+        }
+        p = end ? end + 1 : p + strlen(p);
+    }
+    return found;
+}
+
+static void read_shader(void)
+{
+    char value[32], file_lines[1024] = "";
+    const char *file = getenv("FLIPEROS_SHADER_FILE");
+    shader_path[0] = 0;
+    if (file) {
+        FILE *f = fopen(file, "r");
+        size_t n = f ? fread(file_lines, 1, sizeof(file_lines) - 1, f) : 0;
+        file_lines[n] = 0;
+        if (f)
+            fclose(f);
+        line_rest(file_lines, "shader_preset", shader_path, sizeof(shader_path));
+        return;
+    }
+    if (conf_value("monitor", value, sizeof(value)) && !strcmp(value, "lcd"))
+        line_rest(conf_lines, "shader_preset", shader_path, sizeof(shader_path));
 }
 
 /* scan_rows ALTURA: as linhas da tela por linha do jogo em rows (0 = sem
@@ -623,6 +678,7 @@ static struct {
     F(DrawArrays) F(UniformMatrix3fv) F(ReadPixels) F(PixelStorei) F(BindBuffer)
     F(TexSubImage2D) F(BlendFuncSeparate) F(BlendEquationSeparate) F(Uniform2f)
     F(ClearColor) F(Clear) F(GetFloatv)
+    F(GenFramebuffers) F(FramebufferTexture2D) F(BlitFramebuffer) F(CheckFramebufferStatus)
 } gl;
 #undef F
 
@@ -639,7 +695,109 @@ static struct ctx {
     GLuint osd_prog, osd_tex;
     GLint osd_u_tex, osd_u_size;
     uint32_t osd_seq;
+    /* O filtro da tela: a cadeia do preset (chain_path), a imagem reduzida
+     * (src, sw x sh) e a saida do tamanho do quadro (out, ow x oh). */
+    void *chain;
+    char chain_path[512];
+    int shader_broken, sw, sh, ow, oh;
+    GLuint src_tex, src_fbo, out_tex, out_fbo;
+    size_t frames;
 } ctxs[CONTEXTS];
+
+/* ── O librashader (o filtro da tela) ───────────────────────────── */
+/* Os tipos e as funcoes da C API 5, ABI 2 (librashader 0.12, include/
+ * librashader.h, licenca MIT, Copyright 2022 chyyran), so o que o OpenGL usa. */
+typedef struct _libra_error *libra_error_t;
+typedef struct _shader_preset *libra_shader_preset_t;
+typedef struct _filter_chain_gl *libra_gl_filter_chain_t;
+typedef const void *(*libra_gl_loader_t)(const char *);
+typedef struct {
+    size_t version;
+    uint16_t glsl_version;
+    _Bool use_dsa, force_no_mipmaps, disable_cache;
+} libra_gl_opt;
+typedef struct {
+    uint32_t handle, format, width, height;
+} libra_image_gl;
+typedef struct {
+    float x, y;
+    uint32_t width, height;
+} libra_viewport;
+typedef struct {
+    size_t version;
+    _Bool clear_history;
+    int32_t frame_direction;
+    uint32_t rotation, total_subframes, current_subframe;
+    float aspect_ratio, frames_per_second;
+    uint32_t frametime_delta, color_space;
+    float brightness_nits;
+    uint32_t expand_gamut;
+    float gyroscope[3], accelerometer[3], accelerometer_rest[3];
+} libra_frame_opt;
+#define LIBRA_API 5
+#define LIBRA_ABI 2
+
+static struct {
+    int state; /* 0 = nao tentou, 1 = pronta, -1 = sem ela */
+    size_t (*abi)(void);
+    libra_error_t (*preset_create)(const char *, libra_shader_preset_t *);
+    libra_error_t (*preset_free)(libra_shader_preset_t *);
+    libra_error_t (*chain_create)(libra_shader_preset_t *, libra_gl_loader_t, const libra_gl_opt *,
+                                  libra_gl_filter_chain_t *);
+    libra_error_t (*chain_frame)(libra_gl_filter_chain_t *, size_t, libra_image_gl, libra_image_gl,
+                                 const libra_viewport *, const float *, const libra_frame_opt *);
+    libra_error_t (*chain_free)(libra_gl_filter_chain_t *);
+    int32_t (*error_write)(libra_error_t, char **);
+    int32_t (*error_free_string)(char **);
+    int32_t (*error_free)(libra_error_t *);
+} libra;
+
+static int libra_load(void)
+{
+    if (libra.state)
+        return libra.state > 0;
+    const char *path = getenv("FLIPEROS_SHADER_LIB");
+    void *h = dlopen(path && *path ? path : "/usr/local/lib/fliperos/librashader.so", RTLD_NOW | RTLD_LOCAL);
+    libra.state = -1;
+    if (!h) {
+        log_once("the screen filter is not installed (librashader); no filter");
+        return 0;
+    }
+#define S(field, name) (*(void **)&libra.field = real_dlsym()(h, name))
+    S(abi, "libra_instance_abi_version");
+    S(preset_create, "libra_preset_create");
+    S(preset_free, "libra_preset_free");
+    S(chain_create, "libra_gl_filter_chain_create");
+    S(chain_frame, "libra_gl_filter_chain_frame");
+    S(chain_free, "libra_gl_filter_chain_free");
+    S(error_write, "libra_error_write");
+    S(error_free_string, "libra_error_free_string");
+    S(error_free, "libra_error_free");
+#undef S
+    if (!libra.abi || libra.abi() != LIBRA_ABI || !libra.preset_create || !libra.preset_free ||
+        !libra.chain_create || !libra.chain_frame || !libra.chain_free) {
+        log_once("librashader is not the expected version; no screen filter");
+        return 0;
+    }
+    libra.state = 1;
+    return 1;
+}
+
+/* libra_fail: o erro do librashader no log, e solto. */
+static void libra_fail(const char *what, libra_error_t err)
+{
+    char *msg = NULL;
+    if (!getenv("FLIPEROS_DEFLICKER_QUIET")) {
+        if (err && libra.error_write && !libra.error_write(err, &msg) && msg)
+            fprintf(stderr, "fliperos-deflicker: screen filter: %s: %s\n", what, msg);
+        else
+            fprintf(stderr, "fliperos-deflicker: screen filter: %s\n", what);
+    }
+    if (msg && libra.error_free_string)
+        libra.error_free_string(&msg);
+    if (err && libra.error_free)
+        libra.error_free(&err);
+}
 
 static int load_gl(getproc_fn get)
 {
@@ -653,6 +811,7 @@ static int load_gl(getproc_fn get)
     L(ReadPixels); L(PixelStorei); L(BindBuffer);
     L(TexSubImage2D); L(BlendFuncSeparate); L(BlendEquationSeparate); L(Uniform2f);
     L(ClearColor); L(Clear); L(GetFloatv);
+    L(GenFramebuffers); L(FramebufferTexture2D); L(BlitFramebuffer); L(CheckFramebufferStatus);
 #undef L
     return gl.GetIntegerv && gl.GetString && gl.CopyTexSubImage2D && gl.CreateShader && gl.DrawArrays &&
            gl.BindFramebuffer && gl.UseProgram && gl.Uniform3f && gl.UniformMatrix3fv;
@@ -856,6 +1015,92 @@ static void osd_draw(struct ctx *c, int w, int h)
     gl.Disable(GL_BLEND);
 }
 
+/* shader_target: uma textura RGBA8 de w x h presa num framebuffer. */
+static int shader_target(GLuint *tex, GLuint *fbo, int w, int h)
+{
+    if (!*tex)
+        gl.GenTextures(1, tex);
+    if (!*fbo)
+        gl.GenFramebuffers(1, fbo);
+    gl.BindTexture(GL_TEXTURE_2D, *tex);
+    gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, *fbo);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, *tex, 0);
+    return gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+}
+
+/* shader_pass: o back buffer (w x h) reduzido na escala da interface, pelo
+ * preset, e de volta no back buffer. 0 = nao deu (o quadro fica como estava). */
+static int shader_pass(struct ctx *c, getproc_fn get, int w, int h)
+{
+    if (c->gles || c->shader_broken || !libra_load())
+        return 0;
+    if (!gl.GenFramebuffers || !gl.FramebufferTexture2D || !gl.BlitFramebuffer || !gl.CheckFramebufferStatus) {
+        c->shader_broken = 1;
+        return 0;
+    }
+    if (strcmp(c->chain_path, shader_path)) {
+        libra_shader_preset_t preset = NULL;
+        libra_gl_filter_chain_t chain = NULL;
+        libra_error_t err;
+        libra_gl_opt opt = {LIBRA_API, 330, 0, 0, 0};
+        if (c->chain) {
+            chain = c->chain;
+            libra.chain_free(&chain);
+            c->chain = NULL;
+        }
+        snprintf(c->chain_path, sizeof(c->chain_path), "%s", shader_path);
+        c->frames = 0;
+        if ((err = libra.preset_create(shader_path, &preset))) {
+            libra_fail(shader_path, err);
+            return 0;
+        }
+        chain = NULL;
+        err = libra.chain_create(&preset, (libra_gl_loader_t)get, &opt, &chain);
+        /* O chain_create consome o preset (e o zera); solto so se ficou. */
+        if (preset)
+            libra.preset_free(&preset);
+        if (err) {
+            libra_fail(shader_path, err);
+            return 0;
+        }
+        c->chain = chain;
+    }
+    if (!c->chain)
+        return 0;
+    /* A mesma escala da interface (theme.set_screen): 1080 linhas dao 270. */
+    int k = h / 240 > 1 ? h / 240 : 1, sw = w / k, sh = h / k;
+    if ((c->sw != sw || c->sh != sh) && !shader_target(&c->src_tex, &c->src_fbo, sw, sh))
+        return 0;
+    c->sw = sw, c->sh = sh;
+    if ((c->ow != w || c->oh != h) && !shader_target(&c->out_tex, &c->out_fbo, w, h))
+        return 0;
+    c->ow = w, c->oh = h;
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, c->src_fbo);
+    gl.BlitFramebuffer(0, 0, w, h, 0, 0, sw, sh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    libra_image_gl in = {c->src_tex, GL_RGBA8, (uint32_t)sw, (uint32_t)sh};
+    libra_image_gl out = {c->out_tex, GL_RGBA8, (uint32_t)w, (uint32_t)h};
+    libra_viewport vp = {0.0f, 0.0f, (uint32_t)w, (uint32_t)h};
+    libra_frame_opt fo = {.version = LIBRA_API, .frame_direction = 1, .total_subframes = 1,
+                          .current_subframe = 1, .frames_per_second = 60.0f, .brightness_nits = 200.0f};
+    libra_gl_filter_chain_t chain = c->chain;
+    libra_error_t err = libra.chain_frame(&chain, c->frames++, in, out, &vp, NULL, &fo);
+    if (err) {
+        libra_fail(c->chain_path, err);
+        libra.chain_free(&chain);
+        c->chain = NULL;
+        return 0;
+    }
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, c->out_fbo);
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    gl.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    return 1;
+}
+
 static struct ctx *context(void *id)
 {
     struct ctx *free_slot = NULL;
@@ -935,6 +1180,26 @@ static void filter(void *ctx_id, getproc_fn get, int w, int h, int pass, int def
     gl.GetBooleanv(GL_COLOR_WRITEMASK, mask);
     for (int i = 0; i < ncaps; i++)
         on[i] = gl.IsEnabled(caps[i]);
+    /* O filtro da tela mexe em mais: as texturas e os samplers de varias
+     * unidades, os buffers e o desempacotar dos pixels. */
+    enum { UNITS = 16 };
+    GLint unit_tex[UNITS], unit_sampler[UNITS], array_buf = 0, ubo = 0, unpack_buf = 0, unpack_align = 4;
+    GLint unpack_row = 0;
+    if (pass & 8) {
+        for (int i = 0; i < UNITS; i++) {
+            gl.ActiveTexture(GL_TEXTURE0 + i);
+            gl.GetIntegerv(GL_TEXTURE_BINDING_2D, &unit_tex[i]);
+            unit_sampler[i] = 0;
+            if (gl.BindSampler)
+                gl.GetIntegerv(GL_SAMPLER_BINDING, &unit_sampler[i]);
+        }
+        gl.ActiveTexture(GL_TEXTURE0);
+        gl.GetIntegerv(GL_ARRAY_BUFFER_BINDING, &array_buf);
+        gl.GetIntegerv(GL_UNIFORM_BUFFER_BINDING, &ubo);
+        gl.GetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack_buf);
+        gl.GetIntegerv(GL_UNPACK_ALIGNMENT, &unpack_align);
+        gl.GetIntegerv(GL_UNPACK_ROW_LENGTH, &unpack_row);
+    }
 
     gl.BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
@@ -950,7 +1215,7 @@ static void filter(void *ctx_id, getproc_fn get, int w, int h, int pass, int def
     if (osd)
         osd_draw(c, w, h);
 
-    if (pass) {
+    if (pass & 7) {
         /* A imagem numa textura do tamanho do quadro. */
         gl.BindTexture(GL_TEXTURE_2D, c->tex);
         if (c->tw != w || c->th != h) {
@@ -986,6 +1251,29 @@ static void filter(void *ctx_id, getproc_fn get, int w, int h, int pass, int def
         }
     }
 
+    if (pass & 8) {
+        if (gl.BindBuffer)
+            gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        gl.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        gl.PixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        shader_pass(c, get, w, h);
+        gl.BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        for (int i = UNITS - 1; i >= 0; i--) {
+            gl.ActiveTexture(GL_TEXTURE0 + i);
+            gl.BindTexture(GL_TEXTURE_2D, (GLuint)unit_tex[i]);
+            if (gl.BindSampler)
+                gl.BindSampler(i, (GLuint)unit_sampler[i]);
+        }
+        if (gl.BindBuffer) {
+            gl.BindBuffer(GL_ARRAY_BUFFER, (GLuint)array_buf);
+            gl.BindBuffer(GL_UNIFORM_BUFFER, (GLuint)ubo);
+            gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, (GLuint)unpack_buf);
+        }
+        gl.PixelStorei(GL_UNPACK_ALIGNMENT, unpack_align);
+        gl.PixelStorei(GL_UNPACK_ROW_LENGTH, unpack_row);
+    }
+
     /* O flash da pistola por cima de tudo: o quadro inteiro claro. */
     if (flash > 0.0f && gl.ClearColor && gl.Clear && gl.GetFloatv) {
         GLfloat clear[4];
@@ -1018,7 +1306,7 @@ static void filter(void *ctx_id, getproc_fn get, int w, int h, int pass, int def
 }
 
 /* active: o que fazer neste quadro: 1 = o filtro de flicker, 2 = a matriz
- * de cor, 4 = as scanlines (0 = nada). A cada 30 quadros confere se o core do
+ * de cor, 4 = as scanlines, 8 = o filtro da tela (0 = nada). A cada 30 quadros confere se o core do
  * RetroArch mudou (o nivel pode ser outro) e rele os arquivos dos previews e
  * do calibrador, e o fliperos.conf quando ele muda. */
 static int active(void)
@@ -1035,6 +1323,7 @@ static int active(void)
         read_matrix();
         read_scanlines();
         read_gun_flash();
+        read_shader();
         init = 1;
     } else if (!(++frames % 30)) {
         char now[sizeof(core)] = "";
@@ -1052,8 +1341,10 @@ static int active(void)
             read_scanlines();
         if (changed)
             read_gun_flash();
+        if (changed || getenv("FLIPEROS_SHADER_FILE"))
+            read_shader();
     }
-    return (!level_off && interlaced() ? 1 : 0) | (matrix_on ? 2 : 0) | (scan_on ? 4 : 0);
+    return (!level_off && interlaced() ? 1 : 0) | (matrix_on ? 2 : 0) | (scan_on ? 4 : 0) | (shader_path[0] ? 8 : 0);
 }
 
 /* fps_tick: o FPS do programa para o painel web (config/fliperos-web): as

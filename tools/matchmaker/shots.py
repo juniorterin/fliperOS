@@ -11,8 +11,10 @@ server sends them). PNGs at 3x, nearest, like the mockups.
         python3 tools/matchmaker/shots.py --gif OUT_DIR     # the page switch frames -> GIF
 
 ART_DIR holds snap_<system>_<name>.png and logo_<system>_<name>.png;
-LOGOS_DIR the system logos as config/fliperos-syslogo makes them
-(NAME-48.png: the guitest image has no Pillow to make them).
+LOGOS_DIR, optional, the system logos as config/fliperos-syslogo makes them
+(NAME-48.png). Without it the repository's fliperos-syslogo draws them, as on
+the cabinet (feview.installed_or_repo; the guitest image has Pillow).
+FLIPEROS_GUI_SCREEN=480x270 draws a wide screen (theme.set_screen).
 """
 import copy
 import importlib.machinery
@@ -28,7 +30,7 @@ import types
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 GUI = os.path.join(ROOT, "fliperos-setup", "gui")
-SCALE = 3
+SCALE = int(os.environ.get("SHOTS_SCALE", "3"))   # (o catalogo das telas, tools/screens: 1)
 STEP = 1 / 30                 # the GIF's frame time
 
 # (set, title, year, maker, players[, parent])
@@ -125,7 +127,8 @@ def fake_library(art=None):
                 self.count_lock = threading.Lock()
                 self.systems = [dict(s, folder="/nonexistent/roms/" + s["key"]) for s in SYSTEMS]
                 self.filters = [fedata.FAVOURITES, ALL_GAMES, FOUR_PLAYERS]
-                self.info = types.SimpleNamespace(path=lambda *a: None)     # (no synopsis files)
+                self.info = types.SimpleNamespace(path=lambda *a: None,      # (no synopsis files,
+                                                  arcade=lambda *a: (None, None))   # no Arcade Database)
                 self.cache, self.epoch, self.counts = {}, 0, {}
                 self.preload_job, self.preloading = None, False
                 self.stamps, self.refreshing, self.generation = {}, False, 0
@@ -325,6 +328,10 @@ def lobby_of(addrs, role="guest", plan=None, ready=False, left=None):
 
 def load_program():
     sys.path.insert(0, GUI)
+    # A tela logica antes de importar o que guarda o tamanho dela (feview):
+    # FLIPEROS_GUI_SCREEN=480x270 da os prints de uma tela larga.
+    import theme
+    theme.set_screen(None)
     path = os.path.join(GUI, "fliperos-matchmaker")
     loader = importlib.machinery.SourceFileLoader("matchmaker_program", path)
     spec = importlib.util.spec_from_loader("matchmaker_program", loader)

@@ -194,10 +194,13 @@ def check(surf, x, y):
 SHADOWED = ("ok", "cancel")     # os icones do botao que ganham sombra no escolhido
 
 
-def button(surf, label, cx, y, selected, w=80, icon=None):
+def button(surf, label, cx, y, selected, w=80, icon=None, target=None):
     """Um botao de 20 pixels de altura. icon: o nome de um icone de 16
-    pixels, desenhado a esquerda do rotulo."""
+    pixels, desenhado a esquerda do rotulo. target: o que o clique do mouse
+    faz nele (HITS)."""
     x = cx - w // 2
+    if target is not None:
+        hit((x, y, w, 20), target)
     if selected:
         block(surf, (x, y, w, 20), T.PINK, T.PURPLE)
         color = T.SPACE
@@ -270,6 +273,19 @@ def scrollbar(surf, x, y, h, top, shown, total, color=None):
 
 
 LAST_FRAME = []                # o ultimo frame() (landscape o redesenha em pe)
+# O mouse (fliperos-gui, pointer.py): as areas que se clicam no quadro
+# desenhado agora, (retangulo, alvo), refeitas a cada desenho. Alvo: uma tecla
+# ("enter", "esc", "space"...) ou ("goto", N), o item N da tela (o ponteiro em
+# cima o escolhe, o clique o escolhe e da Enter).
+HITS = []
+
+
+def hit(rect, target):
+    HITS.append((pygame.Rect(rect), target))
+
+
+# As teclas da legenda que se clicam.
+FOOTER_KEYS = {"ENTER": "enter", "ESC": "esc", "SPACE": "space"}
 
 
 def landscape(draw):
@@ -403,13 +419,19 @@ def frame(surf, ctx, title, keys, error=False, score=False):
         total = sum(tiny.width(k) + 4 + tiny.width(a) for k, a in keys) + 10 * (len(keys) - 1)
         x = (T.WIDTH - total) // 2
         for key, action in keys:
+            x0 = x
             x += tiny.text(surf, key, T.CYAN, x, footer_y() + 2) + 4
             x += tiny.text(surf, action, T.COMMENT, x, footer_y() + 2) + 10
+            if key in FOOTER_KEYS:
+                hit((x0 - 2, footer_y() - 2, x - x0 - 6, 12), FOOTER_KEYS[key])
         return
     x = (T.WIDTH - total) // 2
     for key, action in keys:
+        x0 = x
         x += text(surf, key, T.CYAN, x, footer_y()) + 8
         x += text(surf, action, T.COMMENT, x, footer_y()) + 16
+        if key in FOOTER_KEYS:
+            hit((x0 - 2, footer_y() - 2, x - x0 - 12, 14), FOOTER_KEYS[key])
 
 
 def flow(lines, color=T.FG):
@@ -494,6 +516,14 @@ class Menu(Animated):
 
     def key(self, k):
         n = len(self.entries)
+        if k.startswith("goto:"):
+            # O mouse: o item sob o ponteiro (a linha separadora nao).
+            i = int(k[5:])
+            if 0 <= i < n and i != self.cursor and self.entries[i][0] != "sep":
+                if self.carousel():
+                    self.slide = (time.monotonic(), 1 if i > self.cursor else -1)
+                self.cursor = i
+            return None
         if self.carousel():
             k = {"left": "up", "right": "down"}.get(k, k)
         if k in ("a", "A") and self.mode == "check":
@@ -618,14 +648,24 @@ class Menu(Animated):
         mid = top + size // 2
         shade = pygame.Surface((40, 40), pygame.SRCALPHA)
         shade.fill(T.SPACE + (130,))
-        # Os vizinhos deslizam so dentro da margem de overscan.
-        surf.set_clip((T.SAFE_X, 0, T.SAFE_W, T.HEIGHT))
-        for off, cx in ((-2, T.WIDTH // 2 - 124), (2, T.WIDTH // 2 + 124), (-1, T.WIDTH // 2 - 68), (1, T.WIDTH // 2 + 68)):
+        # Os vizinhos a 68, 124, 180... do meio ate a borda da tela, o ultimo
+        # cortado por ela (o carrossel enche a largura de qualquer tela; no
+        # tubo, o que passa da margem de overscan some atras da moldura), e
+        # mais um fora dela, que entra deslizando na troca; os de longe
+        # primeiro, os de perto por cima.
+        reach = 1
+        while T.WIDTH // 2 + 68 + 56 * (reach - 1) - 20 < T.WIDTH:
+            reach += 1
+        spots = []
+        for k in range(reach, 0, -1):
+            spots += [(-k, T.WIDTH // 2 - 68 - 56 * (k - 1)), (k, T.WIDTH // 2 + 68 + 56 * (k - 1))]
+        for off, cx in spots:
             # Sem volta: antes do primeiro e depois do ultimo, nada.
             if not 0 <= self.cursor + off < n:
                 continue
             entry = self.entries[self.cursor + off]
             cx += dx
+            hit((cx - 20, mid - 20, 40, 40), ("goto", self.cursor + off))
             pygame.draw.rect(surf, T.BG_DEEP, (cx - 20, mid - 20, 40, 40))
             self.tile(surf, entry, cx - 16, mid - 16, 2)
             surf.blit(shade, (cx - 20, mid - 20))
@@ -639,6 +679,7 @@ class Menu(Animated):
                 check(surf, cx + 9, mid + 11)
         surf.set_clip(None)
         left = (T.WIDTH - size) // 2
+        hit((left, top, size, size), ("goto", self.cursor))
         block(surf, (left, top, size, size), T.BG_DEEP, T.PURPLE)
         glow(surf, (left + 2, top + 2, size - 4, size - 4), ctx)
         # O icone que chega aparece so dentro da moldura.
@@ -729,6 +770,8 @@ class Menu(Animated):
             value, label, _ = self.entries[i]
             y = y0 + (i - self.top) * ROW
             selected = i == self.cursor
+            if value != "sep":
+                hit((x, y, w, ROW - 2), ("goto", i))
             if selected:
                 block(surf, (x, y, w, ROW - 2), T.PINK, T.PURPLE)
             color = T.SPACE if selected else T.FG
@@ -1029,7 +1072,9 @@ class YesNo:
         self.choice = 0 if default == "yes" else 1
 
     def key(self, k):
-        if k in ("left", "right", "up", "down"):
+        if k in ("goto:0", "goto:1"):
+            self.choice = int(k[5:])
+        elif k in ("left", "right", "up", "down"):
             self.choice ^= 1
         elif k == "esc":
             return ("back", None)
@@ -1049,14 +1094,14 @@ class YesNo:
         w = max(80, max(width(label) for label in self.labels) + 16 + (20 if icons[0] else 0))
         if 2 * w + 16 <= T.SAFE_W:
             y = body(surf, self.lines)
-            button(surf, self.labels[0], T.WIDTH // 2 - w // 2 - 8, y, self.choice == 0, w, icons[0])
-            button(surf, self.labels[1], T.WIDTH // 2 + w // 2 + 8, y, self.choice == 1, w, icons[1])
+            button(surf, self.labels[0], T.WIDTH // 2 - w // 2 - 8, y, self.choice == 0, w, icons[0], ("goto", 0))
+            button(surf, self.labels[1], T.WIDTH // 2 + w // 2 + 8, y, self.choice == 1, w, icons[1], ("goto", 1))
         else:
             # Rotulos longos: um botao embaixo do outro.
             y = body(surf, self.lines, 46)
             w = min(w, T.SAFE_W)
-            button(surf, self.labels[0], T.WIDTH // 2, y, self.choice == 0, w, icons[0])
-            button(surf, self.labels[1], T.WIDTH // 2, y + 26, self.choice == 1, w, icons[1])
+            button(surf, self.labels[0], T.WIDTH // 2, y, self.choice == 0, w, icons[0], ("goto", 0))
+            button(surf, self.labels[1], T.WIDTH // 2, y + 26, self.choice == 1, w, icons[1], ("goto", 1))
 
 
 class Message:
@@ -1078,7 +1123,7 @@ class Message:
         frame(surf, ctx, self.title, [("ENTER", "OK")] if self.wait else [], self.kind == "error")
         y = body(surf, self.lines)
         if self.wait:
-            button(surf, "OK", T.WIDTH // 2, y, True)
+            button(surf, "OK", T.WIDTH // 2, y, True, target="enter")
 
 
 class Input:

@@ -27,7 +27,12 @@ Window {
         id: box
         width: win.turned ? lh : lw
         height: win.turned ? lw : lh
-        transform: Scale { xScale: win.width / box.width; yScale: win.height / box.height }
+        // Numa tela plana (fitScale, --fit), a escala inteira no meio; no tubo,
+        // a tela toda.
+        x: fitScale > 0 ? Math.floor((win.width - width * fitScale) / 2) : 0
+        y: fitScale > 0 ? Math.floor((win.height - height * fitScale) / 2) : 0
+        transform: Scale { xScale: fitScale > 0 ? fitScale : win.width / box.width
+                           yScale: fitScale > 0 ? fitScale : win.height / box.height }
 
         Item {
             id: stage

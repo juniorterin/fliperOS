@@ -43,6 +43,7 @@ UPDATE_SHOW = 15.0         # o aviso do update some do jogo depois disso
 HOLD_SECONDS = 3.0          # segurando START isso, entra na party do aviso
 RING_PERIOD = 1.1           # uma volta do aro (o da conquista)
 RADAR_PERIOD = 1.5          # uma volta do radar
+BAR_FADE = 24               # o degrade do fim da barra (draw, bar_box)
 RADAR = ((0x0E, 0x2A, 0x1A), (0x1E, 0x5A, 0x34), (0x2E, 0x8C, 0x4E), (0x50, 0xFA, 0x7B), (0xD8, 0xFF, 0xE0))
 BLIPS = ((0.7, 1.1), (0.45, 3.9))
 
@@ -686,6 +687,34 @@ def circle_pixels(cx, cy, rx, outer, par, small):
     return disc, ring
 
 
+def bar_fade(t, width):
+    """O degrade do fim das barras de notificacao, em qualquer tela (no tubo
+    tambem): a barra acaba depois do texto. Num quadro pequeno, a metade."""
+    return BAR_FADE if width >= 200 else BAR_FADE // 2
+
+
+def bar_box(pg, t, surface, rect, fade, alpha=255):
+    """O corpo de uma barra de notificacao (o fundo e a moldura roxa) em rect;
+    com fade, os ultimos fade pixels sao o degrade: o fundo e as linhas de
+    cima e de baixo sumindo juntos, sem a linha da direita."""
+    rect = pg.Rect(rect)
+    if not fade or rect.width <= fade + 2:
+        surface.fill(t.BG_DEEP + (alpha,), rect)
+        pg.draw.rect(surface, t.PURPLE + (255,), rect, 1)
+        return
+    body = pg.Rect(rect.x, rect.y, rect.width - fade, rect.height)
+    surface.fill(t.BG_DEEP + (alpha,), body)
+    for i in range(fade):
+        k = 1 - (i + 1) / (fade + 1)
+        x = body.right + i
+        surface.fill(t.BG_DEEP + (round(alpha * k),), (x, rect.y + 1, 1, rect.height - 2))
+        surface.fill(t.PURPLE + (round(255 * k),), (x, rect.y, 1, 1))
+        surface.fill(t.PURPLE + (round(255 * k),), (x, rect.bottom - 1, 1, 1))
+    surface.fill(t.PURPLE + (255,), (body.x, body.y, body.width, 1))
+    surface.fill(t.PURPLE + (255,), (body.x, body.bottom - 1, body.width, 1))
+    surface.fill(t.PURPLE + (255,), (body.x, body.y, 1, body.height))
+
+
 def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None):
     """A barra de spec em surface (SRCALPHA, o tamanho da tela logica ou do
     quadro do jogo). now: os segundos da animacao (o aro e o radar giram);
@@ -706,11 +735,7 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
     update = spec.get("kind") == "update"
     note = spec.get("kind") == "note"
     icon = spec.get("icon")
-    bar = pg.Rect(round(cx), y0, right - round(cx), height)
-    pg.draw.rect(surface, t.BG_DEEP + (232,), bar)
-    pg.draw.rect(surface, t.PURPLE + (255,), bar, 1)
     tx = round(cx + rx) + (4 if small else 6)
-    aw = right - 6 - tx
     if wait:
         since = float(spec.get("since") or 0)
         side = clock((time.time() if wall is None else wall) - since) if since else ""
@@ -728,9 +753,6 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
     accent = t.GREEN if wait else t.ORANGE if update else t.YELLOW
     if note:
         accent = t.GREEN if icon == "sonar" else t.COMMENT if icon == "sonar_off" else t.ORANGE
-    surface.set_clip(pg.Rect(tx, y0 + 1, max(0, aw), height - 2))
-    tiny.text(surface, tiny.fit(head, max(0, aw - tiny.width(side) - 8)), accent, tx, y0 + (2 if small else 4))
-    tiny.text(surface, side, t.FG, right - 6, y0 + (2 if small else 4), right=True)
     # Embaixo: o jogo e as vagas (a espera) ou quem abriu e o jogo (o aviso).
     if wait:
         parts = [(str(spec.get("game") or ""), t.CYAN), ("  " + str(spec.get("places") or ""), t.GREEN)]
@@ -757,6 +779,18 @@ def draw(pg, t, surface, spec, now, font, star=None, par=1.0, y=None, wall=None)
     for img in imgs:
         line.blit(img, (x, 0))
         x += img.get_width()
+    # A barra acaba depois do texto, no degrade (bar_box); o texto que nao
+    # cabe corre nela toda.
+    fade = bar_fade(t, W)
+    if fade:
+        need = max(line.get_width() if imgs else 0,
+                   tiny.width(head) + (8 + tiny.width(side) if side else 0))
+        right = min(right, tx + need + 6 + fade)
+    aw = right - 6 - tx - fade
+    bar_box(pg, t, surface, pg.Rect(round(cx), y0, right - round(cx), height), fade, 232)
+    surface.set_clip(pg.Rect(tx, y0 + 1, max(0, aw + fade), height - 2))
+    tiny.text(surface, tiny.fit(head, max(0, aw - tiny.width(side) - 8)), accent, tx, y0 + (2 if small else 4))
+    tiny.text(surface, side, t.FG, tx + aw, y0 + (2 if small else 4), right=True)
     # O que nao cabe corre (nunca cortado): parado SCROLL_HOLD s, ate o fim,
     # parado, e volta. Sem titulo (o toast, o aviso), a linha fica no meio.
     ly = (height - line.get_height()) // 2 if note and not head else (8 if small else 12)

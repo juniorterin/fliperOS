@@ -51,6 +51,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 def render(port, names):
     url = "http://localhost:%d/tools/themes/mm-compare.html?names=%s" % (port, ",".join(names))
+    # FLIPEROS_GUI_SCREEN=480x270 (a wide screen, as mm-refs.py drew it): the page at that size.
+    screen = os.environ.get("FLIPEROS_GUI_SCREEN", "")
+    if screen:
+        url += "&screen=" + screen
     profile = subprocess.run(["wslpath", "-w", "/tmp"], capture_output=True, text=True).stdout.strip()
     out = ""
     # A profile of its own each time (a Chrome still closing kept the shared

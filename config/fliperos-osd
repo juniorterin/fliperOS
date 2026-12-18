@@ -1331,7 +1331,7 @@ class Menu:
             # A geometria e de uma resolucao: qual, fica a vista enquanto se ajusta.
             return "GEOMETRY " + self.geometry.key
         return {"main": "FliperOS", "config": "VIDEO CONFIGURATION", "colour": "COLOUR", "geometry": "GEOMETRY",
-                "controller": "CONTROLLER", "guncon": "GUNCON 2", "scanlines": "SCANLINES", "keys": "KEYBOARD",
+                "controller": "CONTROLLER", "guncon": "GUNCON 2", "scanlines": "SCANLINES", "shader": "SCREEN FILTER", "keys": "KEYBOARD",
                 "capture": "MEDIA CAPTURE", "marquee": "MARQUEE", "marqueeimages": "MARQUEE IMAGES",
                 "marqueescore": "SCOREBOARD"}.get(name, "")
 
@@ -1535,6 +1535,10 @@ class Menu:
         if conf.get("frequency", "") == "31k":
             # A pagina das scanlines: ligar e cada ajuste, na hora.
             rows.append(Row("page", "Scanlines", action=self.open_scanlines, slow=True))
+        # O filtro da tela (os shaders do RetroArch, Setup > Video Setup > Screen
+        # filter): so numa tela de LED/LCD; no tubo nem aparece.
+        if conf.get("monitor", "") == "lcd":
+            rows.append(Row("page", "Screen filter", action=self.open_shader, slow=True))
         if conf.get("monitor", "") != "lcd" and self.mode:
             rows.append(Row("page", "Geometry", action=lambda: self.open_page("geometry"), slow=True))
         rows.append(Row("page", "Colour", action=self.open_colour, slow=True))
@@ -1693,6 +1697,17 @@ class Menu:
         # Os valores de agora: o que estava na fila tem de chegar antes.
         self.worker.wait()
         self.open_page("colour")
+
+    def open_shader(self):
+        self.worker.wait()
+        self.open_page("shader")
+
+    def rows_shader(self):
+        """O preset do filtro da tela (Off, os da tabela e os de ~/shaders): a
+        camada rele o fliperos.conf, e a troca aparece no jogo aberto."""
+        rows = self.settings_rows(lambda key: key == "shader")
+        rows.append(Row("action", "Back", action=self.back))
+        return rows
 
     def open_scanlines(self):
         self.worker.wait()

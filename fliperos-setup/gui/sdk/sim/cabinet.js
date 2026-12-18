@@ -111,8 +111,9 @@
     // Commercial mode.
     commercial: false,
     credit: 600,
-    // The screen.
+    // The screen: upright, or a wide flat one (an LED TV: "screen": "fit", 480x270).
     vertical: false,
+    wide: false,
   };
 
   let focusId = "all";     // the game the switches apply to: a game's id, or "all"
@@ -324,7 +325,8 @@
       frontend: { clones: SW.clones, folders: SW.folders, category: null },
       first: false,
       theme: Object.assign({}, theme, { settings }),
-      screen: { width: SW.vertical ? 240 : 320, height: SW.vertical ? 320 : 240, vertical: SW.vertical, orientation: SW.vertical ? "vertical-cw" : "horizontal", native: false },
+      screen: { width: SW.vertical ? 240 : 320, height: SW.vertical ? 320 : 240, vertical: SW.vertical, orientation: SW.vertical ? "vertical-cw" : "horizontal", native: false,
+        fit: !!SW.wide && !SW.vertical && theme.screen === "fit" },
       lang: "en", version: "sim", state: saved, returned: saved && saved.id ? { id: saved.id } : null,
       commercial: SW.commercial, credit: SW.commercial ? SW.credit : null,
       sounds: { rows: {}, music_pause: false, preview_volume: 0, theme_sounds: false, theme_sounds_on: true },

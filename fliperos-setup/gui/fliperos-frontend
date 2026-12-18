@@ -97,7 +97,6 @@ LAN_NOTICE = 15.0          # o aviso da party de outro gabinete (o mesmo tempo d
 AUTO_SCRAPE = 2.0
 MODES = ("list", "full", "flow")
 MODE_NAMES = {"list": "LIST", "full": "FULL SCREEN", "flow": "GRID"}
-COLS = 3                     # as colunas da grade (o GRID_COLS do feview.py)
 
 
 # As linhas do Tab: 0 a 4 do jogo, e as do frontend (os minutos por ficha so
@@ -516,6 +515,25 @@ def save_config(data):
         pass
 
 
+def setup_screen():
+    """A tela logica, antes de importar o que guarda o tamanho dela (feview,
+    mmview: WW, HH ao importar): em pe com o monitor em pe (Video Setup >
+    orientation), da largura de uma tela de pixel quadrado (theme.set_screen).
+    O Matchmaker chama antes dos modulos dele."""
+    import pygame
+    import fedata
+    import theme
+    pygame.init()               # (o video aberto para medir a tela)
+    try:
+        orientation = fedata.web.conf_values().get("orientation", "")
+    except OSError:
+        orientation = ""
+    orientation = os.environ.get("FLIPEROS_FE_ORIENTATION", orientation)
+    info = pygame.display.Info()
+    theme.SCREEN = (info.current_w, info.current_h)
+    theme.set_orientation(orientation)
+
+
 class Frontend:
     # O que um programa feito sobre o frontend (uma subclasse, com os mesmos
     # menus, controles, sons e lista) troca: o nome da janela, o link da rede
@@ -536,14 +554,7 @@ class Frontend:
         pygame.init()
         import fedata
         import theme
-        # O monitor em pe (Video Setup > orientation): a tela logica em pe,
-        # antes de importar o que guarda o tamanho dela.
-        try:
-            orientation = fedata.web.conf_values().get("orientation", "")
-        except OSError:
-            orientation = ""
-        orientation = os.environ.get("FLIPEROS_FE_ORIENTATION", orientation)
-        theme.set_orientation(orientation)
+        setup_screen()
         self.vertical = theme.VERTICAL is not None
         import background
         import feinput
@@ -861,7 +872,7 @@ class Frontend:
         if driver == "kmsdrm":
             flags = pg.FULLSCREEN
             modes = pg.display.list_modes()
-            if not isinstance(modes, list) or size not in modes:
+            if self.T.FIT or not isinstance(modes, list) or size not in modes:
                 info = pg.display.Info()
                 size = (info.current_w, info.current_h)
         elif driver == "x11":
@@ -869,7 +880,15 @@ class Frontend:
             size, flags = (info.current_w, info.current_h), pg.NOFRAME
         self.window = pg.display.set_mode(size, flags)
         pg.display.set_caption(self.CAPTION)
+        # O ponteiro do sistema fica escondido: o do FliperOS (pointer.py) e
+        # desenhado no quadro, no tamanho dos pixels da interface.
         pg.mouse.set_visible(False)
+        inp = getattr(self, "input", None)
+        if inp is not None:
+            import pointer
+            if inp.mouse is None:
+                inp.mouse = pointer.Pointer(self.T)
+            inp.mouse_window = lambda: self.window.get_size() if self.window is not None else (1, 1)
 
     def close(self):
         import drmmaster
@@ -1485,8 +1504,13 @@ class Frontend:
         self.letter_mode = None
         self.letter = None
 
+    def cols(self):
+        """As colunas da grade: 3 no tubo, mais numa tela larga."""
+        return self.view.grid_cols(self)
+
     def page(self):
-        return {"list": 13, "full": 1, "flow": COLS * (3 if self.vertical else 2)}[self.mode]
+        # A pagina da lista e as linhas que ela mostra (mais numa tela alta).
+        return {"list": self.view.list_geom()[0][3], "full": 1, "flow": self.cols() * (3 if self.vertical else 2)}[self.mode]
 
     # ── As acoes ──
     def act(self, a):
@@ -1561,6 +1585,11 @@ class Frontend:
         if getattr(self, "ribbon_until", 0) > now + RIBBON_FADE:
             self.ribbon_until = now + RIBBON_FADE
             self.hurry_intro(now + RIBBON_FADE)
+        if a.startswith("goto:"):
+            # O mouse sobre um jogo da lista ou da grade (feview, W.hit).
+            if self.rows:
+                self.cursor = max(0, min(len(self.rows) - 1, int(a[5:])))
+            return None
         if self.letter_mode and a in ("up", "down"):
             # No modo letra, cada toque passa uma letra; segurando, repete
             # (tick). Dois segundos sem mexer, volta a lista normal.
@@ -1574,14 +1603,14 @@ class Frontend:
             self.letter_off()
         if a in ("up", "down"):
             step = 1 if a == "down" else -1
-            self.move(step * (COLS if self.mode == "flow" else 1))
+            self.move(step * (self.cols() if self.mode == "flow" else 1))
             self.repeat[a] = time.monotonic() + FIRST
             self.acc = 0.0
         elif a in ("left", "right"):
             step = 1 if a == "right" else -1
             if self.mode == "flow":
-                col = self.cursor % COLS
-                edge = (step < 0 and col == 0) or (step > 0 and (col == COLS - 1 or self.cursor == len(self.rows) - 1))
+                col = self.cursor % self.cols()
+                edge = (step < 0 and col == 0) or (step > 0 and (col == self.cols() - 1 or self.cursor == len(self.rows) - 1))
                 if edge:
                     self.switch_category(step)
                 else:
@@ -4655,7 +4684,7 @@ class Frontend:
                 if n:
                     self.acc -= n
                     before = self.cursor
-                    self.move(step * n * (COLS if self.mode == "flow" else 1), wrap=False)
+                    self.move(step * n * (self.cols() if self.mode == "flow" else 1), wrap=False)
                     # Segurando: um tique so quando a lista andou (no fim dela, nada).
                     if self.cursor != before:
                         self.input.feel(["up"], self.input.buzzer and self.input.buzzer.pad)
@@ -4844,7 +4873,7 @@ class Frontend:
         if at == self.ahead_at or not self.rows:
             return
         self.ahead_at = at
-        reach = 3 * COLS if self.mode == "flow" else 6
+        reach = 3 * self.cols() if self.mode == "flow" else 6
         order = [0]
         for k in range(1, reach + 1):
             order += [k, -k]
@@ -4887,13 +4916,25 @@ class Frontend:
     def present(self):
         if self.window is None:
             return
+        frame = self.back
+        mouse = getattr(getattr(self, "input", None), "mouse", None)
+        if mouse is not None and mouse.visible:
+            # O ponteiro numa copia: o quadro guardado fica sem ele.
+            frame = self.back.copy()
+            mouse.draw(frame)
         # Em pe, a tela logica gira para o lado do monitor antes de esticar.
-        self.pg.transform.scale(self.T.upright(self.back), self.window.get_size(), self.window)
+        self.T.present(self.T.upright(frame), self.window)
         self.pg.display.flip()
 
     # ── Desenho ──
     def draw(self, now):
+        import widgets
+        widgets.HITS.clear()
         self.view.draw(self, now)   # (o desenho fica em gui/feview.py)
+        if self.overlay or self.picking:
+            # Um menu por cima, ou a tira: o mouse nao escolhe o jogo de baixo
+            # (o clique e o botao 1 do que esta aberto).
+            widgets.HITS.clear()
 
 
 def matchmaker_module():

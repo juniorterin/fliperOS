@@ -31,6 +31,7 @@ const SETUP_TREE = [
     { id: "mode480", keys: ["mode480.", "deflicker."], title: true },
     { id: "colour", keys: ["color."], cabinet: "colour", title: true },
     { id: "scanlines", keys: ["scanlines", "scanline."], cabinet: "scanlines", when: "scanlines", title: true },
+    { id: "shader", keys: ["shader"], when: "shader" },
     { id: "retest", cabinet: "outputs", sec: "outputs" },
     { id: "driver", cabinet: "driver", info: "driver", top: true },
     { id: "lowdot", cabinet: "lowdot", when: "lowdot", info: "lowdot", sec: "outputs" },

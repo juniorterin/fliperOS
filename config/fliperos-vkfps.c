@@ -35,6 +35,14 @@
  * inteira clara por dois quadros (pulse) ou com o gatilho apertado (hold),
  * por um vkCmdClearAttachments depois do filtro.
  *
+ * O filtro da tela de LED/LCD (Setup > Video Setup > Screen filter): com
+ * monitor=lcd e shader_preset= no fliperos.conf (ou FLIPEROS_SHADER_FILE), a
+ * imagem pronta e reduzida na escala da interface (a altura dividida por
+ * altura/240, como na camada OpenGL) e o librashader (o pacote
+ * fliperos-librashader, aberto por dlopen) desenha o preset do RetroArch de
+ * volta na imagem da swapchain, depois da OSD e do filtro de flicker, antes do
+ * flash. No tubo, nunca; sem a biblioteca, nada muda.
+ *
  * Os poucos tipos do Vulkan que ela usa estao aqui: compila so com o gcc, a
  * libc e o libdrm (o libvulkan-dev nao vem na imagem nem no gabinete).
  * tools/deflicker-test.sh confere estes tipos contra os cabecalhos de verdade
@@ -56,6 +64,7 @@
 #include <time.h>
 #include <linux/input.h>
 #include <unistd.h>
+#include <dlfcn.h>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 
@@ -166,6 +175,7 @@ typedef struct { Rect2D rect; uint32_t baseArrayLayer, layerCount; } ClearRect;
 typedef struct { uint32_t aspectMask, baseMipLevel, levelCount, baseArrayLayer, layerCount; } SubresourceRange;
 typedef struct { uint32_t aspectMask, mipLevel, baseArrayLayer, layerCount; } SubresourceLayers;
 typedef struct { SubresourceLayers srcSubresource; Offset3D srcOffset; SubresourceLayers dstSubresource; Offset3D dstOffset; Extent3D extent; } ImageCopy;
+typedef struct { SubresourceLayers srcSubresource; Offset3D srcOffsets[2]; SubresourceLayers dstSubresource; Offset3D dstOffsets[2]; } ImageBlit;
 typedef struct { uint64_t size, alignment; uint32_t memoryTypeBits; } MemoryRequirements;
 typedef struct { uint32_t propertyFlags, heapIndex; } MemoryType;
 typedef struct { uint64_t size; uint32_t flags; } MemoryHeap;
@@ -534,7 +544,7 @@ static const uint32_t osd_spv[] = {
 static float weights[3] = {0.5f, 0.5f, 0.0f};
 static int level_off, forced;
 static char app[64];
-static char conf_lines[4096];
+static char conf_lines[8192];
 static struct timespec conf_mtime;
 
 static const char *conf_path(void)
@@ -562,7 +572,8 @@ static void load_conf(void)
     while (f && fgets(line, sizeof(line), f)) {
         size_t n = strlen(line);
         if ((strncmp(line, "deflicker", 9) && strncmp(line, "color_", 6) && strncmp(line, "scanlines", 9) &&
-             strncmp(line, "frequency=", 10) && strncmp(line, "gun_flash", 9)) ||
+             strncmp(line, "frequency=", 10) && strncmp(line, "gun_flash", 9) && strncmp(line, "monitor=", 8) &&
+             strncmp(line, "shader_preset=", 14)) ||
             used + n + 1 >= sizeof(conf_lines))
             continue;
         memcpy(conf_lines + used, line, n);
@@ -594,6 +605,48 @@ static int lines_value(const char *lines, const char *key, char *out, size_t siz
 static int conf_value(const char *key, char *out, size_t size)
 {
     return lines_value(conf_lines, key, out, size);
+}
+
+/* O filtro da tela: o .slangp, so com monitor=lcd (a linha inteira: o caminho
+ * pode ter espaco). Os mesmos da camada OpenGL. */
+static char shader_path[512];
+
+static int line_rest(const char *lines, const char *key, char *out, size_t size)
+{
+    size_t k = strlen(key);
+    int found = 0;
+    for (const char *p = lines; *p;) {
+        const char *end = strchr(p, '\n');
+        size_t n = end ? (size_t)(end - p) : strlen(p);
+        if (n > k && !strncmp(p, key, k) && p[k] == '=') {
+            n -= k + 1;
+            if (n >= size)
+                n = size - 1;
+            memcpy(out, p + k + 1, n);
+            out[n] = 0;
+            found = 1;
+        }
+        p = end ? end + 1 : p + strlen(p);
+    }
+    return found;
+}
+
+static void read_shader(void)
+{
+    char value[32], file_lines[1024] = "";
+    const char *file = getenv("FLIPEROS_SHADER_FILE");
+    shader_path[0] = 0;
+    if (file) {
+        FILE *f = fopen(file, "r");
+        size_t n = f ? fread(file_lines, 1, sizeof(file_lines) - 1, f) : 0;
+        file_lines[n] = 0;
+        if (f)
+            fclose(f);
+        line_rest(file_lines, "shader_preset", shader_path, sizeof(shader_path));
+        return;
+    }
+    if (conf_value("monitor", value, sizeof(value)) && !strcmp(value, "lcd"))
+        line_rest(conf_lines, "shader_preset", shader_path, sizeof(shader_path));
 }
 
 static void read_level(void)
@@ -889,7 +942,7 @@ static float gun_flash(void)
 }
 
 /* filter_wanted: o que fazer neste quadro: 1 = o filtro de flicker, 2 = a matriz
- * de cor, 4 = as scanlines (0 = nada). A cada 30 quadros rele o fliperos.conf
+ * de cor, 4 = as scanlines, 8 = o filtro da tela (0 = nada). A cada 30 quadros rele o fliperos.conf
  * (quando muda) e os arquivos dos previews e do calibrador. */
 static int filter_wanted(void)
 {
@@ -904,6 +957,7 @@ static int filter_wanted(void)
         read_matrix();
         read_scanlines();
         read_gun_flash();
+        read_shader();
         init = 1;
     } else if (!(++frames % 30)) {
         int changed = conf_changed();
@@ -917,8 +971,10 @@ static int filter_wanted(void)
             read_scanlines();
         if (changed)
             read_gun_flash();
+        if (changed || getenv("FLIPEROS_SHADER_FILE"))
+            read_shader();
     }
-    return (!level_off && interlaced() ? 1 : 0) | (matrix_on ? 2 : 0) | (scan_on ? 4 : 0);
+    return (!level_off && interlaced() ? 1 : 0) | (matrix_on ? 2 : 0) | (scan_on ? 4 : 0) | (shader_path[0] ? 8 : 0);
 }
 
 /* ── A imagem da OSD (a mesma da camada OpenGL) ────────────────── */
@@ -1000,7 +1056,8 @@ static int osd_visible(void)
     X(CmdCopyImage) X(CmdBeginRenderPass) X(CmdEndRenderPass) X(CmdBindPipeline) X(CmdBindDescriptorSets) \
     X(CmdPushConstants) X(CmdSetViewport) X(CmdSetScissor) X(CmdDraw) X(CreateFence) X(DestroyFence) X(WaitForFences) \
     X(ResetFences) X(CreateSemaphore) X(DestroySemaphore) X(QueueSubmit) X(CreateBuffer) X(DestroyBuffer) \
-    X(GetBufferMemoryRequirements) X(BindBufferMemory) X(MapMemory) X(CmdCopyBufferToImage) X(CmdClearAttachments)
+    X(GetBufferMemoryRequirements) X(BindBufferMemory) X(MapMemory) X(CmdCopyBufferToImage) X(CmdClearAttachments) \
+    X(CmdBlitImage)
 
 /* Os ponteiros vem do GetDeviceProcAddr, com o tipo de cada chamada na hora de
  * usar (o macro V). */
@@ -1083,10 +1140,117 @@ static Dev *dev_of(const void *handle)
     return i < 0 ? NULL : &devices[i];
 }
 
+/* ── O librashader (o filtro da tela) ───────────────────────────── */
+/* Os tipos e as funcoes da C API 5, ABI 2 (librashader 0.12, include/
+ * librashader.h, licenca MIT, Copyright 2022 chyyran), so o que o Vulkan usa. */
+typedef struct _libra_error *libra_error_t;
+typedef struct _shader_preset *libra_shader_preset_t;
+typedef struct _filter_chain_vk *libra_vk_filter_chain_t;
+typedef struct {
+    VkPhysicalDevice physical_device;
+    VkInstance instance;
+    VkDevice device;
+    VkQueue queue;
+    PFN_vkGetInstanceProcAddr entry;
+} libra_device_vk;
+typedef struct {
+    Handle handle;
+    int32_t format;
+    uint32_t width, height;
+} libra_image_vk;
+typedef struct {
+    float x, y;
+    uint32_t width, height;
+} libra_viewport;
+typedef struct {
+    size_t version;
+    uint32_t frames_in_flight;
+    _Bool force_no_mipmaps, use_dynamic_rendering, disable_cache;
+} libra_vk_opt;
+typedef struct {
+    size_t version;
+    _Bool clear_history;
+    int32_t frame_direction;
+    uint32_t rotation, total_subframes, current_subframe;
+    float aspect_ratio, frames_per_second;
+    uint32_t frametime_delta, color_space;
+    float brightness_nits;
+    uint32_t expand_gamut;
+    float gyroscope[3], accelerometer[3], accelerometer_rest[3];
+} libra_frame_opt;
+#define LIBRA_API 5
+#define LIBRA_ABI 2
+
+static struct {
+    int state; /* 0 = nao tentou, 1 = pronta, -1 = sem ela */
+    size_t (*abi)(void);
+    libra_error_t (*preset_create)(const char *, libra_shader_preset_t *);
+    libra_error_t (*preset_free)(libra_shader_preset_t *);
+    libra_error_t (*chain_create)(libra_shader_preset_t *, libra_device_vk, VkCommandBuffer, const libra_vk_opt *,
+                                  libra_vk_filter_chain_t *);
+    libra_error_t (*chain_frame)(libra_vk_filter_chain_t *, VkCommandBuffer, size_t, libra_image_vk, libra_image_vk,
+                                 const libra_viewport *, const float *, const libra_frame_opt *);
+    libra_error_t (*chain_free)(libra_vk_filter_chain_t *);
+    int32_t (*error_write)(libra_error_t, char **);
+    int32_t (*error_free_string)(char **);
+    int32_t (*error_free)(libra_error_t *);
+} libra;
+
 static void log_once(const char *msg)
 {
     if (!getenv("FLIPEROS_DEFLICKER_QUIET"))
         fprintf(stderr, "fliperos-vkfps: %s\n", msg);
+}
+
+static int libra_load(void)
+{
+    if (libra.state)
+        return libra.state > 0;
+    const char *path = getenv("FLIPEROS_SHADER_LIB");
+    void *h = dlopen(path && *path ? path : "/usr/local/lib/fliperos/librashader.so", RTLD_NOW | RTLD_LOCAL);
+    libra.state = -1;
+    if (!h) {
+        log_once("the screen filter is not installed (librashader); no filter");
+        return 0;
+    }
+#define S(field, name) (*(void **)&libra.field = dlsym(h, name))
+    S(abi, "libra_instance_abi_version");
+    S(preset_create, "libra_preset_create");
+    S(preset_free, "libra_preset_free");
+    /* O deferred: numa camada, o chain_create comum aloca e submete os
+     * proprios comandos pela camada de baixo, sem o loader (o comando sai sem
+     * a tabela dele, e a camada de validacao cai). Aqui os comandos vao no
+     * nosso, que ja tem a tabela. */
+    S(chain_create, "libra_vk_filter_chain_create_deferred");
+    S(chain_frame, "libra_vk_filter_chain_frame");
+    S(chain_free, "libra_vk_filter_chain_free");
+    S(error_write, "libra_error_write");
+    S(error_free_string, "libra_error_free_string");
+    S(error_free, "libra_error_free");
+#undef S
+    if (!libra.abi || libra.abi() != LIBRA_ABI || !libra.preset_create || !libra.preset_free ||
+        !libra.chain_create || !libra.chain_frame || !libra.chain_free) {
+        log_once("librashader is not the expected version; no screen filter");
+        return 0;
+    }
+    libra.state = 1;
+    return 1;
+}
+
+/* libra_fail: o erro do librashader no log, e solto. */
+static void libra_fail(const char *what, libra_error_t err)
+{
+    char *msg = NULL;
+    if (!getenv("FLIPEROS_DEFLICKER_QUIET")) {
+        if (err && libra.error_write && !libra.error_write(err, &msg) && msg)
+            fprintf(stderr, "fliperos-vkfps: screen filter: %s: %s\n", what, msg);
+        else
+            fprintf(stderr, "fliperos-vkfps: screen filter: %s\n", what);
+    }
+    if (msg && libra.error_free_string)
+        libra.error_free_string(&msg);
+    if (err && libra.error_free)
+        libra.error_free(&err);
 }
 
 /* ── O filtro ───────────────────────────────────────────────────── */
@@ -1111,7 +1275,18 @@ typedef struct Chain {
     void *osd_pixels;
     uint32_t osd_seq;
     int osd_ready;
+    /* O filtro da tela: a cadeia do preset (shader_for), a imagem reduzida
+     * (src, sw x sh) e os dois comandos de cada imagem (o do librashader, que
+     * comeca vazio, e o de depois: a volta para a tela e o flash). */
+    void *shader;
+    char shader_for[512];
+    int shader_broken;
+    uint32_t sw, sh;
+    Handle src, src_memory;
+    VkCommandBuffer shader_cmds[MAX_IMAGES], after_cmds[MAX_IMAGES];
+    size_t frames;
 } Chain;
+
 
 static Chain *chains[SLOTS];
 
@@ -1323,9 +1498,15 @@ static int chain_build(Chain *c, uint32_t family)
     CommandBufferAllocateInfo buffers = {ST_COMMAND_BUFFER_ALLOCATE_INFO, NULL, c->command_pool, 0, c->count};
     CHECK(V(VkResult, AllocateCommandBuffers, VkDevice, const CommandBufferAllocateInfo *, VkCommandBuffer *)(d->device, &buffers,
                                                                                                               c->commands));
+    CHECK(V(VkResult, AllocateCommandBuffers, VkDevice, const CommandBufferAllocateInfo *, VkCommandBuffer *)(d->device, &buffers,
+                                                                                                              c->shader_cmds));
+    CHECK(V(VkResult, AllocateCommandBuffers, VkDevice, const CommandBufferAllocateInfo *, VkCommandBuffer *)(d->device, &buffers,
+                                                                                                              c->after_cmds));
     for (uint32_t i = 0; i < c->count; i++) {
         /* O comando criado aqui nao passou pelo carregador: o despacho dele. */
         CHECK(d->set_loader_data(d->device, c->commands[i]));
+        CHECK(d->set_loader_data(d->device, c->shader_cmds[i]));
+        CHECK(d->set_loader_data(d->device, c->after_cmds[i]));
         ImageViewCreateInfo target = {ST_IMAGE_VIEW_CREATE_INFO, NULL, 0, c->images[i], 1, c->format, {0, 0, 0, 0},
                                       {ASPECT_COLOR, 0, 1, 0, 1}};
         CHECK(CREATE(ImageView, ImageViewCreateInfo, target, &c->views[i]));
@@ -1361,6 +1542,17 @@ static void chain_free(Chain *c)
         DESTROY(Framebuffer, c->framebuffers[i]);
         DESTROY(ImageView, c->views[i]);
     }
+    if (c->shader) {
+        libra_vk_filter_chain_t chain = c->shader;
+        libra.chain_free(&chain);
+        c->shader = NULL;
+    }
+    c->shader_for[0] = 0;
+    DESTROY(Image, c->src);
+    if (c->src_memory)
+        V(void, FreeMemory, VkDevice, Handle, const void *)(d->device, c->src_memory, NULL);
+    c->src_memory = 0;
+    c->sw = c->sh = 0;
     DESTROY(CommandPool, c->command_pool);
     DESTROY(Pipeline, c->osd_pipeline);
     DESTROY(RenderPass, c->osd_pass);
@@ -1410,6 +1602,160 @@ static void flash_record(Chain *c, VkCommandBuffer cmd, uint32_t index, float fl
     V(void, CmdEndRenderPass, VkCommandBuffer)(cmd);
 }
 
+/* shader_ready: a cadeia do preset e a imagem reduzida desta swapchain (a
+ * escala da interface: 1080 linhas dao 270). 0 = sem o filtro da tela. */
+static int shader_ready(Chain *c, VkQueue queue)
+{
+    Dev *d = c->dev;
+    if (c->shader_broken || !libra_load())
+        return 0;
+    if (strcmp(c->shader_for, shader_path)) {
+        libra_shader_preset_t preset = NULL;
+        libra_vk_filter_chain_t chain = NULL;
+        libra_error_t err;
+        V(VkResult, WaitForFences, VkDevice, uint32_t, const Handle *, uint32_t, uint64_t)(d->device, c->count, c->fences, 1,
+                                                                                           1000000000ull);
+        if (c->shader) {
+            chain = c->shader;
+            libra.chain_free(&chain);
+            c->shader = NULL;
+        }
+        snprintf(c->shader_for, sizeof(c->shader_for), "%s", shader_path);
+        c->frames = 0;
+        if ((err = libra.preset_create(shader_path, &preset))) {
+            libra_fail(shader_path, err);
+            return 0;
+        }
+        libra_device_vk dev = {d->gpu, d->instance, d->device, queue, d->gipa};
+        libra_vk_opt opt = {LIBRA_API, c->count, 0, 0, 0};
+        /* As texturas do preset sobem num comando nosso (o da imagem 0: as
+         * fences acima ja esperaram todos), submetido e esperado aqui. */
+        VkCommandBuffer init = c->shader_cmds[0];
+        CommandBufferBeginInfo begin = {ST_COMMAND_BUFFER_BEGIN_INFO, NULL, 0x1 /* one time */, NULL};
+        int ok = V(VkResult, ResetCommandBuffer, VkCommandBuffer, uint32_t)(init, 0) == VK_SUCCESS &&
+                 V(VkResult, BeginCommandBuffer, VkCommandBuffer, const CommandBufferBeginInfo *)(init, &begin) == VK_SUCCESS;
+        chain = NULL;
+        err = NULL;
+        if (ok)
+            err = libra.chain_create(&preset, dev, init, &opt, &chain);
+        /* O chain_create consome o preset (e o zera); solto so se ficou. */
+        if (preset)
+            libra.preset_free(&preset);
+        if (err) {
+            V(VkResult, EndCommandBuffer, VkCommandBuffer)(init);
+            libra_fail(shader_path, err);
+            return 0;
+        }
+        if (ok) {
+            SubmitInfo submit = {ST_SUBMIT_INFO, NULL, 0, NULL, NULL, 1, &init, 0, NULL};
+            ok = V(VkResult, EndCommandBuffer, VkCommandBuffer)(init) == VK_SUCCESS &&
+                 V(VkResult, ResetFences, VkDevice, uint32_t, const Handle *)(d->device, 1, &c->fences[0]) == VK_SUCCESS;
+            if (ok && V(VkResult, QueueSubmit, VkQueue, uint32_t, const SubmitInfo *, Handle)(queue, 1, &submit,
+                                                                                            c->fences[0]) != VK_SUCCESS) {
+                /* A fence 0 ficou sem sinal: que a proxima espera nao trave. */
+                c->broken = 1;
+                ok = 0;
+            }
+            ok = ok && V(VkResult, WaitForFences, VkDevice, uint32_t, const Handle *, uint32_t, uint64_t)(
+                           d->device, 1, &c->fences[0], 1, 1000000000ull) == VK_SUCCESS;
+        }
+        if (!ok) {
+            if (chain)
+                libra.chain_free(&chain);
+            log_once("could not prepare the screen filter; no filter");
+            c->shader_broken = 1;
+            return 0;
+        }
+        c->shader = chain;
+    }
+    if (!c->shader)
+        return 0;
+    uint32_t k = c->height / 240 > 1 ? c->height / 240 : 1, sw = c->width / k, sh = c->height / k;
+    if (c->src && c->sw == sw && c->sh == sh)
+        return 1;
+    if (c->src) {
+        V(void, DestroyImage, VkDevice, Handle, const void *)(d->device, c->src, NULL);
+        V(void, FreeMemory, VkDevice, Handle, const void *)(d->device, c->src_memory, NULL);
+        c->src = c->src_memory = 0;
+    }
+    ImageCreateInfo image = {ST_IMAGE_CREATE_INFO, NULL, 0, 1 /* 2D */, c->format, {sw, sh, 1}, 1, 1, 1,
+                             0 /* optimal */, USAGE_TRANSFER_DST | USAGE_SAMPLED, 0, 0, NULL, LAYOUT_UNDEFINED};
+    MemoryRequirements req;
+    if (CREATE(Image, ImageCreateInfo, image, &c->src) != VK_SUCCESS) {
+        c->src = 0;
+        c->shader_broken = 1;
+        return 0;
+    }
+    V(void, GetImageMemoryRequirements, VkDevice, Handle, MemoryRequirements *)(d->device, c->src, &req);
+    int type = memory_type(d, req.memoryTypeBits, MEMORY_DEVICE_LOCAL, 0);
+    MemoryAllocateInfo alloc = {ST_MEMORY_ALLOCATE_INFO, NULL, req.size, (uint32_t)type};
+    if (type < 0 ||
+        V(VkResult, AllocateMemory, VkDevice, const MemoryAllocateInfo *, const void *, Handle *)(d->device, &alloc, NULL,
+                                                                                                  &c->src_memory) != VK_SUCCESS ||
+        V(VkResult, BindImageMemory, VkDevice, Handle, Handle, uint64_t)(d->device, c->src, c->src_memory, 0) != VK_SUCCESS) {
+        c->shader_broken = 1;
+        return 0;
+    }
+    c->sw = sw, c->sh = sh;
+    return 1;
+}
+
+/* shader_record: no fim do comando da imagem (cmd, a imagem na tela), a
+ * reducao na imagem src; o comando do librashader (que comeca vazio) desenha o
+ * preset de volta na imagem; o de depois a devolve para a tela, com o flash. */
+static int shader_record(Chain *c, uint32_t index, VkCommandBuffer cmd, float flash)
+{
+    Dev *d = c->dev;
+    SubresourceRange range = {ASPECT_COLOR, 0, 1, 0, 1};
+    CommandBufferBeginInfo begin = {ST_COMMAND_BUFFER_BEGIN_INFO, NULL, 0x1 /* one time */, NULL};
+    ImageMemoryBarrier before[2] = {
+        {ST_IMAGE_MEMORY_BARRIER, NULL, ACCESS_MEMORY_WRITE, ACCESS_TRANSFER_READ, LAYOUT_PRESENT_SRC, LAYOUT_TRANSFER_SRC, ~0u, ~0u,
+         c->images[index], range},
+        {ST_IMAGE_MEMORY_BARRIER, NULL, ACCESS_SHADER_READ, ACCESS_TRANSFER_WRITE, LAYOUT_UNDEFINED, LAYOUT_TRANSFER_DST, ~0u, ~0u,
+         c->src, range},
+    };
+    V(void, CmdPipelineBarrier, VkCommandBuffer, uint32_t, uint32_t, uint32_t, uint32_t, const void *, uint32_t, const void *,
+      uint32_t, const ImageMemoryBarrier *)(cmd, STAGE_ALL, STAGE_TRANSFER, 0, 0, NULL, 0, NULL, 2, before);
+    ImageBlit blit = {{ASPECT_COLOR, 0, 0, 1}, {{0, 0, 0}, {(int32_t)c->width, (int32_t)c->height, 1}},
+                      {ASPECT_COLOR, 0, 0, 1}, {{0, 0, 0}, {(int32_t)c->sw, (int32_t)c->sh, 1}}};
+    V(void, CmdBlitImage, VkCommandBuffer, Handle, uint32_t, Handle, uint32_t, uint32_t, const ImageBlit *, uint32_t)(
+        cmd, c->images[index], LAYOUT_TRANSFER_SRC, c->src, LAYOUT_TRANSFER_DST, 1, &blit, 0 /* nearest */);
+    ImageMemoryBarrier after[2] = {
+        {ST_IMAGE_MEMORY_BARRIER, NULL, ACCESS_TRANSFER_WRITE, ACCESS_SHADER_READ, LAYOUT_TRANSFER_DST, LAYOUT_SHADER_READ, ~0u, ~0u,
+         c->src, range},
+        {ST_IMAGE_MEMORY_BARRIER, NULL, ACCESS_TRANSFER_READ, ACCESS_COLOR_WRITE, LAYOUT_TRANSFER_SRC, LAYOUT_COLOR_ATTACHMENT, ~0u,
+         ~0u, c->images[index], range},
+    };
+    V(void, CmdPipelineBarrier, VkCommandBuffer, uint32_t, uint32_t, uint32_t, uint32_t, const void *, uint32_t, const void *,
+      uint32_t, const ImageMemoryBarrier *)(cmd, STAGE_TRANSFER, STAGE_ALL, 0, 0, NULL, 0, NULL, 2, after);
+
+    VkCommandBuffer scmd = c->shader_cmds[index];
+    CHECK(V(VkResult, ResetCommandBuffer, VkCommandBuffer, uint32_t)(scmd, 0));
+    CHECK(V(VkResult, BeginCommandBuffer, VkCommandBuffer, const CommandBufferBeginInfo *)(scmd, &begin));
+    libra_image_vk in = {c->src, (int32_t)c->format, c->sw, c->sh};
+    libra_image_vk out = {c->images[index], (int32_t)c->format, c->width, c->height};
+    libra_viewport vp = {0.0f, 0.0f, c->width, c->height};
+    libra_frame_opt fo = {.version = LIBRA_API, .frame_direction = 1, .total_subframes = 1, .current_subframe = 1,
+                          .frames_per_second = 60.0f, .brightness_nits = 200.0f};
+    libra_vk_filter_chain_t chain = c->shader;
+    libra_error_t err = libra.chain_frame(&chain, scmd, c->frames++, in, out, &vp, NULL, &fo);
+    if (err) {
+        libra_fail(c->shader_for, err);
+        c->shader_broken = 1;
+    }
+    CHECK(V(VkResult, EndCommandBuffer, VkCommandBuffer)(scmd));
+
+    VkCommandBuffer acmd = c->after_cmds[index];
+    CHECK(V(VkResult, ResetCommandBuffer, VkCommandBuffer, uint32_t)(acmd, 0));
+    CHECK(V(VkResult, BeginCommandBuffer, VkCommandBuffer, const CommandBufferBeginInfo *)(acmd, &begin));
+    ImageMemoryBarrier present = {ST_IMAGE_MEMORY_BARRIER, NULL, ACCESS_COLOR_WRITE, ACCESS_MEMORY_READ, LAYOUT_COLOR_ATTACHMENT,
+                                  LAYOUT_PRESENT_SRC, ~0u, ~0u, c->images[index], range};
+    V(void, CmdPipelineBarrier, VkCommandBuffer, uint32_t, uint32_t, uint32_t, uint32_t, const void *, uint32_t, const void *,
+      uint32_t, const ImageMemoryBarrier *)(acmd, STAGE_COLOR_OUTPUT, STAGE_ALL, 0, 0, NULL, 0, NULL, 1, &present);
+    flash_record(c, acmd, index, flash);
+    return V(VkResult, EndCommandBuffer, VkCommandBuffer)(acmd) == VK_SUCCESS;
+}
+
 static int chain_record(Chain *c, uint32_t index, int what, int osd, int upload, float flash)
 {
     Dev *d = c->dev;
@@ -1448,7 +1794,12 @@ static int chain_record(Chain *c, uint32_t index, int what, int osd, int upload,
         V(void, CmdDraw, VkCommandBuffer, uint32_t, uint32_t, uint32_t, uint32_t)(cmd, 3, 1, 0, 0);
         V(void, CmdEndRenderPass, VkCommandBuffer)(cmd);
     }
+    /* O filtro da tela no fim: o flash vai no comando de depois dele. */
+    int shade = (what & 8) != 0;
+    what &= 7;
     if (!what) {
+        if (shade)
+            return shader_record(c, index, cmd, flash) && V(VkResult, EndCommandBuffer, VkCommandBuffer)(cmd) == VK_SUCCESS;
         flash_record(c, cmd, index, flash);
         return V(VkResult, EndCommandBuffer, VkCommandBuffer)(cmd) == VK_SUCCESS;
     }
@@ -1493,6 +1844,8 @@ static int chain_record(Chain *c, uint32_t index, int what, int osd, int upload,
         cmd, c->pipeline_layout, SHADER_FRAGMENT, 0, sizeof(push), push);
     V(void, CmdDraw, VkCommandBuffer, uint32_t, uint32_t, uint32_t, uint32_t)(cmd, 3, 1, 0, 0);
     V(void, CmdEndRenderPass, VkCommandBuffer)(cmd);
+    if (shade)
+        return shader_record(c, index, cmd, flash) && V(VkResult, EndCommandBuffer, VkCommandBuffer)(cmd) == VK_SUCCESS;
     flash_record(c, cmd, index, flash);
     return V(VkResult, EndCommandBuffer, VkCommandBuffer)(cmd) == VK_SUCCESS;
 }
@@ -1593,13 +1946,18 @@ static uint32_t filter_present(Dev *d, VkQueue queue, const PresentInfo *info, H
             continue;
         V(VkResult, WaitForFences, VkDevice, uint32_t, const Handle *, uint32_t, uint64_t)(d->device, 1, &c->fences[index], 1,
                                                                                            1000000000ull);
+        if ((what & 8) && !shader_ready(c, queue))
+            what &= ~8;
+        if (!what && !draw && flash <= 0.0f)
+            continue;
         if (!chain_record(c, index, what, draw, upload, flash))
             continue;
         V(VkResult, ResetFences, VkDevice, uint32_t, const Handle *)(d->device, 1, &c->fences[index]);
         uint32_t stages[16];
         for (uint32_t s = 0; s < wait_count && s < 16; s++)
             stages[s] = STAGE_ALL;
-        SubmitInfo submit = {ST_SUBMIT_INFO, NULL, wait_count, wait, stages, 1, &c->commands[index], 1, &c->semaphores[index]};
+        VkCommandBuffer cmds[3] = {c->commands[index], c->shader_cmds[index], c->after_cmds[index]};
+        SubmitInfo submit = {ST_SUBMIT_INFO, NULL, wait_count, wait, stages, (what & 8) ? 3 : 1, cmds, 1, &c->semaphores[index]};
         if (wait_count > 16 ||
             V(VkResult, QueueSubmit, VkQueue, uint32_t, const SubmitInfo *, Handle)(queue, 1, &submit, c->fences[index]) != VK_SUCCESS) {
             /* A fence ficou sem sinal: que a proxima espera nao trave. */
@@ -1936,6 +2294,7 @@ SAME(AttachmentDescription, VkAttachmentDescription); SAME(SubpassDescription, V
 SAME(ClearAttachment, VkClearAttachment); AT(ClearAttachment, color, VkClearAttachment, clearValue);
 SAME(ClearRect, VkClearRect);
 SAME(SubpassDependency, VkSubpassDependency); SAME(RenderPassCreateInfo, VkRenderPassCreateInfo);
+SAME(ImageBlit, VkImageBlit); AT(ImageBlit, dstOffsets, VkImageBlit, dstOffsets);
 SAME(FramebufferCreateInfo, VkFramebufferCreateInfo); SAME(SamplerCreateInfo, VkSamplerCreateInfo);
 AT(SamplerCreateInfo, unnormalizedCoordinates, VkSamplerCreateInfo, unnormalizedCoordinates);
 SAME(DescriptorSetLayoutBinding, VkDescriptorSetLayoutBinding);

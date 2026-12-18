@@ -761,7 +761,7 @@ class ControlsTests(unittest.TestCase):
         self.assertIn('"controls_first": self.part != "matchmaker" and not self.controls.controls_seen', ui)
         menu = (GUI / 'sdk/menu/menu.js').read_text()
         self.assertNotIn('OPEN THE CLASSIC FRONTEND FOR THIS', menu)
-        self.assertIn('V.draw_capture(m, top, t)', menu)
+        self.assertIn('V.draw_capture(m, s, t)', menu)
         self.assertIn('V.draw_capture = draw_capture;', (GUI / 'sdk/pixel/view.js').read_text())
         app = (GUI / 'themes/fliperos/frontend/app.js').read_text()
         self.assertIn('if (boot.controls_first && boot.first && !SHOT && !boot.returned) firstControls();', app)
@@ -915,7 +915,7 @@ class SonarTests(unittest.TestCase):
         self.assertIn('"radar": ("answer", "play")', ui)
         menu = (GUI / 'sdk/menu/menu.js').read_text()
         self.assertIn('radar: 17, intro: 18 }', menu)
-        self.assertIn('else if (o === "onlinepick") V.draw_onlinepick(m, top, t);', menu)
+        self.assertIn('else if (o === "onlinepick") V.draw_onlinepick(m, s, t);', menu)
         self.assertIn('sdk.call("radar", { op: "play", gid, ft })', menu)
         app = (GUI / 'themes/fliperos/frontend/app.js').read_text()
         self.assertIn('fe.overlay = null; fe.ov = null; afterGuide();', app)
@@ -946,7 +946,7 @@ class SonarTests(unittest.TestCase):
         self.assertIn('window.FliperOSMenu.notice(fliperos, sonarSpec, sonarFlow)', sdk)
         self.assertNotIn('sonar.notice', sdk)
         menu = (GUI / 'sdk/menu/menu.js').read_text()
-        self.assertIn('else if (o === "radarask") V.draw_radarask(m, top, now);', menu)
+        self.assertIn('else if (o === "radarask") V.draw_radarask(m, s, now);', menu)
         self.assertIn('V.draw_radar_notice(null, nSurf, nSpec, clock())', menu)
         self.assertIn('sdk.call("radar", { op: "answer", on })', menu)
         self.assertEqual(theme.DEFAULT, 'fliperos')
@@ -2012,6 +2012,42 @@ class SecurityTests(ThemeEnv):
         be = ui.Backend.__new__(ui.Backend)
         be.pressed, be.log_times = {}, []
         return be, ui
+
+    @unittest.skipUnless(importlib.util.find_spec("pygame"), "sem o pygame")
+    def test_the_mouse_is_the_controls_and_the_arrow(self):
+        """Um mouse USB: os botoes e a roda viram os do controle (b1, b2, cima,
+        baixo: valem em todo tema e no Matchmaker); o movimento vai a pagina,
+        girado com o monitor em pe; o SDK desenha a seta e a esconde parada."""
+        import pygame
+        be, ui = self.backend()
+        be.pg = pygame
+        sent = []
+        be.send = sent.append
+        for orientation, rel, moved in ((None, (6, -3), [6, -3]), ("vertical-cw", (6, -3), [-3, -6]),
+                                        ("vertical-ccw", (6, -3), [3, 6])):
+            be.orientation = orientation
+            be.mouse_moved, be.mouse_keys, be.mouse_shown = [0, 0], [], False
+            be.mouse_event(pygame.event.Event(pygame.MOUSEMOTION, rel=rel, pos=(0, 0), buttons=(0, 0, 0)))
+            self.assertEqual(be.mouse_moved, moved, orientation)
+        for button, key in ((1, "b1"), (3, "b2")):
+            be.mouse_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=button, pos=(0, 0)))
+        be.mouse_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=2, pos=(0, 0)))
+        be.mouse_event(pygame.event.Event(pygame.MOUSEWHEEL, x=0, y=1))
+        be.mouse_event(pygame.event.Event(pygame.MOUSEWHEEL, x=0, y=-2))
+        sent.clear()
+        self.assertEqual(be.mouse_flush(), ["b1", "b2", "up", "down"])
+        self.assertEqual(sent, [{"ev": "mouse", "op": "move", "dx": 3, "dy": 6}])
+        self.assertEqual(be.mouse_flush(), [])          # parado: nada vai
+        self.assertEqual(len(sent), 1)
+        source = (GUI / 'fliperos-ui').read_text()
+        self.assertIn("self.input.mouse_sink = self.mouse_event", source)
+        self.assertIn("acts = list(poll()) + self.mouse_flush()", source)
+        sdk = (GUI / 'sdk/fliperos.js').read_text()
+        self.assertIn('if (name === "mouse") return onMouse(data);', sdk)
+        self.assertIn('if (mouse.at && now - mouse.at > MOUSE_HIDE) mouseHide();', sdk)
+        app = (GUI / 'themes/fliperos/frontend/app.js').read_text()
+        self.assertIn('canvas.addEventListener("mousemove"', app)
+        self.assertIn('if (a.startsWith("goto:")) {', app)
 
     def test_the_backend_wants_a_real_press(self):
         be, ui = self.backend()

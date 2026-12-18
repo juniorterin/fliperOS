@@ -34,7 +34,7 @@ demo=
 # chega da rede (o Windows pode pedir para liberar o Docker no firewall).
 # shellcheck disable=SC2086
 MSYS_NO_PATHCONV=1 docker run -d --name $name -p "127.0.0.1:$port:6080" -p 55436:55436/udp \
-  -e FE_EMU_PORT="$port" -e FE_EMU_SIZE="${FE_EMU_SIZE:-960x720}" \
+  -e FE_EMU_PORT="$port" -e FE_EMU_SIZE="${FE_EMU_SIZE:-960x720}" -e FE_EMU_SCREEN="${FE_EMU_SCREEN:-}" \
   -v "$root/fliperos-setup/gui:/g:ro" -v "$root/config:/config:ro" $demo \
   -v $name-home:/emu-home $name > /dev/null
 

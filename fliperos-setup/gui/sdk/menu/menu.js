@@ -210,20 +210,23 @@
       else bg.draw(back, t);
     } else V.dim(back, 160);
     let top = new PG.Surface(T.WIDTH, T.HEIGHT);
-    if (o === "more") V.draw_more(m, top, t);
-    else if (o === "cheevos") V.draw_cheevos(m, top, t);
-    else if (o === "options") V.draw_options(m, top, t);
-    else if (o === "sounds") V.draw_sounds(m, top, t);
-    else if (o === "sndpick") V.draw_sndpick(m, top, t);
-    else if (o === "hidden") V.draw_hidden(m, top, t);
-    else if (o === "classify") V.draw_classify(m, top, t);
-    else if (o === "rename") V.draw_rename(m, top, t);
-    else if (o === "delete") V.draw_delete(m, top);
-    else if (o === "controls") V.draw_controls(m, top, t);
-    else if (o === "onlinepick") V.draw_onlinepick(m, top, t);
-    else if (o === "radarask") V.draw_radarask(m, top, now);
-    else if (o === "gamefail") V.draw_gamefail(m, top, now);
-    else if (o === "exitkey" || o === "exitpad") V.draw_capture(m, top, t);
+    // (on a wide screen, "screen": "fit", the dialog in the 320 band in the middle: V.dialog_space)
+    V.dialog_space(top, s => {
+      if (o === "more") V.draw_more(m, s, t);
+      else if (o === "cheevos") V.draw_cheevos(m, s, t);
+      else if (o === "options") V.draw_options(m, s, t);
+      else if (o === "sounds") V.draw_sounds(m, s, t);
+      else if (o === "sndpick") V.draw_sndpick(m, s, t);
+      else if (o === "hidden") V.draw_hidden(m, s, t);
+      else if (o === "classify") V.draw_classify(m, s, t);
+      else if (o === "rename") V.draw_rename(m, s, t);
+      else if (o === "delete") V.draw_delete(m, s);
+      else if (o === "controls") V.draw_controls(m, s, t);
+      else if (o === "onlinepick") V.draw_onlinepick(m, s, t);
+      else if (o === "radarask") V.draw_radarask(m, s, now);
+      else if (o === "gamefail") V.draw_gamefail(m, s, now);
+      else if (o === "exitkey" || o === "exitpad") V.draw_capture(m, s, t);
+    });
     if (m.toast && now < m.toast[1]) V.draw_toast(top, m.toast[0]);
     back.blit(top, [0, 0]);
     over();
@@ -294,7 +297,8 @@
     if (!m || m.overlay !== "popup") return;
     V.dim(back, Math.round(160 * V.popup_motion(m, now)[2]));
     let top = new PG.Surface(T.WIDTH, T.HEIGHT);
-    top = V.popup_fx(m, top, V.draw_popup(m, top, t), now);
+    const [rect, dx] = V.dialog_space(top, s => V.draw_popup(m, s, t));
+    top = V.popup_fx(m, top, rect && [rect[0] + dx, rect[1], rect[2], rect[3]], now);
     // The achievements coming: only the corner hourglass (the Setup's).
     if (m.cheevos_wait) V.hourglass(top, now - m.cheevos_wait.t0);
     if (m.toast && now < m.toast[1]) V.draw_toast(top, m.toast[0]);

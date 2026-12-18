@@ -25,7 +25,11 @@ window.addEventListener("unhandledrejection", e => pageError(e.reason && e.reaso
   T.ROOT = "/fliperos-setup/gui/themes/fliperos/";
   await T.load_logos();
   await MMV.preload();
-  const names = (new URLSearchParams(location.search).get("names") || "").split(",").filter(Boolean);
+  const query = new URLSearchParams(location.search);
+  const names = (query.get("names") || "").split(",").filter(Boolean);
+  // ?screen=480x270: a wide screen (mm-refs.py with FLIPEROS_GUI_SCREEN), as boot.screen.fit.
+  const screen = (query.get("screen") || "").match(/^(\d+)x(\d+)$/);
+  if (screen) T.set_screen(+screen[1], +screen[2]);
   for (const name of names) {
     try {
       const ref = await (await fetch("/refs/" + name + ".json")).json();

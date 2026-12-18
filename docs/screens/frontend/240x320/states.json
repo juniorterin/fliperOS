@@ -1,0 +1,222 @@
+[
+ {
+  "name": "list",
+  "overlay": null,
+  "desc": "Lista: os nomes a esquerda, a imagem 4:3 e as informacoes a direita"
+ },
+ {
+  "name": "full",
+  "overlay": null,
+  "desc": "Tela cheia: o video do jogo e a roda de logotipos"
+ },
+ {
+  "name": "grid",
+  "overlay": null,
+  "desc": "Grade: as miniaturas dos jogos"
+ },
+ {
+  "name": "ribbon",
+  "overlay": null,
+  "desc": "A tira dos sistemas (esquerda/direita na lista)"
+ },
+ {
+  "name": "letter",
+  "overlay": null,
+  "desc": "O modo letra (segurar cima/baixo 3 s)"
+ },
+ {
+  "name": "guide",
+  "overlay": "guide",
+  "desc": "O guia dos controles (ao abrir)"
+ },
+ {
+  "name": "popup",
+  "overlay": "popup",
+  "desc": "O menu do jogo (botao 1)"
+ },
+ {
+  "name": "clones",
+  "overlay": "clones",
+  "desc": "As versoes do jogo (tela cheia e grade)"
+ },
+ {
+  "name": "more",
+  "overlay": "more",
+  "desc": "A pagina + do jogo"
+ },
+ {
+  "name": "cheevos",
+  "overlay": "cheevos",
+  "desc": "A lista das conquistas do RetroAchievements"
+ },
+ {
+  "name": "filter",
+  "overlay": "filter",
+  "desc": "Os filtros (botao 5)"
+ },
+ {
+  "name": "options",
+  "overlay": "options",
+  "desc": "O Tab: opcoes do jogo e do frontend"
+ },
+ {
+  "name": "hidden",
+  "overlay": "hidden",
+  "desc": "Tab > Hidden games"
+ },
+ {
+  "name": "controls",
+  "overlay": "controls",
+  "desc": "Tab > Frontend controls"
+ },
+ {
+  "name": "exitkey",
+  "overlay": "exitkey",
+  "desc": "Frontend controls: apertar a tecla de sair"
+ },
+ {
+  "name": "exitpad",
+  "overlay": "exitpad",
+  "desc": "Frontend controls: segurar o botao de sair"
+ },
+ {
+  "name": "sounds",
+  "overlay": "sounds",
+  "desc": "Tab > Frontend sounds"
+ },
+ {
+  "name": "sndpick",
+  "overlay": "sndpick",
+  "desc": "Frontend sounds: escolher o arquivo"
+ },
+ {
+  "name": "classify",
+  "overlay": "classify",
+  "desc": "Tab > Classify (categoria, jogadores...)"
+ },
+ {
+  "name": "rename",
+  "overlay": "rename",
+  "desc": "Tab > Rename (o teclado na tela)"
+ },
+ {
+  "name": "delete",
+  "overlay": "delete",
+  "desc": "Tab > Delete: a confirmacao"
+ },
+ {
+  "name": "exit",
+  "overlay": "exit",
+  "desc": "Sair do frontend (voltar ao menu do FliperOS)"
+ },
+ {
+  "name": "radarask",
+  "overlay": "radarask",
+  "desc": "Ligar o SONAR? (depois do guia)"
+ },
+ {
+  "name": "onlinepick",
+  "overlay": "onlinepick",
+  "desc": "O jogo no Matchmaker: duelo ou partida"
+ },
+ {
+  "name": "netcheck",
+  "overlay": "netcheck",
+  "desc": "Sem rede: TRY AGAIN / BACK"
+ },
+ {
+  "name": "emuask",
+  "overlay": "emuask",
+  "desc": "Instalar o emulador que falta?"
+ },
+ {
+  "name": "unpack",
+  "overlay": "unpack",
+  "desc": "A barra de extracao / download do core"
+ },
+ {
+  "name": "gamefail",
+  "overlay": "gamefail",
+  "desc": "O jogo nao abriu: o que tentar e o QR do log"
+ },
+ {
+  "name": "storage",
+  "overlay": "storage",
+  "desc": "Disco novo: usar as pastas dele?"
+ },
+ {
+  "name": "storage-batocera",
+  "overlay": "storage",
+  "desc": "Disco novo com um Batocera filesystem"
+ },
+ {
+  "name": "medianone",
+  "overlay": "medianone",
+  "desc": "Boot pela midia sem disco"
+ },
+ {
+  "name": "mediastrip",
+  "overlay": null,
+  "desc": "A fileira dos drives (midia fisica) abaixo da tira"
+ },
+ {
+  "name": "mediaload",
+  "overlay": "mediaload",
+  "desc": "Lendo o disco do drive"
+ },
+ {
+  "name": "mediacard",
+  "overlay": "mediacard",
+  "desc": "O cartao do disco: jogar, copiar, emulador"
+ },
+ {
+  "name": "medialist",
+  "overlay": "medialist",
+  "desc": "A lista de escolha do disco (o core)"
+ },
+ {
+  "name": "mediarip",
+  "overlay": "mediarip",
+  "desc": "Copiando o disco para o cartao"
+ },
+ {
+  "name": "mediacarts",
+  "overlay": "mediacarts",
+  "desc": "Os cartuchos do OSCR"
+ },
+ {
+  "name": "lobby",
+  "overlay": "lobby",
+  "desc": "A sala de espera do link entre gabinetes"
+ },
+ {
+  "name": "transfer",
+  "overlay": "transfer",
+  "desc": "Copiando os arquivos do jogo do anfitriao"
+ },
+ {
+  "name": "music",
+  "overlay": null,
+  "desc": "A barra NOW PLAYING da musica"
+ },
+ {
+  "name": "list-commercial",
+  "overlay": null,
+  "desc": "Modo comercial: a lista com as fichas"
+ },
+ {
+  "name": "full-commercial",
+  "overlay": null,
+  "desc": "Modo comercial: a tela cheia com as fichas"
+ },
+ {
+  "name": "grid-commercial",
+  "overlay": null,
+  "desc": "Modo comercial: a grade com as fichas"
+ },
+ {
+  "name": "empty",
+  "overlay": null,
+  "desc": "Uma lista sem jogos"
+ }
+]

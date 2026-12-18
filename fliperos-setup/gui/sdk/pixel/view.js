@@ -13,7 +13,10 @@
   const V = {};
 
   const SX = () => T.SAFE_X, SW = () => T.SAFE_W, WW = () => T.WIDTH, HH = () => T.HEIGHT;
-  const LIST_W = 174, LIST_SH = 74;
+  const LIST_W = 174, LIST_SH = 74, LIST_PW = 100;
+  // What the mouse can pick (widgets.HITS): [[x, y, w, h], ["goto", i]], drawn
+  // this frame; the page clears it before drawing.
+  V.HITS = [];   // (feview.LIST_PW: the list's 4:3 picture)
   const MARQUEE_SPEED = 28.0, MARQUEE_HOLD = 1.6;   // running text: pixels per second, the wait
   V.LIST_W = LIST_W;
 
@@ -565,6 +568,36 @@
   }
   V.ticker = ticker;
 
+  // (feview.ticker_fade) what fits sits in the middle of w; what does not runs
+  // and fades out at both ends (edge_mask: TICKER_FADE pixels each side).
+  const TICKER_FADE = 16;
+  const edgeMasks = new Map();
+  function edge_mask(w, h) {
+    const key = w + "|" + h;
+    if (!edgeMasks.has(key)) {
+      const mask = new Surface(w, h);
+      mask.fill([255, 255, 255, 255]);
+      for (let i = 0; i < TICKER_FADE; i++) {
+        const a = pyround(255 * i / TICKER_FADE);
+        mask.fill([255, 255, 255, a], [i, 0, 1, h]);
+        mask.fill([255, 255, 255, a], [w - 1 - i, 0, 1, h]);
+      }
+      edgeMasks.set(key, mask);
+    }
+    return edgeMasks.get(key);
+  }
+  function ticker_fade(ui, img, x, y, w, now) {
+    if (img.w <= w) { ui.blit(img, [x + ((w - img.w) >> 1), y]); return; }
+    const view = new Surface(w, img.h);
+    ticker(view, img, 0, 0, w, now);
+    // (the mask's BLEND_RGBA_MULT: only the alpha changes where the mask is not 255)
+    const m = edge_mask(w, img.h).px(), d = view.px();
+    for (let i = 3; i < d.length; i += 4) if (d[i] && m[i] !== 255) d[i] = (d[i] * m[i] + 255) >> 8;
+    view.changed();
+    ui.blit(view, [x, y]);
+  }
+  V.ticker_fade = ticker_fade;
+
   // ── The new list coming in (switching romlists) ──
   // The old screen leaves (leave) and the new one comes in piece by piece
   // (part), each on a layer of its own while it comes in, with the style's
@@ -850,11 +883,53 @@
       "Copy games to the folders in ~/roms (the network share \\\\fliperos\\roms)."], 80);
   }
 
+  // feview.dialog_space: on a wide screen (T.set_screen) a dialog (the guide,
+  // the game menu, the pages over the list) draws in the 320 band in the
+  // middle, with WW and SW of that band while it draws; only the background
+  // spreads. draw(surface, dx) -> [its answer, dx].
+  const DIALOG_W = 320, DIALOG_WIDE = [];
+  function dialog_space(top, draw) {
+    if (WW() <= DIALOG_W || T.VERTICAL) return [draw(top, 0), 0];
+    const dx = (WW() - DIALOG_W) >> 1;
+    const saved = [T.WIDTH, T.SAFE_W];
+    const dlg = new Surface(DIALOG_W, HH());
+    DIALOG_WIDE.push({ saved, parent: top });
+    T.WIDTH = DIALOG_W; T.SAFE_W = DIALOG_W - 2 * T.SAFE_X;
+    let r;
+    try {
+      r = draw(dlg, dx);
+    } finally {
+      DIALOG_WIDE.pop();
+      T.WIDTH = saved[0]; T.SAFE_W = saved[1];
+    }
+    top.blit(dlg, [dx, 0]);
+    return [r, dx];
+  }
+  V.dialog_space = dialog_space;
+
+  // feview.page_room: the room for the name in a page's header (240 on 320).
+  const page_room = () => (DIALOG_WIDE.length ? DIALOG_WIDE[DIALOG_WIDE.length - 1].saved[0] : WW()) - 80;
+  // feview.page_frame: a page's header always across the whole screen, also
+  // from inside dialog_space.
+  function page_frame(ui, title) {
+    const d = DIALOG_WIDE[DIALOG_WIDE.length - 1];
+    if (!d) { W.frame(ui, {}, title, []); return; }
+    const narrow = [T.WIDTH, T.SAFE_W];
+    T.WIDTH = d.saved[0]; T.SAFE_W = d.saved[1];
+    try {
+      W.frame(d.parent, {}, title, []);
+    } finally {
+      T.WIDTH = narrow[0]; T.SAFE_W = narrow[1];
+    }
+  }
+
   // ── List view ──
   function list_geom() {
     if (T.VERTICAL) return [[SX(), SW() - 8, 164, 10], [SX() + SW() - 87, 34, 87, 116]];
-    const px = SX() + LIST_W + 14;
-    return [[SX(), LIST_W, 36, 13], [px, 36, SX() + SW() - px, LIST_SH]];
+    // The picture stays 4:3 at any width (T.set_screen): on a wide screen the
+    // rest goes to the games' names (174 on 320); taller, more rows (15 on 270).
+    const px = SX() + SW() - LIST_PW;
+    return [[SX(), px - 14 - SX(), 36, 13 + Math.floor((HH() - 240) / 14)], [px, 36, LIST_PW, LIST_SH]];
   }
   V.list_geom = list_geom;
 
@@ -888,6 +963,7 @@
     for (let i = fe.top; i < Math.min(fe.rows.length, fe.top + rows); i++) {
       const y = y0 + (i - fe.top) * 14 + (shown && !elsewhere(fe.rows[i][2]) ? sep : 0);
       part(fe, ui, "row", i - fe.top, s => list_row(fe, s, i, lx, lw, y, sep, now));
+      V.HITS.push([[lx, y, lw, 14], ["goto", i]]);
     }
     part(fe, ui, "chrome", 0, s => {
       if (fe.rows.length > rows) W.scrollbar(s, lx + lw + 4, y0, rows * 14 - 2 + sep, fe.top, rows, fe.rows.length);
@@ -1552,10 +1628,42 @@
   // ── Grid ──
   function grid_geom(fe) {
     if (fe.vertical) return [[54, 72], [72, 96], T.VERTICAL ? 3 : 2, 14];
-    return [[80, 60], [112, 84], 2, 10];
+    if (WW() <= 320 && HH() <= 240) return [[80, 60], [112, 84], 2, 10];
+    return grid_wide().slice(0, 4);
   }
   const GRID_COLS = 3;
   V.GRID_COLS = GRID_COLS;
+
+  // feview.grid_cols: 3 on the tube and upright; on a wide screen, as many as fit.
+  function grid_cols(fe) {
+    if (fe.vertical || (WW() <= 320 && HH() <= 240)) return GRID_COLS;
+    return grid_wide()[4];
+  }
+  V.grid_cols = grid_cols;
+
+  // feview.grid_wide: two rows of 4:3 thumbnails in the height left between the
+  // header and the game's texts, and as many columns as fit losing at most a
+  // tenth of the size.
+  const GRID_WIDE = {};
+  function grid_wide() {
+    const key = SW() + "x" + HH();
+    if (GRID_WIDE.key !== key) {
+      const gap = 10, aw = SW() - 16;
+      const thH = Math.floor((HH() - 46 - 18 - 38) / 2) - 4;
+      const sizes = [];
+      for (let cols = GRID_COLS; cols < 9; cols++) {
+        const tw = Math.floor((aw - (cols - 1) * gap) / cols);
+        sizes.push([Math.min(thH, Math.floor(tw * 3 / 4)), cols]);
+      }
+      const best = Math.max(...sizes.map(s => s[0]));
+      const ok = sizes.filter(s => s[0] >= Math.floor(best * 9 / 10));
+      const [th, cols] = ok[ok.length - 1];
+      const tw = Math.floor(th * 4 / 3);
+      GRID_WIDE.key = key;
+      GRID_WIDE.geom = [[tw, th], [Math.floor(tw * 7 / 5), Math.floor(th * 7 / 5)], 2, gap, cols];
+    }
+    return GRID_WIDE.geom;
+  }
 
   function grid_image(fe, g, w, h) {
     const shot = V.media(fe, g, "snap");
@@ -1619,7 +1727,7 @@
   function draw_flow(fe, ui, now) {
     part(fe, ui, "title", 0, s => frame(fe, s));
     const [[tw, th], , rowsShown, gap] = grid_geom(fe);
-    const cols = GRID_COLS;
+    const cols = grid_cols(fe);
     const x0 = SX() + ((SW() - 8 - (cols * tw + (cols - 1) * gap)) >> 1);
     const y0 = th <= 60 ? 40 : 38;
     const stepY = th + (th <= 60 ? 8 : 4);
@@ -1642,6 +1750,13 @@
       const x = x0 + c * (tw + gap), y = pyround(y0 + (r - ftop) * stepY);
       if (i === fe.cursor) sel = fe.rows[i][0];
       part(fe, ui, "thumb", r - firstRow + c, s => flow_thumb(fe, s, i, x, y, tw, th));
+      {
+        // (only the part inside the grid's clip can be picked)
+        const [cx, cy, cw, ch] = ui.get_clip();
+        const hx = Math.max(x, cx), hy = Math.max(y, cy);
+        const hw = Math.min(x + tw, cx + cw) - hx, hh = Math.min(y + th, cy + ch) - hy;
+        if (hw > 0 && hh > 0) V.HITS.push([[hx, hy, hw, hh], ["goto", i]]);
+      }
     }
     const fx = pyround(x0 + fcol * (tw + gap)), fy = pyround(y0 + (frow - ftop) * stepY);
     part(fe, ui, "chrome", 0, s => D.rect(s, T.PINK, [fx - 2, fy - 2, tw + 4, th + 4], 2));
@@ -2153,7 +2268,8 @@
       ov.layer = new Surface(base.w, base.h);
       ov.layer_key = key;
       ov.white = null;
-      draw_guide(fe, ov.layer);
+      const [, dx] = dialog_space(ov.layer, s => draw_guide(fe, s));
+      if (dx && fe.guide_box) fe.guide_box = [fe.guide_box[0] + dx, fe.guide_box[1], fe.guide_box[2], fe.guide_box[3]];
     }
     return ov.layer;
   }
@@ -2200,7 +2316,7 @@
     const h = 24, r = 12, x0 = Math.min(T.SAFE_X, Math.floor(WW() / 20)), rightFull = WW() - x0, cx = x0 + r, tx = cx + r + 6;
     return [h, r, rightFull, cx, tx, rightFull - 6 - tx];
   }
-  const music_right = title => { const [, , rf, , tx] = music_metrics(); return Math.min(rf, tx + Math.max(W.width(title.toUpperCase()) + 1, tiny.width("NOW PLAYING")) + 6); };
+  const music_right = title => { const [, , rf, , tx] = music_metrics(); return Math.min(rf, tx + Math.max(W.width(title.toUpperCase()) + 1, tiny.width("NOW PLAYING")) + 6 + bar_end(WW())); };
   V.music_seconds = function (title) {
     const travel = W.width(title.toUpperCase()) + 1 - music_metrics()[5];
     if (travel <= 0) return MUSIC_SECONDS;
@@ -2211,16 +2327,14 @@
     const seconds = V.music_seconds(title);
     if (age >= seconds + MUSIC_LEAVE) return;
     const [h, r, , cx, tx] = music_metrics();
-    const rightFull = music_right(title), aw = rightFull - 6 - tx, cy = y + (h >> 1);
+    const rightFull = music_right(title), fade = bar_end(WW()), aw = rightFull - 6 - tx - fade, cy = y + (h >> 1);
     let sweep, grow;
     if (age < MUSIC_ENTER) { sweep = ease_out(age / 0.2); grow = ease_out((age - 0.15) / 0.3); }
     else if (age >= seconds) { const back = (age - seconds) / MUSIC_LEAVE; grow = 1 - ease_out(back / 0.6); sweep = 1 - ease_out((back - 0.5) / 0.5); }
     else sweep = grow = 1;
     const right = pyround(cx + (rightFull - cx) * grow);
     if (right - cx > 2) {
-      const bar = [cx, y, right - cx, h];
-      ui.fill(T.BG_DEEP, bar);
-      D.rect(ui, T.PURPLE, bar, 1);
+      bar_box(ui, [cx, y, right - cx, h], fade, 255);
       const clip1 = ui.push_clip([tx, y + 1, Math.max(0, Math.min(aw, right - 2 - tx)), h - 2]);
       tiny.text(ui, "NOW PLAYING", T.PINK, tx, y + 4);
       const img = text_img(title.toUpperCase(), T.FG);
@@ -2257,7 +2371,7 @@
   }
 
   // ── The systems ribbon ──
-  const RIBBON_WIDE = 2.2, RIBBON_STEP = 112;
+  const RIBBON_WIDE = 2.2, RIBBON_STEP = 124;   // (feview.RIBBON_STEP)
   V.RIBBON_FADE = 0.25;
 
   function spring(fe, name, target, now, omega) {
@@ -2771,7 +2885,7 @@
     const g = fe.ov.game;
     const data = fe.ov.data || {};
     const info = data.info || {};
-    W.frame(ui, {}, fit(short_title(g), 240) || "Game", []);
+    page_frame(ui, fit(short_title(g), page_room()) || "Game");
     const y0 = 34;
     const lw = T.VERTICAL ? 34 : 62;
     const right = SX() + SW() - 8;
@@ -3416,7 +3530,7 @@
 
   function draw_classify(fe, ui, now) {
     const g = fe.ov.game;
-    W.frame(ui, {}, "Classify", []);
+    page_frame(ui, "Classify");
     tiny.centered(ui, tiny.fit(g.Title || g.Name, SW()), T.COMMENT, WW() >> 1, 32);
     const y0 = 42, fields = fe.ov.fields || [];
     if (!fields.length) { tiny.centered(ui, "LOOKING...", T.COMMENT, WW() >> 1, 100); return; }
@@ -3442,7 +3556,7 @@
   function draw_rename(fe, ui, now) {
     // A request with "title" and "note" (the Matchmaker's nickname) says its
     // title and the help line in place of the game's original name.
-    W.frame(ui, {}, fe.ov.title || "Rename", []);
+    page_frame(ui, fe.ov.title || "Rename");
     const g = fe.ov.game || (fe.game && fe.game()) || {}, value = fe.ov.value;   // (the Matchmaker's state: the game under the cursor, as pygame)
     W.block(ui, [SX(), 36, SW(), 22], T.BG_DEEP, T.PURPLE);
     D.rect(ui, T.PINK, [SX(), 36, SW(), 22], 2);
@@ -3501,7 +3615,7 @@
     key: ["PRESS A KEY - THE SAME KEY OR DELETE: NONE", "BACK ON THE PANEL: CANCEL"] };
 
   function draw_controls(fe, ui, now) {
-    W.frame(ui, {}, "Controls", []);
+    page_frame(ui, "Controls");
     const v = fe.controls_view;
     if (!v) return;
     const ov = fe.ov, sel = ov.sel, col = ov.col, wait = ov.wait;
@@ -3962,18 +4076,39 @@
     ui.fill(rgba(rim, 255), [cx, cy - 2, 1, 5]);
   }
 
+  // onlinebar.bar_fade / bar_box: every notice bar ends in a gradient after its text.
+  const BAR_FADE = 24;
+  const bar_end = Wd => Wd >= 200 ? BAR_FADE : BAR_FADE >> 1;
+  function bar_box(ui, rect, fade, alpha) {
+    const [x, y, w, h] = rect;
+    if (!fade || w <= fade + 2) {
+      ui.fill(rgba(T.BG_DEEP, alpha), rect);
+      D.rect(ui, rgba(T.PURPLE, 255), rect, 1);
+      return;
+    }
+    const bw = w - fade, right = x + bw;
+    ui.fill(rgba(T.BG_DEEP, alpha), [x, y, bw, h]);
+    for (let i = 0; i < fade; i++) {
+      const k = 1 - (i + 1) / (fade + 1);
+      ui.fill(rgba(T.BG_DEEP, pyround(alpha * k)), [right + i, y + 1, 1, h - 2]);
+      ui.fill(rgba(T.PURPLE, pyround(255 * k)), [right + i, y, 1, 1]);
+      ui.fill(rgba(T.PURPLE, pyround(255 * k)), [right + i, y + h - 1, 1, 1]);
+    }
+    ui.fill(rgba(T.PURPLE, 255), [x, y, bw, 1]);
+    ui.fill(rgba(T.PURPLE, 255), [x, y + h - 1, bw, 1]);
+    ui.fill(rgba(T.PURPLE, 255), [x, y, 1, h]);
+  }
+
   function onlinebar(ui, spec, now, star, wall) {
     const Wd = ui.w, Hd = ui.h, small = Wd < 200 || Hd < 200;
     const safe_x = Math.min(T.SAFE_X, Math.floor(Wd / 20)), safe_y = Math.min(T.SAFE_Y, Math.floor(Hd / 24));
     const height = small ? 16 : 24, rx = height / 2;
     const x0 = safe_x, width = Wd - 2 * safe_x, y0 = Hd - safe_y - height;
-    const cx = x0 + rx, cy = y0 + height / 2, right = x0 + width;
+    const cx = x0 + rx, cy = y0 + height / 2;
+    let right = x0 + width;
     const wait = spec.kind === "wait", update = spec.kind === "update", note = spec.kind === "note";
     const icon = spec.icon;
-    const bar = [pyround(cx), y0, right - pyround(cx), height];
-    D.rect(ui, rgba(T.BG_DEEP, 232), bar);
-    D.rect(ui, rgba(T.PURPLE, 255), bar, 1);
-    const tx = pyround(cx + rx) + (small ? 4 : 6), aw = right - 6 - tx;
+    const tx = pyround(cx + rx) + (small ? 4 : 6);
     let side, fill = 0;
     if (wait) side = spec.since ? bar_clock(wall - Number(spec.since)) : "";
     else if (update) side = "AFTER THIS GAME";
@@ -3984,9 +4119,6 @@
     const head = String(spec.head || "");
     let accent = wait ? T.GREEN : update ? T.ORANGE : T.YELLOW;
     if (note) accent = icon === "sonar" ? T.GREEN : icon === "sonar_off" ? T.COMMENT : T.ORANGE;
-    ui.set_clip([tx, y0 + 1, Math.max(0, aw), height - 2]);
-    tiny.text(ui, tiny.fit(head, Math.max(0, aw - tiny.width(side) - 8)), accent, tx, y0 + (small ? 2 : 4));
-    tiny.text(ui, side, T.FG, right - 6, y0 + (small ? 2 : 4), true);
     let parts;
     if (wait) parts = [[String(spec.game || ""), T.CYAN], ["  " + String(spec.places || ""), T.GREEN]];
     else if (update || note) parts = [[String(spec.text || ""), T.FG]];
@@ -4007,6 +4139,15 @@
     const line = new Surface(Math.max(1, imgs.reduce((s, i) => s + i.w, 0)), Math.max(1, ...imgs.map(i => i.h)));
     let x = 0;
     for (const img of imgs) { line.blit(img, [x, 0]); x += img.w; }
+    // The bar ends after the text, in the gradient (bar_box); a text that does not fit runs in it all.
+    const fade = bar_end(Wd);
+    const need = Math.max(imgs.length ? line.w : 0, tiny.width(head) + (side ? 8 + tiny.width(side) : 0));
+    right = Math.min(right, tx + need + 6 + fade);
+    const aw = right - 6 - tx - fade;
+    bar_box(ui, [pyround(cx), y0, right - pyround(cx), height], fade, 232);
+    ui.set_clip([tx, y0 + 1, Math.max(0, aw + fade), height - 2]);
+    tiny.text(ui, tiny.fit(head, Math.max(0, aw - tiny.width(side) - 8)), accent, tx, y0 + (small ? 2 : 4));
+    tiny.text(ui, side, T.FG, tx + aw, y0 + (small ? 2 : 4), true);
     // (no head, the toast and the notice: the line in the middle)
     const ly = note && !head ? (height - line.h) >> 1 : (small ? 8 : 12);
     ui.blit(line, [tx - scroll_offset(line.w - aw, now), y0 + ly]);
@@ -4121,7 +4262,7 @@
 
   function draw_cheevos(fe, ui, now) {
     const g = fe.ov.game;
-    W.frame(ui, {}, fit(short_title(g), 240) || "Game", []);
+    page_frame(ui, fit(short_title(g), page_room()) || "Game");
     const y0 = 34, right = SX() + SW();
     const rows = fe.ov.list;
     if (fe.ov.loading || !rows || !rows.length) {
@@ -4781,24 +4922,35 @@
       W.button(ui, "BACK", WW() >> 1, py + ph - 28, true, 88, "cancel");
       return;
     }
-    const pw = 268, ph = 152, px = (WW() - pw) >> 1, py = (HH() - ph) >> 1;
-    card(ui, [px, py, pw, ph]);
-    W.centered(ui, "OOPS! THE GAME DID NOT OPEN", T.YELLOW, py + 9);
-    ticker(ui, text_img(tiny.upper(f.title || ""), T.FG), px + 10, py + 23, pw - 20, now);
+    // A narrow screen (upright): the card fits it, the title breaks in two lines
+    // and the QR code (or the no-network notice) goes under the texts.
     const qr = f.qr || [];
     const side = qr.length ? (qr.length + 4) * 2 : 66;
-    const right = px + pw - 12 - side, tw = right - 8 - (px + 12);
-    const y = py + 40;
+    const pw = Math.min(268, WW() - 8), narrow = pw < 268;
+    let heads = ["OOPS! THE GAME DID NOT OPEN"];
+    if (W.width(heads[0]) > pw - 16) heads = ["OOPS!", "THE GAME DID NOT OPEN"];
+    const dh = 14 * (heads.length - 1);
+    const below = narrow ? (qr.length ? side + 14 : 12) : 0;
+    const ph = 152 + dh + below, px = (WW() - pw) >> 1, py = (HH() - ph) >> 1;
+    card(ui, [px, py, pw, ph]);
+    heads.forEach((head, i) => W.centered(ui, head, T.YELLOW, py + 9 + 14 * i));
+    ticker(ui, text_img(tiny.upper(f.title || ""), T.FG), px + 10, py + 23 + dh, pw - 20, now);
+    let right, tw, qy;
+    if (narrow) { right = px + ((pw - side) >> 1); tw = pw - 24; qy = py + 98 + dh; }
+    else { right = px + pw - 12 - side; tw = right - 8 - (px + 12); qy = py + 38 + dh; }
+    const y = py + 40 + dh;
     tiny.text(ui, "WHAT HAPPENED", T.PINK, px + 12, y);
     ticker(ui, tiny_img(f.what || "", T.FG), px + 12, y + 10, tw, now);
     tiny.text(ui, "WHAT TO TRY", T.PINK, px + 12, y + 26);
     (f.try || []).slice(0, 2).forEach((line, i) => ticker(ui, tiny_img(line, T.FG), px + 12, y + 36 + 9 * i, tw, now));
     if (qr.length) {
-      draw_qr(ui, qr, right, py + 38, 2);
-      tiny.centered(ui, "THE LOG", T.YELLOW, right + (side >> 1), py + 42 + side);
+      draw_qr(ui, qr, right, qy, 2);
+      tiny.centered(ui, "THE LOG", T.YELLOW, right + (side >> 1), qy + 4 + side);
+    } else if (narrow) {
+      tiny.centered(ui, "NO NETWORK: PRESS LOG", T.COMMENT, WW() >> 1, qy);
     } else {
-      tiny.centered(ui, "NO NETWORK:", T.COMMENT, right + (side >> 1), py + 58);
-      tiny.centered(ui, "PRESS LOG", T.COMMENT, right + (side >> 1), py + 67);
+      tiny.centered(ui, "NO NETWORK:", T.COMMENT, right + (side >> 1), py + 58 + dh);
+      tiny.centered(ui, "PRESS LOG", T.COMMENT, right + (side >> 1), py + 67 + dh);
     }
     W.button(ui, "OK", (WW() >> 1) - 50, py + ph - 26, (ov.sel || 0) === 0, 88, "ok");
     W.button(ui, "LOG", (WW() >> 1) + 50, py + ph - 26, (ov.sel || 0) === 1, 88, "info");
@@ -4846,30 +4998,38 @@
       fe.bg.draw(back, t);
       const top = fe.top_layer;
       top.fill([0, 0, 0, 0]);
-      if (o === "more") draw_more(fe, top, t);
-      else if (o === "cheevos") draw_cheevos(fe, top, t);
-      else if (o === "classify") draw_classify(fe, top, t);
-      else if (o === "controls") draw_controls(fe, top, t);
-      else draw_rename(fe, top, t);
+      dialog_space(top, s => {
+        if (o === "more") draw_more(fe, s, t);
+        else if (o === "cheevos") draw_cheevos(fe, s, t);
+        else if (o === "classify") draw_classify(fe, s, t);
+        else if (o === "controls") draw_controls(fe, s, t);
+        else draw_rename(fe, s, t);
+      });
       back.blit(top, [0, 0]);
     } else if (o) {
       dim(back, o === "popup" ? pyround(160 * popup_motion(fe, now)[2]) : o === "clones" ? clones_dim(fe, now) : o === "guide" ? guide_dim(fe, now) : 160);
       let top = fe.top_layer;
       if (o === "guide") top = guide_layer(fe);
       else top.fill([0, 0, 0, 0]);
-      if (o === "popup" && fe.rows.length) top = popup_fx(fe, top, draw_popup(fe, top, t), now);
-      else if (o === "options") draw_options(fe, top, t);
-      else if (o === "clones") draw_clones(fe, top, t);
-      else if (o === "filter") draw_filter(fe, top, t);
-      else if (o === "guide") { /* guide_layer: drawn once */ }
-      else if (o === "hidden") draw_hidden(fe, top, t);
-      else if (o === "delete") draw_delete(fe, top, t);
-      else if (o === "exit") draw_exit(fe, top, t);
-      else if (o === "sounds") draw_sounds(fe, top, t);
-      else if (o === "sndpick") draw_sndpick(fe, top, t);
-      else if (o === "radarask") draw_radarask(fe, top, t);
-      else if (o === "onlinepick") draw_onlinepick(fe, top, t);
-      else if (fe.drawOverlay) fe.drawOverlay(o, top, t, now);
+      if (o === "popup" && fe.rows.length) {
+        // (the dialog in the 320 band in the middle, on a wide screen: dialog_space)
+        const [rect, dx] = dialog_space(top, s => draw_popup(fe, s, t));
+        top = popup_fx(fe, top, rect && [rect[0] + dx, rect[1], rect[2], rect[3]], now);
+      } else if (o !== "guide") {     // (guide_layer: drawn once)
+        dialog_space(top, s => {
+          if (o === "options") draw_options(fe, s, t);
+          else if (o === "clones") draw_clones(fe, s, t);
+          else if (o === "filter") draw_filter(fe, s, t);
+          else if (o === "hidden") draw_hidden(fe, s, t);
+          else if (o === "delete") draw_delete(fe, s, t);
+          else if (o === "exit") draw_exit(fe, s, t);
+          else if (o === "sounds") draw_sounds(fe, s, t);
+          else if (o === "sndpick") draw_sndpick(fe, s, t);
+          else if (o === "radarask") draw_radarask(fe, s, t);
+          else if (o === "onlinepick") draw_onlinepick(fe, s, t);
+          else if (fe.drawOverlay) fe.drawOverlay(o, s, t, now);
+        });
+      }
       const gage = o === "guide" ? guide_age(fe, now) : null;
       if (gage != null) guide_build(fe, back, top, gage);
       else back.blit(top, [0, 0]);
@@ -5248,16 +5408,17 @@
 
   // The game being linked: the waiting room, the copy of the files.
   function draw_lobby(fe, ui, now, s) {
-    const pw = WW() - 16, ph = HH() - 24, px = 8, py = 12;
+    const net = !!s.net, members = s.members.length;
+    const total = net ? Math.max(1, members) : s.max;
+    const cols = WW() >= 300 ? 4 : 3;
+    const rows = Math.ceil(total / cols);
+    // (feview.draw_lobby) a altura do que mostra, no meio da tela.
+    const pw = WW() - 16, ph = Math.min(HH() - 24, 100 + rows * 56), px = 8, py = (HH() - ph) >> 1;
+    const cw = Math.floor((pw - 16) / cols);
     card(ui, [px, py, pw, ph]);
     W.text(ui, fit(s.title || "", pw - 40), T.YELLOW, px + 8, py + 8);
     if (s.net) pads_icon(ui, px + pw - 14, py + 12, true);
     else globe_icon(ui, px + pw - 14, py + 12, 7, true);
-    const net = !!s.net, members = s.members.length;
-    const total = net ? Math.max(1, members) : s.max;
-    const cols = WW() >= 300 ? 4 : 3;
-    const cw = Math.floor((pw - 16) / cols);
-    const rows = Math.ceil(total / cols);
     const y0 = py + 28;
     const ch = Math.min(52, Math.floor((py + ph - y0 - 64) / rows) - 4);
     const full = ch >= 52;

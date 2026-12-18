@@ -254,6 +254,8 @@ class Backend:
         else:
             self.input = feinput.Input(pygame, feinput.load_binds(pygame, cfg.get("controls")))
             self.lib = fedata.Library()
+        self.mouse_moved, self.mouse_keys, self.mouse_shown = [0, 0], [], False
+        self.input.mouse_sink = self.mouse_event
         self.media_index = fedata.web.MediaIndex()
         self.feview = None         # o desenho do frontend classico (os logotipos dos sistemas: sys_file)
         self.scraping = None       # o id do jogo que o scrape busca agora
@@ -464,7 +466,17 @@ class Backend:
     def logical(self):
         if self.theme.get("screen") == "native":
             return "native"
+        if self.theme.get("screen") == "fit" and self.flat() and not self.vertical:
+            # A altura 240 (270 numa de 1080) e a largura da tela na mesma
+            # escala inteira, como o frontend (theme.set_screen): a casca acha.
+            return "fit"
         return "240x320" if self.vertical else "320x240"
+
+    def flat(self):
+        """Uma tela plana (Video Setup, monitor=lcd): a pagina vai na maior
+        escala inteira, no meio, sem esticar (no tubo, a tela toda)."""
+        import theme as T
+        return not T.monitor_is_crt()
 
     def rotation(self):
         return {"vertical-cw": 90, "vertical-ccw": -90}.get(self.orientation, 0)
@@ -485,6 +497,7 @@ class Backend:
         cx, cy = self.hourglass_at()
         argv = [sys.executable, SHELL, "--url", self.server.start_url(), "--port", str(self.server.port),
                 "--logical", self.logical(), "--rotate", str(self.rotation()),
+                *(["--fit"] if self.flat() else []),
                 "--loading", self.loading_path, "--hourglass", "%d,%d" % (cx, cy)]
         path = os.path.join(LOGS, "fliperos-ui-shell.log")
         try:
@@ -835,7 +848,7 @@ class Backend:
                 "theme": {"id": t["id"], "name": t["name"], "version": t.get("version", ""), "settings": settings},
                 "screen": {"width": 240 if self.vertical else 320, "height": 320 if self.vertical else 240,
                            "vertical": self.vertical, "orientation": self.orientation or "horizontal",
-                           "native": t.get("screen") == "native"},
+                           "native": t.get("screen") == "native", "fit": self.logical() == "fit"},
                 "lang": lang if lang.isalpha() else "en",
                 "version": self.version(),
                 "state": self.state.get(self.state_key()),
@@ -2046,8 +2059,40 @@ class Backend:
         else:
             self.event("reload", url=self.start_page())
 
+    # ── O mouse (um mouse USB no gabinete) ──
+    # Os botoes e a roda viram os do controle, no mesmo caminho deles (o
+    # esquerdo e o botao 1, o direito o 2, a roda cima e baixo): valem em todo
+    # tema, nas telas do FliperOS e no Matchmaker. O movimento vai a pagina
+    # (o evento "mouse"): o SDK desenha a seta e o tema escolhe o que esta sob ela.
+    MOUSE_BUTTONS = {1: "b1", 3: "b2"}
+
+    def mouse_event(self, ev):
+        pg = self.pg
+        if ev.type == pg.MOUSEMOTION:
+            dx, dy = ev.rel
+            # O monitor em pe: a pagina gira (theme.upright), o movimento junto.
+            if self.orientation == "vertical-cw":
+                dx, dy = dy, -dx
+            elif self.orientation == "vertical-ccw":
+                dx, dy = -dy, dx
+            self.mouse_moved[0] += dx
+            self.mouse_moved[1] += dy
+        elif ev.type == pg.MOUSEBUTTONDOWN and ev.button in self.MOUSE_BUTTONS:
+            self.mouse_keys.append(self.MOUSE_BUTTONS[ev.button])
+            self.mouse_shown = True
+        elif ev.type == getattr(pg, "MOUSEWHEEL", -3) and ev.y:
+            self.mouse_keys.append("up" if ev.y > 0 else "down")
+
+    def mouse_flush(self):
+        """Manda o movimento juntado a pagina e devolve as acoes dos botoes."""
+        moved, keys = self.mouse_moved, self.mouse_keys
+        if moved != [0, 0] or self.mouse_shown:
+            self.send({"ev": "mouse", "op": "move", "dx": moved[0], "dy": moved[1]})
+        self.mouse_moved, self.mouse_keys, self.mouse_shown = [0, 0], [], False
+        return keys
+
     def input_tick(self, now):
-        actions = self.input.poll()
+        actions = self.input.poll() + self.mouse_flush()
         for a in actions:
             # Quando cada botao foi apertado de verdade (o guard das chamadas).
             self.pressed[a] = time.monotonic()
@@ -2132,7 +2177,7 @@ class Backend:
         poll = mm.input.poll
 
         def polled():
-            acts = poll()
+            acts = list(poll()) + self.mouse_flush()
             if self.mm_keys:
                 acts, self.mm_keys = list(acts) + self.mm_keys, []
             if self.intro_until:

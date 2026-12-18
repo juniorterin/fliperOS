@@ -627,6 +627,30 @@ screen_colour_values() {
   done
 }
 
+# screen_shader: o filtro da tela de LED/LCD (lib/video.sh, shader_*): um
+# preset do RetroArch por cima de tudo, ou Off. Vale na hora, mesmo com um
+# jogo aberto (a camada rele o fliperos.conf).
+screen_shader() {
+  local title="Screen filter" current choice key label help
+  local -a items=()
+  # O pacote (o librashader e os presets) nao vem na imagem: so quem tem uma
+  # tela de LED/LCD o usa. Ele e baixado aqui, na primeira vez.
+  if [[ ! -f $SHADER_LIB ]]; then
+    ui_yesno "$title" "The screen filter (RetroArch shaders) is downloaded the first time. Download and install it now?" yes ||
+      return 0
+    run_online "Installing the screen filter" "" emulators_install librashader || return 0
+    [[ -f $SHADER_LIB ]] || return 0
+  fi
+  while IFS='|' read -r key label help; do
+    items+=("$key|$label|$help")
+  done < <(shader_choices)
+  current=$(shader_get)
+  choice=$(ui_menu_hints "$title" "A RetroArch shader over everything: games, menus and the frontend. Your own presets go in ~/shaders." \
+    "$current" "${items[@]}") || return 0
+  [[ $choice == "$current" ]] && return 0
+  shader_set "$choice" || ui_msg "$title" "This filter could not be found."
+}
+
 # screen_scanlines: as scanlines de um monitor de 31 kHz (lib/video.sh,
 # scanline_*): ligar e desligar, ajustar na tela com o preview, ou cada valor
 # em numeros (o caminho pelo SSH). Tudo vale na hora, mesmo com um jogo aberto.
@@ -765,7 +789,7 @@ screen_video_retest_request() {
 }
 
 screen_video_setup() {
-  local choice last="" summary monitors=() mode480_label mode480_why="" scanlines=() scanlines_label before
+  local choice last="" summary monitors=() mode480_label mode480_why="" scanlines=() scanlines_label shader=() before
   VIDEO_CHANGED=0
   # O video de agora: se o monitor ou a resolucao mudam e o gabinete fica sem
   # imagem, o painel web volta a ele (video_previous_restore).
@@ -797,6 +821,9 @@ screen_video_setup() {
       [[ -n $mode480_why ]] && scanlines_label=$(gpu_unsupported_label "Scanlines" "$mode480_why")
       scanlines=("scanlines|$scanlines_label|Dark gaps between the game lines, as on a 15 kHz tube.")
     fi
+    # O filtro (os shaders do RetroArch) so numa tela de LED/LCD: no tubo nem aparece.
+    shader=()
+    shader_available && shader=("shader|Screen filter|A RetroArch shader over everything: a tube look on a flat screen.")
     summary=$(ui_fields \
       "Monitor|$(video_monitor_label)" \
       "Resolution|$(mode_pretty "$(conf_get boot_resolution 2> /dev/null || echo "boot menu")"), $(orientation_short "$(conf_get orientation 2> /dev/null || echo horizontal)")" \
@@ -813,6 +840,7 @@ screen_video_setup() {
       "mode480|$mode480_label|Per program: 640x240, or interlaced with or without the filter." \
       "colour|Colour calibration|Brightness, contrast, gamma, each gun, colour and hue." \
       "${scanlines[@]}" \
+      "${shader[@]}" \
       "retest|Test the video outputs|Run the output test again after a card change." \
       "${driver[@]}" \
       "${lowdot[@]}" \
@@ -838,6 +866,7 @@ screen_video_setup() {
           screen_scanlines
         fi
         ;;
+      shader) screen_shader ;;
       retest) screen_video_retest_request ;;
       driver) screen_video_driver ;;
       lowdot) screen_low_dotclock_retest ;;

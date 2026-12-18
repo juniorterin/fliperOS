@@ -425,6 +425,8 @@
   }
 
   const centered = (ui, s, color, y) => W.text(ui, s, color, fl((WW() - W.width(s)) / 2), y);
+  // (mmview.centered_lines) in as many lines as the card's width needs.
+  const centered_lines = (ui, s, color, y, w) => wrap(s, w || WW() - 36).forEach((line, i) => centered(ui, line, color, y + i * 10));
 
   function draw_checking(mm, ui, now) {
     draw_title(mm, ui);
@@ -516,11 +518,11 @@
     if (upd.sub) centered(ui, upd.sub, T.FG, 58);
     else if (info.latest != null) centered(ui, "TO UPDATE " + info.latest, T.FG, 58);
     const lit = ipmod(now * 6, 7);
-    for (let i = 0; i < 6; i++) V.play_icon(ui, 118 + i * 16, 78, i < lit ? T.GREEN : V.GREEN_DIM, 0.6);
+    for (let i = 0; i < 6; i++) V.play_icon(ui, fl(WW() / 2) - 42 + i * 16, 78, i < lit ? T.GREEN : V.GREEN_DIM, 0.6);
     const pct = Math.max(0, Math.min(100, Math.trunc(upd.pct || 0)));
-    W.block(ui, [34, 104, 252, 16], T.SPACE, null);
-    D.rect(ui, T.LINE, [34, 104, 252, 16], 1);
-    if (pct) ui.fill(T.GREEN, [36, 106, pyround(248 * pct / 100), 12]);
+    W.block(ui, [34, 104, WW() - 68, 16], T.SPACE, null);
+    D.rect(ui, T.LINE, [34, 104, WW() - 68, 16], 1);
+    if (pct) ui.fill(T.GREEN, [36, 106, pyround((WW() - 72) * pct / 100), 12]);
     centered(ui, pct + "%", T.FG, 126);
     const msg = upd.msg || "";
     if (msg) {
@@ -528,7 +530,7 @@
       if (img.w <= WW() - 48) ui.blit(img, [fl((WW() - img.w) / 2), 146]);
       else V.ticker(ui, img, 24, 146, WW() - 48, now);
     }
-    centered(ui, "DO NOT TURN OFF THE CABINET", T.ORANGE, 176);
+    centered_lines(ui, "DO NOT TURN OFF THE CABINET", T.ORANGE, 176);
   }
 
   function draw_updated(mm, ui, now) {
@@ -540,7 +542,7 @@
     if (upd.level != null) centered(ui, "FliperOS UPDATE " + upd.level, T.FG, 120);
     const dots = ipmod(now * 3, 4);
     const text = upd.reboot ? "RESTARTING" : "OPENING THE MATCHMAKER AGAIN";
-    centered(ui, text + ".".repeat(dots) + " ".repeat(3 - dots), T.CYAN, 150);
+    centered_lines(ui, text + ".".repeat(dots) + " ".repeat(3 - dots), T.CYAN, 150);
   }
 
   function status_line(mm, ui) {
@@ -767,22 +769,25 @@
     art_base(mm, ui, g, title_of(g), now);
     V.card(ui, [14, 30, WW() - 28, 170]);
     shadowed(ui, "COPYING THE GAME", T.CYAN, fl(WW() / 2), 38);
-    V.cabinet_icon(ui, 62, 52, 26, 36, true);
-    V.cabinet_icon(ui, 232, 52, 26, 36, false);
-    D.rect(ui, T.PINK, [229, 49, 33, 43], 1);
+    const c = fl(WW() / 2);
+    V.cabinet_icon(ui, c - 98, 52, 26, 36, true);
+    V.cabinet_icon(ui, c + 72, 52, 26, 36, false);
+    D.rect(ui, T.PINK, [c + 69, 49, 33, 43], 1);
     const host = tr.host || {};
-    const name = tag_text(host, 120);
-    W.text(ui, name, T.FG, 75 - fl(W.width(name) / 2), 96);
-    W.text(ui, "YOU", T.PINK, 245 - fl(W.width("YOU") / 2), 96);
-    mid(ui, icon(host.conn === "wifi" ? "wifi_10" : "cable_10"), 70, 108);
-    mid(ui, icon(tr.my_conn === "wifi" ? "wifi_10" : "cable_10"), 240, 108);
+    let name, nx;
+    if (WW() >= 300) { name = tag_text(host, 120); nx = c - 85 - fl(W.width(name) / 2); }
+    else { name = tag_text(host, c - 32); nx = 22; }
+    W.text(ui, name, T.FG, nx, 96);
+    W.text(ui, "YOU", T.PINK, c + 85 - fl(W.width("YOU") / 2), 96);
+    mid(ui, icon(host.conn === "wifi" ? "wifi_10" : "cable_10"), c - 90, 108);
+    mid(ui, icon(tr.my_conn === "wifi" ? "wifi_10" : "cable_10"), c + 80, 108);
     const lit = ipmod(now * 6, 7);
-    for (let i = 0; i < 6; i++) V.play_icon(ui, 118 + i * 16, 70, i < lit ? T.GREEN : V.GREEN_DIM, 0.6);
+    for (let i = 0; i < 6; i++) V.play_icon(ui, c - 42 + i * 16, 70, i < lit ? T.GREEN : V.GREEN_DIM, 0.6);
     const [done, total] = tr.progress || [0, 0];
     const pct = total ? Math.trunc(100 * done / total) : 0;
-    W.block(ui, [34, 124, 252, 16], T.SPACE, null);
-    D.rect(ui, T.LINE, [34, 124, 252, 16], 1);
-    if (pct) ui.fill(T.GREEN, [36, 126, pyround(248 * pct / 100), 12]);
+    W.block(ui, [34, 124, WW() - 68, 16], T.SPACE, null);
+    D.rect(ui, T.LINE, [34, 124, WW() - 68, 16], 1);
+    if (pct) ui.fill(T.GREEN, [36, 126, pyround((WW() - 72) * pct / 100), 12]);
     centered(ui, total ? pct + "%  " + mb(done) + "/" + mb(total) + " MB" : "...", T.FG, 146);
     const speed = tr.speed;
     const text = speed ? "DIRECT " + mb(speed) + " MB/S" : "DIRECT";
@@ -907,7 +912,7 @@
 
   function draw_knock(mm, ui, now) {
     const who = (mm.ov || {}).who || {};
-    const cw = 260, ch = 102;
+    const cw = Math.min(260, WW() - 16), ch = 102;
     const cx = fl((WW() - cw) / 2), cy = 18;
     V.card(ui, [cx, cy, cw, ch]);
     const nick = String(who.nick || "?").toUpperCase();
@@ -1018,6 +1023,12 @@
   // ── The duel: the DUEL row under the strip and the cards (the swipe) ──
   const SWIPE_WAIT = 2.0, SWIPE_RISE = 0.35, SWIPE_OUT = 0.32;
   const CARD_W = 168, CARD_H = 190, CARD_Y = 24;
+  // (mmview.swipe_buttons_at) beside the card; below it on a narrow screen.
+  function swipe_buttons_at() {
+    if (fl((WW() - CARD_W) / 2) >= 60) return [[34, CARD_Y + fl(CARD_H / 2)], [WW() - 34, CARD_Y + fl(CARD_H / 2)]];
+    const y = CARD_Y + CARD_H + 30;
+    return [[fl(WW() / 2) - 48, y], [fl(WW() / 2) + 48, y]];
+  }
   MMV.SWIPE_RISE = SWIPE_RISE;
 
   function draw_strip_row(mm, ui, now) {
@@ -1152,8 +1163,9 @@
     }
     const out = sw.out;
     if (top || out) {
-      swipe_button(layer, 34, CARD_Y + fl(CARD_H / 2), "pass", "<PASS", T.RED);
-      swipe_button(layer, WW() - 34, CARD_Y + fl(CARD_H / 2), "duel", "DUEL>", T.GREEN);
+      const [[lx, ly], [rx, ry]] = swipe_buttons_at();
+      swipe_button(layer, lx, ly, "pass", "<PASS", T.RED);
+      swipe_button(layer, rx, ry, "duel", "DUEL>", T.GREEN);
     } else {
       W.centered(layer, "NOBODY LOOKING", T.FG, 100);
       W.centered(layer, "FOR A DUEL HERE NOW", T.COMMENT, 114);
@@ -1183,17 +1195,23 @@
     ui.blit(layer, [0, dy]);
   }
 
+  // (mmview.NARROW_CARD) a narrower card (the vertical monitor) stacks what went side by side.
+  const NARROW_CARD = 280;
+
+  // (mmview.history_logos) 4 in a row, or 2x2 on a narrow card; returns the extra height.
   function history_logos(mm, ui, games, px, y, pw, t, small) {
-    const lw = fl((pw - 20 - 3 * 6) / 4);
+    const cols = pw >= NARROW_CARD ? 4 : 2;
+    const lw = fl((pw - 20 - (cols - 1) * 6) / cols);
     games.forEach((gid, i) => {
-      const bx = px + 10 + i * (lw + 6);
-      D.rect(ui, T.LINE, [bx, y, lw, 26], 1);
+      const bx = px + 10 + (i % cols) * (lw + 6), by = y + fl(i / cols) * 32;
+      D.rect(ui, T.LINE, [bx, by, lw, 26], 1);
       const g = mm.page_ids().get(gid);
       const logo = g ? V.image(mm, V.media(mm, g, "logo"), lw - 6, 22, "fit") : null;
-      if (logo) V.blit_center(ui, logo, bx + 3, y + 2, lw - 6, 22);
-      else if (small) W.text(ui, V.fit((mm.game_title(gid) || gid).toUpperCase(), lw - 6), T.FG, bx + 3, y + 9);
-      else V.ticker(ui, V.text_img(short_title(mm, gid), T.FG), bx + 3, y + 9, lw - 6, t);
+      if (logo) V.blit_center(ui, logo, bx + 3, by + 2, lw - 6, 22);
+      else if (small) W.text(ui, V.fit((mm.game_title(gid) || gid).toUpperCase(), lw - 6), T.FG, bx + 3, by + 9);
+      else V.ticker(ui, V.text_img(short_title(mm, gid), T.FG), bx + 3, by + 9, lw - 6, t);
     });
+    return games.length ? 32 * fl((games.length - 1) / cols) : 0;
   }
 
   function draw_profile(mm, ui, card) {
@@ -1214,7 +1232,7 @@
     W.text(ui, "PLAYS ONLINE", T.COMMENT, px + 10, y);
     y += 12;
     const games = (card.history || []).slice(0, 4);
-    history_logos(mm, ui, games, px, y, pw, 0, true);
+    y += history_logos(mm, ui, games, px, y, pw, 0, true);
     if (!games.length) W.text(ui, "NOTHING YET", T.COMMENT, px + 10, y + 9);
     y += 40;
     W.text(ui, "AGAINST YOU", T.COMMENT, px + 10, y);
@@ -1320,26 +1338,31 @@
     W.text(ui, "PLAYS ONLINE", T.COMMENT, px + 10, y);
     y += 11;
     const games = (card.history || []).filter(g => typeof g === "string").slice(0, 4);
-    history_logos(mm, ui, games, px, y, pw, t, false);
+    y += history_logos(mm, ui, games, px, y, pw, t, false);
     if (!games.length) W.text(ui, "NOTHING YET", T.COMMENT, px + 10, y + 9);
     y += 34;
+    const narrow = pw < NARROW_CARD;
     const half = fl((pw - 30) / 2);
     [["IN THIS GAME", card.record || {}], ["IN ALL GAMES", card.all || {}]].forEach(([label, rec], k) => {
-      const x = px + 10 + k * (half + 10);
-      W.text(ui, label, T.COMMENT, x, y);
-      let x2 = x + W.text(ui, String(rec.matches || 0), T.FG, x, y + 12);
-      W.text(ui, " MATCHES", T.COMMENT, x2, y + 12);
-      x2 = x + W.text(ui, (rec.wins || 0) + " WON", T.GREEN, x, y + 24) + 10;
-      W.text(ui, (rec.losses || 0) + " LOST", T.RED, x2, y + 24);
+      const [x, yk] = narrow ? [px + 10, y + k * 40] : [px + 10 + k * (half + 10), y];
+      W.text(ui, label, T.COMMENT, x, yk);
+      let x2 = x + W.text(ui, String(rec.matches || 0), T.FG, x, yk + 12);
+      W.text(ui, " MATCHES", T.COMMENT, x2, yk + 12);
+      x2 = x + W.text(ui, (rec.wins || 0) + " WON", T.GREEN, x, yk + 24) + 10;
+      W.text(ui, (rec.losses || 0) + " LOST", T.RED, x2, yk + 24);
     });
-    y += 42;
+    y += narrow ? 82 : 42;
     D.line(ui, T.LINE, [px + 10, y], [right, y]);
     y += 6;
     W.text(ui, "AGAINST YOU", T.COMMENT, px + 10, y);
     const [mine, theirs] = (card.vs || [0, 0]).concat([0, 0]).slice(0, 2);
-    const parts = [W.big("YOU", 2, [T.PINK]), W.big(mine + " - " + theirs, 2, [T.FG]),
-      W.big(String(p.nick || "?").toUpperCase(), 2, [T.YELLOW])];
-    const total = parts.reduce((a, i) => a + i.w, 0) + 20;
+    let parts, total;
+    for (const scale of [2, 1]) {
+      parts = [W.big("YOU", scale, [T.PINK]), W.big(mine + " - " + theirs, scale, [T.FG]),
+        W.big(String(p.nick || "?").toUpperCase(), scale, [T.YELLOW])];
+      total = parts.reduce((a, i) => a + i.w, 0) + 20;
+      if (total <= pw - 20) break;
+    }
     let x = px + fl((pw - total) / 2);
     for (const img of parts) { ui.blit(img, [x, y + 12]); x += img.w + 10; }
   }
@@ -1364,7 +1387,7 @@
     const me = mm.me_id();
     const you = [d.p1, d.p2].map(p => Object.assign({}, p || {}, { you: (p || {}).id === me }));
     const foot = d.ft === 0 ? "FREE PLAY" : ft_label(d.ft);
-    versus(mm, back, now - d.since, "DUEL!", you[0], you[1], d.game, foot);
+    versus(mm, back, now - d.since, "DUEL!", you[0], you[1], d.game, foot, now);
   }
   MMV.draw_duel = draw_duel;
 
@@ -1408,7 +1431,7 @@
         }
         if (p.you) { shadowed(top, "YOU", T.PINK, cx, 108 + dy); continue; }
         const tag = "#" + (p.tag || "");
-        const nick = V.fit(String(p.nick || "?").toUpperCase(), 150 - W.width(tag));
+        const nick = V.fit(String(p.nick || "?").toUpperCase(), Math.min(150, fl(WW() / 2) - 10) - W.width(tag));
         let x = cx - fl((W.width(nick) + W.width(tag)) / 2);
         for (const [text, color] of [[nick, T.YELLOW], [tag, fade(T.YELLOW, T.SPACE, 0.55)]]) {
           W.text(top, text, TEXT_SHADOW, x + 1, 109 + dy);
@@ -1418,7 +1441,17 @@
       const g = gid ? mm.page_ids().get(gid) : null;
       const logo = g ? V.image(mm, V.media(mm, g, "logo"), 170, 44, "fit") : null;
       if (logo) V.blit_center(top, logo, 0, 126 + dy, WW(), 44);
-      else shadowed(top, String(mm.game_title(gid) || "").toUpperCase().slice(0, 36), T.CYAN, fl(WW() / 2), 142 + dy);
+      else {
+        // (mmview.versus) in the middle if it fits; if not, running, fading at both ends.
+        const name = String(mm.game_title(gid) || "").toUpperCase();
+        if (W.width(name) <= WW() - 16) shadowed(top, name, T.CYAN, fl(WW() / 2), 142 + dy);
+        else {
+          const img = new Surface(W.width(name) + 1, 11);
+          W.text(img, name, TEXT_SHADOW, 1, 1);
+          W.text(img, name, T.CYAN, 0, 0);
+          V.ticker_fade(top, img, 8, 142 + dy, WW() - 16, now || 0);
+        }
+      }
       shadowed(top, foot, T.CYAN, fl(WW() / 2), 186 + dy, 2);
     }
     back.blit(top, [0, 0]);
@@ -1512,7 +1545,9 @@
     const v = mm.outcome_view();
     const g = v.game;
     art_base(mm, ui, g, g ? title_of(g) : "DUEL", now);
-    const cx0 = 14, cy0 = 28, cw = WW() - 28, ch = 146;
+    const cx0 = 14, cy0 = 28, cw = WW() - 28;
+    const narrow = cw < NARROW_CARD, extra = narrow ? 24 : 0;
+    const ch = 146 + extra;
     V.card(ui, [cx0, cy0, cw, ch]);
     if (v.verdict === "win") win_grid(ui, [cx0 + 2, cy0 + 2, cw - 4, ch - 4], now);
     let head = "DUEL " + (v.ft === 0 ? "FREE PLAY" : ft_label(v.ft));
@@ -1522,10 +1557,12 @@
     shadowed(ui, text, color, fl(WW() / 2), cy0 + 20, 3);
     const [mine, theirs] = v.score;
     const rival = v.rival || {};
-    const left = fl(WW() / 2) - 72, right = fl(WW() / 2) + 72;
+    const half = narrow ? 56 : 72;
+    const left = fl(WW() / 2) - half, right = fl(WW() / 2) + half;
     shadowed(ui, "YOU", T.PINK, left, cy0 + 58);
     const tag = rival.tag ? "#" + rival.tag : "";
-    const nick = String(rival.nick || "?").toUpperCase();
+    let nick = String(rival.nick || "?").toUpperCase();
+    if (narrow) nick = V.fit(nick, 2 * (WW() - right) - 8 - W.width(tag));
     let x = right - fl((W.width(nick) + W.width(tag)) / 2);
     for (const [t, c] of [[nick, T.YELLOW], [tag, fade(T.YELLOW, T.BG_DEEP, 0.55)]]) {
       W.text(ui, t, TEXT_SHADOW, x + 1, cy0 + 59);
@@ -1536,25 +1573,26 @@
     shadowed(ui, String(theirs), win && v.verdict === "lose" ? color : T.FG, right, cy0 + 72, 4);
     shadowed(ui, "VS", T.COMMENT, fl(WW() / 2), cy0 + 84);
     if (v.them && !v.me) {
-      if (ipmod(now * 2.5, 2) === 0) shadowed(ui, "WANTS A REMATCH", T.PINK, right, cy0 + 108);
+      if (ipmod(now * 2.5, 2) === 0) shadowed(ui, "WANTS A REMATCH", T.PINK, narrow ? fl(WW() / 2) : right, cy0 + 108);
     } else if (v.me) {
-      shadowed(ui, "REMATCH ASKED", T.CYAN, left, cy0 + 108);
-      shadowed(ui, "WAITING...", T.COMMENT, right, cy0 + 108);
+      shadowed(ui, "REMATCH ASKED", T.CYAN, narrow ? fl(WW() / 2) : left, cy0 + 108);
+      shadowed(ui, "WAITING...", T.COMMENT, narrow ? fl(WW() / 2) : right, cy0 + (narrow ? 120 : 108));
     }
     let scolor;
     [text, scolor] = COUNTED[v.counted];
     if (v.counted === "wait" && ipmod(now * 2, 2)) scolor = fade(scolor, T.BG_DEEP, 0.5);
-    const pw = W.width(text) + 16;
-    const pill = [fl((WW() - pw) / 2), cy0 + ch - 22, pw, 14];
+    const lines = wrap(text, cw - 24), up = 10 * (lines.length - 1);
+    const pw = Math.max(...lines.map(l => W.width(l))) + 16;
+    const pill = [fl((WW() - pw) / 2), cy0 + ch - 22 - up, pw, 14 + up];
     ui.fill(T.SPACE, pill);
     D.rect(ui, scolor, pill, 1);
-    W.text(ui, text, scolor, fl((WW() - W.width(text)) / 2), cy0 + ch - 19);
+    lines.forEach((line, i) => W.text(ui, line, scolor, fl((WW() - W.width(line)) / 2), cy0 + ch - 19 - up + 10 * i));
     if (v.report_text) {
       shadowed(ui, v.report_text, v.reported === "sent" ? T.GREEN : v.reported === "wait" ? T.COMMENT : T.ORANGE,
         fl(WW() / 2), cy0 + ch + 5);
     }
     const report = v.reported ? "REPORTED" : "REPORT";
-    flat_tiles(ui, [["retry", T.GREEN, "REMATCH"], ["back", T.PINK, "BACK"], ["report", T.ORANGE, report]], v.sel, 190, now, 30, 14);
+    flat_tiles(ui, [["retry", T.GREEN, "REMATCH"], ["back", T.PINK, "BACK"], ["report", T.ORANGE, report]], v.sel, 190 + extra, now, 30, 14);
   }
 
   const REPORT_W = 220, REPORT_H = 120;
@@ -1574,15 +1612,22 @@
   function draw_restore(mm, ui) {
     ui.fill(T.SPACE);
     draw_title(mm, ui);
-    const pw = 280, ph = 132;
+    const pw = Math.min(280, WW() - 16);
+    let lines = ["TYPE ITS PIN AND THIS CABINET", "IS THE SAME PLAYER AGAIN:", "THE NAME, THE TAG AND THE RECORD."];
+    if (lines.some(l => W.width(l) > pw - 16)) lines = wrap(lines.join(" "), pw - 16);
+    const heads = W.width("YOUR ONLINE ID") * 2 <= pw - 16 ? ["YOUR ONLINE ID"] : ["YOUR", "ONLINE ID"];
+    const stacked = 2 * 116 + 8 > pw - 16;
+    const top = 22 * (heads.length - 1);
+    const ph = 132 + top + 12 * (lines.length - 3) + (stacked ? 28 : 0);
     const px = fl((WW() - pw) / 2), py = 52;
     V.card(ui, [px, py, pw, ph]);
-    shadowed(ui, "YOUR ONLINE ID", T.YELLOW, fl(WW() / 2), py + 12, 2);
-    shadowed(ui, "IS IN THE CLOUD BACKUP", T.YELLOW, fl(WW() / 2), py + 34);
-    ["TYPE ITS PIN AND THIS CABINET", "IS THE SAME PLAYER AGAIN:", "THE NAME, THE TAG AND THE RECORD."]
-      .forEach((line, i) => W.centered(ui, line, T.FG, py + 54 + 12 * i));
-    [["TYPE THE PIN", "ok"], ["NEW ID", "cancel"]].forEach(([label, ic], i) =>
-      W.button(ui, label, fl(WW() / 2) + (124 * i - 62), py + ph - 26, mm.restore_sel === i, 116, ic));
+    heads.forEach((head, i) => shadowed(ui, head, T.YELLOW, fl(WW() / 2), py + 12 + 22 * i, 2));
+    shadowed(ui, "IS IN THE CLOUD BACKUP", T.YELLOW, fl(WW() / 2), py + 34 + top);
+    lines.forEach((line, i) => W.centered(ui, line, T.FG, py + 54 + top + 12 * i));
+    [["TYPE THE PIN", "ok"], ["NEW ID", "cancel"]].forEach(([label, ic], i) => {
+      const [bx, by] = stacked ? [fl(WW() / 2), py + ph - 54 + 28 * i] : [fl(WW() / 2) + (124 * i - 62), py + ph - 26];
+      W.button(ui, label, bx, by, mm.restore_sel === i, 116, ic);
+    });
   }
 
   const SCREENS = { checking: draw_checking, loading: draw_checking, offline: draw_offline, updating: draw_updating,

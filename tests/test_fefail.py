@@ -122,7 +122,7 @@ class WiringTests(unittest.TestCase):
         self.assertIn("await window.FliperOSMenu.gamefail(fliperos, { fail });", sdk)
         self.assertLess(sdk.index("readySent = true;"), sdk.index("gamefailShow().catch"))
         menu = (GUI / "sdk/menu/menu.js").read_text()
-        self.assertIn('else if (o === "gamefail") V.draw_gamefail(m, top, now);', menu)
+        self.assertIn('else if (o === "gamefail") V.draw_gamefail(m, s, now);', menu)
         self.assertIn('else if (o === "gamefail") gamefailAct(a);', menu)
         view = (GUI / "sdk/pixel/view.js").read_text()
         self.assertIn("Object.assign(V, { draw_gamefail, draw_qr, GAMEFAIL_ROWS });", view)

@@ -6,7 +6,7 @@ Um tema e uma pasta com um theme.json na raiz:
 
   {"id": "neon", "name": "Neon", "version": "1.0", "author": "...", "api": 1,
    "parts": {"frontend": "frontend/index.html"},
-   "screen": "320x240" | "native", "vertical": false,
+   "screen": "320x240" | "fit" | "native", "vertical": false,
    "sounds": {"move": "snd/move.wav", ...}, "music": ["music/a.ogg"], "music_loop": false,
    "intro": "intro.mp4",
    "preview": "preview.png", "description": {"pt": "...", "en": "..."}}
@@ -71,7 +71,7 @@ API = 1                     # a versao da API (o SDK fliperos.js) que este siste
 PARTS = ("frontend", "matchmaker")
 DEFAULT = "fliperos"        # o tema padrao: a reserva de todas as partes
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
-SCREENS = ("320x240", "native")
+SCREENS = ("320x240", "fit", "native")
 SOUND_EVENTS = ("move", "enter", "back", "open", "close", "alert")   # os do gui/fesound.py
 PAGE_EXTS = {"html", "htm", "css", "js", "mjs", "json", "txt", "md"}
 IMAGE_EXTS = {"png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "bmp"}

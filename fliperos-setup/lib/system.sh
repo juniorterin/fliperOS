@@ -315,6 +315,11 @@ settings_list() {
     done < <(scanline_table)
     printf 'scanline.reset|Scanlines|Back to the defaults|action|||Darkness, thickness, line height and boost back to the default.\n'
   fi
+  # Video Setup > Screen filter, so numa tela de LED/LCD (no tubo nem aparece).
+  if shader_available; then
+    printf 'shader|Screen filter|Screen filter|choice|%s|%s|A RetroArch shader over everything (games, menus, frontend): a tube look on a flat screen. Counts at once.\n' \
+      "$(shader_get)" "$(shader_choices | awk -F'|' '{ printf "%s%s=%s", (NR > 1 ? ";" : ""), $1, $2 }')"
+  fi
   # Video Setup > Interlaced hacks.
   while IFS='|' read -r key label state help allowed level; do
     opts=""
@@ -810,6 +815,10 @@ settings_set() {
       # A camada GL ou Vulkan do jogo aberto rele do fliperos.conf.
       scanlines_available && scanline_set "${key#scanline.}" "$value" || return 2
       ;;
+    shader)
+      # A camada do programa aberto rele o fliperos.conf: vale na hora.
+      shader_set "$value" || return 2
+      ;;
     *) return 2 ;;
   esac
 }
@@ -860,6 +869,7 @@ setup_firmware_hint() {
 setup_items() {
   local hint
   printf 'item|scanlines|%d\n' "$(scanlines_available && echo 1 || echo 0)"
+  printf 'item|shader|%d\n' "$(shader_available && echo 1 || echo 0)"
   hint=$(setup_driver_hint) && printf 'item|driver|1\ninfo|driver|%s\n' "$hint" || echo "item|driver|0"
   hint=$(setup_lowdot_hint) && printf 'item|lowdot|1\ninfo|lowdot|%s\n' "$hint" || echo "item|lowdot|0"
   hint=$(setup_firmware_hint) && printf 'item|firmware|1\ninfo|firmware|%s\n' "$hint" || echo "item|firmware|0"

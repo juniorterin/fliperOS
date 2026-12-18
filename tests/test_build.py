@@ -10918,7 +10918,7 @@ class FrontendDataTests(unittest.TestCase):
         self.assertIn('"emuask")', frontend.split('ALERT_OVERLAYS = ')[1].split('\n')[0])
         self.assertIn('self.say(emulator_failure(error), 4)', frontend)
         view = (ROOT / 'fliperos-setup/gui/feview.py').read_text()
-        self.assertIn('elif o == "emuask":\n            draw_emuask(fe, top, t)', view)
+        self.assertIn('elif o == "emuask":\n                draw_emuask(fe, dlg, t)', view)
         flow = (ROOT / 'fliperos-setup/gui/uiflow.py').read_text()
         flow_launch = flow.split('    def launch(self, argv=None, game=None, media=False):')[1].split('\n    def ')[0]
         self.assertIn('self.ask("DOWNLOAD THE CORE?" if core else "INSTALL THE EMULATOR?"', flow_launch)
@@ -27406,6 +27406,144 @@ class GuiMenuIconTests(unittest.TestCase):
         self.assertEqual(missing, {}, 'draw these in gui/theme.py, or alias them to an existing icon')
 
 
+class GuiMouseTests(unittest.TestCase):
+    """O mouse no Setup (gui/pointer.py): o ponteiro do FliperOS no quadro, o
+    item sob ele escolhido, o clique (o item, um botao, a legenda), o direito
+    voltando e a roda andando, no tubo e com o monitor em pe."""
+    GUI = ROOT / "fliperos-setup/gui"
+
+    @unittest.skipUnless(importlib.util.find_spec("pygame"), "sem o pygame")
+    def test_pointer_picks_clicks_and_scrolls(self):
+        os.environ["SDL_VIDEODRIVER"] = "dummy"
+        os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
+        sys.path.insert(0, str(self.GUI))
+        try:
+            import pygame
+            pygame.init()
+            import widgets
+            import pointer
+            T = widgets.T
+            surf = pygame.Surface((T.WIDTH, T.HEIGHT), pygame.SRCALPHA)
+            menu = widgets.Menu("Video Setup", [("monitor", "Monitor Type"), ("orientation", "Monitor Orientation"),
+                                                ("resolution", "Resolution"), ("return", "Return")])
+            widgets.HITS.clear()
+            menu.draw(surf, {})
+            mouse = pointer.Pointer(T)
+            window = (T.WIDTH * 3, T.HEIGHT * 3)       # no tubo, o quadro enche a janela
+
+            def at(x, y):
+                return (x * 3 + 1, y * 3 + 1)
+
+            def send(event):
+                out = []
+                self.assertTrue(mouse.event(event, window, out))
+                for key in out:
+                    menu.key(key)
+                return out
+            # O vizinho da direita do carrossel: o ponteiro em cima o escolhe.
+            right = next(r for r, t in widgets.HITS if t == ("goto", 1))
+            self.assertEqual(send(pygame.event.Event(pygame.MOUSEMOTION, pos=at(*right.center))), ["goto:1"])
+            self.assertEqual(menu.cursor, 1)
+            self.assertEqual(mouse.pos, right.center)
+            # Parado no mesmo alvo, nada de novo.
+            self.assertEqual(send(pygame.event.Event(pygame.MOUSEMOTION, pos=at(right.centerx + 1, right.centery))), [])
+            # O clique no item: escolhe e da Enter.
+            out = []
+            mouse.event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=at(*right.center), button=1), window, out)
+            self.assertEqual(out, ["goto:1", "enter"])
+            self.assertEqual(widgets.Menu("X", [("a", "A"), ("b", "B")]).key("enter"), ("select", "a"))
+            # O direito volta; a roda anda.
+            self.assertEqual(send(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=at(5, 5), button=3)), ["esc"])
+            self.assertEqual(send(pygame.event.Event(pygame.MOUSEWHEEL, x=0, y=-1)), ["down"])
+            self.assertEqual(menu.cursor, 2)
+            # A legenda: o ENTER e o ESC se clicam.
+            self.assertIn("enter", [t for _, t in widgets.HITS])
+            self.assertIn("esc", [t for _, t in widgets.HITS])
+            # O ponteiro no quadro so depois de mexer, e some com uma tecla.
+            mouse.hide()
+            blank = surf.copy()
+            mouse.draw(blank)
+            self.assertEqual(pygame.image.tostring(blank, "RGBA"), pygame.image.tostring(surf, "RGBA"))
+            mouse.visible = True
+            mouse.draw(blank)
+            self.assertNotEqual(pygame.image.tostring(blank, "RGBA"), pygame.image.tostring(surf, "RGBA"))
+            # Parado HIDE_AFTER segundos, some sozinho; mexer traz de volta.
+            mouse.shown_at -= pointer.HIDE_AFTER + 0.1
+            self.assertFalse(mouse.visible)
+            send(pygame.event.Event(pygame.MOUSEMOTION, pos=at(30, 30)))
+            self.assertTrue(mouse.visible)
+            # A pergunta: os dois botoes se clicam.
+            ask = widgets.YesNo("Screen filter", ["Download it now?"])
+            widgets.HITS.clear()
+            ask.draw(surf, {})
+            no = next(r for r, t in widgets.HITS if t == ("goto", 1))
+            out = []
+            mouse.event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=at(*no.center), button=1), window, out)
+            results = [ask.key(k) for k in out]
+            self.assertEqual(results[-1], ("select", "no"))
+            # Em pe (o quadro girado no sentido do relogio): o canto de cima da
+            # janela, a direita, e o canto de cima da tela logica, a esquerda.
+            old = T.VERTICAL
+            try:
+                T.VERTICAL = "vertical-cw"
+                saved = T.WIDTH, T.HEIGHT
+                T.WIDTH, T.HEIGHT = 240, 320
+                self.assertEqual(mouse.logical((960, 720), (959, 0)), (0, 0))
+                self.assertEqual(mouse.logical((960, 720), (0, 0)), (0, 319))
+                T.VERTICAL = "vertical-ccw"
+                self.assertEqual(mouse.logical((960, 720), (0, 719)), (0, 0))
+            finally:
+                T.VERTICAL = old
+                T.WIDTH, T.HEIGHT = saved
+        finally:
+            sys.path.remove(str(self.GUI))
+
+    @unittest.skipUnless(importlib.util.find_spec("pygame"), "sem o pygame")
+    def test_frontend_actions(self):
+        """No frontend (feinput): o jogo sob o ponteiro, o clique e o botao 1,
+        o direito o 2, a roda cima e baixo; uma tecla esconde o ponteiro."""
+        os.environ["SDL_VIDEODRIVER"] = "dummy"
+        sys.path.insert(0, str(self.GUI))
+        try:
+            import pygame
+            pygame.init()
+            pygame.display.set_mode((320, 240))
+            import feinput
+            import pointer
+            import theme
+            import widgets
+            inp = feinput.Input(pygame)
+            inp.mouse = pointer.Pointer(theme)
+            inp.mouse_window = lambda: (640, 480)
+            widgets.HITS.clear()
+            widgets.hit(pygame.Rect(10, 40, 150, 14), ("goto", 7))
+            pygame.event.clear()
+            pygame.event.post(pygame.event.Event(pygame.MOUSEMOTION, pos=(40, 90), rel=(1, 1), buttons=(0, 0, 0)))
+            pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=(40, 90), button=1))
+            pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=(300, 300), button=3))
+            pygame.event.post(pygame.event.Event(pygame.MOUSEWHEEL, x=0, y=1, flipped=False))
+            self.assertEqual(inp.poll(), ["goto:7", "goto:7", "b1", "b2", "up"])
+            self.assertTrue(inp.mouse.visible)
+            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_a, mod=0, unicode="a", scancode=4))
+            inp.poll()
+            self.assertFalse(inp.mouse.visible)
+        finally:
+            sys.path.remove(str(self.GUI))
+        fe = (self.GUI / "fliperos-frontend").read_text()
+        self.assertIn('if a.startswith("goto:"):', fe)
+        self.assertIn("mouse.draw(frame)", fe)
+        view = (self.GUI / "feview.py").read_text()
+        self.assertIn('W.hit(pygame.Rect(lx, y, lw, 14), ("goto", i))', view)
+        self.assertIn('W.hit(pygame.Rect(x, y, tw, th).clip(ui.get_clip()), ("goto", i))', view)
+
+    def test_wiring(self):
+        gui = (self.GUI / "fliperos-gui").read_text()
+        self.assertIn("self.pointer = pointer.Pointer(self.theme)", gui)
+        self.assertIn("mouse.event(event, self.window.get_size(), out)", gui)
+        self.assertIn("mouse.draw(frame)", gui)
+        self.assertIn("widgets.HITS.clear()", gui)
+
+
 class PagerRpgTests(unittest.TestCase):
     """O What's new (ui_pager ... rpg): o texto corre letra a letra, uma
     pagina da caixa por vez, como o dialogo de um RPG."""
@@ -28227,13 +28365,13 @@ class OnDemandFrontendTests(unittest.TestCase):
                'fliperos-keisho', 'fliperos-openbor', 'fliperos-pcsx2', 'fliperos-rahasher', 'fliperos-retroarch',
                'fliperos-sdl2-kms')
         self.assertEqual(self.list_recipes('--list-iso'), list(iso))
-        # O anybor, o hbgroovymame, o neogeo-launcher, o odin e o xemu-chihiro sao opcionais: compilados (ou baixados)
+        # O anybor, o hbgroovymame, o librashader (o filtro da tela), o neogeo-launcher, o odin e o xemu-chihiro sao opcionais: compilados (ou baixados)
         # e publicados, fora da ISO e da compilacao no gabinete.
         self.assertEqual(self.list_recipes('--list-optional'),
-                         ['fliperos-amiberry', 'fliperos-anybor', 'fliperos-copperline', 'fliperos-cps2recomp', 'fliperos-fbneo-ggpo', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher',
+                         ['fliperos-amiberry', 'fliperos-anybor', 'fliperos-copperline', 'fliperos-cps2recomp', 'fliperos-fbneo-ggpo', 'fliperos-hbgroovymame', 'fliperos-librashader', 'fliperos-neogeo-launcher',
                           'fliperos-odin', 'fliperos-ppsspp', 'fliperos-xemu-chihiro'])
         self.assertEqual(sorted(self.list_recipes('--list')),
-                         sorted(iso + self.ON_DEMAND + ('fliperos-amiberry', 'fliperos-anybor', 'fliperos-copperline', 'fliperos-cps2recomp', 'fliperos-fbneo-ggpo', 'fliperos-hbgroovymame', 'fliperos-neogeo-launcher',
+                         sorted(iso + self.ON_DEMAND + ('fliperos-amiberry', 'fliperos-anybor', 'fliperos-copperline', 'fliperos-cps2recomp', 'fliperos-fbneo-ggpo', 'fliperos-hbgroovymame', 'fliperos-librashader', 'fliperos-neogeo-launcher',
                                                         'fliperos-odin', 'fliperos-ppsspp', 'fliperos-xemu-chihiro')))
         self.assertIn('build-deb.sh --list-iso', (ROOT / '.github/workflows/release.yml').read_text())
 
@@ -34207,10 +34345,12 @@ class OsdTests(unittest.TestCase):
                                              'Colour', 'Save|Back'])
         menu, _ = self.config(mode=dict(self.MODE, interlace=False))
         self.assertEqual(self.labels(menu), ['Save profile as', 'Delete profile', 'Geometry', 'Colour', 'Save|Back'])
-        # Num LCD nao ha geometria para ajustar.
+        # Num LCD nao ha geometria para ajustar, e entra o filtro da tela
+        # (os shaders do RetroArch), que no tubo nem aparece.
         self.conf.write_text('monitor=lcd\n')
         menu, _ = self.config(mode=dict(self.MODE, interlace=False))
-        self.assertEqual(self.labels(menu), ['Save profile as', 'Delete profile', 'Colour', 'Save|Back'])
+        self.assertEqual(self.labels(menu), ['Save profile as', 'Delete profile', 'Screen filter', 'Colour',
+                                             'Save|Back'])
 
     def test_custom_game_controller_configuration(self):
         # Um jogo custom (custom_GRUPO_NOME) com o mapa do controle rodando:
@@ -35747,7 +35887,9 @@ class OsdTests(unittest.TestCase):
                     W, H = painter.area()
                     for spec in [wait, join, party, update, local, other] + notes:
                         box = painter.online_bar(spec, 1.0).get_bounding_rect()
-                        self.assertGreater(box.width, W // 2, (frame, spec['kind']))
+                        # (um aviso curto acaba num degrade logo depois do texto)
+                        short = spec['kind'] in ('note', 'toast', 'warn')
+                        self.assertGreater(box.width, W // 3 if short else W // 2, (frame, spec['kind']))
                         self.assertLessEqual(box.right, W, frame)
                         self.assertLessEqual(box.bottom, H, frame)
                 finally:
@@ -40400,6 +40542,89 @@ class UsageReportTests(unittest.TestCase):
             self.assertIn('after_game "$playlog" launch "$@"', (ROOT / runner).read_text(), runner)
         for layer in ('config/fliperos-deflicker.c', 'config/fliperos-vkfps.c'):
             self.assertIn('screen_hz()', (ROOT / layer).read_text(), layer)
+
+
+class ScreenCatalogTests(unittest.TestCase):
+    """O catalogo das telas (docs/screens, tools/screens/render.sh): cada tela
+    que os programas desenham tem o seu estado nele, em cada condicao. Um
+    overlay, uma tela do Setup ou um estado novo sem entrada aqui falha: o
+    gerador do programa ganha o estado e o catalogo e refeito no mesmo commit."""
+
+    def frontend_states(self):
+        text = (ROOT / 'tools/screens/frontend-states.py').read_text()
+        return re.findall(r'^    \("([a-z0-9-]+)", (?:"([a-z]+)"|None),', text, re.M)
+
+    def test_every_frontend_overlay_has_a_state(self):
+        # Os overlays que o feview.draw_top desenha (o = "x" e o in ("x", "y")).
+        view = (ROOT / 'fliperos-setup/gui/feview.py').read_text()
+        top = view[view.index('def draw_top('):]
+        top = top.split('\ndef ', 1)[0]      # (a ultima funcao do arquivo, ou a seguinte)
+        drawn = set(re.findall(r'o == "([a-z]+)"', top))
+        for group in re.findall(r'o in \(([^)]*)\)', top):
+            drawn |= set(re.findall(r'"([a-z]+)"', group))
+        covered = {overlay for _, overlay in self.frontend_states() if overlay}
+        self.assertEqual(sorted(drawn - covered), [], 'overlays sem estado em tools/screens/frontend-states.py')
+
+    def conditions(self):
+        """As condicoes do catalogo (tools/screens/index.py e render.sh)."""
+        index = (ROOT / 'tools/screens/index.py').read_text()
+        conds = re.findall(r'^    \("(\d+x\d+)", "', index, re.M)
+        render = (ROOT / 'tools/screens/render.sh').read_text()
+        self.assertEqual(conds, re.findall(r'(\d+x\d+):[a-z0-9]+:[a-z-]+', render),
+                         'as condicoes do index.py e do render.sh')
+        return conds
+
+    def test_every_setup_screen_is_shot(self):
+        demo = (ROOT / 'fliperos-setup/gui/demo.py').read_text()
+        table = demo[demo.index('\nSCREENS = {'):]
+        table = table[:table.index('\n}')]
+        screens = set(re.findall(r'"([a-z0-9]+)":', table))
+        shots = (ROOT / 'tools/gui-shots.sh').read_text()
+        missing = sorted(s for s in screens if not re.search(r'(?<![\w-])%s(?![\w-])' % s, shots))
+        self.assertEqual(missing, [], 'telas do Setup (gui/demo.py) fora de tools/gui-shots.sh')
+
+    def test_catalog_has_every_state_in_every_condition(self):
+        docs = ROOT / 'docs/screens'
+        conds = self.conditions()
+        base = conds[0]
+        names = {'frontend': [n for n, _ in self.frontend_states()]}
+        for prog in ('matchmaker', 'setup'):
+            names[prog] = sorted(p.stem for p in (docs / prog / base).glob('*.png'))
+            self.assertTrue(names[prog], prog)
+        for prog, states in names.items():
+            page = (docs / (prog + '.md')).read_text()
+            for cond in conds:
+                have = {p.stem for p in (docs / prog / cond).glob('*.png')}
+                self.assertEqual(sorted(set(states) - have), [], '%s %s: refaca o catalogo '
+                                 '(sh tools/screens/render.sh)' % (prog, cond))
+            for name in states:
+                self.assertIn('%s/%s/%s.png' % (prog, base, name), page, name)
+
+    def test_catalog_has_every_setup_function(self):
+        # Cada screen_* do Setup rodou em cada condicao (setup-screens.sh).
+        funcs = set()
+        for path in (ROOT / 'fliperos-setup').rglob('*'):
+            if path.is_file() and path.suffix in ('', '.sh'):
+                try:
+                    funcs |= set(re.findall(r'^(screen_[a-z0-9_]+) *\(\)', path.read_text(), re.M))
+                except UnicodeDecodeError:
+                    continue
+        self.assertTrue(funcs)
+        # As que nao sao tela, ou que uma demo_* do ui-demo.sh abre com o estado: a lista do setup-screens.sh.
+        script = (ROOT / 'tools/screens/setup-screens.sh').read_text()
+        skip = set(re.search(r"<< 'SKIP'\n(.*?)\nSKIP\n", script, re.S).group(1).split())
+        self.assertEqual(sorted(skip - funcs - {'demo_' + n for n in self.demos()}), [], 'nomes velhos no SKIP')
+        for cond in self.conditions():
+            rows = (ROOT / 'docs/screens/setup-real' / cond / 'screens.txt').read_text().split('\n')
+            shown = dict(r.split() for r in rows if r.strip())
+            self.assertEqual(sorted(funcs - skip - set(shown)), [], 'setup-real %s: refaca o catalogo '
+                             '(sh tools/screens/render.sh)' % cond)
+            # Cada funcao do catalogo mostra uma tela: a que precisa de estado ganha uma demo_* no ui-demo.sh.
+            self.assertEqual(sorted(f for f, n in shown.items() if n == '0'), [],
+                             'setup-real %s: funcoes sem tela (uma demo_* ou o SKIP)' % cond)
+
+    def demos(self):
+        return re.findall(r'^demo_([a-z0-9_]+) *\(\)', (ROOT / 'tools/ui-demo.sh').read_text(), re.M)
 
 
 if __name__ == '__main__':

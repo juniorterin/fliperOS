@@ -348,6 +348,10 @@ def player_keyboard(pg, prows):
     return keys
 
 
+# As teclas do mouse (pointer.py) nas acoes do frontend.
+MOUSE_KEYS = {"enter": "b1", "esc": "b2"}
+
+
 class Input:
     """Le os eventos do pygame e mantem o que esta apertado agora. poll()
     devolve as acoes apertadas desde a ultima chamada; held(acao) diz ha
@@ -355,6 +359,13 @@ class Input:
 
     def __init__(self, pygame, binds=None):
         self.pg = pygame
+        # O mouse (pointer.Pointer, posto pelo frontend) e o tamanho da janela
+        # (uma funcao): mexer escolhe o jogo sob ele, o esquerdo e o botao 1,
+        # o direito o 2, a roda cima e baixo.
+        self.mouse = None
+        self.mouse_window = None
+        # Ou, sem tela (fliperos-ui): os eventos do mouse vao para mouse_sink(ev).
+        self.mouse_sink = None
         self.sticks = []
         self.pads = {}             # indice do controle -> e um game controller do SDL?
         self.down = {}             # acao -> hora em que foi apertada
@@ -560,6 +571,17 @@ class Input:
                 for pc in self.player_keys[ev.key]:
                     sources = self.player_down.setdefault(pc, set())
                     (sources.add if ev.type == pg.KEYDOWN else sources.discard)(("k", ev.key))
+            if self.mouse_sink is not None and ev.type in (pg.MOUSEMOTION, pg.MOUSEBUTTONDOWN, pg.MOUSEBUTTONUP,
+                                                           getattr(pg, "MOUSEWHEEL", -3)):
+                self.mouse_sink(ev)
+                continue
+            if self.mouse is not None and self.mouse_window is not None:
+                keys = []
+                if self.mouse.event(ev, self.mouse_window(), keys):
+                    out += [MOUSE_KEYS.get(k, k) for k in keys]
+                    continue
+                if ev.type in (pg.KEYDOWN, pg.JOYBUTTONDOWN, pg.JOYHATMOTION):
+                    self.mouse.hide()
             if ev.type == pg.QUIT:
                 out.append("quit")
             elif ev.type == pg.KEYDOWN:

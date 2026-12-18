@@ -270,6 +270,240 @@ demo_shortcuts() {
   screen_folders_shortcuts
 }
 
+# As telas que so abrem com um estado (um aviso de boot, um driver em teste,
+# uma captura de botao...): cada demo_* monta o estado com funcoes falsas e
+# abre a tela, para o catalogo das telas (tools/screens/setup-screens.sh).
+demo_installed() {
+  is_installed() { return 0; }
+  is_live() { return 1; }
+}
+# Uma espera sem fim (o sleep daqui e vazio): a tela fica aberta.
+demo_wait() { command sleep 30; return 1; }
+demo_amd_driver_check() {
+  demo_installed
+  amd_driver_mismatch() { echo "card0|radeon|amdgpu"; }
+  drm_card_name() { echo "AMD Radeon R9 380"; }
+  screen_amd_driver_check
+}
+demo_amd_driver_confirm() {
+  amd_driver_trial() { echo amdgpu; }
+  amd_driver_trial_running() { return 0; }
+  AMD_TRIAL_SECONDS=30
+  screen_amd_driver_confirm
+}
+demo_amigavision() {
+  AMIGAVISION_CMD=$FAKE/bin/amigavision
+  printf '#!/bin/sh\n[ "$1" = status ] && printf "state=done\\n"\nexit 0\n' > "$AMIGAVISION_CMD"
+  chmod +x "$AMIGAVISION_CMD"
+  screen_amigavision amiberry Amiga
+}
+demo_atom15_confirm() {
+  atom15_trial_active() { return 0; }
+  atom15_flashed() { return 0; }
+  ATOM15_SECONDS=60
+  screen_atom15_confirm
+}
+demo_buttons_arcade() {
+  ui_capture_wait() { demo_wait; }
+  screen_buttons_arcade "Controllers" 1 6 "$FAKE/map" 3 "Arcade stick"
+}
+demo_buttons_interface() {
+  ui_capture_wait() { demo_wait; }
+  screen_buttons_interface "Controllers" 1 "$FAKE/map" 3 "Arcade stick" arcade
+}
+demo_buttons_pad() {
+  ui_capture_wait() { demo_wait; }
+  buttons_identify() { return 1; }
+  screen_buttons_pad "Controllers" 1 "$FAKE/map" 3 "8BitDo SN30 Pro"
+}
+demo_buttons_pad_known() {
+  buttons_identify() { printf 'type=xbox\nknown=1\n'; }
+  screen_buttons_pad_known "Controllers" 1 3 "Xbox Wireless Controller" "$FAKE/map"
+}
+demo_colour_calibrate() {
+  SETUP_REMOTE=1
+  screen_colour_calibrate
+}
+demo_controller_capture_one() {
+  ui_capture_wait() { demo_wait; }
+  screen_controller_capture_one "Player 1" 1 3 "Arcade stick" arcade 6 b1
+}
+demo_controller_capture_pad() {
+  ui_capture_wait() { demo_wait; }
+  screen_controller_capture_one "Player 2" 2 4 "8BitDo SN30 Pro" pad 12 b1
+}
+demo_converter_lowdot_ask() {
+  conf_set lowdot_ask 1
+  screen_converter_lowdot_ask
+}
+demo_custom_group() {
+  CUSTOM_GAMES_DIR=$FAKE/custom
+  mkdir -p "$CUSTOM_GAMES_DIR/Windows"
+  customgames_list() { printf '%s\n' "Windows|Ed Hunter" "Windows|MK Trilogy" "Windows|Metal Slug X"; }
+  customgames_kind_label() { echo Windows; }
+  customgames_snap() { return 1; }
+  customgames_group_logo() { return 1; }
+  screen_custom_group Windows
+}
+demo_custom_install_all() {
+  customgames_pending_ok() { printf '%s\n' "edhunter.zip|Windows|||new|" "mkt.zip|Windows|||new|"; }
+  screen_custom_group_pick() { demo_wait; }
+  ui_info "Install all" "Install the 2 new packages in which group?"
+  screen_custom_install_all
+}
+demo_downloader_changes() {
+  DOWNLOADER_STATE=$FAKE/downloader
+  mkdir -p "$DOWNLOADER_STATE" && : > "$DOWNLOADER_STATE/roms.plan"
+  downloader() { printf 'roms\tadd\t120\t5368709120\nchds\tdelete\t3\t2147483648\n'; }
+  screen_downloader_changes
+}
+demo_first_boot_update() {
+  net_online() { return 0; }
+  patch_pending() { printf '180\tno\tScreen filter for LED and LCD TVs\n'; }
+  patch_apply() { demo_wait; }
+  screen_first_boot_update
+}
+demo_first_boot_wifi() {
+  net_online() { return 1; }
+  net_connecting() { return 1; }
+  net_wifi_devices() { echo wlan0; }
+  screen_wifi() { demo_wait; }
+  screen_first_boot_wifi
+}
+demo_folders_refresh() {
+  frontends_configure() { demo_wait; }
+  screen_folders_refresh roms
+}
+demo_frontend_custom_pick() {
+  launcher_custom_list() { echo "custom-pegasus|Pegasus"; }
+  screen_frontend_custom_pick
+}
+demo_frontend_theme_copy() {
+  themes_list() {
+    printf 'esqueleto\tEsqueleto\t1.0\tbundled\t\t\t\nfliperos\tFliperOS\t1.1\tbundled\t\tactive\t\n'
+  }
+  screen_frontend_theme_copy
+}
+demo_hw_change_check() {
+  demo_installed
+  screen_converter_lowdot_ask() { :; }
+  video_hw_changed() { echo "AMD Radeon R7 240|AMD Radeon R9 380"; }
+  screen_hw_change_check
+}
+demo_low_dotclock_retest() {
+  video_conf_card() { echo card0; }
+  conf_set connector DP-1
+  conf_set monitor generic_15
+  SETUP_REMOTE=0
+  unset DISPLAY
+  drm_output_low_dotclock_testable() { return 0; }
+  drm_output_low_dotclock() { return 1; }
+  monitor_frequency() { echo 15k; }
+  have() { return 0; }
+  screen_low_dotclock_retest
+}
+demo_marquee_look() {
+  screen_marquee_look fit "Marquee art" "How the art fills the marquee." \
+    "fill|Fill|The art covers the whole marquee; the edges may be cut." \
+    "fit|Fit|The whole art, with bars where it is narrower." \
+    "stretch|Stretch|The whole art, stretched to the marquee."
+}
+demo_mediapacks() {
+  mediapacks_get() { printf 'p1\tsnap\tsnes,megadrive\tmagnet:?xt=urn:btih:0123456789abcdef\tNo-Intro snaps\tfliperos\n'; }
+  mediapacks_keys() { printf '%s\n' "snes|x|x|120" "megadrive|x|x|80"; }
+  mediapacks_status() { :; }
+  mediapacks_type_label() { echo screenshots; }
+}
+demo_mediapacks_pack() {
+  demo_mediapacks
+  screen_mediapacks_pack p1
+}
+demo_mediapacks_start() {
+  demo_mediapacks
+  downloader_service_on() { :; }
+  mediapacks_finish() { :; }
+  screen_mediapacks_watch() { demo_wait; }
+  mediapacks_start() { printf 'files=180\ngames=180\nkept=20\nbytes=1288490188\n' > "$2"; }
+  run_with_progress() { shift 2; "$@"; }
+  screen_mediapacks_start p1
+}
+demo_menu_sound_event() {
+  menu_sound_rows() { printf '%s\n' "select|Select|select.wav|80"; }
+  screen_menu_sound_event select
+}
+demo_mm() {
+  mm_screens() { printf '%s\n' VGA-1 DVI-I-1; }
+  mm_count() { echo 2; }
+}
+demo_mm_changed() {
+  demo_mm
+  mm_mame_prepare() { demo_wait; }
+  screen_mm_changed
+}
+demo_mm_identify() {
+  demo_mm
+  mm_blink() { demo_wait; }
+  screen_mm_identify
+}
+demo_mm_order() {
+  demo_mm
+  mm_orders() { printf '%s\n' "VGA-1,DVI-I-1|VGA-1, then DVI-I-1" "DVI-I-1,VGA-1|DVI-I-1, then VGA-1"; }
+  screen_mm_order
+}
+demo_netshare_next() {
+  demo_netshare_fake
+  netshare_layout() { echo batocera; }
+  screen_netshare_next "$FAKE/media/retronas" ready
+}
+demo_nvidia_driver() {
+  demo_installed
+  nvidia_card() { echo card0; }
+  nvidia_driver() { echo nouveau; }
+  nvidia_installed() { return 1; }
+  drm_card_driver() { echo nouveau; }
+  drm_card_name() { echo "NVIDIA GeForce GT 710"; }
+  screen_nvidia_driver
+}
+demo_reload_if_updated() {
+  SETUP_STAMP=old
+  setup_stamp() { echo new; }
+  SETUP_DIR=$FAKE/setup
+  mkdir -p "$SETUP_DIR"
+  printf '#!/bin/sh\nexec sleep 30\n' > "$SETUP_DIR/fliperos-setup"
+  chmod +x "$SETUP_DIR/fliperos-setup"
+  screen_reload_if_updated
+}
+demo_rom_cleaner_pick() { screen_rom_cleaner_pick players ""; }
+demo_rom_cleaner_check() { screen_rom_cleaner_pick controls ""; }
+demo_update_check() {
+  patch_pending() { printf '%s\n' "179$(printf '\t')no$(printf '\t')PSP, FBNeo GGPO, kernel" "180$(printf '\t')yes$(printf '\t')Screen filter for LED and LCD TVs"; }
+  screen_update_check
+}
+demo_whatsnew_check() {
+  demo_installed
+  whatsnew_text() {
+    printf '%s\n\n' "FliperOS 0.37" "Every screen fits the monitor: LED and LCD TVs get a wider menu, frontend and Matchmaker." \
+      "Screen filter: a RetroArch shader over the whole system, on LED and LCD screens." \
+      "A mouse works too: point and click, the wheel scrolls."
+  }
+  whatsnew_seen() { :; }
+  screen_whatsnew_check
+}
+# O filtro de tela (so numa tela de LED/LCD): o Video Setup com o item e a
+# tela de escolha, com os presets ja instalados.
+demo_shader() {
+  conf_set monitor lcd
+  SHADER_LIB=$FAKE/librashader.so SHADER_DIR=$FAKE/shaders
+  : > "$SHADER_LIB"
+  local key path
+  while IFS='|' read -r key _ path _; do
+    mkdir -p "$SHADER_DIR/$(dirname "$path")" && : > "$SHADER_DIR/$path"
+  done < <(shader_table)
+}
+demo_video_setup_lcd() { demo_shader; screen_video_setup; }
+demo_screen_filter() { demo_shader; screen_shader; }
+demo_screen_filter_download() { conf_set monitor lcd; SHADER_LIB=$FAKE/none.so; screen_shader; }
+
 case ${1:-} in
   mode480) demo_mode480 ;;
   colour) demo_colour ;;

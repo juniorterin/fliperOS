@@ -58,6 +58,7 @@
   const unheard = {};
   const UNHEARD_MAX = 1000;
   function emit(name, data) {
+    if (name === "mouse") return onMouse(data);       // (the arrow: FliperOS's, not the page's)
     if (name === "radar" || name === "flow") sonarHeard(name, data);
     const fns = eventHandlers[name] || [];
     if (!fns.length) {
@@ -274,11 +275,47 @@
     loadMenu().then(() => window.FliperOSMenu.notice(fliperos, sonarSpec, sonarFlow)).catch(() => {});
   }
 
+  // ── The mouse (a USB mouse on the cabinet: the backend's "mouse" event) ──
+  // Its buttons and wheel reach the theme as the controls' (left b1, right b2,
+  // the wheel up and down). The movement moves FliperOS's arrow, drawn over
+  // the page at the page's pixel size: it shows when the mouse moves and hides
+  // after MOUSE_HIDE seconds still or at a button of the controls. The page
+  // gets a "mousemove" DOM event at the arrow's tip (to pick what is under it).
+  const MOUSE_HIDE = 3, MOUSE_STEP = 3;      // seconds; mouse counts per page pixel
+  const ARROW = ["K.........", "KK........", "KFK.......", "KFFK......", "KFFFK.....", "KFFFCK....", "KFFFFCK...",
+    "KFFFFFCK..", "KFFFFFFCK.", "KFFFFKKKKK", "KFFKFCK...", "KFK.KFCK..", "KK..KFCK..", "K....KFCK.", ".....KFCK.", "......KK.."];
+  const mouse = { x: -1, y: -1, at: 0, el: null };
+  function arrowEl() {
+    if (mouse.el) return mouse.el;
+    const c = document.createElement("canvas");
+    c.width = ARROW[0].length; c.height = ARROW.length;
+    c.style.cssText = "position:fixed;left:0;top:0;pointer-events:none;image-rendering:pixelated;z-index:2147483647;display:none";
+    const ctx = c.getContext("2d"), colors = { K: "#0b0b12", F: "#f8f8f2", C: "#8be9fd" };
+    ARROW.forEach((row, y) => [...row].forEach((ch, x) => {
+      if (ch !== ".") { ctx.fillStyle = colors[ch]; ctx.fillRect(x, y, 1, 1); }
+    }));
+    document.documentElement.appendChild(c);
+    return (mouse.el = c);
+  }
+  function mouseHide() { if (mouse.el) mouse.el.style.display = "none"; mouse.at = 0; }
+  function onMouse(msg) {
+    const w = window.innerWidth, h = window.innerHeight;
+    if (mouse.x < 0) { mouse.x = w >> 1; mouse.y = h >> 1; }
+    mouse.x = Math.min(w - 1, Math.max(0, mouse.x + (msg.dx || 0) / MOUSE_STEP));
+    mouse.y = Math.min(h - 1, Math.max(0, mouse.y + (msg.dy || 0) / MOUSE_STEP));
+    const el = arrowEl(), x = Math.floor(mouse.x), y = Math.floor(mouse.y);
+    el.style.left = x + "px"; el.style.top = y + "px"; el.style.display = "block";
+    mouse.at = performance.now() / 1000;
+    const target = document.elementFromPoint(x, y) || document.body;
+    target.dispatchEvent(new MouseEvent("mousemove", { clientX: x + 0.5, clientY: y + 0.5, bubbles: true }));
+  }
+
   function onInput(msg) {
     const now = performance.now() / 1000;
     if (msg.type === "press") {
       if (DIRECTIONS.includes(msg.action)) held.set(msg.action, { since: now, next: now + REPEAT.first, count: 0 });
       else held.set(msg.action, { since: now, next: Infinity, count: 0 });
+      if (mouse.at && now - mouse.at > 0.05) mouseHide();
       dispatch({ type: "press", action: msg.action, repeat: false, held: 0, count: 0 });
     } else if (msg.type === "release") {
       const h = held.get(msg.action);
@@ -289,6 +326,7 @@
 
   function repeatTick() {
     const now = performance.now() / 1000;
+    if (mouse.at && now - mouse.at > MOUSE_HIDE) mouseHide();
     held.forEach((h, action) => {
       if (now < h.next) return;
       const t = now - h.since;
@@ -452,6 +490,12 @@
       requestAnimationFrame(repeatTick);
       boot = await get("boot");
       fliperos.boot = boot;
+      if (boot.screen && boot.screen.fit) {
+        // "screen": "fit" on a flat screen: the page is as wide as the screen
+        // at 240 lines or more (426x240 on 720p, 480x270 on 1080p).
+        boot.screen.width = window.innerWidth;
+        boot.screen.height = window.innerHeight;
+      }
       sonarFlow = !!boot.flow;
       sonarSpec = boot.radar ? boot.radar.notice || boot.radar.local || null : null;
       if (boot.api > API) console.warn("FliperOS speaks API " + boot.api);
