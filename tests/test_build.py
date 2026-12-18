@@ -5387,6 +5387,16 @@ class CPS2RecompTests(unittest.TestCase):
             # cps2recomp_challengers=0 desliga.
             (tmp / 'own.conf').write_text('cps2recomp_challengers=0\n')
             self.assertEqual(self.run_cps2(tmp, rom, **env).stdout.splitlines(), [play])
+            # Numa party do FliperOS (felink.cps2recomp_command), mesmo com o SONAR ligado: so o online da
+            # party (o outro gabinete pelo tunel), nada do lobby publico.
+            (tmp / 'own.conf').write_text('cps2recomp_update=0\n')
+            party = ['--join', '10.207.3.1:55460', '--net-service', 'off', '--net-delay', '2', '--net-name', 'BIG BLUE']
+            self.assertEqual(self.run_cps2(tmp, rom, *party, **env).stdout.splitlines(), [play + ' ' + ' '.join(party)])
+            # Nada alem das opcoes do online passa para o jogo.
+            for bad in (['--rom', 'x'], ['--join', '/etc/passwd;x']):
+                run = self.run_cps2(tmp, rom, *bad, **env)
+                self.assertEqual((run.returncode, run.stdout), (2, ''), bad)
+                self.assertIn('not an online option', run.stderr)
 
     def test_each_game_gets_the_crt_picture_and_the_fliperos_controls(self):
         # O settings.ini do jogo (~/.local/share/<nome>, a 1a linha do --help): Fill (o modo do CRT ja e 4:3 no

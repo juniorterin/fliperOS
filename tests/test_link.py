@@ -320,6 +320,90 @@ class FbneoGgpoTests(unittest.TestCase):
         self.assertEqual(link.message, felink.REASONS["fbneo"])
 
 
+class Cps2RecompPartyTests(unittest.TestCase):
+    """O CPS-2 Recomp na party (o Matchmaker, as luvas do SONAR): o rollback do
+    proprio jogo, dois gabinetes FliperOS pelo tunel da party, sem o lobby do autor;
+    quem abriu hospeda, o outro entra pelo IP dele. A mesma versao nos dois."""
+
+    def install(self, version="2.7.0", sets=("sfa3u", "mvsc")):
+        app = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(app, ignore_errors=True))
+        if version:
+            folder = os.path.join(app, "CPS2Recomp")
+            os.makedirs(folder)
+            launcher = os.path.join(folder, "cps2recomp-launcher")
+            Path(launcher).write_text("#!/bin/sh\n")
+            os.chmod(launcher, 0o755)
+            Path(folder, "SOURCE.txt").write_text(
+                "Source for this version (GPL-3.0): https://github.com/tmcleroy/cps2recomp/tree/v%s\n" % version)
+            Path(app, "sets.tsv").write_text("# %s 1700000000\n" % version
+                                             + "".join("%s\tgame_%s\n" % (s, s) for s in sets))
+        saved = felink.CPS2_APP
+        felink.CPS2_APP = app
+        self.addCleanup(lambda: setattr(felink, "CPS2_APP", saved))
+        return app
+
+    def test_a_two_player_set_it_plays_has_the_online_party(self):
+        self.install()
+        prof = felink.online_profile("cps2recomp", "sfa3u", "2", 1)
+        self.assertEqual((prof["emulator"], prof["port"], prof["min"], prof["max"], prof["take"], prof["build"]),
+                         ("cps2recomp", 55460, 2, 2, 1, "2.7.0"))
+        self.assertTrue(prof["cps2recomp"] and prof["rollback"] and prof["netplay"])
+        self.assertNotIn("late", prof)
+        self.assertIsNone(felink.online_profile("cps2recomp", "sfa3u", "1", 1))       # um jogador so
+        self.assertIsNone(felink.online_profile("cps2recomp", "sf2ce", "2", 1))       # set que a copia nao abre
+        # A pagina e o id online do Matchmaker (o mesmo do azulejo ONLINE do frontend).
+        import mmdata
+        self.assertEqual(mmdata.page_of({"key": "cps2recomp"}), ("cps2recomp", "CPS-2 RECOMP"))
+
+    def test_without_cps2_recomp_there_is_no_party(self):
+        self.install(version=None)
+        self.assertIsNone(felink.cps2recomp_version())
+        self.assertIsNone(felink.online_profile("cps2recomp", "sfa3u", "2", 1))
+
+    def test_the_host_hosts_and_the_other_joins_by_the_tunnel(self):
+        self.install()
+        prof = felink.netplay_profile("cps2recomp", "sfa3u", "2", 1)
+        members = [{"number": 2, "name": "B", "ip": "10.207.3.2"}, {"number": 1, "name": "A", "ip": "10.207.3.1"}]
+        plan = felink.make_plan(dict(prof, input_delay=2), members)
+        rom = "/home/f/roms/cps2recomp/sfa3u.zip"
+        self.assertEqual(felink.cps2recomp_command(prof, plan, 1, rom, "BIG#BLUE"),
+                         [felink.CPS2_RUN, rom, "--host", "55460", "--net-service", "off", "--net-delay", "2",
+                          "--net-name", "BIGBLUE"])
+        self.assertEqual(felink.cps2recomp_command(prof, plan, 2, rom, "")[2:8],
+                         ["--join", "10.207.3.1:55460", "--net-service", "off", "--net-delay", "2"])
+        # No cabo (sem atraso do plano): 0.
+        self.assertIn("0", felink.cps2recomp_command(prof, felink.make_plan(prof, members), 2, rom))
+        link = felink.Link.__new__(felink.Link)
+        link.profile, link.plan, link.number, link.rom, link.name = prof, plan, 2, rom, "KIWI"
+        argv = link.command(["fliperos-x11-run", "fliperos-cps2recomp", rom])
+        self.assertEqual(argv[:4], [felink.CPS2_RUN, rom, "--join", "10.207.3.1:55460"])
+
+    def test_another_version_is_refused_with_its_reason(self):
+        self.install()
+        prof = felink.netplay_profile("cps2recomp", "sfa3u", "2", 1)
+        port = free_port()
+        host = felink.PartyHost(LOOP, prof, "sfa3u", "h", "A", port=port)
+        host.open()
+        self.addCleanup(host.close)
+        old = felink.PartyGuest(LOOP, "id2", "B", port=port)
+        self.assertFalse(old.join("127.0.0.1", "sfa3u", build="2.6.0"))
+        self.assertEqual(old.refused, "build")
+        self.assertIn("CPS-2 RECOMP", felink.REASONS["build"])
+        same = felink.PartyGuest(LOOP, "id3", "C", port=port)
+        self.assertTrue(same.join("127.0.0.1", "sfa3u", build="2.7.0"))
+        same.leave()
+
+    def test_a_cabinet_without_it_does_not_join(self):
+        self.install(version=None)
+        link = felink.Link.__new__(felink.Link)
+        link.leave = lambda: None
+        prof = {"id": "netplay", "emulator": "cps2recomp", "cps2recomp": True, "netplay": True, "max": 2,
+                "players": 2, "build": "2.7.0"}
+        self.assertFalse(link.join_party({"host_ip": "10.207.3.1"}, prof, "cps2recomp", "sfa3u"))
+        self.assertEqual(link.message, felink.REASONS["cps2recomp"])
+
+
 class NvramTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

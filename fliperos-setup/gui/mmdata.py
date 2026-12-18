@@ -37,6 +37,9 @@ def page_of(system, netplay_core=None):
         # O FBNeo standalone (o do GGPO): a mesma pagina e os mesmos ids do
         # core FBNeo do RetroArch, que ficou para o que for posto na pasta dele.
         return "fbneo", "FBNEO"
+    if key == "cps2recomp":
+        # O CPS-2 Recomp (o rollback do proprio jogo, felink.cps2recomp_command).
+        return "cps2recomp", "CPS-2 RECOMP"
     if key in FLYCAST_SYSTEMS:
         return key, FLYCAST_NAMES[key]
     if key.startswith("retroarch/") and netplay_core is not None and netplay_core(key):

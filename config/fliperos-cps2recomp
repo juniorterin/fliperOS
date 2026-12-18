@@ -8,6 +8,9 @@
 # cps2recomp do config/fliperos-sessions.conf).
 #
 #   fliperos-cps2recomp [SET.zip]                o jogo desse set (sem: a biblioteca)
+#   fliperos-cps2recomp SET.zip --host|--join ...   o jogo numa party do FliperOS (felink:
+#                                                o online do jogo pelo tunel da party; os
+#                                                argumentos vao para o jogo, sem o lobby)
 #   fliperos-cps2recomp fetch [--progress]       instala o pacote e o ultimo release (como root)
 #   fliperos-cps2recomp update [--progress] [--quiet]   traz o ultimo release do GitHub
 #   fliperos-cps2recomp version                  a versao que roda
@@ -607,7 +610,16 @@ fi
 # O jogo: o programa do set do arquivo (antes de subir o Xorg, para dizer logo
 # quando o set nao e de nenhum jogo).
 id=""
+party=()
 if [[ $# -gt 0 && ${1:-} != -* ]]; then
+  # Depois do set, so o online de uma party (felink.cps2recomp_command): --host PORTA ou
+  # --join IP:PORTA, --net-service off, --net-delay N, --net-name APELIDO.
+  plain='^[A-Za-z0-9 .:_-]{1,64}$'
+  for arg in "${@:2}"; do
+    [[ $arg == --host || $arg == --join || $arg == --net-* || ($arg != -* && $arg =~ $plain) ]] ||
+      { echo "fliperos-cps2recomp: not an online option: $arg" >&2; exit 2; }
+  done
+  party=("${@:2}")
   rom=$(readlink -f -- "$1")
   set=${rom##*/}
   set=${set%.*}
@@ -632,7 +644,12 @@ if [[ -n $id ]]; then
   ini_set "$player/launcher.ini" "game.$id" rom "$rom"
   launcher_defaults
   game_setup "$id"
-  mapfile -t online < <(challengers)
+  if ((${#party[@]})); then
+    # Uma party do FliperOS: o outro gabinete ja esta combinado, nada do lobby publico.
+    online=("${party[@]}")
+  else
+    mapfile -t online < <(challengers)
+  fi
   "$launcher" --play "$id" -- --fullscreen "${online[@]}"
 else
   library

@@ -120,6 +120,16 @@ KMS_RUN = os.environ.get("FLIPEROS_KMS_RUN_BIN", "/opt/fliperos/bin/fliperos-kms
 RA_CORES = os.environ.get("FLIPEROS_RA_CORES", "/opt/fliperos/retroarch/cores")
 RA_INFO = os.environ.get("FLIPEROS_RA_INFO", "/opt/fliperos/retroarch/info")
 FBNEO_INDEX = os.environ.get("FLIPEROS_FBNEO_INDEX", "/usr/local/share/fliperos/fbneo-sets.tsv.xz")
+# O CPS-2 Recomp (o pacote opcional fliperos-cps2recomp, config/fliperos-cps2recomp):
+# o online dele e o rollback do proprio jogo. Na party, dois gabinetes, um jogador em
+# cada, pelo tunel da party: quem abriu hospeda (--host PORT_CPS2) e o outro entra
+# pelo IP dele (--join), os dois sem o servico do autor (--net-service off). Os dois
+# precisam da mesma versao (o jogo recusa outra): ela vai no pedido de entrada.
+PORT_CPS2 = 55460
+CPS2_SYSTEMS = ("cps2recomp",)
+CPS2_RUN = os.environ.get("FLIPEROS_CPS2_RUN", "/opt/fliperos/bin/fliperos-cps2recomp")
+CPS2_APP = os.environ.get("FLIPEROS_CPS2_APP",
+                          os.path.join(os.path.expanduser("~"), ".local", "share", "fliperos-cps2recomp"))
 INTERVAL, EXPIRE = 1.0, 4.0
 SOLO = ".solo"
 # Os nomes de interface que nao sao a cabeada, mesmo com um dispositivo atras
@@ -658,6 +668,8 @@ class PartyHost:
                         why = "full"
                     elif msg.get("game") != self.game:
                         why = "game"
+                    elif self.profile.get("build") and msg.get("build") != self.profile["build"]:
+                        why = "build"           # (o CPS-2 Recomp: outra versao nao joga com esta)
                     else:
                         member = {"id": msg.get("id"), "name": clean_name(str(msg.get("name") or "")) or src, "ip": src,
                                   "conn": conn, "take": take}
@@ -749,16 +761,20 @@ class PartyGuest:
         self.closed = False
         self.changed = threading.Event()
 
-    def join(self, host_ip, game, timeout=3.0, want=1):
+    def join(self, host_ip, game, timeout=3.0, want=1, build=None):
         """Entra. True se o anfitriao aceitou; senao self.refused diz porque
-        (closed, full, game, ou down se nem atendeu)."""
+        (closed, full, game, build, ou down se nem atendeu). build: a versao do
+        programa que joga, quando o perfil pede a mesma em todos (o CPS-2 Recomp)."""
         try:
             self.conn = socket.create_connection((host_ip, self.port), timeout=timeout)
         except OSError:
             self.refused = "down"
             return False
         self.conn.settimeout(None)
-        send_line(self.conn, {"op": "join", "id": self.ident, "name": self.name, "game": game, "want": want})
+        msg = {"op": "join", "id": self.ident, "name": self.name, "game": game, "want": want}
+        if build:
+            msg["build"] = build
+        send_line(self.conn, msg)
         threading.Thread(target=self.listen, daemon=True).start()
         if not self.changed.wait(timeout):
             self.refused = self.refused or "down"
@@ -1457,6 +1473,34 @@ def fbneo_ggpo():
     return os.access(FBNEO_GGPO, os.X_OK) and os.access(FBNEO_GGPO_RUN, os.X_OK)
 
 
+def cps2recomp_version(app=None):
+    """A versao do CPS-2 Recomp que roda aqui (o SOURCE.txt da copia: ".../tree/v2.7.0"),
+    ou None sem ele instalado."""
+    folder = os.path.join(app or CPS2_APP, "CPS2Recomp")
+    if not os.access(os.path.join(folder, "cps2recomp-launcher"), os.X_OK):
+        return None
+    try:
+        with open(os.path.join(folder, "SOURCE.txt"), encoding="utf-8", errors="replace") as f:
+            m = re.search(r"/tree/v([0-9][0-9.]*)", f.read(4096))
+    except OSError:
+        return None
+    return m.group(1).rstrip(".") if m else None
+
+
+def cps2recomp_sets(app=None):
+    """Os sets que a copia do CPS-2 Recomp abre (o sets.tsv que o fliperos-cps2recomp
+    guarda: "set<TAB>jogo", e o pai de um deles)."""
+    out = set()
+    try:
+        with open(os.path.join(app or CPS2_APP, "sets.tsv"), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if not line.startswith("#") and "\t" in line:
+                    out.add(line.split("\t", 1)[0].strip().lower())
+    except OSError:
+        pass
+    return out
+
+
 def mame_lockstep(path=None):
     """O GroovyMAME instalado tem o lockstep patch (o do pacote; o release que
     o mais novo do Setup baixa nao tem)?"""
@@ -1583,6 +1627,15 @@ def netplay_profile(system_key, name, players, local, sets=None):
         return {"id": "netplay", "title": name, "emulator": "fbneo", "systems": [system_key], "sets": [name],
                 "min": 2, "max": m, "players": m, "take": 1, "fixed": False, "order": "master-first", "step": 3,
                 "port": PORT_FBNEO, "netplay": True, "fbneo": True, "rollback": True}
+    if (system_key or "").split("/")[0] in CPS2_SYSTEMS:
+        # O CPS-2 Recomp: o rollback do jogo, dois gabinetes, um jogador em cada,
+        # todos do comeco. So um set que a copia daqui abre; "build" e a versao dela.
+        version = cps2recomp_version()
+        if n < 2 or not version or (name or "").lower() not in (cps2recomp_sets() if sets is None else sets):
+            return None
+        return {"id": "netplay", "title": name, "emulator": "cps2recomp", "systems": [system_key], "sets": [name],
+                "min": 2, "max": 2, "players": 2, "take": 1, "fixed": True, "order": "master-first", "step": 3,
+                "port": PORT_CPS2, "netplay": True, "cps2recomp": True, "rollback": True, "build": version}
     core = netplay_core(system_key)
     if not core or n <= local:
         return None
@@ -1680,6 +1733,24 @@ def fbneo_command(profile, plan, number, rom, log):
     return [FBNEO_GGPO_RUN, "--ggpo-port", str(profile["port"]), "--ggpo-me", str(number),
             "--ggpo-peers", ",".join("%s:%d" % (m["ip"], profile["port"]) for m in members),
             "--ggpo-delay", str(plan.get("input_delay") or 0), "--ggpo-log", log, rom]
+
+
+def cps2recomp_command(profile, plan, number, rom, name=""):
+    """O CPS-2 Recomp da party (config/fliperos-cps2recomp SET.zip ARGS...): o numero 1
+    hospeda na porta da party, o outro entra pelo IP dele no tunel; o online do jogo
+    sem o servico do autor (os gabinetes ja se acham pela party), o atraso de entrada
+    do plano e o apelido nas barras do alto."""
+    port = profile["port"]
+    if number == 1:
+        net = ["--host", str(port)]
+    else:
+        host = next((m for m in plan["members"] if m["number"] == 1), plan["members"][0])
+        net = ["--join", "%s:%d" % (host["ip"], port)]
+    net += ["--net-service", "off", "--net-delay", str(plan.get("input_delay") or 0)]
+    nick = re.sub(r"[^\w .\-]", "", name or "")[:24].strip()
+    if nick:
+        net += ["--net-name", nick]
+    return [CPS2_RUN, rom] + net
 
 
 def ini_set(path, keys):
@@ -1981,7 +2052,9 @@ def sha256_of(path):
 COUNTDOWN = 3.0          # segundos de "STARTING" depois que a festa manda o plano
 WIRE_CHECK = 5.0         # de quantos em quantos segundos olha se o cabo mudou
 REASONS = {"closed": "THE PARTY ALREADY STARTED", "full": "THE PARTY IS FULL", "game": "NOT THE SAME GAME",
-           "down": "NO ANSWER FROM THE OTHER CABINET", "fbneo": "THIS PARTY NEEDS THE ONLINE FBNEO: UPDATE THE SYSTEM"}
+           "down": "NO ANSWER FROM THE OTHER CABINET", "fbneo": "THIS PARTY NEEDS THE ONLINE FBNEO: UPDATE THE SYSTEM",
+           "cps2recomp": "THIS PARTY NEEDS CPS-2 RECOMP: INSTALL IT IN SETUP",
+           "build": "NOT THE SAME CPS-2 RECOMP VERSION: UPDATE IT IN SETUP > EMULATORS & GAMES"}
 
 
 def machine_id():
@@ -2182,9 +2255,12 @@ class Link:
             # A party de quem abriu e a do FBNeo do GGPO, que este gabinete nao tem.
             self.message = REASONS["fbneo"]
             return False
+        if (profile or {}).get("cps2recomp") and not cps2recomp_version():
+            self.message = REASONS["cps2recomp"]
+            return False
         guest = PartyGuest(self.wire, self.ident, self.name, port=self.ports.get("party", PORT_PARTY))
         want = max(1, min(self.max_take(profile), take or 99))
-        if not guest.join(party["host_ip"], name, want=want):
+        if not guest.join(party["host_ip"], name, want=want, build=(profile or {}).get("build")):
             self.message = REASONS.get(guest.refused, REASONS["down"])
             return False
         self.role, self.guest = "guest", guest
@@ -2302,6 +2378,9 @@ class Link:
             log = net_log(prof, self.home)
             os.makedirs(os.path.dirname(log), exist_ok=True)
             return fbneo_command(prof, plan, number, self.rom, log)
+        if prof.get("cps2recomp"):
+            # O CPS-2 Recomp: o rollback dele, quem abriu hospeda, o outro entra.
+            return cps2recomp_command(prof, plan, number, self.rom or base[-1], self.name)
         if prof.get("dolphin"):
             # O net play do Dolphin: o comando do jogo com as opcoes dele, sem
             # NVRAM por numero.
