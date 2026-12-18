@@ -39015,6 +39015,33 @@ class RomPackTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(data)
 
+    def test_psp_and_amiga_folders_are_targets(self):
+        # O PPSSPP (~/roms/psp), o Amiberry e o Copperline nao estavam no Create package: um gabinete com jogos de
+        # PSP nao via o PPSSPP na lista do painel. O SAVEDATA do PSP tem o ID do jogo, entao vai a pasta inteira.
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / 'home'
+            for rel in ('roms/psp/Tekken 6.iso', 'roms/psp/Homebrew/EBOOT.PBP', 'save/psp/SAVEDATA/ULUS10466/DATA.BIN',
+                        'roms/amiberry/Turrican.adf', 'roms/copperline/Lotus.lha', 'bios/amiga/kick31.rom'):
+                self.put(home, rel, rel)
+            targets = {t['id']: t for t in json.loads(self.run_tool(home, 'targets').stdout)}
+            self.assertEqual({k: (targets[k]['label'], targets[k]['games']) for k in ('ppsspp', 'amiberry', 'copperline')},
+                             {'ppsspp': ('PPSSPP (PlayStation Portable)', 2),
+                              'amiberry': ('Amiberry (Commodore Amiga)', 1),
+                              'copperline': ('Copperline (Commodore Amiga)', 1)})
+            for target, title, game, want in (
+                    ('ppsspp', 'PSP', 'Tekken 6', {'roms/psp/Tekken 6.iso', 'save/psp/SAVEDATA/ULUS10466/DATA.BIN'}),
+                    ('amiberry', 'Amiga', 'Turrican', {'roms/amiberry/Turrican.adf', 'bios/amiga/kick31.rom'})):
+                done = self.run_tool(home, 'create', '--target', target, '--title', title, '--game', game)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                with zipfile.ZipFile(home / 'pk' / ('%s.fliperos-%s.zip' % (title, target))) as zf:
+                    self.assertEqual(set(zf.namelist()) - {'fliperos-package.cfg'}, want)
+        # Instalado num grupo, cada jogo abre no seu emulador, como no frontend.
+        loader = SourceFileLoader('rompack_argv', str(self.TOOL))
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(mod)
+        for key, exe in (('psp', 'fliperos-ppsspp'), ('amiberry', 'fliperos-amiberry'), ('copperline', 'fliperos-copperline')):
+            self.assertEqual(mod.launch_argv(key, 'g', '/r/g')[1:], [exe, '/r/g'])
+
     def test_games_in_subfolders_are_games_of_their_folder(self):
         # O FBNeo tem uma subpasta por sistema (roms/retroarch/fbneo/nes): a pasta inteira virava um jogo so.
         # Agora uma subpasta com dois jogos ou mais (no arcade, sets .zip) e uma pasta de jogos: cada um e um

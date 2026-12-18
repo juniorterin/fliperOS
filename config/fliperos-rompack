@@ -317,6 +317,14 @@ def all_targets(home):
                nvram=["nvram/namco2x6"], save=["save/namco2x6"]),
         target("duckstation", "DuckStation (PlayStation)", ["roms/ps1"],
                bios_globs=["bios/scph*", "bios/SCPH*", "bios/ps[0-9x]*.bin", "bios/PS[0-9X]*.BIN", "bios/psxonpsp*"]),
+        # O SAVEDATA e os states do PPSSPP tem o ID do jogo (ULUS10041), nunca o nome
+        # do arquivo: vao todos, como os cartoes do PCSX2 (config/fliperos-ppsspp).
+        target("ppsspp", "PPSSPP (PlayStation Portable)", ["roms/psp"], save_all=["save/psp"]),
+        # Os Kickstarts servem aos dois (config/fliperos-amiberry, config/fliperos-copperline).
+        target("amiberry", "Amiberry (Commodore Amiga)", ["roms/amiberry"], bios_files=["bios/amiga"],
+               nvram=["nvram/amiberry"], save=["save/amiberry"]),
+        target("copperline", "Copperline (Commodore Amiga)", ["roms/copperline"], bios_files=["bios/amiga"],
+               nvram=["nvram/copperline"], save=["save/copperline"]),
         target("dolphin", "Dolphin (GameCube, Wii)", ["roms/dolphin"]),
         target("chihiro", "xemu (Sega Chihiro)", ["roms/chihiro"], bios_files=["bios/chihiro"]),
         # Os recompilados: sets do MAME, com o pai de um clone (um acervo split) pelo
@@ -1307,7 +1315,8 @@ def launch_argv(key, stem, path):
     by_file = {"dreamcast": ["flycast"], "naomi": ["flycast"], "naomi2": ["flycast"], "atomiswave": ["flycast"],
                "model3": ["fliperos-model3"], "chihiro": ["fliperos-chihiro"], "ps2": ["pcsx2"], "namco2x6": ["pcsx2x6"],
                "ps1": ["duckstation"], "dolphin": ["dolphin-emu", "-e"],
-               "neogeolauncher": ["fliperos-neogeo-launcher"], "cps2recomp": ["fliperos-cps2recomp"]}
+               "neogeolauncher": ["fliperos-neogeo-launcher"], "cps2recomp": ["fliperos-cps2recomp"],
+               "psp": ["fliperos-ppsspp"], "amiberry": ["fliperos-amiberry"], "copperline": ["fliperos-copperline"]}
     if key in by_name:
         return [X11, by_name[key], stem]
     if key in by_file:
