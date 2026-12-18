@@ -32,7 +32,9 @@ while IFS=$'\t' read -r name version sum when || [[ -n $name ]]; do
   file=${name}_${version}_${arch}.deb
   deb=$cache/$file
   if [[ $(sum_of "$deb") != "$sum" ]]; then
-    if ! curl -fsSL -m 300 -o "$deb.part" "$url/$file"; then
+    # 30 min: o kernel (updates/kernel.list) passa de 85 MB, e em 5 min so chegava
+    # numa conexao acima de ~2,5 Mbit/s.
+    if ! curl -fsSL -m 1800 -o "$deb.part" "$url/$file"; then
       rm -f "$deb.part"
       echo "warning: $name $version could not be downloaded" >&2
       continue

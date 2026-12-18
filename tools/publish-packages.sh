@@ -95,25 +95,8 @@ for recipe in $(bash packaging/build-deb.sh --list | grep -vxFf <(bash packaging
   fi
 done
 
-# O kernel 15 kHz (fliperos-kernel.sh build output/kernel): a imagem e os
-# headers do build de agora, se ja compilados. Cada build e um pacote novo
-# (linux-image-6.18.54-15khz.N), instalado ao lado do anterior.
-kernel_dir=${FLIPEROS_KERNEL_DIR:-output/kernel}
-kernel_build=$(sed -n 's/^KERNEL_BUILD="\(.*\)"/\1/p' fliperos-kernel.sh)
-# Sobe como copia, sem linha na lista: a lista so tem os pacotes das receitas
-# da ISO (o teste confere) e o kernel chega por outro caminho.
-recipe_rows=${#rows[@]}
-for deb in "$kernel_dir"/linux-image-*.deb "$kernel_dir"/linux-headers-*.deb; do
-  [[ -f $deb ]] || continue
-  file=${deb##*/}
-  name=${file%%_*}
-  version=${file#*_}
-  version=${version%_*}
-  # So o build de agora: um .deb esquecido de um build antigo nao vai junto.
-  [[ $version == *-"${kernel_build}"fliperos ]] || continue
-  publish "$name" "$version" "$deb"
-done
-rows=("${rows[@]:0:recipe_rows}")
+# O kernel 15 kHz nao entra aqui: a lista so tem os pacotes das receitas da ISO (o
+# teste confere). Ele tem a sua, a updates/kernel.list (tools/publish-kernel.sh).
 
 {
   echo "# Os .deb do repositorio da ISO, no release \"packages\" do GitHub, para os"

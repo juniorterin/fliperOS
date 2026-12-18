@@ -215,6 +215,15 @@ grep -qx 'Package: fliperos-sdl2-kms' /opt/fliperos/repo/Packages 2> /dev/null &
 while IFS= read -r deb; do
   packages+=("$deb")
 done < <(bash "$src/updates/packages-sync.sh" "$src/updates/packages.list")
+# O kernel 15 kHz do build de agora (fliperos-kernel.sh, KERNEL_BUILD), o mesmo da ISO:
+# a imagem e os headers (o DKMS de um driver da NVIDIA compila para ele) da
+# updates/kernel.list (tools/publish-kernel.sh). Cada build e um pacote com nome novo
+# (linux-image-6.18.54-15khz.N), instalado ao lado do que roda: o postinst gera o
+# initrd e o fliperos-limine-update o poe como a entrada do boot, com o anterior de
+# reserva no menu do Limine. Vale no proximo boot.
+while IFS= read -r deb; do
+  packages+=("$deb")
+done < <(bash "$src/updates/packages-sync.sh" "$src/updates/kernel.list")
 # O OpenGL de 32 bits do Wine (os emuladores do Fightcade), onde ha Wine. O
 # Wine em si nao vem mais na imagem (Setup > Games > Extras, config/fliperos-extras).
 dpkg -s wine32:i386 > /dev/null 2>&1 && packages+=(libgl1:i386 libgl1-mesa-dri:i386 libglx-mesa0:i386)

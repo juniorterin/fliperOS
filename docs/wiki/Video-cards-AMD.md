@@ -53,7 +53,33 @@ What the thread says about the newer cards: they have no analog output. 15 kHz c
 - **R9 380 and 380X (GCN 3)** only run on `amdgpu`, and on kernel 6.18 its new display code has no analog output (that came in 6.19). They need `amdgpu.dc=0` on the kernel line (the R9 285 too, same chip). FliperOS loads `amdgpu` with it by itself when it finds one of these cards, from the installation media on, and the installed system also writes it on the kernel line.
 
 ISOs up to 0.19 don't do that on the installation media. With one of them, add it by hand to see the install on the DVI-I (see [Black screen](Black-screen.md#changing-the-kernel-line-by-hand)), or install through the HDMI.
-- **GCN 2, also called 1.1, on `amdgpu`:** GroovyArcade's table says these cards (HD 7790, R7 260, R7 360) don't do interlaced modes on that driver. It wasn't checked with the `amdgpu.dc=0` FliperOS uses. If the picture is lost after switching to `amdgpu`, the [trial](Installed-system.md) goes back to `radeon` by itself.
+- **GCN 2, also called 1.1, on `amdgpu`:** GroovyArcade's table says these cards (HD 7790, R7 260, R7 360) don't do interlaced modes on that driver. On FliperOS that was a bug in the kernel's `amdgpu` code for these chips, fixed by FliperOS's own kernel patch since kernel `6.18.54-15khz.3`: see [Interlaced modes on amdgpu with GCN 2 (CIK)](#interlaced-modes-on-amdgpu-with-gcn-2-cik). If the picture is lost after switching to `amdgpu`, the [trial](Installed-system.md) goes back to `radeon` by itself.
+
+## Interlaced modes on amdgpu with GCN 2 (CIK)
+
+**Symptom.** On a GCN 2 card or APU (the CIK family, display engine DCE 8: Kaveri, Kabini, Mullins, HD 7790, R7 260/260X/360, R9 290/290X/390) running on `amdgpu`, every interlaced mode came out about **twice as tall**: a 640x480 game (Naomi and Atomiswave in Flycast, PlayStation 2, Dreamcast, the CPS-2 Recomp library, the boot at `640x480iS`) showed only the top half of its picture, stretched over the whole tube, with the sides cut. The same games were right on `radeon`. Progressive modes (`320x240`, `384x224` and the other 15 kHz game modes) were never affected.
+
+**Cause.** FliperOS runs `amdgpu` on these cards with `amdgpu.dc=0`, the driver's older display code, which is the one that keeps the analog (VGA, DVI-I) outputs. For DCE 8 that code lives in `drivers/gpu/drm/amd/amdgpu/dce_v8_0.c`, and on kernel 6.18 it has two mistakes in interlaced modes:
+
+1. `dce_v8_0_set_interleave()` writes `LB_DATA_FORMAT__INTERLEAVE_EN__SHIFT` (the number 3) into the `LB_DATA_FORMAT` register instead of `LB_DATA_FORMAT__INTERLEAVE_EN_MASK` (8). The line buffer's interleave, which splits each frame into its two fields, never turns on, and bits 0-1 (`PIXEL_DEPTH`) get set instead. The register reads `0x1003` where it should read `0x1008`.
+2. `dce_v8_0_crtc_do_set_base()` sets the viewport to the height of the mode (480) even in interlaced mode. On CIK the viewport of an interlaced mode has to cover the whole frame, twice that.
+
+The `radeon` driver does both right for the same chips (`dce4_crtc_do_set_base()` doubles `viewport_h` for `CHIP_BONAIRE` and newer, and `radeon_atom_encoder_mode_set()` writes `CIK_INTERLEAVE_EN`), which is why `radeon` was fine. The other generations of the old `amdgpu` code are correct: `dce_v6_0.c` (SI, GCN 1.0, like the R7 240) writes the mask, and `dce_v10_0.c` (Tonga, R9 285/380) sets the field with `REG_SET_FIELD`.
+
+Everything above the registers looked right, which is what made it hard to see: Xorg listed the mode as `640x480i` with the `Interlace` flag, the kernel's CRTC had the interlaced 640x480 mode (vertical total 522) on a 640x480 framebuffer, and `CRTC_INTERLACE_CONTROL` was on.
+
+**Fix.** `patches/kernel-15khz/6.18/11_fliperos_amdgpu_dce8_interlace.patch` writes the mask and doubles the viewport in interlaced mode, as `radeon` does. It is in the FliperOS kernel from `6.18.54-15khz.3` on. Only DCE 8 changes; with `radeon`, or with `amdgpu` on any other generation, nothing is different.
+
+**How it was found and confirmed** (December 2026, a Kaveri APU with its VGA behind a NUTMEG DisplayPort to VGA bridge, on an arcade monitor). With Melty Blood (Naomi, 640x480i) open on `amdgpu`, the registers were read and written live through debugfs (`/sys/kernel/debug/dri/N/amdgpu_regs`, register number times 4 as the byte offset; on DCE 8 `LB_DATA_FORMAT` is `0x1ac0` and `VIEWPORT_SIZE` is `0x1b5d`, CRTC 0 at offset 0):
+
+| `LB_DATA_FORMAT` | `VIEWPORT_SIZE` | On the tube |
+| --- | --- | --- |
+| `0x1003` (as the kernel left it) | 640x480 | Twice as tall: top half only |
+| `0x1003` | 640x960 | Still twice as tall |
+| `0x1008` (interleave on) | 640x480 | The whole picture, squashed into the top half |
+| `0x1008` | 640x960 | Right |
+
+To check another card the same way while a 480i game is open (as root, debugfs mounted): read the two registers; if `LB_DATA_FORMAT` has bit 3 off with `CRTC_INTERLACE_CONTROL` on, the kernel is older than `15khz.3` or the card isn't DCE 8.
 
 ## APUs
 

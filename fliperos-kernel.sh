@@ -20,8 +20,8 @@ KERNEL_SERIES="${KERNEL_VERSION%.*}"
 # nem viam a troca (o patch 10 chegou na 0.20 com a versao da 0.8.1). O
 # KERNEL_PATCHES_SHA256 e o dos patches deste build: o teste falha se eles
 # mudam sem o KERNEL_BUILD subir (tests/test_build.py).
-KERNEL_BUILD="2"
-KERNEL_PATCHES_SHA256="82262372e1e29199f2b4e3fc0dc8c1e764388c8884d88ebad40d89ab78024dba"
+KERNEL_BUILD="3"
+KERNEL_PATCHES_SHA256="0cb66c49865534ded9f7d6a953fb855f0ae2a9219c4a74fb4e7ac9e65459004a"
 LOCALVERSION="-15khz"
 ((KERNEL_BUILD > 1)) && LOCALVERSION="-15khz.$KERNEL_BUILD"
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)

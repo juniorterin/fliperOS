@@ -1,0 +1,24 @@
+Index: linux-6.18/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
+===================================================================
+--- linux-6.18.orig/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
++++ linux-6.18/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
+@@ -1989,6 +1989,10 @@
+ 	       (x << 16) | y);
+ 	viewport_w = crtc->mode.hdisplay;
+ 	viewport_h = (crtc->mode.vdisplay + 1) & ~1;
++	/* As radeon does on CIK (dce4_crtc_do_set_base): in interlaced mode the DCE8
++	 * viewport is the whole frame, both fields (FliperOS). */
++	if (crtc->mode.flags & DRM_MODE_FLAG_INTERLACE)
++		viewport_h *= 2;
+ 	WREG32(mmVIEWPORT_SIZE + amdgpu_crtc->crtc_offset,
+ 	       (viewport_w << 16) | viewport_h);
+ 
+@@ -2019,7 +2023,7 @@
+ 
+ 	if (mode->flags & DRM_MODE_FLAG_INTERLACE)
+ 		WREG32(mmLB_DATA_FORMAT + amdgpu_crtc->crtc_offset,
+-		       LB_DATA_FORMAT__INTERLEAVE_EN__SHIFT);
++		       LB_DATA_FORMAT__INTERLEAVE_EN_MASK);
+ 	else
+ 		WREG32(mmLB_DATA_FORMAT + amdgpu_crtc->crtc_offset, 0);
+ }

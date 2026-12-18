@@ -30,6 +30,7 @@ version-specific.
 | `09_linux_15khz_i915_gen9_interlace.patch` | Interlacing on **Intel Gen9** with `i915.no_ytiled_scanout=1` (the "Intel 15 kHz" boot entry passes this parameter) |
 
 | `10_fliperos_nouveau_analog_low_dotclock.patch` | **FliperOS's own**, not D0023R's: **nouveau** accepts modes under 25 MHz on analog outputs (VGA, DVI-I). `fliperos-setup` confirms each card with a 320x240 grid before using them |
+| `11_fliperos_amdgpu_dce8_interlace.patch` | **FliperOS's own**: interlacing on **amdgpu** with `dc=0` on CIK cards (DCE8: Kaveri, Kabini, R7 260/360, R9 290/390). Upstream `dce_v8_0.c` writes `INTERLEAVE_EN__SHIFT` instead of the mask (no line buffer interleave) and keeps the viewport at one field's height, so a 480i picture came out twice as tall; radeon does both right. Confirmed on a Kaveri through the NUTMEG VGA bridge |
 
 Covers **radeon**, **amdgpu** (DCE and DCN1-3), through 09 **i915 Gen9** and,
 through 10, **nouveau** on analog outputs. NVIDIA cards that fail the grid and

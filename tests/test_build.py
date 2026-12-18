@@ -330,10 +330,14 @@ class KernelTests(unittest.TestCase):
         version = re.search(r'KERNEL_VERSION="([0-9.]+)"', self.SCRIPT).group(1)
         series = '.'.join(version.split('.')[:2])
         patches = sorted(p.name for p in (ROOT / 'patches/kernel-15khz' / series).glob('*.patch'))
-        self.assertEqual([p[:2] for p in patches], ['%02d' % n for n in range(1, 11)])
+        self.assertEqual([p[:2] for p in patches], ['%02d' % n for n in range(1, 12)])
         self.assertIn('09_linux_15khz_i915_gen9_interlace.patch', patches)
         # O 10 e do FliperOS: o nouveau aceita dotclock baixo na saida analogica.
         self.assertIn('10_fliperos_nouveau_analog_low_dotclock.patch', patches)
+        # O 11 tambem: o 480i do amdgpu com dc=0 nas placas CIK (Kaveri, R7 260, R9 290), o
+        # entrelacamento do line buffer (o dce_v8_0 gravava o SHIFT no lugar da mascara) e o
+        # viewport do quadro inteiro, como o radeon faz.
+        self.assertIn('11_fliperos_amdgpu_dce8_interlace.patch', patches)
 
     def test_patches_have_unix_line_endings(self):
         for patch in (ROOT / 'patches/kernel-15khz').rglob('*.patch'):
@@ -365,6 +369,25 @@ class KernelTests(unittest.TestCase):
         # Um build novo e outro kernel (linux-image-6.18.54-15khz.N), ao lado do anterior.
         self.assertIn('((KERNEL_BUILD > 1)) && LOCALVERSION="-15khz.$KERNEL_BUILD"', self.SCRIPT)
         self.assertIn('KDEB_PKGVERSION="$KERNEL_VERSION-${KERNEL_BUILD}fliperos"', self.SCRIPT)
+
+    def test_the_update_brings_the_kernel_of_this_build(self):
+        # Quem so atualiza pela rede chega ao mesmo kernel da ISO (o patch 11 do 480i no
+        # amdgpu foi o primeiro a ir por update): a updates/kernel.list
+        # (tools/publish-kernel.sh) tem a imagem e os headers do KERNEL_BUILD de agora.
+        version = re.search(r'KERNEL_VERSION="([0-9.]+)"', self.SCRIPT).group(1)
+        build = re.search(r'KERNEL_BUILD="(\d+)"', self.SCRIPT).group(1)
+        rows = [line.split('\t') for line in (ROOT / 'updates/kernel.list').read_text().splitlines()
+                if line and not line.startswith('#')]
+        self.assertEqual(sorted(r[0] for r in rows), ['linux-headers-%s-15khz.%s' % (version, build),
+                                                      'linux-image-%s-15khz.%s' % (version, build)])
+        for name, pkg_version, sum_, when in rows:
+            self.assertEqual(pkg_version, '%s-%sfliperos' % (version, build), name)
+            self.assertRegex(sum_, r'^[0-9a-f]{64}$')
+            self.assertEqual(when, 'always', name)
+        update = (ROOT / 'tools/cabinet-update.sh').read_text()
+        self.assertIn('done < <(bash "$src/updates/packages-sync.sh" "$src/updates/kernel.list")', update)
+        publish = (ROOT / 'tools/publish-kernel.sh').read_text()
+        self.assertIn('[[ $version == *-"${build}"fliperos ]] || continue', publish)
 
     def test_build_always_installs_the_15khz_kernel(self):
         self.assertIn('install_15khz_kernel', MKISO)

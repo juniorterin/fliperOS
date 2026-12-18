@@ -1,0 +1,6 @@
+# O kernel 15 kHz da ISO, no release "packages" do GitHub, para os gabinetes
+# atualizados pela rede (updates/packages-sync.sh): a imagem e os headers.
+# NOME<TAB>VERSAO<TAB>SHA256<TAB>QUANDO
+# Nao edite a mao: tools/publish-kernel.sh a refaz.
+linux-image-6.18.54-15khz.3	6.18.54-3fliperos	387d6c7a7ecc37a605368b7a6bdf9f040ba4e017c53d10ea0474c0465c1ef2e3	always
+linux-headers-6.18.54-15khz.3	6.18.54-3fliperos	c26a8db1e48f4a2e0bd1385f12936887783d747e8f49a358204d1b81e6639fd7	always
