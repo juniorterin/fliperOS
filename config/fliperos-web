@@ -7076,18 +7076,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(500, {"error": str(exc)})
 
     def theme_download(self, man):
-        """/api/themes/download?id=: o tema como ID.fliperos-theme.zip, feito na hora pelo pack do fliperos-theme numa
-        pasta temporaria que some depois do envio. O padrao (fliperos) nao: o pack o recusa, e ele ja vem em todo gabinete."""
+        """/api/themes/download?id=: o tema como ID-VERSAO.fliperos-theme.zip, feito na hora pelo pack do fliperos-theme
+        numa pasta temporaria que some depois do envio. O padrao (fliperos) tambem: e a base de um tema novo (Packages >
+        Themes > Create a theme); quem o usa troca o id, que o instalador recusa."""
         if not man or man.get("error"):
             return self.send(404, {"error": "no such theme"})
         tmp = tempfile.mkdtemp(prefix="fliperos-theme-")
         try:
             mod = theme_module()
             try:
-                out, _ = mod.pack(man["path"], tmp)
+                out, _ = mod.pack(man["path"], tmp, reserved=False)
             except mod.Bad as bad:
                 return self.send(400, {"error": bad.text("en")})
-            return self.send_file(out, man["id"] + THEME_SUFFIX)
+            version = re.sub(r"[^A-Za-z0-9._-]+", "", man.get("version") or "")
+            return self.send_file(out, man["id"] + ("-" + version if version else "") + THEME_SUFFIX)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

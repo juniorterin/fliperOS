@@ -219,9 +219,28 @@ function pkThemesPage(page) {
       b.addEventListener("click", fn);
       return b;
     };
-    box.replaceChildren(el("div", { class: "pk-choices" },
-      choice("px-edit", t("pk_th_editor"), t("pk_th_editor_sub"), open("/themesim.html")),
-      choice("g-info", t("pk_th_guide"), t("pk_th_guide_sub"), open("https://github.com/juniorterin/fliperOS/wiki/Themes"))));
+    // A base: os temas que vem com o sistema (o FliperOS, o original, e o Esqueleto, o exemplo explicado), cada um com a
+    // versao, para baixar e mudar (o id novo no theme.json: o do original o instalador recusa).
+    const draw = () => {
+      const bases = ((cg.themes && cg.themes.themes) || []).filter((th) => th.origin === "system" && !th.error)
+        .sort((a, b) => (a.id === "fliperos" ? -1 : b.id === "fliperos" ? 1 : a.name.localeCompare(b.name)));
+      const download = bases.map((th) => {
+        const b = el("button", { type: "button", class: "pk-choice" }, el("span", { class: "pk-ico" }, icon("g-download")),
+          el("span", { class: "pk-txt" }, el("b", {}, t("pk_th_base").replace("%s", th.name)),
+            el("small", {}, t(th.id === "fliperos" ? "pk_th_base_original" : "pk_th_base_example"))));
+        if (th.version) b.append(el("span", { class: "pk-count" }, "v" + th.version));
+        b.addEventListener("click", () => { location.href = "/api/themes/download?id=" + encodeURIComponent(th.id); });
+        return b;
+      });
+      box.replaceChildren(
+        ...(download.length ? [el("p", { class: "pk-q" }, t("pk_th_base_q")), el("div", { class: "pk-choices" }, ...download)] : []),
+        el("p", { class: "pk-q" }, t("pk_th_make_q")),
+        el("div", { class: "pk-choices" },
+          choice("px-edit", t("pk_th_editor"), t("pk_th_editor_sub"), open("/themesim.html")),
+          choice("g-info", t("pk_th_guide"), t("pk_th_guide_sub"), open("https://github.com/juniorterin/fliperOS/wiki/Themes"))));
+    };
+    draw();
+    pkThemesLoad().then(() => { if (cg.route.kind === "themes" && cg.route.page === "create") draw(); }).catch(() => {});
     return;
   }
   if (page === "upload") {
@@ -257,11 +276,9 @@ function pkThemesDraw() {
         pkThemesLoad().then(() => pkThemesDraw()).catch(() => {});
       });
       actions.push(use);
-      if (th.id !== "fliperos") {
-        actions.push(cgIconButton("g-download", t("cg_download") + ": " + th.name, () => {
-          location.href = "/api/themes/download?id=" + encodeURIComponent(th.id);
-        }));
-      }
+      actions.push(cgIconButton("g-download", t("cg_download") + ": " + th.name, () => {
+        location.href = "/api/themes/download?id=" + encodeURIComponent(th.id);
+      }));
     }
     if (th.origin !== "system") {
       actions.push(cgIconButton("px-remove", t("th_delete").replace("%s", th.name), async () => {

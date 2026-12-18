@@ -954,10 +954,12 @@ def copy(theme_id, new_id, name=None):
     return read_folder(dest, reserved=True)
 
 
-def pack(folder, out=None):
+def pack(folder, out=None, reserved=True):
     """O ID.fliperos-theme.zip de uma pasta de tema: theme.json na raiz, os
-    arquivos em ordem, nada oculto."""
-    man = read_folder(folder, reserved=True)
+    arquivos em ordem, nada oculto. reserved=False: o tema padrao tambem (o
+    painel o da para baixar, como base de um tema novo; instalado, ele e
+    recusado pelo id, e quem o usa de base troca o id)."""
+    man = read_folder(folder, reserved=reserved)
     out = out or os.path.join(os.getcwd(), man["id"] + SUFFIX)
     if os.path.isdir(out):
         out = os.path.join(out, man["id"] + SUFFIX)
@@ -987,7 +989,8 @@ def pack(folder, out=None):
             with open(full, "rb") as src, zf.open(info, "w") as dst:
                 shutil.copyfileobj(src, dst, CHUNK)
     os.replace(tmp, out)
-    Package(out).close()        # o zip feito passa no instalador
+    if reserved:
+        Package(out).close()    # o zip feito passa no instalador
     return out, man
 
 

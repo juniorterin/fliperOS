@@ -14200,7 +14200,7 @@ console.log(JSON.stringify(names.map((n) => [cgShortZip(n, false), cgShortZip(n,
         self.assertEqual(ptext.count('pk_root:'), 2)
         web = (ROOT / 'config/fliperos-web').read_text()
         self.assertIn('"/api/themes/download"', web)
-        self.assertIn('out, _ = mod.pack(man["path"], tmp)', web)
+        self.assertIn('out, _ = mod.pack(man["path"], tmp, reserved=False)', web)
         self.assertNotIn('accept: ".zip"', js)                                 # o seletor deixa escolher as partes (.001...)
         text = (ROOT / 'config/web/setup-text.js').read_text()
         for key in ('cg_parts_missing', 'cg_parts_sizes', 'cg_joining', 'cg_parts_bad'):
@@ -39048,6 +39048,53 @@ class FesoundTests(unittest.TestCase):
         self.assertIn('def play(self, event):', gui)
         tty1 = (ROOT / 'config/fliperos-tty1').read_text()
         self.assertRegex(tty1, r'menu_sound open\n\s+"\$BIN/fliperos-session" \$\{name:\+"\$name"\}\n\s+menu_sound close')
+
+
+class BundledThemeVersionTests(unittest.TestCase):
+    """Os temas que vem com o sistema (fliperos-setup/gui/themes) tem uma versao a cada mudanca: o painel os da para
+    baixar como base de um tema novo (Packages > Themes > Create a theme), e a versao diz a quem baixou que ha outro.
+    tests/theme-versions.json guarda a marca dos arquivos de cada versao; mudar um tema e manter a versao falha aqui."""
+
+    RECORD = ROOT / 'tests/theme-versions.json'
+    TEXT = {'.html', '.css', '.js', '.json', '.md', '.txt', '.svg', '.xml'}
+
+    def digest(self, folder):
+        """A marca dos arquivos do tema: o theme.json sem a versao, e os de texto com o fim de linha do Linux (o
+        checkout do Windows nao muda a marca)."""
+        h = hashlib.sha256()
+        for top, dirs, names in os.walk(folder):
+            dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d != '__pycache__')
+            for n in sorted(names):
+                if n.startswith('.'):
+                    continue
+                full = os.path.join(top, n)
+                rel = os.path.relpath(full, folder).replace(os.sep, '/')
+                data = Path(full).read_bytes()
+                if rel == 'theme.json':
+                    man = json.loads(data.decode('utf-8-sig'))
+                    man.pop('version', None)
+                    data = json.dumps(man, sort_keys=True).encode()
+                elif os.path.splitext(n)[1].lower() in self.TEXT:
+                    data = data.replace(b'\r\n', b'\n')
+                h.update(rel.encode() + b'\0' + hashlib.sha256(data).digest())
+        return h.hexdigest()
+
+    def test_a_changed_theme_has_a_new_version(self):
+        record = json.loads(self.RECORD.read_text())
+        themes = sorted(p.parent for p in (ROOT / 'fliperos-setup/gui/themes').glob('*/theme.json'))
+        self.assertTrue(themes)
+        for folder in themes:
+            man = json.loads((folder / 'theme.json').read_text(encoding='utf-8-sig'))
+            tid, version, got = man['id'], str(man.get('version', '')), self.digest(folder)
+            self.assertTrue(version, '%s: theme.json has no version' % tid)
+            known = record.get(tid, {})
+            if known.get(version) == got:
+                continue
+            if version in known:
+                self.fail('The %s theme changed but kept version %s: raise "version" in %s/theme.json and add the new version '
+                          'with the digest %s to tests/theme-versions.json.' % (tid, version, folder.name, got))
+            self.fail('Version %s of the %s theme is not in tests/theme-versions.json: add "%s": "%s" under "%s".'
+                      % (version, tid, version, got, tid))
 
 
 class RomPackTests(unittest.TestCase):

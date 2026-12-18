@@ -1,0 +1,9 @@
+{
+  "_about": "The digest of each version of the themes that come with the system (fliperos-setup/gui/themes). A change to a theme raises its version in theme.json and adds the new version here (BundledThemeVersionTests in tests/test_build.py prints the digest).",
+  "esqueleto": {
+    "2.0": "0b1e0829f9db3b6d3aa82b75db307bc913c16a1b22d06077a8be3d27f1b33769"
+  },
+  "fliperos": {
+    "1.0": "73372098e227a1c71e66c238c710bfa8a6acb78ee86401ba967bd30d103e681c"
+  }
+}
