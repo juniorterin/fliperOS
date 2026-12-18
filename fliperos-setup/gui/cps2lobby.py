@@ -30,7 +30,7 @@ import urllib.request
 import felink
 
 PAGE = "cps2recomp"
-GROUP = "OUTSIDE FLIPEROS"
+GROUP = "OUTSIDE FliperOS"
 SERVICE = os.environ.get("FLIPEROS_CPS2_SERVICE", "https://cps2recomp-online.tmcleroy.workers.dev")
 EVERY = 5.0
 AHEAD = 3
@@ -204,7 +204,7 @@ class Lobby:
 
 
 def rows(players, opened=True):
-    """As linhas do grupo OUTSIDE FLIPEROS no lobby de um jogo (mmdata.lobby_rows)."""
+    """As linhas do grupo OUTSIDE FliperOS no lobby de um jogo (mmdata.lobby_rows)."""
     if not players:
         return []
     out = [{"kind": "group", "name": GROUP, "count": len(players), "open": opened}]

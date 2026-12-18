@@ -110,7 +110,7 @@ class LobbyTests(unittest.TestCase):
     def test_the_rows_and_the_join_arguments(self):
         players = self.lobby.players("cps2recomp:sfa3u")
         rows = cps2lobby.rows(players)
-        self.assertEqual((rows[0]["kind"], rows[0]["name"], rows[0]["count"]), ("group", "OUTSIDE FLIPEROS", 3))
+        self.assertEqual((rows[0]["kind"], rows[0]["name"], rows[0]["count"]), ("group", "OUTSIDE FliperOS", 3))
         self.assertEqual([r["player"]["nick"] for r in rows[1:]], ["BIGBLUE", "KIWI", "OTTER"])
         self.assertTrue(rows[-1]["last"])
         self.assertEqual(cps2lobby.rows(players, opened=False)[1:], [])
@@ -190,7 +190,7 @@ class MatchmakerTests(unittest.TestCase):
 
     def test_join_match_opens_the_game_joining_by_the_code(self):
         mm = self.lobby([self.shots.outside_player("KIWI_BR", "ok", "AB12CD")])
-        self.assertEqual([r["name"] for r in mm.mm_rows if r["kind"] == "group"][-1], "OUTSIDE FLIPEROS")
+        self.assertEqual([r["name"] for r in mm.mm_rows if r["kind"] == "group"][-1], "OUTSIDE FliperOS")
         played = []
         mm.run_outside = lambda argv, should_stop=None: played.append(argv)
         self.to(mm, "KIWI_BR")

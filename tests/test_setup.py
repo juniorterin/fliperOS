@@ -16584,7 +16584,8 @@ class BatoceraTests(Base):
                 if l.strip() and not l.startswith("#")]
         self.assertGreater(len(rows), 90)
         self.assertEqual(len({r[0] for r in rows}), len(rows))
-        fixed = {"mame", "ps1", "ps2", "dolphin", "dreamcast", "naomi", "naomi2", "atomiswave", "model2", "model3", "openbor"}
+        fixed = {"mame", "ps1", "ps2", "dolphin", "dreamcast", "naomi", "naomi2", "atomiswave", "model2", "model3", "openbor",
+                 "psp", "fbneo"}
         for r in rows:
             self.assertEqual(len(r), 5, r)
             for choice in [r[3]] + [c for c in r[4].split(",") if c]:
