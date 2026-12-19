@@ -24,7 +24,10 @@ A party that opens is a notice ("favourite") to every player that has its
 game among its favourites (hub.clean_favourites, at most 200), or is playing
 that same game on its own (the frontend's radar), and could come:
 not the host, not in a party, not knocking, not playing. A host that hides
-its game (SHOW MY GAME off) sends none.
+its game (SHOW MY GAME off) sends none. When it can no longer take them
+(the host left, it is full, the game started with no late joining), the
+ones told hear "over" and their notice goes away: a notice that stays on
+screen after the party ended sends who holds START to THE PARTY IS OVER.
 
 The frontend's sonar (favourites sent with "wide") hears of more while few
 are online: up to WIDE_ALL players, a party in any game ("scope": "all");
@@ -66,6 +69,7 @@ class Party:
         self.knocks = {}                         # id -> player, waiting for the host's answer
         self.ft = ft                             # first to N (the cabinets' versus scoreboard), or None
         self.invited = set()                     # ids the host called (JOIN in the lobby): they come in, no knock
+        self.told = set()                        # ids that got its notice (favourite or invite): "over" at the end
 
     def addr(self, n):
         return "%s.%d.%d" % (NET, self.net, n)
@@ -157,6 +161,18 @@ class Parties:
                 out.append((p, note))
             elif scope is not None and getattr(p, "wide", False):
                 out.append((p, dict(note, scope=scope)))
+        party.told.update(p.id for p, _ in out)
+        return out
+
+    def over(self, party):
+        """The party takes no one else now: who got its notice and is still
+        online hears "over" (its notice goes away). [(player, message)]."""
+        out = []
+        for pid in sorted(party.told):
+            p = self.hub.players.get(pid)
+            if p is not None and pid not in party.members:
+                out.append((p, {"t": "party", "op": "over", "party": party.id}))
+        party.told.clear()
         return out
 
     def scope(self):
@@ -188,6 +204,7 @@ class Parties:
         if not self.alone_in(target, party.game) or self.party_of(target) is not None or target.id in self.knocking:
             return "busy"
         party.invited.add(target.id)
+        party.told.add(target.id)
         note = {"t": "party", "op": "invite", "party": party.id, "game": party.game, "emu": party.emu,
                 "host": host.public(), "places": party.places(), "max": party.max, "approve": False,
                 "ft": party.ft}
@@ -245,6 +262,8 @@ class Parties:
                                "members": [party.peer(p) for p in others]}))
         for other in others:
             notes.append((other, {"t": "party", "op": "member", "party": party.id, "peer": party.peer(player)}))
+        if len(party.members) >= party.max:
+            notes += self.over(party)
         return notes
 
     def answer(self, host, who, ok):
@@ -296,6 +315,7 @@ class Parties:
                 self._clear(other)
                 if other is not player:
                     notes.append((other, {"t": "party", "op": "closed", "party": party.id}))
+            notes += self.over(party)
             del self.by_id[party.id]
             self.events("close", party)
         else:
@@ -318,13 +338,14 @@ class Parties:
         return notes + [(host, {"t": "party", "op": "closed", "party": party.id})]
 
     def lock(self, player, is_open):
-        """The host says whether the party still takes new cabinets (a game that started)."""
+        """The host says whether the party still takes new cabinets (a game that
+        started). [(player, message)]: closed, its notices are over."""
         party = self.party_of(player)
         if party is None or party.host is not player:
-            return False
+            return []
         party.open = bool(is_open)
         self._mark(party)
-        return True
+        return [] if party.open else self.over(party)
 
     def may_signal(self, a, b_id):
         """Two members of the same party talk: the tunnel is a mesh (GroovyMAME's

@@ -124,6 +124,8 @@ Server to client:
      "places": "1/4", "max": 4, "approve": false}   (a party opened in one of the player's favourites;
                                                      to a wide player also one outside them, with "scope":
                                                      "all" or "genre", parties.fans)
+    {"t": "party", "op": "over", "party": "p2a"}   (that party's notice is over: the host left, it is full
+                                                   or its game started; parties.over)
     {"t": "party", "op": "error", "code": "gone" | "full" | "closed" | "busy" | "nets" | "bad" | "declined"}
     {"t": "signal", "from": 7, "data": {...}}
     {"t": "probe", "from": 7, "data": {...}}
@@ -627,7 +629,7 @@ class Server:
             await self.notify(self.parties.accept(player, msg.get("party")))
             return
         elif op == "lock":
-            self.parties.lock(player, msg.get("open") is True)
+            await self.notify(self.parties.lock(player, msg.get("open") is True))
             return
         else:
             return

@@ -178,6 +178,31 @@ class PartyRuleTests(unittest.TestCase):
         _, notes = self.parties.open_party(self.a, "mame:sf2ce", "groovymame", 4)
         self.assertFalse([m for _, m in notes if m["op"] == "favourite"])
 
+    def test_who_got_the_notice_hears_over_when_the_party_takes_no_one_else(self):
+        # 2026-12-19: a party of four whose host left after 19 s; the notice
+        # stayed on the sonar and START led to THE PARTY IS OVER.
+        d = player(4)
+        self.hub.join(d)
+        for p in (self.b, self.c, d):
+            p.favourites = clean_favourites(["mame:sf2ce"])
+
+        def over(notes):
+            return sorted(who.id for who, m in notes if m["op"] == "over")
+        # The host leaves: who was told (and is still online) hears it.
+        party, _ = self.parties.open_party(self.a, "mame:sf2ce", "groovymame", 4)
+        self.hub.leave(d)
+        self.assertEqual(over(self.parties.leave(self.a)), [2, 3])
+        # Full: the ones left out hear it, not the members.
+        self.hub.join(d)
+        party, _ = self.parties.open_party(self.a, "mame:sf2ce", "groovymame", 2)
+        _, notes = self.parties.join(self.b, party.id)
+        self.assertEqual(over(notes), [3, 4])
+        self.assertEqual(over(self.parties.leave(self.a)), [])          # (told once)
+        # The game started with no late joining: over; still open: nothing.
+        party, _ = self.parties.open_party(self.a, "mame:sf2ce", "groovymame", 4)
+        self.assertEqual(over(self.parties.lock(self.a, True)), [])
+        self.assertEqual(over(self.parties.lock(self.a, False)), [2, 3, 4])
+
     def test_the_sonar_hears_of_more_parties_while_few_are_online(self):
         # The sonar (favourites sent with "wide"): up to 10 online, a party in
         # any game ("all"); up to 29, "genre" (the cabinet checks the genre);

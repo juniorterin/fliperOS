@@ -2250,6 +2250,24 @@ class ProgramTests(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(run, feradar.STATUS)))
 
     def test_the_sonar_answers_the_ping_of_who_sees_it_in_the_lobby(self):
+    def test_the_radar_drops_the_notice_of_a_party_that_is_over(self):
+        # O host saiu (ou encheu, ou o jogo comecou): o "over" do servidor tira
+        # o aviso da tela e da fila. Ficando, START segurado so dava THE PARTY IS OVER.
+        run, feradar, onlinebar = self.radar_env()
+        online = self.shots.FakeOnline()
+        radar = feradar.Radar("FLIPEROS", make_online=lambda nick: online, clock=lambda: 100.0)
+        radar.tick()
+        note = {"t": "party", "op": "favourite", "party": "p1", "game": "mame:sf2ce",
+                "host": {"nick": "MANGO", "tag": "a7k2"}, "places": "1/4", "max": 4}
+        online.inbox = [note, dict(note, party="p2"), dict(note, party="p3")]
+        radar.tick()
+        self.assertEqual(radar.notice["msg"]["party"], "p1")
+        online.inbox = [{"t": "party", "op": "over", "party": "p2"}, {"t": "party", "op": "over", "party": "p1"}]
+        radar.tick()
+        self.assertEqual(radar.notice["msg"]["party"], "p3")
+        self.assertEqual(radar.queue, [])
+        radar.stop()
+
         # Jogando sozinho com o SONAR, o lobby de quem esta no Matchmaker mede o
         # ping ate aqui: o medidor (feping) abre no primeiro pedido, responde
         # pelo Online do radar e fecha com ele.

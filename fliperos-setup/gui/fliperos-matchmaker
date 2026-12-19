@@ -2203,6 +2203,17 @@ class Matchmaker(fefront.Frontend):
             return
         self.fav_notices.append((m, now))
 
+    def on_party_over(self, pid):
+        """A party do aviso nao recebe mais ninguem (o host saiu, encheu, o jogo
+        comecou): o aviso sai da tela e da fila, em vez de levar a THE PARTY IS OVER."""
+        if self.fav_notice is not None and self.fav_notice["msg"].get("party") == pid:
+            self.fav_notice = None
+        self.fav_notices = [(n, at) for n, at in self.fav_notices if n.get("party") != pid]
+        solo = self.solo
+        if solo is not None and (solo.get("notice") or {}).get("msg", {}).get("party") == pid:
+            solo["notice"] = None               # (o da OSD, no jogo da espera: a espera volta)
+            self.ob.write_state(self.solo_state(since=solo["since"]))
+
     def notice_place(self):
         """Onde o aviso pode aparecer: o inicio e o lobby, sem nada aberto por cima e fora de uma party."""
         return (self.screen in NOTICE_SCREENS and not self.overlay and self.card is None
@@ -3535,6 +3546,8 @@ class Matchmaker(fefront.Frontend):
             elif op == "favourite":
                 self.on_favourite(m, now)
             elif self.party is not None:
+            elif op == "over":
+                self.on_party_over(m.get("party"))
                 self.party.handle(m)
 
     def join_when_online(self):

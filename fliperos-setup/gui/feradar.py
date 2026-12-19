@@ -166,6 +166,8 @@ class Radar:
         for m in self.online.take():
             if m.get("t") == "party" and m.get("op") in ("favourite", "invite"):
                 self.add_notice(m, now)
+            elif m.get("t") == "party" and m.get("op") == "over":
+                self.drop_notice(m.get("party"))
             elif m.get("t") == "probe":
                 self.answer_probe(m)
         if self.notice is not None and now - self.notice["since"] >= NOTICE_TIME and not self.notice["fill"]:
@@ -297,6 +299,14 @@ class Radar:
             self.queue.insert(0, (m, now))
             return
         self.queue.append((m, now))
+
+    def drop_notice(self, pid):
+        """A party do aviso acabou ou encheu (o "over" do servidor): o aviso sai
+        da tela e da fila. Ficando, START segurado abria o Matchmaker so para
+        dizer THE PARTY IS OVER."""
+        if self.notice is not None and self.notice["msg"].get("party") == pid:
+            self.notice = None
+        self.queue = [(n, at) for n, at in self.queue if n.get("party") != pid]
 
     def send_presence(self):
         self.online.presence(state="playing" if self.game else "idle", game=self.game, radar=True, show=self.show)
