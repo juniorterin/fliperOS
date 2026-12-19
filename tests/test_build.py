@@ -9851,7 +9851,9 @@ class FrontendDataTests(unittest.TestCase):
         account = tmp / 'account'
         calls = tmp / 'calls'
         fake = tmp / 'Skyscraper'
-        fake.write_text('#!/bin/sh\necho "$*" >> %s\n' % calls)
+        # Anota cada chamada e o config.ini do -c (onde vai a conta).
+        fake.write_text('#!/bin/sh\necho "$*" >> %s\nprev=\nfor a; do\n'
+                        '  [ "$prev" = -c ] && cat "$a" >> %s.cfg\n  prev=$a\ndone\n' % (calls, calls))
         fake.chmod(0o755)
         dolphin = {'key': 'dolphin', 'folder': str(roms), 'platform': 'gc', 'name': 'Dolphin', 'arcade': False,
                    'extensions': ['.iso'], 'args': '', 'exe': ''}
@@ -9885,7 +9887,7 @@ class FrontendDataTests(unittest.TestCase):
             h.skyscrape()                          # sem conta: anonimo, e o fake nao traz nada
             first = calls.read_text().splitlines()
             self.assertEqual(len(first), 2)
-            self.assertFalse(any(' -u ' in c for c in first))
+            self.assertFalse(any(' -u ' in c or ' -c ' in c for c in first))
             wiicall, = [c for c in first if '-p wii ' in c]
             self.assertIn('-d %s' % (tmp / '.skyscraper/cache/gc'), wiicall)
             # Os dois "desconhecidos" por SKY_MISS_DAYS; com a conta, voltam ja e vao com ela.
@@ -9896,7 +9898,13 @@ class FrontendDataTests(unittest.TestCase):
             h.skyscrape()
             again = calls.read_text().splitlines()[2:]
             self.assertEqual(len(again), 2)
-            self.assertTrue(all(c.split(' -u ')[1].startswith('eu:s3nh@!') for c in again))
+            # A conta num config.ini temporario (-c), nunca na linha de
+            # comando (o ps a mostra a todos), apagado depois.
+            self.assertFalse(any('s3nh' in c or ' -u ' in c for c in again))
+            configs = [c.split(' -c ')[1].split()[0] for c in again]
+            self.assertFalse(any(os.path.exists(p) for p in configs))
+            self.assertEqual(Path(str(calls) + '.cfg').read_text().count('[screenscraper]\nuserCreds="eu:s3nh@!"\n'),
+                             2)
             self.assertEqual(h.state['sky_user'], 'eu')
         finally:
             feharvest.SKYSCRAPER, feharvest.SKY_PEAS, feharvest.SKY_ACCOUNT = old

@@ -3228,17 +3228,24 @@ screen_cheevos() {
 # screen_scraper_scrape: as pastas com jogos, o que buscar e a raspagem, com
 # o site escolhido em Scraper provider.
 screen_scraper_scrape() {
-  local found=() entries=() line key dir platform count choice targets=() source creds="" media t
+  local found=() entries=() line key dir platform count choice targets=() source media t
   local clones=0 pending=() rc name
   local -a options
+  # Rodando em segundo plano (a pessoa saiu da tela antes): de volta ao
+  # andamento.
+  if job_running site; then
+    screen_scraper_site_watch
+    return 0
+  fi
   source=$(scraper_source_saved)
   name=$(scraper_source_field "$source" 2)
   if [[ $source != progettosnaps ]] && ! have "$SKYSCRAPER"; then
     ui_msg "Scraper" "Skyscraper is not installed."
     return 0
   fi
-  # Um trabalho interrompido (desligou, fechou o Setup): retoma de onde
-  # parou, com as mesmas escolhas. ESC volta sem perder o trabalho.
+  # Um trabalho interrompido (desligou, fechou o Setup, a cota do dia):
+  # retoma de onde parou, com as mesmas escolhas e a conta guardada agora.
+  # ESC volta sem perder o trabalho.
   mapfile -t pending < <(scraper_job_pending)
   if ((${#pending[@]})); then
     entries=()
@@ -3248,8 +3255,8 @@ screen_scraper_scrape() {
       "A scrape was interrupted. Systems left: ${entries[*]}" "" \
       "Resume where it stopped? The games already fetched are kept." || rc=$?
     if ((rc == 0)); then
-      IFS='|' read -r source media clones creds <<< "$(scraper_job_options)"
-      scraper_scrape_targets "$source" "$media" "$creds" "$clones" "${pending[@]}"
+      IFS='|' read -r source _ <<< "$(scraper_job_options)"
+      scraper_scrape_targets "$source" 0
       return 0
     fi
     ((rc == 1)) || return 0
@@ -3288,7 +3295,6 @@ screen_scraper_scrape() {
     screen_scraper_snaps "${targets[@]}"
     return 0
   fi
-  creds=$(scraper_account "$source") || creds=""
   # Os tipos de midia a buscar, de marcar; a escolha fica para a proxima vez.
   mapfile -t options < <(scraper_media_options)
   media=$(ui_checklist "Scraper: Media" "Mark what to fetch. Each type goes to its folder in ~/media." \
@@ -3302,7 +3308,7 @@ screen_scraper_scrape() {
       break
     fi
   done
-  scraper_scrape_targets "$source" "$media" "$creds" "$clones" "${targets[@]}"
+  scraper_scrape_targets "$source" "$clones" "${targets[@]}"
 }
 
 # screen_scraper_snaps ALVO...: o progetto-SNAPS so tem capturas de jogos de
@@ -3327,35 +3333,56 @@ screen_scraper_snaps() {
       break
     fi
   done
-  scraper_scrape_targets progettosnaps snap "" "$clones" "${arcade[@]}"
+  scraper_scrape_targets progettosnaps "$clones" "${arcade[@]}"
 }
 
-# scraper_scrape_targets FONTE MIDIA CREDENCIAIS CLONES ALVO... anota o
-# trabalho e raspa pasta por pasta. Uma que falha nao para as outras e fica
-# pendente para o "Resume".
+# scraper_scrape_targets FONTE CLONES ALVO... a raspagem com o site em
+# segundo plano (fliperos-setup --scraper site, o mesmo do painel web, num
+# job_start): pasta por pasta, uma que falha fica pendente para o "Resume",
+# e a cota do dia acabando para todas de uma vez (lib/scraper.sh
+# scraper_scrape_all). A fonte, a midia e a conta sao as guardadas. Sem
+# ALVO: retoma o trabalho interrompido.
 scraper_scrape_targets() {
-  local source=$1 media=$2 creds=$3 clones=$4 t key dir platform count failed=() labels=() label
-  shift 4
-  scraper_job_start "$source" "$media" "$clones" "$creds" "$@"
-  for t in "$@"; do
-    IFS='|' read -r key dir platform count <<< "$t"
-    if run_with_progress "Scraping $platform" "$key ($count files)" \
-      scraper_run "$key" "$dir" "$platform" "$source" "$media" "$creds" "$clones"; then
-      scraper_job_done "$key"
-      label=$(scraper_format_label "$(scraper_target "$key")")
-      [[ " ${labels[*]} " == *" $label "* ]] || labels+=("$label")
-    else
-      failed+=("$key")
-    fi
-  done
-  if ((${#failed[@]})); then
-    ui_msg "Scraper" "Not finished: ${failed[*]}" "" \
+  local source=$1 clones=$2 t
+  local -a args=(--scraper site)
+  shift 2
+  if (($# == 0)); then
+    args=(--scraper resume)
+  else
+    ((clones)) && args+=(--clones)
+    for t in "$@"; do args+=("${t%%|*}"); done
+  fi
+  if ! job_start site "$SETUP_DIR/fliperos-setup" "${args[@]}"; then
+    ui_msg "Scraper" "$(ui_bad "The scraper did not start.")" "Details in $FLIPEROS_LOG."
+    return 0
+  fi
+  screen_scraper_site_watch "$(scraper_source_field "$source" 2)"
+}
+
+# screen_scraper_site_watch [NOME DO SITE]: o andamento da raspagem com o
+# site; uma tecla volta ao menu e ela continua. Quando termina com a tela
+# aberta, o resultado: o motivo de o site ter parado (uma vez so, para todas
+# as pastas), as que ficaram para o Resume, ou pronto.
+screen_scraper_site_watch() {
+  local name=${1:-$(scraper_source_field "$(scraper_source_saved)" 2)} events="$JOBS_DIR/site.events"
+  local rc=0 failed stopped
+  screen_job_watch site "Scraper" "Scraping with $name" || rc=$?
+  ((rc == 1)) && return 0
+  failed=$(sed -n 's/^failed=//p' "$events" 2> /dev/null | tail -n 1)
+  stopped=$(sed -n 's/^stopped=//p' "$events" 2> /dev/null | tail -n 1)
+  if [[ -n $stopped ]]; then
+    ui_msg "Scraper" "$(ui_bad "$stopped.")" "" "Left for later: $failed" \
+      "Setup > Games > Scraper offers to resume; the games already fetched are kept."
+  elif [[ -n $failed ]]; then
+    ui_msg "Scraper" "Not finished: $failed" "" \
       "Open Setup > Games > Scraper again to resume (the games already fetched are kept)." \
       "Details in $FLIPEROS_LOG."
+  elif ((rc == 2)); then
+    ui_msg "Scraper" "$(ui_bad "The scraper stopped: $PROGRESS_FAIL_MSG")" "Details in $FLIPEROS_LOG."
   else
-    label=$(printf '%s, ' "${labels[@]}")
-    ui_msg "Scraper" "Done. Game lists updated for: ${label%, }."
+    ui_msg "Scraper" "Done. The game lists and the art in ~/media are up to date."
   fi
+  return 0
 }
 
 # ── AttractPlus ROM List ─────────────────────────────────────────

@@ -7,4 +7,4 @@ Condicoes: Tubo (320x240), Tubo em pe (240x320), TV 720p / 4K (426x240), TV 1080
 - [Frontend](frontend.md): 44 estados
 - [Matchmaker](matchmaker.md): 89 estados
 - [Setup: demonstracoes](setup.md): 72 estados
-- [Setup: telas de verdade](setup-real.md): 320 estados
+- [Setup: telas de verdade](setup-real.md): 322 estados

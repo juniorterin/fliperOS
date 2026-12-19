@@ -1055,8 +1055,12 @@ scraper_account_missing() {
 # O Skyscraper so grava o cache no fim de cada execucao: um desligamento no
 # meio perdia tudo. Os jogos vao em lotes (SCRAPER_CHUNK por execucao, com
 # --includefrom), e o trabalho fica anotado em SCRAPER_JOB_DIR:
-#   options        "fonte|midia|clones|usuario:senha" (so o root le; midia e
-#                  a lista de tipos, ou 0/1 = videos num trabalho antigo)
+#   options        "fonte|midia|clones" (midia e a lista de tipos, ou 0/1 =
+#                  videos num trabalho antigo). A conta nao vai junto: a
+#                  retomada usa a guardada agora (scraper_account). Um
+#                  trabalho comecado sem conta retomava anonimo depois de a
+#                  pessoa guardar a dela, e a cota anonima do ScreenScraper
+#                  acabava em todas as pastas.
 #   pending        as pastas que faltam, uma linha do scraper_detect cada
 #   done.<pasta>   os arquivos da pasta atual que ja estao no cache
 # O Setup > Games > Scraper oferece retomar enquanto houver pasta pendente.
@@ -1068,15 +1072,36 @@ SCRAPER_CHUNK=${SCRAPER_CHUNK:-20}
 SCRAPER_STAGE=${SCRAPER_STAGE:-/home/fliperos/.cache/fliperos-scraper}
 GROOVYMAME=${GROOVYMAME:-groovymame}
 
-# scraper_job_start FONTE MIDIA CLONES CREDENCIAIS ALVO... anota um trabalho.
+# A conta vai ao Skyscraper num config.ini temporario (-c), so do usuario,
+# e nao no -u: a linha de comando aparece no ps para todo mundo, senha
+# junto. O temporario e o config.ini da pessoa com a secao do site no fim
+# (userCreds; a secao do modulo vale mais que o resto do arquivo).
+SKYSCRAPER_CONFIG=${SKYSCRAPER_CONFIG:-/home/fliperos/.skyscraper/config.ini}
+
+# scraper_creds_config FONTE CREDENCIAIS imprime o config.ini temporario
+# (quem chama apaga). Status 1 se nao deu para criar.
+scraper_creds_config() {
+  local source=$1 creds=$2 file value
+  file=$(umask 077 && mktemp /tmp/fliperos-skyscraper.XXXXXX) || return 1
+  value=${creds//\\/\\\\}
+  value=${value//\"/\\\"}
+  {
+    [[ -f $SKYSCRAPER_CONFIG ]] && cat "$SKYSCRAPER_CONFIG"
+    printf '\n[%s]\nuserCreds="%s"\n' "$source" "$value"
+  } > "$file"
+  chown "$FLIPEROS_USER:" "$file" 2> /dev/null
+  printf '%s\n' "$file"
+}
+
+# scraper_job_start FONTE MIDIA CLONES ALVO... anota um trabalho.
 scraper_job_start() {
-  local source=$1 videos=$2 clones=$3 creds=$4
-  shift 4
+  local source=$1 videos=$2 clones=$3
+  shift 3
   rm -rf "$SCRAPER_JOB_DIR"
   mkdir -p "$SCRAPER_JOB_DIR" && chmod 700 "$SCRAPER_JOB_DIR" || return 1
   (
     umask 077
-    printf '%s|%s|%s|%s\n' "$source" "$videos" "$clones" "$creds" > "$SCRAPER_JOB_DIR/options"
+    printf '%s|%s|%s\n' "$source" "$videos" "$clones" > "$SCRAPER_JOB_DIR/options"
   )
   printf '%s\n' "$@" > "$SCRAPER_JOB_DIR/pending"
 }
@@ -1247,7 +1272,7 @@ scraper_files() {
 # buscar de novo os jogos que ja estao no cache.
 scraper_run() {
   local key=$1 dir=$2 platform=$3 source=$4 media creds=${6:-} clones=${7:-0} refresh=0
-  local flags format name exe cmd args gen input done_file chunk farm list="" files=() todo=() i n from to
+  local flags format name exe cmd args gen input done_file chunk config farm list="" files=() todo=() i n from to
   local exts f p gather=() parts=()
   if [[ $source == progettosnaps ]]; then
     scraper_snaps_run "$key" "$dir" "$platform" "$clones"
@@ -1313,6 +1338,10 @@ scraper_run() {
   # como o usuario.
   chunk=$(mktemp /tmp/fliperos-scraper.XXXXXX) || { ev_fail "No space for the scraper"; return 1; }
   chmod 644 "$chunk"
+  config=""
+  if [[ -n $creds ]]; then
+    config=$(scraper_creds_config "$source" "$creds") || { rm -f "$chunk"; ev_fail "No space for the scraper"; return 1; }
+  fi
   n=${#todo[@]}
   for ((i = 0; i < n; i += SCRAPER_CHUNK)); do
     from=$((5 + 75 * i / n))
@@ -1328,18 +1357,18 @@ scraper_run() {
       done > "$chunk"
       gather=("$SKYSCRAPER" "${args[@]}" -s "$source" --includefrom "$chunk")
       [[ $p != "$platform" ]] && gather+=(-p "$p" -d "$SKYSCRAPER_CACHE/$platform")
-      [[ -n $creds ]] && gather+=(-u "$creds")
+      [[ -n $config ]] && gather+=(-c "$config")
       ((refresh)) && gather+=(--refresh)
       SCRAPER_STOP=""
       if ! scraper_stream "$from" "$to" runuser -u "$FLIPEROS_USER" -- "${gather[@]}"; then
-        rm -f "$chunk"
+        rm -f "$chunk" ${config:+"$config"}
         ev_fail "${SCRAPER_STOP:-Skyscraper could not fetch the $p data}"
         return 1
       fi
     done
     printf '%s\n' "${todo[@]:i:SCRAPER_CHUNK}" >> "$done_file"
   done
-  rm -f "$chunk"
+  rm -f "$chunk" ${config:+"$config"}
   ev_step 85 "Building the $(scraper_format_label "$format") game list"
   gen+=(-a "$(scraper_artwork "$media")")
   if [[ $format == esde ]]; then
@@ -1483,25 +1512,72 @@ scraper_fliperos() {
 # fliperos-setup --scraper (config/fliperos-web, pagina Scraper): o mesmo que
 # Setup > Games > Scraper, pelas mesmas funcoes.
 
+# O scrape automatico (gui/fliperos-scrape --daemon) usa a mesma conta do
+# ScreenScraper: a conta deixa poucas conexoes ao mesmo tempo, e os dois
+# juntos dividiam a cota do dia. Enquanto a raspagem com o site roda, ele
+# para, e volta no fim (tambem se o trabalho for interrompido).
+SCRAPER_AUTO_UNIT=${SCRAPER_AUTO_UNIT:-fliperos-scrape.service}
+SCRAPER_AUTO_PAUSED=0
+SCRAPER_SITE_LOCK=${SCRAPER_SITE_LOCK:-/run/fliperos/scraper-site.lock}
+
+# scraper_auto_pause para o scrape automatico, se estiver rodando.
+scraper_auto_pause() {
+  systemctl is-active --quiet "$SCRAPER_AUTO_UNIT" 2> /dev/null || return 0
+  systemctl stop "$SCRAPER_AUTO_UNIT" 2> /dev/null || return 0
+  SCRAPER_AUTO_PAUSED=1
+  log_info "Scraper: scrape automatico pausado durante a raspagem com o site"
+}
+
+# scraper_auto_resume volta com o scrape automatico que o pause parou.
+scraper_auto_resume() {
+  ((SCRAPER_AUTO_PAUSED)) || return 0
+  SCRAPER_AUTO_PAUSED=0
+  systemctl start "$SCRAPER_AUTO_UNIT" 2> /dev/null
+  log_info "Scraper: scrape automatico de volta"
+}
+
 # scraper_scrape_all FONTE MIDIA CREDENCIAIS CLONES ALVO... a raspagem com o
 # site, pasta por pasta, sem tela: anota o trabalho (o Resume da tela e do
 # painel), eventos de progresso de cada pasta e, no fim, "failed=CHAVES".
+# Quando o site para de responder para todas (a cota do dia, o login
+# recusado, o site fechado: scraper_stop_reason), as pastas seguintes nem
+# comecam: ficam pendentes para o Resume, e sai tambem "stopped=MOTIVO".
 # Status 1 se alguma pasta nao terminou.
 scraper_scrape_all() {
-  local source=$1 media=$2 creds=$3 clones=$4 t key dir platform count n=0 failed=()
+  local source=$1 media=$2 creds=$3 clones=$4 t key dir platform count n=0 failed=() stopped="" lock
   shift 4
-  scraper_job_start "$source" "$media" "$clones" "$creds" "$@"
+  # Uma raspagem com o site por vez: a da tela (em segundo plano) e a do
+  # painel web anotam o mesmo trabalho.
+  mkdir -p "${SCRAPER_SITE_LOCK%/*}" 2> /dev/null
+  if exec {lock}>> "$SCRAPER_SITE_LOCK" 2> /dev/null && ! flock -n "$lock"; then
+    ev_fail "Another scrape with the site is already running"
+    return 1
+  fi
+  scraper_job_start "$source" "$media" "$clones" "$@"
+  scraper_auto_pause
+  trap 'scraper_auto_resume' EXIT
+  trap 'scraper_auto_resume; exit 143' TERM
   for t in "$@"; do
     IFS='|' read -r key dir platform count <<< "$t"
+    if [[ -n $stopped ]]; then
+      failed+=("$key")
+      continue
+    fi
     n=$((n + 1))
     ev_msg "Folder $n of $#: $key ($count files)"
+    SCRAPER_STOP=""
     if scraper_run "$key" "$dir" "$platform" "$source" "$media" "$creds" "$clones"; then
       scraper_job_done "$key"
     else
       failed+=("$key")
+      stopped=$SCRAPER_STOP
     fi
   done
+  scraper_auto_resume
+  trap - EXIT TERM
+  [[ -n $lock ]] && exec {lock}>&-
   printf 'failed=%s\n' "${failed[*]}"
+  [[ -n $stopped ]] && printf 'stopped=%s\n' "$stopped"
   ((${#failed[@]} == 0))
 }
 
@@ -1544,8 +1620,10 @@ scraper_cli() {
       printf 'media=%s\nskyscraper=%s\n' "$(scraper_media_saved)" "$(have "$SKYSCRAPER" && echo 1 || echo 0)"
       mapfile -t pending < <(scraper_job_pending)
       printf 'pending=%s\n' "$(printf '%s\n' "${pending[@]}" | cut -d'|' -f1 | xargs)"
-      # O Scrape the games aberto pela tela (o job_start de screens/progress.sh).
-      printf 'running=%s\n' "$(systemctl is-active --quiet fliperos-job-scrape.service 2> /dev/null && echo 1 || echo 0)"
+      # O Scrape the games ou a raspagem com o site abertos pela tela (o
+      # job_start de screens/progress.sh).
+      printf 'running=%s\n' "$(systemctl is-active --quiet fliperos-job-scrape.service fliperos-job-site.service \
+        2> /dev/null && echo 1 || echo 0)"
       ;;
     sources) scraper_sources ;;
     systems)
@@ -1624,7 +1702,13 @@ scraper_cli() {
         ev_fail "No interrupted scrape to resume"
         return 1
       fi
-      IFS='|' read -r source media clones creds <<< "$(scraper_job_options)"
+      # A conta guardada agora, nao a de quando o trabalho comecou.
+      IFS='|' read -r source media clones _ <<< "$(scraper_job_options)"
+      if scraper_account_missing "$source"; then
+        ev_fail "$(scraper_source_field "$source" 2) only works with an account, and none is saved"
+        return 1
+      fi
+      creds=$(scraper_account "$source") || creds=""
       scraper_scrape_all "$source" "$media" "$creds" "$clones" "${pending[@]}"
       ;;
     *) return 2 ;;

@@ -394,6 +394,24 @@ class Harvester:
             return ""
         return creds if ":" in creds else ""
 
+    def sky_config(self, creds):
+        """O config.ini do Skyscraper com a conta (-c), num temporario so do
+        usuario: no -u a senha aparecia no ps para todo mundo. E o config.ini
+        da pessoa com a secao do ScreenScraper no fim (lib/scraper.sh
+        scraper_creds_config). None sem conta."""
+        if not creds:
+            return None
+        try:
+            with open(os.path.join(self.fd.web.player_home(), ".skyscraper", "config.ini"), encoding="utf-8") as f:
+                base = f.read()
+        except OSError:
+            base = ""
+        value = creds.replace("\\", "\\\\").replace('"', '\\"')
+        fd, path = tempfile.mkstemp(prefix="fliperos-skyscraper.", suffix=".ini")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(base + '\n[screenscraper]\nuserCreds="%s"\n' % value)
+        return path
+
     def sky_account_changed(self):
         """Com uma conta nova, o que o ScreenScraper "nao conhecia" volta a ser
         buscado ja: sem conta, a cota anonima acabava e os jogos ficavam sem
@@ -479,9 +497,9 @@ class Harvester:
                 extra = ""
         cmd = [SKYSCRAPER, "-p", platform, "-s", "screenscraper", "-i", folder,
                "--includefrom", listing, "--flags", "unattend"]
-        creds = self.sky_account()
-        if creds:
-            cmd += ["-u", creds]
+        config = self.sky_config(self.sky_account())
+        if config:
+            cmd += ["-c", config]
         # As extensoes do lote: a que o Skyscraper nao tem para a plataforma
         # tambem entra.
         exts = sorted({os.path.splitext(g["file"])[1].lower() for g in games} - {""})
@@ -503,6 +521,8 @@ class Harvester:
             out, ok = "", False
         finally:
             os.remove(listing)
+            if config:
+                os.remove(config)
             self.current = None
             if extra:
                 try:
