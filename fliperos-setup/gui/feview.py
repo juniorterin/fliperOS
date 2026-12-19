@@ -751,13 +751,31 @@ def af_glyph(fe, name, color):
     return img
 
 
+# Os generos do ScreenScraper (o que o Scraper traz) que nao tem o nome de um
+# icone do Arcadeflow (os nomes vem das categorias do MAME): o icone de cada
+# um. O mesmo em sdk/pixel/view.js.
+GENRE_ALIASES = {
+    "fighting": "fighter", "fighting2d": "fighter2d", "fighting25d": "fighter25d", "fighting3d": "fighter3d",
+    "fightingversus": "fighterversus", "fightingvscoop": "fighterversuscoop",
+    "racing": "race", "racingfpv": "race1stpersview", "racingtpv": "race3rdpersview",
+    "motorcycleracefpv": "motorcyclerace1stpers",
+    "motorcycleracetpv": "motorcyclerace3rdpers", "horseracing": "sportshorseracing",
+    "roleplayinggame": "rpg", "partybasedrpg": "rpg",
+    "shooterfpv": "shooter1stperson", "shootertpv": "shooter3rdperson", "shootertopview": "shooterfield",
+    "sportsfootballsoccer": "sportssoccer", "sportsfootballamerican": "sportsamerfootball",
+    "sportswater": "sportsswimming", "puzzleglide": "puzzlesliding", "puzzlethrow": "puzzletoss",
+    "music": "musicanddance", "musicanddancing": "musicanddance", "dancing": "rhythmdance",
+    "huntingandfishing": "simulationfishandhunt", "casualgame": "miscminigames", "shougi": "tabletopshouji",
+}
+
+
 def genre_icon(fe, game, h, color):
     cat = game.get("Category") or ""
     if not cat:
         return None
     full = re.sub(r"[^a-z0-9]", "", cat.lower())
     main = re.sub(r"[^a-z0-9]", "", cat.split("/")[0].lower())
-    for name in (full, main, main.rstrip("s")):
+    for name in (full, GENRE_ALIASES.get(full), main, GENRE_ALIASES.get(main), main.rstrip("s")):
         img = af_glyph(fe, name, color) if name else None
         if img and img.get_height() > h:
             # A linha pequena da tela cheia e da grade.

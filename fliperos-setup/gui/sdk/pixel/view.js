@@ -284,12 +284,28 @@
     return remember(fe, key, rect[2] && rect[3] ? out.subsurface(rect) : null);
   }
 
+  // Os generos do ScreenScraper sem o nome de um icone do Arcadeflow: o
+  // GENRE_ALIASES do feview.py.
+  const GENRE_ALIASES = {
+    fighting: "fighter", fighting2d: "fighter2d", fighting25d: "fighter25d", fighting3d: "fighter3d",
+    fightingversus: "fighterversus", fightingvscoop: "fighterversuscoop",
+    racing: "race", racingfpv: "race1stpersview", racingtpv: "race3rdpersview",
+    motorcycleracefpv: "motorcyclerace1stpers",
+    motorcycleracetpv: "motorcyclerace3rdpers", horseracing: "sportshorseracing",
+    roleplayinggame: "rpg", partybasedrpg: "rpg",
+    shooterfpv: "shooter1stperson", shootertpv: "shooter3rdperson", shootertopview: "shooterfield",
+    sportsfootballsoccer: "sportssoccer", sportsfootballamerican: "sportsamerfootball",
+    sportswater: "sportsswimming", puzzleglide: "puzzlesliding", puzzlethrow: "puzzletoss",
+    music: "musicanddance", musicanddancing: "musicanddance", dancing: "rhythmdance",
+    huntingandfishing: "simulationfishandhunt", casualgame: "miscminigames", shougi: "tabletopshouji",
+  };
+
   function genre_icon(fe, game, h, color) {
     const cat = game.Category || "";
     if (!cat) return null;
     const full = cat.toLowerCase().replace(/[^a-z0-9]/g, "");
     const main = cat.split("/")[0].toLowerCase().replace(/[^a-z0-9]/g, "");
-    for (const name of [full, main, main.replace(/s+$/, "")]) {
+    for (const name of [full, GENRE_ALIASES[full], main, GENRE_ALIASES[main], main.replace(/s+$/, "")]) {
       let img = name ? af_glyph(fe, name, color) : null;
       if (img && img.h > h) img = transform.smoothscale(img, [Math.max(1, pyround(img.w * h / img.h)), h]);
       if (img) return img;
