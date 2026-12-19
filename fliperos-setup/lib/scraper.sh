@@ -402,11 +402,25 @@ scraper_platform() {
 # ScreenScraper procura o jogo. Uma pasta pode ter jogos de dois sistemas: a
 # do Neo Geo (o Neo Geo Launcher) tem os sets do MAME e os discos do Neo Geo
 # CD, que o ScreenScraper so acha no sistema do CD (o .chd voltava sem nada).
+# A do Dolphin tem discos de GameCube e de Wii: o de Wii, pelo cabecalho.
 scraper_file_platform() {
   case $1:${2,,} in
     neogeo:*.chd | neogeo:*.cue | neogeo:*.iso) echo neogeocd ;;
+    gc:*.wbfs | gc:*.wad) echo wii ;;
+    gc:*) if scraper_wii_disc "$2"; then echo wii; else echo gc; fi ;;
     *) echo "$1" ;;
   esac
+}
+
+# scraper_wii_disc ARQUIVO: o disco e de Wii? A imagem crua (.iso, .nkit.iso)
+# tem o numero do Wii em 0x18; o .rvz e o .wia, o tipo do disco (2) em 0x48;
+# o .gcz, o subtipo (1) em 4. O mesmo que o wii_disc do fliperos-web.
+scraper_wii_disc() {
+  local h
+  h=$(od -An -v -tx1 -N80 "$1" 2> /dev/null | tr -d ' \n')
+  [[ ${h:48:8} == 5d1c9ea3 ]] && return 0
+  [[ ${h:0:8} =~ ^(57494101|52565a01)$ && ${h:144:8} == 00000002 ]] && return 0
+  [[ ${h:0:8} == 01c00bb1 && ${h:8:8} == 01000000 ]]
 }
 
 # scraper_libretro_platform SYSTEMID: o systemid do .info de um core do
@@ -945,6 +959,10 @@ scraper_arcade_board() {
 # em SCRAPER_ACCOUNTS ("fonte=credenciais", so o root le), como o ES-DE e o
 # Arcadeflow guardam o login do ScreenScraper nas opcoes deles.
 SCRAPER_ACCOUNTS=${SCRAPER_ACCOUNTS:-$FLIPEROS_ETC/scraper-accounts}
+# A conta do ScreenScraper tambem para o scrape automatico do frontend
+# (gui/feharvest.py), que roda como o usuario e nao le o SCRAPER_ACCOUNTS:
+# sem ela, o modo anonimo (a cota dele acaba cedo, e os jogos ficavam sem dados).
+SCRAPER_USER_ACCOUNT=${SCRAPER_USER_ACCOUNT:-/home/fliperos/.config/fliperos/screenscraper-account}
 
 # scraper_sources imprime "fonte|nome|conta|o que tem" de cada uma. conta:
 # login (usuario e senha, opcional), key (uma chave de API, obrigatoria),
@@ -993,6 +1011,27 @@ scraper_account_set() {
   chmod 600 "$tmp"
   mv -f "$tmp" "$SCRAPER_ACCOUNTS"
   log_info "Scraper: conta de $1 $([[ -n ${2:-} ]] && echo guardada || echo removida)"
+  [[ $1 == screenscraper ]] && scraper_account_sync
+  return 0
+}
+
+# scraper_account_sync: a copia da conta do ScreenScraper do usuario
+# (SCRAPER_USER_ACCOUNT, so ele le), igual a do SCRAPER_ACCOUNTS; sem a conta,
+# nenhuma. O update a faz nos gabinetes que ja tinham a conta.
+scraper_account_sync() {
+  local creds dir tmp
+  creds=$(scraper_account screenscraper) || creds=""
+  if [[ $creds != *:* ]]; then
+    rm -f "$SCRAPER_USER_ACCOUNT"
+    return 0
+  fi
+  dir=$(dirname "$SCRAPER_USER_ACCOUNT")
+  mkdir -p "$dir" && chown "$FLIPEROS_USER:" "$dir" 2> /dev/null
+  tmp=$(umask 077 && mktemp "$SCRAPER_USER_ACCOUNT.XXXXXX") || return 1
+  printf '%s\n' "$creds" > "$tmp"
+  chown "$FLIPEROS_USER:" "$tmp" 2> /dev/null
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$SCRAPER_USER_ACCOUNT"
 }
 
 # scraper_account_label FONTE: uma linha para a tela, sem a senha.

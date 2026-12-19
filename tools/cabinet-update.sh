@@ -547,6 +547,8 @@ echo "== Scraper artwork in ~/media"
   # A de antes (~/.mame/scraped, ~/.attract/scraped, <pasta>/media) vai para
   # ~/media, e o frontend padrao passa a ler de la.
   scraper_media_migrate
+  # A conta do ScreenScraper guardada antes tambem para o scrape do frontend.
+  scraper_account_sync
   # O tema padrao do Attract-Mode Plus, baixado do GitHub dele se faltar
   # (config/fliperos-arcadeflow); as telas que estao no Basic passam para ele.
   if launcher_installed attractplus && [[ $(scraper_attract_layout) != Arcadeflow ]]; then

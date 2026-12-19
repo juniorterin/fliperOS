@@ -9832,6 +9832,77 @@ class FrontendDataTests(unittest.TestCase):
             os.environ.pop('FLIPEROS_HOME', None)
             os.environ.pop('FLIPEROS_LISTS', None)
 
+    def test_auto_scrape_uses_the_account_and_finds_wii_discs(self):
+        # O scrape automatico ia sem conta: a cota anonima acabava e os jogos ficavam "desconhecidos" por
+        # SKY_MISS_DAYS. Agora vai com a conta que o Setup guardou, e uma conta nova faz voltar ja o que estava
+        # marcado assim. Os discos de Wii da pasta do Dolphin (gc) vao como wii, no cache da pasta.
+        import feharvest
+        fd = self.fd
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        roms = tmp / 'roms/dolphin'
+        roms.mkdir(parents=True)
+        wii = bytearray(80)
+        wii[0x18:0x1c] = b'\x5d\x1c\x9e\xa3'
+        (roms / 'Brawl (USA).nkit.iso').write_bytes(bytes(wii))
+        (roms / 'Melee (USA).iso').write_bytes(bytes(80))
+        (tmp / '.skyscraper').mkdir()
+        (tmp / '.skyscraper/peas.json').write_text('{"gc": {}, "wii": {}}')
+        account = tmp / 'account'
+        calls = tmp / 'calls'
+        fake = tmp / 'Skyscraper'
+        fake.write_text('#!/bin/sh\necho "$*" >> %s\n' % calls)
+        fake.chmod(0o755)
+        dolphin = {'key': 'dolphin', 'folder': str(roms), 'platform': 'gc', 'name': 'Dolphin', 'arcade': False,
+                   'extensions': ['.iso'], 'args': '', 'exe': ''}
+
+        class Lib:
+            info = None
+            systems = [dolphin]
+            generation = 0
+
+            def games(self, system):
+                return [dict(g, _system=system) for g in fd.web.games(system)]
+
+            def forget(self, key=None):
+                pass
+
+        fe = type('Fe', (), {})()
+        fe.fd, fe.lib, fe.scraping, fe.dirty = fd, Lib(), None, set()
+        os.environ['FLIPEROS_HOME'] = str(tmp)
+        os.environ['FLIPEROS_LISTS'] = str(tmp / 'lists')
+        old = feharvest.SKYSCRAPER, feharvest.SKY_PEAS, feharvest.SKY_ACCOUNT
+        try:
+            feharvest.SKYSCRAPER = str(fake)
+            feharvest.SKY_PEAS = (str(tmp / '.skyscraper/peas.json'),)
+            feharvest.SKY_ACCOUNT = str(account)
+            games = {g['file']: g for g in fd.web.games(dolphin)}
+            self.assertEqual(games['Brawl (USA).nkit.iso'].get('Platform'), 'wii')
+            self.assertIsNone(games['Melee (USA).iso'].get('Platform'))
+            h = feharvest.Harvester(fe)
+            h.lock = lambda wait: None
+            h.unlock = lambda lock: None
+            h.skyscrape()                          # sem conta: anonimo, e o fake nao traz nada
+            first = calls.read_text().splitlines()
+            self.assertEqual(len(first), 2)
+            self.assertFalse(any(' -u ' in c for c in first))
+            wiicall, = [c for c in first if '-p wii ' in c]
+            self.assertIn('-d %s' % (tmp / '.skyscraper/cache/gc'), wiicall)
+            # Os dois "desconhecidos" por SKY_MISS_DAYS; com a conta, voltam ja e vao com ela.
+            self.assertEqual(len(h.state['sky']), 2)
+            h.skyscrape()
+            self.assertEqual(len(calls.read_text().splitlines()), 2)
+            account.write_text('eu:s3nh@!\n')
+            h.skyscrape()
+            again = calls.read_text().splitlines()[2:]
+            self.assertEqual(len(again), 2)
+            self.assertTrue(all(c.split(' -u ')[1].startswith('eu:s3nh@!') for c in again))
+            self.assertEqual(h.state['sky_user'], 'eu')
+        finally:
+            feharvest.SKYSCRAPER, feharvest.SKY_PEAS, feharvest.SKY_ACCOUNT = old
+            os.environ.pop('FLIPEROS_HOME', None)
+            os.environ.pop('FLIPEROS_LISTS', None)
+
     def test_logo_and_video_from_art_packs(self):
         # O logo e o video que o Arcade Database nao tem saem dos pacotes do
         # archive.org da lista do Setup, um arquivo so: solto, ou de dentro

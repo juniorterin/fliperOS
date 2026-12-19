@@ -1779,12 +1779,39 @@ def fbneo_platform(system, rel):
 
 # Os discos de console numa pasta de arcade: a do Neo Geo (o Neo Geo Launcher)
 # tem os sets do MAME e os discos do Neo Geo CD, que o ScreenScraper so acha
-# no sistema do CD. O mesmo que o scraper_file_platform do lib/scraper.sh.
+# no sistema do CD. A do Dolphin tem discos de GameCube e de Wii (wii_disc). O
+# mesmo que o scraper_file_platform do lib/scraper.sh.
 DISC_PLATFORMS = {"neogeo": ((".chd", ".cue", ".iso"), "neogeocd")}
+_wii_discs = {}
+
+
+def wii_disc(path):
+    """O disco e de Wii? A imagem crua (.iso, .nkit.iso) tem o numero do Wii
+    em 0x18; o .rvz e o .wia, o tipo do disco (2) em 0x48; o .gcz, o subtipo
+    (1) em 4; o .wbfs e o .wad sao so de Wii. Guardado por arquivo e data."""
+    if path.lower().endswith((".wbfs", ".wad")):
+        return True
+    try:
+        key = (path, os.stat(path).st_mtime)
+    except OSError:
+        return False
+    if key not in _wii_discs:
+        try:
+            with open(path, "rb") as f:
+                head = f.read(80)
+        except OSError:
+            head = b""
+        _wii_discs[key] = (head[0x18:0x1c] == b"\x5d\x1c\x9e\xa3"
+                           or (head[:4] in (b"WIA\x01", b"RVZ\x01") and head[0x48:0x4c] == b"\0\0\0\x02")
+                           or (head[:4] == b"\x01\xc0\x0b\xb1" and head[4:8] == b"\x01\0\0\0"))
+    return _wii_discs[key]
 
 
 def disc_platform(system, rel):
-    """A plataforma de console do disco numa pasta de arcade, ou None."""
+    """A plataforma de console do disco numa pasta de arcade ou de outro
+    sistema do mesmo emulador, ou None."""
+    if system.get("platform") == "gc":
+        return "wii" if rel and wii_disc(os.path.join(system["folder"], rel)) else None
     exts, platform = DISC_PLATFORMS.get(system.get("platform") or "", ((), None))
     return platform if rel.lower().endswith(exts) else None
 
@@ -2657,7 +2684,8 @@ THUMB_SYSTEMS = {
     "psx": "Sony - PlayStation", "ps2": "Sony - PlayStation 2", "psp": "Sony - PlayStation Portable",
     "gb": "Nintendo - Game Boy", "gbc": "Nintendo - Game Boy Color", "gba": "Nintendo - Game Boy Advance",
     "n64": "Nintendo - Nintendo 64", "nds": "Nintendo - Nintendo DS", "3ds": "Nintendo - Nintendo 3DS",
-    "gc": "Nintendo - GameCube", "virtualboy": "Nintendo - Virtual Boy", "pokemini": "Nintendo - Pokemon Mini",
+    "gc": "Nintendo - GameCube", "wii": "Nintendo - Wii", "virtualboy": "Nintendo - Virtual Boy",
+    "pokemini": "Nintendo - Pokemon Mini",
     "megadrive": "Sega - Mega Drive - Genesis", "mastersystem": "Sega - Master System - Mark III",
     "saturn": "Sega - Saturn", "dreamcast": "Sega - Dreamcast", "neogeocd": "SNK - Neo Geo CD",
     "ngpc": "SNK - Neo Geo Pocket Color", "pcengine": "NEC - PC Engine - TurboGrafx 16", "pcfx": "NEC - PC-FX",

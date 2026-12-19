@@ -10095,7 +10095,8 @@ class ScraperTests(Base):
         return {"ROMS_DIR": str(roms), "RA_INFO_DIR": str(info), "ATTRACT_DIR": str(attract),
                 "RA_CORES_DIR": "/opt/fliperos/retroarch/cores", "FLIPEROS_USER": "ninguem",
                 "MEDIA_DIR": str(self.env.dir / "media"), "ESDE_DIR": str(self.env.dir / "es-de"),
-                "SCRAPER_MEDIA_STATE": str(self.env.dir / "scraper-media")}, roms, attract
+                "SCRAPER_MEDIA_STATE": str(self.env.dir / "scraper-media"),
+                "SCRAPER_USER_ACCOUNT": str(self.env.dir / "user" / "screenscraper-account")}, roms, attract
 
     def test_detect_ignores_info_txt_and_finds_retroarch_cores(self):
         # O _info.txt de toda pasta contava como jogo: as vazias entravam e o
@@ -10970,6 +10971,50 @@ class ScraperTests(Base):
         gen = [line for line in lots if line.startswith("gera")][0]
         self.assertTrue(gen.startswith("gera -p neogeo "), gen)
         self.assertNotIn("neogeocd", gen)
+
+    def test_wii_discs_in_the_dolphin_folder_are_fetched_as_wii(self):
+        # O Dolphin abre GameCube e Wii da mesma pasta (gc): os de Wii, que o
+        # ScreenScraper so acha no sistema do Wii, pelo cabecalho do disco.
+        env, roms, _ = self.scraper_env()
+        d = self.env.dir / "discos"
+        d.mkdir()
+        wii = bytearray(80)
+        wii[0x18:0x1c] = b"\x5d\x1c\x9e\xa3"
+        gc = bytearray(80)
+        gc[0x1c:0x20] = b"\xc2\x33\x9f\x3d"
+        rvz = bytearray(80)
+        rvz[:4], rvz[0x48:0x4c] = b"RVZ\x01", b"\0\0\0\x02"
+        rvzgc = bytearray(80)
+        rvzgc[:4], rvzgc[0x48:0x4c] = b"RVZ\x01", b"\0\0\0\x01"
+        gcz = bytearray(80)
+        gcz[:8] = b"\x01\xc0\x0b\xb1\x01\0\0\0"
+        for name, data in (("Brawl.nkit.iso", wii), ("Melee.iso", gc), ("Mario Galaxy.rvz", rvz),
+                           ("Wind Waker.rvz", rvzgc), ("Wii Sports.gcz", gcz), ("Zelda.wbfs", b"x"),
+                           ("curto.iso", b"x")):
+            (d / name).write_bytes(bytes(data))
+        out = self.env.out("for f in %s/*; do echo \"${f##*/}=$(scraper_file_platform gc \"$f\")\"; done" % d, env)
+        got = dict(line.split("=") for line in out.splitlines())
+        self.assertEqual(got, {"Brawl.nkit.iso": "wii", "Melee.iso": "gc", "Mario Galaxy.rvz": "wii",
+                               "Wind Waker.rvz": "gc", "Wii Sports.gcz": "wii", "Zelda.wbfs": "wii",
+                               "curto.iso": "gc"})
+
+    def test_the_screenscraper_account_also_goes_to_the_frontend_scrape(self):
+        # O scrape automatico do frontend roda como o usuario e nao le o
+        # arquivo de contas (so do root): uma copia so da conta do
+        # ScreenScraper, so do usuario; sem a conta, nenhuma.
+        env, _, _ = self.scraper_env()
+        accounts, mine = self.env.dir / "accounts", self.env.dir / "user" / "screenscraper-account"
+        env["SCRAPER_ACCOUNTS"] = str(accounts)
+        self.env.out("scraper_account_set mobygames chave123; scraper_account_set screenscraper 'eu:s3nh@!'", env)
+        self.assertEqual(mine.read_text(), "eu:s3nh@!\n")
+        self.assertEqual(mine.stat().st_mode & 0o777, 0o600)
+        self.env.out("scraper_account_set screenscraper", env)
+        self.assertFalse(mine.exists())
+        # O update a faz nos gabinetes que ja tinham a conta.
+        accounts.write_text("screenscraper=eu:outra\n")
+        self.env.out("scraper_account_sync", env)
+        self.assertEqual(mine.read_text(), "eu:outra\n")
+        self.assertIn("scraper_account_sync", (ROOT / "tools" / "cabinet-update.sh").read_text())
 
     def test_screenscraper_login_and_daily_limit_stop_the_scrape(self):
         # O Skyscraper segue sem a conta quando o ScreenScraper recusa o

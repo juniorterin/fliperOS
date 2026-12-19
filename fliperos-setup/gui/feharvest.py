@@ -43,7 +43,8 @@ RESUME_EVERY = 600         # um pacote parado (servico fora do ar): tenta retoma
 MEDIAPACKS = os.environ.get("FLIPEROS_MEDIAPACKS", "/opt/fliperos/bin/fliperos-mediapacks")
 # Os consoles: o titulo, o ano, o fabricante, o genero, os jogadores, a
 # descricao e a arte do ScreenScraper, pelo Skyscraper (o mesmo do Scraper do
-# Setup, no modo anonimo: sem conta, uma conexao so). Em lotes de SKY_CHUNK
+# Setup, com a conta do ScreenScraper que ele guardou em SKY_ACCOUNT; sem ela,
+# no modo anonimo, cuja cota acaba cedo). Em lotes de SKY_CHUNK
 # jogos de uma pasta, depois dos jogos da volta; o resultado entra pelo
 # fliperos-web skyscraper_import. O jogo que o ScreenScraper nao conhece volta
 # em SKY_MISS_DAYS; a busca que falhou (sem rede, o Skyscraper fora), em
@@ -53,6 +54,9 @@ SKY_PEAS = ("~/.skyscraper/peas.json", "/usr/local/etc/skyscraper/peas.json")
 SKY_CHUNK = 10
 SKY_MISS_DAYS = 7
 SKY_TIMEOUT = 1800
+# A copia da conta do ScreenScraper do usuario (lib/scraper.sh
+# scraper_account_sync): "usuario:senha".
+SKY_ACCOUNT = os.environ.get("FLIPEROS_SKY_ACCOUNT", "~/.config/fliperos/screenscraper-account")
 
 
 # Os pacotes de arte da imagem e os da pessoa (lib/mediapacks.sh): o sistema
@@ -368,7 +372,7 @@ class Harvester:
             return False
         if self.fd.web.game_platform(system, game) not in self.sky_platforms():
             return False
-        if time.time() - self.state.get("sky", {}).get(self.key(game), 0) < RETRY_DAYS * 86400:
+        if self.sky_tried(game):
             return False
         try:
             path = self.fd.web.media_file(system["key"], (game["Name"],), "texto", (".txt",))
@@ -380,11 +384,44 @@ class Harvester:
         """O jogo volta a ser buscado pelo Skyscraper em wait segundos."""
         self.state.setdefault("sky", {})[self.key(game)] = int(time.time() - RETRY_DAYS * 86400 + wait)
 
+    @staticmethod
+    def sky_account():
+        """A conta do ScreenScraper ("usuario:senha") que o Setup guardou, ou ""."""
+        try:
+            with open(os.path.expanduser(SKY_ACCOUNT), encoding="utf-8") as f:
+                creds = f.read().strip()
+        except OSError:
+            return ""
+        return creds if ":" in creds else ""
+
+    def sky_account_changed(self):
+        """Com uma conta nova, o que o ScreenScraper "nao conhecia" volta a ser
+        buscado ja: sem conta, a cota anonima acabava e os jogos ficavam sem
+        dados por SKY_MISS_DAYS."""
+        user = self.sky_account().split(":")[0]
+        if self.state.get("sky_user", "") == user:
+            return
+        # As marcas ficam (o save junta com o disco, que as traria de volta):
+        # sky_needs ignora as de "nao conhece" de antes de sky_since.
+        if user:
+            self.state["sky_since"] = int(time.time())
+        self.state["sky_user"] = user
+        self.save()
+
+    def sky_tried(self, game):
+        """O Skyscraper ja tentou o jogo e ainda nao e hora de tentar de novo?
+        A marca de "nao conhece" (ou de falha) de antes da conta nova nao vale."""
+        mark = self.state.get("sky", {}).get(self.key(game), 0)
+        if mark <= self.state.get("sky_since", 0) - (RETRY_DAYS - SKY_MISS_DAYS) * 86400:
+            return False
+        return time.time() - mark < RETRY_DAYS * 86400
+
     def skyscrape(self):
         """Os jogos de console sem os dados, pelo Skyscraper, em lotes de uma
         pasta e plataforma."""
         if not SKYSCRAPER or not os.path.exists(SKYSCRAPER):
             return
+        self.sky_account_changed()
         groups = {}
         for system in self.lib.systems:
             try:
@@ -442,6 +479,9 @@ class Harvester:
                 extra = ""
         cmd = [SKYSCRAPER, "-p", platform, "-s", "screenscraper", "-i", folder,
                "--includefrom", listing, "--flags", "unattend"]
+        creds = self.sky_account()
+        if creds:
+            cmd += ["-u", creds]
         # As extensoes do lote: a que o Skyscraper nao tem para a plataforma
         # tambem entra.
         exts = sorted({os.path.splitext(g["file"])[1].lower() for g in games} - {""})
@@ -473,11 +513,12 @@ class Harvester:
                             f.write(aliases)
                 except OSError:
                     pass
-        # O ScreenScraper sem cota ou fechado: o Skyscraper sai com 0 e os
-        # jogos voltam sem dados, mas nao sao desconhecidos.
+        # O ScreenScraper sem cota, fechado ou recusando a conta (o Skyscraper
+        # segue sem ela): sai com 0 e os jogos voltam sem dados, mas nao sao
+        # desconhecidos.
         low = out.lower()
         quota = any(s in low for s in ("quota", "too many", "request limit has been reached",
-                                       "currently closed", "blacklisted"))
+                                       "currently closed", "blacklisted", "screenscraper login error"))
         if not ok:
             for g in games:
                 self.sky_mark(g, FAILED_RETRY)
