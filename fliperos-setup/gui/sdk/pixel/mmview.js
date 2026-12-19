@@ -1592,7 +1592,7 @@
         fl(WW() / 2), cy0 + ch + 5);
     }
     const report = v.reported ? "REPORTED" : "REPORT";
-    flat_tiles(ui, [["retry", T.GREEN, "REMATCH"], ["back", T.PINK, "BACK"], ["report", T.ORANGE, report]], v.sel, 190 + extra, now, 30, 14);
+    flat_tiles(ui, [["back", T.PINK, "BACK"], ["retry", T.GREEN, "REMATCH"], ["report", T.ORANGE, report]], v.sel, 190 + extra, now, 30, 14);
   }
 
   const REPORT_W = 220, REPORT_H = 120;

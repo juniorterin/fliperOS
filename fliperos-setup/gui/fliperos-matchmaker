@@ -2864,7 +2864,7 @@ class Matchmaker(fefront.Frontend):
                               "quit": read_quit(getattr(self, "duel_log", LOCKSTEP_LOG))})
         self.outcome = {"party": party.party_id, "game": g, "ft": ft, "side": side, "fights": fights,
                         "names": names[:2], "rival": rival, "since": time.monotonic(), "server": None,
-                        "me": False, "them": False, "sel": 0, "reported": None}
+                        "me": False, "them": False, "sel": 1, "reported": None}
         if self.picking:
             self.cancel_pick()
         self.strip, self.ribbon_until = None, 0.0     # (a tela inteira e do resultado: sem a tira)
@@ -2922,15 +2922,16 @@ class Matchmaker(fefront.Frontend):
                 if o.get("reported") else None}
 
     def outcome_act(self, a):
-        """O resultado: esquerda e direita escolhem, 1 confirma (REMATCH pede o
-        duelo de novo; BACK volta a lista; REPORT abre os motivos), 2 volta."""
+        """O resultado: esquerda e direita escolhem, 1 confirma (BACK, a
+        esquerda, volta a lista; REMATCH, no meio e o escolhido ao abrir, pede
+        o duelo de novo; REPORT abre os motivos), 2 volta."""
         o = self.outcome
         if a in ("left", "right", "up", "down"):
             o["sel"] = (o["sel"] + (-1 if a in ("left", "up") else 1)) % 3
         elif a == "b1" and o["sel"] == 2:
             if o.get("reported") is None and isinstance((o["rival"] or {}).get("id"), int):
                 self.overlay, self.ov = "report", {"sel": 0, "who": o["rival"]}
-        elif a == "b1" and o["sel"] == 0:
+        elif a == "b1" and o["sel"] == 1:
             if not o["me"] and self.online is not None:
                 self.online.send({"t": "duel", "op": "rematch", "party": o["party"]})
                 o["me"] = True

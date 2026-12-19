@@ -1568,8 +1568,9 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(self.online.sent[-1], ("send", {"t": "duel", "op": "rematch", "party": "d7"}))
         mm.act("b1")                                                            # (once only)
         self.assertEqual(len([m for k, m in self.online.sent if k == "send" and m.get("op") == "rematch"]), 1)
-        mm.act("right")
-        mm.act("b1")                                                            # BACK
+        self.assertEqual(mm.outcome["sel"], 1)                                  # REMATCH, in the middle
+        mm.act("left")
+        mm.act("b1")                                                            # BACK, on the left
         self.assertEqual((mm.screen, mm.outcome), ("home", None))
 
     def test_fairplay_the_lockstep_sums_and_the_build_go_with_the_fights(self):
@@ -1678,7 +1679,7 @@ class ProgramTests(unittest.TestCase):
         mm.last_duel = {"game": None, "p1": dict(self.shots.ME), "p2": {"id": 31, "nick": "KIWI", "tag": "0f3d"}}
         mm.show_outcome(self.outcome_party(3), mm.page_ids()["mame:sf2ce"], [1, 1, 1], lob)
         self.assertTrue(mm.outcome_view()["can_report"])
-        mm.act("left")                                                        # REMATCH -> REPORT (wraps)
+        mm.act("right")                                                       # REMATCH -> REPORT
         self.assertEqual(mm.outcome["sel"], 2)
         mm.act("b1")
         self.assertEqual(mm.overlay, "report")

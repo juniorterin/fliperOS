@@ -1959,7 +1959,7 @@ def draw_result(mm, ui, now):
     """O resultado de um duelo, depois do jogo: no fundo a arte do jogo
     apagada; o jogo e o FT; quem ganhou, grande; YOU e o placar e o outro;
     as series (mais de uma num FT); se o servidor contou; a revanche; e
-    REMATCH ou BACK."""
+    BACK, REMATCH (no meio) ou REPORT."""
     v = mm.outcome_view()
     g = v["game"]
     art_base(mm, ui, g, title_of(g) if g is not None else "DUEL", now)
@@ -2022,7 +2022,7 @@ def draw_result(mm, ui, now):
         shadowed(ui, v["report_text"], T.GREEN if v["reported"] == "sent" else T.COMMENT
                  if v["reported"] == "wait" else T.ORANGE, WW // 2, cy0 + ch + 5)
     report = "REPORTED" if v.get("reported") else "REPORT"
-    flat_tiles(ui, (("retry", T.GREEN, "REMATCH"), ("back", T.PINK, "BACK"), ("report", T.ORANGE, report)),
+    flat_tiles(ui, (("back", T.PINK, "BACK"), ("retry", T.GREEN, "REMATCH"), ("report", T.ORANGE, report)),
                v["sel"], 190 + extra, now, size=30, gap=14)
 
 
