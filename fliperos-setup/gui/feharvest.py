@@ -473,7 +473,11 @@ class Harvester:
                             f.write(aliases)
                 except OSError:
                     pass
-        quota = "quota" in out.lower() or "too many" in out.lower()
+        # O ScreenScraper sem cota ou fechado: o Skyscraper sai com 0 e os
+        # jogos voltam sem dados, mas nao sao desconhecidos.
+        low = out.lower()
+        quota = any(s in low for s in ("quota", "too many", "request limit has been reached",
+                                       "currently closed", "blacklisted"))
         if not ok:
             for g in games:
                 self.sky_mark(g, FAILED_RETRY)

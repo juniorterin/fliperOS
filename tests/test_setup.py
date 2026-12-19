@@ -10971,6 +10971,31 @@ class ScraperTests(Base):
         self.assertTrue(gen.startswith("gera -p neogeo "), gen)
         self.assertNotIn("neogeocd", gen)
 
+    def test_screenscraper_login_and_daily_limit_stop_the_scrape(self):
+        # O Skyscraper segue sem a conta quando o ScreenScraper recusa o
+        # login e sai com 0 quando a cota do dia acaba: os jogos voltavam
+        # "nao encontrados" e o lote ficava feito. Agora para, com o motivo,
+        # e o lote fica para a retomada.
+        env, roms, _ = self.scraper_env()
+        env.update({"SCRAPER_JOB_DIR": str(self.env.dir / "job"), "SCRAPER_STAGE": str(self.env.dir / "stage")})
+        (self.env.etc / "sessions.conf").write_text("emulationstation|kms|es-de|fliperos-emulationstation|ES-DE\n")
+        (self.env.etc / "session").write_text("emulationstation\n")
+        self.fake_tools()
+        sky = self.env.bin / "Skyscraper"
+        body = sky.read_text()
+        for said, reason in (
+                ("\\033[0;31mScreenScraper login error! Please verify that you've entered your credentials",
+                 "ScreenScraper refused the account"),
+                ("\\033[1;31mYour daily ScreenScraper request limit has been reached, exiting nicely...",
+                 "ScreenScraper's daily limit was reached")):
+            sky.write_text(body.replace("#!/bin/bash\n", '#!/bin/bash\nprintf "%s\\n"\n' % said, 1))
+            r = self.env.run("scraper_job_clear; scraper_run retroarch/snes9x %s/retroarch/snes9x snes "
+                             "screenscraper 0 'eu:s3nh@!'" % roms, env)
+            self.assertNotEqual(r.returncode, 0, said)
+            self.assertIn(reason, r.stdout + r.stderr)
+            self.assertEqual((self.env.dir / "job" / "done.retroarch-snes9x").read_text(), "")
+        self.assertEqual(self.env.out("scraper_stop_reason 'Game x found'", env), "")
+
 
 class FrontendsTests(Base):
     """lib/frontends.sh: as pastas de ~/roms e o comando de cada uma no

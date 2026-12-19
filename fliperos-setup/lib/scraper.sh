@@ -1291,9 +1291,10 @@ scraper_run() {
       [[ $p != "$platform" ]] && gather+=(-p "$p" -d "$SKYSCRAPER_CACHE/$platform")
       [[ -n $creds ]] && gather+=(-u "$creds")
       ((refresh)) && gather+=(--refresh)
+      SCRAPER_STOP=""
       if ! scraper_stream "$from" "$to" runuser -u "$FLIPEROS_USER" -- "${gather[@]}"; then
         rm -f "$chunk"
-        ev_fail "Skyscraper could not fetch the $p data"
+        ev_fail "${SCRAPER_STOP:-Skyscraper could not fetch the $p data}"
         return 1
       fi
     done
@@ -1388,9 +1389,30 @@ scraper_stream() {
       ev_msg "Found: ${BASH_REMATCH[1]}"
     elif [[ $line == "@rc "* ]]; then
       rc=${line#@rc }
+    elif [[ -z $SCRAPER_STOP ]]; then
+      SCRAPER_STOP=$(scraper_stop_reason "$line")
     fi
   done < <("$@" 2>&1; printf '@rc %s\n' "$?")
-  ((rc == 0))
+  ((rc == 0)) && [[ -z $SCRAPER_STOP ]]
+}
+
+# scraper_stop_reason LINHA: o motivo, para a tela, de uma linha do
+# Skyscraper que quer dizer que o site parou de responder de verdade. Ele
+# segue sem a conta quando o ScreenScraper recusa o login e sai com 0 quando
+# a cota do dia acaba: os jogos voltavam "nao encontrados" e o lote ficava
+# anotado como feito.
+SCRAPER_STOP=""
+scraper_stop_reason() {
+  case $1 in
+    *"ScreenScraper login error"*)
+      echo "ScreenScraper refused the account: check the user name and password in Scraper provider" ;;
+    *"request limit has been reached"*)
+      echo "ScreenScraper's daily limit was reached: resume the scrape tomorrow" ;;
+    *"API is currently closed"* | *"currently closed or too busy"*)
+      echo "ScreenScraper is closed or too busy right now: resume the scrape later" ;;
+    *"has apparently been blacklisted"*)
+      echo "ScreenScraper is refusing Skyscraper right now: resume the scrape later" ;;
+  esac
 }
 
 # ── O scraper do FliperOS ─────────────────────────────────────────
