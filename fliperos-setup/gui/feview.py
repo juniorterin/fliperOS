@@ -3526,8 +3526,12 @@ def draw_guide_hint(ui, hint, cx, cy, compact=False):
     top = cy - KEYCAP_H // 2 - 1
     for kind, value, w in parts:
         if kind == "plus":
-            ui.fill(T.COMMENT, (x + 1, cy - 1, w - 2, 3))
-            ui.fill(T.COMMENT, (x + w // 2 - 1, cy - w // 2 + 1, 3, w - 2))
+            # O atalho e de segurar: HOLD embaixo do +, o + no meio das pecas
+            # do lado (a pilula do joypad e mais baixa que o botao e a seta).
+            py = top + 6 if any(k == "pill" for k, _, _ in parts) else cy - 2
+            tiny.centered(ui, "HOLD", T.COMMENT, x + w // 2, py + w // 2 + 2)
+            ui.fill(T.COMMENT, (x + 2, py - 1, w - 4, 3))
+            ui.fill(T.COMMENT, (x + w // 2 - 1, py - w // 2 + 2, 3, w - 4))
         elif kind == "arrow":
             pixel_arrow(ui, x + w // 2, top + len(PIXEL_ARROW) // 2, value)
         elif kind == "button":

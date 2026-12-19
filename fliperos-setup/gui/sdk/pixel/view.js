@@ -3264,8 +3264,11 @@
     const top = cy - (KEYCAP_H >> 1) - 1;
     for (const [kind, value, w] of parts) {
       if (kind === "plus") {
-        ui.fill(T.COMMENT, [x + 1, cy - 1, w - 2, 3]);
-        ui.fill(T.COMMENT, [x + (w >> 1) - 1, cy - (w >> 1) + 1, 3, w - 2]);
+        // A hold shortcut: HOLD under the +, the + level with its neighbours (the joypad pill sits higher).
+        const py = parts.some(p => p[0] === "pill") ? top + 6 : cy - 2;
+        tiny.centered(ui, "HOLD", T.COMMENT, x + (w >> 1), py + (w >> 1) + 2);
+        ui.fill(T.COMMENT, [x + 2, py - 1, w - 4, 3]);
+        ui.fill(T.COMMENT, [x + (w >> 1) - 1, py - (w >> 1) + 2, 3, w - 4]);
       } else if (kind === "arrow") pixel_arrow(ui, x + (w >> 1), top + (PIXEL_ARROW.length >> 1), value);
       else if (kind === "button") {
         const r = (w >> 1) - 4;
