@@ -20,7 +20,7 @@
   const PG = root.PG;
   const SOUND_OF = { up: "move", down: "move", left: "move", right: "move", b3: "move", b6: "move",
     b1: "enter", start: "enter", tab: "enter", b4: "enter", b5: "enter", b2: "back" };
-  const ALERT = ["delete", "radarask", "gamefail"];
+  const ALERT = ["radarask", "gamefail"];
   const REPEATS = ["classify", "rename", "sndpick"];   // the screens where up/down repeat (the classic one's tick)
   const FIRST = 0.4;
   const COIN_MINUTES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 45, 50, 60];
@@ -220,7 +220,6 @@
       else if (o === "hidden") V.draw_hidden(m, s, t);
       else if (o === "classify") V.draw_classify(m, s, t);
       else if (o === "rename") V.draw_rename(m, s, t);
-      else if (o === "delete") V.draw_delete(m, s);
       else if (o === "controls") V.draw_controls(m, s, t);
       else if (o === "onlinepick") V.draw_onlinepick(m, s, t);
       else if (o === "radarask") V.draw_radarask(m, s, now);
@@ -276,7 +275,6 @@
     else if (o === "hidden") hiddenAct(a);
     else if (o === "classify") classifyAct(a);
     else if (o === "rename") renameAct(a);
-    else if (o === "delete") deleteAct(a);
     else if (o === "popup") popupAct(a);
     else if (o === "more") moreAct(a);
     else if (o === "cheevos") cheevosAct(a);
@@ -707,36 +705,25 @@
     ov.key = [r, c];
   }
 
+  // Delete this game: one question, FliperOS's own (on its screen, only the
+  // real buttons answer it; a theme that draws FliperOS's screens draws it).
+  // The menu closes and the "deleted" event says the end.
   function openDelete() {
     const g = m.game();
     fetch("/api/romfiles?id=" + encodeURIComponent(g.id), { cache: "no-store" }).then(r => r.json()).then(d => {
       if (!m) return;
-      const files = d.files || [];
-      // (a clone of a merged set: DELETE PARENT ROM, the parent's zip and with it every clone)
-      if (!files.length && d.parent) {
-        m.overlay = "delete";
-        m.ov = { sel: 1, game: { Title: d.parent.title, Name: d.parent.name }, clone: g, files: d.parent.files || [] };
-        return;
-      }
-      if (!files.length) { m.say("NO FILE OF ITS OWN (IT IS IN THE PARENT'S)", 2.5); close(); return; }
-      m.overlay = "delete"; m.ov = { sel: 1, game: g, files };
+      // (a clone of a merged set: FliperOS asks DELETE THE PARENT ROM, from the clone's id)
+      if (!(d.files || []).length && !d.parent) { m.say("NO FILE OF ITS OWN (IT IS IN THE PARENT'S)", 2.5); close(); return; }
+      deleteAct(g.id);
     }).catch(() => {});
   }
 
-  function deleteAct(a) {
-    const ov = m.ov;
-    if (["left", "right", "up", "down"].includes(a)) ov.sel ^= 1;
-    else if (a === "b1") {
-      if (ov.sel === 0) {
-        m.result.refresh = true;
-        // (a merged clone: FliperOS deletes its parent, from the clone's id)
-        const gid = (ov.clone || ov.game).id;
-        m.result.deleted = gid;
-        // -1: FliperOS asks again on its own screen (the "deleted" event says the end).
-        sdk.call("delete", { id: gid }).then(n => { if (m) { if (n !== -1) m.say(n ? "GAME DELETED" : "COULD NOT DELETE IT"); close(); } })
-          .catch(() => close());
-      } else { m.overlay = "options"; m.ov = { sel: 4 }; }
-    } else if (a === "b2" || a === "esc") { m.overlay = "options"; m.ov = { sel: 4 }; }
+  function deleteAct(gid) {
+    m.result.refresh = true;
+    m.result.deleted = gid;
+    // -1: FliperOS asks on its own screen.
+    sdk.call("delete", { id: gid }).then(n => { if (m) { if (n !== -1) m.say(n ? "GAME DELETED" : "COULD NOT DELETE IT"); close(); } })
+      .catch(() => close());
   }
 
   // ── Frontend sounds and the file picker ──

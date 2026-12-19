@@ -373,13 +373,14 @@ class Flow:
         self.link_game = None
 
     # ── A confirmacao do FliperOS (o que um tema pede e nao tem volta) ──
-    def ask(self, title, lines, yes, back=None):
+    def ask(self, title, lines, yes, back=None, extra=None):
         """Abre a pergunta SIM/NAO do FliperOS (NAO escolhido); yes() roda so
         com o botao 1 de verdade em SIM (as teclas das telas do FliperOS vem
         do backend, nunca da pagina). back: a tela que volta com o NAO (o
-        cartao do disco do drive); sem ele, nenhuma."""
+        cartao do disco do drive); sem ele, nenhuma. extra: campos a mais na
+        tela (delete: o jogo e os arquivos, a caixa de apagar do tema padrao)."""
         self.overlay = "confirm"
-        self.ov = {"title": title, "lines": list(lines), "sel": 1, "yes": yes, "back": back}
+        self.ov = {"title": title, "lines": list(lines), "sel": 1, "yes": yes, "back": back, "extra": extra or {}}
         self.push(force=True)
 
     def confirm_act(self, a):
@@ -553,6 +554,7 @@ class Flow:
         elif o == "confirm":
             # (os campos do storage: um tema que desenha a pergunta do disco desenha esta)
             s.update(stage="ask", sel=ov["sel"], title=ov["title"], lines=ov["lines"], buttons=["YES", "NO"])
+            s.update(ov.get("extra") or {})
         elif o == "netcheck":
             # O aviso da rede (gui/fenet.py): conferindo, ou falhou com TRY AGAIN / BACK.
             st = ov["p"].state()

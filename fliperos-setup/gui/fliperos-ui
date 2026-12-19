@@ -1707,10 +1707,14 @@ class Backend:
                 self.index.clear()
                 self.event("deleted", id=gid, files=n)
                 self.event("library")
-            if parent:
-                self.flow.ask("DELETE THE PARENT ROM?", [self.flow.short(parent), "ALL ITS CLONES GO TOO. THE ART STAYS."], yes)
-            else:
-                self.flow.ask("DELETE THIS GAME?", [self.flow.short(g), "ITS FILES GO AWAY. THE ART STAYS."], yes)
+            # A unica pergunta (o menu do SDK nao pergunta mais): o que a caixa
+            # de apagar mostra, para o tema padrao a desenhar igual ("delete")
+            # e para um tema que so escreve as linhas.
+            files = [os.path.basename(p) + ("/" if os.path.isdir(p) else "") for p in self.lib.rom_files(target)]
+            title = (target.get("Title") or target["Name"]) + (" AND ALL ITS CLONES" if parent else "")
+            lines = [title.upper(), ", ".join(files), "THE FILES CANNOT BE BROUGHT BACK. THE ART STAYS."]
+            self.flow.ask("DELETE THE PARENT ROM?" if parent else "DELETE THIS GAME?", [x for x in lines if x], yes,
+                          extra={"delete": {"title": title, "files": files, "clone": bool(parent)}})
             return -1
         if call == "hide":
             # Esconder (id do jogo) ou trazer de volta (key + name, da lista dos escondidos).

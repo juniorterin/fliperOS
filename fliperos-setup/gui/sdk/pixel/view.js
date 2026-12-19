@@ -3512,17 +3512,22 @@
   }
 
   // ── Tab > Delete this game, Classify and Rename ──
-  function draw_delete(fe, ui) {
-    const g = fe.ov.game, files = fe.ov.files || [];
+  // FliperOS's question before deleting (the flow "confirm" with delete:
+  // {title, files, clone}): the only one, asked with the real buttons.
+  function draw_delete(fe, ui, now, s) {
+    const d = s.delete, sel = s.sel;
     const pw = Math.min(248, WW() - 6), ph = 98, px = (WW() - pw) >> 1, py = (HH() - ph) >> 1;
     card(ui, [px, py, pw, ph]);
-    // (a merged clone deletes its parent: ov.clone, the clone picked)
-    W.centered(ui, fe.ov.clone ? "DELETE THE PARENT ROM?" : "DELETE THIS GAME?", T.RED, py + 10);
-    tiny.centered(ui, tiny.fit((g.Title || g.Name) + (fe.ov.clone ? " AND ALL ITS CLONES" : ""), pw - 16), T.FG, WW() >> 1, py + 24);
-    tiny.centered(ui, tiny.fit(files.join(", "), pw - 16), T.COMMENT, WW() >> 1, py + 34);
+    // (a merged clone deletes its parent: clone, the title says AND ALL ITS CLONES)
+    W.centered(ui, d.clone ? "DELETE THE PARENT ROM?" : "DELETE THIS GAME?", T.RED, py + 10);
+    tiny.centered(ui, tiny.fit(d.title || "", pw - 16), T.FG, WW() >> 1, py + 24);
+    tiny.centered(ui, tiny.fit((d.files || []).join(", "), pw - 16), T.COMMENT, WW() >> 1, py + 34);
     tiny.centered(ui, "THE FILES CANNOT BE BROUGHT BACK", T.ORANGE, WW() >> 1, py + 44);
-    W.button(ui, "YES", (WW() >> 1) - 50, py + 60, fe.ov.sel === 0, 88, "ok");
-    W.button(ui, "NO", (WW() >> 1) + 50, py + 60, fe.ov.sel === 1, 88, "cancel");
+    W.button(ui, "YES", (WW() >> 1) - 50, py + 60, sel === 0, 88, "ok");
+    W.button(ui, "NO", (WW() >> 1) + 50, py + 60, sel === 1, 88, "cancel");
+  }
+  function draw_confirm(fe, ui, now, s) {
+    if (s.delete) draw_delete(fe, ui, now, s); else draw_storage(fe, ui, now, s);
   }
 
   const LABELS = { Category: "GENRE", Players: "PLAYERS", Buttons: "BUTTONS", Control: "CONTROL", Year: "YEAR",
@@ -5021,7 +5026,6 @@
           else if (o === "clones") draw_clones(fe, s, t);
           else if (o === "filter") draw_filter(fe, s, t);
           else if (o === "hidden") draw_hidden(fe, s, t);
-          else if (o === "delete") draw_delete(fe, s, t);
           else if (o === "exit") draw_exit(fe, s, t);
           else if (o === "sounds") draw_sounds(fe, s, t);
           else if (o === "sndpick") draw_sndpick(fe, s, t);
@@ -5904,7 +5908,7 @@
     }
     const draw = { lobby: draw_lobby, transfer: draw_transfer, unpack: draw_unpack, mediaload: draw_media_load,
       mediacard: draw_media_card, medialist: draw_media_list, mediacarts: draw_media_carts, mediarip: draw_media_rip,
-      storage: draw_storage, confirm: draw_storage, netcheck: draw_netcheck }[s.kind];
+      storage: draw_storage, confirm: draw_confirm, netcheck: draw_netcheck }[s.kind];
     if (draw) draw(fe, top, t, s);
     back.blit(top, [0, 0]);
   }

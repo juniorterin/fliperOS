@@ -2085,7 +2085,15 @@ class SecurityTests(ThemeEnv):
         block = ui[ui.index('        if call == "delete":'):ui.index('        if call == "hide":')]
         self.assertIn('self.flow.ask(', block)
         self.assertNotIn('n = self.lib.delete(g)\n            self.index.clear()\n            return n', block)
-        self.assertIn('confirm: draw_storage', (GUI / 'sdk/pixel/view.js').read_text())
+        # A unica pergunta: com o jogo e os arquivos (delete), desenhada pelo
+        # tema padrao como a caixa de apagar; o menu do SDK nao pergunta antes.
+        self.assertIn('extra={"delete": {"title": title, "files": files, "clone": bool(parent)}}', block)
+        view = (GUI / 'sdk/pixel/view.js').read_text()
+        self.assertIn('confirm: draw_confirm', view)
+        self.assertIn('if (s.delete) draw_delete(fe, ui, now, s); else draw_storage(fe, ui, now, s);', view)
+        menu = (GUI / 'sdk/menu/menu.js').read_text()
+        self.assertNotIn('m.overlay = "delete"', menu)
+        self.assertIn('deleteAct(g.id);', menu)
         self.assertIn('confirm(body, s)', (SYSTEM_THEMES / 'esqueleto/frontend/js/link.js').read_text())
 
 
