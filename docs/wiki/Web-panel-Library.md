@@ -61,8 +61,8 @@ What each parameter means: [ROMs, BIOS and artwork](ROM-Cleaner.md).
 
 The same as **Setup > Games > Scraper**, with the folders in two groups, **Arcade** and **Consoles**. Pick the folders (none means all), then:
 
-- **Scrape the games**: FliperOS's own scraper, with no account. Arcade folders get the description, screenshot, flyer, marquee and logo from the Arcade Database; console folders the screenshot and box art from libretro-thumbnails.
-- **Scrape with a site**: Skyscraper. Pick the provider, type its account (much easier here than with a joystick), mark what to fetch and, for a MAME folder, the clones. An interrupted scrape can be resumed here or in the Setup.
+- **Scrape the games**: FliperOS's scraper, every source one after another, with no account. Arcade folders get the description, screenshot, flyer, marquee and logo from the Arcade Database; console folders the screenshot and box art from libretro-thumbnails; what is still missing comes from ScreenScraper, TheGamesDB and the other sites. At the end, the game lists of the other frontends you have installed.
+- **Scraper accounts**: the ScreenScraper login (more games per day) and the MobyGames and IGDB keys, which make those sites join the scrape. Much easier to type here than with a joystick.
 - **Art packs by torrent**: logos and videos for the arcade games you have, with their progress.
 
 The auto scrape's state shows at the top. Details: [Scraper](Scraper.md).
@@ -80,7 +80,7 @@ A file that already exists is only replaced after you confirm, and what you send
 
 ## How it works
 
-- Every tab goes through the Setup's own functions, so the panel and the cabinet always agree: `fliperos-setup --downloader status|add|start|remove`, `--bios status|list|check [--refresh]|auto on|off` (`lib/downloader.sh`), `--romfilter` (`lib/romclean.sh`), `--scraper status|sources|systems|source|account|media|scrape|site|resume` (`lib/scraper.sh`) and `--mediapacks auto|status`, and `fliperos-emulators`, `fliperos-extras` and `fliperos-marquee` for Install.
+- Every tab goes through the Setup's own functions, so the panel and the cabinet always agree: `fliperos-setup --downloader status|add|start|remove`, `--bios status|list|check [--refresh]|auto on|off` (`lib/downloader.sh`), `--romfilter` (`lib/romclean.sh`), `--scraper status|sources|systems|account|scrape` (`lib/scraper.sh`) and `--mediapacks auto|status`, and `fliperos-emulators`, `fliperos-extras` and `fliperos-marquee` for Install.
 - A site account goes to the Setup through standard input, never on a command line or in a log, and the saved password never comes back to the page.
 - The ROM filter keeps only the latest count: a new one stops the one before it.
 - An upload is written to a hidden `.part` file in the same folder and renamed at the end, so a cut upload doesn't leave a broken game under the right name. Nothing outside those folders is reachable (no `..`, no absolute paths), but links inside them work (a games folder on an external disk). The top folder is never deleted.

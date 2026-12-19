@@ -1,5 +1,7 @@
-# O scrape automatico do frontend do FliperOS: em segundo plano, um jogo de
-# cada vez, o que falta de cada jogo das pastas.
+# O scrape do FliperOS, o unico: o automatico do frontend (em segundo plano,
+# um jogo de cada vez, o que falta de cada jogo das pastas) e o Setup > Games >
+# Scraper > Scrape the games (gui/fliperos-scrape, o mesmo laco de uma vez).
+# Todas as fontes em cascata, o que uma nao tem a seguinte completa:
 #
 # - Arcade: as informacoes, a tela, o flyer, o marquee e o logo do Arcade
 #   Database; console: a capa e a tela do libretro-thumbnails (fedata.scrape
@@ -7,6 +9,13 @@
 # - Os videos e os logos que faltarem: os pacotes em torrent do Setup > Games >
 #   Scraper > Art packs by torrent, so os arquivos dos jogos que estao nas
 #   pastas (fliperos-setup --mediapacks auto), de tempos em tempos.
+# - Os jogos ainda sem dados (titulo, ano, fabricante, descricao), de arcade e
+#   de console: os sites do Skyscraper (skyscrape, sky_modules), um depois do
+#   outro so com o que o anterior nao achou.
+# - Com o Attract-Mode, o ES-DE ou o Pegasus instalados, as listas deles com
+#   o que o Skyscraper trouxe (extras: fliperos-setup --scraper lists).
+# - O Scrape the games tambem pega as capturas de arcade que faltarem no
+#   progetto-SNAPS (o pacote tem uns 520 MB: so quando a pessoa pede).
 #
 # Um jogo tentado nao e tentado de novo por RETRY_DAYS dias (o que a fonte nao
 # tem continua sem ter): ~/.local/share/fliperos/scrape-state.json. O menu do
@@ -41,22 +50,31 @@ RESUME_EVERY = 600         # um pacote parado (servico fora do ar): tenta retoma
 # O plano B dos pacotes parados (config/fliperos-mediapacks kick): o arquivo
 # da vez por HTTP do archive.org quando o torrent nao anda.
 MEDIAPACKS = os.environ.get("FLIPEROS_MEDIAPACKS", "/opt/fliperos/bin/fliperos-mediapacks")
-# Os consoles: o titulo, o ano, o fabricante, o genero, os jogadores, a
-# descricao e a arte do ScreenScraper, pelo Skyscraper (o mesmo do Scraper do
-# Setup, com a conta do ScreenScraper que ele guardou em SKY_ACCOUNT; sem ela,
-# no modo anonimo, cuja cota acaba cedo). Em lotes de SKY_CHUNK
-# jogos de uma pasta, depois dos jogos da volta; o resultado entra pelo
-# fliperos-web skyscraper_import. O jogo que o ScreenScraper nao conhece volta
-# em SKY_MISS_DAYS; a busca que falhou (sem rede, o Skyscraper fora), em
-# FAILED_RETRY; a cota do dia acabou: o resto fica para a proxima volta.
+# Os jogos sem dados: o titulo, o ano, o fabricante, o genero, os jogadores, a
+# descricao e a arte dos sites do Skyscraper, em cascata (sky_modules: o
+# ScreenScraper, o TheGamesDB, o MobyGames e o IGDB com a chave guardada, o
+# OpenRetro nos computadores), com as contas que o Setup guardou (SKY_ACCOUNTS;
+# sem a do ScreenScraper, o modo anonimo, cuja cota acaba cedo). Em lotes de
+# SKY_CHUNK jogos de uma pasta, depois dos jogos da volta; o resultado entra
+# pelo fliperos-web skyscraper_import (o cache junta os sites; o do
+# ScreenScraper vence). O jogo que nenhum conhece volta em SKY_MISS_DAYS; a
+# busca que falhou (sem rede, o Skyscraper fora), em FAILED_RETRY. Um site
+# sem cota (ou fechado, ou recusando a conta) sai da volta; os outros seguem.
 SKYSCRAPER = os.environ.get("FLIPEROS_SKYSCRAPER") or shutil.which("Skyscraper") or ""
 SKY_PEAS = ("~/.skyscraper/peas.json", "/usr/local/etc/skyscraper/peas.json")
 SKY_CHUNK = 10
 SKY_MISS_DAYS = 7
 SKY_TIMEOUT = 1800
-# A copia da conta do ScreenScraper do usuario (lib/scraper.sh
-# scraper_account_sync): "usuario:senha".
+# As contas do usuario (lib/scraper.sh scraper_account_sync): "site=credenciais"
+# por linha. A de antes, so do ScreenScraper ("usuario:senha"), ainda vale.
+SKY_ACCOUNTS = os.environ.get("FLIPEROS_SKY_ACCOUNTS", "~/.config/fliperos/scraper-accounts")
 SKY_ACCOUNT = os.environ.get("FLIPEROS_SKY_ACCOUNT", "~/.config/fliperos/screenscraper-account")
+# Os sites so de console (o TheGamesDB, o IGDB e o OpenRetro nao tem arcade).
+SKY_CONSOLE_ONLY = ("thegamesdb", "igdb", "openretro")
+# O que o Skyscraper diz quando o site parou para todos os jogos: sai com 0 e
+# os jogos voltam sem dados, mas nao sao desconhecidos.
+SKY_STOP = ("quota", "too many", "request limit has been reached", "currently closed", "blacklisted",
+            "login error")
 
 
 # Os pacotes de arte da imagem e os da pessoa (lib/mediapacks.sh): o sistema
@@ -348,8 +366,26 @@ class Harvester:
         self.save()
         self.publish()
         self.skyscrape()
+        self.extras()
 
-    # ── Os consoles pelo Skyscraper ──
+    # ── O progetto-SNAPS e as listas dos outros frontends ──
+    def extras(self):
+        """As listas do Attract-Mode, do ES-DE e do Pegasus que estiverem
+        instalados, quando o Skyscraper trouxe dados (fliperos-setup --scraper
+        lists, como root). O Scrape the games do Setup as faz no fim dele."""
+        if self.paused or self.state.get("found", 0) <= self.state.get("lists_made", 0):
+            return
+        lock = self.lock(wait=False)
+        if lock is False:              # o Scrape the games do Setup: ele faz
+            return
+        try:
+            self.state["lists_made"] = int(time.time())
+            self.save()
+            self.fd.setup("--scraper", "lists", timeout=3600)
+        finally:
+            self.unlock(lock)
+
+    # ── Os dados pelo Skyscraper ──
     def sky_platforms(self):
         """As plataformas que o Skyscraper conhece (o peas.json dele)."""
         if getattr(self, "_peas", None) is None:
@@ -364,12 +400,20 @@ class Harvester:
         return self._peas
 
     def sky_needs(self, game):
-        """O jogo de console sem os dados (ano, fabricante, descricao) e que
-        o Skyscraper pode buscar agora."""
+        """O jogo sem os dados (ano, fabricante, descricao) e que o
+        Skyscraper pode buscar agora: o de console e o de arcade que o
+        Arcade Database ja respondeu sem conhecer (o que ainda nao respondeu
+        espera a resposta; o que ele conhece ja tem os dados)."""
         system = game["_system"]
-        if (self.fd.web.arcade_game(system, game) or system["key"].startswith("custom/")
+        if (system["key"].startswith("custom/")
                 or not game.get("file") or game.get("Year") or game.get("Manufacturer")):
             return False
+        if self.fd.web.arcade_game(system, game):
+            info = getattr(self.lib, "info", None)
+            path = info.path(system["key"], game["Name"], "en") if info else None
+            saved = info.load(path) if path and os.path.exists(path) else None
+            if not isinstance(saved, dict) or saved.get("info"):
+                return False
         if self.fd.web.game_platform(system, game) not in self.sky_platforms():
             return False
         if self.sky_tried(game):
@@ -385,31 +429,66 @@ class Harvester:
         self.state.setdefault("sky", {})[self.key(game)] = int(time.time() - RETRY_DAYS * 86400 + wait)
 
     @staticmethod
-    def sky_account():
-        """A conta do ScreenScraper ("usuario:senha") que o Setup guardou, ou ""."""
+    def sky_accounts():
+        """{site: credenciais} que o Setup guardou (SKY_ACCOUNTS): a do
+        ScreenScraper ("usuario:senha"), a chave do MobyGames, o "id:secret"
+        do IGDB."""
+        accounts = {}
         try:
-            with open(os.path.expanduser(SKY_ACCOUNT), encoding="utf-8") as f:
-                creds = f.read().strip()
+            with open(os.path.expanduser(SKY_ACCOUNTS), encoding="utf-8") as f:
+                for line in f:
+                    site, _, creds = line.strip().partition("=")
+                    if site and creds:
+                        accounts[site] = creds
         except OSError:
-            return ""
-        return creds if ":" in creds else ""
+            pass
+        if "screenscraper" not in accounts:
+            try:
+                with open(os.path.expanduser(SKY_ACCOUNT), encoding="utf-8") as f:
+                    creds = f.read().strip()
+                if ":" in creds:
+                    accounts["screenscraper"] = creds
+            except OSError:
+                pass
+        if ":" not in accounts.get("screenscraper", ":"):
+            accounts.pop("screenscraper")
+        return accounts
 
-    def sky_config(self, creds):
-        """O config.ini do Skyscraper com a conta (-c), num temporario so do
+    @classmethod
+    def sky_account(cls):
+        """A conta do ScreenScraper ("usuario:senha") que o Setup guardou, ou ""."""
+        return cls.sky_accounts().get("screenscraper", "")
+
+    def sky_modules(self, platform, arcade):
+        """Os sites, na ordem da cascata: o ScreenScraper (com ou sem conta),
+        o TheGamesDB (sem conta), o MobyGames e o IGDB com a chave guardada e
+        o OpenRetro nos computadores. Os so de console ficam fora do arcade."""
+        accounts = self.sky_accounts()
+        modules = ["screenscraper", "thegamesdb"]
+        modules += [m for m in ("mobygames", "igdb") if accounts.get(m)]
+        if platform in getattr(self.fd, "COMPUTER_PLATFORMS", ()):
+            modules.append("openretro")
+        if arcade:
+            modules = [m for m in modules if m not in SKY_CONSOLE_ONLY]
+        return modules
+
+    def sky_config(self, accounts):
+        """O config.ini do Skyscraper com as contas (-c), num temporario so do
         usuario: no -u a senha aparecia no ps para todo mundo. E o config.ini
-        da pessoa com a secao do ScreenScraper no fim (lib/scraper.sh
-        scraper_creds_config). None sem conta."""
-        if not creds:
+        da pessoa com uma secao por site no fim (userCreds). None sem conta."""
+        if not accounts:
             return None
         try:
             with open(os.path.join(self.fd.web.player_home(), ".skyscraper", "config.ini"), encoding="utf-8") as f:
                 base = f.read()
         except OSError:
             base = ""
-        value = creds.replace("\\", "\\\\").replace('"', '\\"')
         fd, path = tempfile.mkstemp(prefix="fliperos-skyscraper.", suffix=".ini")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(base + '\n[screenscraper]\nuserCreds="%s"\n' % value)
+            f.write(base)
+            for site, creds in sorted(accounts.items()):
+                value = creds.replace("\\", "\\\\").replace('"', '\\"')
+                f.write('\n[%s]\nuserCreds="%s"\n' % (site, value))
         return path
 
     def sky_account_changed(self):
@@ -429,17 +508,21 @@ class Harvester:
     def sky_tried(self, game):
         """O Skyscraper ja tentou o jogo e ainda nao e hora de tentar de novo?
         A marca de "nao conhece" (ou de falha) de antes da conta nova nao vale."""
+        if getattr(self, "sky_again", False):
+            return False
         mark = self.state.get("sky", {}).get(self.key(game), 0)
         if mark <= self.state.get("sky_since", 0) - (RETRY_DAYS - SKY_MISS_DAYS) * 86400:
             return False
         return time.time() - mark < RETRY_DAYS * 86400
 
-    def skyscrape(self):
-        """Os jogos de console sem os dados, pelo Skyscraper, em lotes de uma
-        pasta e plataforma."""
+    def skyscrape(self, locked=False, say=None):
+        """Os jogos sem os dados, pelo Skyscraper, em lotes de uma pasta e
+        plataforma. locked: quem chama ja segura a trava (o Scrape the games
+        do Setup). say(texto): o andamento, um lote de cada vez."""
         if not SKYSCRAPER or not os.path.exists(SKYSCRAPER):
             return
         self.sky_account_changed()
+        self.sky_skip = set()          # os sites que pararam nesta volta (a cota)
         groups = {}
         for system in self.lib.systems:
             try:
@@ -451,29 +534,32 @@ class Harvester:
                     folder = os.path.dirname(os.path.join(system["folder"], g["file"]))
                     platform = self.fd.web.game_platform(system, g)
                     groups.setdefault((system["key"], platform, folder), []).append(g)
+        total = sum(len(g) for g in groups.values())
+        done = 0
         for (key, platform, folder), games in groups.items():
             for i in range(0, len(games), SKY_CHUNK):
-                while self.paused or self.external:
+                while (self.paused or self.external) and not locked:
                     time.sleep(1)
                 chunk = games[i:i + SKY_CHUNK]
-                lock = self.lock(wait=False)
+                if say:
+                    say(done, total, "%s: %s (%d left)" % (key, self.fd.short_title(chunk[0]), total - done))
+                lock = None if locked else self.lock(wait=False)
                 if lock is False:      # o Scraper do Setup esta rodando: na proxima volta
                     return
                 try:
                     if not self.sky_chunk(chunk, platform, folder):
-                        return         # sem rede, a cota do dia acabou
+                        return         # sem rede: nenhum site respondeu
                 finally:
                     self.unlock(lock)
+                done += len(chunk)
 
     def sky_chunk(self, games, platform, folder):
-        """Um lote do Skyscraper. False: parar a volta (a busca falhou ou a
-        cota do ScreenScraper acabou)."""
+        """Um lote, pelos sites da cascata (sky_modules): cada um so com os
+        jogos que os anteriores nao acharam. False: parar a volta (nenhum site
+        respondeu: sem rede, o Skyscraper fora)."""
         system = games[0]["_system"]
         self.current = games[0]
         self.publish()
-        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
-            f.write("".join(os.path.join(system["folder"], g["file"]) + "\n" for g in games))
-            listing = f.name
         # O Skyscraper procura pelo nome do arquivo e pelo checksum do .zip: o
         # nome curto do romset de software do MAME (3ninja.zip) nao era achado.
         # O nome de verdade (o do CRC, fliperos-web name_games) vai no
@@ -495,9 +581,75 @@ class Harvester:
                     f.write((aliases or "").rstrip("\n") + ("\n" if aliases else "") + extra)
             except OSError:
                 extra = ""
-        cmd = [SKYSCRAPER, "-p", platform, "-s", "screenscraper", "-i", folder,
+        config = self.sky_config(self.sky_accounts())
+        web = self.fd.web
+        left, answered, quota, asked = list(games), False, False, False
+        try:
+            for module in self.sky_modules(platform, web.arcade_game(system, games[0])):
+                if not left:
+                    break
+                if module in getattr(self, "sky_skip", ()):
+                    quota = True
+                    continue
+                asked = True
+                out, ok = self.sky_run(module, left, platform, folder, config)
+                if not ok:
+                    continue
+                answered = True
+                if any(s in out.lower() for s in SKY_STOP):
+                    # Sem cota, fechado ou recusando a conta: fora desta volta.
+                    quota = True
+                    self.sky_skip = getattr(self, "sky_skip", set()) | {module}
+                try:
+                    web.skyscraper_import(system, only={g["file"] for g in left})
+                except OSError:
+                    pass
+                meta = web.read_meta(system)
+                left = [g for g in left if g["file"] not in meta]
+        finally:
+            if config:
+                os.remove(config)
+            self.current = None
+            if extra:
+                try:
+                    if aliases is None:
+                        os.remove(alias_path)
+                    else:
+                        with open(alias_path, "w", encoding="utf-8") as f:
+                            f.write(aliases)
+                except OSError:
+                    pass
+        if not answered:
+            for g in games:
+                self.sky_mark(g, FAILED_RETRY)
+            self.save()
+            # Nenhum perguntado (a cota do unico site destes jogos acabou): os
+            # outros lotes ainda podem ter um site que responde.
+            return not asked
+        for g in games:
+            if g not in left:
+                self.sky_mark(g, RETRY_DAYS * 86400)
+            else:
+                # Sem dados: nenhum site conhece, ou um parou no meio (a cota).
+                self.sky_mark(g, FAILED_RETRY if quota else SKY_MISS_DAYS * 86400)
+            self.fe.dirty.add((system["key"], g["Name"]))
+        self.state["lists"] = int(time.time())
+        if len(left) < len(games):     # algum site achou: as listas dos outros frontends (extras)
+            self.state["found"] = int(time.time())
+        self.save()
+        self.publish()
+        if not self.publishing:
+            self.lists_changed()
+        return True
+
+    def sky_run(self, module, games, platform, folder, config):
+        """Uma busca do Skyscraper num site: (saida, deu certo)."""
+        system = games[0]["_system"]
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
+            f.write("".join(os.path.join(system["folder"], g["file"]) + "\n" for g in games))
+            listing = f.name
+        cmd = [SKYSCRAPER, "-p", platform, "-s", module, "-i", folder,
                "--includefrom", listing, "--flags", "unattend"]
-        config = self.sky_config(self.sky_account())
         if config:
             cmd += ["-c", config]
         # As extensoes do lote: a que o Skyscraper nao tem para a plataforma
@@ -516,52 +668,11 @@ class Harvester:
             run = subprocess.run(cmd,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                  text=True, errors="replace", timeout=SKY_TIMEOUT)
-            out, ok = run.stdout or "", run.returncode == 0
+            return run.stdout or "", run.returncode == 0
         except (OSError, subprocess.TimeoutExpired):
-            out, ok = "", False
+            return "", False
         finally:
             os.remove(listing)
-            if config:
-                os.remove(config)
-            self.current = None
-            if extra:
-                try:
-                    if aliases is None:
-                        os.remove(alias_path)
-                    else:
-                        with open(alias_path, "w", encoding="utf-8") as f:
-                            f.write(aliases)
-                except OSError:
-                    pass
-        # O ScreenScraper sem cota, fechado ou recusando a conta (o Skyscraper
-        # segue sem ela): sai com 0 e os jogos voltam sem dados, mas nao sao
-        # desconhecidos.
-        low = out.lower()
-        quota = any(s in low for s in ("quota", "too many", "request limit has been reached",
-                                       "currently closed", "blacklisted", "screenscraper login error"))
-        if not ok:
-            for g in games:
-                self.sky_mark(g, FAILED_RETRY)
-            self.save()
-            return False
-        try:
-            self.fd.web.skyscraper_import(system, only={g["file"] for g in games})
-        except OSError:
-            pass
-        meta = self.fd.web.read_meta(system)
-        for g in games:
-            if g["file"] in meta:
-                self.sky_mark(g, RETRY_DAYS * 86400)
-            else:
-                # Sem dados: nao conhecido, ou a cota acabou no meio.
-                self.sky_mark(g, FAILED_RETRY if quota else SKY_MISS_DAYS * 86400)
-            self.fe.dirty.add((system["key"], g["Name"]))
-        self.state["lists"] = int(time.time())
-        self.save()
-        self.publish()
-        if not self.publishing:
-            self.lists_changed()
-        return not quota
 
     def torrents(self):
         """Os pacotes em torrent, de TORRENT_EVERY em TORRENT_EVERY. A saida

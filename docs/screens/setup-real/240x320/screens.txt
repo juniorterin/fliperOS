@@ -261,9 +261,6 @@ screen_scanlines_adjust 1
 screen_scraper 1
 screen_scraper_fliperos 1
 screen_scraper_fliperos_watch 2
-screen_scraper_scrape 1
-screen_scraper_site_watch 2
-screen_scraper_snaps 1
 screen_scraper_source 1
 screen_screen_switch 1
 screen_services 1

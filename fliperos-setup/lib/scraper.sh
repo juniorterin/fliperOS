@@ -952,46 +952,36 @@ scraper_arcade_board() {
   esac
 }
 
-# ── Fontes e contas ───────────────────────────────────────────────
-# De onde o Scraper busca (Setup > Games > Scraper > Scraper provider): os
-# modulos do Skyscraper e o progetto-SNAPS. A escolha fica no fliperos.conf
-# (scraper_source). Os que pedem conta guardam o que vai no -u do Skyscraper
-# em SCRAPER_ACCOUNTS ("fonte=credenciais", so o root le), como o ES-DE e o
+# ── Contas ────────────────────────────────────────────────────────
+# O scrape do FliperOS e um so (gui/feharvest.py): todas as fontes em
+# cascata. Os sites do Skyscraper que pedem ou aceitam conta (Setup > Games >
+# Scraper > Scraper accounts) guardam o que vai no userCreds do Skyscraper em
+# SCRAPER_ACCOUNTS ("site=credenciais", so o root le), como o ES-DE e o
 # Arcadeflow guardam o login do ScreenScraper nas opcoes deles.
 SCRAPER_ACCOUNTS=${SCRAPER_ACCOUNTS:-$FLIPEROS_ETC/scraper-accounts}
-# A conta do ScreenScraper tambem para o scrape automatico do frontend
-# (gui/feharvest.py), que roda como o usuario e nao le o SCRAPER_ACCOUNTS:
-# sem ela, o modo anonimo (a cota dele acaba cedo, e os jogos ficavam sem dados).
+# A copia do usuario, para o scrape (que roda como ele e nao le o
+# SCRAPER_ACCOUNTS). A de antes, so com o ScreenScraper, sai.
+SCRAPER_USER_ACCOUNTS=${SCRAPER_USER_ACCOUNTS:-/home/fliperos/.config/fliperos/scraper-accounts}
 SCRAPER_USER_ACCOUNT=${SCRAPER_USER_ACCOUNT:-/home/fliperos/.config/fliperos/screenscraper-account}
 
-# scraper_sources imprime "fonte|nome|conta|o que tem" de cada uma. conta:
-# login (usuario e senha, opcional), key (uma chave de API, obrigatoria),
-# idsecret (client ID e secret, obrigatorios) ou none.
+# scraper_sources imprime "site|nome|conta|o que tem" dos sites com conta.
+# conta: login (usuario e senha, opcional), key (uma chave de API) ou idsecret
+# (client ID e secret). Sem a chave, o site fica fora da cascata; o
+# ScreenScraper entra sempre (sem conta, com a cota menor).
 scraper_sources() {
   printf '%s\n' \
-    "screenscraper|ScreenScraper|login|every system; a free account raises the limits" \
-    "thegamesdb|TheGamesDB|none|consoles and computers; no account" \
-    "arcadedb|ArcadeDB|none|arcade games only; no account" \
-    "progettosnaps|progetto-SNAPS|none|arcade screenshots only; no account" \
-    "mobygames|MobyGames|key|every system; needs your API key" \
-    "igdb|IGDB|idsecret|consoles and computers; needs a Twitch client ID" \
-    "openretro|OpenRetro|none|Amiga and old computers; no account"
+    "screenscraper|ScreenScraper|login|every system; a free account raises the daily limit" \
+    "mobygames|MobyGames|key|every system; joins the scrape with your API key" \
+    "igdb|IGDB|idsecret|consoles and computers; joins the scrape with a Twitch client ID"
 }
 
-# scraper_source_field FONTE N imprime o campo N da fonte (2 = nome, 3 =
-# conta). Status 1 = fonte desconhecida.
+# scraper_source_field SITE N imprime o campo N do site (2 = nome, 3 =
+# conta). Status 1 = site desconhecido.
 scraper_source_field() {
   scraper_sources | awk -F'|' -v s="$1" -v n="$2" '$1 == s { print $n; f = 1 } END { exit !f }'
 }
 
-# scraper_source_saved imprime a fonte escolhida (ou o ScreenScraper).
-scraper_source_saved() {
-  local source
-  source=$(conf_get scraper_source 2> /dev/null)
-  scraper_source_field "$source" 1 2> /dev/null || echo screenscraper
-}
-
-# scraper_account FONTE imprime as credenciais guardadas (status 1 sem elas).
+# scraper_account SITE imprime as credenciais guardadas (status 1 sem elas).
 scraper_account() {
   local line
   [[ -f $SCRAPER_ACCOUNTS ]] || return 1
@@ -1000,8 +990,8 @@ scraper_account() {
   printf '%s\n' "${line#*=}"
 }
 
-# scraper_account_set FONTE [CREDENCIAIS] guarda as credenciais da fonte
-# (sem elas, tira). O arquivo e so do root e o valor nao vai para o log.
+# scraper_account_set SITE [CREDENCIAIS] guarda as credenciais do site (sem
+# elas, tira). O arquivo e so do root e o valor nao vai para o log.
 scraper_account_set() {
   local tmp
   mkdir -p "$(dirname "$SCRAPER_ACCOUNTS")"
@@ -1011,242 +1001,62 @@ scraper_account_set() {
   chmod 600 "$tmp"
   mv -f "$tmp" "$SCRAPER_ACCOUNTS"
   log_info "Scraper: conta de $1 $([[ -n ${2:-} ]] && echo guardada || echo removida)"
-  [[ $1 == screenscraper ]] && scraper_account_sync
-  return 0
+  scraper_account_sync
 }
 
-# scraper_account_sync: a copia da conta do ScreenScraper do usuario
-# (SCRAPER_USER_ACCOUNT, so ele le), igual a do SCRAPER_ACCOUNTS; sem a conta,
-# nenhuma. O update a faz nos gabinetes que ja tinham a conta.
+# scraper_account_sync: a copia das contas do usuario (SCRAPER_USER_ACCOUNTS,
+# so ele le), as linhas dos sites conhecidos do SCRAPER_ACCOUNTS; sem conta,
+# nenhuma. O update a faz nos gabinetes que ja tinham conta.
 scraper_account_sync() {
-  local creds dir tmp
-  creds=$(scraper_account screenscraper) || creds=""
-  if [[ $creds != *:* ]]; then
-    rm -f "$SCRAPER_USER_ACCOUNT"
+  local dir tmp site creds lines=()
+  rm -f "$SCRAPER_USER_ACCOUNT"
+  while IFS='|' read -r site _; do
+    creds=$(scraper_account "$site") || continue
+    [[ $site == screenscraper && $creds != *:* ]] && continue
+    lines+=("$site=$creds")
+  done < <(scraper_sources)
+  if ((${#lines[@]} == 0)); then
+    rm -f "$SCRAPER_USER_ACCOUNTS"
     return 0
   fi
-  dir=$(dirname "$SCRAPER_USER_ACCOUNT")
+  dir=$(dirname "$SCRAPER_USER_ACCOUNTS")
   mkdir -p "$dir" && chown "$FLIPEROS_USER:" "$dir" 2> /dev/null
-  tmp=$(umask 077 && mktemp "$SCRAPER_USER_ACCOUNT.XXXXXX") || return 1
-  printf '%s\n' "$creds" > "$tmp"
+  tmp=$(umask 077 && mktemp "$SCRAPER_USER_ACCOUNTS.XXXXXX") || return 1
+  printf '%s\n' "${lines[@]}" > "$tmp"
   chown "$FLIPEROS_USER:" "$tmp" 2> /dev/null
   chmod 600 "$tmp"
-  mv -f "$tmp" "$SCRAPER_USER_ACCOUNT"
+  mv -f "$tmp" "$SCRAPER_USER_ACCOUNTS"
 }
 
-# scraper_account_label FONTE: uma linha para a tela, sem a senha.
+# scraper_account_label SITE: uma linha para a tela, sem a senha.
 scraper_account_label() {
   local kind creds
   kind=$(scraper_source_field "$1" 3)
   creds=$(scraper_account "$1") || creds=""
   case $kind in
-    none) echo "no account needed" ;;
     login) [[ -n $creds ]] && echo "account ${creds%%:*}" || echo "no account" ;;
-    *) [[ -n $creds ]] && echo "key saved" || echo "key missing" ;;
+    *) [[ -n $creds ]] && echo "key saved" || echo "not used: no key" ;;
   esac
 }
 
-# scraper_account_missing FONTE: a fonte so funciona com conta e nao tem?
-scraper_account_missing() {
-  [[ $(scraper_source_field "$1" 3) =~ ^(key|idsecret)$ ]] && ! scraper_account "$1" > /dev/null
-}
-
-# ── Retomada ──────────────────────────────────────────────────────
-# O Skyscraper so grava o cache no fim de cada execucao: um desligamento no
-# meio perdia tudo. Os jogos vao em lotes (SCRAPER_CHUNK por execucao, com
-# --includefrom), e o trabalho fica anotado em SCRAPER_JOB_DIR:
-#   options        "fonte|midia|clones" (midia e a lista de tipos, ou 0/1 =
-#                  videos num trabalho antigo). A conta nao vai junto: a
-#                  retomada usa a guardada agora (scraper_account). Um
-#                  trabalho comecado sem conta retomava anonimo depois de a
-#                  pessoa guardar a dela, e a cota anonima do ScreenScraper
-#                  acabava em todas as pastas.
-#   pending        as pastas que faltam, uma linha do scraper_detect cada
-#   done.<pasta>   os arquivos da pasta atual que ja estao no cache
-# O Setup > Games > Scraper oferece retomar enquanto houver pasta pendente.
-SCRAPER_JOB_DIR=${SCRAPER_JOB_DIR:-/var/lib/fliperos/scraper}
-SCRAPER_CHUNK=${SCRAPER_CHUNK:-20}
-# Onde ficam os clones (arquivos de referencia) da pasta do MAME. Fora do
-# ~/.skyscraper: com a pasta ja existindo, o Skyscraper nao copia os
-# arquivos dele na primeira vez (peas.json) e para.
+# ── As listas dos outros frontends ───────────────────────────────
+# O Attract-Mode Plus, o ES-DE e o Pegasus instalados ganham, no fim do
+# scrape, a lista de cada pasta com os dados que o Skyscraper trouxe (o
+# cache dele, em ~/.skyscraper/cache) e a arte de ~/media. O jogo que nao
+# esta no cache entra na lista com o nome do arquivo (o skipped): a lista
+# do Attract-Mode e a lista de jogos dele.
 SCRAPER_STAGE=${SCRAPER_STAGE:-/home/fliperos/.cache/fliperos-scraper}
-GROOVYMAME=${GROOVYMAME:-groovymame}
 
-# A conta vai ao Skyscraper num config.ini temporario (-c), so do usuario,
-# e nao no -u: a linha de comando aparece no ps para todo mundo, senha
-# junto. O temporario e o config.ini da pessoa com a secao do site no fim
-# (userCreds; a secao do modulo vale mais que o resto do arquivo).
-SKYSCRAPER_CONFIG=${SKYSCRAPER_CONFIG:-/home/fliperos/.skyscraper/config.ini}
-
-# scraper_creds_config FONTE CREDENCIAIS imprime o config.ini temporario
-# (quem chama apaga). Status 1 se nao deu para criar.
-scraper_creds_config() {
-  local source=$1 creds=$2 file value
-  file=$(umask 077 && mktemp /tmp/fliperos-skyscraper.XXXXXX) || return 1
-  value=${creds//\\/\\\\}
-  value=${value//\"/\\\"}
-  {
-    [[ -f $SKYSCRAPER_CONFIG ]] && cat "$SKYSCRAPER_CONFIG"
-    printf '\n[%s]\nuserCreds="%s"\n' "$source" "$value"
-  } > "$file"
-  chown "$FLIPEROS_USER:" "$file" 2> /dev/null
-  printf '%s\n' "$file"
-}
-
-# scraper_job_start FONTE MIDIA CLONES ALVO... anota um trabalho.
-scraper_job_start() {
-  local source=$1 videos=$2 clones=$3
-  shift 3
-  rm -rf "$SCRAPER_JOB_DIR"
-  mkdir -p "$SCRAPER_JOB_DIR" && chmod 700 "$SCRAPER_JOB_DIR" || return 1
-  (
-    umask 077
-    printf '%s|%s|%s\n' "$source" "$videos" "$clones" > "$SCRAPER_JOB_DIR/options"
-  )
-  printf '%s\n' "$@" > "$SCRAPER_JOB_DIR/pending"
-}
-
-scraper_job_pending() {
-  [[ -s $SCRAPER_JOB_DIR/pending && -f $SCRAPER_JOB_DIR/options ]] && cat "$SCRAPER_JOB_DIR/pending"
-}
-
-scraper_job_options() {
-  cat "$SCRAPER_JOB_DIR/options" 2> /dev/null
-}
-
-# scraper_job_done CHAVE tira a pasta do trabalho; sem nada pendente, o
-# trabalho acaba.
-scraper_job_done() {
-  local key=$1
-  [[ -f $SCRAPER_JOB_DIR/pending ]] || return 0
-  awk -F'|' -v k="$key" '$1 != k' "$SCRAPER_JOB_DIR/pending" > "$SCRAPER_JOB_DIR/pending.new"
-  mv -f "$SCRAPER_JOB_DIR/pending.new" "$SCRAPER_JOB_DIR/pending"
-  rm -f "$SCRAPER_JOB_DIR/done.${key//\//-}"
-  [[ -s $SCRAPER_JOB_DIR/pending ]] || scraper_job_clear
-}
-
-scraper_job_clear() {
-  rm -rf "$SCRAPER_JOB_DIR"
-}
-
-# ── Clones ───────────────────────────────────────────────────────
-# Num romset merged os clones (mvscu, mvscj...) estao dentro do zip do pai e
-# nao tem arquivo: o Skyscraper nao os veria. Para a lista do GroovyMAME e a
-# do Attract-Mode (que acham o jogo pelo nome), a pasta raspada passa a ser
-# uma copia de referencias: os arquivos de verdade (links) e um arquivo
-# pequeno com o nome de cada clone dos jogos que existem.
-
-# scraper_clones_input PASTA imprime a pasta com os jogos e os clones.
-scraper_clones_input() {
-  local dir=$1 stage="$SCRAPER_STAGE/mame" f clone parent
-  rm -rf "$stage"
-  mkdir -p "$stage" || return 1
-  for f in "$dir"/*.zip "$dir"/*.7z; do
-    [[ -e $f ]] && ln -s "$f" "$stage/${f##*/}"
-  done
-  while read -r clone parent; do
-    [[ -e $stage/$parent.zip || -e $stage/$parent.7z ]] || continue
-    [[ -e $stage/$clone.zip || -e $stage/$clone.7z ]] && continue
-    # Conteudo diferente por clone: o cache do Skyscraper usa o hash.
-    printf 'FliperOS: %s, clone de %s\n' "$clone" "$parent" > "$stage/$clone.zip"
-  done < <(runuser -u "$FLIPEROS_USER" -- "$GROOVYMAME" -listclones 2> /dev/null | awk 'NR > 1 && NF == 2 { print $1, $2 }')
-  chown -R "$FLIPEROS_USER:" "$SCRAPER_STAGE" 2> /dev/null
-  printf '%s\n' "$stage"
-}
-
-# ── Tipos de midia ────────────────────────────────────────────────
-# O que o Scraper busca, pelos nomes das pastas de ~/media. A pessoa marca na
-# tela (Setup > Games > Scraper) e a escolha fica no fliperos.conf (scraper_media);
-# sem escolha, tudo menos os videos, que ocupam muito mais.
-SCRAPER_MEDIA_DEFAULT="snap,logo,box,marquee,texto"
-
-# scraper_media_options imprime "tipo|rotulo" de cada tipo, para a tela.
-scraper_media_options() {
-  printf '%s\n' "snap|Screenshots (snap)" "logo|Logos (logo)" "box|Box art and flyers (box)" \
-    "marquee|Marquees (marquee)" "texto|Descriptions (texto)" "preview|Videos (preview: much more disk space)"
-}
-
-# scraper_media_saved imprime a escolha guardada (ou o padrao).
-scraper_media_saved() {
-  conf_get scraper_media 2> /dev/null || printf '%s\n' "$SCRAPER_MEDIA_DEFAULT"
-}
-
-# scraper_media_list VALOR imprime a lista de tipos: a propria lista, ou a
-# de um trabalho anotado antes desta escolha, que so dizia videos sim (1) ou
-# nao (0).
-scraper_media_list() {
-  case $1 in
-    1) printf '%s\n' "$SCRAPER_MEDIA_DEFAULT,preview" ;;
-    0 | "") printf '%s\n' "$SCRAPER_MEDIA_DEFAULT" ;;
-    *) printf '%s\n' "$1" ;;
-  esac
-}
-
-# scraper_media_has LISTA TIPO
-scraper_media_has() {
-  [[ ",$1," == *",$2,"* ]]
-}
-
-# Os tipos ja buscados para cada pasta ("chave=lista"). O Skyscraper nao
-# volta a um jogo que ja esta no cache: um tipo de arte marcado agora e que
-# a pasta ainda nao tinha so chega aos jogos ja raspados com o --refresh.
-SCRAPER_MEDIA_STATE=${SCRAPER_MEDIA_STATE:-/var/lib/fliperos/scraper-media}
-
-# scraper_media_fetched CHAVE imprime os tipos ja buscados para a pasta. Sem
-# registro, o padrao: o que o Scraper buscava antes de haver escolha (numa
-# pasta nunca raspada o --refresh nao custa nada).
-scraper_media_fetched() {
-  conf_get "$1" "$SCRAPER_MEDIA_STATE" 2> /dev/null || printf '%s\n' "$SCRAPER_MEDIA_DEFAULT"
-}
-
-# scraper_media_adds ANTES AGORA: a escolha de agora tem algum tipo de arte
-# que a de antes nao tinha?
-scraper_media_adds() {
-  local t
-  for t in snap logo box marquee preview; do
-    scraper_media_has "$2" "$t" && ! scraper_media_has "$1" "$t" && return 0
-  done
-  return 1
-}
-
-# scraper_media_record CHAVE LISTA junta a lista aos tipos ja buscados da
-# pasta.
-scraper_media_record() {
-  local have t
-  have=$(scraper_media_fetched "$1")
-  for t in snap logo box marquee preview texto; do
-    scraper_media_has "$2" "$t" && ! scraper_media_has "$have" "$t" && have+=",$t"
-  done
-  conf_set "$1" "$have" "$SCRAPER_MEDIA_STATE"
-}
-
-# scraper_media_flags LISTA imprime as flags do Skyscraper: so baixa os tipos
-# marcados.
-scraper_media_flags() {
-  local flags=unattend
-  scraper_media_has "$1" preview && flags+=,videos
-  scraper_media_has "$1" snap || flags+=,noscreenshots
-  scraper_media_has "$1" box || flags+=,nocovers
-  scraper_media_has "$1" logo || flags+=,nowheels
-  scraper_media_has "$1" marquee || flags+=,nomarquees
-  printf '%s\n' "$flags"
-}
-
-# scraper_artwork [LISTA] imprime o artwork.xml do Setup: cada imagem dos
-# tipos marcados como veio (captura, capa, logo, marquee), cada uma na sua
-# pasta. O padrao do Skyscraper monta a captura com a capa e o logo por cima
-# e nao exporta os dois; a lista do GroovyMAME e as telas do Attract-Mode
-# montam sozinhas.
+# scraper_artwork imprime o artwork.xml do Setup: cada imagem como veio
+# (captura, capa, logo, marquee), cada uma na sua pasta. O padrao do
+# Skyscraper monta a captura com a capa e o logo por cima e nao exporta os
+# dois; a lista do GroovyMAME e as telas do Attract-Mode montam sozinhas.
 scraper_artwork() {
-  local media=${1:-$SCRAPER_MEDIA_DEFAULT} file="$SCRAPER_STAGE/artwork.xml" pair
+  local file="$SCRAPER_STAGE/artwork.xml"
   mkdir -p "$SCRAPER_STAGE" || return 1
-  {
-    printf '<?xml version="1.0" encoding="UTF-8"?>\n<artwork>\n'
-    for pair in snap:screenshot box:cover logo:wheel marquee:marquee; do
-      scraper_media_has "$media" "${pair%%:*}" && printf '  <output type="%s"/>\n' "${pair#*:}"
-    done
-    printf '</artwork>\n'
-  } > "$file"
+  printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<artwork>' \
+    '  <output type="screenshot"/>' '  <output type="cover"/>' '  <output type="wheel"/>' \
+    '  <output type="marquee"/>' '</artwork>' > "$file"
   chown -R "$FLIPEROS_USER:" "$SCRAPER_STAGE" 2> /dev/null
   chmod 644 "$file"
   printf '%s\n' "$file"
@@ -1265,239 +1075,142 @@ scraper_files() {
   find -H "$dir" -maxdepth 1 \( -type f -o -type l \) \( "${args[@]:1}" \) 2> /dev/null | sort
 }
 
-# scraper_run CHAVE PASTA PLATAFORMA FONTE MIDIA [USUARIO:SENHA] [CLONES]
-# junta (em lotes, retomando o que ja foi) e gera a lista de uma pasta,
-# falando com a tela por eventos. MIDIA: os tipos a buscar
-# (scraper_media_list). Um tipo de arte que a pasta ainda nao tinha faz
-# buscar de novo os jogos que ja estao no cache.
-scraper_run() {
-  local key=$1 dir=$2 platform=$3 source=$4 media creds=${6:-} clones=${7:-0} refresh=0
-  local flags format name exe cmd args gen input done_file chunk config farm list="" files=() todo=() i n from to
-  local exts f p gather=() parts=()
-  if [[ $source == progettosnaps ]]; then
-    scraper_snaps_run "$key" "$dir" "$platform" "$clones"
-    return
-  fi
-  have "$SKYSCRAPER" || { ev_fail "Skyscraper is not installed"; return 1; }
-  media=$(scraper_media_list "$5")
-  flags=$(scraper_media_flags "$media")
-  scraper_media_adds "$(scraper_media_fetched "$key")" "$media" && refresh=1
-  format=$(scraper_target "$key")
+# scraper_list_wanted FORMATO: o frontend da lista esta instalado?
+scraper_list_wanted() {
+  case $1 in
+    attractmode) launcher_installed attractplus ;;
+    esde) launcher_installed emulationstation ;;
+    pegasus) launcher_installed pegasus ;;
+    *) return 1 ;;
+  esac
+}
+
+# scraper_generate CHAVE PASTA PLATAFORMA FORMATO: a lista de uma pasta, do
+# cache do Skyscraper, no formato de um frontend (attractmode, esde,
+# pegasus). Status 1 se o Skyscraper falhou.
+scraper_generate() {
+  local key=$1 dir=$2 platform=$3 format=$4 farm name exe cmd exts flags=unattend,skipped args gen
   # O ES-DE quer o caminho do jogo relativo a pasta do sistema ("./x.zip").
   [[ $format == esde ]] && flags+=,relative
-  input=$dir
-  if [[ $key == mame && $clones == 1 && $format =~ ^(mameui|attractmode)$ ]]; then
-    ev_msg "Looking for the clones of the games found"
-    input=$(scraper_clones_input "$dir") || { ev_fail "Could not list the MAME clones"; return 1; }
-  fi
-  # A arte da pasta que ficou de antes do ~/media vai para la primeiro.
-  # shellcheck disable=SC2086 # um par por palavra
-  media_move "$dir/media" "$key" $SCRAPER_MEDIA_LINKS
-  farm=$(scraper_media "$key") || { ev_fail "Could not create the folders in $MEDIA_DIR"; return 1; }
-  args=(-p "$platform" -i "$input" --flags "$flags")
+  farm=$(scraper_media "$key") || return 1
+  args=(-p "$platform" -i "$dir" --flags "$flags")
   # Todas as extensoes que o emulador abre: as que o Skyscraper nao tem para a
   # plataforma (o .neo do Neo Geo Launcher) ficavam fora da lista.
   IFS='|' read -r _ _ _ exts <<< "$(scraper_attract_emulator "$key")"
   [[ -n $exts ]] && args+=(--addext "${exts//;/ }")
   case $format in
     attractmode)
-      name=$(scraper_attract_prepare "$key" "$dir" "$platform") ||
-        { ev_fail "Attract-Mode has no emulator for $key"; return 1; }
+      name=$(scraper_attract_prepare "$key" "$dir" "$platform") || return 1
       gen=(-f attractmode -e "$name")
-      ;;
-    # A lista do GroovyMAME e a do proprio MAME: do gamelist.xml so saem os
-    # textos.
-    mameui)
-      gen=(-f emulationstation -g "$farm" -o "$farm")
-      list="$farm/gamelist.xml"
       ;;
     esde)
       gen=(-f esde -g "$ESDE_DIR/gamelists/${key//\//-}" -o "$farm")
-      list="$ESDE_DIR/gamelists/${key//\//-}/gamelist.xml"
+      mkdir -p "$ESDE_DIR/gamelists/${key//\//-}"
+      chown -R "$FLIPEROS_USER:" "$ESDE_DIR" 2> /dev/null
       ;;
     pegasus)
       # O metadata.pegasus.txt que o Skyscraper grava leva o comando da
       # pasta (lib/frontends.sh), senao o Pegasus lista e nao abre.
       IFS='|' read -r _ exe cmd _ <<< "$(scraper_attract_emulator "$key")"
       gen=(-f pegasus -g "$dir" -o "$farm" -e "$(frontends_pegasus_launch "$exe $cmd")")
-      list="$dir/metadata.pegasus.txt"
       ;;
-    *) gen=(-f "$format" -g "$dir" -o "$farm") ;;
+    *) return 0 ;;
   esac
-  # O que ainda nao esta no cache, em lotes; cada lote gravado fica anotado.
-  mkdir -p "$SCRAPER_JOB_DIR"
-  done_file="$SCRAPER_JOB_DIR/done.${key//\//-}"
-  touch "$done_file"
-  mapfile -t files < <(scraper_files "$key" "$input")
-  mapfile -t todo < <(printf '%s\n' "${files[@]}" | grep -vxF -f "$done_file" | grep -v '^$')
-  if ((${#files[@]} > ${#todo[@]})); then
-    ev_msg "Resuming: $((${#files[@]} - ${#todo[@]})) of ${#files[@]} games already fetched"
-  fi
-  ev_step 5 "Fetching $platform data from $source"
-  # O lote fica fora da pasta do trabalho (so do root): o Skyscraper roda
-  # como o usuario.
-  chunk=$(mktemp /tmp/fliperos-scraper.XXXXXX) || { ev_fail "No space for the scraper"; return 1; }
-  chmod 644 "$chunk"
-  config=""
-  if [[ -n $creds ]]; then
-    config=$(scraper_creds_config "$source" "$creds") || { rm -f "$chunk"; ev_fail "No space for the scraper"; return 1; }
-  fi
-  n=${#todo[@]}
-  for ((i = 0; i < n; i += SCRAPER_CHUNK)); do
-    from=$((5 + 75 * i / n))
-    to=$((5 + 75 * (i + SCRAPER_CHUNK < n ? i + SCRAPER_CHUNK : n) / n))
-    # Um lote por plataforma de busca (scraper_file_platform). O de outra
-    # plataforma grava no cache da pasta (-d), onde a lista o procura.
-    mapfile -t parts < <(for f in "${todo[@]:i:SCRAPER_CHUNK}"; do
-      scraper_file_platform "$platform" "$f"
-    done | sort -u)
-    for p in "${parts[@]}"; do
-      for f in "${todo[@]:i:SCRAPER_CHUNK}"; do
-        [[ $(scraper_file_platform "$platform" "$f") == "$p" ]] && printf '%s\n' "$f"
-      done > "$chunk"
-      gather=("$SKYSCRAPER" "${args[@]}" -s "$source" --includefrom "$chunk")
-      [[ $p != "$platform" ]] && gather+=(-p "$p" -d "$SKYSCRAPER_CACHE/$platform")
-      [[ -n $config ]] && gather+=(-c "$config")
-      ((refresh)) && gather+=(--refresh)
-      SCRAPER_STOP=""
-      if ! scraper_stream "$from" "$to" runuser -u "$FLIPEROS_USER" -- "${gather[@]}"; then
-        rm -f "$chunk" ${config:+"$config"}
-        ev_fail "${SCRAPER_STOP:-Skyscraper could not fetch the $p data}"
-        return 1
-      fi
+  gen+=(-a "$(scraper_artwork)")
+  log_line cmd "\$ $SKYSCRAPER ${args[*]} ${gen[*]}"
+  runuser -u "$FLIPEROS_USER" -- "$SKYSCRAPER" "${args[@]}" "${gen[@]}" >> "$FLIPEROS_LOG" 2>&1
+}
+
+# scraper_lists: a lista de cada pasta com dados no cache do Skyscraper, para
+# cada frontend instalado (o fim do scrape). As de arcade do Attract-Mode
+# ficam: a do Setup > Games > AttractPlus ROM List tem os nomes de verdade de
+# todos os sets, e no cache so estao os que o Arcade Database nao conhecia.
+# Refazer todas levava 8 minutos num gabinete cheio: so a pasta cujo cache
+# mudou depois da ultima lista (a marca em SCRAPER_LISTS_STATE; sem o frontend,
+# as marcas dele saem). Uma execucao por vez: a segunda espera e acha tudo em
+# dia. Imprime "lists=N" (as refeitas).
+SCRAPER_LISTS_STATE=${SCRAPER_LISTS_STATE:-/var/lib/fliperos/scraper-lists}
+scraper_lists() {
+  local key dir platform format stamp lock="" n=0
+  if have "$SKYSCRAPER" && mkdir -p "$SCRAPER_LISTS_STATE"; then
+    exec {lock}> "$SCRAPER_LISTS_STATE/lock" && flock -w 3600 "$lock"
+    for format in attractmode esde pegasus; do
+      scraper_list_wanted "$format" || rm -rf "${SCRAPER_LISTS_STATE:?}/$format"
     done
-    printf '%s\n' "${todo[@]:i:SCRAPER_CHUNK}" >> "$done_file"
-  done
-  rm -f "$chunk" ${config:+"$config"}
-  ev_step 85 "Building the $(scraper_format_label "$format") game list"
-  gen+=(-a "$(scraper_artwork "$media")")
-  if [[ $format == esde ]]; then
-    mkdir -p "$ESDE_DIR/gamelists/${key//\//-}"
-    chown -R "$FLIPEROS_USER:" "$ESDE_DIR" 2> /dev/null
+    while IFS="|" read -r key dir platform _; do
+      [[ -s $SKYSCRAPER_CACHE/$platform/db.xml ]] || continue
+      for format in attractmode esde pegasus; do
+        scraper_list_wanted "$format" || continue
+        [[ $format == attractmode ]] && scraper_arcade "$key" && continue
+        stamp="$SCRAPER_LISTS_STATE/$format/${key//\//-}"
+        [[ -e $stamp && ! $SKYSCRAPER_CACHE/$platform/db.xml -nt $stamp ]] && continue
+        if scraper_generate "$key" "$dir" "$platform" "$format"; then
+          mkdir -p "${stamp%/*}" && touch "$stamp"
+          n=$((n + 1))
+        else
+          log_warn "Scraper: a lista de $key ($format) nao saiu do Skyscraper"
+        fi
+      done
+    done < <(scraper_detect | grep -v "^custom/")
   fi
-  if ! ev_run runuser -u "$FLIPEROS_USER" -- "$SKYSCRAPER" "${args[@]}" "${gen[@]}"; then
-    return 1
-  fi
-  # As descricoes em ~/media/texto, se marcadas (no Attract-Mode quem as
-  # grava e o proprio Skyscraper, junto da lista).
-  [[ -n $list ]] && scraper_media_has "$media" texto && scraper_texts "$list" "$key"
-  scraper_media_record "$key" "$media"
-  # O OpenBOR: o titulo, o ano, o fabricante e a descricao do cache do
-  # Skyscraper vao para a lista do FliperOS, por cima do que saiu dos paks.
-  [[ $key == openbor ]] && frontends_openbor_meta
-  # O titulo, o ano, a descricao e a arte para o frontend do FliperOS, que
-  # nao le a lista acima (lib/frontends.sh).
-  frontends_names "$key"
-  # O sistema no ES-DE, com a arte de ~/media (lib/frontends.sh).
-  [[ $format == esde ]] && frontends_esde
-  ev_step 100 "$platform: done"
+  # O titulo, o ano, a descricao e a arte para o frontend do FliperOS
+  # (lib/frontends.sh), e as telas dos outros.
+  frontends_names
+  frontends_openbor_meta
+  scraper_list_wanted esde && frontends_esde
+  scraper_list_wanted pegasus && frontends_pegasus
+  [[ -n $lock ]] && exec {lock}>&-
+  printf 'lists=%s\n' "$n"
 }
 
 # ── progetto-SNAPS ────────────────────────────────────────────────
-# As capturas dos jogos de arcade, dos pacotes do progetto-SNAPS
-# (config/fliperos-snaps, que baixa como o site pede e guarda os pacotes em
-# SNAPS_CACHE). So ha sets do MAME e so capturas: logos, capas e textos vem
-# das outras fontes.
+# As capturas dos jogos de arcade que nenhuma outra fonte trouxe, dos
+# pacotes do progetto-SNAPS (config/fliperos-snaps, que baixa como o site pede
+# e guarda os pacotes em SNAPS_CACHE). O pacote tem uns 520 MB: so no Scrape the
+# games que a pessoa manda, e so com jogo sem captura.
 SNAPS=${SNAPS:-/opt/fliperos/bin/fliperos-snaps}
 SNAPS_CACHE=${SNAPS_CACHE:-/var/cache/fliperos/snaps}
 
-# scraper_snaps_run CHAVE PASTA PLATAFORMA [CLONES] grava as capturas em
-# ~/media/snap/CHAVE (a que ja existe fica) e poe a pasta no frontend,
-# que acha a imagem pelo nome do jogo.
-scraper_snaps_run() {
-  local key=$1 dir=$2 platform=$3 clones=${4:-0} input=$2 names result dest format
-  scraper_arcade "$key" || { ev_fail "progetto-SNAPS only has arcade (MAME) games"; return 1; }
-  if [[ $key == mame && $clones == 1 ]]; then
-    ev_msg "Looking for the clones of the games found"
-    input=$(scraper_clones_input "$dir") || { ev_fail "Could not list the MAME clones"; return 1; }
-  fi
-  media_system "$key" || { ev_fail "Could not create the folders in $MEDIA_DIR"; return 1; }
-  dest="$MEDIA_DIR/snap/$key"
-  names=$(mktemp) && result=$(mktemp) || { ev_fail "No space for the scraper"; return 1; }
-  scraper_files "$key" "$input" | sed 's|.*/||; s|\.[^.]*$||' > "$names"
-  if [[ ! -s $names ]]; then
-    rm -f "$names" "$result"
-    ev_fail "No games in $dir"
-    return 1
-  fi
-  log_line cmd "\$ $SNAPS get --dest $dest --cache $SNAPS_CACHE"
-  if ! "$SNAPS" get --dest "$dest" --cache "$SNAPS_CACHE" --names "$names" --progress --result "$result" \
-    2>> "$FLIPEROS_LOG"; then
-    rm -f "$names" "$result"
-    return 1
-  fi
-  chown -R "$FLIPEROS_USER:" "$dest" 2> /dev/null
-  log_info "progetto-SNAPS ($key): $(tr '\n' ' ' < "$result")"
-  ev_msg "$(conf_get found "$result") screenshots saved, $(conf_get kept "$result") already there," \
-    "$(conf_get missing "$result") not in progetto-SNAPS"
+# scraper_snaps [CHAVE...]: as capturas que faltam em ~/media/snap/CHAVE de
+# cada pasta de arcade (sem chave, todas; a que ja existe fica). Imprime "snaps=N" (as gravadas).
+scraper_snaps() {
+  local key dir names result dest found=0 only=" $* "
+  [[ -f $SNAPS ]] || { printf 'snaps=0\n'; return 0; }
+  names=$(mktemp) && result=$(mktemp) || return 1
+  while IFS='|' read -r key dir _; do
+    [[ $# -eq 0 || $only == *" $key "* ]] || continue
+    scraper_arcade "$key" || continue
+    dest="$MEDIA_DIR/snap/$key"
+    # Os nomes de uma vez: um a um, uma pasta com todo o MAME levava minutos.
+    LC_ALL=C comm -23 <(scraper_files "$key" "$dir" | sed 's|.*/||; s|\.[^.]*$||' | LC_ALL=C sort -u) \
+      <(find -H "$dest" -maxdepth 1 ! -type d -printf '%f\n' 2> /dev/null | sed 's|\.[^.]*$||' | LC_ALL=C sort -u) > "$names"
+    [[ -s $names ]] || continue
+    media_system "$key" || continue
+    log_line cmd "\$ $SNAPS get --dest $dest --cache $SNAPS_CACHE ($(wc -l < "$names") games)"
+    : > "$result"
+    "$SNAPS" get --dest "$dest" --cache "$SNAPS_CACHE" --names "$names" --result "$result" \
+      >> "$FLIPEROS_LOG" 2>&1 || continue
+    chown -R "$FLIPEROS_USER:" "$dest" 2> /dev/null
+    log_info "progetto-SNAPS ($key): $(tr '\n' ' ' < "$result")"
+    found=$((found + $(conf_get found "$result" 2> /dev/null || echo 0)))
+  done < <(scraper_detect | grep -v '^custom/')
   rm -f "$names" "$result"
-  format=$(scraper_target "$key")
-  ev_step 97 "Updating the $(scraper_format_label "$format") game list"
-  case $format in
-    attractmode) frontends_attract_system "$key" "$dir" "$platform" > /dev/null ;;
-    esde) frontends_esde ;;
-    pegasus) frontends_pegasus ;;
-  esac
-  ev_step 100 "$platform: done"
-}
-
-# scraper_stream INICIO FIM COMANDO... repassa o progresso "#N/TOTAL" que o
-# Skyscraper imprime por jogo como porcentagem entre INICIO e FIM.
-scraper_stream() {
-  local from=$1 to=$2 line n total rc=1
-  shift 2
-  log_line cmd "\$ $*"
-  while IFS= read -r line; do
-    printf '%s\n' "$line" >> "$FLIPEROS_LOG"
-    if [[ $line =~ \#([0-9]+)/([0-9]+) ]]; then
-      n=${BASH_REMATCH[1]}
-      total=${BASH_REMATCH[2]}
-      ((total > 0)) && ev_pct $((from + (to - from) * n / total))
-    elif [[ $line =~ ^Game\ \'(.+)\'\ found ]]; then
-      ev_msg "Found: ${BASH_REMATCH[1]}"
-    elif [[ $line == "@rc "* ]]; then
-      rc=${line#@rc }
-    elif [[ -z $SCRAPER_STOP ]]; then
-      SCRAPER_STOP=$(scraper_stop_reason "$line")
-    fi
-  done < <("$@" 2>&1; printf '@rc %s\n' "$?")
-  ((rc == 0)) && [[ -z $SCRAPER_STOP ]]
-}
-
-# scraper_stop_reason LINHA: o motivo, para a tela, de uma linha do
-# Skyscraper que quer dizer que o site parou de responder de verdade. Ele
-# segue sem a conta quando o ScreenScraper recusa o login e sai com 0 quando
-# a cota do dia acaba: os jogos voltavam "nao encontrados" e o lote ficava
-# anotado como feito.
-SCRAPER_STOP=""
-scraper_stop_reason() {
-  case $1 in
-    *"ScreenScraper login error"*)
-      echo "ScreenScraper refused the account: check the user name and password in Scraper provider" ;;
-    *"request limit has been reached"*)
-      echo "ScreenScraper's daily limit was reached: resume the scrape tomorrow" ;;
-    *"API is currently closed"* | *"currently closed or too busy"*)
-      echo "ScreenScraper is closed or too busy right now: resume the scrape later" ;;
-    *"has apparently been blacklisted"*)
-      echo "ScreenScraper is refusing Skyscraper right now: resume the scrape later" ;;
-  esac
+  printf 'snaps=%s\n' "$found"
 }
 
 # ── O scraper do FliperOS ─────────────────────────────────────────
-# O mesmo do frontend do FliperOS (gui/feharvest.py): o que falta de cada
-# jogo, um de cada vez. Arcade: as informacoes, a tela, o flyer, o marquee e
-# o logo do Arcade Database; console: a capa e a tela do libretro-thumbnails;
-# logos e videos: os pacotes em torrent (mediapacks_auto) e, os de .zip de
-# letra, arquivo por arquivo pelo archive.org. Sem conta em site nenhum. O
-# Skyscraper (scraper_run) fica para os sites com conta e para as listas de
-# jogos dos outros frontends.
+# O mesmo do frontend do FliperOS (gui/feharvest.py), com todas as fontes em
+# cascata: os pacotes em torrent (mediapacks_auto), o que falta de cada jogo
+# (o Arcade Database, o libretro-thumbnails, o archive.org) e os sites do
+# Skyscraper para os dados que ainda faltarem (gui/fliperos-scrape); no fim
+# as capturas do progetto-SNAPS e as listas dos outros frontends.
 FLIPEROS_SCRAPE=${FLIPEROS_SCRAPE:-/usr/local/lib/fliperos-setup/gui/fliperos-scrape}
 
 # scraper_fliperos RESULTADO [CHAVE...]: o scraper do FliperOS, com eventos de
 # progresso, nas pastas das chaves (sem chave, todas). RESULTADO recebe
-# total, tried e left (gui/fliperos-scrape).
+# total, tried e left (gui/fliperos-scrape), snaps e lists.
 scraper_fliperos() {
-  local result=$1 key
+  local result=$1 key rc
   local -a args=(--progress --retry --result "$result")
   shift
   for key in "$@"; do args+=(--folder "$key"); done
@@ -1506,80 +1219,21 @@ scraper_fliperos() {
   touch "$result"
   chown "$FLIPEROS_USER:" "$result" 2> /dev/null
   runuser -u "$FLIPEROS_USER" -- python3 "$FLIPEROS_SCRAPE" "${args[@]}" 2>> "$FLIPEROS_LOG"
+  rc=$?
+  # De volta ao root: no /tmp (sticky) nem ele escreve no arquivo de outro
+  # usuario (fs.protected_regular).
+  ((EUID == 0)) && chown root: "$result"
+  ev_step 92 "Arcade screenshots from progetto-SNAPS"
+  scraper_snaps "$@" >> "$result"
+  ev_step 95 "Game lists for the other frontends"
+  scraper_lists >> "$result"
+  ((rc == 0)) && ev_step 100 "Done"
+  return "$rc"
 }
 
 # ── Sem tela (o painel web) ──────────────────────────────────────
 # fliperos-setup --scraper (config/fliperos-web, pagina Scraper): o mesmo que
 # Setup > Games > Scraper, pelas mesmas funcoes.
-
-# O scrape automatico (gui/fliperos-scrape --daemon) usa a mesma conta do
-# ScreenScraper: a conta deixa poucas conexoes ao mesmo tempo, e os dois
-# juntos dividiam a cota do dia. Enquanto a raspagem com o site roda, ele
-# para, e volta no fim (tambem se o trabalho for interrompido).
-SCRAPER_AUTO_UNIT=${SCRAPER_AUTO_UNIT:-fliperos-scrape.service}
-SCRAPER_AUTO_PAUSED=0
-SCRAPER_SITE_LOCK=${SCRAPER_SITE_LOCK:-/run/fliperos/scraper-site.lock}
-
-# scraper_auto_pause para o scrape automatico, se estiver rodando.
-scraper_auto_pause() {
-  systemctl is-active --quiet "$SCRAPER_AUTO_UNIT" 2> /dev/null || return 0
-  systemctl stop "$SCRAPER_AUTO_UNIT" 2> /dev/null || return 0
-  SCRAPER_AUTO_PAUSED=1
-  log_info "Scraper: scrape automatico pausado durante a raspagem com o site"
-}
-
-# scraper_auto_resume volta com o scrape automatico que o pause parou.
-scraper_auto_resume() {
-  ((SCRAPER_AUTO_PAUSED)) || return 0
-  SCRAPER_AUTO_PAUSED=0
-  systemctl start "$SCRAPER_AUTO_UNIT" 2> /dev/null
-  log_info "Scraper: scrape automatico de volta"
-}
-
-# scraper_scrape_all FONTE MIDIA CREDENCIAIS CLONES ALVO... a raspagem com o
-# site, pasta por pasta, sem tela: anota o trabalho (o Resume da tela e do
-# painel), eventos de progresso de cada pasta e, no fim, "failed=CHAVES".
-# Quando o site para de responder para todas (a cota do dia, o login
-# recusado, o site fechado: scraper_stop_reason), as pastas seguintes nem
-# comecam: ficam pendentes para o Resume, e sai tambem "stopped=MOTIVO".
-# Status 1 se alguma pasta nao terminou.
-scraper_scrape_all() {
-  local source=$1 media=$2 creds=$3 clones=$4 t key dir platform count n=0 failed=() stopped="" lock
-  shift 4
-  # Uma raspagem com o site por vez: a da tela (em segundo plano) e a do
-  # painel web anotam o mesmo trabalho.
-  mkdir -p "${SCRAPER_SITE_LOCK%/*}" 2> /dev/null
-  if exec {lock}>> "$SCRAPER_SITE_LOCK" 2> /dev/null && ! flock -n "$lock"; then
-    ev_fail "Another scrape with the site is already running"
-    return 1
-  fi
-  scraper_job_start "$source" "$media" "$clones" "$@"
-  scraper_auto_pause
-  trap 'scraper_auto_resume' EXIT
-  trap 'scraper_auto_resume; exit 143' TERM
-  for t in "$@"; do
-    IFS='|' read -r key dir platform count <<< "$t"
-    if [[ -n $stopped ]]; then
-      failed+=("$key")
-      continue
-    fi
-    n=$((n + 1))
-    ev_msg "Folder $n of $#: $key ($count files)"
-    SCRAPER_STOP=""
-    if scraper_run "$key" "$dir" "$platform" "$source" "$media" "$creds" "$clones"; then
-      scraper_job_done "$key"
-    else
-      failed+=("$key")
-      stopped=$SCRAPER_STOP
-    fi
-  done
-  scraper_auto_resume
-  trap - EXIT TERM
-  [[ -n $lock ]] && exec {lock}>&-
-  printf 'failed=%s\n' "${failed[*]}"
-  [[ -n $stopped ]] && printf 'stopped=%s\n' "$stopped"
-  ((${#failed[@]} == 0))
-}
 
 # scraper_cli_targets [CHAVE...] imprime as linhas do scraper_detect das
 # chaves (sem chave, todas; os Custom games nunca). Status 2 com uma chave
@@ -1600,30 +1254,23 @@ scraper_cli_targets() {
   done
 }
 
-# scraper_cli status|sources|systems|source FONTE|account FONTE|media LISTA|
-# scrape [CHAVE...]|site [--clones] [CHAVE...]|resume. A conta do account vem
-# pela entrada padrao (uma linha: usuario:senha, a chave ou id:secret; vazia
-# tira a conta), para nao aparecer na lista de processos. Status 2: pedido
-# errado.
+# scraper_cli status|sources|systems|account SITE|scrape [CHAVE...]|lists|
+# snaps|sync. A conta do account vem pela entrada padrao (uma linha:
+# usuario:senha, a chave ou id:secret; vazia tira a conta), para nao aparecer
+# na lista de processos. Status 2: pedido errado.
 scraper_cli() {
-  local source name kind creds media clones=0 result rc t line
-  local -a targets pending
-  source=$(scraper_source_saved)
+  local site kind creds result rc line
   case ${1:-} in
     status)
-      kind=$(scraper_source_field "$source" 3)
-      creds=$(scraper_account "$source") || creds=""
-      printf 'source=%s\nname=%s\nkind=%s\naccount=%s\n' "$source" "$(scraper_source_field "$source" 2)" "$kind" \
-        "$(scraper_account_label "$source")"
-      # O usuario do login, sem a senha.
-      [[ $kind == login && -n $creds ]] && printf 'user=%s\n' "${creds%%:*}"
-      printf 'media=%s\nskyscraper=%s\n' "$(scraper_media_saved)" "$(have "$SKYSCRAPER" && echo 1 || echo 0)"
-      mapfile -t pending < <(scraper_job_pending)
-      printf 'pending=%s\n' "$(printf '%s\n' "${pending[@]}" | cut -d'|' -f1 | xargs)"
-      # O Scrape the games ou a raspagem com o site abertos pela tela (o
-      # job_start de screens/progress.sh).
-      printf 'running=%s\n' "$(systemctl is-active --quiet fliperos-job-scrape.service fliperos-job-site.service \
-        2> /dev/null && echo 1 || echo 0)"
+      # Uma linha por site: "account.SITE=rotulo" e, do login, o usuario.
+      while IFS='|' read -r site _ kind _; do
+        printf 'account.%s=%s\n' "$site" "$(scraper_account_label "$site")"
+        creds=$(scraper_account "$site") || creds=""
+        [[ $kind == login && -n $creds ]] && printf 'user.%s=%s\n' "$site" "${creds%%:*}"
+      done < <(scraper_sources)
+      printf 'skyscraper=%s\n' "$(have "$SKYSCRAPER" && echo 1 || echo 0)"
+      # O Scrape the games aberto pela tela (o job_start de screens/progress.sh).
+      printf 'running=%s\n' "$(systemctl is-active --quiet fliperos-job-scrape.service 2> /dev/null && echo 1 || echo 0)"
       ;;
     sources) scraper_sources ;;
     systems)
@@ -1633,13 +1280,8 @@ scraper_cli() {
         if scraper_arcade "${line%%|*}"; then printf '%s|1\n' "$line"; else printf '%s|0\n' "$line"; fi
       done < <(scraper_detect | grep -v '^custom/')
       ;;
-    source)
-      scraper_source_field "${2:-}" 1 > /dev/null 2>&1 || return 2
-      conf_set scraper_source "$2"
-      ;;
     account)
       kind=$(scraper_source_field "${2:-}" 3 2> /dev/null) || return 2
-      [[ $kind != none ]] || return 2
       IFS= read -r creds || true
       creds=${creds//[[:space:]]/}
       # Usuario e senha, id e secret: os dois, ou so o usuario (o login do
@@ -1648,12 +1290,6 @@ scraper_cli() {
         return 2
       fi
       scraper_account_set "$2" "$creds"
-      ;;
-    media)
-      media=${2:-}
-      [[ -z $media || $media =~ ^(snap|logo|box|marquee|texto|preview)(,(snap|logo|box|marquee|texto|preview))*$ ]] ||
-        return 2
-      conf_set scraper_media "${media:-none}"
       ;;
     scrape)
       shift
@@ -1665,52 +1301,9 @@ scraper_cli() {
       rm -f "$result"
       return "$rc"
       ;;
-    site)
-      shift
-      [[ ${1:-} == --clones ]] && clones=1 && shift
-      scraper_cli_targets "$@" > /dev/null || return 2
-      mapfile -t targets < <(scraper_cli_targets "$@")
-      if ((${#targets[@]} == 0)); then
-        ev_fail "No ROMs were found in $ROMS_DIR"
-        return 1
-      fi
-      name=$(scraper_source_field "$source" 2)
-      if [[ $source == progettosnaps ]]; then
-        # So as pastas de arcade, e so as capturas (como a tela).
-        mapfile -t targets < <(for t in "${targets[@]}"; do scraper_arcade "${t%%|*}" && printf '%s\n' "$t"; done)
-        if ((${#targets[@]} == 0)); then
-          ev_fail "progetto-SNAPS only has arcade games (MAME sets)"
-          return 1
-        fi
-        scraper_scrape_all progettosnaps snap "" "$clones" "${targets[@]}"
-        return
-      fi
-      if ! have "$SKYSCRAPER"; then
-        ev_fail "Skyscraper is not installed"
-        return 1
-      fi
-      if scraper_account_missing "$source"; then
-        ev_fail "$name only works with an account, and none is saved"
-        return 1
-      fi
-      creds=$(scraper_account "$source") || creds=""
-      scraper_scrape_all "$source" "$(scraper_media_saved)" "$creds" "$clones" "${targets[@]}"
-      ;;
-    resume)
-      mapfile -t pending < <(scraper_job_pending)
-      if ((${#pending[@]} == 0)); then
-        ev_fail "No interrupted scrape to resume"
-        return 1
-      fi
-      # A conta guardada agora, nao a de quando o trabalho comecou.
-      IFS='|' read -r source media clones _ <<< "$(scraper_job_options)"
-      if scraper_account_missing "$source"; then
-        ev_fail "$(scraper_source_field "$source" 2) only works with an account, and none is saved"
-        return 1
-      fi
-      creds=$(scraper_account "$source") || creds=""
-      scraper_scrape_all "$source" "$media" "$creds" "$clones" "${pending[@]}"
-      ;;
+    lists) scraper_lists ;;
+    snaps) scraper_snaps "${@:2}" ;;
+    sync) scraper_account_sync ;;
     *) return 2 ;;
   esac
 }

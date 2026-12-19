@@ -430,9 +430,9 @@ The items come in the order of setting up a cabinet: picture, sound, network, co
     - *MAME CHD Cleaner*: brings the CHDs (the disk images some games need) of only the games that stayed.
 
     See [ROMs, BIOS and artwork](https://github.com/juniorterin/fliperOS/wiki/ROMs).
-  - *Scraper*: downloads screenshots, covers, logos, videos and descriptions for the games found in `roms`. You choose the systems (or all of them), the provider (*ScreenScraper*, *TheGamesDB*, *ArcadeDB*, *progetto-SNAPS*, *MobyGames*, *IGDB* or *OpenRetro*, with the login saved for the ones that ask) and the kinds of media.
+  - *Scraper*: downloads screenshots, covers, logos, videos and descriptions for the games found in `roms`, from every source one after another (Arcade Database, libretro-thumbnails, ScreenScraper, TheGamesDB, progetto-SNAPS; MobyGames, IGDB and OpenRetro too): what one lacks the next one fills. You choose the systems (or all of them); *Scraper accounts* keeps the logins of the sites that go further with one.
 
-    *Art packs by torrent* brings logos and videos only for the ROMs you have. An interrupted scrape can be resumed later. Needs internet. See [Scraper](https://github.com/juniorterin/fliperOS/wiki/Scraper).
+    *Art packs by torrent* brings logos and videos only for the ROMs you have. Needs internet. See [Scraper](https://github.com/juniorterin/fliperOS/wiki/Scraper).
   - *AttractPlus ROM List*: makes the Attract-Mode Plus game lists of the arcade folders with each game's real name, year and manufacturer (*Street Fighter II* instead of `sf2`), clones included. Works offline. Mark the folders and confirm.
 - **System**: the rest.
   - *Latency*: shows the CPU, memory, video card and analog output of this computer.

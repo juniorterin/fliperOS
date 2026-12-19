@@ -3,9 +3,11 @@
 # Setup > Games > Scraper > Scrape the games. Busca o que falta de cada jogo
 # das pastas (arcade: o Arcade Database; console: o libretro-thumbnails; os
 # videos de .zip de letra: o archive.org arquivo por arquivo), um de cada vez,
-# e fala com a barra do Setup por eventos (@step PORCENTAGEM TEXTO). Os
-# pacotes em torrent o Setup poe antes (fliperos-setup --mediapacks auto, que
-# precisa do root); este roda como o usuario, dono de ~/media.
+# e depois os dados que faltarem nos sites do Skyscraper, em cascata
+# (feharvest skyscrape), falando com a barra do Setup por eventos (@step
+# PORCENTAGEM TEXTO). Os pacotes em torrent o Setup poe antes e o
+# progetto-SNAPS e as listas dos outros frontends depois (lib/scraper.sh
+# scraper_fliperos, como root); este roda como o usuario, dono de ~/media.
 #
 #   fliperos-scrape [--progress] [--folder CHAVE] [--retry] [--result ARQUIVO]
 #   fliperos-scrape --daemon      o scrape automatico, como servico (daemon())
@@ -75,13 +77,16 @@ def main():
     h = feharvest.Harvester(fe)
     if args.retry:
         h.state["tried"] = {}
+    # Uma pasta escolhida: os sites de novo, mesmo para o jogo que nao
+    # conheciam ha menos de 7 dias. Com todas, nao: gastaria a cota do dia.
+    h.sky_again = bool(args.folder)
     lock = h.lock(wait=True)
     try:
         todo = h.scan()
         total = len(todo)
         say(args.progress, 2, "%d of %d games without their data" % (total, h.total))
         for i, g in enumerate(todo):
-            say(args.progress, 2 + 97 * i // max(1, total),
+            say(args.progress, 2 + 68 * i // max(1, total),
                 "%s (%d left)" % (fedata.short_title(g), total - i))
             try:
                 fedata.scrape(fe.lib, g, only_missing=True, bulk=True)
@@ -92,10 +97,13 @@ def main():
                 h.save()
             time.sleep(feharvest.PAUSE)
         h.save()
+        # Os dados que faltarem, nos sites do Skyscraper (a mesma trava).
+        say(args.progress, 70, "Game data from the sites")
+        h.skyscrape(locked=True, say=lambda done, n, text: say(args.progress, 70 + 20 * done // max(1, n), text))
         left = sum(1 for g in todo if h.missing(g))
     finally:
         h.unlock(lock)
-    say(args.progress, 100, "Done: %d games, %d still without some data" % (h.total, left))
+    say(args.progress, 91, "%d games, %d still without some data" % (h.total, left))
     if args.result:
         with open(args.result, "w", encoding="utf-8") as f:
             f.write("total=%d\ntried=%d\nleft=%d\n" % (h.total, total, left))

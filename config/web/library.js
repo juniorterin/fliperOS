@@ -109,7 +109,6 @@ $("bios-auto").addEventListener("change", async (event) => {
   loadBios().catch(() => {});
 });
 
-const MEDIA = ["snap", "logo", "box", "marquee", "texto", "preview"];
 let scr = null, scrPicked = new Set();
 
 function chip(label, pressed, onClick) {
@@ -122,39 +121,17 @@ async function loadScraper() {
   scr = await (await api("/api/scraper")).json();
   const notes = [];
   if (scr.running) notes.push(t("scr_running"));
-  if (scr.pending.length) notes.push(t("scr_pending").replace("%s", scr.pending.join(", ")));
   $("scr-state").textContent = notes.join(" ");
   $("scr-state").hidden = !notes.length;
-  $("scr-resume").hidden = !scr.pending.length;
   renderScraperSystems();
+  // O site cuja conta se mostra: o que estava escolhido, ou o primeiro.
+  const shown = $("scr-source").value || (scr.sources[0] || {}).key;
   $("scr-source").replaceChildren(...scr.sources.map((s) => {
-    const scope = SOURCE_SCOPE[s.key] || "all";
-    const option = el("option", { value: s.key }, s.name + " · " + t(scope === "arcade" ? "tag_arcade_only" : "tag_" + scope));
-    option.selected = s.key === scr.source;
+    const option = el("option", { value: s.key }, s.name + " · " + accountLabel(s));
+    option.selected = s.key === shown;
     return option;
   }));
-  showSourceScope(scr.source);
-  // O rotulo da conta vem do Setup (scraper_account_label), em ingles.
-  const account = { "no account needed": t("scr_acc_none"), "no account": t("scr_acc_no"),
-    "key saved": t("scr_acc_key"), "key missing": t("scr_acc_nokey") }[scr.account]
-    || (scr.user ? t("scr_acc_user").replace("%s", scr.user) : scr.account);
-  $("scr-source-note").textContent = t("scr_account").replace("%s", account);
-  renderScraperAccount();
-  $("scr-media").replaceChildren(...MEDIA.map((m) => chip(t("media_" + m), scr.media.includes(m), async () => {
-    const media = scr.media.includes(m) ? scr.media.filter((x) => x !== m) : scr.media.concat(m);
-    if (await postJson("/api/scraper", { action: "media", media })) {
-      scr.media = media;
-      loadScraper().catch(() => {});
-    }
-  })));
-  // O progetto-SNAPS so tem as capturas: os tipos nao valem para ele.
-  $("scr-media").hidden = scr.source === "progettosnaps";
-  $("scr-clones-box").hidden = !scr.systems.some((s) => s.key === "mame");
-  const site = $("scr-site");
-  site.textContent = t("scr_site_run").replace("%s", scr.name);
-  const noSky = !scr.skyscraper && scr.source !== "progettosnaps";
-  site.disabled = noSky || !scr.systems.length;
-  site.title = noSky ? t("scr_no_sky") : "";
+  showSource();
   showPacks(scr.packs);
   showAutoScrape(scr.auto || {});
 }
@@ -184,16 +161,25 @@ function renderScraperSystems() {
     chip(t("scr_all"), !scrPicked.size, () => { scrPicked.clear(); renderScraperSystems(); })), ...groups);
 }
 
-// O que cada site cobre: todos os sistemas, so arcade ou so consoles.
-const SOURCE_SCOPE = { screenscraper: "all", mobygames: "all", thegamesdb: "console", igdb: "console",
-  openretro: "console", arcadedb: "arcade", progettosnaps: "arcade" };
+// O que cada site cobre: todos os sistemas ou so consoles.
+const SOURCE_SCOPE = { screenscraper: "all", mobygames: "all", igdb: "console" };
 
-function showSourceScope(key) {
-  const scope = SOURCE_SCOPE[key] || "all";
+// O rotulo da conta vem do Setup (scraper_account_label), em ingles.
+function accountLabel(s) {
+  return { "no account": t("scr_acc_no"), "key saved": t("scr_acc_key"),
+    "not used: no key": t("scr_acc_nokey") }[s.account]
+    || (s.user ? t("scr_acc_user").replace("%s", s.user) : s.account);
+}
+
+function showSource() {
+  const source = scr.sources.find((s) => s.key === $("scr-source").value) || {};
+  const scope = SOURCE_SCOPE[source.key] || "all";
   const tag = $("scr-source-tag");
   tag.className = "tag " + scope;
-  tag.textContent = t(scope === "arcade" ? "tag_arcade_only" : "tag_" + scope);
-  $("scr-source-what").textContent = t("scr_src_" + key);
+  tag.textContent = t("tag_" + scope);
+  $("scr-source-what").textContent = t("scr_src_" + source.key);
+  $("scr-source-note").textContent = t("scr_account").replace("%s", accountLabel(source));
+  renderScraperAccount();
 }
 
 // A conta do site escolhido: usuario e senha, a chave de API ou o client ID
@@ -207,7 +193,7 @@ function renderScraperAccount() {
   if (!fields) return;
   const inputs = fields.map(([name, type]) => {
     const input = el("input", { type, name, autocomplete: type === "password" ? "new-password" : "off" });
-    if (name === "user" && scr.user) input.value = scr.user;
+    if (name === "user" && source.user) input.value = source.user;
     return el("label", { class: "row" }, el("small", {}, t("scr_" + name)), input);
   });
   const save = el("button", { type: "submit", "data-icon": "💾" }, t("scr_save"));
@@ -227,15 +213,8 @@ function renderScraperAccount() {
   };
 }
 
-$("scr-source").addEventListener("change", async (event) => {
-  showSourceScope(event.target.value);
-  await postJson("/api/scraper", { action: "source", source: event.target.value });
-  loadScraper().catch(() => {});
-});
+$("scr-source").addEventListener("change", showSource);
 $("scr-run").addEventListener("click", () => startTask("/api/scraper", { action: "scrape", systems: [...scrPicked] }));
-$("scr-site").addEventListener("click", () => startTask("/api/scraper",
-  { action: "site", systems: [...scrPicked], clones: $("scr-clones").checked }));
-$("scr-resume").addEventListener("click", () => startTask("/api/scraper", { action: "resume" }));
 $("packs-start").addEventListener("click", () => startTask("/api/scraper", { action: "packs" }));
 
 function showPacks(packs) {

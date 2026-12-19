@@ -39,7 +39,7 @@ A folder becomes a system when it has at least one game file (the `_info.txt` do
 A list made only from the files shows the file name: `mvsc2u` instead of *Marvel Vs. Capcom 2 New Age of Heroes*.
 
 - **Arcade games** get their real names from MAME's own list, without internet: by themselves in the FliperOS frontend, and with **Setup > Games > AttractPlus ROM List** in Attract-Mode Plus ([Attract-Mode Plus](Attract-Mode-Plus.md#game-lists-and-real-names)). ES-DE shows MAME names from its own list.
-- **Console games** get theirs from a site, with **Setup > Games > Scraper > Scrape with a site** ([Scraper](Scraper.md)).
+- **Console games** get theirs from the sites, with **Setup > Games > Scraper > Scrape the games**, or by themselves with the auto scrape ([Scraper](Scraper.md)).
 - **One game:** **Tab > RENAME** in the FliperOS frontend.
 
 <img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/frontend/list-rename.webp" width="480" alt="Renaming a game in the frontend">

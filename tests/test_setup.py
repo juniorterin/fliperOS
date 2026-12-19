@@ -10269,35 +10269,6 @@ class ScraperTests(Base):
         (self.env.bin / "attractplus").chmod(0o755)
         self.assertEqual(self.env.out("scraper_target retroarch/snes9x", env).strip(), "attractmode")
 
-    def test_generate_writes_the_art_to_media(self):
-        # O "gera" do Skyscraper de cada frontend: a arte pela pasta de links
-        # de ~/media/.skyscraper/<sistema>, a lista onde o frontend le.
-        env, roms, _ = self.scraper_env()
-        env.update({"SCRAPER_JOB_DIR": str(self.env.dir / "job"), "SCRAPER_STAGE": str(self.env.dir / "stage")})
-        (self.env.etc / "sessions.conf").write_text("pegasus|kms|pegasus-fe|fliperos-pegasus|Pegasus\n"
-                                                    "emulationstation|kms|es-de|fliperos-emulationstation|ES-DE\n")
-        log = self.fake_tools()
-        media, esde = self.env.dir / "media", self.env.dir / "es-de"
-        farm = media / ".skyscraper" / "retroarch-snes9x"
-        for session, gen in (
-                ("pegasus", "-f pegasus -g %s/retroarch/snes9x -o %s -e " % (roms, farm)),
-                ("emulationstation", "-f esde -g %s/gamelists/retroarch-snes9x -o %s" % (esde, farm))):
-            (self.env.etc / "session").write_text(session + "\n")
-            log.write_text("")
-            self.env.out("scraper_run retroarch/snes9x %s/retroarch/snes9x snes screenscraper 0" % roms, env)
-            line = [l for l in log.read_text().splitlines() if l.startswith("gera")][0]
-            # -p continua o primeiro (o read do comando do Pegasus o trocava).
-            self.assertTrue(line.startswith("gera -p snes -i %s/retroarch/snes9x --flags unattend" % roms), line)
-            self.assertIn(gen, line)
-        self.assertIn("--flags unattend,relative", line)
-        for sub, kind in (("screenshots", "snap"), ("videos", "preview"), ("wheels", "logo"), ("covers", "box"),
-                          ("marquees", "marquee")):
-            self.assertEqual(os.readlink(farm / sub), "../../%s/retroarch/snes9x" % kind)
-            self.assertTrue((farm / sub).is_dir(), sub)
-        # O ES-DE ganhou o sistema e le a arte de ~/media.
-        settings = (esde / "settings" / "es_settings.xml").read_text()
-        self.assertIn('<string name="MediaDirectory" value="%s/.es-de" />' % media, settings)
-
     def test_descriptions_go_to_media_texto(self):
         env, _, _ = self.scraper_env()
         lists = self.env.dir / "lists"
@@ -10427,140 +10398,6 @@ class ScraperTests(Base):
             (self.env.bin / name).write_text(body)
             (self.env.bin / name).chmod(0o755)
         return log
-
-    def test_screen_passes_the_whole_line_of_one_system(self):
-        # O ui_menu devolve so o que vem antes do primeiro "|": escolher um
-        # sistema so (e nao "All systems") chegava ao Skyscraper sem pasta nem
-        # plataforma ("-p '' -i ''").
-        env, roms, _ = self.scraper_env()
-        env.update({"SKYSCRAPER": "true", "PICK": "retroarch/snes9x"})
-        out = self.env.out("""
-            source %s/screens/setup-menu.sh
-            ui_menu() {
-              shift 3
-              printf 'opcao:%%s\\n' "$@" >&2
-              echo "$PICK"
-            }
-            ui_input() { :; }
-            ui_checklist() { echo snap; }
-            ui_yesno() { return 1; }
-            scraper_scrape_targets() { shift 2; printf 'alvo:%%s\\n' "$@"; }
-            screen_scraper_scrape
-        """ % SETUP, env)
-        self.assertEqual(out.splitlines(), ["alvo:retroarch/snes9x|%s/retroarch/snes9x|snes|1" % roms])
-
-    def test_scraper_site_and_its_account(self):
-        # Scraper provider: a escolha fica no fliperos.conf e a conta (o -u do
-        # Skyscraper) num arquivo so do root, sem ir para o log. Um site que
-        # so funciona com conta nao raspa sem ela.
-        env, roms, _ = self.scraper_env()
-        accounts = self.env.dir / "accounts"
-        env.update({"SCRAPER_ACCOUNTS": str(accounts), "SKYSCRAPER": "true"})
-        self.assertEqual(self.env.out("scraper_source_saved", env).strip(), "screenscraper")
-        self.assertEqual(self.env.out("scraper_account_label screenscraper; scraper_account_label arcadedb; "
-                                      "scraper_account_label mobygames", env).splitlines(),
-                         ["no account", "no account needed", "key missing"])
-        self.assertEqual(self.env.run("scraper_account_missing mobygames", env).returncode, 0)
-        self.assertNotEqual(self.env.run("scraper_account_missing screenscraper", env).returncode, 0)
-        screens = """
-            source %s/lib/ui.sh
-            source %s/screens/setup-menu.sh
-            ui_radio() { echo "$PICK"; }
-            ui_menu() { echo all; }
-            ui_checklist() { echo snap; }
-            ui_yesno() { return 1; }
-            ui_msg() { printf 'msg:%%s\\n' "$*"; }
-            scraper_scrape_targets() { echo "raspa:$1 $2"; }
-        """ % (SETUP, SETUP)
-        out = self.env.out(screens + """
-            ui_input() { [[ $4 == password ]] && echo segredo || echo eu; }
-            PICK=screenscraper screen_scraper_source > /dev/null
-            scraper_account_label screenscraper
-            screen_scraper_scrape
-            ui_input() { echo chave123; }
-            PICK=mobygames screen_scraper_source > /dev/null
-            scraper_source_saved
-            screen_scraper_scrape
-        """, env)
-        # A conta nao passa pela tela: o --scraper site do trabalho a le
-        # (scraper_cli), tambem na retomada.
-        self.assertEqual(out.splitlines(), ["account eu", "raspa:screenscraper 0", "mobygames",
-                                            "raspa:mobygames 0"])
-        self.assertEqual(accounts.read_text(), "screenscraper=eu:segredo\nmobygames=chave123\n")
-        self.assertEqual(accounts.stat().st_mode & 0o777, 0o600)
-        log = (self.env.dir / "setup.log").read_text()
-        self.assertNotIn("segredo", log)
-        self.assertNotIn("chave123", log)
-        out = self.env.out(screens + "scraper_account_set mobygames; screen_scraper_scrape", env)
-        self.assertIn("MobyGames only works with an account, and none is saved.", re.sub(r"\x1b\[[0-9;]*m", "", out))
-        self.assertNotIn("raspa:", out)
-        # Cada site do menu e um modulo do Skyscraper (ou o progetto-SNAPS).
-        sites = [line.split("|") for line in self.env.out("scraper_sources", env).splitlines()]
-        self.assertEqual([s[0] for s in sites], ["screenscraper", "thegamesdb", "arcadedb", "progettosnaps",
-                                                 "mobygames", "igdb", "openretro"])
-        self.assertEqual({s[2] for s in sites}, {"login", "none", "key", "idsecret"})
-        menu = (SETUP / "screens" / "setup-menu.sh").read_text().split("screen_scraper() {")[1].split("\n}\n")[0]
-        # Scrape the games e o scraper do FliperOS (o mesmo do frontend); o
-        # Skyscraper fica no item do site.
-        for value in ("scrape) screen_scraper_fliperos ;;", "site) screen_scraper_scrape ;;",
-                      "source) screen_scraper_source ;;", "torrent) screen_mediapacks ;;"):
-            self.assertIn(value, menu)
-
-    def test_scraper_cli_for_the_web_panel(self):
-        # fliperos-setup --scraper (a pagina Scraper do painel web): o mesmo
-        # da tela, com a conta pela entrada padrao (nunca na linha de comando
-        # nem no log) e a raspagem com o site sem tela, retomavel.
-        env, roms, _ = self.scraper_env()
-        accounts = self.env.dir / "accounts-cli"
-        env.update({"SCRAPER_ACCOUNTS": str(accounts), "SKYSCRAPER": "true",
-                    "SCRAPER_JOB_DIR": str(self.env.dir / "job-cli")})
-        self.env.stub("systemctl", "exit 3")
-        status = self.env.out("scraper_cli status", env).splitlines()
-        for line in ("source=screenscraper", "kind=login", "account=no account", "media=snap,logo,box,marquee,texto",
-                     "skyscraper=1", "pending=", "running=0"):
-            self.assertIn(line, status)
-        # Com a marca de arcade, para o painel separar as pastas.
-        self.assertEqual(self.env.out("scraper_cli systems", env).splitlines(),
-                         ["mame|%s/mame|arcade|2|1" % roms, "retroarch/snes9x|%s/retroarch/snes9x|snes|1|0" % roms])
-        self.env.out("printf 'eu:segredo\\n' | scraper_cli account screenscraper", env)
-        status = self.env.out("scraper_cli status", env)
-        self.assertIn("user=eu\n", status)
-        self.assertIn("account=account eu\n", status)
-        self.assertNotIn("segredo", status)
-        self.assertNotIn("segredo", (self.env.dir / "setup.log").read_text())
-        self.assertEqual(accounts.read_text(), "screenscraper=eu:segredo\n")
-        for bad in ("scraper_cli source nope", "scraper_cli account arcadedb < /dev/null",
-                    "printf 'semsecret\\n' | scraper_cli account igdb", "scraper_cli media snap,rm",
-                    "scraper_cli site naoexiste", "scraper_cli scrape ../x", "scraper_cli nope"):
-            self.assertEqual(self.env.run(bad, env).returncode, 2, bad)
-        self.env.out("scraper_cli source mobygames; scraper_cli media snap,preview", env)
-        status = self.env.out("scraper_cli status", env)
-        self.assertIn("source=mobygames\n", status)
-        self.assertIn("media=snap,preview\n", status)
-        # Sem a chave, o MobyGames nao raspa.
-        r = self.env.run("scraper_cli site", env)
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("@fail ", r.stdout)
-        self.env.out("printf 'chave123\\n' | scraper_cli account mobygames", env)
-        # Uma pasta que falha fica para o resume, com as mesmas escolhas.
-        fake = 'scraper_run() { echo "run:$1 $4 $5 $6 $7"; [[ $1 != retroarch/snes9x || -n $OK ]]; }\n'
-        r = self.env.run(fake + "scraper_cli site --clones", env)
-        self.assertEqual(r.returncode, 1)
-        self.assertEqual([l for l in r.stdout.splitlines() if l.startswith(("run:", "failed="))],
-                         ["run:mame mobygames snap,preview chave123 1",
-                          "run:retroarch/snes9x mobygames snap,preview chave123 1", "failed=retroarch/snes9x"])
-        self.assertIn("pending=retroarch/snes9x\n", self.env.out("scraper_cli status", env))
-        out = self.env.out(fake + "OK=1 scraper_cli resume", env)
-        self.assertIn("run:retroarch/snes9x mobygames snap,preview chave123 1", out)
-        self.assertIn("pending=\n", self.env.out("scraper_cli status", env))
-        self.assertEqual(self.env.run("scraper_cli resume", env).returncode, 1)
-        # Uma pasta so; o progetto-SNAPS so nas de arcade.
-        out = self.env.out(fake + "scraper_cli source progettosnaps; scraper_cli site", env)
-        self.assertEqual([l for l in out.splitlines() if l.startswith("run:")], ["run:mame progettosnaps snap  0"])
-        # Scrape the games: o scraper do FliperOS e o resultado.
-        out = self.env.out('scraper_fliperos() { echo "fs:$*"; echo total=3 > "$1"; }; scraper_cli scrape mame', env)
-        self.assertRegex(out, r"fs:\S+ mame\n")
-        self.assertIn("total=3", out)
 
     def test_bios_cli_for_the_web_panel(self):
         # fliperos-setup --bios (Download BIOS no painel web).
@@ -10817,165 +10654,6 @@ class ScraperTests(Base):
         out = self.env.out(screens + "ui_menu() { echo return; }; screen_mediapacks", env)
         self.assertIn("msg:Art packs by torrent No ROMs were found", out)
 
-    def test_progettosnaps_saves_screenshots_and_the_attract_list(self):
-        # Sem Skyscraper: o fliperos-snaps grava as capturas em ~/media/snap e
-        # o Attract-Mode ganha o emulador e a tela da pasta. So pasta de arcade.
-        env, roms, attract = self.scraper_env()
-        (roms / "mame" / "kof98.zip").write_text("rom")
-        args = self.env.dir / "snaps.args"
-        self.env.stub("fliperos-snaps", 'echo "$*" > %s\n'
-                      'while (($#)); do case $1 in --dest) d=$2;; --names) n=$2;; --result) r=$2;; esac; shift; done\n'
-                      'cp "$n" %s.names; mkdir -p "$d"; touch "$d/sf2.png"\n'
-                      'printf "found=1\\nkept=0\\nmissing=1\\n" > "$r"; echo "@step 95 Screenshots saved"' % (args, args))
-        (self.env.etc / "sessions.conf").write_text("attractplus|kms|attractplus|fliperos-attractplus|Attract-Mode Plus\n")
-        (self.env.etc / "session").write_text("attractplus\n")
-        env.update({"SNAPS": str(self.env.bin / "fliperos-snaps"), "SNAPS_CACHE": str(self.env.dir / "cache"),
-                    "ATTRACTPLUS": "false", "SKYSCRAPER": "nao-existe"})
-        out = self.env.out("scraper_run mame %s/mame arcade progettosnaps snap '' 0" % roms, env)
-        self.assertIn("--cache %s/cache" % self.env.dir, args.read_text())
-        self.assertEqual(Path(str(args) + ".names").read_text().split(), ["kof98", "sf2"])
-        self.assertTrue((self.env.dir / "media/snap/mame/sf2.png").exists())
-        self.assertIn("@msg 1 screenshots saved, 0 already there, 1 not in progetto-SNAPS", out)
-        self.assertIn("@step 100 arcade: done", out)
-        self.assertTrue((attract / "emulators" / "MAME.cfg").exists())
-        self.assertIn("romlist                 MAME", (attract / "attract.cfg").read_text())
-        r = self.env.run("scraper_run retroarch/snes9x %s/retroarch/snes9x snes progettosnaps snap" % roms, env)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("@fail", r.stdout)
-
-    def test_job_is_recorded_and_finished(self):
-        env, roms, _ = self.scraper_env()
-        env["SCRAPER_JOB_DIR"] = str(self.env.dir / "job")
-        self.env.out("scraper_job_start screenscraper 0 1 'mame|/r/mame|arcade|2' "
-                     "'retroarch/snes9x|/r/snes|snes|1'", env)
-        job = self.env.dir / "job"
-        self.assertEqual(oct((job / "options").stat().st_mode & 0o777), "0o600")
-        # Sem a conta: a retomada usa a guardada agora.
-        self.assertEqual((job / "options").read_text(), "screenscraper|0|1\n")
-        self.env.out("scraper_job_done mame", env)
-        self.assertEqual(self.env.out("scraper_job_pending", env), "retroarch/snes9x|/r/snes|snes|1\n")
-        self.env.out("scraper_job_done retroarch/snes9x", env)
-        self.assertFalse(job.exists())
-
-    def test_media_types_to_fetch(self):
-        # Os tipos marcados na tela viram as flags do Skyscraper (so baixa o
-        # que foi marcado) e o artwork.xml (so exporta o que foi marcado).
-        env, roms, _ = self.scraper_env()
-        env.update({"SCRAPER_STAGE": str(self.env.dir / "stage")})
-        for media, flags in (("snap,logo,box,marquee,texto", "unattend"),
-                             ("snap,logo,box,marquee,texto,preview", "unattend,videos"),
-                             ("snap", "unattend,nocovers,nowheels,nomarquees"),
-                             ("logo,preview", "unattend,videos,noscreenshots,nocovers,nomarquees"),
-                             ("none", "unattend,noscreenshots,nocovers,nowheels,nomarquees")):
-            self.assertEqual(self.env.out("scraper_media_flags %s" % media).strip(), flags, media)
-        options = self.env.out("scraper_media_options").splitlines()
-        self.assertEqual([o.split("|")[0] for o in options], ["snap", "logo", "box", "marquee", "texto", "preview"])
-        # Sem escolha guardada: tudo menos os videos. Um trabalho anotado antes
-        # (videos 0 ou 1) continua valendo.
-        self.assertEqual(self.env.out("scraper_media_saved; scraper_media_list 0; scraper_media_list 1; "
-                                      "scraper_media_list snap,box").split(),
-                         ["snap,logo,box,marquee,texto", "snap,logo,box,marquee,texto",
-                          "snap,logo,box,marquee,texto,preview", "snap,box"])
-        self.env.out("conf_set scraper_media logo,preview")
-        self.assertEqual(self.env.out("scraper_media_saved").strip(), "logo,preview")
-        art = Path(self.env.out("scraper_artwork snap,logo", env).strip()).read_text()
-        self.assertEqual(re.findall(r'<output type="(\w+)"/>', art), ["screenshot", "wheel"])
-        art = Path(self.env.out("scraper_artwork", env).strip()).read_text()
-        self.assertEqual(re.findall(r'<output type="(\w+)"/>', art), ["screenshot", "cover", "wheel", "marquee"])
-        screen = (SETUP / "screens" / "setup-menu.sh").read_text().split("screen_scraper_scrape() {")[1].split("\n}\n")[0]
-        self.assertIn('media=$(ui_checklist "Scraper: Media"', screen)
-        self.assertIn('conf_set scraper_media "$media"', screen)
-        self.assertNotIn("Download videos too", screen)
-
-    def test_new_media_type_fetches_cached_games_again(self):
-        # O Skyscraper nao volta a um jogo que ja esta no cache: um tipo de
-        # arte que a pasta ainda nao tinha pede o --refresh; o que ela ja tem
-        # fica anotado por pasta.
-        env, roms, _ = self.scraper_env()
-        env.update({"SCRAPER_JOB_DIR": str(self.env.dir / "job"), "SCRAPER_STAGE": str(self.env.dir / "stage")})
-        (self.env.etc / "sessions.conf").write_text("emulationstation|kms|es-de|fliperos-emulationstation|ES-DE\n")
-        (self.env.etc / "session").write_text("emulationstation\n")
-        log = self.fake_tools()
-        args = Path(str(log) + ".args")
-        run = "scraper_job_clear; scraper_run retroarch/snes9x %s/retroarch/snes9x snes screenscraper %%s" % roms
-
-        def gather(media):
-            args.write_text("")
-            self.env.out(run % media, env)
-            return [line for line in args.read_text().splitlines() if "--includefrom" in line][0]
-        first = gather("snap,logo,box,marquee,texto")
-        self.assertIn("--flags unattend,relative ", first)
-        self.assertNotIn("--refresh", first)
-        second = gather("snap,preview")
-        self.assertIn("--flags unattend,videos,nocovers,nowheels,nomarquees,relative ", second)
-        self.assertTrue(second.endswith("--refresh"), second)
-        # Os videos ja estao na pasta: de novo sem o --refresh, mesmo voltando
-        # a marcar um tipo que ela ja teve.
-        self.assertNotIn("--refresh", gather("snap,logo,preview"))
-        state = (self.env.dir / "scraper-media").read_text()
-        self.assertEqual(state, "retroarch/snes9x=snap,logo,box,marquee,texto,preview\n")
-        self.assertEqual(self.env.out("scraper_media_fetched mame", env).strip(), "snap,logo,box,marquee,texto")
-
-    def test_batches_resume_and_clones(self):
-        env, roms, attract = self.scraper_env()
-        for g in ("mvsc", "sf2", "kof98", "pacman"):
-            (roms / "mame" / (g + ".zip")).write_text(g)
-        env.update({"SCRAPER_JOB_DIR": str(self.env.dir / "job"), "SCRAPER_CHUNK": "3",
-                    "SCRAPER_STAGE": str(self.env.dir / "stage"), "MAME_SCRAPED": str(self.env.dir / "scraped"),
-                    "MAME_INI": str(self.env.etc / "mame.ini")})
-        (self.env.etc / "session").write_text("groovymame\n")
-        log = self.fake_tools(fail_on="pacman")
-        # 4 jogos + 3 clones dos que existem, em lotes de 3; o segundo lote
-        # (com o pacman) "cai".
-        r = self.env.run("scraper_run mame %s/mame arcade arcadedb 0 '' 1" % roms, env)
-        self.assertNotEqual(r.returncode, 0)
-        lots = log.read_text().splitlines()
-        self.assertEqual(lots[0], "lote:kof98.zip mvsc.zip mvscj.zip ")
-        self.assertIn("pacman.zip", lots[1])
-        self.assertFalse(any(l.startswith("gera") for l in lots))
-        stage = self.env.dir / "stage" / "mame"
-        self.assertTrue((stage / "mvsc.zip").is_symlink())
-        self.assertIn("clone de mvsc", (stage / "mvscu.zip").read_text())
-        self.assertFalse((stage / "kof98u.zip").exists())
-        # Retomando: so o que faltou, e depois a lista do GroovyMAME.
-        log.write_text("")
-        self.fake_tools()
-        self.env.out("scraper_run mame %s/mame arcade arcadedb 0 '' 1" % roms, env)
-        lots = log.read_text().splitlines()
-        self.assertEqual(lots[0], "lote:mvscu.zip pacman.zip sf2.zip ")
-        self.assertEqual(lots[1], "lote:sf2ce.zip ")
-        farm = self.env.dir / "media" / ".skyscraper" / "mame"
-        self.assertIn("-f emulationstation -g %s -o %s" % (farm, farm), lots[2])
-
-    def test_neo_geo_cd_discs_are_fetched_as_neo_geo_cd(self):
-        # A pasta do Neo Geo Launcher vai como neogeo, e o ScreenScraper so
-        # acha os discos do Neo Geo CD no sistema do CD: o .chd voltava sem
-        # nada. Os discos vao num lote -p neogeocd, gravados no cache da pasta
-        # (-d), onde a lista os procura; o .neo entra pelo --addext.
-        env, roms, _ = self.scraper_env()
-        (roms / "neogeolauncher").mkdir()
-        for g in ("kof98.zip", "samsho_rpg.chd", "crsword2.cue", "mslug.neo"):
-            (roms / "neogeolauncher" / g).write_text(g)
-        env.update({"SCRAPER_JOB_DIR": str(self.env.dir / "job"), "SCRAPER_STAGE": str(self.env.dir / "stage"),
-                    "SKYSCRAPER_CACHE": "/c"})
-        (self.env.etc / "sessions.conf").write_text("emulationstation|kms|es-de|fliperos-emulationstation|ES-DE\n")
-        (self.env.etc / "session").write_text("emulationstation\n")
-        log = self.fake_tools()
-        args = Path(str(log) + ".args")
-        self.assertEqual(self.env.out("scraper_file_platform neogeo X.CHD; scraper_file_platform neogeo x.zip;"
-                                      "scraper_file_platform psx x.chd", env).split(), ["neogeocd", "neogeo", "psx"])
-        self.env.out("scraper_run neogeolauncher %s/neogeolauncher neogeo screenscraper 0" % roms, env)
-        lots = log.read_text().splitlines()
-        self.assertEqual(lots[:2], ["lote:kof98.zip mslug.neo ",
-                                    "lote:crsword2.cue samsho_rpg.chd "])
-        calls = [line for line in args.read_text().splitlines() if "--includefrom" in line]
-        self.assertNotIn(" -d ", calls[0])
-        self.assertTrue(calls[1].endswith("-p neogeocd -d /c/neogeo"), calls[1])
-        self.assertIn("--addext .zip .neo .chd .cue", calls[0])
-        gen = [line for line in lots if line.startswith("gera")][0]
-        self.assertTrue(gen.startswith("gera -p neogeo "), gen)
-        self.assertNotIn("neogeocd", gen)
-
     def test_wii_discs_in_the_dolphin_folder_are_fetched_as_wii(self):
         # O Dolphin abre GameCube e Wii da mesma pasta (gc): os de Wii, que o
         # ScreenScraper so acha no sistema do Wii, pelo cabecalho do disco.
@@ -11002,178 +10680,212 @@ class ScraperTests(Base):
                                "Wind Waker.rvz": "gc", "Wii Sports.gcz": "wii", "Zelda.wbfs": "wii",
                                "curto.iso": "gc"})
 
-    def test_the_screenscraper_account_also_goes_to_the_frontend_scrape(self):
-        # O scrape automatico do frontend roda como o usuario e nao le o
-        # arquivo de contas (so do root): uma copia so da conta do
-        # ScreenScraper, so do usuario; sem a conta, nenhuma.
-        env, _, _ = self.scraper_env()
-        accounts, mine = self.env.dir / "accounts", self.env.dir / "user" / "screenscraper-account"
-        env["SCRAPER_ACCOUNTS"] = str(accounts)
-        self.env.out("scraper_account_set mobygames chave123; scraper_account_set screenscraper 'eu:s3nh@!'", env)
-        self.assertEqual(mine.read_text(), "eu:s3nh@!\n")
-        self.assertEqual(mine.stat().st_mode & 0o777, 0o600)
-        self.env.out("scraper_account_set screenscraper", env)
-        self.assertFalse(mine.exists())
-        # O update a faz nos gabinetes que ja tinham a conta.
-        accounts.write_text("screenscraper=eu:outra\n")
-        self.env.out("scraper_account_sync", env)
-        self.assertEqual(mine.read_text(), "eu:outra\n")
-        self.assertIn("scraper_account_sync", (ROOT / "tools" / "cabinet-update.sh").read_text())
-
-    def test_screenscraper_login_and_daily_limit_stop_the_scrape(self):
-        # O Skyscraper segue sem a conta quando o ScreenScraper recusa o
-        # login e sai com 0 quando a cota do dia acaba: os jogos voltavam
-        # "nao encontrados" e o lote ficava feito. Agora para, com o motivo,
-        # e o lote fica para a retomada.
+    def test_generate_writes_the_art_to_media(self):
+        # As listas do fim do scrape: a de cada frontend instalado, do cache do
+        # Skyscraper, a arte pela pasta de links de ~/media/.skyscraper/<sistema>,
+        # o jogo fora do cache tambem (skipped). Sem cache da plataforma, nada.
         env, roms, _ = self.scraper_env()
-        env.update({"SCRAPER_JOB_DIR": str(self.env.dir / "job"), "SCRAPER_STAGE": str(self.env.dir / "stage")})
-        (self.env.etc / "sessions.conf").write_text("emulationstation|kms|es-de|fliperos-emulationstation|ES-DE\n")
-        (self.env.etc / "session").write_text("emulationstation\n")
-        self.fake_tools()
-        sky = self.env.bin / "Skyscraper"
-        body = sky.read_text()
-        for said, reason in (
-                ("\\033[0;31mScreenScraper login error! Please verify that you've entered your credentials",
-                 "ScreenScraper refused the account"),
-                ("\\033[1;31mYour daily ScreenScraper request limit has been reached, exiting nicely...",
-                 "ScreenScraper's daily limit was reached")):
-            sky.write_text(body.replace("#!/bin/bash\n", '#!/bin/bash\nprintf "%s\\n"\n' % said, 1))
-            r = self.env.run("scraper_job_clear; scraper_run retroarch/snes9x %s/retroarch/snes9x snes "
-                             "screenscraper 0 'eu:s3nh@!'" % roms, env)
-            self.assertNotEqual(r.returncode, 0, said)
-            self.assertIn(reason, r.stdout + r.stderr)
-            self.assertEqual((self.env.dir / "job" / "done.retroarch-snes9x").read_text(), "")
-        self.assertEqual(self.env.out("scraper_stop_reason 'Game x found'", env), "")
-
-    def test_account_goes_in_a_config_file_not_on_the_command_line(self):
-        # O -u deixava a senha na linha de comando do Skyscraper, que o ps
-        # mostra a qualquer usuario. Vai num config.ini temporario: o da
-        # pessoa com a secao do site no fim, apagado depois.
-        import glob
-        env, roms, _ = self.scraper_env()
-        config = self.env.dir / "config.ini"
-        config.write_text("[main]\nverbosity=\"1\"\n")
-        env.update({"SCRAPER_JOB_DIR": str(self.env.dir / "job"), "SCRAPER_STAGE": str(self.env.dir / "stage"),
-                    "SKYSCRAPER_CONFIG": str(config)})
-        (self.env.etc / "sessions.conf").write_text("emulationstation|kms|es-de|fliperos-emulationstation|ES-DE\n")
-        (self.env.etc / "session").write_text("emulationstation\n")
+        cache = self.env.dir / "skycache"
+        (cache / "snes").mkdir(parents=True)
+        (cache / "snes" / "db.xml").write_text("<resources/>")
+        env.update({"SCRAPER_STAGE": str(self.env.dir / "stage"), "SKYSCRAPER_CACHE": str(cache),
+                    "SCRAPER_LISTS_STATE": str(self.env.dir / "lists-state"), "SKYSCRAPER": "Skyscraper", "WEB_NAMES_CMD": "/nao-existe"})
+        (self.env.etc / "sessions.conf").write_text("pegasus|kms|pegasus-fe|fliperos-pegasus|Pegasus\n"
+                                                    "emulationstation|kms|es-de|fliperos-emulationstation|ES-DE\n")
+        for name in ("pegasus-fe", "es-de"):
+            self.env.stub(name, "exit 0")
         log = self.fake_tools()
-        before = set(glob.glob("/tmp/fliperos-skyscraper.*"))
-        self.env.out("scraper_run retroarch/snes9x %s/retroarch/snes9x snes screenscraper 0 'eu:s3\"nh\\x'" % roms,
-                     env)
-        args = (self.env.dir / "sky.log.args").read_text()
-        self.assertNotIn("s3", args)
-        self.assertNotIn(" -u ", args)
-        self.assertIn(" -c /tmp/fliperos-skyscraper.", args)
-        self.assertEqual((self.env.dir / "sky.log.cfg").read_text(),
-                         '[main]\nverbosity="1"\n\n[screenscraper]\nuserCreds="eu:s3\\"nh\\\\x"\n')
-        self.assertEqual(set(glob.glob("/tmp/fliperos-skyscraper.*")), before)
-        self.assertTrue(log.exists())
-        # Sem conta, nem o -c.
-        (self.env.dir / "sky.log.args").unlink()
-        self.env.out("scraper_job_clear; scraper_run retroarch/snes9x %s/retroarch/snes9x snes screenscraper 0" % roms,
-                     env)
-        self.assertNotIn(" -c ", (self.env.dir / "sky.log.args").read_text())
+        media, esde = self.env.dir / "media", self.env.dir / "es-de"
+        farm = media / ".skyscraper" / "retroarch-snes9x"
+        out = self.env.out("scraper_lists", env)
+        self.assertIn("lists=2", out)
+        lines = [l for l in log.read_text().splitlines() if l.startswith("gera")]
+        self.assertEqual(len(lines), 2, lines)
+        for line, gen in zip(lines, ("-f esde -g %s/gamelists/retroarch-snes9x -o %s" % (esde, farm),
+                                     "-f pegasus -g %s/retroarch/snes9x -o %s -e " % (roms, farm))):
+            # -p continua o primeiro (o read do comando do Pegasus o trocava).
+            self.assertTrue(line.startswith("gera -p snes -i %s/retroarch/snes9x --flags unattend,skipped" % roms),
+                            line)
+            self.assertIn(gen, line)
+        self.assertIn("--flags unattend,skipped,relative", lines[0])
+        for sub, kind in (("screenshots", "snap"), ("videos", "preview"), ("wheels", "logo"), ("covers", "box"),
+                          ("marquees", "marquee")):
+            self.assertEqual(os.readlink(farm / sub), "../../%s/retroarch/snes9x" % kind)
+            self.assertTrue((farm / sub).is_dir(), sub)
+        # O ES-DE ganhou o sistema e le a arte de ~/media.
+        settings = (esde / "settings" / "es_settings.xml").read_text()
+        self.assertIn('<string name="MediaDirectory" value="%s/.es-de" />' % media, settings)
+        # Nada novo no cache: nenhuma refeita. O cache mudou: as duas de novo.
+        self.assertIn("lists=0", self.env.out("scraper_lists", env))
+        later = time.time() + 60
+        os.utime(cache / "snes" / "db.xml", (later, later))
+        self.assertIn("lists=2", self.env.out("scraper_lists", env))
+        # Sem frontend nenhum instalado, nenhuma lista (as pastas que ficaram
+        # dele nao contam), e a reinstalacao comeca do zero.
+        for name in ("pegasus-fe", "es-de"):
+            (self.env.bin / name).unlink()
+        log.write_text("")
+        self.assertIn("lists=0", self.env.out("scraper_lists", env))
+        self.assertNotIn("gera", log.read_text())
+        self.assertFalse((self.env.dir / "lists-state" / "esde").exists())
 
-    def site_env(self):
+    def test_progettosnaps_fills_only_the_missing_arcade_screenshots(self):
+        # O fim do Scrape the games: o fliperos-snaps grava em ~/media/snap so
+        # as capturas que faltam, so nas pastas de arcade; sem nenhuma
+        # faltando, nem roda (o pacote tem uns 520 MB).
         env, roms, _ = self.scraper_env()
-        env.update({"SCRAPER_JOB_DIR": str(self.env.dir / "job"),
-                    "SCRAPER_SITE_LOCK": str(self.env.dir / "run" / "site.lock"),
-                    "SCRAPER_ACCOUNTS": str(self.env.dir / "accounts")})
-        targets = "'mame|%s/mame|arcade|2' 'retroarch/snes9x|%s/retroarch/snes9x|snes|1'" % (roms, roms)
-        return env, targets
+        (roms / "mame" / "kof98.zip").write_text("rom")
+        (self.env.dir / "media" / "snap" / "mame").mkdir(parents=True)
+        (self.env.dir / "media" / "snap" / "mame" / "kof98.png").write_text("png")
+        args = self.env.dir / "snaps.args"
+        self.env.stub("fliperos-snaps", 'echo "$*" >> %s\n'
+                      'while (($#)); do case $1 in --dest) d=$2;; --names) n=$2;; --result) r=$2;; esac; shift; done\n'
+                      'cp "$n" %s.names; mkdir -p "$d"; touch "$d/sf2.png"\n'
+                      'printf "found=1\\nkept=0\\nmissing=0\\n" > "$r"' % (args, args))
+        env.update({"SNAPS": str(self.env.bin / "fliperos-snaps"), "SNAPS_CACHE": str(self.env.dir / "cache")})
+        # So uma pasta de console pedida: nada de arcade.
+        self.assertEqual(self.env.out("scraper_snaps retroarch/snes9x", env), "snaps=0\n")
+        self.assertFalse(args.exists())
+        self.assertEqual(self.env.out("scraper_snaps mame", env), "snaps=1\n")
+        self.assertIn("--cache %s/cache" % self.env.dir, args.read_text())
+        self.assertEqual(Path(str(args) + ".names").read_text().split(), ["sf2"])
+        self.assertTrue((self.env.dir / "media/snap/mame/sf2.png").exists())
+        self.assertEqual(len(args.read_text().splitlines()), 1)
+        args.unlink()
+        self.assertEqual(self.env.out("scraper_snaps", env), "snaps=0\n")
+        self.assertFalse(args.exists())
 
-    def test_site_scrape_stops_every_folder_when_the_site_stops(self):
-        # A cota do dia acabando (ou o login recusado) parava so a pasta da
-        # vez: cada uma das outras tentava, falhava e pedia Retry na tela,
-        # uma atras da outra. Agora as seguintes nem comecam, ficam para o
-        # Resume, e o motivo sai uma vez so.
-        env, targets = self.site_env()
-        stop = 'scraper_run() { echo "run:$1"; SCRAPER_STOP="ScreenScraper\'s daily limit was reached"; return 1; }\n'
-        r = self.env.run(stop + "scraper_scrape_all screenscraper snap '' 0 " + targets, env)
-        self.assertEqual(r.returncode, 1)
-        lines = r.stdout.splitlines()
-        self.assertEqual([l for l in lines if l.startswith("run:")], ["run:mame"])
-        self.assertIn("failed=mame retroarch/snes9x", lines)
-        self.assertIn("stopped=ScreenScraper's daily limit was reached", lines)
-        self.assertEqual(self.env.out("scraper_job_pending | cut -d'|' -f1", env), "mame\nretroarch/snes9x\n")
-        # Uma pasta que falha por ela mesma nao para as outras.
-        one = 'scraper_run() { echo "run:$1"; [[ $1 != mame ]]; }\n'
-        r = self.env.run(one + "scraper_scrape_all screenscraper snap '' 0 " + targets, env)
-        self.assertEqual([l for l in r.stdout.splitlines() if l.startswith("run:")], ["run:mame", "run:retroarch/snes9x"])
-        self.assertNotIn("stopped=", r.stdout)
-
-    def test_site_scrape_pauses_the_auto_scrape_and_runs_once(self):
-        # O scrape automatico usa a mesma conta: para durante a raspagem com o
-        # site e volta no fim. E uma raspagem com o site por vez (a da tela e
-        # a do painel web anotam o mesmo trabalho).
-        env, targets = self.site_env()
-        calls = self.env.dir / "calls"
-        fake = ('scraper_run() { echo "run:$1"; }\n'
-                'systemctl() { echo "$*" >> %s; [[ $1 != is-active ]] || [[ -n $AUTO ]]; }\n' % calls)
-        self.env.out(fake + "AUTO=1 scraper_scrape_all screenscraper snap '' 0 " + targets, env)
-        self.assertEqual(calls.read_text().splitlines(),
-                         ["is-active --quiet fliperos-scrape.service", "stop fliperos-scrape.service",
-                          "start fliperos-scrape.service"])
-        calls.unlink()
-        self.env.out(fake + "scraper_scrape_all screenscraper snap '' 0 " + targets, env)
-        self.assertEqual(calls.read_text().splitlines(), ["is-active --quiet fliperos-scrape.service"])
-        r = self.env.run(fake + 'mkdir -p "${SCRAPER_SITE_LOCK%/*}"; exec 9>> "$SCRAPER_SITE_LOCK"; flock -n 9; '
-                         "scraper_scrape_all screenscraper snap '' 0 " + targets, env)
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("@fail ", r.stdout)
-        self.assertIn("Another scrape with the site is already running", r.stdout)
-        self.assertNotIn("run:", r.stdout)
-
-    def test_resume_uses_the_account_saved_now(self):
-        # Um trabalho comecado sem conta retomava anonimo depois de a pessoa
-        # guardar a dela (a conta ia junto no trabalho), e a cota anonima do
-        # ScreenScraper acabava em todas as pastas.
-        env, targets = self.site_env()
-        job = self.env.dir / "job"
-        job.mkdir()
-        (job / "options").write_text("screenscraper|snap|0|\n")
-        (job / "pending").write_text("mame|/r/mame|arcade|2\n")
-        self.env.out("printf 'eu:nova\\n' | scraper_cli account screenscraper", env)
-        out = self.env.out('scraper_run() { echo "run:$1 $4 $5 $6 $7"; }\nscraper_cli resume', env)
-        self.assertIn("run:mame screenscraper snap eu:nova 0", out)
-
-    def test_screen_scrapes_with_the_site_in_the_background(self):
-        # A raspagem com o site prendia a tela pasta por pasta, sem ir para
-        # segundo plano: agora e um trabalho (job_start site), o mesmo
-        # --scraper site do painel web, e a tela so mostra o andamento.
-        out = self.env.out("""
-            source %s/screens/setup-menu.sh
-            SETUP_DIR=/s
-            job_start() { echo "job:$*"; }
-            screen_scraper_site_watch() { echo "watch:$1"; }
-            scraper_scrape_targets screenscraper 1 'mame|/r/mame|arcade|2' 'retroarch/snes9x|/r/s|snes|1'
-            scraper_scrape_targets progettosnaps 0
-        """ % SETUP)
-        self.assertEqual(out.splitlines(), [
-            "job:site /s/fliperos-setup --scraper site --clones mame retroarch/snes9x", "watch:ScreenScraper",
-            "job:site /s/fliperos-setup --scraper resume", "watch:progetto-SNAPS"])
-        # O fim: o motivo de o site ter parado uma vez so, ou as pastas que
-        # ficaram, ou pronto; uma tecla (status 1) volta ao menu sem nada.
-        jobs = self.env.dir / "jobs"
-        jobs.mkdir()
-        watch = """
+    def test_scraper_accounts_screen(self):
+        # Scraper accounts: a conta de cada site do scrape num arquivo so do
+        # root, sem ir para o log. O ScreenScraper sem conta continua no
+        # scrape; o MobyGames e o IGDB so com a chave.
+        env, roms, _ = self.scraper_env()
+        accounts = self.env.dir / "accounts"
+        env.update({"SCRAPER_ACCOUNTS": str(accounts), "SCRAPER_USER_ACCOUNTS": str(self.env.dir / "user" / "acc")})
+        self.assertEqual(self.env.out("scraper_account_label screenscraper; scraper_account_label mobygames", env)
+                         .splitlines(), ["no account", "not used: no key"])
+        screens = """
             source %s/lib/ui.sh
             source %s/screens/setup-menu.sh
-            JOBS_DIR=%s
-            screen_job_watch() { return $RC; }
+            ui_radio() { printf 'radio:%%s\\n' "$3" >&2; echo "$PICK"; }
             ui_msg() { printf 'msg:%%s\\n' "$*"; }
-            screen_scraper_site_watch ScreenScraper
-        """ % (SETUP, SETUP, jobs)
-        (jobs / "site.events").write_text("@fail x|ScreenScraper's daily limit was reached\n"
-                                          "failed=mame retroarch/snes9x\n"
-                                          "stopped=ScreenScraper's daily limit was reached\n")
-        out = self.env.out(watch, {"RC": "2"})
-        self.assertEqual(out.count("daily limit"), 1)
-        self.assertIn("Left for later: mame retroarch/snes9x", out)
-        self.assertEqual(self.env.out(watch, {"RC": "1"}), "")
-        (jobs / "site.events").write_text("@step 100 snes: done\nfailed=\n")
-        self.assertIn("msg:Scraper Done.", self.env.out(watch, {"RC": "0"}))
+        """ % (SETUP, SETUP)
+        out = self.env.out(screens + """
+            ui_input() { [[ $4 == password ]] && echo segredo || echo eu; }
+            PICK=screenscraper screen_scraper_source > /dev/null
+            scraper_account_label screenscraper
+            ui_input() { echo chave123; }
+            PICK=mobygames screen_scraper_source > /dev/null
+            scraper_account_label mobygames
+            ui_input() { echo; }
+            PICK=mobygames screen_scraper_source
+            scraper_account_label mobygames
+        """, env)
+        self.assertEqual([l for l in out.splitlines() if not l.startswith("msg:")],
+                         ["account eu", "key saved", "not used: no key"])
+        self.assertIn("msg:Scraper accounts MobyGames is not used: no key is saved.", out)
+        self.assertEqual(accounts.read_text(), "screenscraper=eu:segredo\n")
+        self.assertEqual(accounts.stat().st_mode & 0o777, 0o600)
+        log = (self.env.dir / "setup.log").read_text()
+        self.assertNotIn("segredo", log)
+        self.assertNotIn("chave123", log)
+        # So os sites com conta: os outros entram sempre na cascata.
+        sites = [line.split("|") for line in self.env.out("scraper_sources", env).splitlines()]
+        self.assertEqual([s[0] for s in sites], ["screenscraper", "mobygames", "igdb"])
+        self.assertEqual([s[2] for s in sites], ["login", "key", "idsecret"])
+        menu = (SETUP / "screens" / "setup-menu.sh").read_text().split("screen_scraper() {")[1].split("\n}\n")[0]
+        # Um scrape so (todas as fontes), as contas e os pacotes por torrent.
+        for value in ("scrape) screen_scraper_fliperos ;;", "source) screen_scraper_source ;;",
+                      "torrent) screen_mediapacks ;;", "Scraper accounts"):
+            self.assertIn(value, menu)
+        self.assertNotIn("site)", menu)
+
+    def test_scraper_cli_for_the_web_panel(self):
+        # fliperos-setup --scraper (a pagina Scraper do painel web): o mesmo
+        # da tela, com a conta pela entrada padrao (nunca na linha de comando
+        # nem no log).
+        env, roms, _ = self.scraper_env()
+        accounts = self.env.dir / "accounts-cli"
+        env.update({"SCRAPER_ACCOUNTS": str(accounts), "SKYSCRAPER": "true",
+                    "SCRAPER_USER_ACCOUNTS": str(self.env.dir / "user" / "acc")})
+        self.env.stub("systemctl", "exit 3")
+        status = self.env.out("scraper_cli status", env).splitlines()
+        for line in ("account.screenscraper=no account", "account.mobygames=not used: no key",
+                     "account.igdb=not used: no key", "skyscraper=1", "running=0"):
+            self.assertIn(line, status)
+        # Com a marca de arcade, para o painel separar as pastas.
+        self.assertEqual(self.env.out("scraper_cli systems", env).splitlines(),
+                         ["mame|%s/mame|arcade|2|1" % roms, "retroarch/snes9x|%s/retroarch/snes9x|snes|1|0" % roms])
+        self.env.out("printf 'eu:segredo\\n' | scraper_cli account screenscraper", env)
+        self.env.out("printf 'chave123\\n' | scraper_cli account mobygames", env)
+        status = self.env.out("scraper_cli status", env)
+        self.assertIn("user.screenscraper=eu\n", status)
+        self.assertIn("account.screenscraper=account eu\n", status)
+        self.assertIn("account.mobygames=key saved\n", status)
+        self.assertNotIn("segredo", status)
+        self.assertNotIn("chave123", status)
+        self.assertNotIn("segredo", (self.env.dir / "setup.log").read_text())
+        self.assertEqual(accounts.read_text(), "screenscraper=eu:segredo\nmobygames=chave123\n")
+        for bad in ("scraper_cli source screenscraper", "scraper_cli account thegamesdb < /dev/null",
+                    "printf 'semsecret\\n' | scraper_cli account igdb", "scraper_cli media snap",
+                    "scraper_cli site", "scraper_cli resume", "scraper_cli scrape ../x", "scraper_cli nope"):
+            self.assertEqual(self.env.run(bad, env).returncode, 2, bad)
+        # Scrape the games: o scraper do FliperOS e o resultado.
+        out = self.env.out('scraper_fliperos() { echo "fs:$*"; echo total=3 > "$1"; }; scraper_cli scrape mame', env)
+        self.assertRegex(out, r"fs:\S+ mame\n")
+        self.assertIn("total=3", out)
+
+    def test_scrape_ends_with_the_snaps_and_the_lists(self):
+        # O Scrape the games: os pacotes por torrent, o laco do FliperOS (que
+        # tambem passa pelos sites do Skyscraper) e, no fim, as capturas do
+        # progetto-SNAPS e as listas dos outros frontends, no resultado.
+        env, _, _ = self.scraper_env()
+        result = self.env.dir / "scrape.result"
+        out = self.env.out("""
+            mediapacks_auto() { echo torrents; }
+            runuser() { shift 3; echo "user:$*"; echo "total=4" >> "%s"; }
+            scraper_snaps() { echo snaps=2; }
+            scraper_lists() { echo lists=1; }
+            scraper_fliperos %s mame
+        """ % (result, result), env)
+        self.assertIn("--progress --retry --result %s --folder mame" % result, out)
+        self.assertEqual(result.read_text().split(), ["total=4", "snaps=2", "lists=1"])
+        # A barra so anda para a frente, e no /tmp o root escreve no resultado.
+        steps = [int(s) for s in re.findall(r"@step (\d+)", out)]
+        self.assertEqual((steps, steps[-1]), (sorted(steps), 100))
+        run = (SETUP / "lib" / "scraper.sh").read_text().split("scraper_fliperos() {")[1].split("\n}\n")[0]
+        self.assertLess(run.index('chown root: "$result"'), run.index('scraper_snaps "$@" >>'))
+
+    def test_the_accounts_also_go_to_the_frontend_scrape(self):
+        # O scrape roda como o usuario e nao le o arquivo de contas (so do
+        # root): uma copia das contas, so do usuario; sem conta, nenhuma. A
+        # copia antiga (so o ScreenScraper) sai.
+        env, _, _ = self.scraper_env()
+        accounts, mine = self.env.dir / "accounts", self.env.dir / "user" / "scraper-accounts"
+        old = self.env.dir / "user" / "screenscraper-account"
+        env.update({"SCRAPER_ACCOUNTS": str(accounts), "SCRAPER_USER_ACCOUNTS": str(mine),
+                    "SCRAPER_USER_ACCOUNT": str(old)})
+        old.parent.mkdir(parents=True)
+        old.write_text("eu:velha\n")
+        self.env.out("scraper_account_set mobygames chave123; scraper_account_set screenscraper 'eu:s3nh@!'", env)
+        self.assertEqual(mine.read_text(), "screenscraper=eu:s3nh@!\nmobygames=chave123\n")
+        self.assertEqual(mine.stat().st_mode & 0o777, 0o600)
+        self.assertFalse(old.exists())
+        # So o usuario, sem a senha, nao vale: o ScreenScraper sem conta.
+        self.env.out("scraper_account_set screenscraper eu; scraper_account_set mobygames", env)
+        self.assertFalse(mine.exists())
+        # O update a faz nos gabinetes que ja tinham conta.
+        accounts.write_text("screenscraper=eu:outra\n")
+        self.env.out("scraper_account_sync", env)
+        self.assertEqual(mine.read_text(), "screenscraper=eu:outra\n")
+        self.assertIn("scraper_account_sync", (ROOT / "tools" / "cabinet-update.sh").read_text())
+
+    def test_neo_geo_cd_discs_are_fetched_as_neo_geo_cd(self):
+        # A pasta do Neo Geo Launcher vai como neogeo, e o ScreenScraper so
+        # acha os discos do Neo Geo CD no sistema do CD.
+        env, _, _ = self.scraper_env()
+        self.assertEqual(self.env.out("scraper_file_platform neogeo X.CHD; scraper_file_platform neogeo x.zip;"
+                                      "scraper_file_platform psx x.chd", env).split(), ["neogeocd", "neogeo", "psx"])
 
 
 class FrontendsTests(Base):

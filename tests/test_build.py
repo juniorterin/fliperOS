@@ -6808,9 +6808,9 @@ class SnapsTests(unittest.TestCase):
 
     def test_install_and_screen(self):
         self.assertIn('install -Dm755 "$src/config/fliperos-snaps" "$root/opt/fliperos/bin/fliperos-snaps"', ROOTFS)
-        # Um dos sites do Setup > Games > Scraper > Scraper provider.
-        sites = (ROOT / 'fliperos-setup/lib/scraper.sh').read_text()
-        self.assertIn('"progettosnaps|progetto-SNAPS|none|arcade screenshots only; no account"', sites)
+        # O fim do Setup > Games > Scraper > Scrape the games.
+        scraper = (ROOT / "fliperos-setup/lib/scraper.sh").read_text()
+        self.assertIn('scraper_snaps "$@" >>', scraper.split("scraper_fliperos() {")[1].split("\n}\n")[0])
 
 
 class UpdateTests(unittest.TestCase):
@@ -9741,9 +9741,11 @@ class FrontendDataTests(unittest.TestCase):
         self.assertIn('mediapacks_auto() {', (ROOT / 'fliperos-setup/lib/mediapacks.sh').read_text())
 
     def test_auto_scrape_brings_console_data_through_skyscraper(self):
-        # O autoscrape so trazia a capa e a tela dos consoles. Agora os jogos de console sem ano, fabricante nem
-        # descricao vao ao Skyscraper (ScreenScraper anonimo) em lotes de uma pasta; o resultado entra nas listas
-        # (skyscraper_import). O que o ScreenScraper nao conhece volta em SKY_MISS_DAYS; a falha, em FAILED_RETRY.
+        # O autoscrape so trazia a capa e a tela dos consoles. Agora os jogos sem ano, fabricante nem descricao
+        # vao aos sites do Skyscraper em cascata (o ScreenScraper, depois o TheGamesDB so com o que ele nao achou),
+        # em lotes de uma pasta; o resultado entra nas listas (skyscraper_import). O arcade vai so quando o Arcade
+        # Database ja respondeu sem conhecer, e nunca ao TheGamesDB (so consoles). O que ninguem conhece volta em
+        # SKY_MISS_DAYS; a falha, em FAILED_RETRY.
         import feharvest
         fd = self.fd
         tmp = Path(tempfile.mkdtemp())
@@ -9766,6 +9768,7 @@ class FrontendDataTests(unittest.TestCase):
                         'cache = os.path.join(os.environ["FLIPEROS_HOME"], ".skyscraper/cache", args[args.index("-p") + 1])\n'
                         'os.makedirs(cache, exist_ok=True)\n'
                         'smw = [p for p in listing if p.endswith("smw.zip")]\n'
+                        'if not smw: sys.exit(0)\n'
                         'open(os.path.join(cache, "quickid.xml"), "w").write("<quickids>" + "".join('
                         '\'<quickid filepath="%%s" timestamp="1" id="aa"/>\' %% p for p in smw) + "</quickids>")\n'
                         'open(os.path.join(cache, "db.xml"), "w").write("<resources>'
@@ -9778,14 +9781,18 @@ class FrontendDataTests(unittest.TestCase):
         arcade = {'key': 'mame', 'folder': str(tmp), 'platform': 'arcade', 'name': 'MAME', 'arcade': True,
                   'extensions': ['.zip'], 'args': '', 'exe': ''}
 
+        # O Arcade Database conhece o sf2 e respondeu sem nada para o hack.
+        info = fd.web.GameInfo(str(tmp / 'info'))
+        info.save(info.path('mame', 'sf2', 'en'), {'info': {'year': '1991'}, 'saved': int(time.time())})
+        info.save(info.path('mame', 'sf2hack', 'en'), {'info': None, 'saved': int(time.time())})
+
         class Lib:
-            info = None
             systems = [console, arcade]
             generation = 0
 
             def games(self, system):
                 if system is arcade:
-                    return [{'Name': 'sf2', 'file': 'sf2.zip', '_system': arcade}]
+                    return [{'Name': n, 'file': n + '.zip', '_system': arcade} for n in ('sf2', 'sf2hack', 'novo')]
                 rows = {g['Name']: g for g in fd.web.games(system)}
                 rows['feito']['Year'] = '1991'            # ja tem os dados (a romlist do Batocera)
                 rows['smw']['Title'] = 'Super Mario World'  # o nome do CRC (name_games)
@@ -9796,27 +9803,34 @@ class FrontendDataTests(unittest.TestCase):
 
         fe = type('Fe', (), {})()
         fe.fd, fe.lib, fe.scraping, fe.dirty = fd, Lib(), None, set()
+        fe.lib.info = info
         os.environ['FLIPEROS_HOME'] = str(tmp)
         os.environ['FLIPEROS_LISTS'] = str(tmp / 'lists')
-        old = feharvest.SKYSCRAPER, feharvest.SKY_PEAS
+        old = feharvest.SKYSCRAPER, feharvest.SKY_PEAS, feharvest.SKY_ACCOUNTS, feharvest.SKY_ACCOUNT
         try:
             feharvest.SKYSCRAPER = str(fake)
             feharvest.SKY_PEAS = (str(tmp / '.skyscraper/peas.json'),)
+            feharvest.SKY_ACCOUNTS = feharvest.SKY_ACCOUNT = str(tmp / 'sem-conta')
             h = feharvest.Harvester(fe)
             h.lock = lambda wait: None
             h.unlock = lambda lock: None
             (tmp / '.skyscraper/aliasMap.csv').write_text('old;Old Name\n')
             os.environ['SKY_FAIL'] = '1'
             h.skyscrape()
-            # A busca falhou: ninguem ganhou dados; voltam em FAILED_RETRY.
+            # A busca falhou nos dois sites: ninguem ganhou dados; voltam em FAILED_RETRY, e a volta para.
             self.assertFalse((tmp / 'lists/SNES.meta').exists())
+            self.assertEqual(calls.read_text().count('\n'), 2)
             os.environ.pop('SKY_FAIL')
             self.assertEqual(h.skyscrape(), None)
-            self.assertEqual(calls.read_text().count('\n'), 1)      # antes de FAILED_RETRY nao tenta de novo
+            # Os de console antes de FAILED_RETRY nao vao de novo; o arcade, que a volta parada nao alcancou, vai.
+            self.assertEqual(calls.read_text().count('\n'), 3)
             h.state['sky'] = {}
             h.skyscrape()
-            call = calls.read_text().splitlines()[-1]
-            self.assertIn('-p snes -s screenscraper -i %s --includefrom' % roms, call)
+            calls_now = calls.read_text().splitlines()[3:]
+            self.assertEqual(len(calls_now), 3, calls_now)
+            self.assertIn('-p snes -s screenscraper -i %s --includefrom' % roms, calls_now[0])
+            self.assertIn('-p snes -s thegamesdb -i %s --includefrom' % roms, calls_now[1])
+            self.assertIn('-p arcade -s screenscraper -i %s --includefrom' % tmp, calls_now[2])
             # O nome do CRC foi como apelido so durante o lote; o aliasMap.csv volta como era.
             self.assertIn('smw;Super Mario World\n', (tmp / 'aliases').read_text())
             self.assertEqual((tmp / '.skyscraper/aliasMap.csv').read_text(), 'old;Old Name\n')
@@ -9828,14 +9842,24 @@ class FrontendDataTests(unittest.TestCase):
             self.assertLess(sky['snes/nada'], now - (feharvest.RETRY_DAYS - feharvest.SKY_MISS_DAYS) * 86400 + 5)
             self.assertNotIn('snes/feito', sky)                    # ja tinha os dados: nao foi
             self.assertNotIn('mame/sf2', sky)                      # arcade: o Arcade Database
+            self.assertNotIn('mame/novo', sky)                     # o Arcade Database ainda nao respondeu
+            self.assertIn('mame/sf2hack', sky)
             self.assertIn(('snes', 'smw'), fe.dirty)
             self.assertTrue(h.state['lists'])
+            self.assertTrue(h.state['found'])                      # as listas dos outros frontends
             # Na volta seguinte nada e buscado de novo.
             before = calls.read_text()
             h.skyscrape()
             self.assertEqual(calls.read_text(), before)
+            # Uma pasta escolhida na tela (fliperos-scrape --folder): pergunta de novo.
+            h.sky_again = True
+            h.skyscrape()
+            self.assertGreater(len(calls.read_text()), len(before))
+            # A cota do ScreenScraper acabou: o arcade, que so tem ele, nao para a volta dos outros.
+            h.sky_skip = {'screenscraper'}
+            self.assertTrue(h.sky_chunk([g for g in fe.lib.games(arcade) if g['Name'] == 'sf2hack'], 'arcade', str(tmp)))
         finally:
-            feharvest.SKYSCRAPER, feharvest.SKY_PEAS = old
+            feharvest.SKYSCRAPER, feharvest.SKY_PEAS, feharvest.SKY_ACCOUNTS, feharvest.SKY_ACCOUNT = old
             os.environ.pop('FLIPEROS_HOME', None)
             os.environ.pop('FLIPEROS_LISTS', None)
             os.environ.pop('SKY_FAIL', None)
@@ -9888,7 +9912,7 @@ class FrontendDataTests(unittest.TestCase):
         fe.fd, fe.lib, fe.scraping, fe.dirty = fd, Lib(), None, set()
         os.environ['FLIPEROS_HOME'] = str(tmp)
         os.environ['FLIPEROS_LISTS'] = str(tmp / 'lists')
-        old = feharvest.SKYSCRAPER, feharvest.SKY_PEAS
+        old = feharvest.SKYSCRAPER, feharvest.SKY_PEAS, feharvest.SKY_ACCOUNTS, feharvest.SKY_ACCOUNT
         try:
             feharvest.SKYSCRAPER = str(fake)
             feharvest.SKY_PEAS = (str(tmp / '.skyscraper/peas.json'),)
@@ -9907,14 +9931,15 @@ class FrontendDataTests(unittest.TestCase):
             games = {g['file']: g for g in fd.web.games(neogeo)}
             self.assertEqual(games[disc].get('Year'), '1997')
         finally:
-            feharvest.SKYSCRAPER, feharvest.SKY_PEAS = old
+            feharvest.SKYSCRAPER, feharvest.SKY_PEAS, feharvest.SKY_ACCOUNTS, feharvest.SKY_ACCOUNT = old
             os.environ.pop('FLIPEROS_HOME', None)
             os.environ.pop('FLIPEROS_LISTS', None)
 
     def test_auto_scrape_uses_the_account_and_finds_wii_discs(self):
         # O scrape automatico ia sem conta: a cota anonima acabava e os jogos ficavam "desconhecidos" por
-        # SKY_MISS_DAYS. Agora vai com a conta que o Setup guardou, e uma conta nova faz voltar ja o que estava
-        # marcado assim. Os discos de Wii da pasta do Dolphin (gc) vao como wii, no cache da pasta.
+        # SKY_MISS_DAYS. Agora vai com as contas que o Setup guardou, e uma conta nova faz voltar ja o que estava
+        # marcado assim. Os discos de Wii da pasta do Dolphin (gc) vao como wii, no cache da pasta. Cada lote
+        # passa pelo ScreenScraper e pelo TheGamesDB (o fake nao acha nada); a chave do MobyGames poe ele junto.
         import feharvest
         fd = self.fd
         tmp = Path(tempfile.mkdtemp())
@@ -9952,11 +9977,13 @@ class FrontendDataTests(unittest.TestCase):
         fe.fd, fe.lib, fe.scraping, fe.dirty = fd, Lib(), None, set()
         os.environ['FLIPEROS_HOME'] = str(tmp)
         os.environ['FLIPEROS_LISTS'] = str(tmp / 'lists')
-        old = feharvest.SKYSCRAPER, feharvest.SKY_PEAS, feharvest.SKY_ACCOUNT
+        accounts = tmp / 'accounts'
+        old = feharvest.SKYSCRAPER, feharvest.SKY_PEAS, feharvest.SKY_ACCOUNT, feharvest.SKY_ACCOUNTS
         try:
             feharvest.SKYSCRAPER = str(fake)
             feharvest.SKY_PEAS = (str(tmp / '.skyscraper/peas.json'),)
             feharvest.SKY_ACCOUNT = str(account)
+            feharvest.SKY_ACCOUNTS = str(accounts)
             games = {g['file']: g for g in fd.web.games(dolphin)}
             self.assertEqual(games['Brawl (USA).nkit.iso'].get('Platform'), 'wii')
             self.assertIsNone(games['Melee (USA).iso'].get('Platform'))
@@ -9965,28 +9992,36 @@ class FrontendDataTests(unittest.TestCase):
             h.unlock = lambda lock: None
             h.skyscrape()                          # sem conta: anonimo, e o fake nao traz nada
             first = calls.read_text().splitlines()
-            self.assertEqual(len(first), 2)
+            self.assertEqual(len(first), 4)
+            self.assertEqual([c.split(' -s ')[1].split()[0] for c in first],
+                             ['screenscraper', 'thegamesdb', 'screenscraper', 'thegamesdb'])
             self.assertFalse(any(' -u ' in c or ' -c ' in c for c in first))
-            wiicall, = [c for c in first if '-p wii ' in c]
-            self.assertIn('-d %s' % (tmp / '.skyscraper/cache/gc'), wiicall)
+            wiicalls = [c for c in first if '-p wii ' in c]
+            self.assertEqual(len(wiicalls), 2)
+            self.assertIn('-d %s' % (tmp / '.skyscraper/cache/gc'), wiicalls[0])
             # Os dois "desconhecidos" por SKY_MISS_DAYS; com a conta, voltam ja e vao com ela.
             self.assertEqual(len(h.state['sky']), 2)
             h.skyscrape()
-            self.assertEqual(len(calls.read_text().splitlines()), 2)
-            account.write_text('eu:s3nh@!\n')
+            self.assertEqual(len(calls.read_text().splitlines()), 4)
+            # A conta de antes (so o ScreenScraper) ainda vale; o arquivo novo, de todas, vale mais.
+            account.write_text('eu:velha\n')
+            accounts.write_text('screenscraper=eu:s3nh@!\nmobygames=chave123\n')
             h.skyscrape()
-            again = calls.read_text().splitlines()[2:]
-            self.assertEqual(len(again), 2)
+            again = calls.read_text().splitlines()[4:]
+            self.assertEqual([c.split(' -s ')[1].split()[0] for c in again],
+                             ['screenscraper', 'thegamesdb', 'mobygames'] * 2)
             # A conta num config.ini temporario (-c), nunca na linha de
             # comando (o ps a mostra a todos), apagado depois.
             self.assertFalse(any('s3nh' in c or ' -u ' in c for c in again))
             configs = [c.split(' -c ')[1].split()[0] for c in again]
             self.assertFalse(any(os.path.exists(p) for p in configs))
-            self.assertEqual(Path(str(calls) + '.cfg').read_text().count('[screenscraper]\nuserCreds="eu:s3nh@!"\n'),
-                             2)
+            cfg = Path(str(calls) + '.cfg').read_text()
+            self.assertEqual(cfg.count('[screenscraper]\nuserCreds="eu:s3nh@!"\n'), 6)
+            self.assertEqual(cfg.count('[mobygames]\nuserCreds="chave123"\n'), 6)
+            self.assertNotIn('velha', cfg)
             self.assertEqual(h.state['sky_user'], 'eu')
         finally:
-            feharvest.SKYSCRAPER, feharvest.SKY_PEAS, feharvest.SKY_ACCOUNT = old
+            feharvest.SKYSCRAPER, feharvest.SKY_PEAS, feharvest.SKY_ACCOUNT, feharvest.SKY_ACCOUNTS = old
             os.environ.pop('FLIPEROS_HOME', None)
             os.environ.pop('FLIPEROS_LISTS', None)
 
@@ -16164,15 +16199,13 @@ class WebPanelTests(unittest.TestCase):
                          # pela entrada padrao.
                          'if [ "$1" = --scraper ]; then\n'
                          '  case "$2" in\n'
-                         '    status) echo source=screenscraper; echo name=ScreenScraper; echo kind=login\n'
-                         '      echo "account=account joe"; echo user=joe; echo media=snap,logo; echo skyscraper=1\n'
-                         '      echo pending=mame; echo running=0 ;;\n'
+                         '    status) echo "account.screenscraper=account joe"; echo user.screenscraper=joe\n'
+                         '      echo "account.mobygames=not used: no key"; echo skyscraper=1; echo running=0 ;;\n'
                          '    sources) echo "screenscraper|ScreenScraper|login|every system"\n'
                          '      echo "mobygames|MobyGames|key|needs your API key" ;;\n'
                          '    systems) echo "mame|/r/mame|arcade|12|1"; echo "retroarch/snes9x|/r/snes|snes|3|0" ;;\n'
-                         '    source) [ "$3" = nope ] && exit 2 ;;\n'
                          '    account) cat > "$(dirname "$0")/account.in" ;;\n'
-                         '    scrape|site|resume) echo "@step 5 Scraping"; echo failed= ;;\n'
+                         '    scrape) echo "@step 5 Scraping"; echo total=1 ;;\n'
                          '  esac\n  exit 0\nfi\n'
                          'if [ "$1 $2" = "--mediapacks status" ]; then\n'
                          '  echo pct=30; echo state=downloading; echo "line=Logos 3 of 10"; exit 0\nfi\n'
@@ -17860,18 +17893,23 @@ class WebPanelTests(unittest.TestCase):
         self.fail('task still running: %s' % info)
 
     def test_scraper_page_through_the_setup(self):
-        # Setup > Games > Scraper no painel: a fonte, a conta (pela entrada
-        # padrao, nunca na linha de comando), os tipos de midia e as raspagens.
+        # Setup > Games > Scraper no painel: as contas (pela entrada padrao,
+        # nunca na linha de comando), o scrape (um so, todas as fontes) e os
+        # pacotes de arte.
         cookie, tmp = self.login(), Path(self.tmp.name)
         status, _, data = self.request('GET', '/api/scraper', cookie=cookie)
         self.assertEqual(status, 200, data)
         info = json.loads(data)
-        self.assertEqual((info['source'], info['user'], info['media'], info['pending'], info['skyscraper']),
-                         ('screenscraper', 'joe', ['snap', 'logo'], ['mame'], True))
+        self.assertEqual((info['skyscraper'], info['running']), (True, False))
+        for gone in ('source', 'media', 'pending', 'user'):
+            self.assertNotIn(gone, info)
         self.assertEqual(info['systems'], [{'key': 'mame', 'platform': 'arcade', 'count': 12, 'arcade': True},
                                            {'key': 'retroarch/snes9x', 'platform': 'snes', 'count': 3, 'arcade': False}])
-        self.assertEqual(info['sources'][1], {'key': 'mobygames', 'name': 'MobyGames', 'kind': 'key',
-                                              'note': 'needs your API key'})
+        self.assertEqual(info['sources'], [
+            {'key': 'screenscraper', 'name': 'ScreenScraper', 'kind': 'login', 'note': 'every system',
+             'account': 'account joe', 'user': 'joe'},
+            {'key': 'mobygames', 'name': 'MobyGames', 'kind': 'key', 'note': 'needs your API key',
+             'account': 'not used: no key', 'user': ''}])
         packs = {'pct': '30', 'state': 'downloading', 'line': 'Logos 3 of 10'}
         self.assertEqual(info['packs'], packs)
         self.assertEqual(json.loads(self.request('GET', '/api/scraper?packs=1', cookie=cookie)[2]), {'packs': packs, 'auto': {'on': False}})
@@ -17888,20 +17926,15 @@ class WebPanelTests(unittest.TestCase):
         for body in ({'action': 'account', 'source': 'screenscraper', 'user': 'joe'},
                      {'action': 'account', 'source': 'mobygames', 'key': 'a b'},
                      {'action': 'account', 'source': 'mobygames'},
-                     {'action': 'source', 'source': 'nope'}, {'action': 'source', 'source': '../x'},
-                     {'action': 'site', 'systems': ['../etc']}, {'action': 'scrape', 'systems': 'mame'},
-                     {'action': 'media', 'media': ['snap;rm']}, {'action': 'nope'}):
+                     {'action': 'account', 'source': '../x', 'key': 'a'},
+                     {'action': 'scrape', 'systems': ['../etc']}, {'action': 'scrape', 'systems': 'mame'},
+                     {'action': 'source', 'source': 'mobygames'}, {'action': 'media', 'media': ['snap']},
+                     {'action': 'site'}, {'action': 'resume'}, {'action': 'nope'}):
             self.assertEqual(self.request('POST', '/api/scraper', body, cookie=cookie)[0], 400, body)
-        self.assertEqual(self.request('POST', '/api/scraper', {'action': 'media', 'media': ['snap', 'preview']},
-                                      cookie=cookie)[0], 200)
-        self.assertIn('--scraper media snap,preview\n', self.volume_log.read_text())
-        status, _, data = self.request('POST', '/api/scraper', {'action': 'site', 'systems': ['mame', 'retroarch/snes9x'],
-                                                                'clones': True}, cookie=cookie)
-        self.assertEqual(status, 200, data)
-        self.assertEqual(self.wait_task(cookie, data)['rc'], 0)
-        self.assertIn('--scraper site --clones mame retroarch/snes9x\n', self.volume_log.read_text())
         for body, line in (({'action': 'scrape', 'systems': []}, '--scraper scrape\n'),
-                           ({'action': 'resume'}, '--scraper resume\n'), ({'action': 'packs'}, '--mediapacks auto\n')):
+                           ({'action': 'scrape', 'systems': ['mame', 'retroarch/snes9x']},
+                            '--scraper scrape mame retroarch/snes9x\n'),
+                           ({'action': 'packs'}, '--mediapacks auto\n')):
             status, _, data = self.request('POST', '/api/scraper', body, cookie=cookie)
             self.assertEqual(status, 200, data)
             self.wait_task(cookie, data)
@@ -23083,8 +23116,8 @@ class NewEmulatorBuildTests(unittest.TestCase):
         self.assertIn('frontends_openbor_meta', lists)
         self.assertIn('runuser -u "$FLIPEROS_USER" -- "${run[@]}"', frontends)
         scraper = (ROOT / 'fliperos-setup/lib/scraper.sh').read_text()
-        self.assertIn('[[ $key == openbor ]] && frontends_openbor_meta',
-                      scraper.split('scraper_run() {')[1].split('\n}\n')[0])
+        # O fim do scrape (scraper_lists) poe os dados do Skyscraper na lista.
+        self.assertIn("frontends_openbor_meta", scraper.split("scraper_lists() {")[1].split("\n}\n")[0])
         # A arte que o --romlists grava aparece sem reabrir o frontend: as
         # listas novas (generation) limpam o cache das imagens.
         fe = (ROOT / 'fliperos-setup/gui/fliperos-frontend').read_text()

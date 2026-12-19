@@ -2971,25 +2971,22 @@ screen_emulators_kof() {
 
 # ── Scraper ──────────────────────────────────────────────────────
 
-# screen_scraper (Setup > Games > Scraper): raspar com o site escolhido, a
-# escolha do site (com a conta dos que pedem login) e os pacotes de arte por
-# torrent (screens/mediapacks.sh).
+# screen_scraper (Setup > Games > Scraper): o scrape, um so, com todas as
+# fontes em cascata (lib/scraper.sh scraper_fliperos), as contas dos sites
+# que pedem ou aceitam uma e os pacotes de arte por torrent
+# (screens/mediapacks.sh).
 screen_scraper() {
-  local choice last="" source name account
+  local choice last="" accounts
   while true; do
-    source=$(scraper_source_saved)
-    name=$(scraper_source_field "$source" 2)
-    account=$(scraper_account_label "$source")
+    accounts=$(scraper_account_label screenscraper)
     choice=$(ui_menu_hints "Scraper" "" "$last" \
-      "scrape|Scrape the games|What each game lacks, like the frontend. No account needed." \
-      "site|Scrape with $name (Skyscraper)|Art, videos and text from a site, and lists for other frontends." \
-      "source|Scraper provider: $name, $account|Pick the site for Skyscraper and log in to the ones that ask." \
+      "scrape|Scrape the games|Every source in turn: what one lacks, the next one fills." \
+      "source|Scraper accounts: ScreenScraper $accounts|ScreenScraper login for more games a day; MobyGames, IGDB keys." \
       "torrent|Art packs by torrent|Logos and videos from torrents, only for the ROMs you have." \
       "return|Return|Back to Games.") || return 0
     last=$choice
     case $choice in
       scrape) screen_scraper_fliperos ;;
-      site) screen_scraper_scrape ;;
       source) screen_scraper_source ;;
       torrent) screen_mediapacks ;;
       return) return 0 ;;
@@ -3032,33 +3029,36 @@ screen_scraper_fliperos() {
 # screen_scraper_fliperos_watch: o andamento do Scrape the games e, quando
 # ele termina com a tela aberta, o resultado.
 screen_scraper_fliperos_watch() {
-  local result="$JOBS_DIR/scrape.result" out rc=0
+  local result="$JOBS_DIR/scrape.result" out rc=0 lines=()
   screen_job_watch scrape "Scraper" "Scraping the games" || rc=$?
   case $rc in
     0)
       out=$(cat "$result" 2> /dev/null)
-      ui_msg "Scraper" "$(romclean_value "$out" tried) games were looked up, of $(romclean_value "$out" total)." \
-        "$(romclean_value "$out" left) still lack something no source has." "" \
-        "Logos and videos from the torrents keep arriving in the background."
+      lines=("$(romclean_value "$out" tried) games were looked up, of $(romclean_value "$out" total)."
+        "$(romclean_value "$out" left) still lack something no source has.")
+      [[ $(romclean_value "$out" snaps) =~ ^[1-9] ]] &&
+        lines+=("$(romclean_value "$out" snaps) arcade screenshots came from progetto-SNAPS.")
+      [[ $(romclean_value "$out" lists) =~ ^[1-9] ]] &&
+        lines+=("$(romclean_value "$out" lists) game lists made for the other frontends.")
+      ui_msg "Scraper" "${lines[@]}" "" "Logos and videos from the torrents keep arriving in the background."
       ;;
     2) ui_msg "Scraper" "$(ui_bad "The scraper stopped: $PROGRESS_FAIL_MSG")" "Details in /var/log/fliperos-setup.log." ;;
   esac
   return 0
 }
 
-# screen_scraper_source: o site de onde o Scraper busca e, nos que pedem, a
-# conta: usuario e senha (ScreenScraper), a chave de API (MobyGames) ou o
-# client ID e o secret (IGDB). Fica guardado para as proximas vezes
-# (lib/scraper.sh).
+# screen_scraper_source (Scraper accounts): a conta de um site do scrape:
+# usuario e senha (ScreenScraper, opcional: sem ela a cota do dia e menor), a
+# chave de API (MobyGames) ou o client ID e o secret (IGDB); com a chave, o
+# site entra na cascata. Fica guardado para as proximas vezes (lib/scraper.sh).
 screen_scraper_source() {
-  local title="Scraper provider" line key name kind note source creds user pass old
+  local title="Scraper accounts" key name kind note source creds user pass old
   local -a entries=()
   while IFS='|' read -r key name kind note; do
-    entries+=("$key|$name: $note")
+    entries+=("$key|$name ($(scraper_account_label "$key")): $note")
   done < <(scraper_sources)
-  source=$(ui_radio "$title" "Where the art and the game information come from. A provider that asks for an account keeps it for the next times." \
-    "$(scraper_source_saved)" "${entries[@]}") || return 0
-  conf_set scraper_source "$source"
+  source=$(ui_radio "$title" "The scrape uses every source; these sites go further with your account. Pick one to log in." \
+    screenscraper "${entries[@]}") || return 0
   name=$(scraper_source_field "$source" 2)
   kind=$(scraper_source_field "$source" 3)
   old=$(scraper_account "$source") || old=""
@@ -3083,34 +3083,28 @@ screen_scraper_source() {
       creds="$user:$pass"
       ;;
     key)
-      creds=$(ui_input "$name" "$name API key (from your profile at the site)${old:+; leave empty to keep the saved one}." "" long) || return 0
+      creds=$(ui_input "$name" "$name API key (from your profile at the site; empty removes it)." "" long) || return 0
       creds=${creds//[[:space:]]/}
-      [[ -n $creds ]] || creds=$old
       ;;
     idsecret)
-      user=$(ui_input "$name" "$name client ID (a Twitch developer application)${old:+; leave empty to keep the saved one}." "") || return 0
+      user=$(ui_input "$name" "$name client ID (a Twitch developer application; empty removes it)." "") || return 0
       user=${user//[[:space:]]/}
+      creds=""
       if [[ -n $user ]]; then
         pass=$(ui_input "$name" "$name client secret." "" password) || return 0
         pass=${pass//[[:space:]]/}
         [[ -n $pass ]] && creds="$user:$pass"
-      else
-        creds=$old
       fi
-      ;;
-    *)
-      ui_msg "$title" "$name is the scraper provider now. It needs no account."
-      return 0
       ;;
   esac
   if [[ -z $creds ]]; then
-    ui_msg "$title" "$(ui_bad "$name only works with its key, and none was saved.")" \
-      "Open Scraper provider again to type it, or pick another provider."
+    scraper_account_set "$source"
+    ui_msg "$title" "$name is not used: no key is saved." "" "The scrape goes on with the other sources."
     return 0
   fi
   scraper_account_set "$source" "$creds"
-  ui_msg "$title" "$name is the scraper provider now, with your account." "" \
-    "The login is saved on this computer for the next times."
+  ui_msg "$title" "$(ui_yes "$name account saved.")" "" \
+    "The next scrape uses it. The login is saved on this computer."
 }
 
 # screen_cheevos_signup: a pagina de cadastro do RetroAchievements no
@@ -3223,166 +3217,6 @@ screen_cheevos() {
       return) return 0 ;;
     esac
   done
-}
-
-# screen_scraper_scrape: as pastas com jogos, o que buscar e a raspagem, com
-# o site escolhido em Scraper provider.
-screen_scraper_scrape() {
-  local found=() entries=() line key dir platform count choice targets=() source media t
-  local clones=0 pending=() rc name
-  local -a options
-  # Rodando em segundo plano (a pessoa saiu da tela antes): de volta ao
-  # andamento.
-  if job_running site; then
-    screen_scraper_site_watch
-    return 0
-  fi
-  source=$(scraper_source_saved)
-  name=$(scraper_source_field "$source" 2)
-  if [[ $source != progettosnaps ]] && ! have "$SKYSCRAPER"; then
-    ui_msg "Scraper" "Skyscraper is not installed."
-    return 0
-  fi
-  # Um trabalho interrompido (desligou, fechou o Setup, a cota do dia):
-  # retoma de onde parou, com as mesmas escolhas e a conta guardada agora.
-  # ESC volta sem perder o trabalho.
-  mapfile -t pending < <(scraper_job_pending)
-  if ((${#pending[@]})); then
-    entries=()
-    for line in "${pending[@]}"; do entries+=("${line%%|*}"); done
-    rc=0
-    ui_choice2 "Scraper" "Resume" "Start over" \
-      "A scrape was interrupted. Systems left: ${entries[*]}" "" \
-      "Resume where it stopped? The games already fetched are kept." || rc=$?
-    if ((rc == 0)); then
-      IFS='|' read -r source _ <<< "$(scraper_job_options)"
-      scraper_scrape_targets "$source" 0
-      return 0
-    fi
-    ((rc == 1)) || return 0
-    scraper_job_clear
-  fi
-  if scraper_account_missing "$source"; then
-    ui_msg "Scraper" "$(ui_bad "$name only works with an account, and none is saved.")" \
-      "Type it in Scraper provider, or pick another provider there."
-    return 0
-  fi
-  # Os Custom games sao programas, nao ROMs: nada para o Skyscraper achar.
-  mapfile -t found < <(scraper_detect | grep -v '^custom/')
-  if ((${#found[@]} == 0)); then
-    ui_msg "Scraper" "No ROMs were found in $ROMS_DIR." "" \
-      "Copy your ROMs to the folder of the emulator (e.g. $ROMS_DIR/mame," \
-      "or $ROMS_DIR/retroarch/<core> for RetroArch) and try again."
-    return 0
-  fi
-  entries=("all|All systems (${#found[@]})")
-  # O valor de cada opcao do ui_menu vai ate o primeiro "|": so a chave; a
-  # linha inteira volta pelo found.
-  for line in "${found[@]}"; do
-    IFS='|' read -r key dir platform count <<< "$line"
-    entries+=("$key|$key - $count files ($platform)")
-  done
-  choice=$(ui_menu "Scraper" "Covers, screenshots, logos, videos and game information for the ROMs found, from $name." \
-    all "${entries[@]}") || return 0
-  if [[ $choice == all ]]; then
-    targets=("${found[@]}")
-  else
-    for line in "${found[@]}"; do
-      [[ ${line%%|*} == "$choice" ]] && targets=("$line")
-    done
-  fi
-  if [[ $source == progettosnaps ]]; then
-    screen_scraper_snaps "${targets[@]}"
-    return 0
-  fi
-  # Os tipos de midia a buscar, de marcar; a escolha fica para a proxima vez.
-  mapfile -t options < <(scraper_media_options)
-  media=$(ui_checklist "Scraper: Media" "Mark what to fetch. Each type goes to its folder in ~/media." \
-    "$(scraper_media_saved)" "${options[@]}") || return 0
-  [[ -n $media ]] || media=none
-  conf_set scraper_media "$media"
-  for t in "${targets[@]}"; do
-    if [[ ${t%%|*} == mame ]]; then
-      ui_yesno "Scraper" "Also fetch the clones of the MAME games found (other versions of the same game)? It takes longer." &&
-        clones=1
-      break
-    fi
-  done
-  scraper_scrape_targets "$source" "$clones" "${targets[@]}"
-}
-
-# screen_scraper_snaps ALVO...: o progetto-SNAPS so tem capturas de jogos de
-# arcade (lib/scraper.sh). As outras pastas ficam de fora, e a escolha de
-# midia guardada nao muda.
-screen_scraper_snaps() {
-  local t arcade=() other=() clones=0
-  for t in "$@"; do
-    if scraper_arcade "${t%%|*}"; then arcade+=("$t"); else other+=("${t%%|*}"); fi
-  done
-  if ((${#arcade[@]} == 0)); then
-    ui_msg "Scraper" "progetto-SNAPS only has arcade games (MAME sets)." "" \
-      "Pick an arcade folder (mame, naomi, atomiswave, model2...) or another source."
-    return 0
-  fi
-  ((${#other[@]})) && ui_msg "Scraper" "Left out (not arcade): ${other[*]}"
-  ui_yesno "Scraper" "progetto-SNAPS has the in-game screenshots of the MAME sets, in a pack of about 520 MB (plus a monthly update) that stays in $SNAPS_CACHE for the next time (about 1 GB unpacked). Logos, covers and descriptions come from the other sources. Download?" yes ||
-    return 0
-  for t in "${arcade[@]}"; do
-    if [[ ${t%%|*} == mame ]]; then
-      ui_yesno "Scraper" "Also fetch the clones of the MAME games found (other versions of the same game)?" && clones=1
-      break
-    fi
-  done
-  scraper_scrape_targets progettosnaps "$clones" "${arcade[@]}"
-}
-
-# scraper_scrape_targets FONTE CLONES ALVO... a raspagem com o site em
-# segundo plano (fliperos-setup --scraper site, o mesmo do painel web, num
-# job_start): pasta por pasta, uma que falha fica pendente para o "Resume",
-# e a cota do dia acabando para todas de uma vez (lib/scraper.sh
-# scraper_scrape_all). A fonte, a midia e a conta sao as guardadas. Sem
-# ALVO: retoma o trabalho interrompido.
-scraper_scrape_targets() {
-  local source=$1 clones=$2 t
-  local -a args=(--scraper site)
-  shift 2
-  if (($# == 0)); then
-    args=(--scraper resume)
-  else
-    ((clones)) && args+=(--clones)
-    for t in "$@"; do args+=("${t%%|*}"); done
-  fi
-  if ! job_start site "$SETUP_DIR/fliperos-setup" "${args[@]}"; then
-    ui_msg "Scraper" "$(ui_bad "The scraper did not start.")" "Details in $FLIPEROS_LOG."
-    return 0
-  fi
-  screen_scraper_site_watch "$(scraper_source_field "$source" 2)"
-}
-
-# screen_scraper_site_watch [NOME DO SITE]: o andamento da raspagem com o
-# site; uma tecla volta ao menu e ela continua. Quando termina com a tela
-# aberta, o resultado: o motivo de o site ter parado (uma vez so, para todas
-# as pastas), as que ficaram para o Resume, ou pronto.
-screen_scraper_site_watch() {
-  local name=${1:-$(scraper_source_field "$(scraper_source_saved)" 2)} events="$JOBS_DIR/site.events"
-  local rc=0 failed stopped
-  screen_job_watch site "Scraper" "Scraping with $name" || rc=$?
-  ((rc == 1)) && return 0
-  failed=$(sed -n 's/^failed=//p' "$events" 2> /dev/null | tail -n 1)
-  stopped=$(sed -n 's/^stopped=//p' "$events" 2> /dev/null | tail -n 1)
-  if [[ -n $stopped ]]; then
-    ui_msg "Scraper" "$(ui_bad "$stopped.")" "" "Left for later: $failed" \
-      "Setup > Games > Scraper offers to resume; the games already fetched are kept."
-  elif [[ -n $failed ]]; then
-    ui_msg "Scraper" "Not finished: $failed" "" \
-      "Open Setup > Games > Scraper again to resume (the games already fetched are kept)." \
-      "Details in $FLIPEROS_LOG."
-  elif ((rc == 2)); then
-    ui_msg "Scraper" "$(ui_bad "The scraper stopped: $PROGRESS_FAIL_MSG")" "Details in $FLIPEROS_LOG."
-  else
-    ui_msg "Scraper" "Done. The game lists and the art in ~/media are up to date."
-  fi
-  return 0
 }
 
 # ── AttractPlus ROM List ─────────────────────────────────────────
