@@ -2000,6 +2000,40 @@ SUBDIR_SKIP = frozenset(("images", "videos", "manuals", "media", "downloaded_ima
 SUBDIR_DEPTH = 2
 
 
+DISC_INDEXES = (".cue", ".gdi", ".m3u")
+DISC_FILE = re.compile(r'^\s*FILE\s+"?(.+?)"?\s+\w+\s*$', re.I)
+
+
+def disc_parts(path, names, exts):
+    """Os arquivos (minusculos) que um .cue, .gdi ou .m3u da pasta usa: as
+    faixas .bin de um disco (Jogo (Track 2).bin) e os discos de um .m3u nao
+    sao jogos. So os indices que a pasta lista (as extensoes dela)."""
+    parts = set()
+    for n in names:
+        ext = os.path.splitext(n)[1].lower()
+        if ext not in DISC_INDEXES or ext not in exts:
+            continue
+        try:
+            with open(os.path.join(path, n), encoding="utf-8", errors="replace") as f:
+                text = f.read(65536)
+        except OSError:
+            continue
+        for line in text.splitlines():
+            if ext == ".cue":
+                m = DISC_FILE.match(line)
+                ref = m.group(1) if m else ""
+            elif ext == ".gdi":
+                # "1 0 4 2352 track01.bin 0" (o nome pode vir entre aspas).
+                m = re.match(r'^\s*\d+\s+\d+\s+\d+\s+\d+\s+"?(.+?)"?\s+-?\d+\s*$', line)
+                ref = m.group(1) if m else ""
+            else:
+                ref = "" if line.strip().startswith("#") else line.strip()
+            ref = os.path.basename(ref.replace("\\", "/"))
+            if ref and ref.lower() != n.lower():
+                parts.add(ref.lower())
+    return parts
+
+
 def folder_names(path, exts, rel=""):
     """[(caminho relativo, nome sem extensao)] dos jogos de uma pasta (so
     ela), na ordem das extensoes (de dois arquivos com o mesmo nome vale a
@@ -2010,8 +2044,11 @@ def folder_names(path, exts, rel=""):
     except OSError:
         return [], []
     files, seen = [], set()
+    parts = disc_parts(path, [n for n, _, isfile in entries if isfile], exts)
     for ext in exts:
         for n, _, isfile in sorted(entries, key=lambda e: e[0].lower()):
+            if n.lower() in parts:
+                continue
             if isfile and n.lower().endswith(ext) and len(n) > len(ext):
                 stem = n[:-len(ext)]
                 if stem not in seen:
@@ -2027,10 +2064,18 @@ def folder_names(path, exts, rel=""):
 def subdirs_hold_games(system):
     """As subpastas da pasta tem jogos? Nao nos jogos custom (um NOME.sh por
     jogo), no Namco 246/256 (as pastas dos .gz, gui/fenamco.py) e onde o jogo
-    e um programa (o DOS: a pasta de cada jogo tem varios .exe e .bat)."""
+    e um programa (o DOS, plataforma pc: a pasta de cada jogo tem varios .exe
+    e .bat). Pela plataforma, nao pelo .exe nas extensoes: os cores de
+    PlayStation (SwanStation, Beetle PSX, PCSX ReARMed) aceitam os .exe do PS1,
+    e os jogos numa pasta cada (Jogo/Jogo.cue) sumiam do frontend. Uma pasta
+    que so abre programas (sem a plataforma) tambem fica no primeiro nivel."""
     if system["key"].startswith("custom/") or system["key"] == "namco2x6":
         return False
-    return not any(e in (".exe", ".bat", ".com", ".lnk") for e in system["extensions"])
+    programs = (".exe", ".bat", ".com", ".lnk")
+    if system.get("platform") == "pc":
+        return False
+    exts = [e for e in system["extensions"] if e not in (".zip", ".7z")]
+    return not (exts and all(e in programs for e in exts))
 
 
 def game_files(system):

@@ -18333,8 +18333,32 @@ class WebPanelTests(unittest.TestCase):
                 self.assertEqual((games['smb']['Folder'], games['sonic']['Folder']), ('nes', 'megadriv/jp'))
                 self.assertNotIn('Folder', games['sf2'])
                 # Os jogos custom (um NOME.sh) e o DOS (a pasta do jogo tem varios .exe) seguem no primeiro nivel.
-                self.assertEqual(web.game_files(dict(system, extensions=['.zip', '.exe'])), {'sf2': 'sf2.zip'})
+                self.assertEqual(web.game_files(dict(system, platform='pc', extensions=['.zip', '.exe'])),
+                                 {'sf2': 'sf2.zip'})
                 self.assertEqual(web.game_files(dict(system, key='custom/x')), {'sf2': 'sf2.zip'})
+                # O .exe de um console (o SwanStation e os outros cores de PlayStation aceitam os
+                # executaveis do PS1) nao e o DOS: os jogos numa pasta cada (Jogo/Jogo.cue) sumiam.
+                psx = dict(system, key='retroarch/swanstation', platform='psx', arcade=False,
+                           extensions=['.exe', '.psexe', '.cue', '.zip'])
+                self.assertIn('smb', web.game_files(psx))
+                # As faixas de um disco (o .cue as lista) e os discos de um .m3u nao sao jogos.
+                ps = home / 'roms/ps'
+                game = ps / 'Tekken 3 (USA)'
+                game.mkdir(parents=True)
+                (game / 'Tekken 3 (USA).cue').write_text(
+                    'FILE "Tekken 3 (USA) (Track 1).bin" BINARY\n  TRACK 01 MODE2/2352\n'
+                    'FILE "Tekken 3 (USA) (Track 2).bin" BINARY\n  TRACK 02 AUDIO\n')
+                for t in (1, 2):
+                    (game / ('Tekken 3 (USA) (Track %d).bin' % t)).write_text('x')
+                for d in (1, 2):
+                    (ps / ('FF7 (Disc %d).cue' % d)).write_text('FILE "FF7 (Disc %d).bin" BINARY\n' % d)
+                    (ps / ('FF7 (Disc %d).bin' % d)).write_text('x')
+                (ps / 'FF7.m3u').write_text('# os discos\nFF7 (Disc 1).cue\nFF7 (Disc 2).cue\n')
+                (ps / 'Crash (USA).bin').write_text('x')
+                exts = ['.exe', '.psexe', '.cue', '.bin', '.m3u', '.zip']
+                self.assertEqual(web.game_files(dict(psx, folder=str(ps), extensions=exts)),
+                                 {'Tekken 3 (USA)': 'Tekken 3 (USA)/Tekken 3 (USA).cue', 'FF7': 'FF7.m3u',
+                                  'Crash (USA)': 'Crash (USA).bin'})
             finally:
                 os.environ.pop('FLIPEROS_LISTS', None)
                 if old is None:
