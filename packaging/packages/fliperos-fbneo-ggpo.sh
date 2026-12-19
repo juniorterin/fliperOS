@@ -38,6 +38,9 @@
 #   do som de um quadro x o Hz de verdade da tela, o do relogio em kHz que o
 #   DRM usa). A emulacao e o som de cada quadro, que o GGPO confere, ficam os
 #   do driver.
+# - 0004: sem o cursor do mouse. O upstream deixou o SDL_ShowCursor comentado e
+#   so o esconde pelo modo relativo do mouse, que o inp_sdl2 liga apenas em
+#   jogo que usa mouse: no KMS todo jogo de joystick mostrava a setinha.
 # A libswitchres entra estatica (a mesma tag do fliperos-mkiso.sh): a da ISO
 # fica em /usr/local, fora de qualquer pacote.
 #
@@ -52,7 +55,7 @@ FBNEO_COMMIT="7c29a80cf59c9222dc67bbc65cd18139a3a3fba0"
 FBNEO_GGPO_FLYCAST="7adbf3caef251b153e348df3f469a0f35878339d"
 FBNEO_SWITCHRES_TAG="v2.2.1"
 PKG_VERSION="1.0.0.3.20261217"
-PKG_REVISION="1fliperos3"
+PKG_REVISION="1fliperos4"
 # Opcional, como o hbgroovymame: fora da ISO; o fliperos-emulators o instala quando
 # o primeiro jogo da pasta fbneo abre (e o update, onde a pasta ja tem jogos).
 # Sem PKG_UPSTREAM: nada de "compilar o mais novo", que quebraria as partidas.

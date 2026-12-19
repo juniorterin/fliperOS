@@ -1,0 +1,14 @@
+--- a/src/burner/sdl/main.cpp
++++ b/src/burner/sdl/main.cpp
+@@ -405,7 +405,10 @@
+ 	}
+ #endif
+ 
+-	//SDL_ShowCursor(SDL_DISABLE);
++	// FliperOS: no mouse cursor. Upstream left this commented out and hides it
++	// only through the relative mouse mode, which inp_sdl2 turns on just for
++	// games that map the mouse: on KMS every joystick game showed the arrow.
++	SDL_ShowCursor(SDL_DISABLE);
+ 
+ #if defined(BUILD_SDL2) && !defined(SDL_WINDOWS)
+     // Load mapping from file if it exists
