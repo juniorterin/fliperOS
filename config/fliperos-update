@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Updates do FliperOS sem ISO nova: patches numerados, publicados no repo
-(updates/index), aplicados um de cada vez e sempre em ordem.
+(updates/index), aplicados sempre em ordem.
 
   fliperos-update level                 o ultimo patch aplicado (0: nenhum)
   fliperos-update check [--save]        os pendentes, "N<TAB>reboot<TAB>titulo"
@@ -34,7 +34,9 @@ fliperos-update no lugar do da arvore antiga, que nao conhece a trava.
 Um patch e um commit do repo: o apply baixa a arvore dele, confere o
 treehash do indice e roda o tools/cabinet-update.sh dela (o mesmo do
 tools/cabinet-push.sh) e o updates/NNNN.sh, se houver. O patch N so entra
-com o N-1 aplicado; um que falha para tudo ali, sem avancar o nivel.
+com o N-1 aplicado; um que falha para tudo ali, sem avancar o nivel. Com
+varios pendentes, entram de uma vez (run_jump): a arvore do ultimo, o
+cabinet-update.sh dela uma vez e os updates/NNNN.sh de todos, em ordem.
 
 As configuracoes do usuario: o manifesto guarda o sha256 de cada arquivo
 que o FliperOS instalou, como ficou depois da ultima instalacao. Antes de
@@ -85,6 +87,8 @@ INSTALL = os.environ.get('FLIPEROS_UPDATE_INSTALL', 'bash "$SRC/tools/cabinet-up
 # $UPPER o que o patch escreveria na raiz.
 DRYRUN = os.environ.get('FLIPEROS_UPDATE_DRYRUN', '')
 TIMEOUT = int(os.environ.get('FLIPEROS_UPDATE_TIMEOUT', '20'))
+# A partir de quantos pendentes eles entram de uma vez (run_jump); 0: nunca.
+JUMP = int(os.environ.get('FLIPEROS_UPDATE_JUMP', '2'))
 # Os jobs do systemd agora: o shutdown so aplica num poweroff (nao no reboot).
 JOBS = os.environ.get('FLIPEROS_UPDATE_JOBS', 'systemctl list-jobs --no-legend').split()
 
@@ -727,8 +731,58 @@ def run_step(step, env, args, lines, n, saved):
                        % (n, proc.returncode, LOG, saved))
 
 
+def run_jump(todo, args, lines):
+    """Varios pendentes de uma vez: so a arvore do ultimo (baixar a de cada um
+    custava ~130 MB e um cabinet-update.sh inteiro por update: 48 deles, do
+    130 ao 178, davam 6 GB e horas). O cabinet-update.sh leva qualquer
+    gabinete a arvore dele (o do cabinet-push), entao roda uma vez; depois os
+    updates/NNNN.sh de cada um, em ordem, da mesma arvore (eles conferem o
+    estado antes de mexer e ficam no repo para sempre). O nivel so sobe com
+    tudo certo; falhou, para ali como um update sozinho, e a proxima vez
+    tenta de novo. A copia do que troca fica com o numero do primeiro (o
+    restore dele desfaz o salto inteiro)."""
+    first, last = todo[0][0], todo[-1][0]
+    if read_level() != first - 1:
+        raise Fail('update %d needs update %d first' % (first, first - 1))
+    try:
+        apt_heal()
+    except OSError as e:
+        log('apt sources not checked: %s' % e)
+    span = 'Updates %d to %d' % (first, last)
+    src = download(todo[-1], args.progress, 2)
+    say(args.progress, '@step 20 %s: saving the files they replace' % span)
+    changed, local, unknown, _ = classify(src, ROOT)
+    saved = backup(first, ROOT, changed)
+    log('updates %d to %d at once, from the tree of %d: %d files replaced, %d with local changes, backup %s'
+        % (first, last, last, len(changed), len(local) + len(unknown), saved))
+    # O What's new le um titulo por update no log (lib/whatsnew.sh).
+    for n, _, _, _, title in todo:
+        log('update %d (%s): %d files replaced, in updates %d to %d' % (n, title, len(changed), first, last))
+    say(args.progress, '@step 35 %s: %s' % (span, todo[-1][4]))
+    env = dict(os.environ, SRC=src, FLIPEROS_UPDATE='1', FLIPEROS_UPDATE_SRC=src)
+    steps = [(first, INSTALL)]
+    for n, *_ in todo:
+        script = os.path.join(src, 'updates', '%04d.sh' % n)
+        if os.path.isfile(script):
+            steps.append((n, 'bash "%s"' % script))
+    for i, (n, step) in enumerate(steps):
+        if i:
+            say(args.progress, '@step %d %s: the steps of update %d' % (35 + 60 * i // len(steps), span, n))
+        run_step(step, env, args, lines, n, saved)
+    record(src, ROOT, changed)
+    write_level(last)
+    if any(p[3] for p in todo):
+        mark_reboot()
+    for n, _, _, reboot, title in todo:
+        lines.append('applied\t%d\t%s\t%s\t%s' % (n, 'yes' if reboot else 'no', saved, title))
+        log('update %d applied' % n)
+
+
 def run_patches(todo, args, lines):
-    """Aplica TODO em ordem, um de cada vez (com o lock na mao)."""
+    """Aplica TODO em ordem (com o lock na mao): JUMP ou mais de uma vez, de
+    uma vez so (run_jump); senao um de cada vez."""
+    if JUMP and len(todo) >= JUMP:
+        return run_jump(todo, args, lines)
     for i, patch in enumerate(todo):
         n = patch[0]
         span = 100 // max(len(todo), 1)

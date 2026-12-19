@@ -18,6 +18,8 @@ N<TAB>commit<TAB>treehash<TAB>reboot<TAB>title
 
 The cabinet downloads the files of that commit from GitHub over HTTPS and checks each one against the treehash before writing anything. Updates are always applied in order.
 
+A cabinet with several pending updates downloads only the newest one, installs it once, then runs the `updates/NNNN.sh` of every pending update from that newest tree. So an `updates/NNNN.sh` must stay in the repository for good, and it must still work when the files around it are newer than its update: check the state before changing anything, and do nothing when there is nothing to do.
+
 ## Publishing one
 
 1. Commit everything the update brings, and push it: the commit has to be on `origin/main`, where the cabinets download it.

@@ -6837,7 +6837,10 @@ class UpdateTests(unittest.TestCase):
             FLIPEROS_UPDATE_REBOOT_FLAG=str(self.tmp / 'reboot'),
             FLIPEROS_UPDATE_DRYRUN='mkdir -p "$UPPER/etc/app" && cp "$SRC/config/app.conf" "$UPPER/etc/app/"',
             FLIPEROS_UPDATE_INSTALL='cp "$SRC/config/app.conf" "$FLIPEROS_UPDATE_ROOT/etc/app/" && '
-                                    'echo "$SRC" >> "$FLIPEROS_UPDATE_ROOT/installs"')
+                                    'echo "$SRC" >> "$FLIPEROS_UPDATE_ROOT/installs"',
+            # Um de cada vez; os varios de uma vez tem o teste deles.
+            FLIPEROS_UPDATE_JUMP='0')
+        self.scripts = {}
         self.write_index()
 
     def engine(self):
@@ -6907,9 +6910,10 @@ class UpdateTests(unittest.TestCase):
         # O ensaio do patch num tmpfs dele (o /run enchia).
         self.assertIn("'size=50%,mode=0700'", src)
 
-    def publish(self, conf, script=None, reboot='no', treehash=None):
+    def publish(self, conf, script=None, reboot='no', treehash=None, carry=False):
         """O proximo patch: uma arvore com o config/app.conf (e o
-        updates/NNNN.sh), em tar com a pasta de cima, como o do GitHub."""
+        updates/NNNN.sh), em tar com a pasta de cima, como o do GitHub. CARRY:
+        com os updates/NNNN.sh dos anteriores tambem, como no repo."""
         n = len(self.index) + 1
         commit = '%040x' % n
         tree = self.tmp / ('tree%d' % n)
@@ -6918,8 +6922,10 @@ class UpdateTests(unittest.TestCase):
         (tree / 'tools').mkdir()
         (tree / 'tools/cabinet-update.sh').write_text('true\n')
         if script:
-            (tree / 'updates').mkdir()
-            (tree / ('updates/%04d.sh' % n)).write_text(script)
+            self.scripts[n] = script
+        for k, text in (self.scripts if carry else {n: script} if script else {}).items():
+            (tree / 'updates').mkdir(exist_ok=True)
+            (tree / ('updates/%04d.sh' % k)).write_text(text)
         with tarfile.open(self.tmp / 'tars' / (commit + '.tar.gz'), 'w:gz') as tar:
             tar.add(tree, arcname='fliperOS-' + commit)
         self.index.append((str(n), commit, treehash or self.engine().treehash(str(tree)), reboot, 'Fix %d' % n))
@@ -7059,6 +7065,64 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(len((self.root / 'installs').read_text().split()), 2)
         # O mesmo patch e oferecido de novo (e so ele e os seguintes).
         self.assertEqual(self.run_update('check').stdout, '2\tno\tFix 2\n3\tno\tFix 3\n')
+
+    def test_many_pending_updates_go_in_at_once(self):
+        # 48 pendentes (130 -> 178) baixavam 48 arvores de ~130 MB e rodavam
+        # 48 cabinet-update.sh. Agora: so a arvore do ultimo, instalada uma
+        # vez, e os updates/NNNN.sh de cada um dela, em ordem.
+        self.env['FLIPEROS_UPDATE_JUMP'] = '2'
+        self.assertIn("JUMP = int(os.environ.get('FLIPEROS_UPDATE_JUMP', '2'))",
+                      (ROOT / 'config/fliperos-update').read_text())
+        (self.root / 'etc/app/app.conf').write_text('v0')
+        self.publish('v1', script='echo 1 >> "$FLIPEROS_UPDATE_ROOT/migrated"\n', carry=True)
+        self.publish('v2', carry=True)
+        self.publish('v3', script='echo 3 >> "$FLIPEROS_UPDATE_ROOT/migrated"\n', reboot='yes', carry=True)
+        out = self.run_update('apply', '--progress', '--result', str(self.tmp / 'result')).stdout
+        self.assertIn('@step 35 Updates 1 to 3: Fix 3', out)
+        self.assertIn('@step 100 FliperOS is up to date', out)
+        self.assertEqual((self.level(), self.conf()), ('3', 'v3'))
+        self.assertEqual([Path(p).name for p in (self.root / 'installs').read_text().split()], ['0003'])
+        self.assertEqual((self.root / 'migrated').read_text(), '1\n3\n')
+        self.assertEqual(sorted(p.name for p in (self.state / 'work').iterdir()), ['0003'])
+        self.assertTrue((self.tmp / 'reboot').exists())
+        # Uma linha por update (a tela do fim e o What's new), a copia no do primeiro.
+        result = (self.tmp / 'result').read_text()
+        self.assertRegex(result, r'^applied\t1\tno\t(\S+/backup/0001-\d+-\d+)\tFix 1\napplied\t2\tno\t\1\tFix 2\n'
+                                 r'applied\t3\tyes\t\1\tFix 3\nlevel=3\n$')
+        backup = next((self.state / 'backup').glob('0001-*'))
+        self.assertEqual((backup / 'etc/app/app.conf').read_text(), 'v0')
+        self.assertIn('restored=1', self.run_update('restore', '1').stdout)
+        self.assertEqual(self.conf(), 'v0')
+        log = (self.tmp / 'log').read_text()
+        for n in (1, 2, 3):
+            self.assertIn(' update %d (Fix %d): ' % (n, n), log)
+            self.assertIn(' update %d applied\n' % n, log)
+        # Um passo que falha para tudo: o nivel fica, e a proxima vez tenta de novo.
+        self.publish('v4', script='exit 3\n', carry=True)
+        self.publish('v5', carry=True)
+        r = self.run_update('apply', '--result', str(self.tmp / 'result'), check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('update 4 stopped (exit 3', r.stderr)
+        self.assertEqual(self.level(), '3')
+        self.assertIn('failed\t4\tbackup\t', (self.tmp / 'result').read_text())
+        self.assertEqual(self.run_update('check').stdout, '4\tno\tFix 4\n5\tno\tFix 5\n')
+        self.scripts[4] = 'echo 4 >> "$FLIPEROS_UPDATE_ROOT/migrated"\n'
+        self.publish('v6', carry=True)
+        self.run_update('apply')
+        self.assertEqual((self.level(), self.conf()), ('6', 'v6'))
+        self.assertEqual((self.root / 'migrated').read_text(), '1\n3\n4\n')
+        # Um so pendente: como sempre.
+        self.publish('v7', carry=True)
+        self.run_update('apply')
+        self.assertEqual([Path(p).name for p in (self.root / 'installs').read_text().split()][-1], '0007')
+        self.assertEqual((self.root / 'migrated').read_text(), '1\n3\n4\n')
+        # O goto para frente ate um do meio tambem.
+        self.publish('v8', carry=True)
+        self.publish('v9', carry=True)
+        self.publish('v10', carry=True)
+        self.run_update('goto', '9')
+        self.assertEqual((self.level(), self.conf()), ('9', 'v9'))
+        self.assertEqual([Path(p).name for p in (self.root / 'installs').read_text().split()][-1], '0009')
 
     def test_a_file_the_manifest_does_not_know_is_reported(self):
         (self.root / 'etc/app/app.conf').write_text('antigo')
