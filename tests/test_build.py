@@ -12482,7 +12482,8 @@ class FrontendDataTests(unittest.TestCase):
         # O modo lista: os icones numa fileira so e, fora do modo comercial, a
         # sinopse rolando (o que o scrape salvou em ~/media/info, sem rede).
         view = (ROOT / 'fliperos-setup/gui/feview.py').read_text()
-        draw = view.split('def draw_list(')[1].split('\ndef ')[0]
+        # (a lista e o card do jogo, que tem a sua funcao: o filtro o empurra para fora)
+        draw = ''.join(view.split('def %s(' % n)[1].split('\ndef ')[0] for n in ('draw_list', 'draw_list_card'))
         self.assertIn('strip = icon_strip(fe, s, game, px, y, SX + SW)', draw)
         self.assertIn('draw_synopsis(fe, s, game, (px, y, pw, HH - 6 - y), now)', draw)
         self.assertLess(draw.index('if fe.commercial:\n            coin_box'), draw.index('draw_synopsis('))
