@@ -29060,7 +29060,8 @@ class PackagingTests(unittest.TestCase):
         self.assertIn('PKG_OPTIONAL=1', recipe)
         patches = sorted((ROOT / 'packaging/patches/fbneo').glob('*.patch'))
         self.assertEqual([p.name for p in patches],
-                         ['0001-ggpo-rollback.patch', '0002-switchres-2.2.patch', '0003-vsync-lock.patch'])
+                         ['0001-ggpo-rollback.patch', '0002-switchres-2.2.patch', '0003-vsync-lock.patch',
+                          '0004-hide-cursor.patch'])
         # Sem CR, menos nas linhas do aud_sdl.cpp, que no upstream e CRLF (o
         # .gitattributes guarda os patches como estao).
         for patch in patches:
