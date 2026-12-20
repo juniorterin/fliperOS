@@ -22535,6 +22535,32 @@ class NewEmulatorBuildTests(unittest.TestCase):
         fm.Frontend.switch_category(fe, 1)
         self.assertEqual(steps, [1, -1])
 
+    def test_left_right_in_a_tab_with_one_system_goes_to_the_next_tab_in_the_html_theme(self):
+        # O tema em HTML (o padrao) tem a sua switchCategory: sem isto, no update 181 a aba
+        # de um sistema so ainda parava as setas (um usuario, 2026-12-19).
+        app = (ROOT / 'fliperos-setup/gui/themes/fliperos/frontend/app.js').read_text()
+        start = app.index('  function switchCategory(step) {')
+        body = app[start:app.index('\n  }\n', start) + 4]
+        self.assertIn('if (fe.kinds.length > 1) switchBadge(step);', body)
+        if not shutil.which('node'):
+            return
+        with tempfile.TemporaryDirectory() as tmp:
+            driver = Path(tmp) / 'drive.js'
+            driver.write_text(
+                'const steps = [];\n'
+                'const switchBadge = s => steps.push(s);\n'
+                'const holdIntro = () => {}, marqueeLogo = () => {}, catName = () => "";\n'
+                'const fe = { cats: [{ key: "custom/PC" }], cat: 0, pick: 0, cat_pos: null, anim: {},\n'
+                '  kinds: [["all"], ["arcade"], ["computer"]], clock: () => 1 };\n'
+                + body +
+                'switchCategory(1); switchCategory(-1);\n'
+                'fe.kinds = [];\n'                       # sem abas (um tipo so): nada
+                'switchCategory(1);\n'
+                'console.log(JSON.stringify([steps, fe.picking || false]));\n')
+            result = subprocess.run(['node', str(driver)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [[1, -1], False])
+
     def test_the_frontend_downloads_a_custom_game_wine_with_the_bar(self):
         import importlib.machinery
         import importlib.util

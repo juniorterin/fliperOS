@@ -555,7 +555,13 @@
   }
 
   function switchCategory(step) {
-    if (fe.cats.length < 2) return;
+    // In a tab with a single system (COMPUTERS with only the custom PC games),
+    // the side is the next tab, with the ribbon open: the arrows looked broken
+    // (as the classic one, switch_category).
+    if (fe.cats.length < 2) {
+      if (fe.kinds.length > 1) switchBadge(step);
+      return;
+    }
     // The ribbon has ends (it does not go round): on the first and the last
     // system it opens, but does not move.
     if (fe.cat + fe.pick + step < 0 || fe.cat + fe.pick + step >= fe.cats.length) step = 0;
