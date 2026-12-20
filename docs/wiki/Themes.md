@@ -185,6 +185,7 @@ fliperos.input.on(ev => {
 | `version` | The FliperOS version |
 | `state` | What the theme saved before the last game (see below) |
 | `returned` | The id of the game that just closed, or `null` |
+| `problem` | Why the last game did not open, or `null`: given once. FliperOS draws the window with the reason and a QR code for the log over any theme, as soon as the page is back, so a theme has nothing to do with it |
 | `first` | `true` on the first page of this frontend session, `false` when coming back from a game: the default theme shows the controls guide only then |
 | `radar` | The SONAR, FliperOS's online radar (the frontend's bridge to the Matchmaker): `available`, `on`, `lit` (the online ids of the games someone is playing online now), `players` (`{online id: people playing it now}`, for the lit ones), `notice` (a party opened in one of the person's favourites, or `null`) and `local` (a party opened by a cabinet on the local network, or `null`); the `radar` event brings it again when it changes. FliperOS asks the question and draws the notice bar over any theme (see [The SONAR](#the-sonar)); FliperOS reads START held on the notice and opens the Matchmaker in that party. The gloves on the games that play online are the theme's: `fliperos.sonar.marks()` |
 | `controls_first` | `true` until the person has gone through **Frontend controls** once: the default theme opens it (`fliperos.menu.controls()`) before the guide, the first time, as the classic frontend does |
