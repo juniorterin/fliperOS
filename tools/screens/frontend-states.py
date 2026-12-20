@@ -96,8 +96,16 @@ def st_popup(fe):
 
 
 def st_clones(fe):
-    g = with_game(fe)
-    fe.open_clones(g, fe.lib.clones(g) if hasattr(fe.lib, "clones") else [])
+    # Como no gabinete: a janela e da tela cheia e da grade, e so de um jogo com
+    # outras versoes (um com o MAIN SET so abre direto).
+    fe.mode = "full"
+    fe.rebuild()
+    for i, (g, _level, clones) in enumerate(fe.rows):
+        if isinstance(g, dict) and isinstance(clones, list) and clones:
+            fe.cursor = i
+            fe.act("b1")
+            return
+    raise RuntimeError("no game with clones in the library")
 
 
 def st_more(fe):
