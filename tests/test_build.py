@@ -32047,6 +32047,15 @@ class RetroArchConfigTests(unittest.TestCase):
         # amdgpu, pelo fliperos-kms-run.
         self.assertEqual(self.values()['video_driver'], 'glcore')
 
+    def test_kms_mode_switch_forgets_old_buffers(self):
+        # Depois da troca de modo, o buffer da superficie antiga ia de novo
+        # para a nova e destravava o que estava na tela: a faixa preta que
+        # tremia no Beetle PSX (Gran Turismo 2, HD 6450).
+        patch = (ROOT / 'packaging/patches/retroarch/0003-kms-stale-bo-after-mode-switch.patch').read_text()
+        self.assertIn('+         drm->bo      = NULL;', patch)
+        self.assertIn('+         drm->next_bo = NULL;', patch)
+        self.assertIn('+   if (drm->bo)', patch)
+
     def test_no_onscreen_notifications(self):
         values = self.values()
         self.assertEqual(values['video_font_enable'], 'false')

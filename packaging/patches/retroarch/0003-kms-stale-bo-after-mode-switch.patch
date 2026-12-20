@@ -1,0 +1,43 @@
+From: FliperOS <fliperos@localhost>
+Subject: [PATCH] drm_ctx: no stale GBM buffers after a mode switch (FliperOS)
+
+A CRT mode switch (CRT SwitchRes) destroys the GBM surface and makes a new
+one. drm->bo and drm->next_bo were released into the old surface there but
+kept their values, and the next page flip released drm->bo again, now into
+the new surface. When a new buffer took the old address (often the one on
+screen), it was unlocked while scanned out and the next frames were drawn
+into it: a black band shaking across the picture, on some switches and not
+others (Beetle PSX, Gran Turismo 2, Radeon HD 6450 on a TV, 2026-12-20).
+Measured on the cabinet: the scanout stuck on one buffer for 16 s after a
+switch; with the fix, never.
+---
+diff --git a/gfx/drivers_context/drm_ctx.c b/gfx/drivers_context/drm_ctx.c
+--- a/gfx/drivers_context/drm_ctx.c
++++ b/gfx/drivers_context/drm_ctx.c
+@@ -539,8 +539,10 @@
+ 
+    /* Page flip has taken place. */
+ 
+-   /* This buffer is not on-screen anymore. Release it to GBM. */
+-   gbm_surface_release_buffer(drm->gbm_surface, drm->bo);
++   /* This buffer is not on-screen anymore. Release it to GBM.
++    * None after a mode switch: the old surface's were released there. */
++   if (drm->bo)
++      gbm_surface_release_buffer(drm->gbm_surface, drm->bo);
+    /* This buffer is being shown now. */
+    drm->bo = drm->next_bo;
+ 
+@@ -664,6 +666,13 @@
+             gbm_surface_release_buffer(drm->gbm_surface, drm->bo);
+          if (drm->next_bo)
+             gbm_surface_release_buffer(drm->gbm_surface, drm->next_bo);
++         /* They die with the surface. Released again into the new one
++          * (gfx_ctx_drm_wait_flip), a stale pointer unlocked whichever new
++          * buffer took its address, often the one on screen, and later
++          * frames were drawn into the buffer being scanned out: a band
++          * across the picture, on some mode switches and not others. */
++         drm->bo      = NULL;
++         drm->next_bo = NULL;
+          egl_destroy_surface(&drm->egl);
+ 
+          gbm_surface_destroy(drm->gbm_surface);
