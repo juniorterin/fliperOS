@@ -69,6 +69,7 @@ import datetime
 import glob
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import pwd
@@ -1767,13 +1768,14 @@ def kind_of(rel):
 class Package:
     """Um TITULO.fliperos-ALVO.zip conferido."""
 
-    def __init__(self, path):
+    def __init__(self, path, fileobj=None):
+        """fileobj: o zip lido de outro lugar (JoinedParts: as partes de um pacote dividido), com o nome de path."""
         self.path = path
         m = NAME_RE.match(os.path.basename(path))
         if not m or m.group("target") == CUSTOMGAME:
             raise Bad("%s is not named like a ROM package (TITLE.fliperos-EMULATOR.zip)" % os.path.basename(path))
         try:
-            self.zf = zipfile.ZipFile(path)
+            self.zf = zipfile.ZipFile(fileobj if fileobj is not None else path)
         except (OSError, zipfile.BadZipFile) as exc:
             raise Bad("not a zip file: %s" % exc)
         self.files, cfg = {}, None
@@ -1953,9 +1955,106 @@ def is_rompack(name):
     return bool(m and m.group("target") != CUSTOMGAME)
 
 
+# Uma parte de um pacote dividido: TITULO.fliperos-EMULADOR.zip.001, .002... (o painel e o robo do Telegram dividem o que
+# passa de um arquivo do Telegram; fliperos-customgame join as junta no zip).
+PART_RE = re.compile(r"^(?P<zip>.+\.fliperos-[a-z0-9][a-z0-9_-]*\.zip)\.(?P<n>\d{3})$", re.I)
+
+
+class JoinedParts(io.RawIOBase):
+    """As partes de um pacote dividido lidas como um arquivo so, sem juntar (a lista mostra o pacote antes de o gabinete
+    as juntar). paths: em ordem."""
+
+    def __init__(self, paths):
+        super().__init__()
+        self.paths = list(paths)
+        self.sizes = [os.path.getsize(p) for p in self.paths]
+        self.total, self.pos, self.files = sum(self.sizes), 0, {}
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self.pos
+
+    def seek(self, offset, whence=io.SEEK_SET):
+        base = {io.SEEK_SET: 0, io.SEEK_CUR: self.pos, io.SEEK_END: self.total}[whence]
+        self.pos = max(0, base + offset)
+        return self.pos
+
+    def readinto(self, buf):
+        want, done, at = len(buf), 0, self.pos
+        for i, size in enumerate(self.sizes):
+            if done >= want:
+                break
+            if at >= size:
+                at -= size
+                continue
+            if i not in self.files:
+                self.files[i] = open(self.paths[i], "rb")
+            f = self.files[i]
+            f.seek(at)
+            chunk = f.read(min(want - done, size - at))
+            if not chunk:
+                break
+            buf[done:done + len(chunk)] = chunk
+            done += len(chunk)
+            at = 0
+        self.pos += done
+        return done
+
+    def close(self):
+        for f in self.files.values():
+            f.close()
+        self.files = {}
+        super().close()
+
+
+def part_rows(entries, have):
+    """Os pacotes de ROM em partes da pasta, um por pacote (zip: a primeira parte; state: parts; parts: quantas; why: o que
+    falta). Com o zip inteiro na pasta (have, os nomes em minusculas), as partes nao entram: a linha e a do zip."""
+    sets = {}
+    for e in entries:
+        m = PART_RE.match(e.name)
+        if m and e.is_file() and is_rompack(m.group("zip")) and m.group("zip").lower() not in have:
+            sets.setdefault(m.group("zip"), {})[int(m.group("n"))] = e
+    out = []
+    for base, found in sets.items():
+        numbers = sorted(found)
+        missing = [n for n in range(1, numbers[-1] + 1) if n not in found]
+        first = found[numbers[0]]
+        row = {"zip": first.path, "file": base, "size": sum(found[n].stat().st_size for n in numbers),
+               "state": "parts", "parts": len(numbers), "title": NAME_RE.match(base).group("title"),
+               "target": NAME_RE.match(base).group("target")}
+        if missing:
+            row["why"] = "part%s %s missing" % ("s" if len(missing) > 1 else "", ", ".join("%03d" % n for n in missing))
+            out.append(row)
+            continue
+        joined = JoinedParts([found[n].path for n in numbers])
+        try:
+            pkg = Package(os.path.join(os.path.dirname(first.path), base), fileobj=io.BufferedReader(joined, 1 << 20))
+            counts = {}
+            for n in pkg.files:
+                counts[kind_of(n)] = counts.get(kind_of(n), 0) + 1
+            row.update({"title": pkg.title, "target": pkg.target, "label": pkg.cfg.get("label", pkg.target),
+                        "created": pkg.cfg.get("created", ""), "games": pkg.games, "files": len(pkg.files),
+                        "group": pkg.group, "bytes": pkg.bytes, "kinds": counts})
+        except Bad as exc:
+            # A ultima parte que nao chegou inteira so se ve aqui: o join diz o mesmo.
+            row["why"] = str(exc)
+        finally:
+            joined.close()
+        out.append(row)
+    return out
+
+
 def cmd_packages(args):
     out = []
-    for e in sorted(listdir(args.packages), key=lambda e: e.name.lower()):
+    entries = listdir(args.packages)
+    have = {e.name.lower() for e in entries if e.is_file() and is_rompack(e.name)}
+    for e in sorted(entries, key=lambda e: e.name.lower()):
         if not e.is_file() or not is_rompack(e.name):
             continue
         row = {"zip": e.path, "file": e.name, "size": e.stat().st_size}
@@ -1977,8 +2076,11 @@ def cmd_packages(args):
         except Bad as exc:
             row.update({"state": "bad", "why": str(exc)})
         out.append(row)
+    # Os pacotes em partes (.zip.001, .002...) que ninguem juntou ainda: copiados pela rede, ou um envio que parou.
+    out = sorted(out + part_rows(entries, have), key=lambda r: r["file"].lower())
     if args.text:
-        # ZIP|TITULO|EMULADOR|JOGOS|ESTADO|BYTES|MOTIVO (o Setup no gabinete).
+        # ZIP|TITULO|EMULADOR|JOGOS|ESTADO|BYTES|MOTIVO (o Setup no gabinete). ESTADO parts: ZIP e a primeira parte, e
+        # MOTIVO, a parte que falta.
         clean = lambda s: str(s).replace("|", "/").replace("\n", " ")
         for r in out:
             print("|".join(clean(x) for x in (r["zip"], r.get("title", r["file"]), r.get("label", ""),

@@ -1765,6 +1765,8 @@ screen_rom_packages() {
         new) entries+=("$zip|$ptitle ($label, $games games)") ;;
         partial) entries+=("$zip|$ptitle ($label, $games games, partly installed)") ;;
         installed) entries+=("$zip|$ptitle ($label, installed)") ;;
+        # Em partes (.zip.001, .002...): ZIP e a primeira; juntar vem antes de instalar.
+        parts) entries+=("$zip|$ptitle (${label:+$label, }$( ((games)) && echo "$games games, ")in parts)") ;;
         *) entries+=("$zip|$(basename "$zip") (cannot install)") ;;
       esac
     done
@@ -1779,6 +1781,12 @@ screen_rom_packages() {
     if [[ $state == bad ]]; then
       ui_msg "$title" "$(ui_bad "$(basename "$zip") cannot be installed:")" "  - $why"
       ui_yesno "$title" "Delete $(basename "$zip")?" no && customgames_package_delete "$zip"
+      continue
+    fi
+    if [[ $state == parts ]]; then
+      [[ -n $why ]] && { ui_msg "$title" "$(ui_bad "$ptitle is not complete:")" "  - $why"; continue; }
+      ui_yesno "$title" "$ptitle came in parts ($((bytes / 1048576)) MB). Join them into one package and install it?" yes &&
+        screen_custom_join "$zip" && screen_rom_install "$CG_JOINED"
       continue
     fi
     choice=$(ui_menu "$title" "$ptitle: $games games of $label, $((bytes / 1048576)) MB." install \

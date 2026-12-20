@@ -39937,6 +39937,35 @@ class RomPackTests(unittest.TestCase):
         for key, exe in (('psp', 'fliperos-ppsspp'), ('amiberry', 'fliperos-amiberry'), ('copperline', 'fliperos-copperline')):
             self.assertEqual(mod.launch_argv(key, 'g', '/r/g')[1:], [exe, '/r/g'])
 
+    def test_a_package_in_parts_is_listed(self):
+        # Um pacote de 24 GB de PSP em 6 partes (.zip.001...) copiado para a pasta nao aparecia nem no Setup nem no
+        # painel: a lista so via o .zip inteiro. Agora as partes sao um pacote so (state parts, lido sem juntar), e a
+        # que falta aparece no motivo.
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / 'home'
+            self.put(home, 'roms/psp/Tekken 6.iso', 'x' * 5000)
+            done = self.run_tool(home, 'create', '--target', 'ppsspp', '--title', 'PSP', '--game', 'Tekken 6')
+            self.assertEqual(done.returncode, 0, done.stderr)
+            pk = home / 'pk'
+            data = (pk / 'PSP.fliperos-ppsspp.zip').read_bytes()
+            (pk / 'PSP.fliperos-ppsspp.zip').unlink()
+            size = len(data) // 3 + 1
+            for n in range(3):
+                (pk / ('PSP.fliperos-ppsspp.zip.%03d' % (n + 1))).write_bytes(data[n * size:(n + 1) * size])
+            (pk / 'Pc.fliperos-customgame.zip.001').write_bytes(b'pc')     # um jogo de PC fica na aba dele
+            rows = json.loads(self.run_tool(home, 'packages').stdout)
+            self.assertEqual([(r['file'], r['state'], r['parts'], r['games'], r.get('why')) for r in rows],
+                             [('PSP.fliperos-ppsspp.zip', 'parts', 3, ['Tekken 6'], None)])
+            self.assertTrue(rows[0]['zip'].endswith('.zip.001'))
+            text = self.run_tool(home, 'packages', '--text').stdout.strip().split('|')
+            self.assertEqual(text[4], 'parts')
+            (pk / 'PSP.fliperos-ppsspp.zip.002').unlink()
+            row = json.loads(self.run_tool(home, 'packages').stdout)[0]
+            self.assertEqual((row['state'], row['why']), ('parts', 'part 002 missing'))
+            # Com o zip inteiro na pasta, a linha e a dele.
+            (pk / 'PSP.fliperos-ppsspp.zip').write_bytes(data)
+            self.assertEqual([r['state'] for r in json.loads(self.run_tool(home, 'packages').stdout)], ['installed'])
+
     def test_games_in_subfolders_are_games_of_their_folder(self):
         # O FBNeo tem uma subpasta por sistema (roms/retroarch/fbneo/nes): a pasta inteira virava um jogo so.
         # Agora uma subpasta com dois jogos ou mais (no arcade, sets .zip) e uma pasta de jogos: cada um e um

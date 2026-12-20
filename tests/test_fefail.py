@@ -78,6 +78,17 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(fail["what"], fefail.GENERAL[0])
         self.assertNotIn("RCHEEVOS", fail["line"])
 
+    def test_retroachievements_lines_of_other_emulators(self):
+        # O Dolphin (Tatsunoko vs. Capcom) e os outros marcam as linhas do
+        # RetroAchievements do jeito deles; a janela aparecia ao fechar.
+        for prog, log in (
+                ("dolphin-emu", "Core/AchievementManager.cpp:79 I[RetroAchievements]: Load failed (-29): Unknown game\n"),
+                ("pcsx2", "[Achievements] Load failed (-29): Unknown game\n"),
+                ("duckstation", "Achievements: Unknown game, hash not found\n")):
+            self.write(prog, log + "bye\n")
+            self.assertIsNone(self.check(["fliperos-x11-run", prog, "g.iso"], played=120, rc=0), prog)
+            self.assertIsNone(self.check(["fliperos-x11-run", prog, "g.iso"], played=600, rc=1, stopped=True), prog)
+
     def test_what_is_not_a_failure(self):
         self.write("retroarch", "[INFO] fine\n[INFO] bye\n")
         self.assertIsNone(self.check(rc=0))                       # fechou bem

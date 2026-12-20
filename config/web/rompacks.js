@@ -195,6 +195,11 @@ function rpCard(p) {
   if (p.state === "bad") {
     tag = { cls: "bad", text: t("cg_problem_1") };
     actions.push(main(t("cg_file_delete"), () => rpDelete(p), "ghost bad"));
+  } else if (p.state === "parts") {
+    // Em partes (.zip.001, .002...) na pasta, que ninguem juntou: copiadas pela rede, ou um envio que parou. Juntar e
+    // instalar; faltando uma parte, o cartao diz qual.
+    tag = { cls: p.why ? "bad" : "warn", text: t("rp_state_parts").replace("%n", p.parts) };
+    if (!p.why) actions.push(main([icon("px-install"), t("rp_join_install")], () => rpJoinInstall(p)));
   } else {
     tag = p.state === "installed" ? { cls: "ok", text: t("rp_state_installed") }
       : p.state === "partial" ? { cls: "warn", text: t("rp_state_partial") } : { cls: "new", text: t("cg_pkg_state_new") };
@@ -204,7 +209,7 @@ function rpCard(p) {
     actions.push(cgIconButton("px-remove", t("cg_pkg_delete") + ": " + p.file, () => rpDelete(p).catch(() => {})));
   }
   const card = cgCard({ name: p.title || p.file, file: p.file, snap: media(p.snap), logo: media(p.logo), video: media(p.video),
-    size: p.bytes || p.size, tag, problems: p.state === "bad" ? [p.why || ""] : [] }, actions);
+    size: p.bytes || p.size, tag, problems: p.state === "bad" || (p.state === "parts" && p.why) ? [p.why || ""] : [] }, actions);
   const facts = card.querySelector(".cg-cfacts");
   if (facts && p.state !== "bad") {
     facts.append(el("span", { class: "tag" }, p.label || p.target));
@@ -354,19 +359,34 @@ async function rpUploadParts(set) {
   for (const [, file] of [...set.parts.entries()].sort((a, b) => a[0] - b[0])) {
     if (!(await rpSendFile(file))) return false;
   }
-  const prog = rpProgress(rp.el.progress, t("cg_joining").replace("%s", set.zip));
+  return rpJoin(set.zip);
+}
+
+// rpJoin: as partes de ZIP, ja na pasta dos pacotes, viram o zip (o gabinete as junta e elas saem).
+async function rpJoin(zip) {
+  const prog = rpProgress(rp.el.progress, t("cg_joining").replace("%s", zip));
   prog.set(0, "…");
-  let task = await rpTask("/api/customgames/join", { zip: set.zip, replace: false }, prog);
+  let task = await rpTask("/api/customgames/join", { zip, replace: false }, prog);
   if (task && task.rc === 3) {
-    if (!(await ask({ title: set.zip, text: t("cg_create_exists").replace("%s", set.zip), yes: t("cg_create_replace"), danger: true }))) {
+    if (!(await ask({ title: zip, text: t("cg_create_exists").replace("%s", zip), yes: t("cg_create_replace"), danger: true }))) {
       prog.end(false, t("cg_cancel"));
       return false;
     }
-    task = await rpTask("/api/customgames/join", { zip: set.zip, replace: true }, prog);
+    task = await rpTask("/api/customgames/join", { zip, replace: true }, prog);
   }
   const ok = !!task && task.rc === 0;
-  if (task) prog.end(ok, ok ? t("cg_zip_sent").replace("%s", set.zip) : task.error || task.last || t("task_fail"));
+  if (task) prog.end(ok, ok ? t("cg_zip_sent").replace("%s", zip) : task.error || task.last || t("task_fail"));
   return ok;
+}
+
+// rpJoinInstall: o cartao de um pacote em partes: junta e instala como os outros.
+async function rpJoinInstall(p) {
+  if (!(await rpJoin(p.file))) return false;
+  await rpLoad();
+  const joined = rp.packages.find((x) => x.file === p.file && x.state !== "parts");
+  if (!joined) return false;
+  if (joined.state === "bad") { toast(joined.file + ": " + (joined.why || ""), "bad"); return false; }
+  return rpInstall(joined);
 }
 
 // ── Create package > ROM ──

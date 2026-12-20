@@ -46,6 +46,8 @@ KNOWN = (
 GENERAL = ("THE EMULATOR CLOSED WITH AN ERROR", ("THE LOG HAS THE REASON: SCAN", "THE CODE OR PRESS LOG"))
 # Uma linha de erro qualquer (a que a janela cita, sem um erro conhecido).
 ERRORISH = re.compile(r"error|fatal|failed|could not|cannot|missing|not found", re.I)
+# As linhas do RetroAchievements, em qualquer emulador (check).
+ACHIEVEMENTS = re.compile(r"rcheevos|retroachievements|achievement", re.I)
 
 
 def log_name(argv):
@@ -101,7 +103,9 @@ def check(argv, since, played, rc, stopped=False, logs=None):
     # As linhas do RetroAchievements falam do site, nao do emulador: um jogo
     # que ele nao conhece ("Load failed (-29): Unknown game", uma traducao)
     # abre e joga, e virava "THIS EMULATOR DOES NOT KNOW THE GAME" ao fechar.
-    lines = [ln for ln in lines if "[RCHEEVOS]" not in ln]
+    # Cada emulador marca do seu jeito: [RCHEEVOS] (RetroArch),
+    # [RetroAchievements] (Dolphin), "Achievements:" (PCSX2, DuckStation...).
+    lines = [ln for ln in lines if not ACHIEVEMENTS.search(ln)]
     quick = played < QUICK
     for pattern, (what, tries), any_time in KNOWN:
         if not (any_time or quick):
