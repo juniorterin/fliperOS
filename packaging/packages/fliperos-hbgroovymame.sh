@@ -22,15 +22,15 @@
 # HBMAME e as pastas dele (packaging/assets/hbgroovymame/paths.ini).
 
 PKG_NAME="fliperos-hbgroovymame"
-# O HBMAME 0.289.6 (a tag tag2896) e o GroovyMAME gm0289sr222f (Switchres 2.22f)
+# O HBMAME 0.289.8 (a tag tag2898) e o GroovyMAME gm0289sr222f (Switchres 2.22f)
 # sobre o mesmo MAME 0.289. Os commits sao os das tags: os patches sao
 # conferidos contra eles.
-HBMAME_TAG="tag2896"
-HBMAME_COMMIT="fa040eced0dea161bb4e5d55bdbcb85aaf8de632"
+HBMAME_TAG="tag2898"
+HBMAME_COMMIT="7360792a44f11391b38fa6b54166fb0211afccf7"
 GROOVYMAME_TAG="gm0289sr222f"
 GROOVYMAME_COMMIT="953db38f4aaab1d75faa4ac79e1b45686214f987"
-PKG_VERSION="0.289.6"
-PKG_REVISION="1fliperos5"
+PKG_VERSION="0.289.8"
+PKG_REVISION="1fliperos1"
 PKG_OPTIONAL=1
 PKG_SECTION="games"
 PKG_HOMEPAGE="https://hbmame.1emulation.com/"

@@ -40,7 +40,7 @@ HBMAME is MAME with the **hacks and homebrews of arcade games** (Robbbert's buil
 - **It follows the Setup:** the monitor, the picture format, the latency and the Button mapping apply to both, since `hbmame.ini` is made from the `mame.ini` the Setup writes.
 - **BIOS and device sets** (`neogeo.zip`, `qsound.zip`…) can stay in `~/bios/hbmame` or in `~/bios/mame`.
 - **Everything GroovyMAME has:** the audio synchronised with the video, **party play** (a game of the `hbmame` folder for two or more players goes across 2 to 4 cabinets, with HBMAME installed on each), multi-screen games on several monitors (the `numscreens` of each one comes from HBMAME's own list, in `/etc/fliperos/hbmame/screens`), the high scores in `~/.hbmame/hiscore` on the Pixelcade, the web panel and the cloud backup. The Pixelcade shows the scores only of the games its decoder (hi2txt) knows.
-- **Updates:** a cabinet that has it gets the new version with the system updates, like the other packages. The version is HBMAME 0.289.6, on MAME 0.289.
+- **Updates:** a cabinet that has it gets the new version with the system updates, like the other packages. The version is HBMAME 0.289.8, on MAME 0.289.
 
 ## GroovyMAME in X
 
