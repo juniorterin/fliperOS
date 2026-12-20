@@ -29,6 +29,7 @@ See [Updates and versions](Updates-and-versions.md).
 
 | Command | What it does |
 | --- | --- |
+| `fliperos-rompack targets\|games\|create\|inspect\|packages\|install` | ROM packages ([Game packages](Game-packages.md)) |
 | `fliperos-customgame inspect\|pending\|install\|pack\|parts\|join\|run` | Custom game packages; `parts PART` and `join PART` for a package in parts (`.zip.001`, `.002`...) ([Custom games](Custom-games.md)) |
 | `fliperos-squashgames pack\|unpack\|remove DIR`, `list`, `mount-all`, `umount-all` | Packed game folders (squashfs) |
 | `fliperos-batocera-media refresh\|meta` | The art and game details Batocera keeps beside the games of a Batocera filesystem console, for the frontends and the ROM packages ([External storage](External-storage.md#batocera-filesystem)) |

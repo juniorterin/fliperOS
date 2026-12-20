@@ -8,6 +8,7 @@ Where your games, BIOS, art, memory and saves live on the cabinet, and how to pu
 | [ROM Cleaner](ROM-Cleaner.md) | The MAME ROM Cleaner and the CHD Cleaner: only the games that suit your cabinet, from a full romset |
 | [Scraper](Scraper.md) | Covers, screenshots, logos, videos and descriptions of the games |
 | [Adding games](Adding-games.md) | Step by step: copy the games, make the frontends see them, names and art |
+| [Game packages](Game-packages.md) | ROM packages, PC game packages and themes: names, folders, format, commands |
 | [Custom games](Custom-games.md) | PC games and programs that are not a ROM, packages, PortProton |
 
 <img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/anim/downloader.webp" width="480" alt="The Downloader">
@@ -56,7 +57,7 @@ One folder per emulator, and one per **RetroArch core** in `~/roms/retroarch/<co
 | `openbor/Paks` | OpenBOR games (`.pak`). `openbor` is a shortcut to `retroarch/anybor`, the folder of the AnyBOR core | The AnyBOR core of RetroArch, installed when its first game is opened ([OpenBOR](OpenBOR.md)) |
 | `hypseus` | Laserdisc games | Hypseus Singe |
 | `custom` | The groups of [Custom games](Custom-games.md), one folder each (made by the Setup) | Its own program |
-| `custom-packages` | Custom game packages to install (`.fliperos-customgame.zip`, [Custom games](Custom-games.md)) | Install games |
+| `custom-packages` | [Packages](Game-packages.md) to install: ROMs (`.fliperos-EMULATOR.zip`) and PC games (`.fliperos-customgame.zip`) | Install games |
 | `retroarch/<core>` | What that core opens (its `_info.txt` lists the extensions) | RetroArch |
 
 MAME sets stay zipped and are never renamed: frontends and MAME find a game by its set name (`sf2ce.zip`).

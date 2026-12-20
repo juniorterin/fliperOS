@@ -72,6 +72,7 @@ The Setup is **`fliperos-setup`**, written in Bash: a graphical carousel on the 
 | [ROM Cleaner](ROM-Cleaner.md) | The MAME ROM Cleaner (every parameter and preset) and the CHD Cleaner |
 | [Scraper](Scraper.md) | Covers, screenshots, logos, videos and descriptions of the games, for every frontend |
 | [Adding games](Adding-games.md) | Step by step: copy the games, make the frontend see them, real names, artwork, play; KMS or X11 command lines |
+| [Game packages](Game-packages.md) | The three kinds of package (ROMs, PC games, themes), the format of the ROM packages, installing by command, writing a download program |
 | [Custom games](Custom-games.md) | PC games (Windows and Linux) and programs that are not a ROM: packages (`.fliperos-customgame.zip`), adding your game from the cabinet, PortProton, the controller as a keyboard, squashfs, the command for other frontends |
 | [Adding an emulator](Adding-an-emulator.md) | An emulator FliperOS doesn't ship, opened from every frontend in four steps |
 

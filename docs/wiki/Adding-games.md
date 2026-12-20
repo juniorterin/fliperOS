@@ -21,6 +21,7 @@ The full table, with the extensions: [ROMs, BIOS and artwork](ROMs.md#roms). Oth
 - a full MAME romset, filtered to what suits your cabinet: [ROM Cleaner](ROM-Cleaner.md);
 - a MAME romset by torrent, only the games you want: [Downloader](Downloader.md);
 - PC games and programs: [Custom games](Custom-games.md).
+- Games that come in a package: [Game packages](Game-packages.md).
 
 **BIOS** don't need to be looked for: [Download BIOS](BIOS.md) brings the ones your games lack, by itself, each time the menu opens.
 

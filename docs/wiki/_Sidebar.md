@@ -50,6 +50,7 @@
   - [ROM Cleaner](ROM-Cleaner.md)
   - [Scraper](Scraper.md)
   - [Adding games](Adding-games.md)
+  - [Game packages](Game-packages.md)
   - [Custom games](Custom-games.md)
   - [Adding an emulator](Adding-an-emulator.md)
 
