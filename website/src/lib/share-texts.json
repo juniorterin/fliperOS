@@ -4,7 +4,7 @@
   "texts": {
     "en-US": {
       "x": [
-        "FliperOS {version}: free, open-source arcade Linux built for CRT. True 15 kHz on AMD, Switchres, GroovyMAME, RetroArch, Flycast and more, with a web panel for your phone. New: a full game filter, similar games and one scraper.",
+        "FliperOS {version}: free, open-source arcade Linux built for CRT. True 15 kHz on AMD, Switchres, GroovyMAME, RetroArch, Flycast and more, with a web panel for your phone. New: a first boot wizard, a full game filter and one scraper.",
         "{url} #retrogaming #CRT #arcade"
       ],
       "instagram": [
@@ -28,7 +28,7 @@
         "",
         "New in the latest updates:",
         "⭐ FliperOS Matchmaker: online duels and parties with rollback, now FinalBurn Neo with GGPO too",
-        "⭐ A full game filter with search and similar games, and one scraper with every art source in turn",
+        "⭐ A first boot wizard, a full game filter with similar games, and one scraper for every art source",
         "⭐ Themes in HTML, CSS and JavaScript (beta) for the frontend and the Matchmaker, now the default frontend: drop a .fliperos-theme.zip in ~/themes",
         "",
         "Install it from a USB stick, with a setup menu drawn for the tube itself. No games or BIOS inside: the Setup downloads the BIOS your games need.",
@@ -60,7 +60,7 @@
         "",
         "The Setup covers video, geometry, audio, network, scraper, ROM lists, MAME romset cleaning, controls and latency, all driven by the cabinet’s own joystick, and SSH is on from the first boot for anything else. Every release is tested in a virtual machine and on a real 15 kHz cabinet.",
         "",
-        "New lately: the FliperOS Matchmaker: duel cards with a first-to score, open parties, a signed record and FairPlay; rollback with GGPO-style time sync in GroovyMAME, HBGroovyMAME and FinalBurn Neo online; the SONAR, a quick online match from the frontend; one scraper that tries every art source; and star ratings.",
+        "New lately: the FliperOS Matchmaker: duel cards with a first-to score, open parties, a signed record and FairPlay; rollback with GGPO-style time sync in GroovyMAME, HBGroovyMAME and FinalBurn Neo online; the SONAR, a quick online match from the frontend; one scraper for every art source; and a first boot wizard.",
         "",
         "It ships no games and no BIOS: the Setup downloads the BIOS that your games need. It is open source, and questions, photos of cabinets and help from other users are in the Telegram group.",
         "",
@@ -83,7 +83,7 @@
         "",
         "How it is built: the image is generated in Docker from a reproducible recipe, the kernel patches and the setup menu are in the repository, and updates are published as numbered steps that a cabinet applies in order from its own network connection. Every release is tested in a virtual machine and on a real 15 kHz cabinet.",
         "",
-        "Latest updates: the FliperOS Matchmaker, with first-to duels, open parties, a server-signed record and FairPlay checks; rollback netcode with GGPO-style time sync in GroovyMAME, HBGroovyMAME and FinalBurn Neo; the SONAR, a quick online match without leaving the frontend; and one scraper with every art source.",
+        "Latest updates: the FliperOS Matchmaker, with first-to duels, open parties, a server-signed record and FairPlay checks; rollback netcode with GGPO-style time sync in GroovyMAME, HBGroovyMAME and FinalBurn Neo; the SONAR, a quick online match from the frontend; one scraper; and a first boot wizard that sets it all up.",
         "",
         "It ships no games and no BIOS; the Setup downloads the BIOS your games need. Everything is open: source, releases and docs. Feedback, issues and contributions are welcome, and so are cabinets to test on: {url}",
         "",
@@ -147,7 +147,7 @@
         "• FliperOS Matchmaker: play online, duels with a first-to score and open parties",
         "• Rollback + GGPO time sync in GroovyMAME, HBGroovyMAME and FinalBurn Neo online: no waiting",
         "• On LED TVs the menus fill the screen, with RetroArch CRT shaders over everything",
-        "• A full game filter, similar games, and one scraper",
+        "• A first boot wizard, a full game filter, one scraper",
         "• HTML themes (beta) for the frontend and the Matchmaker",
         "",
         "It ships no games and no BIOS: the Setup downloads the BIOS your games need. Updates arrive over the network, in order, from the cabinet itself.",
@@ -157,7 +157,7 @@
     },
     "pt-BR": {
       "x": [
-        "FliperOS {version}: Linux arcade gratuito e aberto, feito para CRT. 15 kHz real em AMD, Switchres, GroovyMAME, RetroArch, Flycast e mais, com painel web para o celular. Novo: filtro completo, jogos parecidos e um scraper só.",
+        "FliperOS {version}: Linux arcade gratuito e aberto, feito para CRT. 15 kHz real em AMD, Switchres, GroovyMAME, RetroArch, Flycast e mais, com painel web para o celular. Novo: assistente no 1º boot, filtro completo e um scraper só.",
         "{url} #retrogaming #CRT #arcade"
       ],
       "instagram": [
@@ -181,7 +181,7 @@
         "",
         "Novidades dos últimos updates:",
         "⭐ FliperOS Matchmaker: duelos e parties online com rollback, agora também o FinalBurn Neo com GGPO",
-        "⭐ Um filtro completo, com busca e jogos parecidos, e um scraper só, com todas as fontes de artes",
+        "⭐ Assistente de primeiro boot, filtro completo com jogos parecidos e um scraper só para as artes",
         "⭐ Temas em HTML, CSS e JavaScript (beta) para o frontend e o Matchmaker, o padrão: largue um .fliperos-theme.zip em ~/themes",
         "",
         "Instala por pendrive, com um menu de configuração desenhado para o próprio tubo. Não vem com jogos nem BIOS: o Setup baixa as BIOS que os seus jogos pedem.",
@@ -213,7 +213,7 @@
         "",
         "O Setup cobre vídeo, geometria, áudio, rede, scraper, listas de ROMs, limpeza de romset do MAME, controles e latência, tudo pelo joystick do próprio gabinete, e o SSH já vem ligado desde o primeiro boot para o resto. Cada release é testada em máquina virtual e em um gabinete 15 kHz de verdade.",
         "",
-        "Novidades dos últimos updates: o FliperOS Matchmaker: cartas de duelo com first to, parties abertas, uma ficha assinada e o FairPlay; rollback com sincronia de tempo do GGPO no GroovyMAME, HBGroovyMAME e FinalBurn Neo; o SONAR, partida online rápida do frontend; um scraper com todas as fontes; e notas em estrelas.",
+        "Novidades dos últimos updates: o FliperOS Matchmaker: cartas de duelo com first to, parties abertas, uma ficha assinada e o FairPlay; rollback com sincronia de tempo do GGPO no GroovyMAME, HBGroovyMAME e FinalBurn Neo; o SONAR, partida online rápida do frontend; um scraper só; e um assistente de primeiro boot.",
         "",
         "Não vem com jogos nem BIOS: o Setup baixa as BIOS que os seus jogos pedem. É código aberto, e dúvidas, fotos de gabinetes e ajuda de outros usuários estão no grupo do Telegram.",
         "",
@@ -236,7 +236,7 @@
         "",
         "Como é feito: a imagem é gerada no Docker a partir de uma receita reproduzível, os patches do kernel e o menu de configuração estão no repositório, e os updates saem como passos numerados que o gabinete aplica em ordem pela própria conexão de rede. Cada release é testada em máquina virtual e em um gabinete 15 kHz de verdade.",
         "",
-        "Novidades: o FliperOS Matchmaker, com duelos em first to, parties abertas, ficha assinada e FairPlay; rollback com sincronia do GGPO no GroovyMAME, HBGroovyMAME e FinalBurn Neo; o SONAR; e um scraper só, que consulta todas as fontes de artes em sequência.",
+        "Novidades: o FliperOS Matchmaker, com duelos em first to, parties abertas, ficha assinada e FairPlay; rollback com sincronia do GGPO no GroovyMAME, HBGroovyMAME e FinalBurn Neo; o SONAR; um scraper só; e um assistente de primeiro boot que configura tudo.",
         "",
         "Não vem com jogos nem BIOS; o Setup baixa as BIOS que os seus jogos pedem. Tudo é aberto: código, releases e documentação. Feedback, issues e contribuições são bem-vindos, e gabinetes para testar também: {url}",
         "",
@@ -300,7 +300,7 @@
         "• FliperOS Matchmaker: jogue online, duelos com first to e parties abertas",
         "• Rollback + sincronia do GGPO no GroovyMAME, no HBGroovyMAME e no FinalBurn Neo online: sem esperas",
         "• Numa TV de LED os menus enchem a tela, com shaders CRT do RetroArch sobre tudo",
-        "• Filtro completo, jogos parecidos e um scraper só",
+        "• Assistente de 1º boot, filtro completo, um scraper",
         "• Temas em HTML (beta) no frontend e no Matchmaker",
         "",
         "Não vem com jogos nem BIOS: o Setup baixa as BIOS que os seus jogos pedem. Os updates chegam pela rede, em ordem, no próprio gabinete.",
