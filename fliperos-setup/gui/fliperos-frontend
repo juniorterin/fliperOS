@@ -952,6 +952,7 @@ class Frontend:
         self.filter_menu = self.ff.Menu(self.filter_index(cat), self.filter_state(), self.game(),
                                         wide=self.mode != "list")
         self.overlay, self.ov = "filter", self.filter_menu.view()
+        self.swap_side(True)
 
     def filter_act(self, a):
         """Um botao no menu do filtro: cada escolha (e cada letra da busca) ja
@@ -960,12 +961,25 @@ class Frontend:
         did = menu.act(a)
         self.input.text = menu.typing
         if did == "close":
+            self.swap_side(False)
             self.overlay = None
             self.remember()
             return
         if did == "changed":
             self.filter_changed(menu.state)
         self.ov = menu.view()
+
+    def swap_side(self, opening):
+        """No modo lista o filtro troca de lugar com o card do jogo
+        (feview.side_swap); trocar de novo no meio continua de onde estava."""
+        if self.mode != "list":
+            return
+        now = time.monotonic()
+        self.abs_now = now
+        t = self.view.side_swap(self, now)
+        # (o mesmo ponto: abrindo, t sobe de 0; fechando, desce de 1)
+        start = now if t is None else now - (t if opening else 1 - t) * self.view.SWAP_T
+        self.side_swap = (start, opening, None if opening else self.ov)
 
     def filter_changed(self, state):
         g = self.game()

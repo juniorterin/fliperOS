@@ -15,20 +15,21 @@
   const CONTROL_TYPES = ["Joystick 8-way", "Joystick 4-way", "Joystick 2-way", "Twin joystick", "Analog stick",
     "Trackball", "Spinner", "Paddle", "Positional", "Pedal", "Lightgun", "Keyboard", "Mahjong"];
   const SIMILAR_MAX = 30, SIMILAR_GENRE = 6, SIMILAR_YEAR = 3, SIMILAR_CONTROL = 3, SIMILAR_PLAYERS = 2;
+  const MOST_PLAYED = 25;
   const SIMILAR_YEARS = 3, SIMILAR_TITLE = 0.5, SIMILAR_NAME = 6, SIMILAR_MIN = 12;
 
   const CRITERIA = [
-    ["kind", "SYS. TYPE", KINDS.map(k => k[0])], ["system", "SYSTEM", "count"], ["genre", "GENRE", "count"],
-    ["category", "CATEGORY", "count"], ["maker", "MAKER", "count"], ["year", "YEAR", "value"], ["series", "SERIES", "count"],
+    ["kind", "SYS. TYPE", KINDS.map(k => k[0])], ["system", "SYSTEM", "count"], ["genre", "GENRE", "genre"],
+    ["maker", "MAKER", "count"], ["year", "YEAR", "value"], ["series", "SERIES", "count"],
     ["players", "PLAYERS", "value"], ["buttons", "BUTTONS", "value"], ["control", "CONTROL", CONTROL_TYPES],
     ["rotation", "ROTATION", ["Horizontal", "Vertical"]], ["status", "STATUS", ["good", "imperfect", "preliminary"]],
     ["rating", "RATING", ["5", "4", "3", "2", "1"]],
     ["region", "REGION", "count"], ["language", "LANGUAGE", "count"], ["clones", "CLONES", ["parents", "clones"]],
-    ["played", "PLAYED", ["favourites", "played", "never"]]];
+    ["played", "PLAYED", ["favourites", "most", "played", "never"]]];
   const LABELS = {}, ORDER = {};
   for (const [c, label, order] of CRITERIA) { LABELS[c] = label; ORDER[c] = order; }
   const TEXTS = { clones: { parents: "PARENTS ONLY", clones: "CLONES ONLY" },
-    played: { favourites: "FAVOURITES", played: "PLAYED", never: "NEVER PLAYED" },
+    played: { favourites: "FAVOURITES", most: "MOST PLAYED", played: "PLAYED", never: "NEVER PLAYED" },
     kind: Object.fromEntries(KINDS) };
 
   const uniq = list => [...new Set(list)];
@@ -60,6 +61,7 @@
   }
   const control_kinds = g => uniq(str(g.Control).split(",").map(control_kind).filter(Boolean));
 
+  const play_time = g => number(g.PlayedTime) || number(g.PlayedCount) || 0;
   const number = s => { const t = str(s).trim(); return t && !isNaN(Number(t)) ? Number(t) : null; };
   // The rating from 0 to 100 (0-1, 0-5 or 0-100 in the list), or null.
   function rate_of(g) {
@@ -116,17 +118,21 @@
   // ── The state ──
   function clean(state) {
     const s = state && typeof state === "object" ? state : {};
-    const crit = {};
-    for (const [c, v] of Object.entries(s.crit && typeof s.crit === "object" ? s.crit : {})) {
+    const crit = {}, old = Object.assign({}, s.crit && typeof s.crit === "object" ? s.crit : {});
+    // (from before: CATEGORY became GENRE's subgenre, and the Setup's filter is
+    // no longer a row: Favourites and Most Played go to PLAYED)
+    if (old.category && !old.genre) old.genre = old.category;
+    const saved = str(s.saved).toLowerCase();
+    if ((saved === "favourites" || saved === "most played") && !old.played) old.played = saved === "favourites" ? "favourites" : "most";
+    for (const [c, v] of Object.entries(old)) {
       if (c in LABELS && typeof v === "string" && v) crit[c] = v;
     }
     const text = v => (typeof v === "string" && v ? v : null);
-    return { saved: text(s.saved), q: typeof s.q === "string" ? s.q.slice(0, 60) : "", crit, similar: text(s.similar) };
+    return { saved: null, q: typeof s.q === "string" ? s.q.slice(0, 60) : "", crit, similar: text(s.similar) };
   }
   // From and to frontend.json's three keys (filters, control_filters, criteria).
   function join(saved, control, rest) {
-    const state = clean(rest);
-    state.saved = typeof saved === "string" && saved ? saved : null;
+    const state = clean(Object.assign({}, rest && typeof rest === "object" ? rest : {}, { saved }));
     delete state.crit.control;
     if (typeof control === "string" && control) state.crit.control = control;
     return state;
@@ -159,8 +165,8 @@
       switch (criterion) {
         case "system": return [this.systemOf(g).key];
         case "kind": return [this.systemOf(g).kind];
-        case "genre": return [genre_of(g)].filter(Boolean);
-        case "category": { const text = str(g.Category).trim(); return text.includes(" / ") ? [text] : []; }
+        // (the genre and the genre / subgenre in one row, as the decade and the year)
+        case "genre": { const top = genre_of(g), text = str(g.Category).trim(); return top ? (text.includes(" / ") ? [top, text] : [top]) : []; }
         case "maker": return makers(g.Manufacturer);
         case "year": {
           const year = str(g.Year).slice(0, 4);
@@ -186,7 +192,15 @@
     }
 
     column(criterion) {
-      return this.columns[criterion] || (this.columns[criterion] = this.games.map(g => this.valuesOf(criterion, g)));
+      if (this.columns[criterion]) return this.columns[criterion];
+      const col = this.columns[criterion] = this.games.map(g => this.valuesOf(criterion, g));
+      if (criterion === "played") {
+        // MOST PLAYED: the MOST_PLAYED played longest in this list.
+        this.games.map((g, i) => i).filter(i => play_time(this.games[i]) > 0)
+          .sort((a, b) => play_time(this.games[b]) - play_time(this.games[a])).slice(0, MOST_PLAYED)
+          .forEach(i => { col[i] = col[i].concat("most"); });
+      }
+      return col;
     }
 
     base(saved) {
@@ -253,6 +267,9 @@
 
     apply(state) {
       let found = this.passing(state);
+      if (state.crit.played === "most" && this.criteria.includes("played")) {
+        found = found.map((i, k) => [i, k]).sort((a, b) => play_time(this.games[b[0]]) - play_time(this.games[a[0]]) || a[1] - b[1]).map(p => p[0]);
+      }
       if (state.similar && this.seed(state.similar)) {
         const points = this.scored(state.similar), title = i => str(this.games[i].Title || this.games[i].Name).toLowerCase();
         const best = found.filter(i => points.has(i))
@@ -313,16 +330,6 @@
     // A clone with its parent in the same value does not count, as in the
     // menu's total.
     values(state, criterion) {
-      if (criterion === "saved") {
-        const rest = new Set(this.like(this.passing(state, ["saved"]), state)), out = [];
-        for (const [name, flt] of this.filters) {
-          const kept = new Set(flt === this.default ? [] : this.base(name).filter(i => rest.has(i)));
-          let n = 0;
-          for (const i of kept) if (!this.parents(i).some(p => kept.has(p))) n++;
-          if (n || name === state.saved) out.push([name, n]);
-        }
-        return out;
-      }
       const count = new Map(), col = this.column(criterion);
       const found = this.like(this.passing(state, criterion === "kind" ? ["kind", "system"] : [criterion]), state), kept = new Set(found);
       for (const i of found) {
@@ -332,14 +339,17 @@
       const now = state.crit[criterion];
       if (now && !count.has(now)) count.set(now, 0);
       const order = ORDER[criterion], at = v => (order.includes(v) ? order.indexOf(v) : order.length);
-      const by = order === "count" ? (a, b) => count.get(b) - count.get(a) || compare(a.toLowerCase(), b.toLowerCase())
+      const top = v => v.split(" / ")[0];
+      const by = order === "genre" ? (a, b) => (count.get(top(b)) || 0) - (count.get(top(a)) || 0)
+        || compare(top(a).toLowerCase(), top(b).toLowerCase()) || Number(a.includes(" / ")) - Number(b.includes(" / "))
+        || count.get(b) - count.get(a) || compare(a.toLowerCase(), b.toLowerCase())
+        : order === "count" ? (a, b) => count.get(b) - count.get(a) || compare(a.toLowerCase(), b.toLowerCase())
         : order === "value" ? (a, b) => (last_int(a) || 0) - (last_int(b) || 0) || Number(b.endsWith("s")) - Number(a.endsWith("s"))
           : (a, b) => at(a) - at(b) || compare(a, b);
       return [...count.keys()].sort(by).map(v => [v, count.get(v)]);
     }
 
     set_value(state, criterion, value) {
-      if (criterion === "saved") { state.saved = value; return; }
       if (value == null) delete state.crit[criterion]; else state.crit[criterion] = value;
       if (criterion === "kind" && value && state.crit.system) {
         const g = this.games.find(x => this.systemOf(x).key === state.crit.system);
@@ -348,10 +358,9 @@
     }
 
     chips(state) {
-      const out = [], seed = this.seed(state.similar), flt = this.filters.get(state.saved);
+      const out = [], seed = this.seed(state.similar);
       if (seed) out.push(["similar", "LIKE " + short_title(seed).toUpperCase()]);
       if (state.q.trim()) out.push(["q", "'" + state.q.trim().toUpperCase() + "'"]);
-      if (flt && flt !== this.default) out.push(["saved", state.saved.replace(/\u00a9/g, "(C)").toUpperCase()]);
       for (const c of this.criteria) if (state.crit[c]) out.push([c, this.text(c, state.crit[c])]);
       return out;
     }
@@ -381,7 +390,7 @@
 
     refresh() {
       this.chips = this.index.chips(this.state);
-      this.lines = ["q", "saved"].concat(this.index.rows(this.state), this.seed ? ["similar"] : [], ["clear"]);
+      this.lines = ["q"].concat(this.index.rows(this.state), this.seed ? ["similar"] : [], ["clear"]);
       const list = tree(this.index.apply(this.state));
       this.count = list.length;
       this.games = this.wide ? list.slice(0, WINDOW).map(([g]) => short_title(g).toUpperCase()) : [];
@@ -421,12 +430,12 @@
     }
 
     drop(what) {
-      if (what === "saved" || what === "similar") this.state[what] = null;
+      if (what === "similar") this.state.similar = null;
       else if (what === "q") this.state.q = "";
       else delete this.state.crit[what];
     }
 
-    value_now(line) { return (line === "saved" ? this.state.saved : this.state.crit[line]) || null; }
+    value_now(line) { return this.state.crit[line] || null; }
 
     load_values(criterion) {
       this.vals = [[null, null]].concat(this.index.values(this.state, criterion));
@@ -473,7 +482,6 @@
 
     line_view(line) {
       if (line === "q") return ["SEARCH", this.state.q.trim().toUpperCase()];
-      if (line === "saved") return ["SAVED", (this.chips.find(c => c[0] === "saved") || ["", ""])[1]];
       if (line === "similar") return ["SIMILAR TO", short_title(this.seed).toUpperCase()];
       if (line === "clear") return ["CLEAR ALL", ""];
       const value = this.state.crit[line];
@@ -499,7 +507,7 @@
         const now = this.value_now(line), first = Math.max(0, this.vsel - WINDOW);
         Object.assign(out, { title: rows[this.sel].label, vsel: this.vsel, first, total: this.vals.length,
           values: this.vals.slice(first, this.vsel + WINDOW + 1).map(([v, n]) => ({ label: v == null ? "ANY"
-            : line === "saved" ? v.replace(/\u00a9/g, "(C)").toUpperCase() : this.index.text(line, v), count: n, on: v === now })) });
+            : line === "genre" && v.includes(" / ") ? "  " + v.split(" / ").slice(1).join(" / ").toUpperCase() : this.index.text(line, v), count: n, on: v === now })) });
       }
       return out;
     }

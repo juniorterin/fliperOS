@@ -94,21 +94,21 @@ A game whose emulator isn't installed yet installs or builds it first, with a pr
 
 <img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/frontend/list-filter.webp" width="480" alt="The filters of the frontend">
 
-In the list, the filter takes the place of the picture, at the right, and the list changes beside it as you choose. In full screen and in the grid it is a large window with the criteria, the values of the one under the cursor (with how many games each has) and the games that are left.
+In the list, the filter comes in from the right pushing the picture and the information out (and they come back the same way when it closes), and the list changes beside it as you choose. In full screen and in the grid it is a large window with the criteria, the values of the one under the cursor (with how many games each has) and the games that are left.
 
 | Row | What it does |
 | --- | --- |
 | **SEARCH** | Finds a piece of the name, the file name, the maker or the year, as you type (the keys on the screen or a keyboard). Accents and capitals don't matter; with several words, all of them must be there |
-| **SAVED** | Favourites, Most Played and the other filters of the Setup |
 | **SYS. TYPE**, **SYSTEM** | Only where systems are mixed: both in ALL > ALL; only SYSTEM in the ALL of a tab; none inside a system |
-| **GENRE**, **CATEGORY**, **MAKER**, **YEAR** (a decade or a year), **SERIES** | From the game's data |
+| **GENRE** | The genre, with its subgenres under it (FIGHTER, then 2D, VERSUS...): pick the genre for all of them, or one subgenre |
+| **MAKER**, **YEAR** (a decade or a year), **SERIES** | From the game's data |
 | **PLAYERS**, **BUTTONS**, **CONTROL**, **ROTATION** | What the game needs from the cabinet |
 | **STATUS**, **RATING**, **REGION**, **LANGUAGE** | The emulation, the stars (4+ is four or more), the region and the language |
-| **CLONES**, **PLAYED** | Parents or clones only; favourites, played or never played |
+| **CLONES**, **PLAYED** | Parents or clones only; favourites, the 25 most played (the longest played first), played or never played |
 | **SIMILAR TO** | The 30 games most like the one under the cursor: genre, series, maker, year, control, players and name (Arcadeflow's points, plus ours), the most alike first |
 | **CLEAR ALL** | Takes everything off |
 
-A row shows only when it separates something in that list, and a value never leads to an empty list. What is on shows as labels at the top of the menu: go up to them and press button 1 on one to take it off. Button 2 or 5 closes the filter; the top of the screen keeps saying what is on.
+A row shows only when it separates something in that list, and a value never leads to an empty list. The filters of before (the Setup's Favourites and Most Played) are values of PLAYED now. What is on shows as labels at the top of the menu: go up to them and press button 1 on one to take it off. Button 2 or 5 closes the filter; the top of the screen keeps saying what is on.
 
 **Tab > SIMILAR GAMES** goes straight to the games like the one under the cursor. The same filter is in the [web panel](Web-panel-Frontend.md#games).
 

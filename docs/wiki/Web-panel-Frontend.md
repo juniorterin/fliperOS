@@ -51,7 +51,7 @@ Rows of **Systems**, **Favourites** and **Most played**, then the games of the c
 - Arcade games show their real names, year and manufacturer. Files the list doesn't know show by file name.
 - The **search** looks at the name, the file name, the maker and the year, as you type.
 - The chips beside it are FliperOS's game filters (All Games, Most Played, the genres, manufacturers and years) and *Favourites*.
-- **Filters** opens the same criteria as the [frontend's filter](FliperOS-frontend.md#filters): genre, maker, year, series, players, buttons, control, screen, emulation, rating, region, language, clones and played. They hold together, each value says how many games it has, and what is on shows as labels; a tap takes one off. The choice stays in the browser, per system.
+- **Filters** opens the same criteria as the [frontend's filter](FliperOS-frontend.md#filters): genre (and its subgenres), maker, year, series, players, buttons, control, screen, emulation, rating, region, language, clones and played (favourites, most played, played, never played). They hold together, each value says how many games it has, and what is on shows as labels; a tap takes one off. The choice stays in the browser, per system.
 - **Clones** off (the default) shows only the original games; on, every version. The choice stays in the browser.
 
 ### The game sheet

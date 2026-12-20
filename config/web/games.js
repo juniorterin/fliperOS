@@ -244,7 +244,7 @@ function renderCrit() {
   const focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.crit : "";
   box.replaceChildren(...gameIndex.rows(gameCrit).map((c) => {
     const select = el("select", { "data-crit": c }, el("option", { value: "" }, t("crit_any")),
-      ...gameIndex.values(gameCrit, c).map(([v, n]) => el("option", { value: v }, critValue(c, v) + " (" + num(n) + ")")));
+      ...gameIndex.values(gameCrit, c).map(([v, n]) => el("option", { value: v }, (c === "genre" && v.includes(" / ") ? "\u00a0\u00a0\u00a0" + v.split(" / ").slice(1).join(" / ") : critValue(c, v)) + " (" + num(n) + ")")));
     select.value = gameCrit.crit[c] || "";
     select.classList.toggle("on", !!select.value);
     select.addEventListener("change", () => { gameIndex.set_value(gameCrit, c, select.value || null); saveCrit(); });

@@ -709,6 +709,18 @@
     filterMenu = new GameFilter.Menu(indexNow(), fe.filterState(), fe.game(), fe.mode !== "list");
     fe.overlay = "filter";
     fe.ov = filterMenu.view();
+    swapSide(true);
+  }
+
+  // In list mode the filter swaps places with the game's card (view.js
+  // side_swap); swapping again halfway goes on from where it was.
+  function swapSide(opening) {
+    if (fe.mode !== "list") return;
+    const now = fe.clock();
+    fe.abs_now = now;
+    const t = V.side_swap(fe, now);
+    const start = t === null ? now : now - (opening ? t : 1 - t) * 0.3;
+    fe.side_swap = [start, opening, opening ? null : fe.ov];
   }
 
   function filterAct(a) {
@@ -718,7 +730,7 @@
       fliperos.input.text(filterMenu.typing).catch(() => {});
       if (typing) saveFilters();        // (the search is written once, not at each letter)
     }
-    if (did === "close") { fe.overlay = null; fe.ov = null; countNow(); return; }
+    if (did === "close") { swapSide(false); fe.overlay = null; fe.ov = null; countNow(); return; }
     fe.ov = filterMenu.view();
   }
 

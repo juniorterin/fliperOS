@@ -1449,6 +1449,9 @@ def draw_list(fe, ui, now):
         frame(fe, s)
     (lx, lw, y0, rows), (px, py, pw, sh) = list_geom()
     side = filter_side(fe)
+    swap = side_swap(fe, now)
+    if swap is not None:
+        side = swap >= 0.5            # (a lista estreita no meio da troca)
     if side and not T.VERTICAL:
         lw -= FILTER_PW - LIST_PW
     # Os jogos que outros gabinetes jogam (no alto) e o resto: um vao de sep
@@ -1486,12 +1489,48 @@ def draw_list(fe, ui, now):
             tiny.text(s, count, T.LINE, lx + lw - tiny.width(count), y0 + rows * 14 + 2 + sep + grown)
         else:
             W.text(s, count, T.LINE, lx + lw, y0 + rows * 14 + 1 + sep + grown, right=True)
+    panel = (SX, 34, SW - 2, 122) if T.VERTICAL else (SX + SW - FILTER_PW, 34, FILTER_PW - 2, HH - 44)
+    if swap is not None:
+        # O botao 5 e o 2: o filtro entra pela direita empurrando o card para
+        # fora (e o contrario ao fechar), cada um na sua camada.
+        far = WW - panel[0] + 4
+        off = int(ease_out(swap) * far + 0.5)
+        layer = pygame.Surface(ui.get_size(), pygame.SRCALPHA)
+        layer.set_clip(ui.get_clip())
+        draw_list_card(fe, layer, now, px, py, pw, sh)
+        ui.blit(layer, (off, 0))
+        layer = pygame.Surface(ui.get_size(), pygame.SRCALPHA)
+        layer.set_clip(ui.get_clip())
+        # (fechando: o filtro como estava)
+        draw_filter_side(fe, layer, panel, now, fe.side_swap[2] or fe.ov)
+        ui.blit(layer, (far - off, 0))
+        return
     if side:
         # O menu do filtro no lugar da imagem e das informacoes.
-        draw_filter_side(fe, ui, (SX, 34, SW - 2, 122) if T.VERTICAL else
-                         (SX + SW - FILTER_PW, 34, FILTER_PW - 2, HH - 44), now)
+        draw_filter_side(fe, ui, panel, now, fe.ov)
         return
-    # A imagem, o logo e as informacoes (a direita, ou em cima em pe).
+    draw_list_card(fe, ui, now, px, py, pw, sh)
+
+
+SWAP_T = 0.3        # o card e o filtro trocando de lugar no modo lista
+
+
+def side_swap(fe, now):
+    """Onde esta a troca do card pelo filtro no modo lista: de 0 (o card) a 1
+    (o filtro), ou None parada. fe.side_swap = (inicio, abrindo, a tela do
+    filtro ao fechar)."""
+    swap = getattr(fe, "side_swap", None)
+    if not swap or getattr(fe, "shot", None) or fe.mode != "list" or fe.overlay not in (None, "filter"):
+        return None
+    p = (getattr(fe, "abs_now", now) - swap[0]) / SWAP_T     # (o relogio de verdade, como o inicio)
+    if not 0 <= p < 1 or (not swap[1] and not swap[2]):
+        return None
+    return p if swap[1] else 1 - p
+
+
+def draw_list_card(fe, ui, now, px, py, pw, sh):
+    """O card do modo lista: a imagem, o logo e as informacoes (a direita, ou
+    em cima em pe)."""
     game = fe.game()
     y0 = py
     with part(fe, ui, "picture") as s:
@@ -5315,7 +5354,7 @@ def filter_side(fe):
     return fe.overlay == "filter" and fe.mode == "list"
 
 
-def filter_top(fe, key, sel, total, shown):
+def filter_top(key, sel, total, shown):
     """A primeira linha a vista de uma lista do menu, com a escolhida dentro."""
     tops = FILTER_TOPS
     top = max(sel - shown + 1, min(tops.get(key, 0), sel))
@@ -5357,11 +5396,11 @@ def filter_line(ui, rect, on, now):
     pygame.draw.rect(ui, T.PINK, rect, 1)
 
 
-def filter_rows(fe, ui, x, y, w, bottom, now, values=True):
+def filter_rows(ov, ui, x, y, w, bottom, now, values=True):
     """Os criterios; values: o valor de cada um a direita, na letra pequena."""
-    ov, rows = fe.ov, fe.ov["rows"]
+    rows = ov["rows"]
     shown = (bottom - y) // FILTER_ROW
-    top = filter_top(fe, "rows", max(0, ov["sel"]), len(rows), shown)
+    top = filter_top("rows", max(0, ov["sel"]), len(rows), shown)
     if len(rows) > shown:
         W.scrollbar(ui, x + w - 4, y, shown * FILTER_ROW - 2, top, shown, len(rows))
         w -= 7
@@ -5383,13 +5422,12 @@ def filter_rows(fe, ui, x, y, w, bottom, now, values=True):
                 tiny.text(ui, tiny.fit(row["value"], room), color, x + w - 11, ry + 3, right=True)
 
 
-def filter_values(fe, ui, x, y, w, bottom, now):
+def filter_values(ov, ui, x, y, w, bottom, now):
     """Os valores do criterio, com quantos jogos cada um deixa. Numa coluna
     estreita, na letra pequena."""
-    ov = fe.ov
     shown, total, sel = (bottom - y) // FILTER_ROW, ov["total"], ov["vsel"]
     big, active = w >= 130, ov["level"] == "values"
-    top = filter_top(fe, "values " + ov["title"], sel, total, shown)
+    top = filter_top("values " + ov["title"], sel, total, shown)
     if total > shown:
         W.scrollbar(ui, x + w - 4, y, shown * FILTER_ROW - 2, top, shown, total)
         w -= 7
@@ -5412,9 +5450,8 @@ def filter_values(fe, ui, x, y, w, bottom, now):
             tiny.text(ui, tiny.fit(v["label"], room), color, x + 4, ry + 3)
 
 
-def filter_keys(fe, ui, x, y, w, now):
+def filter_keys(ov, ui, x, y, w, now):
     """O teclado da busca: o texto, as letras e SPACE, DELETE e OK."""
-    ov = fe.ov
     W.block(ui, (x, y, w, 13), T.SPACE, None)
     pygame.draw.rect(ui, T.PINK, (x, y, w, 13), 1)
     shown = ov["q"]
@@ -5446,11 +5483,10 @@ def filter_count(ui, ov, right, y):
               right, y, right=True)
 
 
-def draw_filter_side(fe, ui, rect, now):
+def draw_filter_side(fe, ui, rect, now, ov):
     """O filtro na lista: uma coluna; os valores e o teclado abrem no lugar
     dos criterios."""
     x, y, w, h = rect
-    ov = fe.ov
     card(ui, rect)
     ui.blit(W.big("FILTER", 1, W.LABEL), (x + 6, y + 5))
     filter_count(ui, ov, x + w - 6, y + 7)
@@ -5458,13 +5494,13 @@ def draw_filter_side(fe, ui, rect, now):
     pygame.draw.line(ui, T.LINE, (x + 5, cy + 1), (x + w - 6, cy + 1))
     cy, bottom = cy + 5, y + h - 4
     if ov["level"] == "keys":
-        filter_keys(fe, ui, x + 4, cy, w - 8, now)
+        filter_keys(ov, ui, x + 4, cy, w - 8, now)
     elif ov["level"] == "values":
         arrow(ui, x + 9, cy + 4, (-1, 0), T.PINK, 3)
         W.text(ui, ov["title"], T.PINK, x + 16, cy)
-        filter_values(fe, ui, x + 4, cy + 12, w - 8, bottom, now)
+        filter_values(ov, ui, x + 4, cy + 12, w - 8, bottom, now)
     else:
-        filter_rows(fe, ui, x + 4, cy, w - 8, bottom, now)
+        filter_rows(ov, ui, x + 4, cy, w - 8, bottom, now)
 
 
 def draw_filter(fe, ui, now):
@@ -5482,12 +5518,12 @@ def draw_filter(fe, ui, now):
     x2 = x1 + w1 + 5
     rest = px + pw - 4 - x2
     w2 = rest if T.VERTICAL else (rest - 5) // 2 + 4
-    filter_rows(fe, ui, x1, y, w1, bottom, now, values=False)
+    filter_rows(ov, ui, x1, y, w1, bottom, now, values=False)
     pygame.draw.line(ui, T.LINE, (x2 - 3, y), (x2 - 3, bottom - 2))
     if ov["level"] == "keys":
-        filter_keys(fe, ui, x2, y, w2, now)
+        filter_keys(ov, ui, x2, y, w2, now)
     elif "values" in ov:
-        filter_values(fe, ui, x2, y, w2, bottom, now)
+        filter_values(ov, ui, x2, y, w2, bottom, now)
     elif ov.get("hint"):
         draw_hint(ui, ov["hint"], x2 + 3, y + 3, w2 - 6, now, rows=9)
     if T.VERTICAL:

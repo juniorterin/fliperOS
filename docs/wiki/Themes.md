@@ -256,7 +256,7 @@ The screen is always the same 320x240 page, whatever the tube shows (240p, 480i,
 The default theme's filter (the search, the criteria that hold together, SIMILAR GAMES) works in the page, so every letter of the search answers at once. `/sdk/gamefilter.js` is that logic without any drawing, for your theme to use: load it with a `<script>` and it gives `window.GameFilter`.
 
 - `new GameFilter.Index(games, filters, group, systemOf)`: the games of a list, with the romlist's field names (`Name`, `Title`, `Year`, `Manufacturer`, `Category`, `Players`, `Buttons`, `Control`, `Rotation`, `Status`, `Series`, `Rating`, `Region`, `Language`, `CloneOf`, `Favourite`, `PlayedCount`), the answer of `filterRules()`, the tab of an ALL tile (`all`, `arcade`, `console`, `computer`; `null` for one system) and a function that gives a game's `{key, name, kind}`.
-- `index.apply(state)`: the games that pass. A state is `{saved, q, crit, similar}`: the name of a Setup filter, the text of the search, `{criterion: value}` and the `key:name` of the game the others must be like. `GameFilter.clean({})` is an empty one.
+- `index.apply(state)`: the games that pass. A state is `{saved, q, crit, similar}`: `saved` is always `null` now (`GameFilter.clean()` turns the old Setup filters into `crit.played`), then the text of the search, `{criterion: value}` and the `key:name` of the game the others must be like. `GameFilter.clean({})` is an empty one.
 - `index.rows(state)`: the criteria that separate something in this list; `index.values(state, criterion)`: `[[value, how many games]]`, counted with the other criteria on.
 - `new GameFilter.Menu(index, state, game, wide)`: the default theme's menu: `act(button)` moves in it and `view()` gives what to draw.
 

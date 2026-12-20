@@ -565,11 +565,11 @@ class ProgramTests(unittest.TestCase):
         mm.act("tab")
         mm.act("b5")
         self.assertEqual(mm.overlay, "filter")
-        # The frontend's filter (gui/fefilter.py): SAVED, then the Setup's "4 Players".
+        # The frontend's filter (gui/fefilter.py): PLAYERS, then 4.
         menu = mm.filter_menu
-        menu.sel = menu.lines.index("saved")
+        menu.sel = menu.lines.index("players")
         mm.act("b1")
-        menu.vsel = [v for v, _ in menu.vals].index("4 Players")
+        menu.vsel = [v for v, _ in menu.vals].index("4")
         mm.act("b1")
         mm.draw(time.monotonic())
         mm.act("b2")

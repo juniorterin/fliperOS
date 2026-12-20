@@ -26,6 +26,8 @@ FIELDS = (
     "group_folders", "commercial", "credit_until", "coin_minutes", "nag_at", "coin_at",
     "guide_mode", "guide_manual", "power_exit", "transitions", "description_on", "toast", "nowplaying",
     "notice", "cat_pos", "scraping",
+    # o filtro entrando e saindo no lugar do card (view.js side_swap)
+    "side_swap",
     # as abas acima da tira (fe.kinds, a de agora, o cursor nelas: view.js draw_tabs)
     "kinds", "badge", "badge_focus",
     # o --shot (as capturas): as animacoes paradas, como o Python as desenha

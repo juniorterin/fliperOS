@@ -7,7 +7,9 @@
 # confere que os dois dao a mesma lista.
 #
 # O estado de uma romlist e um dict:
-#   saved    o nome do filtro do Setup (None: todos os jogos)
+#   saved    sempre None: era o filtro do Setup (Favourites, Most Played, os
+#            generos, fabricantes e anos), que as linhas do menu ja fazem;
+#            clean() passa Favourites e Most Played para o PLAYED
 #   q        o texto da busca
 #   crit     {criterio: valor}
 #   similar  "pasta:set" do jogo com que os outros se parecem (None: nenhum)
@@ -27,14 +29,14 @@ SIMILAR_MAX = 30             # como o Arcadeflow
 # nome: sozinhos, juntavam jogos sem relacao do mesmo fabricante.
 SIMILAR_GENRE, SIMILAR_YEAR, SIMILAR_CONTROL, SIMILAR_PLAYERS = 6, 3, 3, 2
 SIMILAR_YEARS, SIMILAR_TITLE = 3, 0.5
+MOST_PLAYED = 25             # o MOST PLAYED: os mais jogados (como o filtro antigo)
 
 # (criterio, o rotulo no menu, a ordem dos valores: "count" os com mais jogos
 # antes, "value" pelo valor, ou a lista deles).
 CRITERIA = (
     ("kind", "SYS. TYPE", tuple(k for k, _, _ in fedata.KINDS)),
     ("system", "SYSTEM", "count"),
-    ("genre", "GENRE", "count"),
-    ("category", "CATEGORY", "count"),
+    ("genre", "GENRE", "genre"),
     ("maker", "MAKER", "count"),
     ("year", "YEAR", "value"),
     ("series", "SERIES", "count"),
@@ -47,12 +49,12 @@ CRITERIA = (
     ("region", "REGION", "count"),
     ("language", "LANGUAGE", "count"),
     ("clones", "CLONES", ("parents", "clones")),
-    ("played", "PLAYED", ("favourites", "played", "never")),
+    ("played", "PLAYED", ("favourites", "most", "played", "never")),
 )
 LABELS = {c: label for c, label, _ in CRITERIA}
 ORDER = {c: order for c, _, order in CRITERIA}
 TEXTS = {"clones": {"parents": "PARENTS ONLY", "clones": "CLONES ONLY"},
-         "played": {"favourites": "FAVOURITES", "played": "PLAYED", "never": "NEVER PLAYED"},
+         "played": {"favourites": "FAVOURITES", "most": "MOST PLAYED", "played": "PLAYED", "never": "NEVER PLAYED"},
          "kind": {k: name for k, name, _ in fedata.KINDS}}
 
 
@@ -90,10 +92,9 @@ def values_of(criterion, game):
     if criterion == "kind":
         return (game["_system"].get("kind") or fedata.system_kind(game["_system"]),)
     if criterion == "genre":
-        return tuple(filter(None, (genre_of(game),)))
-    if criterion == "category":
-        text = (game.get("Category") or "").strip()
-        return (text,) if " / " in text else ()
+        # O genero e o genero / subgenero, numa linha so (como a decada e o ano).
+        top, text = genre_of(game), (game.get("Category") or "").strip()
+        return ((top, text) if " / " in text else (top,)) if top else ()
     if criterion == "maker":
         return makers(game.get("Manufacturer"))
     if criterion == "year":
@@ -129,6 +130,10 @@ def values_of(criterion, game):
     return ()
 
 
+def play_time(game):
+    return fedata.number(game.get("PlayedTime")) or fedata.number(game.get("PlayedCount"))
+
+
 def game_id(game):
     return "%s:%s" % (game["_system"]["key"], game["Name"])
 
@@ -138,8 +143,15 @@ def game_id(game):
 def clean(state):
     """Um estado certo a partir de qualquer coisa (o frontend.json, um tema)."""
     state = state if isinstance(state, dict) else {}
-    crit = state.get("crit") if isinstance(state.get("crit"), dict) else {}
-    return {"saved": state["saved"] if isinstance(state.get("saved"), str) and state["saved"] else None,
+    crit = dict(state["crit"]) if isinstance(state.get("crit"), dict) else {}
+    # (de antes: a CATEGORY virou o subgenero do GENRE, e o filtro do Setup
+    # deixou de ser uma linha: Favourites e Most Played vao para o PLAYED)
+    if crit.get("category") and not crit.get("genre"):
+        crit["genre"] = crit["category"]
+    saved = str(state.get("saved") or "").lower()
+    if saved in ("favourites", "most played") and not crit.get("played"):
+        crit["played"] = "favourites" if saved == "favourites" else "most"
+    return {"saved": None,
             "q": state["q"][:60] if isinstance(state.get("q"), str) else "",
             "crit": {c: v for c, v in crit.items() if c in LABELS and isinstance(v, str) and v},
             "similar": state["similar"] if isinstance(state.get("similar"), str) and state["similar"] else None}
@@ -147,8 +159,7 @@ def clean(state):
 
 def join(saved, control, rest):
     """O estado a partir das tres partes do frontend.json."""
-    state = clean(rest)
-    state["saved"] = saved if isinstance(saved, str) and saved else None
+    state = clean(dict(rest or {}, saved=saved) if isinstance(rest, dict) else {"saved": saved})
     state["crit"].pop("control", None)
     if isinstance(control, str) and control:
         state["crit"]["control"] = control
@@ -192,6 +203,12 @@ class Index:
         col = self.columns.get(criterion)
         if col is None:
             col = self.columns[criterion] = [values_of(criterion, g) for g in self.games]
+            if criterion == "played":
+                # MOST PLAYED: os MOST_PLAYED jogados ha mais tempo nesta lista.
+                ranked = sorted((i for i, g in enumerate(self.games) if play_time(g) > 0),
+                                key=lambda i: -play_time(self.games[i]))[:MOST_PLAYED]
+                for i in ranked:
+                    col[i] += ("most",)
         return col
 
     def base(self, saved):
@@ -250,8 +267,11 @@ class Index:
 
     def apply(self, state):
         """Os jogos do estado. Com semelhantes: os SIMILAR_MAX mais parecidos,
-        o mais parecido antes, cada um com os clones dele."""
+        o mais parecido antes, cada um com os clones dele. No MOST PLAYED, o
+        mais jogado antes."""
         found = self.passing(state)
+        if state["crit"].get("played") == "most" and "played" in self.criteria:
+            found = sorted(found, key=lambda i: -play_time(self.games[i]))
         if state["similar"] and self.seed(state["similar"]) is not None:
             points = self.scored(state["similar"])
             best = sorted((i for i in found if i in points),
@@ -315,15 +335,6 @@ class Index:
         """[(valor, quantos jogos)]: contados com os outros criterios valendo,
         entao nenhum leva a uma lista vazia (o em uso fica, mesmo com zero).
         Um clone com o pai no mesmo valor nao conta, como no total do menu."""
-        if criterion == "saved":
-            rest = set(self.like(self.passing(state, ("saved",)), state))
-            out = []
-            for name, flt in self.filters.items():
-                kept = {i for i in self.base(name) if i in rest} if flt is not self.default else ()
-                n = sum(1 for i in kept if not any(p in kept for p in self.parents(i)))
-                if n or name == state["saved"]:
-                    out.append((name, n))
-            return out
         # (o tipo de sistema troca o sistema junto: set_value)
         count, col = {}, self.column(criterion)
         found = self.like(self.passing(state, (criterion, "system") if criterion == "kind" else (criterion,)), state)
@@ -336,7 +347,12 @@ class Index:
         if state["crit"].get(criterion):
             count.setdefault(state["crit"][criterion], 0)
         order = ORDER[criterion]
-        if order == "count":
+        if order == "genre":
+            # o genero, com mais jogos antes, e logo abaixo os subgeneros dele
+            def key(v):
+                top, _, rest = v.partition(" / ")
+                return (-count.get(top, 0), top.lower(), bool(rest), -count[v], v.lower())
+        elif order == "count":
             key = lambda v: (-count[v], v.lower())
         elif order == "value":
             # (a decada antes dos anos dela: "1990s", "1990", "1991"...)
@@ -346,9 +362,6 @@ class Index:
         return [(v, count[v]) for v in sorted(count, key=key)]
 
     def set_value(self, state, criterion, value):
-        if criterion == "saved":
-            state["saved"] = value
-            return
         if value is None:
             state["crit"].pop(criterion, None)
         else:
@@ -368,8 +381,6 @@ class Index:
                 out.append(("similar", "LIKE " + fedata.short_title(seed).upper()))
         if state["q"].strip():
             out.append(("q", "'%s'" % state["q"].strip().upper()))
-        if state["saved"] in self.filters and self.filters[state["saved"]] is not self.default:
-            out.append(("saved", state["saved"].replace("\u00a9", "(C)").upper()))
         out.extend((c, self.text(c, state["crit"][c])) for c in self.criteria if state["crit"].get(c))
         return out
 
@@ -395,6 +406,13 @@ def similarity(a, b):
     if players[0] and players[0] == players[1]:
         points += SIMILAR_PLAYERS
     return points
+
+
+def value_label(index, criterion, value):
+    """Um valor na lista do menu: o subgenero recuado debaixo do genero."""
+    if criterion == "genre" and " / " in value:
+        return "  " + value.partition(" / ")[2].upper()
+    return index.text(criterion, value)
 
 
 # ── O menu ─────────────────────────────────────────────────────────
@@ -427,7 +445,7 @@ class Menu:
 
     def refresh(self):
         self.chips = self.index.chips(self.state)
-        self.lines = (["q", "saved"] + self.index.rows(self.state)
+        self.lines = (["q"] + self.index.rows(self.state)
                       + (["similar"] if self.seed is not None else []) + ["clear"])
         games = self.index.apply(self.state)
         tree = fedata.tree(games)
@@ -480,7 +498,7 @@ class Menu:
         return None
 
     def drop(self, what):
-        if what in ("saved", "similar"):
+        if what == "similar":
             self.state[what] = None
         elif what == "q":
             self.state["q"] = ""
@@ -493,7 +511,7 @@ class Menu:
 
     def load_values(self, criterion):
         self.vals = [(None, None)] + self.index.values(self.state, criterion)
-        now = self.state["saved"] if criterion == "saved" else self.state["crit"].get(criterion)
+        now = self.state["crit"].get(criterion)
         self.vsel = next((i for i, (v, _) in enumerate(self.vals) if v == now), 0)
 
     def act_values(self, a):
@@ -551,8 +569,6 @@ class Menu:
         """(o rotulo, o valor em uso)"""
         if line == "q":
             return "SEARCH", self.state["q"].strip().upper()
-        if line == "saved":
-            return "SAVED", next((t for c, t in self.chips if c == "saved"), "")
         if line == "similar":
             return "SIMILAR TO", fedata.short_title(self.seed).upper()
         if line == "clear":
@@ -579,10 +595,9 @@ class Menu:
             if self.level == "rows" and line not in (None, "q", "similar", "clear"):
                 self.load_values(line)
         if self.level == "values" or (self.wide and line not in (None, "q", "similar", "clear")):
-            now = self.state["saved"] if line == "saved" else self.state["crit"].get(line)
+            now = self.state["crit"].get(line)
             first = max(0, self.vsel - WINDOW)
             out.update(title=rows[self.sel]["label"], vsel=self.vsel, first=first, total=len(self.vals),
-                       values=[{"label": "ANY" if v is None else v.replace("\u00a9", "(C)").upper() if line == "saved"
-                                else self.index.text(line, v), "count": n, "on": v == now}
+                       values=[{"label": "ANY" if v is None else value_label(self.index, line, v), "count": n, "on": v == now}
                                for v, n in self.vals[first:self.vsel + WINDOW + 1]])
         return out

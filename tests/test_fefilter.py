@@ -95,7 +95,7 @@ class FilterLogicTests(unittest.TestCase):
         ix = index()
         out = ix.apply(state(q='street', crit={'genre': 'Fighter', 'system': 'mame', 'year': '1993'}))
         self.assertEqual(names(out), ['ssf2', 'ssf2u'])
-        out = ix.apply(state(saved='Capcom \u00a9', crit={'rotation': 'Vertical'}))
+        out = ix.apply(state(crit={'maker': 'Capcom', 'rotation': 'Vertical'}))
         self.assertEqual(names(out), ['1944'])
         self.assertEqual(names(ix.apply(state(crit={'maker': 'Eighting'}))), ['1944'])
         self.assertEqual(names(ix.apply(state(crit={'maker': 'Namco'}))), ['pacman'])
@@ -105,7 +105,7 @@ class FilterLogicTests(unittest.TestCase):
     def test_every_value_offered_has_games(self):
         ix = index()
         st = state(q='fighter', crit={'system': 'mame'})
-        for criterion in ['saved'] + ix.rows(st):
+        for criterion in ix.rows(st):
             for value, count in ix.values(st, criterion):
                 trial = fefilter.clean(json.loads(json.dumps(st)))
                 ix.set_value(trial, criterion, value)
@@ -166,10 +166,41 @@ class FilterLogicTests(unittest.TestCase):
         b = game('b', 'Quiz Time', '1991', 'Capcom', 'Quiz / Japan')
         self.assertLess(fefilter.similarity(a, b), fefilter.mmdata.SIMILAR_MIN)
 
+    def test_genre_and_subgenre_are_one_row(self):
+        ix = index()
+        self.assertNotIn('category', ix.rows(state()))
+        values = [v for v, _ in ix.values(state(), 'genre')]
+        at = values.index('Fighter')
+        self.assertEqual(values[at:at + 2], ['Fighter', 'Fighter / Versus'])     # o subgenero logo abaixo
+        self.assertEqual(names(ix.apply(state(crit={'genre': 'Fighter / Versus'}))),
+                         ['sf2', 'sf2ua', 'sf2ce', 'ssf2', 'ssf2u', 'dstlk', 'vf2'])
+        self.assertEqual(len(ix.apply(state(crit={'genre': 'Fighter'}))), 8)
+        m = fefilter.Menu(ix, state(), None)
+        m.sel = m.lines.index('genre')
+        m.act('b1')
+        labels = [v['label'] for v in m.view()['values']]
+        self.assertIn('  VERSUS', labels)
+        self.assertEqual(ix.text('genre', 'Fighter / Versus'), 'FIGHTER / VERSUS')
+
+    def test_most_played_is_a_played_value_in_order(self):
+        games = library()
+        for g, t in zip(games, (50, 0, 900, 30)):
+            g['PlayedTime'] = str(t)
+        ix = index('all', games)
+        self.assertEqual(names(ix.apply(state(crit={'played': 'most'}))), ['sf2ce', 'sf2', 'ssf2'])
+        self.assertIn(('most', 3), ix.values(state(), 'played'))
+
+    def test_the_setup_filters_of_before_become_rows(self):
+        self.assertEqual(state(saved='Favourites'), state(crit={'played': 'favourites'}))
+        self.assertEqual(state(saved='Most Played'), state(crit={'played': 'most'}))
+        self.assertEqual(state(saved='Capcom \u00a9'), state())
+        self.assertEqual(state(crit={'category': 'Fighter / 2D'}), state(crit={'genre': 'Fighter / 2D'}))
+        self.assertEqual(fefilter.join('Favourites', None, None), state(crit={'played': 'favourites'}))
+
     def test_the_config_keeps_its_old_keys(self):
-        st = state(saved='Favourites', q='x', crit={'control': 'Trackball', 'genre': 'Maze'}, similar='mame:sf2')
+        st = state(q='x', crit={'control': 'Trackball', 'genre': 'Maze'}, similar='mame:sf2')
         parts = fefilter.split(st)
-        self.assertEqual(parts, ('Favourites', 'Trackball', {'q': 'x', 'similar': 'mame:sf2', 'crit': {'genre': 'Maze'}}))
+        self.assertEqual(parts, (None, 'Trackball', {'q': 'x', 'similar': 'mame:sf2', 'crit': {'genre': 'Maze'}}))
         self.assertEqual(fefilter.join(*parts), st)
         self.assertEqual(fefilter.split(state()), (None, None, None))
         for bad in (None, 3, [], {'q': 4, 'crit': ['x'], 'similar': {}}, {'crit': {'genre': 5, 'other': 'x'}}):
@@ -218,7 +249,7 @@ class FilterMenuTests(unittest.TestCase):
         self.assertNotIn('games', self.menu().view())
 
     def test_clear_all(self):
-        m = self.menu(state(q='x', saved='Favourites', similar='mame:sf2', crit={'genre': 'Maze'}))
+        m = self.menu(state(q='x', similar='mame:sf2', crit={'genre': 'Maze', 'played': 'favourites'}))
         m.sel = m.lines.index('clear')
         self.assertEqual(m.act('b1'), 'changed')
         self.assertEqual(m.state, state())
@@ -239,7 +270,7 @@ def random_library(rnd, n):
                  Buttons=rnd.choice(['0', '1', '6', '']), Control=rnd.choice(controls), Rotation=rnd.choice(['0', '90', '270', '']),
                  Status=rnd.choice(['good', 'imperfect', 'preliminary', 'other']), Series=rnd.choice(['', '', 'Metal Slug', 'Zelda']),
                  Region=rnd.choice(['', 'USA', 'Japan, Europe']), Language=rnd.choice(['', 'En', 'En,Ja']),
-                 Favourite=rnd.choice(['', '', '1']), PlayedCount=rnd.choice(['', '0', '4', '12']))
+                 Favourite=rnd.choice(['', '', '1']), PlayedCount=rnd.choice(['', '0', '4', '12']), PlayedTime=rnd.choice(['', '0', '60', '600', '3600']))
         if i and rnd.random() < .25:
             g['CloneOf'] = 'set%d' % rnd.randrange(n)
             g['_system'] = MAME
@@ -278,7 +309,7 @@ class FilterParityTests(unittest.TestCase):
         for n in range(40):
             games = library() if n % 8 == 0 else random_library(rnd, 60)
             cases.append({'games': games, 'filters': copy.deepcopy(FILTERS), 'group': rnd.choice(['all', 'arcade', None]),
-                          'state': rnd.choice([{}, {'saved': 'Nineties', 'crit': {'genre': 'Fighter', 'control': 'Handle'}},
+                          'state': rnd.choice([{}, {'saved': 'Most Played', 'crit': {'genre': 'Fighter / 2D', 'control': 'Handle', 'category': 'x'}},
                                                {'similar': fefilter.game_id(games[3]), 'q': 's'}]),
                           'seed': rnd.randrange(len(games)), 'wide': rnd.random() < .5, 'keys': rnd.choices(keys, k=50)})
         done = subprocess.run(['node', '-e', NODE, '--', str(GUI / 'sdk/gamefilter.js')], input=json.dumps(cases),

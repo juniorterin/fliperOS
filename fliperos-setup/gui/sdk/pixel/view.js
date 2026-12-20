@@ -1005,7 +1005,9 @@
   function draw_list(fe, ui, now) {
     part(fe, ui, "title", 0, s => frame(fe, s));
     let [[lx, lw, y0, rows], [px, py, pw, sh]] = list_geom();
-    const side = filter_side(fe);
+    let side = filter_side(fe);
+    const swap = side_swap(fe, now);
+    if (swap !== null) side = swap >= 0.5;          // (the list narrows halfway through the swap)
     if (side && !T.VERTICAL) lw -= FILTER_PW - LIST_PW;
     // The games other cabinets play (at the top) and the rest: a gap of sep
     // pixels with the line in the middle; one row less in the list to fit.
@@ -1033,12 +1035,45 @@
       else if (T.VERTICAL) tiny.text(s, count, T.LINE, lx + lw - tiny.width(count), y0 + rows * 14 + 2 + sep + grown);
       else W.text(s, count, T.LINE, lx + lw, y0 + rows * 14 + 1 + sep + grown, true);
     });
-    if (side) {
-      draw_filter_side(fe, ui, T.VERTICAL ? [SX(), 34, SW() - 2, 122] : [SX() + SW() - FILTER_PW, 34, FILTER_PW - 2, HH() - 44], now);
+    const panel = T.VERTICAL ? [SX(), 34, SW() - 2, 122] : [SX() + SW() - FILTER_PW, 34, FILTER_PW - 2, HH() - 44];
+    if (swap !== null) {
+      // Buttons 5 and 2: the filter comes in from the right pushing the card
+      // out (and the other way when it closes), each on its own layer.
+      const far = WW() - panel[0] + 4, off = Math.floor(ease_out(swap) * far + 0.5);
+      let layer = new Surface(ui.w, ui.h);
+      layer.clip = ui.clip ? ui.clip.slice() : null;
+      draw_list_card(fe, layer, now, px, py, pw, sh);
+      ui.blit(layer, [off, 0]);
+      layer = new Surface(ui.w, ui.h);
+      layer.clip = ui.clip ? ui.clip.slice() : null;
+      const keep = fe.ov;
+      fe.ov = fe.side_swap[2] || keep;      // (closing: the filter as it was)
+      draw_filter_side(fe, layer, panel, now);
+      fe.ov = keep;
+      ui.blit(layer, [far - off, 0]);
       return;
     }
+    if (side) { draw_filter_side(fe, ui, panel, now); return; }
+    draw_list_card(fe, ui, now, px, py, pw, sh);
+  }
+
+  const SWAP_T = 0.3;     // the card and the filter swapping places in list mode
+
+  // Where the swap of the card for the filter is: from 0 (the card) to 1 (the
+  // filter), or null when still. fe.side_swap = [start, opening, the filter's
+  // screen when closing].
+  function side_swap(fe, now) {
+    const swap = fe.side_swap;
+    if (!swap || fe.shot || fe.mode !== "list" || (fe.overlay !== null && fe.overlay !== undefined && fe.overlay !== "filter")) return null;
+    const p = (fe.abs_now - swap[0]) / SWAP_T;     // (the real clock, as the start's)
+    if (!(p >= 0 && p < 1) || (!swap[1] && !swap[2])) return null;
+    return swap[1] ? p : 1 - p;
+  }
+  V.side_swap = side_swap;
+
+  function draw_list_card(fe, ui, now, px, py, pw, sh) {
     const game = fe.game();
-    y0 = py;
+    let y0 = py;
     part(fe, ui, "picture", 0, s => {
       W.block(s, [px, y0, pw, sh], T.BG_DEEP, T.PURPLE);
       if (!game) {
