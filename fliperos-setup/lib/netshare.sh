@@ -299,7 +299,10 @@ netshare_new_name() {
 
 # netshare_write_units ORIGEM MONTAGEM OPCOES USUARIO grava o .mount e o
 # .automount da pasta. O automount entra no remote-fs.target (o boot nao
-# espera a rede por ele) e nao desmonta por ficar parada.
+# espera a rede por ele) e nao desmonta por ficar parada. Sem limite de
+# tentativas (StartLimitIntervalSec=0): num boot antes da rede, cinco acessos
+# seguidos falhavam na hora, o systemd desistia do automount
+# (mount-start-limit-hit) e a pasta so voltava no boot seguinte.
 netshare_write_units() {
   local src=$1 where=$2 opts=$3 user=$4 base
   base=$NETSHARE_UNITS/$(netshare_escape "$where")
@@ -307,12 +310,32 @@ netshare_write_units() {
   printf '%s\n' "# fliperos-netshare" "# user=$user" \
     "# Setup > Games > Folders > External storage > Network folder (fliperos-setup --netshare)." \
     "[Unit]" "Description=FliperOS network folder $src" "Wants=network-online.target" \
-    "After=network-online.target" "" "[Mount]" "What=$src" "Where=$where" "Type=cifs" "Options=$opts" \
+    "After=network-online.target" "StartLimitIntervalSec=0" "" "[Mount]" "What=$src" "Where=$where" "Type=cifs" "Options=$opts" \
     "TimeoutSec=$NETSHARE_TIMEOUT" > "$base.mount" || return 1
   printf '%s\n' "# fliperos-netshare" "[Unit]" "Description=FliperOS network folder $src (mounted on first use)" "" \
     "[Automount]" "Where=$where" "TimeoutIdleSec=0" "" "[Install]" "WantedBy=remote-fs.target" \
     > "$base.automount" || return 1
   chmod 644 "$base.mount" "$base.automount"
+}
+
+# netshare_units_upgrade (tools/cabinet-update.sh): as pastas guardadas antes do
+# StartLimitIntervalSec=0 o ganham, e um automount que o systemd largou volta.
+# Uma pasta montada continua montada.
+netshare_units_upgrade() {
+  local unit auto changed=0
+  while IFS= read -r unit; do
+    grep -q '^StartLimitIntervalSec=' "$unit" && continue
+    sed -i 's/^\[Unit\]$/&\nStartLimitIntervalSec=0/' "$unit" && changed=1
+  done < <(netshare_units)
+  ((changed == 0)) || systemctl daemon-reload 2>> "$FLIPEROS_LOG"
+  while IFS= read -r unit; do
+    auto=${unit##*/}
+    auto=${auto%.mount}.automount
+    systemctl is-failed --quiet "$auto" || continue
+    systemctl reset-failed "${unit##*/}" "$auto" 2>> "$FLIPEROS_LOG"
+    systemctl start "$auto" 2>> "$FLIPEROS_LOG"
+  done < <(netshare_units)
+  return 0
 }
 
 # netshare_add SERVIDOR PASTA USUARIO SENHA guarda a pasta e a monta em

@@ -1091,8 +1091,10 @@ EOF
   # O mesmo com a BIOS: ~/bios e o system_directory do RetroArch.
   for dir in roms bios; do
     old="$root/opt/fliperos/$dir"
-    mkdir -p "$home/$dir"
-    if [[ -d $old && ! -L $old ]]; then
+    # Um link para um disco ou uma pasta da rede que nao responde agora (o NAS
+    # desligado): o mkdir dizia "File exists" e o update parava. Fica como esta.
+    [[ -L $home/$dir ]] || mkdir -p "$home/$dir"
+    if [[ -d $old && ! -L $old && -d $home/$dir ]]; then
       roms_merge "$old" "$home/$dir"
     fi
     if [[ ! -e $old && ! -L $old ]]; then

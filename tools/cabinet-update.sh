@@ -544,6 +544,8 @@ echo "== Scraper artwork in ~/media"
     # shellcheck source=/dev/null
     . "$f"
   done
+  # As pastas da rede guardadas: o automount que nao desiste num boot sem rede.
+  netshare_units_upgrade
   # A de antes (~/.mame/scraped, ~/.attract/scraped, <pasta>/media) vai para
   # ~/media, e o frontend padrao passa a ler de la.
   scraper_media_migrate

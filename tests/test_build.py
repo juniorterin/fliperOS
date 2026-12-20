@@ -2147,6 +2147,24 @@ class RomFoldersTests(unittest.TestCase):
                 rootfs()
                 self.assertIn('rend.TextureFiltering = 0\n', emu.read_text())
 
+    def test_a_home_folder_on_a_nas_that_is_off_does_not_stop_the_update(self):
+        # 2026-12-20: com ~/bios num NAS desligado, o mkdir dizia "File exists" e o update parava.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for d in ('home/fliperos', 'opt/fliperos/bios', 'etc/modprobe.d', 'etc/sudoers.d', 'etc/profile.d',
+                      'etc/systemd/system'):
+                (root / d).mkdir(parents=True)
+            (root / 'etc/passwd').write_text('fliperos:x:1000:1000::/home/fliperos:/bin/bash\n')
+            (root / 'opt/fliperos/bios/scph5501.bin').write_text('bios')
+            for d in ('roms', 'bios'):
+                (root / 'home/fliperos' / d).symlink_to('/media/fliperos/nas-off/' + d)
+            done = subprocess.run(['bash', str(ROOT / 'fliperos-rootfs.sh'), str(root)], capture_output=True, text=True,
+                                  timeout=120)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(os.readlink(root / 'home/fliperos/bios'), '/media/fliperos/nas-off/bios')
+            self.assertEqual((root / 'opt/fliperos/bios/scph5501.bin').read_text(), 'bios')
+            self.assertEqual(os.readlink(root / 'opt/fliperos/roms'), '/home/fliperos/roms')
+
     def test_old_roms_move_to_home(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -10351,6 +10369,26 @@ class FrontendDataTests(unittest.TestCase):
                     self.assertEqual(lib.changed(), [])
             finally:
                 web.player_home = old
+
+    def test_a_network_folder_that_answers_again_refreshes_the_lists(self):
+        # 2026-12-20: num boot antes da rede os consoles do NAS saiam da lista e so reabrir o frontend os trazia.
+        web = self.fd.web
+        online = [False]
+        with tempfile.TemporaryDirectory() as tmp:
+            old = web.player_home, web.netshare_mounts, web.netshare_offline
+            web.player_home = lambda: tmp
+            web.netshare_mounts = lambda: [('/media/fliperos/nas', '192.0.2.7')]
+            web.netshare_offline = lambda path: not online[0]
+            try:
+                lib = self.fd.Library.__new__(self.fd.Library)
+                lib.systems, lib.subs = [], []
+                lib.stamps = lib.folder_stamps()
+                self.assertEqual(lib.changed(), [])
+                online[0] = True
+                self.assertEqual(lib.changed(), ['net:/media/fliperos/nas'])
+                self.assertEqual(lib.changed(), [])
+            finally:
+                web.player_home, web.netshare_mounts, web.netshare_offline = old
 
     def test_games_copied_into_a_subfolder_refresh_the_lists(self):
         # O FBNeo standalone tem os sets em ~/roms/fbneo/arcade e os consoles em nes/, megadrive/...: copiar

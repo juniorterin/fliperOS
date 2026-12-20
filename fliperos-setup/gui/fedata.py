@@ -849,6 +849,10 @@ class Library:
 
     def folder_stamps(self):
         out = {}
+        # Uma pasta da rede que responde (ou deixou de responder): os sistemas
+        # dela nao estao na lista de um boot antes da rede, e voltam sozinhos.
+        for where, _ in web.netshare_mounts():
+            out["net:" + where] = not web.netshare_offline(where)
         for s in self.systems:
             try:
                 out[s["key"]] = os.stat(s["folder"]).st_mtime

@@ -13766,6 +13766,23 @@ class NetShareSavedTests(Base):
         self.assertEqual(len(found), 1, found)
         return found[0]
 
+    def test_folders_saved_before_get_the_automount_that_does_not_give_up(self):
+        # 2026-12-20: num boot antes da rede o automount caia (mount-start-limit-hit)
+        # e os consoles do NAS sumiam ate o boot seguinte.
+        self.units.mkdir()
+        old = "# fliperos-netshare\n# user=ana\n[Unit]\nDescription=x\n\n[Mount]\nWhat=//nas/roms\nWhere=/media/x\n"
+        (self.units / "media-x.mount").write_text(old)
+        (self.units / "other.mount").write_text("[Unit]\n[Mount]\nWhat=//nas/y\nWhere=/y\n")
+        self.env.out("netshare_units_upgrade; netshare_units_upgrade", self.vars)
+        self.assertEqual((self.units / "media-x.mount").read_text(),
+                         old.replace("[Unit]\n", "[Unit]\nStartLimitIntervalSec=0\n"))
+        self.assertNotIn("StartLimit", (self.units / "other.mount").read_text())
+        calls = self.calls.read_text()
+        self.assertEqual(calls.count("systemctl daemon-reload\n"), 1)
+        self.assertIn("systemctl start media-x.automount\n", calls)
+        self.assertNotIn("other", calls)
+        self.assertIn("  netshare_units_upgrade\n", (ROOT / "tools/cabinet-update.sh").read_text())
+
     def test_a_saved_folder_is_two_units_that_mount_it(self):
         r = self.add("192.168.1.10", "romsets", "ana")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -13778,6 +13795,8 @@ class NetShareSavedTests(Base):
                      "Options=rw,uid=0,gid=0,file_mode=0664,dir_mode=0775,actimeo=60,iocharset=utf8,credentials=%s" % cred,
                      "After=network-online.target"):
             self.assertIn(line + "\n", mount)
+        # Um boot antes da rede nao pode fazer o systemd largar o automount.
+        self.assertIn("StartLimitIntervalSec=0\n", mount.split("[Mount]")[0])
         auto = self.unit("automount").read_text()
         self.assertIn("Where=%s\n" % where, auto)
         self.assertIn("WantedBy=remote-fs.target\n", auto)
