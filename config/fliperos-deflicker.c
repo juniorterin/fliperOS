@@ -499,8 +499,8 @@ static int interlaced(void)
 /* O arquivo do config/fliperos-osd: o cabecalho e os pixels RGBA de cima para
  * baixo. seq impar: o desenho esta sendo gravado. */
 #define OSD_MAGIC 0x44534f46u /* "FOSD" */
-#define OSD_W 320
-#define OSD_H 240
+#define OSD_W 640
+#define OSD_H 480
 struct osd_file {
     uint32_t magic, seq, visible, width, height;
     unsigned char pixels[];
@@ -833,7 +833,7 @@ static const char *frag_body =
     "    OUT = vec4(clamp(m * c.rgb, 0.0, 1.0), c.a);\n"
     "}\n";
 
-/* A OSD: a imagem de 320x240 esticada no quadro (cada pixel dela vira 2x1 em
+/* A OSD: a imagem de 640x480 no quadro, pelo pixel mais perto (2x1 dela em
  * 640x240, 2x2 em 640x480), com a transparencia. O OpenGL conta de baixo. */
 static const char *osd_frag_body =
     "void main() {\n"

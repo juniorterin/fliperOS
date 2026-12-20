@@ -135,8 +135,8 @@ run scanlines-240 255 255 FLIPEROS_VK_FPS=1 VKFPS_TEST_SOLID=1 FLIPEROS_CONF=$b/
 # em cima, o verde; embaixo, as listras como estavam.
 python3 -c "
 import struct, sys
-rows = bytes((0, 255, 0, 255)) * 320 * 120 + bytes(4) * 320 * 120
-open('$b/osd', 'wb').write(struct.pack('<5I', 0x44534f46, 2, 1, 320, 240) + rows)"
+rows = bytes((0, 255, 0, 255)) * 640 * 240 + bytes(4) * 640 * 240
+open('$b/osd', 'wb').write(struct.pack('<5I', 0x44534f46, 2, 1, 640, 480) + rows)"
 run osd 255 0 FLIPEROS_VK_FPS=1 FLIPEROS_OSD_FILE=$b/osd VKFPS_TEST_OSD=1
 run osd-medium 127 127 FLIPEROS_VK_FPS=1 FLIPEROS_OSD_FILE=$b/osd VKFPS_TEST_OSD=1 FLIPEROS_DEFLICKER_FORCE=1
 # Com o aviso de fechar, nada e desenhado.

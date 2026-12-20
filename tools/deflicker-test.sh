@@ -56,8 +56,8 @@ run $pre FLIPEROS_DEFLICKER_APP=flycast FLIPEROS_DEFLICKER_FILE=$b/level $b/defl
 # o filtro, misturadas. O estado do programa volta (scissor-kept: 1).
 python3 -c "
 import struct
-rows = bytes((0, 255, 0, 255)) * 320 * 120 + bytes(4) * 320 * 120
-open('$b/osd', 'wb').write(struct.pack('<5I', 0x44534f46, 2, 1, 320, 240) + rows)"
+rows = bytes((0, 255, 0, 255)) * 640 * 240 + bytes(4) * 640 * 240
+open('$b/osd', 'wb').write(struct.pack('<5I', 0x44534f46, 2, 1, 640, 480) + rows)"
 for mode in "link compat" "link core" egl; do
   # shellcheck disable=SC2086 # o modo e o contexto, uma palavra cada
   run LD_PRELOAD=$b/libfliperos-deflicker.so FLIPEROS_OSD_FILE=$b/osd $b/deflicker_test $mode

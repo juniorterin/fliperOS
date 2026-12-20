@@ -12,7 +12,7 @@ juntos por osd_hold segundos; osd_key=, os codigos do evdev das teclas) e lido
 pelo fliperos-buttons hotkey, junto com o jogo. O desenho sai por um arquivo em
 /run/fliperos-osd/screen, que as camadas das trocas de quadro poem na tela
 (config/fliperos-deflicker.c no OpenGL, config/fliperos-vkfps.c no Vulkan): uma
-imagem de 320x240, como a tela logica da interface grafica. Por isso a OSD so
+imagem de 640x480, com o desenho no tamanho do quadro do jogo. Por isso a OSD so
 abre com uma dessas camadas gravando o FPS (/run/user/*/fliperos-fps): no desktop
 ou num programa que elas nao alcancam, nada abre e os controles ficam com ele.
 
@@ -239,7 +239,9 @@ NOT_PROFILED = ("volume",)
 # impar: gravando.
 MAGIC = 0x44534F46
 HEADER = struct.Struct("<5I")
-WIDTH, HEIGHT = 320, 240
+WIDTH, HEIGHT = 640, 480
+# O maior desenho (Painter.drawing_size): a letra do menu e a de uma tela de 320x240.
+DRAW_MOST = (400, 300)
 FILE_SIZE = HEADER.size + WIDTH * HEIGHT * 4
 
 EV_KEY, EV_ABS = 0x01, 0x03
@@ -2160,11 +2162,11 @@ class Painter:
         surface.blit(self.font.render(text, False, color), (x, y))
 
     # ── O tamanho do quadro do jogo ──
-    # A camada estica a imagem de 320x240 no quadro do jogo pegando o pixel mais
-    # perto. Num quadro menor (os 224 linhas do arcade, os 256 de largura de um
-    # console) ela pularia linhas e colunas, e a letra se desfazia. Entao o
-    # desenho e feito no tamanho do quadro (ate 320x240) e espalhado na imagem
-    # exatamente nas linhas e colunas que a camada le: todo pixel chega a tela.
+    # A camada le, para cada pixel do quadro do jogo, o pixel mais perto da imagem
+    # de WIDTH x HEIGHT. O desenho tem o tamanho do quadro (384x224, 256x224...) ou,
+    # num quadro grande, uma fracao inteira dele (640x480 e 2560x240: 320x240), e
+    # vai para as linhas e colunas que a camada le: cada pixel dele ocupa sempre o
+    # mesmo numero de pixels da tela, e a letra sai inteira em qualquer resolucao.
     size = None     # (largura, altura) logicos do desenho; None: a tela
     # O jogo roda com o 16:9 crop: o tubo mostra so o meio (CROP_VISIBLE) da
     # imagem, entao o desenho vai so nesse meio (o servico poe antes de desenhar).
@@ -2185,37 +2187,51 @@ class Painter:
         return max(1, mode["h"][0]), max(1, mode["v"][0])
 
     @staticmethod
-    def sources(frame, size):
-        """Para cada pixel da imagem (size), o do desenho (frame menor que
-        size) que a camada vai mostrar: a camada le o pixel
-        floor((i + 0.5) * size / frame) da imagem para o pixel i do quadro."""
+    def step(pixels, most):
+        """Quantos pixels do quadro cada pixel do desenho ocupa: o menor inteiro
+        que deixa o desenho em ate most, de preferencia um que divide o quadro."""
+        k = max(1, -(-pixels // most))
+        return next((d for d in range(k, k + 4) if pixels % d == 0), k)
+
+    @classmethod
+    def drawing_size(cls, frame):
+        """O tamanho do desenho (deitado) para o quadro do jogo."""
+        return tuple(max(1, n // cls.step(n, most)) for n, most in zip(frame, DRAW_MOST))
+
+    @staticmethod
+    def sources(frame, size, start=0, step=1, count=None):
+        """Para cada pixel da imagem (size), o do desenho que a camada vai
+        mostrar, ou None fora dele: a camada le o pixel floor((i + 0.5) * size /
+        frame) da imagem para o pixel i do quadro, e o desenho (count pixels)
+        comeca no pixel start do quadro, step pixels do quadro para cada um."""
+        count = frame if count is None else count
         out = [None] * size
-        for i in range(frame):
-            out[min(size - 1, int((i + 0.5) * size / frame))] = i
+        for i in range(start, min(frame, start + count * step)):
+            at = min(size - 1, int((i + 0.5) * size / frame))
+            if out[at] is None:
+                out[at] = (i - start) // step
+        # Os que a camada nao le: o pixel do quadro que cai ali (em 320 e 240 ela le
+        # na divisa de dois pixels da imagem, e o arredondamento pode ir para os dois).
         for k in range(size):
-            if out[k] is None:
-                out[k] = min(frame - 1, int(k * frame / size))
+            at = (k * frame // size - start) // step
+            if out[k] is None and 0 <= at < count:
+                out[k] = at
         return out
 
     def fit(self, draw, mode):
         """O desenho (draw(), na tela logica) pronto para a camada: no tamanho
-        do quadro do jogo quando ele e menor que a imagem, espalhado nela."""
+        do quadro do jogo (drawing_size), posto na imagem onde ela o le."""
         pg, t = self.pg, self.theme
         fw, fh = self.frame_size(mode)
-        w, h = min(WIDTH, fw), min(HEIGHT, fh)
-        # O desenho cabe na parte da imagem que o tubo mostra (span colunas a
-        # partir de left, vspan linhas a partir de top), com o quadro reduzido na
-        # mesma proporcao: com o 16:9 crop (so deitado), os 3/4 do meio; com o
-        # aviso do programa (visible), a faixa dele.
+        kx, ky = self.step(fw, DRAW_MOST[0]), self.step(fh, DRAW_MOST[1])
+        # O desenho cabe na parte do quadro que o tubo mostra: com o 16:9 crop
+        # (so deitado), os 3/4 do meio; com o aviso do programa (visible), a
+        # faixa dele.
         x0, y0, x1, y1 = self.visible or (0.0, 0.0, 1.0, 1.0)
         if self.crop and not t.VERTICAL:
             x0, x1 = max(x0, (1 - CROP_VISIBLE) / 2), min(x1, (1 + CROP_VISIBLE) / 2)
-        left, span = round(WIDTH * x0), max(1, round(WIDTH * (x1 - x0)))
-        top, vspan = round(HEIGHT * y0), max(1, round(HEIGHT * (y1 - y0)))
-        w, h = max(1, round(w * span / WIDTH)), max(1, round(h * vspan / HEIGHT))
-        if (w, h) == (WIDTH, HEIGHT):
-            self.size = None
-            return t.upright(draw())
+        left, top = round(fw * x0), round(fh * y0)
+        w, h = max(1, (round(fw * x1) - left) // kx), max(1, (round(fh * y1) - top) // ky)
         # Em pe, a tela logica e a deitada girada.
         self.size = (h, w) if t.VERTICAL else (w, h)
         try:
@@ -2223,11 +2239,13 @@ class Painter:
         finally:
             self.size = None
         rows = pg.Surface((w, HEIGHT), pg.SRCALPHA)
-        for y, src in enumerate(self.sources(h, vspan)):
-            rows.blit(small, (0, top + y), (0, src, w, 1), special_flags=pg.BLEND_RGBA_ADD)
+        for y, src in enumerate(self.sources(fh, HEIGHT, top, ky, h)):
+            if src is not None:
+                rows.blit(small, (0, y), (0, src, w, 1), special_flags=pg.BLEND_RGBA_ADD)
         out = pg.Surface((WIDTH, HEIGHT), pg.SRCALPHA)
-        for x, src in enumerate(self.sources(w, span)):
-            out.blit(rows, (left + x, 0), (src, 0, 1, HEIGHT), special_flags=pg.BLEND_RGBA_ADD)
+        for x, src in enumerate(self.sources(fw, WIDTH, left, kx, w)):
+            if src is not None:
+                out.blit(rows, (x, 0), (src, 0, 1, HEIGHT), special_flags=pg.BLEND_RGBA_ADD)
         return out
 
     def title_text(self, surface, title, x, y, room):
@@ -2524,7 +2542,7 @@ class Painter:
     # ── A barra de uma conquista ──
     # Como a do volume (o fundo, a borda roxa, a letra), mais alta: o circulo
     # da esquerda tem a taca e um aro com um cometa que gira. Responde ao
-    # quadro do jogo: area() e o quadro ate 320x240 (240x320 em pe); com menos
+    # quadro do jogo: area() e o desenho do quadro (drawing_size); com menos
     # de 200 pixels de largura ou de altura, a barra baixa (16 px, a taca de
     # 8x8 e o titulo na letra pequena). O circulo sai redondo no tubo: a tela
     # logica ocupa o tubo inteiro (4:3, 3:4 em pe), e o pixel dela nem sempre
@@ -3456,7 +3474,7 @@ class Service:
 
 def layer_view(pg, canvas, frame):
     """O que a camada mostra num quadro de frame (largura, altura): o pixel
-    floor((i + 0.5) * 320 / largura) da imagem para cada pixel i (os testes)."""
+    floor((i + 0.5) * WIDTH / largura) da imagem para cada pixel i (os testes)."""
     fw, fh = frame
     out = pg.Surface((fw, fh), pg.SRCALPHA)
     rows = pg.Surface((WIDTH, fh), pg.SRCALPHA)
@@ -3556,7 +3574,7 @@ def shot(page, path):
     backdrop.fill((40, 80, 160))
     backdrop.blit(view, (0, 0))
     # Na proporcao de um tubo 4:3, 640x480 no arquivo.
-    pg.image.save(pg.transform.scale(backdrop, (WIDTH * 2, HEIGHT * 2)), path)
+    pg.image.save(pg.transform.scale(backdrop, (640, 480)), path)
 
 
 def main():

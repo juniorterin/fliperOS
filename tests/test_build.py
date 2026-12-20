@@ -13108,16 +13108,17 @@ class OsdX11Tests(unittest.TestCase):
                 rgba[(y * m.WIDTH + x) * 4:(y * m.WIDTH + x) * 4 + 4] = b'\xff\x00\x00\xff'
         rgba = bytes(rgba)
         self.assertEqual(m.to_bgrx(b'\x01\x02\x03\x04'), bytearray(b'\x03\x02\x01\x04'))
-        # 640x480 (o 240p hack): cada pixel vira 2x2; a forma so o retangulo.
-        self.assertEqual(m.shape_rects(rgba, 640, 480), [(40, 10, 20, 2), (40, 12, 20, 2)])
-        self.assertEqual(m.shape_rects(rgba, 320, 240), [(20, 5, 10, 1), (20, 6, 10, 1)])
-        big = m.scale(m.to_bgrx(rgba), 640, 480)
-        self.assertEqual(len(big), 640 * 480 * 4)
-        px = lambda x, y: big[(y * 640 + x) * 4:(y * 640 + x) * 4 + 4]
+        # 640x480: igual; 1280x960: cada pixel vira 2x2; a forma so o retangulo.
+        self.assertEqual(m.shape_rects(rgba, 1280, 960), [(40, 10, 20, 2), (40, 12, 20, 2)])
+        self.assertEqual(m.shape_rects(rgba, 640, 480), [(20, 5, 10, 1), (20, 6, 10, 1)])
+        big = m.scale(m.to_bgrx(rgba), 1280, 960)
+        self.assertEqual(len(big), 1280 * 960 * 4)
+        px = lambda x, y: big[(y * 1280 + x) * 4:(y * 1280 + x) * 4 + 4]
         self.assertEqual(px(40, 10), b'\x00\x00\xff\xff')
         self.assertEqual(px(59, 13), b'\x00\x00\xff\xff')
         self.assertEqual(px(60, 13), b'\x00\x00\x00\x00')
-        # Um modo que nao e multiplo (a super resolucao, 384x224...): o mais perto.
+        # Um modo que nao e multiplo (384x224...): o pixel do centro, como as camadas do OpenGL e do Vulkan.
+        self.assertEqual(m.nearest(640, 384), [int((i + 0.5) * 640 / 384) for i in range(384)])
         self.assertEqual(len(m.scale(m.to_bgrx(rgba), 384, 224)), 384 * 224 * 4)
         self.assertEqual(m.shape_rects(bytes(len(rgba)), 640, 240), [])
 
@@ -34940,7 +34941,7 @@ class OsdTests(unittest.TestCase):
             menu, _ = self.config(mode=mode)
             canvas = painter.fit(lambda: painter.panel(menu), mode)
             box = canvas.get_bounding_rect()
-            self.assertLessEqual(box.right, 320, frame)
+            self.assertLessEqual(box.right, 640, frame)
 
     def test_painter_draws_only_in_the_middle_three_quarters_with_the_crop(self):
         # O tubo mostra 3/4 do meio da imagem (a tela do jogo e 16:9): o menu
@@ -34957,10 +34958,10 @@ class OsdTests(unittest.TestCase):
             cropped = painter.fit(lambda: painter.panel(menu), menu.mode)
         finally:
             painter.crop = False
-        self.assertEqual(cropped.get_size(), (320, 240))
+        self.assertEqual(cropped.get_size(), (640, 480))
         box = cropped.get_bounding_rect()
-        self.assertGreaterEqual(box.left, 40 - 1)
-        self.assertLessEqual(box.right, 280 + 1)
+        self.assertGreaterEqual(box.left, 80 - 1)
+        self.assertLessEqual(box.right, 560 + 1)
         self.assertGreater(full.get_bounding_rect().width, box.width)
 
     def test_the_band_the_tube_shows_comes_from_a_live_program(self):
@@ -34992,8 +34993,7 @@ class OsdTests(unittest.TestCase):
     def test_painter_draws_only_in_the_band_the_tube_shows(self):
         # No gabinete, o tubo acertado para 60 Hz so mostra as linhas 41 a 256 do 640x288 do Amiga, as 109 a 685
         # da tela de 768x795 do fliperos-crt43, onde a camada estica a OSD: o menu ia ate o pe da imagem, e o Quit e
-        # os botoes Save/Back sumiam embaixo do vidro. Com a faixa, tudo fica nas linhas 33 a 206 da imagem de 240,
-        # cada linha do desenho numa da imagem (a camada aumenta a imagem: nenhuma e pulada).
+        # os botoes Save/Back sumiam embaixo do vidro. Com a faixa, tudo fica nas linhas 66 a 413 da imagem de 480.
         if not importlib.util.find_spec('pygame'):
             self.skipTest('pygame')
         os.environ['SDL_VIDEODRIVER'] = 'dummy'
@@ -35009,25 +35009,24 @@ class OsdTests(unittest.TestCase):
             full = painter.rgba(menu)
             menu.visible_area = band
             inside = painter.rgba(menu)
-            alpha = lambda rgba, y: any(rgba[(y * 320 + x) * 4 + 3] for x in range(320))
-            rows = [y for y in range(240) if alpha(inside, y)]
+            alpha = lambda rgba, y: any(rgba[(y * 640 + x) * 4 + 3] for x in range(640))
+            rows = [y for y in range(480) if alpha(inside, y)]
             self.assertTrue(rows, page)
-            self.assertGreaterEqual(min(rows), 33, page)
-            self.assertLessEqual(max(rows), 206, page)
+            self.assertGreaterEqual(min(rows), 66, page)
+            self.assertLessEqual(max(rows), 413, page)
             # Sem a faixa o menu passava dela (e o que o tubo escondia).
-            self.assertGreater(max(y for y in range(240) if alpha(full, y)), 206, page)
+            self.assertGreater(max(y for y in range(480) if alpha(full, y)), 413, page)
             self.assertEqual((painter.crop, painter.visible), (False, band))
-        self.assertEqual([round(240 * band[1]), round(240 * (band[3] - band[1]))], [33, 174])
         # O 16:9 crop e a faixa juntos: as duas partes.
         menu, _ = self.menu(mode=mode)
         menu.crop_running, menu.visible_area = True, band
         both = painter.rgba(menu)
-        cols = [x for x in range(320) if any(both[(y * 320 + x) * 4 + 3] for y in range(240))]
-        rows = [y for y in range(240) if any(both[(y * 320 + x) * 4 + 3] for x in range(320))]
-        self.assertGreaterEqual(min(cols), 40 - 1)
-        self.assertLessEqual(max(cols), 280)
-        self.assertGreaterEqual(min(rows), 33)
-        self.assertLessEqual(max(rows), 206)
+        cols = [x for x in range(640) if any(both[(y * 640 + x) * 4 + 3] for y in range(480))]
+        rows = [y for y in range(480) if any(both[(y * 640 + x) * 4 + 3] for x in range(640))]
+        self.assertGreaterEqual(min(cols), 80 - 1)
+        self.assertLessEqual(max(cols), 560)
+        self.assertGreaterEqual(min(rows), 66)
+        self.assertLessEqual(max(rows), 413)
 
     def test_a_custom_game_without_keys_opens_the_controller_configuration(self):
         # O .key quase nunca vem pronto (a pessoa o faz pela OSD): um jogo
@@ -35103,9 +35102,9 @@ class OsdTests(unittest.TestCase):
                 menu.open_keys()
                 menu.capture_request = 'Z'
                 canvas = painter.fit(lambda: painter.panel(menu), mode)
-                self.assertEqual(canvas.get_size(), (320, 240))
-                w, h = min(320, frame[0]), min(240, frame[1])
-                painter.size = ((h, w) if orient else (w, h)) if (w, h) != (320, 240) else None
+                self.assertEqual(canvas.get_size(), (640, 480))
+                w, h = painter.drawing_size(frame)
+                painter.size = (h, w) if orient else (w, h)
                 try:
                     W, H = painter.area()
                     drawn = painter.panel(menu)
@@ -35403,10 +35402,9 @@ class OsdTests(unittest.TestCase):
         self.assertEqual(surface.get_at((60, 100))[3], 0)
 
     def test_menu_is_whole_in_any_frame_size(self):
-        # A camada estica a imagem de 320x240 no quadro do jogo pegando o pixel
-        # mais perto: num quadro menor (256x224, 160x144) ela pulava linhas e
-        # colunas e a letra se desfazia. O menu e desenhado no tamanho do quadro
-        # e chega a tela pixel a pixel; num quadro maior, fica como era.
+        # A camada poe a imagem no quadro do jogo pegando o pixel mais perto: com a imagem de 320x240, o
+        # 256x224 pulava colunas e o 384x224 (CPS-2) dobrava uma em cada cinco, e a letra se desfazia. O
+        # desenho tem o tamanho do quadro, ou uma fracao inteira dele.
         if not importlib.util.find_spec('pygame'):
             self.skipTest('pygame')
         os.environ['SDL_VIDEODRIVER'] = 'dummy'
@@ -35414,23 +35412,31 @@ class OsdTests(unittest.TestCase):
         self.osd.GUI = os.environ['FLIPEROS_GUI']
         painter = self.osd.Painter()
         pg = painter.pg
+        for frame, size in (((384, 224), (384, 224)), ((320, 240), (320, 240)), ((640, 480), (320, 240)),
+                            ((2560, 240), (320, 240)), ((1920, 1080), (384, 270)), ((720, 576), (360, 288))):
+            self.assertEqual(painter.drawing_size(frame), size)
+        # 320 cai na divisa de dois pixels da imagem de 640: os dois sao o mesmo.
+        self.assertEqual(painter.sources(320, 640)[:6], [0, 0, 1, 1, 2, 2])
         self.assertEqual(self.osd.Painter.sources(224, 240)[:16], [0, 1, 2, 3, 4, 5, 6, 6, 7, 8, 9, 10, 11, 12, 13, 14])
-        for frame in ((256, 224), (160, 144), (320, 224), (2560, 240), (640, 480)):
+        for frame in ((256, 224), (160, 144), (320, 224), (320, 240), (384, 224), (512, 448), (2560, 240),
+                      (640, 480), (720, 480), (1280, 720), (1920, 1080)):
             mode = {'clock': 6700, 'h': [frame[0], 0, 0, frame[0] + 64], 'v': [frame[1], 0, 0, frame[1] + 20],
                     'interlace': False}
             menu, _ = self.menu(mode=mode)
             canvas = painter.fit(lambda: painter.panel(menu), mode)
-            self.assertEqual(canvas.get_size(), (320, 240))
+            self.assertEqual(canvas.get_size(), (640, 480))
             seen = self.osd.layer_view(pg, canvas, frame)
-            w, h = min(320, frame[0]), min(240, frame[1])
-            painter.size = (w, h) if (w, h) != (320, 240) else None
+            w, h = painter.drawing_size(frame)
+            painter.size = (w, h)
             try:
                 drawn = painter.panel(menu)
             finally:
                 painter.size = None
-            # Num quadro menor, o que a tela mostra e o desenho inteiro.
-            if frame[0] <= 320 and frame[1] <= 240:
-                self.assertEqual(pg.image.tobytes(seen, 'RGBA'), pg.image.tobytes(drawn, 'RGBA'), frame)
+            # Ate o tamanho da imagem (e na super resolucao), a tela mostra o desenho inteiro, cada pixel dele
+            # com o mesmo tamanho; nas outras, a diferenca e de uma fracao do pixel dele.
+            if frame[0] <= 640 or frame == (2560, 240):
+                whole = pg.transform.scale(drawn, frame)
+                self.assertEqual(pg.image.tobytes(seen, 'RGBA'), pg.image.tobytes(whole, 'RGBA'), frame)
             # O painel cabe no quadro.
             box = drawn.get_bounding_rect()
             self.assertLessEqual(box.right, w, frame)
@@ -35679,7 +35685,7 @@ class OsdTests(unittest.TestCase):
         for mode in (self.MODE, dict(progressive, h=[256, 272, 296, 341])):
             menu.live(mode, 60.0)
             drawn = painter.fit(lambda: painter.panel(menu), mode)
-            self.assertEqual(drawn.get_size(), (320, 240))
+            self.assertEqual(drawn.get_size(), (640, 480))
 
     def test_hotkey_ready_line_is_not_the_shortcut(self):
         # O fliperos-buttons hotkey imprime "ready" ao comecar: a OSD nao o
@@ -36049,7 +36055,7 @@ class OsdTests(unittest.TestCase):
         pixels = bytes(self.osd.WIDTH * self.osd.HEIGHT * 4)
         screen.show(pixels)
         header = self.osd.HEADER.unpack(path.read_bytes()[:self.osd.HEADER.size])
-        self.assertEqual((header[0], header[2], header[3], header[4]), (self.osd.MAGIC, 1, 320, 240))
+        self.assertEqual((header[0], header[2], header[3], header[4]), (self.osd.MAGIC, 1, 640, 480))
         self.assertEqual(header[1] % 2, 0)
         self.assertEqual(path.stat().st_size, self.osd.FILE_SIZE)
         self.assertEqual(path.stat().st_mode & 0o777, 0o644)
@@ -36164,9 +36170,9 @@ class OsdTests(unittest.TestCase):
                 mode = {'clock': 6700, 'h': [frame[0], 0, 0, frame[0] + 64], 'v': [frame[1], 0, 0, frame[1] + 20],
                         'interlace': False}
                 canvas = painter.fit(lambda: painter.achievement_bar(title, 2.6), mode)
-                self.assertEqual(canvas.get_size(), (320, 240))
-                w, h = min(320, frame[0]), min(240, frame[1])
-                painter.size = ((h, w) if orient else (w, h)) if (w, h) != (320, 240) else None
+                self.assertEqual(canvas.get_size(), (640, 480))
+                w, h = painter.drawing_size(frame)
+                painter.size = (h, w) if orient else (w, h)
                 try:
                     W, H = painter.area()
                     drawn = painter.achievement_bar(title, 2.6)
@@ -36297,8 +36303,8 @@ class OsdTests(unittest.TestCase):
             for orient, frame in (('', (256, 224)), ('', (160, 144)), ('', (384, 224)), ('', (2560, 240)),
                                   ('vertical-cw', (256, 224))):
                 t.set_orientation(orient)
-                w, h = min(320, frame[0]), min(240, frame[1])
-                painter.size = ((h, w) if orient else (w, h)) if (w, h) != (320, 240) else None
+                w, h = painter.drawing_size(frame)
+                painter.size = (h, w) if orient else (w, h)
                 try:
                     W, H = painter.area()
                     for spec in [wait, join, party, update, local, other] + notes:
@@ -36371,8 +36377,8 @@ class OsdTests(unittest.TestCase):
             for orient, frame in (('', (320, 240)), ('', (256, 224)), ('', (384, 224)), ('', (160, 144)),
                                   ('vertical-cw', (256, 224))):
                 t.set_orientation(orient)
-                w, h = min(320, frame[0]), min(240, frame[1])
-                painter.size = ((h, w) if orient else (w, h)) if (w, h) != (320, 240) else None
+                w, h = painter.drawing_size(frame)
+                painter.size = (h, w) if orient else (w, h)
                 try:
                     W, H = painter.area()
                     menu = self.osd.Menu({'program': 'groovymame', 'core': ''}, self.MODE, worker, match=spec)

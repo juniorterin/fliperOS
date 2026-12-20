@@ -980,8 +980,8 @@ static int filter_wanted(void)
 /* ── A imagem da OSD (a mesma da camada OpenGL) ────────────────── */
 
 #define OSD_MAGIC 0x44534f46u /* "FOSD" */
-#define OSD_W 320
-#define OSD_H 240
+#define OSD_W 640
+#define OSD_H 480
 struct osd_file {
     uint32_t magic, seq, visible, width, height;
     unsigned char pixels[];
