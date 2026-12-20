@@ -39966,6 +39966,36 @@ class RomPackTests(unittest.TestCase):
             (pk / 'PSP.fliperos-ppsspp.zip').write_bytes(data)
             self.assertEqual([r['state'] for r in json.loads(self.run_tool(home, 'packages').stdout)], ['installed'])
 
+    def test_a_package_renamed_to_another_emulator_of_the_console_installs_there(self):
+        # O PSP-64 saiu do core PPSSPP do RetroArch (target=retroarch-ppsspp) e a pessoa o renomeou para
+        # .fliperos-ppsspp.zip, achando que ia para o PPSSPP standalone: ia para roms/retroarch/ppsspp igual. Agora o
+        # nome manda quando e outro emulador do mesmo console: as ROMs e a arte vao para as pastas dele.
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / 'src'
+            self.put(src, 'info/ppsspp_libretro.info', 'display_name = "Sony - PlayStation Portable (PPSSPP)"\n')
+            self.put(src, 'roms/retroarch/ppsspp/Tekken 6.cso', 'iso')
+            self.put(src, 'media/snap/retroarch/ppsspp/Tekken 6.png', 'png')
+            done = self.run_tool(src, 'create', '--target', 'retroarch-ppsspp', '--title', 'PSP', '--game', 'Tekken 6')
+            self.assertEqual(done.returncode, 0, done.stderr)
+            made = src / 'pk' / 'PSP.fliperos-retroarch-ppsspp.zip'
+            home = Path(tmp) / 'home'
+            (home / 'pk').mkdir(parents=True)
+            shutil.copy(made, home / 'pk' / 'PSP.fliperos-ppsspp.zip')
+            row = json.loads(self.run_tool(home, 'packages').stdout)[0]
+            self.assertEqual((row['target'], row['label'], row['snap']),
+                             ('ppsspp', 'PPSSPP (PlayStation Portable)', 'media/snap/retroarch/ppsspp/Tekken 6.png'))
+            done = self.run_tool(home, 'install', str(home / 'pk' / 'PSP.fliperos-ppsspp.zip'))
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(sorted(str(p.relative_to(home)).replace('\\', '/') for p in home.rglob('*')
+                                    if p.is_file() and 'pk' not in p.parts),
+                             ['media/snap/psp/Tekken 6.png', 'roms/psp/Tekken 6.cso'])
+            self.assertEqual(json.loads(self.run_tool(home, 'packages').stdout)[0]['state'], 'installed')
+            # Com o nome de antes, ou de um emulador de outro console, fica como foi feito.
+            shutil.copy(made, home / 'pk' / 'PSP.fliperos-ppsspp.zip')
+            (home / 'pk' / 'PSP.fliperos-ppsspp.zip').rename(home / 'pk' / 'PSP.fliperos-duckstation.zip')
+            row = json.loads(self.run_tool(home, 'packages').stdout)[0]
+            self.assertEqual(row['target'], 'retroarch-ppsspp')
+
     def test_games_in_subfolders_are_games_of_their_folder(self):
         # O FBNeo tem uma subpasta por sistema (roms/retroarch/fbneo/nes): a pasta inteira virava um jogo so.
         # Agora uma subpasta com dois jogos ou mais (no arcade, sets .zip) e uma pasta de jogos: cada um e um

@@ -110,6 +110,17 @@ PREFIXES = (("roms/", "roms"), ("bios/", "bios"), ("media/", "media"), ("nvram/"
 # outro nome: o OpenBOR abre no core AnyBOR, mas a lista, a arte e os metadados
 # dele sao do sistema "openbor" (~/roms/openbor/Paks, fliperos-openbor-meta).
 FRONTEND_KEYS = {"retroarch/anybor": "openbor"}
+# Os emuladores de um mesmo console: o standalone (a pasta dele e o nome) e os cores do RetroArch (roms/retroarch/CORE).
+# Um pacote renomeado para outro deles (o PSP-64.fliperos-ppsspp.zip que saiu do core PPSSPP do RetroArch) instala as
+# ROMs e a arte nas pastas desse (Package, same_system_moves).
+SAME_SYSTEM = (
+    {"ppsspp": ("roms/psp", "PPSSPP (PlayStation Portable)"), "retroarch-ppsspp": None},
+    {"duckstation": ("roms/ps1", "DuckStation (PlayStation)"), "retroarch-swanstation": None,
+     "retroarch-duckstation": None, "retroarch-pcsx_rearmed": None, "retroarch-mednafen_psx": None,
+     "retroarch-mednafen_psx_hw": None},
+    {"pcsx2": ("roms/ps2", "PCSX2 (PlayStation 2)"), "retroarch-pcsx2": None, "retroarch-lrps2": None},
+    {"dolphin": ("roms/dolphin", "Dolphin (GameCube, Wii)"), "retroarch-dolphin": None},
+)
 # A arte que so o ES-DE tem (MediaDirectory/<sistema>/<tipo>, lib/frontends.sh):
 # a pasta das que os links levam a ~/media e, num disco sem links, a de dentro.
 MEDIA_LINKS_HOME = os.path.join(".local", "share", "fliperos", "media-links")
@@ -635,6 +646,40 @@ def media_key(roms_dir):
         if key.endswith(tail):
             key = key[: -len(tail)]
     return FRONTEND_KEYS.get(key, key)
+
+
+def same_system_place(group, tid):
+    """(pasta das ROMs, nome) de um emulador da tabela SAME_SYSTEM."""
+    place = group[tid]
+    if place:
+        return place
+    core = tid[len("retroarch-"):]
+    return "roms/retroarch/" + core, "RetroArch: " + core_info(core)[0]
+
+
+def same_system_moves(made_for, named):
+    """O pacote feito para made_for (o target= de dentro) com o nome de outro emulador do mesmo console: [(de, para)]
+    das pastas das ROMs e da arte (media/TIPO/CHAVE/) e o nome do emulador novo; senao ([], None)."""
+    if made_for == named:
+        return [], None
+    for group in SAME_SYSTEM:
+        if made_for in group and named in group:
+            src, _ = same_system_place(group, made_for)
+            dest, label = same_system_place(group, named)
+            return [(src + "/", dest + "/"), ("media/*/%s/" % media_key(src), "media/*/%s/" % media_key(dest))], label
+    return [], None
+
+
+def move_path(name, moves):
+    """name com a primeira pasta de moves que serve trocada (media/*/: qualquer tipo de arte)."""
+    for src, dest in moves:
+        if src.startswith("media/*/"):
+            parts = name.split("/", 2)
+            if len(parts) == 3 and parts[0] == "media" and parts[2].startswith(src[len("media/*/"):]):
+                return "media/%s/%s%s" % (parts[1], dest[len("media/*/"):], parts[2][len(src) - len("media/*/"):])
+        elif name.startswith(src):
+            return dest + name[len(src):]
+    return name
 
 
 def media_types(home):
@@ -1824,6 +1869,18 @@ class Package:
         if not any(kind_of(n) == "roms" for n in self.files):
             raise Bad("the package has no ROM")
         self.target = self.cfg.get("target") or m.group("target")
+        self.label = self.cfg.get("label", self.target)
+        # Renomeado para outro emulador do mesmo console: as ROMs e a arte vao para as pastas dele. self.files fica com
+        # o caminho na home (a chave) e o ZipInfo de dentro (info.filename: o nome no zip).
+        self.made_for = self.target
+        moves, label = same_system_moves(self.target, m.group("target"))
+        if moves:
+            self.target, self.label = m.group("target"), label
+            self.files = {move_path(n, moves): info for n, info in self.files.items()}
+            self.entries = [(rom, move_path("media/x/%s/" % key, moves).split("/", 2)[2].rstrip("/"),
+                             move_path(path, moves), title) for rom, key, path, title in self.entries]
+            self.meta = [move_path("media/x/%s/" % value.split("\t", 1)[0], moves).split("/", 2)[2].rstrip("/")
+                         + "\t" + value.split("\t", 1)[1] if "\t" in value else value for value in self.meta]
         self.title = self.cfg.get("title") or m.group("title")
         self.bytes = sum(i.file_size for i in self.files.values())
 
@@ -1881,7 +1938,7 @@ def cmd_inspect(args):
         counts[kind_of(n)] = counts.get(kind_of(n), 0) + 1
     print("title=%s" % pkg.title)
     print("target=%s" % pkg.target)
-    print("label=%s" % pkg.cfg.get("label", pkg.target))
+    print("label=%s" % pkg.label)
     print("created=%s" % pkg.cfg.get("created", ""))
     print("group=%s" % pkg.group)
     print("games=%d" % len(pkg.games))
@@ -1912,7 +1969,7 @@ def package_art(pkg, out):
     imagem de ate ART_MAX jogos (a captura, senao a capa) tirada do pacote
     para a pasta out."""
     names = []
-    m = re.search(r"\(([^()]+)\)\s*$", pkg.cfg.get("label", ""))
+    m = re.search(r"\(([^()]+)\)\s*$", pkg.label)
     if m:
         names.append(m.group(1))
     for n in sorted(pkg.files):
@@ -1921,7 +1978,7 @@ def package_art(pkg, out):
             key = "/".join(parts[1:3]) if parts[1] in ("retroarch", "batocera") and len(parts) > 3 else parts[1]
             names += [key.rsplit("/", 1)[-1]]
             break
-    names.append(pkg.cfg.get("label", pkg.target))
+    names.append(pkg.label)
     yield "logo=" + "\x1d".join(dict.fromkeys(n for n in names if n))
     # (tipo, nome do arquivo sem a extensao) -> o arquivo no zip.
     found = {}
@@ -2038,7 +2095,7 @@ def part_rows(entries, have):
             counts = {}
             for n in pkg.files:
                 counts[kind_of(n)] = counts.get(kind_of(n), 0) + 1
-            row.update({"title": pkg.title, "target": pkg.target, "label": pkg.cfg.get("label", pkg.target),
+            row.update({"title": pkg.title, "target": pkg.target, "label": pkg.label,
                         "created": pkg.cfg.get("created", ""), "games": pkg.games, "files": len(pkg.files),
                         "group": pkg.group, "bytes": pkg.bytes, "kinds": counts})
         except Bad as exc:
@@ -2063,7 +2120,7 @@ def cmd_packages(args):
             counts = {}
             for n in pkg.files:
                 counts[kind_of(n)] = counts.get(kind_of(n), 0) + 1
-            row.update({"title": pkg.title, "target": pkg.target, "label": pkg.cfg.get("label", pkg.target),
+            row.update({"title": pkg.title, "target": pkg.target, "label": pkg.label,
                         "created": pkg.cfg.get("created", ""), "games": pkg.games, "files": len(pkg.files),
                         "group": pkg.group,
                         "bytes": pkg.bytes, "kinds": counts, "state": pkg.quick_state(args.home)})
@@ -2071,7 +2128,7 @@ def cmd_packages(args):
             for key, kind, exts in (("snap", "snap", (".png", ".jpg", ".jpeg", ".webp", ".gif")),
                                     ("video", "preview", (".mp4", ".webm", ".mkv")),
                                     ("logo", "logo", (".png", ".jpg", ".jpeg", ".webp"))):
-                row[key] = next((n for n in sorted(pkg.files) if n.startswith("media/%s/" % kind)
+                row[key] = next((pkg.files[n].filename for n in sorted(pkg.files) if n.startswith("media/%s/" % kind)
                                  and n.lower().endswith(exts)), "")
         except Bad as exc:
             row.update({"state": "bad", "why": str(exc)})
