@@ -608,12 +608,8 @@
   }
 
   const FT_TOP = 15;
-  function ft_arrows(ui, cx, ty, size, n) {
-    const up = n < FT_TOP, down = n > 0;
-    for (let i = 0; i < 6; i++) {
-      D.line(ui, up ? T.PINK : T.LINE, [cx - i, ty - 9 + i], [cx + i, ty - 9 + i]);
-      D.line(ui, down ? T.PINK : T.LINE, [cx - i, ty + size + 8 - i], [cx + i, ty + size + 8 - i]);
-    }
+  function ft_arrows(ui, cx, ty, size, n, now) {
+    V.ft_arrows(ui, cx, ty, size, n < FT_TOP, n > 0, now);
   }
 
   const CARD_HINT = 10;
@@ -639,7 +635,7 @@
       D.rect(ui, on ? T.PINK : T.LINE, [x, ty, size, size], on ? 2 : 1);
       const kind = t.kind === "ft" && t.n === 0 ? "party" : t.kind;
       card_tile_icon(ui, kind, x + fl(size / 2), ty + fl(size / 2), on, now);
-      if (t.kind === "ft" && on) ft_arrows(ui, x + fl(size / 2), ty, size, t.n || 0);
+      if (t.kind === "ft" && on) ft_arrows(ui, x + fl(size / 2), ty, size, t.n || 0, now);
     });
     const label = tile.label;
     W.text(ui, label, T.YELLOW, px + fl((pw - W.width(label)) / 2), ty + size + 12);
@@ -1039,7 +1035,7 @@
       shadow.fill([T.SPACE[0], T.SPACE[1], T.SPACE[2], 130]);
       ui.blit(shadow, [0, bandY + 1]);
     }
-    const blink = ipmod(now * 2.5, 2) === 0;
+    const blink = V.blink_on(now);
     if (!focus && blink) V.arrow(ui, fl(WW() / 2), bandY + bandH - 7, [0, 1], T.PINK, 4);
     const y0 = V.STRIP_Y;
     tiny.centered(ui, "ONLINE DUEL", focus ? T.CYAN : T.COMMENT, fl(WW() / 2), y0 + 3);
