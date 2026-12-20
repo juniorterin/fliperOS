@@ -2,6 +2,49 @@
 
 What changed in each ISO published in [Releases](https://github.com/juniorterin/fliperOS/releases), in the format of GroovyArcade's releases. Each version's section is the text of its release: `tools/release-publish.sh` doesn't publish an ISO without its section.
 
+## 0.37
+
+**A first boot wizard, a full game filter, and updates 180 to 184**: 0.37 opens the Setup wizard on a new install, from the Wi-Fi and the controls to the emulators and the frontend. The frontend gets a filter that searches and combines criteria, the scrapers become one that goes through every source, and on an LED or LCD TV the menus fill the screen, with RetroArch shaders over the whole system.
+
+**System changes:**
+
+- **First boot wizard** (update 182): Wi-Fi, controls, time zone and keyboard, picture, sound, name, password, game disk, emulators, frontend and more, with the list of steps at the side; only the controls are required, the downloads wait for the end, and it goes on from the same step if the cabinet is turned off halfway. Also in Setup > System > Setup wizard
+- **Time zone and keyboard layout** (update 182) in Setup > System and in the web panel
+- **Full game filter** (update 182): button 5 searches by name, maker or year and combines genre, maker, year, players, buttons, control, rating and more, each option with its number of games; SIMILAR GAMES lists the 30 games most like the chosen one. Also in the Matchmaker and the web panel
+- **One scraper for every source** (updates 181 and 182): each source gets only the games the ones before it did not find, in the background; a site that stops no longer stops the scrape, the frontend's automatic scrape uses the ScreenScraper account, and Wii and Neo Geo CD discs are looked up on their own system
+- **Every screen fits LED and LCD TVs** (update 180): the menu, the frontend and the Matchmaker use the whole width of the TV with sharp square pixels; nothing changes on the tube
+- **Screen filter** (update 180): a RetroArch shader over the games, the menus and the frontend, only on an LED/LCD output
+- **Mouse** (update 180) in the menu, the frontend and the Matchmaker
+- **Frontend** (updates 182 and 183): the rating in stars, the system's logo in full screen and its video at 60 frames per second, PlayStation games kept one per folder, icons for the ScreenScraper genres, left and right in a tab with a single system, and each Sega console with its own name in the RetroArch core folders
+- **OSD** (update 182): the on-screen menu and the notices are drawn at the size of the game's own picture, sharp at any resolution
+- **Matchmaker** (update 182): the notice of a party leaves the screen when the party ends, fills up or starts, and REMATCH is already chosen at the end of a duel
+- **Fightcade** (update 180): FinalBurn Neo opens in a mode that the video card really shows, instead of stopping at "Problem setting ... display mode"
+- **CPS-2 Recomp** (update 182): the games fill the screen again with its launcher 2.7
+- **Network folder** (update 182): the systems of a NAS come back by themselves when the network is slow to start, and a NAS that is turned off no longer stops an update
+- **Late updates at once** (update 182): a cabinet several updates behind downloads only the newest one and applies them all together
+- **Also in update 182**: a single Bluetooth controller becomes player 1 as soon as it is mapped, and holding START in FinalBurn Neo (RetroArch) no longer opens the test menu
+
+**Package changes:**
+
+- `fliperos-librashader` (new, 0.12.1-1fliperos1): the RetroArch shader runtime of the screen filter, installed on demand
+- `fliperos-hbgroovymame` (0.289.8-1fliperos1): HBMAME 0.289.8, installed on demand
+- `fliperos-fbneo-ggpo` (1.0.0.3.20261217-1fliperos4): no mouse pointer over the games, installed on demand
+
+**fliperos-setup changes:**
+
+- The Setup wizard, the single scraper with its accounts page, the time zone and keyboard screens, and the screen filter in Video Setup
+- `gui/fliperos-frontend`, `gui/feview.py` and the HTML SDK: the full filter, the rating, the full screen view, the screens for LED and LCD TVs and the mouse
+- `gui/fliperos-matchmaker` and `gui/mmview.py`: the filter, the notice of a party that ended and the vertical layout
+
+**Tool changes:**
+
+- `config/fliperos-update`: several pending updates in one go
+- `config/fliperos-deflicker.c` and `config/fliperos-vkfps.c`: the screen filter in OpenGL and Vulkan
+- `config/fliperos-osd` and `config/fliperos-osd-x11`: the menu and the notices at the game's resolution
+- `config/fliperos-fightcade`: the display modes tried before the game opens
+- `tools/emulator-bump.sh` and `tools/emulator-release.py` (new): emulators rebuilt at their projects' latest code from the admin area
+- `tools/screens/` (new): the catalog with every state of the frontend, the Matchmaker and the Setup
+
 ## 0.36
 
 **PSP games, FinalBurn Neo online with GGPO, and updates 173 to 179**: 0.36 brings PPSSPP for PlayStation Portable games, FinalBurn Neo online with GGPO rollback in the Matchmaker, and CPS-2 Recomp matches between FliperOS cabinets. The system list gets tabs (ALL, ARCADE, CONSOLES, COMPUTERS) and is up to 6 times faster, the Matchmaker takes the faster path through Cloudflare's relay when the direct route goes a long way round, and 480i games fit the tube on amdgpu with GCN 2 cards, with a new 15 kHz kernel. Also: the web panel's Packages area for ROMs, PC games and themes, a game-box card before installing a package, and no more getting stuck when the internet is down.
