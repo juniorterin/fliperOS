@@ -1736,6 +1736,7 @@ class MatchmakerDrawStateTests(unittest.TestCase):
         "guide_kind", "guide_stamp", "osd_combo", "panel_layout", "sync_guide",   # -> guide, controls_view
         "radar", "radar_spec",              # (o Matchmaker nao tem o radar)
         "lan", "lan_spec",                  # (nem o aviso da party da rede local: e do frontend)
+        "tab_merged",                       # (o Tab de um clone merged e do frontend: o Matchmaker nao apaga ROMs)
         "in_folder",                        # -> view.js in_folder (group_folders, mode, rows)
         "version",                          # (a versao da dialog dos clones: o Matchmaker abre o cartao)
         "all_counts", "xlobby",             # -> snap.counts (as do servidor com as do lobby do CPS-2 Recomp)
