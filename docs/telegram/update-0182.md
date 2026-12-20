@@ -44,6 +44,7 @@ Em **Tab > SIMILAR GAMES** aparecem os 30 jogos mais parecidos com o escolhido.
 - **A nota em estrelas**, e a tela cheia com o logotipo do sistema. Com vídeo ela roda a 60 quadros por segundo (numa Radeon R7 240, ficava entre 36 e 39).
 - **Esquerda e direita** voltam a trocar de aba numa aba com um sistema só.
 - **CPS-2 Recomp:** os jogos enchem a tela de novo.
+- **O menu OSD e os avisos** ficam nítidos em qualquer resolução de jogo.
 - **Matchmaker:** o aviso some quando a party acaba, e o REMATCH já vem escolhido no fim do duelo.
 - **Updates atrasados** entram todos de uma vez, a partir do próximo.
 - **Um controle Bluetooth** sozinho vira o jogador 1 assim que é mapeado.
@@ -57,6 +58,7 @@ Em **Tab > SIMILAR GAMES** aparecem os 30 jogos mais parecidos com o escolhido.
 - **The rating in stars**, and the full screen view with the system's logo. With video it runs at 60 frames per second (on a Radeon R7 240 it ran at 36 to 39).
 - **Left and right** change tabs again in a tab with a single system.
 - **CPS-2 Recomp:** the games fill the screen again.
+- **The OSD menu and the notices** are sharp at any game resolution.
 - **Matchmaker:** the notice leaves when the party ends, and REMATCH is already chosen at the end of a duel.
 - **Late updates** go in all at once, from the next one on.
 - **A Bluetooth controller** on its own becomes player 1 as soon as it is mapped.
