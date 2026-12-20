@@ -485,6 +485,39 @@ scraper_libretro_platform() {
   esac
 }
 
+# scraper_folder_console PLATAFORMA PASTA: o console dos jogos da pasta de um
+# core que abre varios. Os cores da Sega (Genesis Plus GX, PicoDrive, BlastEm,
+# Gearsystem...) dizem um systemid so, mega_drive ou master_system, e abrem
+# tambem o Master System, o Game Gear, o SG-1000, o 32X e o Sega CD: uma pasta
+# de core para cada console saia com o nome e o logotipo do Mega Drive em
+# todas, e o Scraper os procurava no Mega Drive. Vale a extensao da maioria
+# dos jogos (o .bin com um .cue ao lado e faixa do CD, nao cartucho); o .zip
+# nao diz nada; sem maioria, a do core.
+scraper_folder_console() {
+  local platform=$1 dir=$2
+  [[ $platform == megadrive || $platform == mastersystem ]] || {
+    printf '%s\n' "$platform"
+    return 0
+  }
+  find -H "$dir" -maxdepth 2 \( -type f -o -type l \) ! -name '.*' ! -path "$dir/media/*" 2> /dev/null |
+    awk -v base="$platform" '
+      { n = split($0, p, "."); if (n < 2) next; e = tolower(p[n]); ext[e]++ }
+      END {
+        c["mastersystem"] = ext["sms"] + ext["bms"]
+        c["gamegear"] = ext["gg"]
+        c["sg-1000"] = ext["sg"] + ext["sc"] + ext["sg1"]
+        if (base == "megadrive") {
+          c["sega32x"] = ext["32x"]
+          c["segacd"] = ext["cue"] + ext["chd"] + ext["iso"] + ext["toc"] + ext["m3u"]
+          c["megadrive"] = ext["md"] + ext["gen"] + ext["smd"] + ext["mdx"] + ext["68k"] + ext["sgd"] + (ext["cue"] ? 0 : ext["bin"])
+        }
+        best = base; top = c[base] + 0
+        split("megadrive mastersystem gamegear sg-1000 sega32x segacd", order, " ")
+        for (i = 1; i <= 6; i++) if (c[order[i]] > top) { best = order[i]; top = c[order[i]] }
+        print best
+      }'
+}
+
 # scraper_core_info CORE CHAVE: um valor do .info do core.
 scraper_core_info() {
   sed -n "s/^$2 *= *\"\(.*\)\"/\1/p" "$RA_INFO_DIR/${1}_libretro.info" 2> /dev/null | head -1
@@ -551,6 +584,7 @@ scraper_detect() {
     core=${dir##*/}
     scraper_has_files "$dir" || continue
     platform=$(scraper_libretro_platform "$(scraper_core_info "$core" systemid)") || continue
+    platform=$(scraper_folder_console "$platform" "$dir")
     count=$(scraper_count "$dir")
     ((count > 0)) && printf 'retroarch/%s|%s|%s|%s\n' "$core" "$dir" "$platform" "$count"
   done

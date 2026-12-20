@@ -2749,7 +2749,7 @@ THUMB_SYSTEMS = {
     "msx": "Microsoft - MSX", "amstradcpc": "Amstrad - CPC", "zxspectrum": "Sinclair - ZX Spectrum",
     "x68000": "Sharp - X68000", "pc98": "NEC - PC-98", "pc": "DOS", "3do": "The 3DO Company - 3DO",
     "cdi": "Philips - CD-i", "scummvm": "ScummVM", "gamegear": "Sega - Game Gear", "sg-1000": "Sega - SG-1000",
-    "fds": "Nintendo - Family Computer Disk System", "sega32x": "Sega - 32X",
+    "fds": "Nintendo - Family Computer Disk System", "sega32x": "Sega - 32X", "segacd": "Sega - Mega-CD - Sega CD",
     "supergrafx": "NEC - PC Engine SuperGrafx",
 }
 

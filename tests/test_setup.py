@@ -10238,6 +10238,37 @@ class ScraperTests(Base):
         self.assertEqual(found, ["mame|%s/mame|arcade|2" % roms,
                                  "retroarch/snes9x|%s/retroarch/snes9x|snes|1" % roms])
 
+    def test_sega_multi_console_cores_get_the_console_of_their_games(self):
+        # Os cores da Sega dizem todos systemid mega_drive (ou master_system):
+        # uma pasta de core para cada console (Master System, Game Gear, 32X,
+        # Sega CD) saia com o nome e o logotipo do Mega Drive em todas. Vale a
+        # extensao da maioria dos jogos; o .bin com .cue e faixa do CD; o .zip
+        # nao diz nada e fica a do core.
+        env, roms, _ = self.scraper_env()
+        info = Path(env["RA_INFO_DIR"])
+        folders = {"genesis_plus_gx": ("mega_drive", ["Sonic (USA).md", "Streets of Rage (USA).bin"]),
+                   "picodrive": ("mega_drive", ["Knuckles Chaotix (USA).32x", "Doom (USA).32x", "Sonic.md"]),
+                   "blastem": ("mega_drive", ["Columns (USA).gg", "Shinobi (USA).GG"]),
+                   "clownmdemu": ("mega_drive", ["Sonic CD (USA).cue", "Sonic CD (USA) (Track 01).bin",
+                                                 "Sonic CD (USA) (Track 02).bin", "Lunar.chd"]),
+                   "genesis_plus_gx_wide": ("mega_drive", ["Alex Kidd.sms", "Wonder Boy.sms", "Flicky.sg"]),
+                   "smsplus": ("master_system", ["Congo Bongo.sg", "Zaxxon.SG"]),
+                   "gearsystem": ("master_system", ["Sonic.zip"])}
+        for core, (systemid, games) in folders.items():
+            (info / (core + "_libretro.info")).write_text(
+                'corename = "%s"\nsystemname = "Sega 8/16-bit (Various)"\nsystemid = "%s"\n' % (core, systemid))
+            (roms / "retroarch" / core).mkdir()
+            for g in games:
+                (roms / "retroarch" / core / g).write_text("rom")
+        platforms = {l.split("|")[0]: l.split("|")[2] for l in self.env.out("scraper_detect", env).splitlines()}
+        self.assertEqual({k[len("retroarch/"):]: v for k, v in platforms.items()
+                          if k[len("retroarch/"):] in folders},
+                         {"genesis_plus_gx": "megadrive", "picodrive": "sega32x", "blastem": "gamegear",
+                          "clownmdemu": "segacd", "genesis_plus_gx_wide": "mastersystem",
+                          "smsplus": "sg-1000", "gearsystem": "mastersystem"})
+        # Os outros cores seguem o systemid deles.
+        self.assertEqual(platforms["retroarch/snes9x"], "snes")
+
     def test_retroarch_core_folders_list_zip_and_7z_games(self):
         # O .info do Snes9x nao lista zip nem 7z, e o RetroArch os descompacta
         # antes de passar ao core: os jogos assim sumiam do frontend e do
