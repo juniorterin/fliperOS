@@ -8910,13 +8910,35 @@ class QuietLaunchTests(unittest.TestCase):
                        FLIPEROS_RA_BUTTONS=str(tmp / 'b.cfg'), FLIPEROS_RA_DOFLINX=str(tmp / 'd.cfg'),
                        FLIPEROS_RA_VERSUS=str(tmp / 'v.cfg'), FLIPEROS_PIXELCADE=str(tmp / 'no-pixelcade'),
                        FLIPEROS_OUTPUTS=str(tmp / 'no-outputs'), FLIPEROS_CONF=str(tmp / 'fliperos.conf'),
+                       FLIPEROS_RA_CONFIG_DIR=str(tmp / 'ra config'),
                        PATH='%s:%s' % (tmp / 'bin', os.environ['PATH']))
             env.pop('DISPLAY', None)
-            for core, expected in (('fbneo_libretro.so', cache / 'megadrive' / 'sonic.zip'),
-                                   ('mame2010_libretro.so', roms / 'sonic.zip')):
+
+            def play(core):
                 subprocess.run(['bash', str(ROOT / 'config/fliperos-kms-run'), 'retroarch', '-L', '/cores/' + core,
                                 str(roms / 'sonic.zip')], env=env, check=True, stdin=subprocess.DEVNULL)
+            opts = tmp / 'ra config' / 'FinalBurn Neo'
+            for core, expected in (('mame2010_libretro.so', roms / 'sonic.zip'),
+                                   ('fbneo_libretro.so', cache / 'megadrive' / 'sonic.zip')):
+                self.assertFalse(opts.exists(), core)
+                play(core)
                 self.assertEqual((tmp / 'rom').read_text().strip(), str(expected), core)
+            # START segurado nao abre o menu de teste: nem numa maquina nova...
+            opt, game = opts / 'FinalBurn Neo.opt', opts / 'sonic.opt'
+            none, hold = 'fbneo-diagnostic-input = "None"\n', 'fbneo-diagnostic-input = "Hold Start"\n'
+            self.assertEqual(opt.read_text(), none)
+            # ...nem em quem ja jogou (o RetroArch gravou o padrao do core),
+            # com as outras opcoes e as de um jogo no lugar...
+            (opts / '.fliperos-diagnostic').unlink()
+            opt.write_text('fbneo-a = "1"\n' + hold + 'fbneo-z = "2"\n')
+            game.write_text(hold)
+            play('fbneo_libretro.so')
+            self.assertEqual(opt.read_text(), 'fbneo-a = "1"\n' + none + 'fbneo-z = "2"\n')
+            self.assertEqual(game.read_text(), none)
+            # ...e o que a pessoa escolhe depois fica.
+            opt.write_text(hold)
+            play('fbneo_libretro.so')
+            self.assertEqual(opt.read_text(), hold)
         rootfs = (ROOT / 'fliperos-rootfs.sh').read_text()
         self.assertIn('install -Dm755 "$src/config/fliperos-fbneo" "$root/opt/fliperos/bin/fliperos-fbneo"', rootfs)
         for script in ('fliperos-mkiso.sh', 'tools/cabinet-update.sh'):

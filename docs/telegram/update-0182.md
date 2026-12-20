@@ -48,7 +48,10 @@ Em **Tab > SIMILAR GAMES** aparecem os 30 jogos mais parecidos com o escolhido.
 - **Matchmaker:** o aviso some quando a party acaba, e o REMATCH já vem escolhido no fim do duelo.
 - **Updates atrasados** entram todos de uma vez, a partir do próximo.
 - **Um controle Bluetooth** sozinho vira o jogador 1 assim que é mapeado.
-- E mais: sem a seta do mouse no FBNeo standalone, ícones para os gêneros e uma pergunta só para apagar um jogo.
+- **HBMAME 0.289.8**, com mais hacks e homebrews, como o Mortal Kombat Trilogy.
+- **FBNeo no RetroArch:** segurar START não abre mais o menu de teste, e fica só para entrar na party.
+- **Pasta de rede (NAS):** os sistemas voltam sozinhos para a lista quando a rede demora a subir.
+- E mais: o HOLD no guia do OSD MENU, sem a seta do mouse no FBNeo standalone, ícones para os gêneros e uma pergunta só para apagar um jogo.
 
 🇺🇸 **What else is in update 182**
 
@@ -62,4 +65,7 @@ Em **Tab > SIMILAR GAMES** aparecem os 30 jogos mais parecidos com o escolhido.
 - **Matchmaker:** the notice leaves when the party ends, and REMATCH is already chosen at the end of a duel.
 - **Late updates** go in all at once, from the next one on.
 - **A Bluetooth controller** on its own becomes player 1 as soon as it is mapped.
-- And more: no mouse pointer on the standalone FBNeo, icons for the genres and a single question to delete a game.
+- **HBMAME 0.289.8**, with more hacks and homebrews, such as Mortal Kombat Trilogy.
+- **FBNeo in RetroArch:** holding START no longer opens the test menu, and is only for joining a party.
+- **Network folder (NAS):** the systems come back to the list by themselves when the network is slow to start.
+- And more: HOLD in the OSD MENU guide, no mouse pointer on the standalone FBNeo, icons for the genres and a single question to delete a game.

@@ -149,6 +149,25 @@ if [[ "$(basename -- "$1")" == retroarch ]]; then
     rom=$("$fbneo" path "${*: -1}" 2> /dev/null) || rom=""
     [[ -n $rom && -f $rom ]] && set -- "${@:1:$#-1}" "$rom"
   fi
+  # O menu de teste da placa do FBNeo (Diagnostic Input) vem em "Hold Start":
+  # START segurado no jogo abria o menu, e START segurado e o aviso do SONAR
+  # (entrar na party). Sem atalho ("None"). O RetroArch grava todas as opcoes
+  # ao sair, entao quem ja jogou tem o "Hold Start" no arquivo (e nas copias
+  # por jogo): ele e trocado uma vez so (a marca), e o que a pessoa escolher
+  # depois no menu do RetroArch fica.
+  if [[ ${core##*/} == fbneo*_libretro.so ]]; then
+    fbneo_dir="${FLIPEROS_RA_CONFIG_DIR:-${HOME:-}/.config/retroarch/config}/FinalBurn Neo"
+    if [[ ! -e $fbneo_dir/.fliperos-diagnostic ]] && mkdir -p "$fbneo_dir" 2> /dev/null; then
+      for opt in "$fbneo_dir"/*.opt; do
+        [[ ! -f $opt ]] ||
+          sed -i --follow-symlinks 's/^fbneo-diagnostic-input = "Hold Start"/fbneo-diagnostic-input = "None"/' "$opt" || true
+      done
+      : > "$fbneo_dir/.fliperos-diagnostic" || true
+    fi
+    if ! grep -qs '^fbneo-diagnostic-input = ' "$fbneo_dir/FinalBurn Neo.opt"; then
+      echo 'fbneo-diagnostic-input = "None"' 2> /dev/null >> "$fbneo_dir/FinalBurn Neo.opt" || true
+    fi
+  fi
   # Uma pistola de luz num jogo de pistola (MAME 2010, FBNeo, PS1, SNES, Mega
   # Drive, Master System, NES): o driver udev, a pistola como mouse e a
   # pistola do console na porta do jogador, so nesse jogo
