@@ -29489,8 +29489,16 @@ class TelegramTests(unittest.TestCase):
 
     def test_every_version_has_its_text_for_the_group(self):
         # Subir o FLIPEROS_VERSION sem escrever o que contar ao grupo quebra aqui
-        # (e o workflow Release recusa a tag).
-        text = (ROOT / ('docs/telegram/%s.md' % self.VERSION)).read_text(encoding='utf-8')
+        # (e o workflow Release recusa a tag). A versao que o admin lanca so com
+        # os emuladores no codigo mais novo (tools/emulator-release.py) vai ao
+        # grupo com a secao dela do CHANGELOG.
+        path = ROOT / ('docs/telegram/%s.md' % self.VERSION)
+        if not path.exists():
+            section = (ROOT / 'CHANGELOG.md').read_text().split('\n## %s\n' % self.VERSION, 1)[1].lstrip()
+            self.assertTrue(section.startswith("**Emulators at their projects' latest code")
+                            or section.startswith("**Emulators at its project's latest code"), path)
+            return
+        text = path.read_text(encoding='utf-8')
         messages = self.post.parse(text)
         self.assertGreaterEqual(len(messages), 3)
         self.assertTrue(any(m['images'] for m in messages), 'photos are the point of the post')
@@ -29524,7 +29532,10 @@ class TelegramTests(unittest.TestCase):
             for message in messages:
                 self.assertLessEqual(self.post.visible(message['text']), self.post.TEXT_MAX, version)
                 self.assertEqual(message['images'], [])
-        # O texto com fotos vale no lugar do changelog, se existir.
+        # O texto com fotos vale no lugar do changelog, se existir (a versao
+        # dos emuladores do admin nao tem: test_every_version_has_its_text_for_the_group).
+        if not (ROOT / ('docs/telegram/%s.md' % self.VERSION)).exists():
+            return
         self.assertTrue(self.post.messages_for(self.VERSION, False)[1]['images'] or
                         any(m['images'] for m in self.post.messages_for(self.VERSION, False)))
 

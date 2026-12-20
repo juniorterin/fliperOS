@@ -27,6 +27,9 @@ services:
       # checked and releases or withdraws a package (the Worker starts the bot's workflow).
       - VERIFY_URL=${VERIFY_URL:-https://fliperos-verify.juniorter.in}
       - VERIFY_KEY=${VERIFY_KEY:-}
+      # The admin's Emuladores page (emulators.py): a fine-grained GitHub token of the repository (Actions read and
+      # write, Contents read) that starts the workflow Emuladores, one request at a time.
+      - FLIPEROS_GH_TOKEN=${FLIPEROS_GH_TOKEN:-}
     volumes:
       - matchmaker-data:/data
     expose:

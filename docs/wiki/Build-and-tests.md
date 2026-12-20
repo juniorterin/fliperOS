@@ -82,6 +82,15 @@ Also published: `fliperos-0.36.sha256` (the whole ISO and each part) and `fliper
 
 `--prerelease` marks it as a pre-release; `--to FOLDER` only prepares the files and the text (`notes.md`), without touching GitHub; `--notes VERSION` shows the version's text.
 
+### Emulators at their projects' latest code
+
+The admin area's **Emuladores** page (`server/matchmaker/matchmaker/emulators.py`) lists each emulator whose recipe knows its project (`PKG_UPSTREAM` in `packaging/packages`): the commit, tag or release pinned in the recipe, the project's newest one and how many commits behind it is. The ones you tick go into a queue. When GitHub Actions has no run of the Emuladores or Release workflows going, the whole queue goes as one request to `.github/workflows/emulators.yml`:
+
+1. each emulator, one at a time: `tools/emulator-bump.sh NAME` pins the newest code in the recipe (a recipe with more to pin, like GroovyMAME's commit or PCSX2's sha256, has a `pkg_pin` function), and `packaging/build-deb.sh` builds it with the FliperOS patches. A patch that no longer applies stops only that emulator;
+2. the recipes go to `main`, the `.deb` files go to the `packages` release, and `tools/emulator-release.py` writes the update's notes, raises the version (0.36 → 0.37) wherever the last version commit put it, and adds the version's `CHANGELOG.md` section and its entry on the website. `tools/make-update.sh` publishes the update, the tag goes on that commit, and the Release workflow builds the ISO.
+
+If `main` has system changes that are in no update yet, the request stops before the update (step "Mudancas sem update no main"). The packages stay in the run's artifacts for 30 days: the page's **Lançar** button publishes them later without building again, and **Lançar mesmo assim** takes the pending changes along. The server needs `FLIPEROS_GH_TOKEN`: a fine-grained token for the repository with Actions read and write and Contents read.
+
 ### Telegram group
 
 Each release is also posted in the group [t.me/fliperos15khz](https://t.me/fliperos15khz), and in the announcements channel of the [Discord server](https://discord.gg/cTmuAKZnht), with pictures and an explanation of how each new feature works. `CHANGELOG.md` is the technical list of the GitHub release; the group reads `docs/telegram/VERSION.md`.

@@ -123,6 +123,8 @@ const ERRORS = {
   pkg_off: 'Falta configurar o VERIFY_KEY no servidor.', pkg_gone: 'Pacote não encontrado no Worker.',
   pkg_request: 'Esse pacote não guardou o pedido do grupo: mande o zip de novo ao grupo.', pkg_bad: 'Valor inválido.',
   pkg_upstream: 'O Worker ou o GitHub não respondeu. Tente de novo.',
+  emu_off: 'Falta configurar o FLIPEROS_GH_TOKEN no servidor.', emu_github: 'O GitHub não respondeu. Tente de novo.',
+  emu_missing: 'O workflow Emuladores ainda não está no GitHub.', emu_bad: 'Valor inválido.', emu_busy: 'Já está na fila ou compilando.', emu_gone: 'Não está mais na fila.',
 };
 function toast(text, error = false) {
   const t = $('toast');
@@ -656,6 +658,101 @@ async function showPacote(sha) {
       (c.found || []).length ? el('div', {}, el('h2', {}, 'Arquivos acusados'), el('ul', { class: 'mono' }, c.found.map((f) => el('li', {}, f)))) : ''));
 }
 
+// ── Emuladores: o código mais novo dos projetos, compilado no GitHub um pedido por vez (emulators.py) ──
+const EMU_RESULT = {
+  ok: ['ISO publicada', 'green'], blocked: ['esperando um update', 'orange'], failed: ['falhou', 'red'],
+  nothing: ['nada mudou', 'gray'], iso_failed: ['a ISO falhou', 'red'], iso_missing: ['a ISO não começou', 'red'],
+  lost: ['o GitHub não rodou', 'red'],
+};
+const EMU_BUILD = { success: ['compilado', 'green'], uptodate: ['já em dia', 'gray'], failure: ['falhou', 'red'],
+  cancelled: ['cancelado', 'gray'], skipped: ['pulado', 'gray'] };
+const pin = (p) => (/^[0-9a-f]{40}$/.test(p || '') ? p.slice(0, 7) : p || '–');
+const emuLabel = (data, name) => ((data.emulators || []).find((e) => e.name === name) || {}).label || name.replace(/^fliperos-/, '');
+function emuBehind(e) {
+  if (e.error) return el('span', { class: 'sub' }, 'o GitHub não respondeu');
+  if (!e.newest) return el('span', { class: 'sub' }, '–');
+  if (e.newest === e.pinned) return pill('em dia', 'green');
+  if (e.kind !== 'commit') return pill('versão nova', 'orange');
+  return pill(e.behind === null || e.behind === undefined ? 'mais novo' : n(e.behind) + ' commit' + (e.behind === 1 ? '' : 's'), 'orange');
+}
+const emuLink = (url, text) => (url ? el('a', { href: url, target: '_blank', rel: 'noopener' }, text) : text);
+function emuBuilds(data, h) {
+  const names = h.recipes && h.recipes.length ? h.recipes : Object.keys(h.builds || {});
+  return names.map((r) => el('div', {}, emuLabel(data, r), ' ',
+    h.builds && h.builds[r] ? pill(...(EMU_BUILD[h.builds[r]] || [h.builds[r], 'gray'])) : null));
+}
+async function emuLaunch(h, force, after) {
+  const ok = await confirmBox(force ? 'Lançar mesmo assim?' : 'Lançar o update e a ISO?',
+    force ? 'O main tem mudanças que ainda não estão em nenhum update (de outra sessão). Elas vão junto no update dos emuladores, sem estarem nas notas dele.'
+      : 'Sem compilar de novo: os pacotes deste pedido vão para o update e para a ISO, se o main já não tem mudanças sem update.',
+    force ? 'Lançar mesmo assim' : 'Lançar', force);
+  if (ok && await act('emu_launch', { run: h.run, force }, 'Na fila: sai quando o GitHub estiver livre.')) after();
+}
+async function showEmuladores() {
+  const body = el('div', {}, el('div', { class: 'empty' }, 'Carregando…'));
+  page('system', 'Emuladores', body);
+  const load = async (refresh = false) => {
+    let data;
+    try { data = await ask('emulators', { refresh }); } catch (e) { body.replaceChildren(el('div', { class: 'alert' }, ERRORS[e.message] || e.message)); return; }
+    if (state.page !== 'emuladores') return;
+    const cur = data.current;
+    const waiting = new Set([...(data.queue || []), ...((cur && cur.recipes) || [])]);
+    const picks = new Map();
+    const rows = (data.emulators || []).map((e) => {
+      const box = el('input', { type: 'checkbox', disabled: waiting.has(e.name) || e.newest === e.pinned || !e.newest });
+      picks.set(e.name, box);
+      return el('tr', {},
+        el('td', {}, box),
+        el('td', {}, e.label, el('div', { class: 'sub mono' }, e.name)),
+        el('td', { class: 'mono' }, emuLink(e.upstream, pin(e.pinned)), el('div', { class: 'sub' }, e.version)),
+        el('td', { class: 'mono' }, e.newest && e.newest !== e.pinned
+          ? emuLink(e.kind === 'commit' ? `${e.upstream}/compare/${e.pinned}...${e.newest}` : `${e.upstream}/releases/tag/${e.newest}`, pin(e.newest))
+          : pin(e.newest)),
+        el('td', {}, waiting.has(e.name) ? pill(cur && (cur.recipes || []).includes(e.name) ? 'no GitHub' : 'na fila', 'purple') : emuBehind(e)));
+    });
+    const queueNow = async () => {
+      const names = [...picks].filter(([, b]) => b.checked).map(([k]) => k);
+      if (!names.length) { toast('Marque um emulador.', true); return; }
+      if (await act('emu_queue', { names }, 'Na fila: compila quando o GitHub estiver livre.')) load();
+    };
+    const phase = cur ? (cur.phase === 'iso'
+      ? ['gerando a ISO ' + (cur.version || ''), emuLink(cur.iso_url, cur.iso_status === 'in_progress' ? 'rodando' : 'na fila do GitHub')]
+      : [cur.from_run ? 'lançando os pacotes do run ' + cur.from_run : 'compilando', emuLink(cur.url, cur.status || 'esperando o GitHub')]) : null;
+    $('nav-emulators').textContent = (data.queue || []).length + (cur ? 1 : 0) || '';
+    body.replaceChildren(
+      el('div', { class: 'toolbar' },
+        el('button', { class: 'btn primary', type: 'button', onclick: queueNow }, 'Atualizar os marcados'),
+        el('button', { class: 'btn', type: 'button', onclick: () => load(true) }, 'Verificar agora'),
+        el('span', { class: 'sub' }, 'verificado ' + ago(data.checked) + (data.busy ? ' · o GitHub está rodando um build' : ' · o GitHub está livre'))),
+      el('section', { class: 'card' }, el('h2', {}, 'No GitHub agora'),
+        cur ? el('div', {}, el('p', {}, el('b', {}, 'Pedido #' + cur.request), ' · ', phase[0], ' · ', phase[1], ' · desde ', ago(cur.at)),
+          emuBuilds(data, cur)) : el('div', { class: 'empty' }, 'Nada rodando.'),
+        data.launch ? el('p', {}, 'Na fila: lançar os pacotes do run ', String(data.launch.run), data.launch.force ? ' (mesmo assim)' : '') : null,
+        (data.queue || []).length ? el('div', {}, el('h2', {}, 'Na fila (um pedido só, uma ISO no fim)'),
+          table(['Emulador', ''], data.queue.map((q) => el('tr', {}, el('td', {}, emuLabel(data, q)),
+            el('td', { class: 'actions' }, el('button', { class: 'btn', type: 'button',
+              onclick: async () => { if (await act('emu_unqueue', { name: q }, 'Saiu da fila.')) load(); } }, 'Tirar')))))) : null),
+      el('section', { class: 'card' }, el('h2', {}, 'Os emuladores da ISO'),
+        table(['', 'Emulador', 'Fixado na receita', 'Mais novo do projeto', ''], rows, 'Nenhuma receita com PKG_UPSTREAM.')),
+      el('section', { class: 'card' }, el('h2', {}, 'Pedidos'),
+        table(['Pedido', 'Emuladores', 'Resultado', 'Versão', 'Terminou', ''], (data.history || []).map((h) => el('tr', {},
+          el('td', {}, emuLink(h.url, '#' + h.request)),
+          el('td', {}, emuBuilds(data, h)),
+          el('td', {}, pill(...(EMU_RESULT[h.result] || [h.result, 'gray']))),
+          el('td', {}, h.version ? emuLink(h.iso_url, h.version) : '–', h.update ? el('div', { class: 'sub' }, 'update ' + h.update) : null),
+          el('td', {}, when(h.finished)),
+          el('td', { class: 'actions' }, h.result === 'blocked' && h.built ? [
+            el('button', { class: 'btn', type: 'button', onclick: () => emuLaunch(h, false, load) }, 'Lançar'),
+            el('button', { class: 'btn danger', type: 'button', onclick: () => emuLaunch(h, true, load) }, 'Lançar mesmo assim')] : null))),
+        'Nenhum pedido ainda.')),
+      el('p', { class: 'kicker' }, 'cada pedido compila os emuladores um por vez no GitHub Actions e, se algum mudou, publica o update e a ISO '
+        + 'da versão seguinte; o próximo pedido só sai quando o GitHub termina o anterior (a ISO também)'));
+  };
+  load();
+  clearInterval(state.emuTimer);
+  state.emuTimer = setInterval(() => { if (state.page === 'emuladores' && document.visibilityState === 'visible') load(); else clearInterval(state.emuTimer); }, 30000);
+}
+
 // ── The cabinets' usage report: Gabinetes, Jogos, Comunidade ──
 const NAMES = {
   storage: { internal: 'disco interno', external: 'segundo disco ou USB', batocera: 'disco do Batocera', network: 'pasta de rede (NAS)', folders: 'atalhos de pasta' },
@@ -854,7 +951,7 @@ async function showComunidade() {
 // ── Router and the live push ──
 const PAGES = { visao: showVisao, gabinetes: showGabinetes, jogos: showJogos, comunidade: showComunidade,
   aovivo: showAoVivo, partidas: showPartidas, jogadores: showJogadores, denuncias: showDenuncias, moderacao: showModeracao,
-  pacotes: showPacotes };
+  pacotes: showPacotes, emuladores: showEmuladores };
 function route() {
   const [name, arg] = (location.hash.slice(1) || 'visao').split('/');
   const show = PAGES[name] || showVisao;

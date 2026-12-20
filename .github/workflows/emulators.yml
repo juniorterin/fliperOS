@@ -1,0 +1,214 @@
+# Os emuladores no codigo mais novo dos projetos, e a ISO que sai com eles.
+#
+# Quem dispara e o admin (https://fliperos-admin.juniorter.in, pagina
+# Emuladores, server/matchmaker/matchmaker/emulators.py): ele guarda a fila e
+# so manda o proximo pedido quando nenhum run deste workflow nem do Release
+# esta rodando. O GitHub Actions do repositorio roda um job pesado por vez.
+#
+#   plan      as receitas pedidas (tools/emulator-bump.sh --list)
+#   build     uma receita por vez (max-parallel: 1): o ultimo commit do projeto
+#             na receita (tools/emulator-bump.sh), o .deb no mesmo container da
+#             ISO (Dockerfile.packages). Um patch do FliperOS que nao entra mais
+#             no codigo novo para so essa receita; as outras seguem.
+#   release   as receitas novas no main, os .deb no release "packages"
+#             (tools/publish-packages.sh), o update que os leva aos gabinetes e
+#             a versao nova (tools/emulator-release.py, tools/make-update.sh), a
+#             tag e o workflow Release, que gera e publica a ISO.
+#
+# O main com mudancas no sistema que ainda nao estao num update (de outra
+# sessao) para o release no passo "Mudancas sem update no main": o update
+# levaria junto o que ninguem descreveu. Os .deb ficam 30 dias nos artifacts;
+# o admin lanca depois (from_run, sem compilar de novo), ou mesmo assim (force).
+#
+# Um push feito com o GITHUB_TOKEN nao dispara outros workflows: o Release e o
+# post do update no Telegram vao pelo gh workflow run (workflow_dispatch pode).
+name: Emuladores
+run-name: "Emuladores ${{ inputs.request }}: ${{ inputs.recipes || format('lancar o run {0}', inputs.from_run) }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      recipes:
+        description: 'Receitas, separadas por espaco (fliperos-flycast fliperos-retroarch)'
+        type: string
+        default: ''
+      from_run:
+        description: 'Sem compilar: o update e a ISO com os .deb deste run (o id)'
+        type: string
+        default: ''
+      force:
+        description: 'Lancar mesmo com mudancas sem update no main'
+        type: boolean
+        default: false
+      request:
+        description: 'O pedido do admin (aparece no nome do run)'
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: emulators
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: plan
+        env:
+          RECIPES: ${{ inputs.recipes }}
+          FROM_RUN: ${{ inputs.from_run }}
+        run: |
+          known=" $(bash tools/emulator-bump.sh --list | tr '\n' ' ') "
+          list=()
+          for r in $RECIPES; do
+            r=fliperos-${r#fliperos-}
+            [[ $known == *" $r "* ]] || { echo "::error::$r: no recipe with PKG_UPSTREAM"; exit 1; }
+            list+=("\"$r\"")
+          done
+          [[ -z $FROM_RUN || $FROM_RUN =~ ^[0-9]+$ ]] || { echo "::error::from_run: a run id"; exit 1; }
+          [[ ${#list[@]} -gt 0 || -n $FROM_RUN ]] || { echo "::error::no recipe and no from_run"; exit 1; }
+          echo "matrix=[$(IFS=,; echo "${list[*]}")]" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        recipe: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      OUT: /mnt/output
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Espaco em disco
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo systemctl stop docker docker.socket
+          echo '{"data-root": "/mnt/docker"}' | sudo tee /etc/docker/daemon.json
+          sudo systemctl start docker
+          sudo mkdir -p "$OUT/emu"
+          sudo chown -R "$USER:" "$OUT"
+
+      - name: O mais novo do projeto
+        id: bump
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FLIPEROS_BUMP_INFO: /mnt/output/emu/bump.tsv
+        run: |
+          rc=0
+          bash tools/emulator-bump.sh "${{ matrix.recipe }}" || rc=$?
+          if [[ $rc == 3 ]]; then
+            echo "::notice::${{ matrix.recipe }} was already at the project's latest code"
+            echo "changed=no" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ $rc == 0 ]] || exit "$rc"
+          git diff > "$OUT/emu/recipe.patch"
+          echo "changed=yes" >> "$GITHUB_OUTPUT"
+
+      - name: Pacote
+        if: steps.bump.outputs.changed == 'yes'
+        run: |
+          docker build -f Dockerfile.packages -t fliperos-packages .
+          docker run --rm -v "$OUT/emu:/pkg/output/packages" fliperos-packages \
+            bash packaging/build-deb.sh "${{ matrix.recipe }}"
+          ls -l "$OUT/emu"
+
+      - name: Guardar o pacote
+        if: steps.bump.outputs.changed == 'yes'
+        uses: actions/upload-artifact@v6
+        with:
+          name: emu-${{ matrix.recipe }}
+          path: |
+            /mnt/output/emu/bump.tsv
+            /mnt/output/emu/recipe.patch
+            /mnt/output/emu/*.deb
+          retention-days: 30
+          compression-level: 0
+
+  release:
+    needs: [plan, build]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+
+      # (nenhum: todos ja estavam em dia, ou nenhum compilou)
+      - name: Os pacotes compilados
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          pattern: emu-*
+          path: ${{ runner.temp }}/emu
+          run-id: ${{ inputs.from_run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Ferramentas
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-pil > /dev/null
+          git config user.name "FliperOS Emuladores"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Algo para lancar?
+        id: any
+        run: |
+          if ls "$RUNNER_TEMP"/emu/*/bump.tsv > /dev/null 2>&1; then
+            echo "yes=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::no emulator changed: no update and no ISO"
+          fi
+
+      # O admin le o nome deste passo para mostrar "esperando um update".
+      - name: Mudancas sem update no main
+        if: ${{ steps.any.outputs.yes == 'yes' && !inputs.force }}
+        run: python3 tools/emulator-release.py guard
+
+      - name: Update e versao nova
+        if: steps.any.outputs.yes == 'yes'
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          emu=$RUNNER_TEMP/emu
+          for patch in "$emu"/*/recipe.patch; do git apply --3way "$patch"; done
+          mkdir -p "$RUNNER_TEMP/debs"
+          cp "$emu"/*/*.deb "$RUNNER_TEMP/debs/"
+          bash tools/publish-packages.sh "$RUNNER_TEMP/debs"
+          title=$(python3 tools/emulator-release.py write "$emu"/*/bump.tsv | tail -n 1)
+          version=$(sed -n 's/^FLIPEROS_VERSION="\(.*\)"$/\1/p' fliperos-mkiso.sh)
+          git add -A
+          git commit -q -m "$version: $title" -m "Emuladores no codigo mais novo dos projetos (workflow Emuladores, run $GITHUB_RUN_ID)."
+          git push -q origin HEAD:main
+          bash tools/make-update.sh "$title"
+          n=$(awk -F'\t' '/^[0-9]/ { n = $1 } END { print n }' updates/index)
+          git tag "$version"
+          git push -q origin "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "update=$n" >> "$GITHUB_OUTPUT"
+          echo "::notice::update $n and FliperOS $version: $title"
+
+      # Um push com o GITHUB_TOKEN nao dispara o Telegram do updates/index nem
+      # o Release da tag: os dois vao aqui.
+      - name: ISO e Telegram
+        if: steps.release.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run telegram.yml -f version="update-${{ steps.release.outputs.update }}"
+          gh workflow run release.yml --ref "${{ steps.release.outputs.version }}"

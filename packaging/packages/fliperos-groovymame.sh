@@ -55,6 +55,19 @@ PKG_SHLIB_TARGETS="usr/local/libexec/groovymame"
 # O espaco que o build do MAME inteiro ocupa (o codigo e os objetos), em GB.
 GROOVYMAME_BUILD_GB=20
 
+# pkg_pin TAG: o que muda junto com a tag no tools/emulator-bump.sh (o admin,
+# pagina Emuladores): o commit dela, conferido no build, e a versao
+# (gm0290sr222g vira 0.290.222g).
+pkg_pin() {
+  local commit
+  # Numa tag anotada, o commit e o da linha ^{}.
+  commit=$(git ls-remote "$PKG_UPSTREAM" "refs/tags/$1^{}" "refs/tags/$1" |
+    awk '{ c[$2 ~ /\^\{\}$/] = $1 } END { print (1 in c) ? c[1] : c[0] }')
+  [[ $commit =~ ^[0-9a-f]{40}$ ]] || return 1
+  echo "GROOVYMAME_COMMIT=$commit"
+  echo "PKG_VERSION=0.${1:3:3}.${1#*sr}"
+}
+
 pkg_build() {
   local patch here jobs free src=$SRC/groovymame-src share=$STAGING/usr/local/share/groovymame
   local quiet=/opt/fliperos/bin/fliperos-groovymame-quiet bin=$STAGING/usr/local/libexec/groovymame

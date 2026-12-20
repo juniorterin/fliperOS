@@ -30,6 +30,18 @@ PKG_BUILD_DEPS="ca-certificates curl"
 # As bibliotecas vem dentro do AppImage: nada para o dpkg-shlibdeps.
 PKG_SHLIB_TARGETS=""
 
+# pkg_pin TAG: o que muda junto com a tag no tools/emulator-bump.sh (o admin,
+# pagina Emuladores): o sha256 do AppImage do release e a versao.
+pkg_pin() {
+  local sum
+  sum=$(curl -fsSL "$PKG_UPSTREAM/releases/download/$1/pcsx2-$1-linux-appimage-x64-Qt.AppImage" |
+    sha256sum | cut -d' ' -f1)
+  # (o sha256 de nada: o download falhou)
+  [[ $sum =~ ^[0-9a-f]{64}$ && $sum != e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 ]] || return 1
+  echo "PCSX2_SHA256=$sum"
+  echo "PKG_VERSION=${1#v}"
+}
+
 pkg_build() {
   local image=$SRC/pcsx2.AppImage
   curl -fsSL --retry 3 --max-time 900 -o "$image" \

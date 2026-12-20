@@ -16,10 +16,13 @@ does goes over its WebSocket:
 Reading: overview, live, players, player, reports, bans, words, audit, ledger, games
 (online), installs, played (the cabinets' usage report, usage.py), community,
 parties (the party games played and the ping between the cabinets, stats.parties),
-packages (what the Telegram group's bot checked, packages.py).
+packages (what the Telegram group's bot checked, packages.py),
+emulators (the recipes at their projects' newest code and the queue of the workflow Emuladores, emulators.py).
 Doing (each one goes to admin_log with the admin's e-mail): ban, unban, kick,
 nick, nick_free, close_reports, close_party, word_add, word_del,
-pkg_approve, pkg_revoke (through the bot's workflow, packages.py).
+pkg_approve, pkg_revoke (through the bot's workflow, packages.py),
+emu_queue, emu_unqueue, emu_launch (emulators.py: GitHub runs one at a time,
+emulators_loop sends the next request).
 
 The charts' queries run in a thread on a read-only connection (SQLite WAL),
 so they never hold the cabinets' WebSocket loop.
@@ -38,6 +41,7 @@ from websockets.http11 import Response
 
 from . import admin, stats
 from .access import HEADER
+from .emulators import Emulators, EmulatorsError
 from .packages import Packages, PackagesError
 from .turn import month_of
 
@@ -53,6 +57,7 @@ LIVE_EVERY = 2.0
 KICK_MINUTES = 10           # a kick is a short ban: the cabinet reconnects by itself at once
 NICK_CLOSE = 1012           # "service restart": the cabinet reconnects and plays with its new nickname
 MAX_MESSAGE = 8192
+EMULATORS_EVERY = 60.0      # how often the queue of the workflow Emuladores looks at GitHub
 
 log = logging.getLogger("matchmaker.admin")
 
@@ -82,10 +87,22 @@ def num(value, lo, hi, default=None):
 
 
 class Admin:
-    def __init__(self, server, access, db_path=":memory:", packages=None):
+    def __init__(self, server, access, db_path=":memory:", packages=None, emulators=None):
         self.server, self.access, self.db_path = server, access, db_path
         self.packages = packages or Packages.from_env(os.environ)
+        self.emulators = emulators or Emulators.from_env(os.environ)
         self.sockets = set()
+
+    async def emulators_loop(self):
+        """The queue of the workflow Emuladores follows GitHub with the page closed too."""
+        while True:
+            try:
+                await asyncio.to_thread(self.emulators.tick)
+            except EmulatorsError as e:
+                log.warning("emulators: GitHub (%s)", e)
+            except Exception:
+                log.exception("emulators tick")
+            await asyncio.sleep(EMULATORS_EVERY)
 
     # -- HTTP: the page, and the gate of the WebSocket --
     async def http(self, connection, request):
@@ -246,7 +263,15 @@ class Admin:
             return await self.package_call(self.packages.list)
         if op == "package":
             return await self.package_call(self.packages.get, msg.get("sha"))
+        if op == "emulators":
+            return await self.emulator_call(self.emulators.status, msg.get("refresh") is True)
         return await self.act(email, op, msg)
+
+    async def emulator_call(self, fn, *args):
+        try:
+            return await asyncio.to_thread(fn, *args)
+        except EmulatorsError as e:
+            raise AdminError("emu_" + str(e))
 
     async def package_call(self, fn, *args):
         """The Worker and GitHub are slow next to the loop: in a thread."""
@@ -328,6 +353,21 @@ class Admin:
         if op == "pkg_revoke":
             done = await self.package_call(self.packages.revoke, msg.get("sha"), msg.get("reason"))
             store.admin_log(email, op, "pkg:" + done["sha256"][:16], {"reason": " ".join(str(msg.get("reason")).split())[:80]})
+            return done
+        if op == "emu_queue":
+            done = await self.emulator_call(self.emulators.enqueue, msg.get("names"))
+            store.admin_log(email, op, ",".join(done["added"])[:200])
+            # The next request goes now if GitHub is free, not at the next minute.
+            asyncio.create_task(asyncio.to_thread(self.emulators.tick))
+            return done
+        if op == "emu_unqueue":
+            done = await self.emulator_call(self.emulators.unqueue, msg.get("name"))
+            store.admin_log(email, op, str(msg.get("name"))[:80])
+            return done
+        if op == "emu_launch":
+            done = await self.emulator_call(self.emulators.launch, msg.get("run"), msg.get("force") is True)
+            store.admin_log(email, op, "run:%s" % msg.get("run"), {"force": msg.get("force") is True})
+            asyncio.create_task(asyncio.to_thread(self.emulators.tick))
             return done
         if op in ("word_add", "word_del"):
             word = msg.get("word")

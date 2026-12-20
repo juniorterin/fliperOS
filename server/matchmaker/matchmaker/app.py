@@ -771,10 +771,15 @@ async def run(host="0.0.0.0", port=8080, db_path=":memory:", ready=None, admin_p
         if ready is not None:
             ready.set_result((server, ws_server))
         ticker = asyncio.create_task(server.ticker())
+        # The queue of the workflow Emuladores (emulators.py), with a GitHub token only.
+        emulators = asyncio.create_task(server.admin.emulators_loop()) \
+            if admin_port is not None and server.admin.emulators.configured else None
         try:
             await ws_server.serve_forever()
         finally:
             ticker.cancel()
+            if emulators is not None:
+                emulators.cancel()
 
 
 def main():
