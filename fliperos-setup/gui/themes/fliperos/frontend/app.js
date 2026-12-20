@@ -46,6 +46,7 @@
       Players: g.players || "", Category: g.category || "", CloneOf: g.cloneof || "", Buttons: g.buttons || "",
       Control: g.control || "", Rotation: g.rotation || "", Folder: g.folder || "", Series: g.series || "",
       Rating: g.rating || "",
+      Status: g.status || "", Region: g.region || "", Language: g.language || "", ...(g.x || null),
       Favourite: g.favourite ? "1" : "", PlayedCount: g.played ? String(g.played) : "", art: g.art || "",
       Dmd: g.dmd ? "1" : "",
       system: cat, _sdk: g,
@@ -58,21 +59,19 @@
     start: SHOT && params.get("t0") ? Number(params.get("t0")) : performance.now() / 1000, abs_now: 0, bg: null,
     cats: [], cat: 0, games: [], rows: [], cursor: 0, top: 0, mode: "list",
     opened: new Set(), groups_open: new Set(), positions: {}, recent: [], show_clones: true,
-    commercial: false, credit_until: 0, nag_at: 0, coin_at: 0, ctrl: null, filters: [""], flt: 0,
+    commercial: false, credit_until: 0, nag_at: 0, coin_at: 0, filters: [], every_game: [],
     descriptions: new Map(), loading: 0,
 
     // (the comparison screenshots: stopped, as the classic --shot has no loop between keys)
     clock: () => (STILL ? fe.start : performance.now() / 1000),
     left() { return Math.max(0, this.credit_until - Date.now() / 1000); },
     category() { return this.cats[this.cat] || null; },
-    // Each system's filter and control type (frontend.json filters and control_filters).
-    filter_by: {}, ctrl_by: {},
-    filterName() {
-      const cat = this.category();
-      const name = cat ? this.filter_by[cat.key] : null;
-      if (name && this.filters.includes(name)) return name;
-      // The default, as the classic one's default_filter: "all games" in any case, or the first.
-      return this.filters.find(n => n.toLowerCase() === "all games") || this.filters[0] || "All games";
+    // Each system's filter (/sdk/gamefilter.js), in frontend.json's three keys
+    // (filters, control_filters and criteria), as the classic one.
+    filter_by: {}, ctrl_by: {}, crit_by: {}, filter_text: "",
+    filterState() {
+      const cat = this.category(), key = cat ? cat.key : null;
+      return GameFilter.join(this.filter_by[key], this.ctrl_by[key], this.crit_by[key]);
     },
     // The game under the cursor; with a version picked in the clones dialog, that one.
     game() {
@@ -339,9 +338,6 @@
   // their parent (open or not); in full screen and the grid, grouped in it.
   function rebuild(keep) {
     const games = fe.games;
-    // (the ribbon's number of games read again after a favourite: as the classic one's
-    // filtered(), at the rebuild)
-    if (fe.recount) { fe.recount.count = tree(games).length; fe.recount = null; }
     const old = fe.rows[fe.cursor] ? fe.rows[fe.cursor][2] : null;
     let rows = [];
     // Grouped by folder (list only): {folder: [rows, n]}; a clone stays in its
@@ -377,7 +373,7 @@
     const head = [];
     for (const [key] of fe.mode === "list" ? GROUPS : []) {
       const items = key === "recent"
-        ? fe.recent.map(id => games.find(g => g.id === id)).filter(Boolean)
+        ? recentOf(games)
         : games.filter(g => g.Favourite === "1");
       if (items.length) {
         head.push([null, 0, ["group", key, items.length]]);
@@ -421,6 +417,13 @@
       }
     }
     fe.cursor = Math.max(0, Math.min(fe.cursor, rows.length - 1));
+  }
+
+  // The last RECENT_COUNT games played, of the ones the filter leaves.
+  const RECENT_COUNT = 10;
+  function recentOf(games) {
+    const here = new Map(games.map(g => [g.id, g]));
+    return fe.recent.map(id => here.get(id)).filter(Boolean).slice(0, RECENT_COUNT);
   }
 
   // At the top of the list, the games other cabinets play now (the classic
@@ -485,13 +488,11 @@
     fe.cat = (i + fe.cats.length) % fe.cats.length;
     const cat = fe.cats[fe.cat];
     const ticket = ++fe.loading;
-    fe.ctrl = fe.ctrl_by[cat.key] || null;
-    const flt = fe.filterName();
-    const data = await fliperos.library.games(cat.key, flt.toLowerCase() === "all games" ? "" : flt, fe.ctrl || "");
+    const data = await fliperos.library.all(cat.key);
     if (ticket !== fe.loading) return;
-    fe.games = (data.items || []).map(g => gameOf(g, cat));
-    cat.count = tree(fe.games).length;     // (the ribbon's number, as the classic one's filtered(): the parents)
-    fe.recount = null;
+    fe.every_game = (data.items || []).map(g => gameOf(g, cat));
+    applyFilters();
+    countNow();
     fe.recent = data.recent || [];
     fe.cursor = at != null ? at : 0;            // (the top stays, as in the classic one: draw_list clamps it to the new list)
     rebuild(keep != null ? keep : fe.positions[cat.key]);   // ("": no game to keep)
@@ -675,38 +676,76 @@
     if (intro && fe.intro === intro) intro.start = Math.max(fe.ribbon_until, fe.clock());
   }
 
-  // ── The filters menu (button 5): the control type and the filters with games ──
-  async function openFilters() {
-    const cat = fe.category();
-    if (!cat) return;
-    const d = await fliperos.library.filtersOf(cat.key);
-    const now = fe.filterName();
-    const items = (d.items || []).filter(n => n === now || (d.present || []).includes(n));
-    if (!items.includes(now)) items.unshift(now);
-    const ctrls = [null].concat(d.ctrls || []);
-    if (fe.ctrl && !ctrls.includes(fe.ctrl)) ctrls.push(fe.ctrl);
+  // ── The filter (button 5): /sdk/gamefilter.js over every game of the list ──
+  // The index (each criterion's values, the search's text) is made once per
+  // list: typing only looks in it. A favourite changed makes it again.
+  let filterIndex = null, filterMenu = null;
+  function indexNow() {
+    if (!filterIndex || filterIndex.games !== fe.every_game) {
+      const cat = fe.category(), facts = new Map(fe.every.filter(c => !c.group).map(c => [c.key, c]));
+      const none = { key: "", name: "", kind: "console" };
+      filterIndex = new GameFilter.Index(fe.every_game, fe.filters, cat && cat.group ? cat.kind : null,
+        g => facts.get(g._sdk.system) || none);
+    }
+    return filterIndex;
+  }
+
+  function applyFilters() {
+    const index = indexNow(), state = fe.filterState();
+    fe.games = index.apply(state);
+    fe.filter_text = index.chips(state).map(c => c[1]).join("  ");
+  }
+
+  // The ribbon's number: the parents the filter leaves, as the classic one's filtered().
+  function countNow() {
+    const cat = fe.category(), n = tree(fe.games).length;
+    if (!cat || cat.count === n) return;
+    cat.count = n;
+    if (!SHOT) fliperos.call("frontend", { data: { counts: { [cat.key]: n } } }).catch(() => {});
+  }
+
+  function openFilters() {
+    if (!fe.category()) return;
+    filterMenu = new GameFilter.Menu(indexNow(), fe.filterState(), fe.game(), fe.mode !== "list");
     fe.overlay = "filter";
-    fe.ov = { items, sel: 1 + items.indexOf(now), top: 0, ctrls, ctrl: Math.max(0, ctrls.indexOf(fe.ctrl)) };
+    fe.ov = filterMenu.view();
   }
 
   function filterAct(a) {
-    const ov = fe.ov, n = 1 + ov.items.length;
-    if (a === "up" || a === "down") { ov.sel = (ov.sel + (a === "down" ? 1 : -1) + n) % n; }
-    else if (a === "b3" || a === "b6") ov.sel = Math.max(0, Math.min(n - 1, ov.sel + (a === "b3" ? -10 : 10)));
-    else if (a === "left" || a === "right") {
-      ov.sel = 0;
-      ov.ctrl = (ov.ctrl + (a === "right" ? 1 : -1) + ov.ctrls.length) % ov.ctrls.length;
-    } else if (a === "b1") {
-      const cat = fe.category(), g = fe.game();
-      if (ov.sel) fe.filter_by[cat.key] = ov.items[ov.sel - 1];
-      const kind = ov.ctrls[ov.ctrl];
-      if (kind) fe.ctrl_by[cat.key] = kind; else delete fe.ctrl_by[cat.key];
-      fe.overlay = null; fe.ov = null;
-      saveFrontend({ filters: fe.filter_by, control_filters: fe.ctrl_by });
-      openCategory(fe.cat, g ? g.Name : "");   // (on a header: the top, as the classic one; not the remembered game)
-    } else if (a === "b5" || a === "b2" || a === "esc") {
-      fe.overlay = null; fe.ov = null;
+    const typing = filterMenu.typing, did = filterMenu.act(a);
+    if (did === "changed") filterChanged(filterMenu.state);
+    if (filterMenu.typing !== typing) {
+      fliperos.input.text(filterMenu.typing).catch(() => {});
+      if (typing) saveFilters();        // (the search is written once, not at each letter)
     }
+    if (did === "close") { fe.overlay = null; fe.ov = null; countNow(); return; }
+    fe.ov = filterMenu.view();
+  }
+
+  function filterChanged(state) {
+    const cat = fe.category(), g = fe.game(), parts = GameFilter.split(state);
+    [fe.filter_by, fe.ctrl_by, fe.crit_by].forEach((kept, i) => {
+      if (parts[i] == null) delete kept[cat.key]; else kept[cat.key] = parts[i];
+    });
+    if (!filterMenu || !filterMenu.typing) saveFilters();
+    applyFilters();
+    fe.cursor = fe.top = 0;
+    rebuild(g && !state.similar ? g.Name : "");
+    // The most alike first, not a group's header.
+    if (state.similar) fe.cursor = Math.max(0, fe.rows.findIndex(([x, , extra]) => x && !isElsewhere(extra) && !isGroupItem(extra)));
+  }
+
+  function saveFilters() {
+    saveFrontend({ filters: fe.filter_by, control_filters: fe.ctrl_by, criteria: fe.crit_by });
+  }
+
+  // Tab > SIMILAR GAMES: the list with the ones like the game under the cursor.
+  function showSimilar(g) {
+    const state = fe.filterState();
+    state.similar = indexNow().gameId(g);
+    filterMenu = null;
+    filterChanged(state);
+    countNow();
   }
 
   // ── Letter mode: holding up or down 3 s, letter by letter ──
@@ -896,7 +935,7 @@
     fe.overlay = "menu"; fe.ov = {};
     fliperos.menu.open({
       game: g ? g._sdk : null,
-      options: items,
+      options: items, similar: true,
       background: (surf, t) => fe.bg.draw(surf, t),
       under: () => fe.back.canvas, over: overMenu, say: (text, seconds) => fe.say(text, seconds),      // (the menu blends over the list as the classic one: pygame's arithmetic)
       onLeave: remember,
@@ -930,6 +969,7 @@
       if (r.controls) refreshGuide();
       if (r.refresh) openCategory(fe.cat, r.keep || (cur && !r.deleted ? cur.Name : ""), fe.cursor);
       else if (again) rebuild(cur ? (cur.CloneOf && !fe.show_clones ? cur.CloneOf : cur.Name) : null);
+      if (r.action === "similar" && cur) showSimilar(cur);
       if (r.say) fe.say(r.say[0], r.say[1]);
     }).catch(() => { fe.overlay = null; fe.ov = null; });
   }
@@ -1066,19 +1106,12 @@
     });
   }
 
-  // A favourite changed. The classic one filters again at each rebuild
-  // (filtered()): with a filter on (Favourites, or one with a Favourite rule)
-  // the games are read again, the list follows at once and the other modes at
-  // their next rebuild, as there (toggle_fav rebuilds only the list).
-  async function favChanged(g) {
-    const flt = fe.filterName();
-    if (flt.toLowerCase() === "all games") { rebuild(g.Name); return; }
-    const cat = fe.cats[fe.cat], ticket = fe.loading;
-    const data = await fliperos.library.games(cat.key, flt, fe.ctrl || "");
-    if (ticket !== fe.loading) return;
-    fe.games = (data.items || []).map(x => gameOf(x, cat));
-    fe.recount = cat;
-    if (fe.mode === "list") rebuild(g.Name);
+  // A favourite changed: as in the classic one, the list filters again at once
+  // and the other modes at their next rebuild (toggle_fav rebuilds only the list).
+  function favChanged(g) {
+    filterIndex = null;
+    applyFilters();
+    if (fe.mode === "list") { countNow(); rebuild(g.Name); }
   }
 
   // FliperOS did not open the game at once (the bar of what is missing, its
@@ -1596,10 +1629,10 @@
     setFlow(boot.flow);
     setRadar(boot.radar);
     loadingLabel = "READING THE GAME LISTS";
-    fe.filters = await fliperos.library.filters();
-    if (!fe.filters.some(n => n.toLowerCase() === "all games")) fe.filters.unshift("All games");
+    fe.filters = await fliperos.library.filterRules();
     fe.filter_by = cfg.filters && typeof cfg.filters === "object" ? Object.assign({}, cfg.filters) : {};
     fe.ctrl_by = cfg.control_filters && typeof cfg.control_filters === "object" ? Object.assign({}, cfg.control_filters) : {};
+    fe.crit_by = cfg.criteria && typeof cfg.criteria === "object" ? Object.assign({}, cfg.criteria) : {};
     // (every system, as the classic one: a count of 0 is only what the last filter
     // left, and hiding it lost the system from the ribbon)
     // (the systems' logos: logos/ of the theme, which one FliperOS says, logo_key)

@@ -62,7 +62,6 @@
       clock() { return this.frozen ? this.py_now : this.py_now + (performance.now() / 1000 - this.got_at); },
       left() { return Math.max(0, (this.credit_until || 0) - Date.now() / 1000); },
       category() { return this.cats[this.cat] || null; },
-      filterName() { return this.filter_name || "All games"; },
       game() {
         const r = this.rows[this.cursor];
         return r ? r[0] : null;

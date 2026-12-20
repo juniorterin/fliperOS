@@ -65,8 +65,10 @@ WALKS = {
     "groups": (None, "b1 down b2 b1 b2 up up b1 down down b2 down b1 b2 b2"),
     # the game menu: tiles, FAV twice, the "+" page and its second page
     "popup": (None, "b1 right right left b2 b1 b4 b4 right right b1 down down right left b2 b2"),
-    # the filters (b5), a control type, and back to all games
-    "filters": (None, "b5 down down up right right left b2 b5 down b1 b5 up b1"),
+    # the filter (b5) beside the list: the search's keyboard, a criterion's
+    # values, a label taken off, the similar games, and all off; then the dialog
+    "filters": (None, "b5 b1 right b1 down b1 b2 down down b1 down b1 up up up up b1 down down b1 down b1 b2 b5 up b1 b2"),
+    "filters-dialog": (None, "start b5 down down b1 down b1 down b1 b2 up up b1 b2 b5 up up b1 up b1 b2 start b5 b1 right b1 b2 b2"),
     # the favourites, from the list
     "favs": (None, "b4 down b4 up up up b4 b4"),
     # the exit question: NO and back
@@ -74,7 +76,7 @@ WALKS = {
     # the Tab menu: only looking (its rows change games and files)
     "tab": (None, "tab down down down up b2"),
     # Tab > Frontend controls: the rows and columns, and back (no pick: it writes)
-    "controls": (None, "tab" + " down" * 9 + " down/- b1 down down down right right left down up up up b2 b2"),
+    "controls": (None, "tab" + " down" * 10 + " down/- b1 down down down right right left down up up up b2 b2"),
 }
 # The animations: keys and ~S (S seconds of frames, the clock moving).
 ANIMS = {

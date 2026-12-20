@@ -62,7 +62,8 @@ ACTIONS = ("up", "down", "left", "right", "b1", "b2", "b3", "b4", "b5", "b6", "s
 GAME_FIELDS = (("title", "Title"), ("year", "Year"), ("manufacturer", "Manufacturer"), ("players", "Players"),
                ("category", "Category"), ("cloneof", "CloneOf"), ("buttons", "Buttons"), ("control", "Control"),
                ("rotation", "Rotation"), ("folder", "Folder"), ("series", "Series"), ("status", "Status"),
-               ("rating", "Rating"))
+               ("rating", "Rating"),
+               ("region", "Region"), ("language", "Language"))
 
 
 def load_module(name, path):
@@ -712,6 +713,8 @@ class Backend:
                                              or c["key"] in getattr(self.feview, "RECOMP_SYSTEMS", ()))})
             return {"generation": self.lib.generation, "items": items, "kinds": kinds}
         if name == "games":
+            if q.get("all"):
+                return self.all_games(q.get("cat", ""))
             return self.games(q.get("cat", ""), q.get("filter", ""), q.get("ctrl", ""))
         if name == "game":
             g = self.find(q.get("id", ""))
@@ -808,7 +811,12 @@ class Backend:
             # Com cat=: os filtros que deixam ao menos um jogo nesse sistema
             # (present) e os tipos de controle que os jogos dele tem (ctrls),
             # o menu do botao 5 do frontend.
-            out = {"items": [f.get("name", "") for f in self.lib.filters]}
+            # rules: as regras, para o tema que filtra sozinho (sdk/gamefilter.js).
+            out = {"items": [f.get("name", "") for f in self.lib.filters],
+                   "rules": [{"name": f.get("name", ""), "sort_by": f.get("sort_by", ""), "reverse": bool(f.get("reverse")),
+                              "limit": f.get("limit", 0),
+                              "rules": [{k: r.get(k) for k in ("field", "op", "what", "exception")} for r in f.get("rules", [])]}
+                             for f in self.lib.filters]}
             cat = self.system(q.get("cat", "")) if q.get("cat") else None
             if cat:
                 games = self.visible(cat)
@@ -842,7 +850,7 @@ class Backend:
         cfg = self.cfg
         frontend = {k: cfg.get(k) for k in ("mode", "category", "badge", "game", "positions", "filters", "clones",
                                             "transitions", "coin_minutes", "folders", "power_exit",
-                                            "control_filters")}
+                                            "control_filters", "criteria")}
         # first: a primeira pagina desta sessao do frontend (o guia dos controles
         # abre so nela, como no classico, e nao na volta de um jogo).
         return {"api": self.themes.API, "part": self.part, "frontend": frontend, "first": not self.shown,
@@ -1200,6 +1208,29 @@ class Backend:
         self.lib.set_count(key, len(self.fedata.tree(games)))
         return {"key": key, "generation": self.lib.generation, "items": rows, "recent": recent}
 
+    def all_games(self, key):
+        """Todos os jogos do sistema, para o tema que filtra sozinho
+        (sdk/gamefilter.js). O numero da tira e o tema que diz (counts)."""
+        cat = self.system(key)
+        if not cat:
+            return None
+        games = self.visible(cat)
+        known = {src for _, src in GAME_FIELDS} | {"Name", "Favourite", "PlayedCount"}
+        used = {f for flt in self.lib.filters
+                for f in [flt.get("sort_by")] + [r.get("field") for r in flt.get("rules", [])]} - known - {None, ""}
+        sets, rows = {}, []
+        for g in games:
+            row = self.row(g, sets)
+            extra = {f: g[f] for f in used if g.get(f) not in (None, "")}
+            if extra:
+                row["x"] = extra
+            rows.append(row)
+        try:
+            recent = ["%s:%s" % (g["_system"]["key"], g["Name"]) for g in self.lib.recent(games, 500)]
+        except OSError:
+            recent = []
+        return {"key": key, "generation": self.lib.generation, "items": rows, "recent": recent}
+
     def game_detail(self, g):
         """O jogo com o texto: o comeco da historia do arcade-history que o
         scrape ja guardou em ~/media/info (so do disco, sem rede; o clone sem a
@@ -1524,7 +1555,7 @@ class Backend:
     NEED_PRESS_OPS = {"link": ("host", "join"), "radar": ("answer", "play"), "media": ("open",), "sounds": ("apply", "pick", "play_file", "reset", "volume"),
                       "intro": ("step",)}
     # Onde o cursor esta e os filtros de cada sistema: o tema guarda sozinho.
-    FRONTEND_FREE = {"category", "badge", "game", "positions", "filters", "control_filters", "mode"}
+    FRONTEND_FREE = {"category", "badge", "game", "positions", "filters", "control_filters", "criteria", "counts", "mode"}
 
     def recently_pressed(self, within=None):
         """Um botao de verdade (do controle ou do teclado) nos ultimos segundos."""
@@ -1822,12 +1853,19 @@ class Backend:
 
     FRONTEND_KEYS = {"mode": str, "transitions": dict, "clones": bool, "folders": bool, "power_exit": bool,
                      "commercial": bool, "coin_minutes": int, "category": str, "badge": str, "game": str, "positions": dict,
-                     "filters": dict, "control_filters": dict}
+                     "filters": dict, "control_filters": dict, "criteria": dict}
 
     def frontend_set(self, data):
         """Grava no frontend.json o que veio (so as chaves de FRONTEND_KEYS, no
         tipo certo) e devolve o boot.frontend novo. O modo comercial e os
         minutos valem na hora (a ficha, o jogo travado)."""
+        # counts: os jogos que o filtro de cada romlist deixa (a tira dos sistemas).
+        counts = data.get("counts") if isinstance(data.get("counts"), dict) else {}
+        for key, n in counts.items():
+            if isinstance(n, int) and not isinstance(n, bool) and n >= 0 and self.system(key):
+                self.lib.set_count(key, n)
+        if set(data) == {"counts"}:
+            return True
         cfg = self.fefront.load_config()
         for key, kind in self.FRONTEND_KEYS.items():
             if key in data and isinstance(data[key], kind) and not (kind is int and isinstance(data[key], bool)):

@@ -70,7 +70,7 @@ CONFIG = os.path.join(os.path.expanduser("~"), ".config", "fliperos", "matchmake
 # O que e so do Matchmaker no que o frontend grava (o resto vai para o
 # frontend.json, que os dois dividem): a pagina, os filtros de cada uma e
 # onde o cursor estava.
-OWN_KEYS = ("category", "badge", "filters", "control_filters", "game", "positions")
+OWN_KEYS = ("category", "badge", "filters", "control_filters", "criteria", "game", "positions")
 # O que o Matchmaker nao tem e nunca grava no frontend.json: o modo de ver (so
 # a lista) e o modo comercial (as fichas, o tempo e os minutos por ficha).
 NOT_HERE = ("mode", "commercial", "coin_minutes", "credit_until")
@@ -865,7 +865,7 @@ class Matchmaker(fefront.Frontend):
 
     def tab_rows(self):
         """As do jogo, as do Matchmaker e as do frontend, nessa ordem."""
-        return list(range(fefront.OPT_MODE)) + [("row", k) for k in MM_OPTIONS] + self.fe_options()
+        return list(self.view.GAME_ROWS) + [("row", k) for k in MM_OPTIONS] + self.fe_options()
 
     def draw_tab_row(self, ui, key, rect, on, right, now):
         self.mmv.tab_row(self, ui, key, rect, on, right, now)
@@ -1180,8 +1180,7 @@ class Matchmaker(fefront.Frontend):
         if cat is None:
             return []
         ids = self.page_ids()
-        name = self.lib.filters[self.flt % len(self.lib.filters)]["name"] if self.lib.filters else ""
-        filtering = name.lower() != "all games" or bool(self.ctrl)
+        filtering = bool(self.filter_text)
         # (sem filtro, a lista mostrada e a pagina toda: nenhum id a mais a fazer)
         shown = ({self.game_id_in(cat, g) for g in getattr(self, "shown_games", None) or []}
                  if filtering else ids)
@@ -3091,7 +3090,7 @@ class Matchmaker(fefront.Frontend):
         elif a in ("b3", "b6"):
             self.mm_move(-(self.T.HEIGHT // 20) if a == "b3" else self.T.HEIGHT // 20)
         elif a == "tab":
-            self.overlay, self.ov = "options", {"sel": self.tab_rows()[fefront.OPT_MODE]}
+            self.overlay, self.ov = "options", {"sel": self.tab_rows()[len(self.view.GAME_ROWS)]}
         elif a == "b1":
             row = self.mm_rows[self.mm_cursor] if 0 <= self.mm_cursor < len(self.mm_rows) else None
             if row is None:

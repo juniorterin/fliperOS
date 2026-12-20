@@ -289,6 +289,18 @@ def control_kind(part):
     return part.strip().capitalize()
 
 
+def rate_of(game):
+    """A nota do jogo de 0 a 100 (o Rating da lista: 0-1 do Skyscraper, 0-5
+    ou 0-100), ou None sem nota."""
+    try:
+        n = float(str(game.get("Rating") or "").strip().replace(",", "."))
+    except ValueError:
+        return None
+    if n <= 0:
+        return None
+    return min(100.0, n * 100 if n <= 1 else (n * 20 if n <= 5 else n))
+
+
 def control_kinds(game):
     """Os tipos de controle do jogo (um jogo pode ter mais de um)."""
     return {k for k in map(control_kind, (game.get("Control") or "").split(",")) if k}

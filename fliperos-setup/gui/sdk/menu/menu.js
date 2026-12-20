@@ -24,7 +24,7 @@
   const REPEATS = ["classify", "rename", "sndpick"];   // the screens where up/down repeat (the classic one's tick)
   const FIRST = 0.4;
   const COIN_MINUTES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 45, 50, 60];
-  const OPT = { clones: 7, folders: 8, hidden: 9, controls: 10, sounds: 11, power: 12, commercial: 13, coin: 14, tsounds: 15, theme: 16, radar: 17, intro: 18 };
+  const OPT = { clones: 7, folders: 8, hidden: 9, controls: 10, sounds: 11, power: 12, commercial: 13, coin: 14, tsounds: 15, theme: 16, radar: 17, intro: 18, similar: 19 };
   const EVENTS = ["move", "enter", "back", "open", "close", "alert"];
 
   let sdk = null, m = null, canvas = null, back = null, bg = null, done = null, repeat = {}, heard = null;
@@ -63,6 +63,7 @@
         this.toast = [text, clock() + (seconds || 1.6)];
       },
       toast: null,
+      no_similar: !opts.similar,            // (SIMILAR GAMES: only a theme that filters by it, result.action "similar")
       theme_items: opts.options || [],      // the theme's, not copied (it may change one in onOption)
       theme_name: (boot.theme && boot.theme.name) || "",
       themes: [], theme_pick: 0,
@@ -137,7 +138,7 @@
       openControls();
     } else {
       const rows = optionRows();
-      m.ov = { sel: m.game_ ? 0 : rows[5] };
+      m.ov = { sel: m.game_ ? 0 : rows[V.game_rows(m).length] };
     }
     heard = ev => controlsHeard(ev);
     sdk.on("controls", heard);
@@ -470,7 +471,7 @@
 
   // ── GAME / THEME / FRONTEND OPTIONS ──
   function optionRows() {
-    return [0, 1, 2, 3, 4].concat(V.fe_options(m), V.theme_options(m));
+    return V.game_rows(m).concat(V.fe_options(m), V.theme_options(m));
   }
 
   function saveFrontend(data) {
@@ -582,6 +583,9 @@
       }).catch(() => {});
     } else if (a === "b1" && sel === 0 && g) {
       openClassify();
+    } else if (a === "b1" && sel === OPT.similar && g) {
+      m.result.action = "similar";
+      close();
     } else if (a === "b1" && sel === 1 && g) {
       m.overlay = "rename"; m.ov = { game: g, value: g.Title || g.Name, key: [1, 0] };
       sdk.input.text(true);

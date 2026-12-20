@@ -90,14 +90,27 @@ A game whose emulator isn't installed yet installs or builds it first, with a pr
 
 ## Filters
 
-**Button 5** opens the filters. Each system keeps its own.
-
-- **CONTROL**, the first line, picks a control type with left and right: joystick 8-way, 4-way or 2-way, twin joystick, analog stick, trackball, spinner, paddle, positional, pedal, lightgun, keyboard, mahjong. It shows only the types some game of the list has.
-- Below: **All Games**, **Most Played** (the 25 most played), the genres, the manufacturers (© Capcom, © SNK…) and the release years.
-
-The menu lists only the filters that leave at least one game, and CONTROL combines with the filter.
+**Button 5** opens the filter. Each system keeps its own, and everything you turn on holds **together**: Fighter + Capcom + 1990s + 2 players.
 
 <img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/frontend/list-filter.webp" width="480" alt="The filters of the frontend">
+
+In the list, the filter takes the place of the picture, at the right, and the list changes beside it as you choose. In full screen and in the grid it is a large window with the criteria, the values of the one under the cursor (with how many games each has) and the games that are left.
+
+| Row | What it does |
+| --- | --- |
+| **SEARCH** | Finds a piece of the name, the file name, the maker or the year, as you type (the keys on the screen or a keyboard). Accents and capitals don't matter; with several words, all of them must be there |
+| **SAVED** | Favourites, Most Played and the other filters of the Setup |
+| **SYS. TYPE**, **SYSTEM** | Only where systems are mixed: both in ALL > ALL; only SYSTEM in the ALL of a tab; none inside a system |
+| **GENRE**, **CATEGORY**, **MAKER**, **YEAR** (a decade or a year), **SERIES** | From the game's data |
+| **PLAYERS**, **BUTTONS**, **CONTROL**, **ROTATION** | What the game needs from the cabinet |
+| **STATUS**, **RATING**, **REGION**, **LANGUAGE** | The emulation, the stars (4+ is four or more), the region and the language |
+| **CLONES**, **PLAYED** | Parents or clones only; favourites, played or never played |
+| **SIMILAR TO** | The 30 games most like the one under the cursor: genre, series, maker, year, control, players and name (Arcadeflow's points, plus ours), the most alike first |
+| **CLEAR ALL** | Takes everything off |
+
+A row shows only when it separates something in that list, and a value never leads to an empty list. What is on shows as labels at the top of the menu: go up to them and press button 1 on one to take it off. Button 2 or 5 closes the filter; the top of the screen keeps saying what is on.
+
+**Tab > SIMILAR GAMES** goes straight to the games like the one under the cursor. The same filter is in the [web panel](Web-panel-Frontend.md#games).
 
 ## The Tab menu
 
@@ -108,6 +121,7 @@ The menu lists only the filters that leave at least one game, and CONTROL combin
 | **CLASSIFY** | Genre, players, buttons, control, year, maker, rotation and series of this game; the filters use them |
 | **RENAME** | A new name, with an on-screen keyboard |
 | **SCRAPE THIS GAME** | Its information, pictures, logo and video, right away |
+| **SIMILAR GAMES** | The list with the games most like this one ([Filters](#filters)) |
 | **HIDE THIS GAME** | Takes it out of the lists, without deleting the file |
 | **DELETE THIS GAME** | After a YES/NO question (NO comes selected), deletes its file; its art stays |
 
@@ -196,6 +210,7 @@ A controller connected while the frontend is open moves in the list at once. A B
 - **Videos** are `~/media/preview/<folder>/<set>.mp4`; the videos of the games around the cursor are opened ahead and held on their first frame, so a new one starts at once. The synopsis is the arcade-history text saved by the scrape in `~/media/info`.
 - **Automatic scrape:** while the frontend is open, it fetches in the background, one game at a time, what each game lacks: arcade information, screenshot, flyer, marquee and logo from the Arcade Database; console cover and screenshot from libretro-thumbnails; videos and missing logos from the art packs of [Scraper](Scraper.md), file by file. It pauses during a game, tries a game once every 30 days (`~/.local/share/fliperos/scrape-state.json`), and also runs as the *Auto scrape* service when the frontend is closed.
 - **Attract mode:** after a minute without a button the cursor jumps to a random game (and to another every 30 s). The first button you press takes the cursor back to the game you were on and does its job right there: one press is enough. `FLIPEROS_ATTRACT_SECONDS` (0 turns it off) and `FLIPEROS_ATTRACT_STEP` change the two times; `FLIPEROS_IDLE_SECONDS` the marquee's.
+- **The filter:** `gui/fefilter.py` (the state, the criteria, the similar games and the menu) and its port `gui/sdk/gamefilter.js`, which the HTML theme and the web panel use; `tests/test_fefilter.py` presses the same keys in both. It is kept in `frontend.json`, per list: `filters` (the Setup's filter), `control_filters` (the control) and `criteria` (the rest).
 - **Sounds and music:** `fesound.py`, shared with the Setup. The six sounds are the Setup's too, in `~/.config/fliperos/sounds.json` (`{"move": {"file": "", "volume": 60}, ...}`; an empty file is the default, `off` is silence); the rest is the `sounds` of `frontend.json` (`{"music": {"source": "", "volume": 40, "pause": false}, "preview": 100}`). The six sounds are loaded into pygame's mixer; **OPEN GAME** is played by a separate `aplay`, because the mixer closes before a game opens. The music is `pygame.mixer.music` (MP3, OGG, FLAC and WAV; a format the mixer cannot read goes through `ffmpeg`). The preview volume is the `volume` filter of the `ffmpeg` that plays the video, so changing it reopens the video once you stop pressing. The preview's sound goes through ALSA's queue, and with Live screen sound (`fliperos_tee`, a 16384-frame buffer) it only starts once the queue is full, so it is about 320 ms behind the picture. When it opens, and after each game, the frontend writes 0.65 s of silence to the `default` PCM and reads `snd_pcm_delay` (`fesound.py alsa-latency` shows the same number), and the picture of a video with sound waits that long (`fevideo.SYNC`) before it is shown, so picture and sound come out together. There is nothing to set.
 - **The wheel of logos and the clones dialog:** `feview.py` (`draw_full`, `wheel_item`, `draw_clones`). The logos are read once at up to 192x96 (the same loader and cache as the pictures, `wanted()` loads the neighbours ahead); each one is tilted by `wheel_warp` (rows of two lines, the width falling from one end to the other) and faded by `wheel_fade`, and kept by its size and tilt. The wheel hides when `last_input` (the loop's last touch on the controls) is `WHEEL_IDLE` (2 s) old and no menu is open (`wheel_hide`: the cards turn edge-on in 0.35 s and come back in 0.3 s); in its place `draw_stick` draws the ball-top (`stick_draw`: a 3D projection where the shaft pivots, so the ball walks an arc), which `stick_lean` pushes up or down at random, 0.35 to 2 s apart, and dissolves in and out through a 4x4 dither. The text card is `text_card`, in `fonts/DejaVuSans-Bold.ttf` (shipped with its licence, `fonts/DejaVu-LICENSE.txt`), the colours from the CRC of the game's name (`card_colors`). In full screen and in the grid `rebuild` makes one row per parent with the list of its clones; the dialog is the `clones` overlay (`open_clones`, `clones_act` and `clones_tick` in `fliperos-frontend`), and the chosen version is `self.version`, which `game()` returns while the game menu, the **+** or the launch uses it.
 - **Power button:** the frontend tells `fliperos-powerkey` which process is the game through `FLIPEROS_POWERKEY=games:FILE` (`$XDG_RUNTIME_DIR/fliperos-frontend.game`), since its other children (the video player, the scraper) are not games.

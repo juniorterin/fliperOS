@@ -106,6 +106,9 @@ MODE_NAMES = {"list": "LIST", "full": "FULL SCREEN", "flow": "GRID"}
 # O video de abertura (gui/feintro.py): depois dos minutos por ficha na conta
 # (o FE_OPTIONS), mas no Tab logo abaixo do FRONTEND SOUNDS (fe_options).
 OPT_INTRO = 16
+# Os semelhantes ao jogo (gui/fefilter.py): uma linha das opcoes do jogo, entre
+# as do jogo (0 a 4) e as do frontend, com o numero depois do ultimo.
+OPT_SIMILAR = 19
 # O radar online (gui/feradar.py): o Matchmaker aberto por ele (--join) e o
 # START segurado no jogo, lido pelo fliperos-buttons watch.
 MATCHMAKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fliperos-matchmaker")
@@ -559,6 +562,7 @@ class Frontend:
         import background
         import feinput
         import febios
+        import fefilter
         import feharvest
         import femedia
         import festorage
@@ -569,6 +573,7 @@ class Frontend:
         self.view = feview
         self.T, self.W, self.tiny, self.fd = theme, widgets, tiny, fedata
         self.fm = femedia
+        self.ff = fefilter
         self.shot = args.shot
         self.window = None
         self.open()
@@ -646,6 +651,8 @@ class Frontend:
             self.filter_by[self.category()["key"]] = cfg["filter"]
         # O tipo de controle (o 5 > CONTROL), tambem de cada romlist.
         self.ctrl_by = dict(cfg.get("control_filters") or {})
+        # A busca, os outros criterios e os semelhantes (gui/fefilter.py).
+        self.crit_by = dict(cfg.get("criteria") or {})
         self.load_filter()
         self.opened = set()        # os jogos pai com os clones abertos (na lista)
         self.groups_open = set()   # RECENT / FAVOURITES abertos no alto da lista
@@ -899,42 +906,85 @@ class Frontend:
 
     def load_filter(self):
         """O filtro da romlist de agora (sem nota, o All Games)."""
-        cat = self.category()
+        state = self.filter_state()
         names = [f["name"] for f in self.lib.filters]
-        name = self.filter_by.get(cat["key"]) if cat else None
-        self.flt = names.index(name) if name in names else self.default_filter()
-        self.ctrl = self.ctrl_by.get(cat["key"]) if cat else None
+        self.flt = names.index(state["saved"]) if state["saved"] in names else self.default_filter()
+        self.ctrl = state["crit"].get("control")
 
-    def set_control(self, kind):
-        """O tipo de controle da romlist de agora (None: todos)."""
-        self.ctrl = kind
+    def filter_state(self, cat=None):
+        """O estado do filtro (gui/fefilter.py) de uma romlist: a de agora ou cat."""
+        cat = cat or self.category()
+        key = cat["key"] if cat else None
+        return self.ff.join(self.filter_by.get(key), self.ctrl_by.get(key), self.crit_by.get(key))
+
+    def set_filter_state(self, state):
         cat = self.category()
-        if cat:
-            if kind:
-                self.ctrl_by[cat["key"]] = kind
+        if not cat:
+            return
+        for kept, value in zip((self.filter_by, self.ctrl_by, self.crit_by), self.ff.split(state)):
+            if value is None:
+                kept.pop(cat["key"], None)
             else:
-                self.ctrl_by.pop(cat["key"], None)
+                kept[cat["key"]] = value
+        self.load_filter()
+
+    def filter_index(self, cat):
+        """Os jogos da romlist (sem os escondidos) prontos para o filtro. A
+        ultima fica guardada: cada letra da busca usa a mesma."""
+        src, hidden = self.lib.games(cat), self.lib.hidden()
+        sig = (cat["key"], id(src), id(hidden), getattr(self.lib, "edit_gen", 0), getattr(self.lib, "generation", 0),
+               id(self.lib.filters))
+        hit = self.__dict__.get("findex")
+        if hit is not None and hit[0] == sig:
+            return hit[1]
+        games = [g for g in src if (g["_system"]["key"], g["Name"]) not in hidden]
+        index = self.ff.Index(games, self.lib.filters, cat.get("kind") if cat.get("group") else None)
+        self.findex = (sig, index, src, hidden)     # (as listas ficam junto: o id nao e reusado)
+        return index
 
     def open_filters(self):
-        """O menu do 5: a linha CONTROL (os tipos que algum jogo da romlist
-        tem) e os filtros que deixam ao menos um jogo nela (o de agora fica
-        sempre, para o visto mostrar onde se esta)."""
+        """O menu do 5 (gui/fefilter.py Menu): a busca, os criterios desta
+        romlist e os semelhantes ao jogo de agora. No modo lista ele ocupa o
+        lugar das informacoes do jogo; nos outros, uma dialog grande."""
         cat = self.category()
-        hidden = self.lib.hidden()
-        games = [g for g in self.lib.games(cat) if (g["_system"]["key"], g["Name"]) not in hidden] if cat else []
-        now = self.flt % len(self.lib.filters)
-        items = [i for i, f in enumerate(self.lib.filters) if i == now or self.fd.has_games(games, f)]
-        ctrls = [None] + self.fd.controls_present(games)
-        if self.ctrl and self.ctrl not in ctrls:
-            ctrls.append(self.ctrl)
-        self.overlay, self.ov = "filter", {"items": items, "sel": 1 + items.index(now), "top": 0,
-                                           "ctrls": ctrls, "ctrl": ctrls.index(self.ctrl)}
+        if not cat:
+            return
+        self.filter_menu = self.ff.Menu(self.filter_index(cat), self.filter_state(), self.game(),
+                                        wide=self.mode != "list")
+        self.overlay, self.ov = "filter", self.filter_menu.view()
 
-    def set_filter(self, index):
-        self.flt = index
-        cat = self.category()
-        if cat:
-            self.filter_by[cat["key"]] = self.lib.filters[index % len(self.lib.filters)]["name"]
+    def filter_act(self, a):
+        """Um botao no menu do filtro: cada escolha (e cada letra da busca) ja
+        vale na lista."""
+        menu = self.filter_menu
+        did = menu.act(a)
+        self.input.text = menu.typing
+        if did == "close":
+            self.overlay = None
+            self.remember()
+            return
+        if did == "changed":
+            self.filter_changed(menu.state)
+        self.ov = menu.view()
+
+    def filter_changed(self, state):
+        g = self.game()
+        self.set_filter_state(state)
+        self.cursor = self.top = 0
+        self.rebuild(keep=g["Name"] if g and not state["similar"] else None)
+        if state["similar"]:
+            # O mais parecido primeiro, e nao o cabecalho de um grupo.
+            self.cursor = next((i for i, r in enumerate(self.rows) if r[0] is not None and r[2] != "elsewhere"
+                                and not self.fd.group_item(r[2])), 0)
+
+    def show_similar(self):
+        """Tab > Similar games: a lista com os parecidos com o jogo de agora."""
+        g = self.game()
+        state = self.filter_state()
+        state["similar"] = self.ff.game_id(g)
+        self.overlay = None
+        self.filter_changed(state)
+        self.remember()
 
     def default_filter(self):
         names = [f["name"].lower() for f in self.lib.filters]
@@ -949,26 +999,31 @@ class Frontend:
         voltar a uma aba ou sistema ja visto nao filtra, ordena e agrupa de
         novo (o ALL, 11 mil jogos, levava ~0,3 s no i7-870 a cada troca).
         Valem enquanto forem a mesma lista lida (lib.games), os mesmos
-        escondidos, o mesmo filtro e tipo de controle e nenhum jogo mudado."""
+        escondidos, o mesmo estado do filtro e nenhum jogo mudado."""
         cat = cat or self.category()
         if not cat:
             return []
-        src = self.lib.games(cat)
-        hidden = self.lib.hidden()
-        flt = self.lib.filters[self.flt % len(self.lib.filters)]
-        stamp = (getattr(self.lib, "edit_gen", 0), getattr(self.lib, "generation", 0), self.ctrl)
+        src, hidden, state = self.lib.games(cat), self.lib.hidden(), self.filter_state(cat)
+        stamp = (getattr(self.lib, "edit_gen", 0), getattr(self.lib, "generation", 0), id(self.lib.filters),
+                 self.ff.frozen(state))
         memo = self.__dict__.setdefault("list_memo", {})
         hit = memo.get(cat["key"])
-        if hit is not None and hit[0] is src and hit[1] is hidden and hit[2] is flt and hit[3] == stamp:
-            return hit[4]
-        games = [g for g in src if (g["_system"]["key"], g["Name"]) not in hidden]
-        games = self.fd.apply_control(games, self.ctrl)
-        games = self.fd.apply_filter(games, flt)
+        if hit is not None and hit[0] is src and hit[1] is hidden and hit[2] == stamp:
+            return hit[3]
+        index = self.filter_index(cat)
+        games = index.apply(state)
         if len(memo) >= LIST_MEMO:
             memo.clear()
-        memo[cat["key"]] = (src, hidden, flt, stamp, games)
+        memo[cat["key"]] = (src, hidden, stamp, games, "  ".join(t for _, t in index.chips(state)))
         self.lib.set_count(cat["key"], self.count_of(games))
         return games
+
+    @property
+    def filter_text(self):
+        """O que esta em uso no filtro, para o alto da tela (feview.frame)."""
+        cat = self.category()
+        hit = getattr(self, "list_memo", {}).get(cat["key"]) if cat else None
+        return hit[4] if hit else ""
 
     def tree_of(self, games):
         """fd.tree de uma lista filtrada, guardado por lista (o mesmo objeto)."""
@@ -989,16 +1044,12 @@ class Frontend:
         return len((self.tree_of if hasattr(self, "tree_of") else self.fd.tree)(games))
 
     def list_count(self, cat):
-        """O numero de jogos da lista de outra romlist, com o filtro e o tipo
-        de controle dela (filter_by, ctrl_by): o da tira, antes de abri-la."""
+        """O numero de jogos da lista de outra romlist, com o filtro dela: o da
+        tira, antes de abri-la."""
         hidden = self.lib.hidden()
         games = [g for g in self.lib.games(cat) if (g["_system"]["key"], g["Name"]) not in hidden]
-        games = self.fd.apply_control(games, self.ctrl_by.get(cat["key"]))
-        filters = self.lib.filters
-        names = [f["name"] for f in filters]
-        name = self.filter_by.get(cat["key"])
-        flt = filters[names.index(name) if name in names else self.default_filter()]
-        return self.count_of(self.fd.apply_filter(games, flt))
+        index = self.ff.Index(games, self.lib.filters, cat.get("kind") if cat.get("group") else None)
+        return self.count_of(index.apply(self.filter_state(cat)))
 
     def preload(self):
         """Os jogos das outras romlists lidos em segundo plano (as vizinhas na
@@ -1191,6 +1242,7 @@ class Frontend:
         return ({"mode": self.mode, "category": (self.category() or {}).get("key"),
                  "badge": getattr(self, "badge", "all"),
                      "filters": self.filter_by, "control_filters": self.ctrl_by,
+                     "criteria": self.crit_by,
                      "game": g["Name"] if g else None, "positions": self.positions,
                      "clones": self.show_clones, "folders": self.group_folders, "exit_key": self.exit_key, "exit_combo": self.exit_combo,
                      "menu_key": self.menu_key, "menu_combo": self.menu_combo, "shortcuts": 1,
@@ -1714,7 +1766,7 @@ class Frontend:
             # PARENT ROM (feview.MERGED_ITEMS).
             g = self.game()
             self.tab_merged = self.lib.merged_parent(g) if g else None
-            self.overlay, self.ov = "options", {"sel": 0 if g else self.tab_rows()[OPT_MODE]}
+            self.overlay, self.ov = "options", {"sel": 0 if g else self.tab_rows()[len(self.view.GAME_ROWS)]}
         return None
 
     def set_mode(self, step):
@@ -2002,10 +2054,10 @@ class Frontend:
         return rows
 
     def tab_rows(self):
-        """Todas as linhas do Tab, na ordem em que cima e baixo andam: as cinco
+        """Todas as linhas do Tab, na ordem em que cima e baixo andam: as
         do jogo e as do frontend. Quem herda o frontend poe as dele no meio
         (feview.draw_options desenha as secoes de tab_sections)."""
-        return list(range(OPT_MODE)) + self.fe_options()
+        return list(self.view.GAME_ROWS) + self.fe_options()
 
     # ── A dialog dos clones (tela cheia e grade) ──
     def open_clones(self, g, clones):
@@ -2102,7 +2154,7 @@ class Frontend:
             if a == "b2":
                 self.ov["cancel"].set()
             return None
-        if a == "b2" and o not in ("rename", "exitkey", "exitpad"):
+        if a == "b2" and o not in ("rename", "filter", "exitkey", "exitpad"):
             if o == "popup" and not getattr(self, "shot", None):
                 # O Esc no menu do jogo: ele encolhe e some (POP_OUT) antes de fechar.
                 if not self.ov.get("act"):
@@ -2227,26 +2279,7 @@ class Frontend:
                 self.toggle_fav()
             return None
         if o == "filter":
-            # Linha 0: CONTROL (esquerda/direita trocam o tipo); depois os
-            # filtros. O 1 aplica os dois, o 5 sai sem mudar nada.
-            n = 1 + len(self.ov["items"])
-            if a in ("up", "down"):
-                self.ov["sel"] = (self.ov["sel"] + (1 if a == "down" else -1)) % n
-            elif a in ("b3", "b6"):
-                self.ov["sel"] = max(0, min(n - 1, self.ov["sel"] + (-10 if a == "b3" else 10)))
-            elif a in ("left", "right"):
-                self.ov["sel"] = 0
-                self.ov["ctrl"] = (self.ov["ctrl"] + (1 if a == "right" else -1)) % len(self.ov["ctrls"])
-            elif a in ("b1", "b5"):
-                if a == "b1":
-                    g = self.game()
-                    if self.ov["sel"]:
-                        self.set_filter(self.ov["items"][self.ov["sel"] - 1])
-                    self.set_control(self.ov["ctrls"][self.ov["ctrl"]])
-                    self.cursor = 0
-                    self.rebuild(keep=g["Name"] if g else None)
-                    self.remember()
-                self.overlay = None
+            self.filter_act(a)
             return None
         if o == "options":
             # 0 a 4: as opcoes do jogo (3: esconder, 4: apagar); depois as do
@@ -2311,6 +2344,9 @@ class Frontend:
                 self.rebuild(keep=g["Name"] if g else None)
                 self.remember()
                 self.say("GAMES GROUPED BY FOLDER" if self.group_folders else "FOLDERS NOT GROUPED")
+            elif sel == OPT_SIMILAR and a == "b1":
+                if self.game():
+                    self.show_similar()
             elif sel == OPT_HIDDEN and a == "b1":
                 self.overlay, self.ov = "hidden", {"sel": 0, "rows": self.lib.hidden_games()}
             elif sel == OPT_CONTROLS and a == "b1":

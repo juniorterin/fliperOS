@@ -23,7 +23,7 @@ GAME_KEYS = ("Name", "Title", "Year", "Manufacturer", "Rating", "Players", "Cate
 FIELDS = (
     # o frontend: a lista, a tira dos sistemas, os menus
     "mode", "cat", "cursor", "top", "overlay", "letter", "ribbon_until", "picking", "pick", "strip", "show_clones",
-    "group_folders", "commercial", "credit_until", "coin_minutes", "flt", "ctrl", "nag_at", "coin_at",
+    "group_folders", "commercial", "credit_until", "coin_minutes", "nag_at", "coin_at",
     "guide_mode", "guide_manual", "power_exit", "transitions", "description_on", "toast", "nowplaying",
     "notice", "cat_pos", "scraping",
     # as abas acima da tira (fe.kinds, a de agora, o cursor nelas: view.js draw_tabs)
@@ -359,12 +359,6 @@ def snapshot(mm, now, encode=None, cache=None, full=False):
     # As animacoes que a logica comeca (a tira anda de onde estava:
     # switch_category semeia anim["ribbon"]); o desenho da pagina segue com elas.
     out["anim"] = enc(getattr(mm, "anim", None) or {})
-    if getattr(mm, "overlay", None) == "filter" and isinstance(out["ov"], dict):
-        # Os filtros: no Python, indices em lib.filters; a pagina recebe os
-        # nomes (o draw_filter de /sdk/pixel e o do frontend em HTML).
-        filters = getattr(getattr(mm, "lib", None), "filters", None) or []
-        out["ov"]["items"] = [filters[i].get("name", "") if isinstance(i, int) and 0 <= i < len(filters) else str(i)
-                              for i in out["ov"].get("items") or []]
     out["cats"] = cats_of(mm, enc, cache, time.monotonic())
     if out["cats"] is None:
         out["cats"] = strip_cats(mm, enc)
@@ -393,9 +387,7 @@ def snapshot(mm, now, encode=None, cache=None, full=False):
     # O que os metodos do Matchmaker dao (o desenho chama, aqui vai pronto).
     screen = getattr(mm, "screen", None)
     out["my_nick"] = call(mm.my_nick, default="")
-    filters = getattr(getattr(mm, "lib", None), "filters", None) or []
-    flt = getattr(mm, "flt", None)
-    out["filter_name"] = filters[flt % len(filters)].get("name", "") if filters and isinstance(flt, int) else ""
+    out["filter_text"] = getattr(mm, "filter_text", "") or ""
     out["fe_options"] = enc(call(mm.fe_options, default=[]))
     out["tab_hints"] = dict(getattr(mm, "TAB_HINTS", {}) or {})
     # A pergunta de sair (feview.draw_exit): a do Matchmaker, nao a do frontend.

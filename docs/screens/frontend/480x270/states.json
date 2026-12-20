@@ -52,7 +52,52 @@
  {
   "name": "filter",
   "overlay": "filter",
-  "desc": "Os filtros (botao 5)"
+  "desc": "O filtro (botao 5) ao lado da lista: a busca e os criterios"
+ },
+ {
+  "name": "filter-on",
+  "overlay": "filter",
+  "desc": "O filtro com a busca e um criterio em uso: as etiquetas no alto"
+ },
+ {
+  "name": "filter-label",
+  "overlay": "filter",
+  "desc": "O filtro: o cursor numa etiqueta (o 1 tira)"
+ },
+ {
+  "name": "filter-values",
+  "overlay": "filter",
+  "desc": "O filtro: os valores de um criterio, com quantos jogos cada um tem"
+ },
+ {
+  "name": "filter-typing",
+  "overlay": "filter",
+  "desc": "O filtro: digitando a busca"
+ },
+ {
+  "name": "filter-none",
+  "overlay": "filter",
+  "desc": "O filtro sem nenhum jogo"
+ },
+ {
+  "name": "filter-dialog",
+  "overlay": "filter",
+  "desc": "O filtro na tela cheia e na grade: criterios, valores e os jogos que sobram"
+ },
+ {
+  "name": "filter-dialog-typing",
+  "overlay": "filter",
+  "desc": "A dialog do filtro: digitando a busca"
+ },
+ {
+  "name": "filter-dialog-none",
+  "overlay": "filter",
+  "desc": "A dialog do filtro sem nenhum jogo"
+ },
+ {
+  "name": "similar",
+  "overlay": null,
+  "desc": "Tab > Similar games: os jogos parecidos com um"
  },
  {
   "name": "options",

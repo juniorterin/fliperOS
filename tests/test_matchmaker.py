@@ -343,7 +343,7 @@ class ProgramTests(unittest.TestCase):
                                            fe.OPT_SOUNDS, fe.OPT_INTRO, fe.OPT_POWER])
         mm.cursor = self.row_of(mm, "mame:garou", online=False)
         mm.act("tab")
-        for _ in range(10):
+        for _ in range(11):
             mm.act("down")                            # past the game's and the Matchmaker's: TRANSITION, not VIEW
         self.assertEqual(mm.ov["sel"], fe.OPT_TRANSITION)
         mm.act("up")
@@ -374,11 +374,11 @@ class ProgramTests(unittest.TestCase):
         keys = ["player", "pin", "connection", "show", "auto"]
         self.assertEqual(mm.tab_sections(), [("MATCHMAKER OPTIONS", keys)])
         rows = mm.tab_rows()
-        self.assertEqual(rows[5:10], [("row", k) for k in keys])
-        self.assertEqual(rows[10], fe.OPT_TRANSITION)
+        self.assertEqual(rows[6:11], [("row", k) for k in keys])
+        self.assertEqual(rows[11], fe.OPT_TRANSITION)
         mm.cursor = self.row_of(mm, "mame:garou", online=False)
         mm.act("tab")
-        for _ in range(5):
+        for _ in range(6):
             mm.act("down")                                # past the game's options: the player
         self.assertEqual(mm.ov["sel"], ("row", "player"))
         mm.draw(time.monotonic())
@@ -406,6 +406,8 @@ class ProgramTests(unittest.TestCase):
         plain.fe_options = types.MethodType(fe.Frontend.fe_options, plain)
         rows = list(range(fe.OPT_COIN))
         rows.insert(rows.index(fe.OPT_SOUNDS) + 1, fe.OPT_INTRO)
+        plain.view = mm.view
+        rows.insert(3, fe.OPT_SIMILAR)                    # SIMILAR GAMES after SCRAPE
         self.assertEqual(fe.Frontend.tab_rows(plain), rows)
 
     def test_the_player_picks_a_nickname_up_to_12(self):
@@ -563,12 +565,21 @@ class ProgramTests(unittest.TestCase):
         mm.act("tab")
         mm.act("b5")
         self.assertEqual(mm.overlay, "filter")
-        mm.ov["sel"] = 1 + [mm.lib.filters[i]["name"] for i in mm.ov["items"]].index("4 Players")
+        # The frontend's filter (gui/fefilter.py): SAVED, then the Setup's "4 Players".
+        menu = mm.filter_menu
+        menu.sel = menu.lines.index("saved")
         mm.act("b1")
+        menu.vsel = [v for v, _ in menu.vals].index("4 Players")
+        mm.act("b1")
+        mm.draw(time.monotonic())
+        mm.act("b2")
+        self.assertIsNone(mm.overlay)
         self.assertEqual([g for g in self.ids(mm) if not g.startswith("@")], ["mame:xmen", "mame:xmen"])
         mm.act("b5")
-        mm.ov["sel"] = 1 + [mm.lib.filters[i]["name"] for i in mm.ov["items"]].index("All Games")
+        menu = mm.filter_menu
+        menu.sel = menu.lines.index("clear")
         mm.act("b1")
+        mm.act("b2")
         mm.cursor = self.row_of(mm, "mame:garou", online=False)
         mm.act("b4")
         self.assertEqual(mm.rows[mm.cursor][0].get("Favourite"), "1")

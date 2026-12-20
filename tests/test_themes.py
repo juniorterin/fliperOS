@@ -425,8 +425,9 @@ class EsqueletoTests(unittest.TestCase):
         library = self.sdk_names('    library: {')
         used_lib = set(re.findall(r'fliperos\.library\.([a-zA-Z]+)', js))
         # (filters: o filtersOf ja traz todos; kinds: as abas da tira do tema
-        # padrao, o esqueleto tem uma tira so, a da aba ALL)
-        self.assertLessEqual(library - used_lib, {'wanted', 'filters', 'kinds'})
+        # padrao, o esqueleto tem uma tira so, a da aba ALL; all e filterRules:
+        # o filtro completo do tema padrao, sdk/gamefilter.js)
+        self.assertLessEqual(library - used_lib, {'wanted', 'filters', 'kinds', 'all', 'filterRules'})
         for media in ('"snap"', '"box"', '"title"', '"fanart"', '"logo"'):
             self.assertIn(media, js)
         self.assertIn('fliperos.marquee("screensaver"', js)
@@ -914,7 +915,7 @@ class SonarTests(unittest.TestCase):
         self.assertIn('self.sonar.tick(now)', ui)
         self.assertIn('"radar": ("answer", "play")', ui)
         menu = (GUI / 'sdk/menu/menu.js').read_text()
-        self.assertIn('radar: 17, intro: 18 }', menu)
+        self.assertIn('radar: 17, intro: 18, similar: 19 }', menu)
         self.assertIn('else if (o === "onlinepick") V.draw_onlinepick(m, s, t);', menu)
         self.assertIn('sdk.call("radar", { op: "play", gid, ft })', menu)
         app = (GUI / 'themes/fliperos/frontend/app.js').read_text()
@@ -1502,7 +1503,7 @@ class MenuTests(unittest.TestCase):
         body = fe[fe.index('        if o == "cheevos":'):fe.index('        if o == "more":')]
         self.assertNotIn('"launch"', body)
         view = (GUI / 'feview.py').read_text()
-        self.assertNotIn('LOOKING IT UP', view[view.index('def draw_cheevos('):view.index('def draw_filter(')])
+        self.assertNotIn('LOOKING IT UP', view[view.index('def draw_cheevos('):view.index('def filter_side(')])
         self.assertIn('W.hourglass(top, now - wait["t0"])', view)
         menu = (GUI / 'sdk/menu/menu.js').read_text()
         body = menu[menu.index('function cheevosAct('):menu.index('// ── GAME / THEME / FRONTEND OPTIONS')]

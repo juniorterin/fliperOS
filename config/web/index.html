@@ -247,9 +247,12 @@
           <button id="chips-right" class="chips-more r" type="button" tabindex="-1" data-ta="chips_right"><svg class="g"><use href="icons.svg#g-chev"/></svg></button>
         </div>
         <i class="tb-sep" aria-hidden="true"></i>
+        <button id="crit-toggle" class="chip" type="button" aria-expanded="false" aria-controls="crit"><svg class="g"><use href="icons.svg#g-filter"/></svg><span data-t="crit_title"></span><b id="crit-n" class="crit-n"></b></button>
         <button id="clones-toggle" class="chip" type="button" aria-pressed="false"><span data-t="show_clones"></span></button>
         <div class="seg" role="group"><button id="view-grid" type="button" class="on" data-ta="view_grid"><svg class="g"><use href="icons.svg#g-grid"/></svg></button><button id="view-list" type="button" data-ta="view_list"><svg class="g"><use href="icons.svg#g-list"/></svg></button></div>
       </div>
+      <div id="crit" class="crit" hidden></div>
+      <div id="crit-labels" class="crit-labels" hidden></div>
       <div class="games-wrap">
         <div class="games" id="games"></div>
         <nav class="letters" id="letters" aria-label="A-Z"></nav>
@@ -895,6 +898,7 @@
 <script src="stream.js"></script>
 <script src="cabinet.js"></script>
 <script src="marqueeview.js"></script>
+<script src="/sdk/gamefilter.js"></script>
 <script src="games.js"></script>
 <script src="library.js"></script>
 <script src="romfilter.js"></script>

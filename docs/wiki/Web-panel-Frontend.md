@@ -49,7 +49,9 @@ The same preview shows under the screen in **Live** and in **Live > OBS**. The m
 Rows of **Systems**, **Favourites** and **Most played**, then the games of the chosen system as a grid or a list, with an A–Z ruler to jump.
 
 - Arcade games show their real names, year and manufacturer. Files the list doesn't know show by file name.
-- The **filter** at the end of the search box has FliperOS's game filters (All Games, Most Played, the genres, manufacturers and years) and *Favourites*.
+- The **search** looks at the name, the file name, the maker and the year, as you type.
+- The chips beside it are FliperOS's game filters (All Games, Most Played, the genres, manufacturers and years) and *Favourites*.
+- **Filters** opens the same criteria as the [frontend's filter](FliperOS-frontend.md#filters): genre, maker, year, series, players, buttons, control, screen, emulation, rating, region, language, clones and played. They hold together, each value says how many games it has, and what is on shows as labels; a tap takes one off. The choice stays in the browser, per system.
 - **Clones** off (the default) shows only the original games; on, every version. The choice stays in the browser.
 
 ### The game sheet
@@ -65,6 +67,7 @@ At the bottom:
 | --- | --- |
 | **Play** | Closes what is on the cabinet's screen and opens the game. When the game closes, what was there comes back |
 | **Favourite** | Adds or removes it from FliperOS's favourites, the same as the frontend's |
+| **Similar** | Shows the games most like this one, the most alike first |
 | **Open at power on** | Makes it the game at boot ([Games Setup](Setup-Games.md#a-game-at-boot)) |
 
 ## How it works

@@ -575,6 +575,13 @@
         return get("games?cat=" + encodeURIComponent(key) + (filter ? "&filter=" + encodeURIComponent(filter) : "")
           + (ctrl ? "&ctrl=" + encodeURIComponent(ctrl) : ""));
       },
+      /* Every game of a system, whatever filter is on, for a theme that
+       * filters by itself (/sdk/gamefilter.js, the default theme's button 5):
+       * as games(), each one also with x, the other fields the Setup's
+       * filters look at, and recent with all the played ones, the last first. */
+      all(key) { return get("games?all=1&cat=" + encodeURIComponent(key)); },
+      /* The Setup's filters with their rules: [{name, rules, sort_by, reverse, limit}]. */
+      async filterRules() { return (await get("filters")).rules || []; },
       /* One game, with its text (the history, from ~/media/texto). */
       game(id) { return get("game?id=" + encodeURIComponent(id)); },
       /* The names of all the filters (the same in every system). */

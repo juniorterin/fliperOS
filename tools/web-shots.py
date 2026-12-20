@@ -43,6 +43,9 @@ SHOTS = [
     ("jogo-pc", "#frontend", 1440, 900, 1, False, False, "sheet"),
     ("jogo-celular", "#frontend", 390, 844, 2, True, False, "sheet"),
     ("lista-celular", "#frontend", 390, 844, 2, True, False, "list"),
+    ("filtros-pc", "#frontend", 1440, 900, 1, False, False, "crit"),
+    ("filtros-celular", "#frontend", 390, 844, 2, True, False, "crit"),
+    ("parecidos-pc", "#frontend", 1440, 900, 1, False, False, "similar"),
     ("tarefas-pc", "#library", 1440, 900, 1, False, False, "tasks"),
     ("biblioteca-celular", "#library", 390, 844, 2, True, False, ""),
     ("downloads-pc", "#library/downloads", 1440, 900, 1, False, False, ""),
@@ -685,6 +688,19 @@ def main():
         elif action == "list":
             browser.js("document.getElementById('view-list').click(); document.getElementById('games-head').scrollIntoView()")
             browser.wait(1.5)
+        elif action == "crit":
+            # Os filtros abertos, com dois criterios escolhidos.
+            browser.js("document.getElementById('crit-toggle').click();"
+                       " for (const c of ['genre', 'year']) { const s = document.querySelector('[data-crit=\"' + c + '\"]');"
+                       " if (s && s.options.length > 1) { s.selectedIndex = 1; s.dispatchEvent(new Event('change')); } }"
+                       " document.getElementById('games-head').scrollIntoView()")
+            browser.wait(1.5)
+        elif action == "similar":
+            # Os parecidos com um jogo de luta (o botao da ficha chama o mesmo).
+            browser.js("showSimilar(allGames.find((g) => /Fighter/.test(g.Category) && !g.CloneOf) || allGames[0])")
+            browser.wait(2)
+            browser.js("document.getElementById('games-head').scrollIntoView()")
+            browser.wait(1)
         elif action == "open-all":
             browser.js("document.querySelectorAll('#settings details').forEach((d) => { d.open = true; })")
             browser.wait(3)

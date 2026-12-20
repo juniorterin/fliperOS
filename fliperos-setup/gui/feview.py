@@ -16,6 +16,7 @@ import zlib
 
 import pygame
 
+import fedata
 import theme as T
 import tiny
 import widgets as W
@@ -989,16 +990,7 @@ def facts_line(game):
     return " ".join(parts)
 
 
-def rate_of(game):
-    """A nota do jogo de 0 a 100 (o Rating da lista: 0-1 do Skyscraper, 0-5
-    ou 0-100), ou None sem nota."""
-    try:
-        n = float(str(game.get("Rating") or "").strip().replace(",", "."))
-    except ValueError:
-        return None
-    if n <= 0:
-        return None
-    return min(100.0, n * 100 if n <= 1 else (n * 20 if n <= 5 else n))
+rate_of = fedata.rate_of      # a nota de 0 a 100, ou None
 
 
 TINY_STARS_W = 5 * 6 - 1     # as cinco estrelas da nota (TINY_STAR, 5x5, 1 pixel entre elas)
@@ -1386,14 +1378,11 @@ def frame(fe, ui):
     W.frame(ui, {}, (cat or {}).get("name", "FliperOS") or "FliperOS", [])
     if cat and cat.get("name"):
         title_logo(ui, cat_logo(cat), title_mark(fe), cat["name"])
-    # O filtro e o controle em uso, pequenos, debaixo do titulo (o "All
-    # Games" e todos os controles nao).
-    name = fe.lib.filters[fe.flt % len(fe.lib.filters)]["name"]
-    parts = ["FILTER: " + name.replace("©", "(C)")] if name.lower() != "all games" else []
-    if getattr(fe, "ctrl", None):
-        parts.append("CONTROL: " + fe.ctrl)
-    if parts:
-        tiny.text(ui, "  ".join(parts), T.CYAN, SX, 29)
+    # O que esta em uso no filtro, pequeno, debaixo do titulo (com o menu dele
+    # aberto ao lado, as etiquetas ja dizem).
+    text = getattr(fe, "filter_text", "")
+    if text and not filter_side(fe):
+        ticker(ui, tiny_img("FILTER: " + text, T.CYAN), SX, 29, SW, getattr(fe, "abs_now", 0) or 0)
 
 
 TITLE_GAP = 5      # entre o icone (title_mark) e o logotipo do topo
@@ -1437,11 +1426,9 @@ def title_logo(ui, name, mark=None, text=None):
 
 def empty(fe, ui):
     frame(fe, ui)
-    flt = fe.lib.filters[fe.flt % len(fe.lib.filters)]["name"]
-    if getattr(fe, "ctrl", None):
-        flt += ", control: " + fe.ctrl
-    W.paragraph(ui, ["No games here.", "", "Filter: " + flt,
-                     "Copy games to the folders in ~/roms (the network share \\\\fliperos\\roms)."], 80)
+    text = getattr(fe, "filter_text", "")
+    W.paragraph(ui, ["No games here.", ""] + (["Filter: " + text, "The filter button changes it."] if text else [
+                     "Copy games to the folders in ~/roms (the network share \\\\fliperos\\roms)."]), 80)
 
 
 def list_geom():
@@ -1461,6 +1448,9 @@ def draw_list(fe, ui, now):
     with part(fe, ui, "title") as s:
         frame(fe, s)
     (lx, lw, y0, rows), (px, py, pw, sh) = list_geom()
+    side = filter_side(fe)
+    if side and not T.VERTICAL:
+        lw -= FILTER_PW - LIST_PW
     # Os jogos que outros gabinetes jogam (no alto) e o resto: um vao de sep
     # pixels com a linha no meio; uma linha a menos na lista para caber.
     sep = 8 if fe.rows and fe.rows[0][2] == "elsewhere" else 0
@@ -1488,12 +1478,19 @@ def draw_list(fe, ui, now):
             W.scrollbar(s, lx + lw + 4, y0, rows * 14 - 2 + sep + grown, fe.top, rows, len(fe.rows))
         # O contador debaixo da ultima linha, tambem com o vao dos jogos de
         # outro gabinete (que empurra a lista para baixo).
-        count = "%d/%d" % (fe.cursor + 1, len(fe.rows))
-        if T.VERTICAL:
+        count = "%d/%d" % (min(fe.cursor + 1, len(fe.rows)), len(fe.rows))
+        if side and not fe.rows:
+            W.text(s, "NO GAMES", T.COMMENT, lx + (lw - W.width("NO GAMES")) // 2, y0 + rows * 7)
+        elif T.VERTICAL:
             # Em pe a lista vai quase ate o fim da tela: o contador na letra pequena.
             tiny.text(s, count, T.LINE, lx + lw - tiny.width(count), y0 + rows * 14 + 2 + sep + grown)
         else:
             W.text(s, count, T.LINE, lx + lw, y0 + rows * 14 + 1 + sep + grown, right=True)
+    if side:
+        # O menu do filtro no lugar da imagem e das informacoes.
+        draw_filter_side(fe, ui, (SX, 34, SW - 2, 122) if T.VERTICAL else
+                         (SX + SW - FILTER_PW, 34, FILTER_PW - 2, HH - 44), now)
+        return
     # A imagem, o logo e as informacoes (a direita, ou em cima em pe).
     game = fe.game()
     y0 = py
@@ -5303,49 +5300,206 @@ def draw_cheevos(fe, ui, now):
         pygame.draw.polygon(ui, T.COMMENT, [(right - 2, bottom), (right - 8, bottom), (right - 5, bottom + 3)])
 
 
-def draw_filter(fe, ui, now):
-    pw, ph = 236, 196
-    px, py = (WW - pw) // 2, 30
-    card(ui, (px, py, pw, ph))
-    ui.blit(W.big("FILTER", 1, W.LABEL), (px + (pw - W.width("FILTER")) // 2, py + 7))
-    # A linha do tipo de controle (esquerda/direita), e debaixo os filtros
-    # que tem jogo na romlist (fe.ov["items"], os indices em fe.lib.filters).
-    y = py + 22
-    on = fe.ov["sel"] == 0
-    if on:
-        tile_frame(ui, (px + 6, y - 2, pw - 12, 12), True, now)
-        pygame.draw.rect(ui, T.PINK, (px + 6, y - 2, pw - 12, 12), 1)
-    W.text(ui, "CONTROL", T.PINK, px + 10, y)
-    kind = fe.ov["ctrls"][fe.ov["ctrl"]] or "All"
-    lx, rx = px + 80, px + pw - 14
-    arrow(ui, lx, y + 4, (-1, 0), T.CYAN if on else T.COMMENT, 4)
-    arrow(ui, rx, y + 4, (1, 0), T.CYAN if on else T.COMMENT, 4)
-    label = fit(kind, rx - lx - 14)
-    W.text(ui, label, T.FG if on else T.COMMENT, (lx + rx - W.width(label)) // 2, y)
-    pygame.draw.line(ui, T.COMMENT, (px + 8, y + 13), (px + pw - 8, y + 13))
-    filters, items = fe.lib.filters, fe.ov["items"]
-    rows = 12
-    sel = fe.ov["sel"] - 1
-    top = fe.ov.get("top", 0)
-    if 0 <= sel < top:
-        top = sel
-    if sel >= top + rows:
-        top = sel - rows + 1
-    fe.ov["top"] = top
-    y0 = py + 39
-    for n in range(top, min(len(items), top + rows)):
-        i = items[n]
-        y = y0 + (n - top) * 13
-        on = n == sel
+# O menu do filtro (o botao 5, gui/fefilter.py Menu): fe.ov e o view() dele.
+# Na lista ele fica a direita, no lugar das informacoes do jogo (FILTER_PW de
+# largura, a lista encolhe) ou, em pe, em cima dela; na tela cheia e na grade,
+# uma dialog de tres colunas: os criterios, os valores do escolhido e os jogos
+# que sobram (em pe, sem os jogos). O mesmo em sdk/pixel/view.js.
+FILTER_PW, FILTER_ROW, FILTER_CHIP = 150, 13, 11
+FILTER_CHIP_ROWS = 3
+FILTER_TOPS = {}         # (a rolagem de cada lista do menu)
+
+
+def filter_side(fe):
+    """O filtro aberto ao lado da lista (e nao numa dialog)."""
+    return fe.overlay == "filter" and fe.mode == "list"
+
+
+def filter_top(fe, key, sel, total, shown):
+    """A primeira linha a vista de uma lista do menu, com a escolhida dentro."""
+    tops = FILTER_TOPS
+    top = max(sel - shown + 1, min(tops.get(key, 0), sel))
+    tops[key] = top = max(0, min(top, total - shown))
+    return top
+
+
+def filter_chips(ui, ov, x, y, w):
+    """As etiquetas do que esta em uso, que quebram em linhas (ate
+    FILTER_CHIP_ROWS, as em volta da escolhida). Devolve onde acabam."""
+    lines, cx = [[]], x
+    for i, label in enumerate(ov["chips"]):
+        label = tiny.fit(label, w - 13)
+        cw = tiny.width(label) + 13
+        if cx > x and cx + cw > x + w:
+            lines.append([])
+            cx = x
+        lines[-1].append((i, label, cx, cw))
+        cx += cw + 2
+    if not ov["chips"]:
+        return y
+    here = next(n for n, line in enumerate(lines) if any(c[0] == ov["chip"] for c in line))
+    first = max(0, min(here, len(lines) - FILTER_CHIP_ROWS)) if ov["sel"] < 0 else 0
+    for line in lines[first:first + FILTER_CHIP_ROWS]:
+        for i, label, cx, cw in line:
+            on = ov["sel"] < 0 and i == ov["chip"] and ov["level"] == "rows"
+            pygame.draw.rect(ui, T.PINK if on else T.PURPLE, (cx, y, cw, 9))
+            tiny.text(ui, label, T.SPACE, cx + 3, y + 2)
+            px = cx + cw - 7
+            pygame.draw.line(ui, T.SPACE, (px, y + 3), (px + 3, y + 6))
+            pygame.draw.line(ui, T.SPACE, (px + 3, y + 3), (px, y + 6))
+        y += FILTER_CHIP
+    return y
+
+
+def filter_line(ui, rect, on, now):
+    """O fundo da linha escolhida, com a sombra antes da linha de baixo."""
+    tile_frame(ui, rect, on, now)
+    pygame.draw.rect(ui, T.PINK, rect, 1)
+
+
+def filter_rows(fe, ui, x, y, w, bottom, now, values=True):
+    """Os criterios; values: o valor de cada um a direita, na letra pequena."""
+    ov, rows = fe.ov, fe.ov["rows"]
+    shown = (bottom - y) // FILTER_ROW
+    top = filter_top(fe, "rows", max(0, ov["sel"]), len(rows), shown)
+    if len(rows) > shown:
+        W.scrollbar(ui, x + w - 4, y, shown * FILTER_ROW - 2, top, shown, len(rows))
+        w -= 7
+    for i in range(top, min(len(rows), top + shown)):
+        row, ry, on = rows[i], y + (i - top) * FILTER_ROW, i == ov["sel"]
+        if on and ov["level"] == "rows":
+            filter_line(ui, (x, ry, w, 11), True, now)
+        elif on:
+            pygame.draw.rect(ui, T.PINK, (x, ry, w, 11), 1)
+        W.text(ui, row["label"], T.FG if on else T.CYAN if row["on"] else T.COMMENT, x + 4, ry + 2)
+        if row["id"] != "clear":
+            arrow(ui, x + w - 5, ry + 5, (1, 0), T.PINK if on else T.LINE, 3)
+        if values and row["value"]:
+            room = w - W.width(row["label"]) - 20
+            color = T.CYAN if row["on"] else T.COMMENT
+            if on and tiny.width(row["value"]) > room:
+                ticker(ui, tiny_img(row["value"], color), x + w - 11 - room, ry + 3, room, now)
+            else:
+                tiny.text(ui, tiny.fit(row["value"], room), color, x + w - 11, ry + 3, right=True)
+
+
+def filter_values(fe, ui, x, y, w, bottom, now):
+    """Os valores do criterio, com quantos jogos cada um deixa. Numa coluna
+    estreita, na letra pequena."""
+    ov = fe.ov
+    shown, total, sel = (bottom - y) // FILTER_ROW, ov["total"], ov["vsel"]
+    big, active = w >= 130, ov["level"] == "values"
+    top = filter_top(fe, "values " + ov["title"], sel, total, shown)
+    if total > shown:
+        W.scrollbar(ui, x + w - 4, y, shown * FILTER_ROW - 2, top, shown, total)
+        w -= 7
+    for i in range(top, min(total, top + shown)):
+        if not 0 <= i - ov["first"] < len(ov["values"]):
+            continue
+        v, ry, on = ov["values"][i - ov["first"]], y + (i - top) * FILTER_ROW, active and i == sel
         if on:
-            tile_frame(ui, (px + 6, y - 2, pw - 22, 12), True, now)
-            pygame.draw.rect(ui, T.PINK, (px + 6, y - 2, pw - 22, 12), 1)
-        label = filters[i]["name"].replace("©", "(C)")
-        W.text(ui, fit(label, pw - 52), T.FG if on else T.COMMENT, px + 26, y)
-        if i == fe.flt % len(filters):
-            pygame.draw.lines(ui, T.GREEN, False, [(px + 10, y + 4), (px + 13, y + 7), (px + 18, y)], 2)
-    if len(items) > rows:
-        W.scrollbar(ui, px + pw - 10, y0 - 2, rows * 13, top, rows, len(items))
+            filter_line(ui, (x, ry, w, 11), True, now)
+        count = "" if v["count"] is None else str(v["count"])
+        tiny.text(ui, count, T.YELLOW, x + w - 4, ry + 3, right=True)
+        room = w - 12 - tiny.width(count)
+        color = T.FG if on else T.CYAN if v["on"] else T.COMMENT
+        size, small = (W.width if big else tiny.width)(v["label"]), 2 if big else 3
+        if on and size > room:
+            ticker(ui, (text_img if big else tiny_img)(v["label"], color), x + 4, ry + small, room, now)
+        elif big:
+            W.text(ui, fit(v["label"], room), color, x + 4, ry + 2)
+        else:
+            tiny.text(ui, tiny.fit(v["label"], room), color, x + 4, ry + 3)
+
+
+def filter_keys(fe, ui, x, y, w, now):
+    """O teclado da busca: o texto, as letras e SPACE, DELETE e OK."""
+    ov = fe.ov
+    W.block(ui, (x, y, w, 13), T.SPACE, None)
+    pygame.draw.rect(ui, T.PINK, (x, y, w, 13), 1)
+    shown = ov["q"]
+    while W.width(shown) > w - 16:
+        shown = shown[1:]
+    W.text(ui, shown, T.FG, x + 4, y + 3)
+    if blink_on(now):
+        pygame.draw.rect(ui, T.PINK, (x + 5 + W.width(shown), y + 2, 5, 9))
+    kw, y = w // 10, y + 18
+    x += (w - kw * 10) // 2
+    r0, c0 = ov["key"]
+    for r, row in enumerate(ov["keys"]):
+        for c, ch in enumerate(row):
+            on = (r, c) == (r0, c0)
+            if on:
+                pygame.draw.rect(ui, T.PINK, (x + c * kw, y + r * 14, kw, 12))
+            W.text(ui, ch, T.SPACE if on else T.FG, x + c * kw + (kw - 8) // 2, y + r * 14 + 2)
+    y += 14 * len(ov["keys"]) + 2
+    bw = kw * 10 // 3
+    for i, label in enumerate(ov["last"]):
+        on, bx = (r0, c0) == (len(ov["keys"]), i), x + i * bw
+        pygame.draw.rect(ui, T.PINK if on else T.LINE, (bx, y, bw - 2, 11), 0 if on else 1)
+        tiny.text(ui, label, T.SPACE if on else T.GREEN if label == "OK" else T.FG,
+                  bx + (bw - 2 - tiny.width(label)) // 2, y + 3)
+
+
+def filter_count(ui, ov, right, y):
+    tiny.text(ui, "%d GAME%s" % (ov["count"], "" if ov["count"] == 1 else "S"), T.GREEN if ov["count"] else T.RED,
+              right, y, right=True)
+
+
+def draw_filter_side(fe, ui, rect, now):
+    """O filtro na lista: uma coluna; os valores e o teclado abrem no lugar
+    dos criterios."""
+    x, y, w, h = rect
+    ov = fe.ov
+    card(ui, rect)
+    ui.blit(W.big("FILTER", 1, W.LABEL), (x + 6, y + 5))
+    filter_count(ui, ov, x + w - 6, y + 7)
+    cy = filter_chips(ui, ov, x + 5, y + 17, w - 10)
+    pygame.draw.line(ui, T.LINE, (x + 5, cy + 1), (x + w - 6, cy + 1))
+    cy, bottom = cy + 5, y + h - 4
+    if ov["level"] == "keys":
+        filter_keys(fe, ui, x + 4, cy, w - 8, now)
+    elif ov["level"] == "values":
+        arrow(ui, x + 9, cy + 4, (-1, 0), T.PINK, 3)
+        W.text(ui, ov["title"], T.PINK, x + 16, cy)
+        filter_values(fe, ui, x + 4, cy + 12, w - 8, bottom, now)
+    else:
+        filter_rows(fe, ui, x + 4, cy, w - 8, bottom, now)
+
+
+def draw_filter(fe, ui, now):
+    """O filtro na tela cheia e na grade: a dialog de tres colunas."""
+    ov = fe.ov
+    pw, ph = min(WW - 12, 440), min(HH - 24, 260)
+    px, py = (WW - pw) // 2, (HH - ph) // 2
+    card(ui, (px, py, pw, ph))
+    ui.blit(W.big("FILTER", 1, W.LABEL), (px + 8, py + 6))
+    filter_count(ui, ov, px + pw - 8, py + 8)
+    y = filter_chips(ui, ov, px + 8, py + 18, pw - 16)
+    pygame.draw.line(ui, T.LINE, (px + 6, y + 1), (px + pw - 7, y + 1))
+    y, bottom = y + 5, py + ph - 4
+    x1, w1 = px + 4, 104
+    x2 = x1 + w1 + 5
+    rest = px + pw - 4 - x2
+    w2 = rest if T.VERTICAL else (rest - 5) // 2 + 4
+    filter_rows(fe, ui, x1, y, w1, bottom, now, values=False)
+    pygame.draw.line(ui, T.LINE, (x2 - 3, y), (x2 - 3, bottom - 2))
+    if ov["level"] == "keys":
+        filter_keys(fe, ui, x2, y, w2, now)
+    elif "values" in ov:
+        filter_values(fe, ui, x2, y, w2, bottom, now)
+    elif ov.get("hint"):
+        draw_hint(ui, ov["hint"], x2 + 3, y + 3, w2 - 6, now, rows=9)
+    if T.VERTICAL:
+        return
+    x3 = x2 + w2 + 5
+    pygame.draw.line(ui, T.LINE, (x3 - 3, y), (x3 - 3, bottom - 2))
+    w3 = px + pw - 6 - x3
+    for i, title in enumerate(ov.get("games") or ["NO GAMES"]):
+        gy = y + 3 + i * 9
+        if gy + 5 > bottom:
+            break
+        tiny.text(ui, tiny.fit(title, w3), T.FG if ov.get("games") else T.COMMENT, x3 + 1, gy)
 
 
 RIBBON_WIDE = 2.2        # o azulejo com logotipo vai ate 2,2 vezes a altura
@@ -5914,6 +6068,11 @@ def option_row(ui, rect, label, on, now):
 GAME_ITEMS = [("CLASSIFY", T.YELLOW), ("RENAME", T.CYAN), ("SCRAPE THIS GAME", T.GREEN),
               ("HIDE THIS GAME", T.PURPLE), ("DELETE THIS GAME", T.RED)]
 
+# As linhas das opcoes do jogo no Tab, na ordem: os GAME_ITEMS (0 a 4) e o
+# SIMILAR GAMES (OPT_SIMILAR do fliperos-frontend) depois do SCRAPE.
+GAME_ROWS = (0, 1, 2, 19, 3, 4)
+SIMILAR_ITEM = ("SIMILAR GAMES", T.CYAN, "THE LIST WITH THE GAMES MOST LIKE THIS ONE. THE FILTER MENU TAKES IT OFF")
+
 # A descricao de cada item do Tab: cinza, na fonte pequena, embaixo do rotulo
 # do escolhido (ate duas linhas; a linha cresce). O menu do jogo (B1) nao tem
 # (o usuario). As mesmas em sdk/pixel/view.js (o tema HTML); tests/test_themes.py confere.
@@ -5991,6 +6150,8 @@ def option_hint(fe, sel):
         if sel in MERGED_HINTS and getattr(fe, "tab_merged", None):
             return MERGED_HINTS[sel]
         return GAME_HINTS[sel]
+    if sel == GAME_ROWS[3]:
+        return SIMILAR_ITEM[2]
     if isinstance(sel, int) and 0 <= sel - 5 < len(FE_OPTIONS):
         return FE_HINTS.get(FE_OPTIONS[sel - 5][0], "")
     return ""
@@ -5999,7 +6160,7 @@ def option_hint(fe, sel):
 def game_option(ui, i, rect, on, now, merged=False):
     """Uma linha das opcoes do jogo: o icone e o rotulo (merged: o clone de
     set merged, MERGED_ITEMS)."""
-    label, color = GAME_ITEMS[i]
+    label, color = GAME_ITEMS[i] if i < len(GAME_ITEMS) else SIMILAR_ITEM[:2]
     label = MERGED_ITEMS.get(i, label) if merged else label
     option_row(ui, rect, label, on, now)
     ix, iy = rect[0] + 12, rect[1] + 8
@@ -6016,6 +6177,10 @@ def game_option(ui, i, rect, on, now, merged=False):
         ui.fill(color, (ix - 6, iy + 5, 13, 2))
     elif i == 3:
         eye(ui, ix, iy, color, crossed=True)
+    elif i == GAME_ROWS[3]:
+        # Duas cartas iguais, uma atras da outra.
+        pygame.draw.rect(ui, color, (ix - 6, iy - 6, 9, 9), 1)
+        ui.fill(color, (ix - 2, iy - 2, 9, 9))
     else:
         trash(ui, ix, iy - 1, color)
 
@@ -6051,7 +6216,7 @@ def draw_options(fe, ui, now):
     vw = pw - 16
 
     def label_x(what):
-        return 28 if isinstance(what, int) and what < 5 else 8        # (os do jogo tem o icone antes)
+        return 28 if what in GAME_ROWS else 8        # (os do jogo tem o icone antes)
 
     def hint_w(what):
         return vw - 8 - label_x(what) - 6
@@ -6064,7 +6229,7 @@ def draw_options(fe, ui, now):
 
     lines.append((y, 22 if g else 14, "game-title"))
     y += 22 if g else 14
-    for i in range(5):
+    for i in GAME_ROWS:
         lines.append((y, row_h(i), i))
         y += row_h(i)
     # As secoes de um programa feito sobre o frontend, entre as do jogo e as do
@@ -6136,7 +6301,7 @@ def draw_options(fe, ui, now):
             ui.blit(W.big(what[1], 1, W.LABEL), (px + 10, sy + 2))
         elif isinstance(what, tuple):
             fe.draw_tab_row(ui, what[1], (vx, sy, vw - 8, lh - 1), what == sel, right, now)
-        elif what < 5:
+        elif what in GAME_ROWS:
             game_option(ui, what, (vx, sy, vw - 8, lh - 1), what == sel, now, bool(getattr(fe, "tab_merged", None)))
         else:
             draw_option(fe, ui, what, (vx, sy, vw - 8, lh - 1), what == sel, right, now)
@@ -7771,7 +7936,7 @@ def draw(fe, now):
     fe.video_ok = fe.overlay not in ("more", "classify", "rename", "controls")
     if (fe.mode == "list" or not fe.video_ok) and getattr(fe, "grid", None) is not None and fe.grid.videos:
         fe.grid.stop()
-    if not fe.rows:
+    if not fe.rows and not filter_side(fe):
         empty(fe, ui)
     elif fe.mode == "list":
         draw_list(fe, ui, t)
@@ -7928,7 +8093,7 @@ def draw_top(fe, back, now, t):
         # O boot pela midia sem disco: a tela inteira (o relogio de verdade,
         # o do ov).
         draw_media_none(fe, back, now)
-    elif o:
+    elif o and not filter_side(fe):
         # As paginas inteiras (o "+", a lista das conquistas...) trocam a
         # lista pelo fundo: com ela so escurecida, as linhas de uma se
         # misturavam com as da outra.
@@ -7947,6 +8112,8 @@ def draw_top(fe, back, now, t):
             top = pygame.Surface((WW, HH), pygame.SRCALPHA)
         # O dialogo na faixa de 320 no meio (numa tela larga).
         popup = None
+        if o == "filter":
+            draw_filter(fe, top, t)        # (as tres colunas usam a largura toda)
         with dialog_space(top) as (dlg, dx):
             if o == "guide":
                 draw_guide(fe, dlg)
@@ -7972,8 +8139,6 @@ def draw_top(fe, back, now, t):
                 draw_more(fe, dlg, t)
             elif o == "cheevos":
                 draw_cheevos(fe, dlg, t)
-            elif o == "filter":
-                draw_filter(fe, dlg, t)
             elif o == "lobby":
                 draw_lobby(fe, dlg, t)
             elif o == "transfer":

@@ -119,8 +119,29 @@ def st_cheevos(fe):
                                     "sel": 0, "top": 0}
 
 
-def st_filter(fe):
-    fe.open_filters()
+def filters(state=None, keys="", mode="list"):
+    """O filtro (botao 5) ja com um estado em uso e com os botoes de keys. Na
+    lista ele fica ao lado dela; na tela cheia e na grade e a dialog grande."""
+    def setup(fe):
+        fe.mode = mode
+        fe.rebuild()
+        with_game(fe)
+        if state:
+            fe.set_filter_state(fe.ff.clean(state))
+            fe.rebuild()
+        fe.open_filters()
+        for key in keys.split():
+            fe.filter_act(key)
+    return setup
+
+
+def st_similar(fe):
+    """Tab > Similar games: os parecidos na lista, com o aviso no alto."""
+    fe.cursor = next(i for i, r in enumerate(fe.rows) if r[0] and r[0]["Name"] == "sfiii3nr1")
+    fe.show_similar()
+
+
+FILTER_ON = {"q": "street", "crit": {"year": "1990s"}}
 
 
 def st_options(fe):
@@ -323,7 +344,18 @@ STATES = [
     ("clones", "clones", "As versoes do jogo (tela cheia e grade)", st_clones),
     ("more", "more", "A pagina + do jogo", st_more),
     ("cheevos", "cheevos", "A lista das conquistas do RetroAchievements", st_cheevos),
-    ("filter", "filter", "Os filtros (botao 5)", st_filter),
+    ("filter", "filter", "O filtro (botao 5) ao lado da lista: a busca e os criterios", filters()),
+    ("filter-on", "filter", "O filtro com a busca e um criterio em uso: as etiquetas no alto", filters(FILTER_ON, "down down")),
+    ("filter-label", "filter", "O filtro: o cursor numa etiqueta (o 1 tira)", filters(FILTER_ON, "up")),
+    ("filter-values", "filter", "O filtro: os valores de um criterio, com quantos jogos cada um tem",
+     filters(FILTER_ON, "down down b1 down")),
+    ("filter-typing", "filter", "O filtro: digitando a busca", filters({"q": "str"}, "b1 right")),
+    ("filter-none", "filter", "O filtro sem nenhum jogo", filters({"q": "zzzz"})),
+    ("filter-dialog", "filter", "O filtro na tela cheia e na grade: criterios, valores e os jogos que sobram",
+     filters(FILTER_ON, "down down", "full")),
+    ("filter-dialog-typing", "filter", "A dialog do filtro: digitando a busca", filters({"q": "str"}, "b1 right", "flow")),
+    ("filter-dialog-none", "filter", "A dialog do filtro sem nenhum jogo", filters({"q": "zzzz"}, "", "full")),
+    ("similar", None, "Tab > Similar games: os jogos parecidos com um", st_similar),
     ("options", "options", "O Tab: opcoes do jogo e do frontend", st_options),
     ("hidden", "hidden", "Tab > Hidden games", st_hidden),
     ("controls", "controls", "Tab > Frontend controls", st_controls),

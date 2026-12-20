@@ -305,7 +305,8 @@
       if (p === "filters") {
         const k = q.get("cat");
         const present = FILTERS.filter(f => f === "All games" || (DATA[k] || []).some(g => g.category.toLowerCase().startsWith(f.toLowerCase())));
-        return { items: FILTERS, present, ctrls: [...new Set((DATA[k] || []).map(g => g.control))] };
+        const rules = FILTERS.map(f => ({ name: f, rules: f === "All games" ? [] : [{ field: "Category", op: "contains", what: f }] }));
+        return { items: FILTERS, rules, present, ctrls: [...new Set((DATA[k] || []).map(g => g.control))] };
       }
       if (p === "cheevos") return cheevos(q.get("id"));
       if (p === "achievements") return achievements(q.get("id"));

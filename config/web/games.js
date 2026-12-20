@@ -13,6 +13,7 @@ const INFO_KEY = "fliperos-info:";
 const INFO_DAYS = 30;
 let systemsList = [], gameSystem = null, allGames = [], gameFilters = [], foundGames = [];
 let gameChip = "", gameView = "grid", searchTimer = null, showClones = false;
+let gameCrit = GameFilter.clean({}), gameIndex = null, critOpen = false;
 try {
   gameView = localStorage.getItem("fliperos-view") === "list" ? "list" : "grid";
   showClones = localStorage.getItem("fliperos-clones") === "1";
@@ -73,6 +74,7 @@ async function loadGames() {
   if (gameSystem !== asked) return;
   allGames = data.games || [];
   gameFilters = data.filters || [];
+  loadCrit();
   $("games-system").textContent = gameSystem.name;
   $("games-icon").replaceChildren(systemIcon(gameSystem, "head-icon"));
   $("games-count").textContent = gamesCount(allGames.length);
@@ -86,28 +88,6 @@ const gamesCount = (n) => (n === 1 ? t("count_one") : t("count").replace("%n", n
 // As regras na ordem; uma regra que falha tira o jogo, uma excecao que bate o
 // poe de volta. Com uma regex (um caractere especial no valor), equals e a
 // palavra inteira; sem, a comparacao ignora maiusculas.
-const NUMERIC_OPS = { greater_than: (a, b) => a > b, less_than: (a, b) => a < b,
-  greater_than_or_equal: (a, b) => a >= b, less_than_or_equal: (a, b) => a <= b };
-
-function ruleMatches(rule, game) {
-  const target = String(game[rule.field] == null ? "" : game[rule.field]), what = rule.what || "";
-  if (NUMERIC_OPS[rule.op]) return NUMERIC_OPS[rule.op](parseFloat(target) || 0, parseFloat(what) || 0);
-  if (rule.rex === undefined) {
-    rule.rex = null;
-    if (/[.+*?^$()[\]{}|\\]/.test(what)) {
-      try { rule.rex = [new RegExp("^(?:" + what + ")$", "i"), new RegExp(what, "i")]; } catch (e) { /* literal */ }
-    }
-  }
-  const low = target.toLowerCase(), w = what.toLowerCase(), rex = rule.rex;
-  switch (rule.op) {
-    case "equals": return !target ? !what : rex ? rex[0].test(target) : low === w;
-    case "not_equals": return !target ? !!what : rex ? !rex[0].test(target) : low !== w;
-    case "contains": return !!target && (rex ? rex[1].test(target) : low.includes(w));
-    case "not_contains": return !target || (rex ? !rex[1].test(target) : !low.includes(w));
-    default: return true;
-  }
-}
-
 function compareValues(a, b) {
   const x = a == null ? "" : String(a), y = b == null ? "" : String(b);
   const nx = Number(x), ny = Number(y);
@@ -115,20 +95,9 @@ function compareValues(a, b) {
   return x.localeCompare(y, undefined, { sensitivity: "base" });
 }
 
-function applyFilter(list, filter) {
-  if (!filter) return list;
-  let out = list.filter((game) => {
-    for (const rule of filter.rules || []) {
-      if (ruleMatches(rule, game) === !!rule.exception) return !!rule.exception;
-    }
-    return true;
-  });
-  if (filter.sort_by) out = out.slice().sort((a, b) => compareValues(a[filter.sort_by], b[filter.sort_by]));
-  if (filter.reverse) out.reverse();
-  if (filter.limit > 0) out = out.slice(0, filter.limit);
-  else if (filter.limit < 0) out = out.slice(filter.limit);
-  return out;
-}
+// A conta e a do frontend (gui/sdk/gamefilter.js): as regras, a busca, os
+// criterios do Filtros e os jogos parecidos.
+const applyFilter = GameFilter.applyFilter;
 
 const FAV_FILTER = { name: "__fav", rules: [{ field: "Favourite", op: "equals", what: "1" }] };
 // Os jogados por ultimo, do mais novo (PlayedLast: a data do NOME.stat, como o
@@ -222,20 +191,108 @@ function currentFilter() {
   return row ? row.filter : null;
 }
 
+// ── Filtros: um criterio por campo, todos valendo juntos, e os parecidos ──
+// O menu do botao 5 do frontend, com a mesma conta (gamefilter.js). Cada
+// sistema guarda o seu neste navegador.
+const CRIT_STORE = "fliperos-crit:";
+function loadCrit() {
+  gameCrit = GameFilter.clean({});
+  try { gameCrit = GameFilter.clean(JSON.parse(localStorage.getItem(CRIT_STORE + gameSystem.key) || "{}")); } catch (e) { /* sem armazenamento */ }
+}
+
+function saveCrit() {
+  const kept = { crit: gameCrit.crit, similar: gameCrit.similar };
+  try {
+    if (GameFilter.active(GameFilter.clean(kept))) localStorage.setItem(CRIT_STORE + gameSystem.key, JSON.stringify(kept));
+    else localStorage.removeItem(CRIT_STORE + gameSystem.key);
+  } catch (e) { /* sem armazenamento */ }
+  renderGames(true);
+}
+
+function critValue(criterion, value) {
+  if (criterion === "status") return t("lamp_" + value) === "lamp_" + value ? value : t("lamp_" + value);
+  if (criterion === "rating") return t(value === "5" ? "crit_stars_5" : "crit_stars").replace("%s", value);
+  if (criterion === "rotation") return t(value === "Vertical" ? "orient_v" : "orient_h");
+  if (criterion === "clones" || criterion === "played") return t({ clones: "crit_only_clones", played: "crit_was_played" }[value] || "crit_" + value);
+  return value;
+}
+
+function renderCrit() {
+  const on = Object.keys(gameCrit.crit), seed = gameIndex.seed(gameCrit.similar);
+  const button = $("crit-toggle"), total = on.length + (seed ? 1 : 0);
+  button.classList.toggle("on", critOpen || total > 0);
+  button.setAttribute("aria-expanded", String(critOpen));
+  $("crit-n").textContent = total || "";
+  // As etiquetas do que esta em uso: um toque tira.
+  const label = (text, drop) => {
+    const chip = el("button", { type: "button", class: "chip crit-chip", "aria-label": t("crit_remove").replace("%s", text) }, text, icon("g-close"));
+    chip.addEventListener("click", () => { drop(); saveCrit(); });
+    return chip;
+  };
+  const labels = on.map((c) => label(t("crit_" + c) + ": " + critValue(c, gameCrit.crit[c]), () => { delete gameCrit.crit[c]; }));
+  if (seed) labels.unshift(label(t("similar_to").replace("%s", GameFilter.short_title(seed)), () => { gameCrit.similar = null; }));
+  if (labels.length > 1) {
+    const clear = el("button", { type: "button", class: "link" }, t("crit_clear"));
+    clear.addEventListener("click", () => { gameCrit = GameFilter.clean({}); saveCrit(); });
+    labels.push(clear);
+  }
+  $("crit-labels").replaceChildren(...labels);
+  $("crit-labels").hidden = !labels.length;
+  const box = $("crit");
+  box.hidden = !critOpen || !allGames.length;
+  if (box.hidden) return;
+  const focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.crit : "";
+  box.replaceChildren(...gameIndex.rows(gameCrit).map((c) => {
+    const select = el("select", { "data-crit": c }, el("option", { value: "" }, t("crit_any")),
+      ...gameIndex.values(gameCrit, c).map(([v, n]) => el("option", { value: v }, critValue(c, v) + " (" + num(n) + ")")));
+    select.value = gameCrit.crit[c] || "";
+    select.classList.toggle("on", !!select.value);
+    select.addEventListener("change", () => { gameIndex.set_value(gameCrit, c, select.value || null); saveCrit(); });
+    return el("label", {}, el("span", {}, t("crit_" + c)), select);
+  }));
+  if (focus) { const same = box.querySelector('[data-crit="' + focus + '"]'); if (same) same.focus(); }
+}
+
+$("crit-toggle").addEventListener("click", () => { critOpen = !critOpen; renderCrit(); });
+
+// Parecidos (na ficha do jogo): a grade com os mais parecidos, o mais parecido
+// antes. Um clone escondido vale pelo original.
+function showSimilar(g) {
+  gameChip = filterOptions()[0].value;
+  $("game-search").value = "";
+  gameCrit = GameFilter.clean({});
+  gameIndex = gamesIndex();
+  const seed = gameIndex.games.includes(g) ? g : gameIndex.games.find((x) => x.Name === g.CloneOf) || g;
+  gameCrit.similar = gameIndex.gameId(seed);
+  closeSheet();
+  renderChips();
+  saveCrit();
+  $("games-head").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 // ── A grade ──────────────────────────────────────────────────────
 const gameTitle = (g) => g.Title || g.Name;
 
-function renderGames() {
-  const query = $("game-search").value.trim().toLowerCase();
-  let found = applyFilter(allGames, currentFilter());
+// Os jogos do filtro de cima (gameChip) prontos para a busca e os criterios.
+function gamesIndex() {
+  let list = applyFilter(allGames, currentFilter());
   // Sem os clones: so some um clone cujo jogo original esta na lista (sem o
   // original ele e o unico a jogar); favoritos e mais jogados ficam sempre.
   if (!showClones) {
     const names = new Set(allGames.map((g) => g.Name));
-    found = found.filter((g) => !g.CloneOf || !names.has(g.CloneOf) || g.Favourite || g.PlayedCount);
+    list = list.filter((g) => !g.CloneOf || !names.has(g.CloneOf) || g.Favourite || g.PlayedCount);
   }
-  if (query) found = found.filter((g) => gameTitle(g).toLowerCase().includes(query) || g.Name.toLowerCase().includes(query));
+  const system = { key: gameSystem ? gameSystem.key : "", name: "", kind: "arcade" };
+  return new GameFilter.Index(list, [], null, () => system);
+}
+
+// same: so a busca ou um criterio mudou (a lista de base e a mesma).
+function renderGames(same = false) {
+  if (!same || !gameIndex) gameIndex = gamesIndex();
+  gameCrit.q = $("game-search").value;
+  const found = gameIndex.apply(gameCrit);
   foundGames = found;
+  renderCrit();
   const grid = $("games");
   grid.classList.toggle("list", gameView === "list");
   grid.replaceChildren();
@@ -409,7 +466,7 @@ $("to-top").addEventListener("click", () => $("games-head").scrollIntoView({ beh
 
 $("game-search").addEventListener("input", () => {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(renderGames, 150);
+  searchTimer = setTimeout(() => renderGames(true), 150);
 });
 function clonesButton() {
   $("clones-toggle").classList.toggle("on", showClones);
@@ -511,6 +568,8 @@ function openGame(g) {
     ftBtn.classList.toggle("off", !ok);
     ftBtn.setAttribute("aria-disabled", String(!ok));
   });
+  const alike = el("button", { type: "button", class: "ft-btn" }, icon("g-copy"), t("similar_btn"));
+  alike.addEventListener("click", () => showSimilar(g));
   // Este jogo direto ao ligar o gabinete (Setup > Frontend).
   // Uma linha da grade de fatos, na largura toda: o que faz e, embaixo, o que muda.
   const boot = el("button", { type: "button", class: "fact-action" }, icon("px-power"), el("b", {}, t("boot_open")), el("small", {}, t("boot_note")));
@@ -550,7 +609,7 @@ function openGame(g) {
   const body = el("div", { class: "sheet-body" },
     el("h2", { id: "sheet-title" }, gameTitle(g)),
     el("p", { class: "sheet-meta" }, [g.Year, g.Manufacturer].filter(Boolean).join(" · "), " ", systemIcon(system, "inl"), " ", system.name),
-    el("div", { class: "cta" }, play, ftBtn, fav), clonePicker(g), facts,
+    el("div", { class: "cta" }, play, ftBtn, alike, fav), clonePicker(g), facts,
     el("h3", {}, t("pictures")), gallery, online, about);
   openSheet(() => [media, body]);
 
@@ -733,6 +792,8 @@ async function toggleFavourite(g, button) {
   if (g.Favourite) { button.classList.remove("burst"); void button.offsetWidth; button.classList.add("burst"); }
   // No filtro dos favoritos o jogo entra ou sai da grade.
   const flt = currentFilter();
+  if (gameCrit.crit.played) { renderGames(); return; }
+  gameIndex = null;
   if (flt && (flt.rules || []).some((r) => r.field === "Favourite")) { renderGames(); return; }
   // A estrela no cartao da grade, sem refazer a grade (a posicao fica).
   gridItems.forEach((card, i) => {

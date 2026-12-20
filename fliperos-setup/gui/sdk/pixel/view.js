@@ -925,19 +925,15 @@
     W.frame(ui, {}, (cat && cat.name) || "FliperOS", []);
     // (fe.title_mark: the icon of a program made on top of the frontend, left of the logo)
     if (cat && cat.name) title_logo(fe, ui, cat.logo || cat.name, fe.title_mark ? fe.title_mark() : null, cat.name);
-    const name = fe.filterName();
-    const parts = name && name.toLowerCase() !== "all games" ? ["FILTER: " + name.replace(/©/g, "(C)")] : [];
-    if (fe.ctrl) parts.push("CONTROL: " + fe.ctrl);
-    if (parts.length) tiny.text(ui, parts.join("  "), T.CYAN, SX(), 29);
+    // (with its menu open at the side, its own labels already say it)
+    if (fe.filter_text && !filter_side(fe)) ticker(ui, tiny_img("FILTER: " + fe.filter_text, T.CYAN), SX(), 29, SW(), fe.abs_now || 0);
   }
   V.frame = frame;
 
   function empty(fe, ui) {
     frame(fe, ui);
-    let flt = fe.filterName() || "All games";
-    if (fe.ctrl) flt += ", control: " + fe.ctrl;
-    W.paragraph(ui, ["No games here.", "", "Filter: " + flt,
-      "Copy games to the folders in ~/roms (the network share \\\\fliperos\\roms)."], 80);
+    W.paragraph(ui, ["No games here.", ""].concat(fe.filter_text ? ["Filter: " + fe.filter_text, "The filter button changes it."]
+      : ["Copy games to the folders in ~/roms (the network share \\\\fliperos\\roms)."]), 80);
   }
 
   // feview.dialog_space: on a wide screen (T.set_screen) a dialog (the guide,
@@ -1009,6 +1005,8 @@
   function draw_list(fe, ui, now) {
     part(fe, ui, "title", 0, s => frame(fe, s));
     let [[lx, lw, y0, rows], [px, py, pw, sh]] = list_geom();
+    const side = filter_side(fe);
+    if (side && !T.VERTICAL) lw -= FILTER_PW - LIST_PW;
     // The games other cabinets play (at the top) and the rest: a gap of sep
     // pixels with the line in the middle; one row less in the list to fit.
     const sep = fe.rows.length && fe.rows[0][2] === "elsewhere" ? 8 : 0;
@@ -1030,10 +1028,15 @@
     }
     part(fe, ui, "chrome", 0, s => {
       if (fe.rows.length > rows) W.scrollbar(s, lx + lw + 4, y0, rows * 14 - 2 + sep + grown, fe.top, rows, fe.rows.length);
-      const count = (fe.cursor + 1) + "/" + fe.rows.length;
-      if (T.VERTICAL) tiny.text(s, count, T.LINE, lx + lw - tiny.width(count), y0 + rows * 14 + 2 + sep + grown);
+      const count = Math.min(fe.cursor + 1, fe.rows.length) + "/" + fe.rows.length;
+      if (side && !fe.rows.length) W.text(s, "NO GAMES", T.COMMENT, lx + ((lw - W.width("NO GAMES")) >> 1), y0 + rows * 7);
+      else if (T.VERTICAL) tiny.text(s, count, T.LINE, lx + lw - tiny.width(count), y0 + rows * 14 + 2 + sep + grown);
       else W.text(s, count, T.LINE, lx + lw, y0 + rows * 14 + 1 + sep + grown, true);
     });
+    if (side) {
+      draw_filter_side(fe, ui, T.VERTICAL ? [SX(), 34, SW() - 2, 122] : [SX() + SW() - FILTER_PW, 34, FILTER_PW - 2, HH() - 44], now);
+      return;
+    }
     const game = fe.game();
     y0 = py;
     part(fe, ui, "picture", 0, s => {
@@ -3616,36 +3619,159 @@
   V.draw_guide = draw_guide;
 
   // ── The filters menu (button 5), letter mode's letter and the exit question ──
-  function draw_filter(fe, ui, now) {
-    const pw = 236, ph = 196, px = (WW() - pw) >> 1, py = 30;
-    const ov = fe.ov;
-    card(ui, [px, py, pw, ph]);
-    ui.blit(W.big("FILTER", 1, W.LABEL), [px + ((pw - W.width("FILTER")) >> 1), py + 7]);
-    let y = py + 22;
-    let on = ov.sel === 0;
-    if (on) { tile_frame(ui, [px + 6, y - 2, pw - 12, 12], true, now); D.rect(ui, T.PINK, [px + 6, y - 2, pw - 12, 12], 1); }
-    W.text(ui, "CONTROL", T.PINK, px + 10, y);
-    const kind = ov.ctrls[ov.ctrl] || "All";
-    const lx = px + 80, rx = px + pw - 14;
-    arrow(ui, lx, y + 4, [-1, 0], on ? T.CYAN : T.COMMENT, 4);
-    arrow(ui, rx, y + 4, [1, 0], on ? T.CYAN : T.COMMENT, 4);
-    const label = fit(kind, rx - lx - 14);
-    W.text(ui, label, on ? T.FG : T.COMMENT, (lx + rx - W.width(label)) >> 1, y);
-    D.line(ui, T.COMMENT, [px + 8, y + 13], [px + pw - 8, y + 13]);
-    const items = ov.items, rows = 12, sel = ov.sel - 1;
-    let top = ov.top || 0;
-    if (sel >= 0 && sel < top) top = sel;
-    if (sel >= top + rows) top = sel - rows + 1;
-    ov.top = top;
-    const y0 = py + 39;
-    for (let n = top; n < Math.min(items.length, top + rows); n++) {
-      y = y0 + (n - top) * 13;
-      on = n === sel;
-      if (on) { tile_frame(ui, [px + 6, y - 2, pw - 22, 12], true, now); D.rect(ui, T.PINK, [px + 6, y - 2, pw - 22, 12], 1); }
-      W.text(ui, fit(items[n].replace(/©/g, "(C)"), pw - 52), on ? T.FG : T.COMMENT, px + 26, y);
-      if (items[n] === fe.filterName()) D.lines(ui, T.GREEN, false, [[px + 10, y + 4], [px + 13, y + 7], [px + 18, y]], 2);
+  // The same as feview.py (filter_chips to draw_filter): fe.ov is the view() of
+  // the menu (sdk/gamefilter.js; gui/fefilter.py in the Matchmaker). In the list
+  // it sits at the right, where the game's information is; in full screen and
+  // the grid, a dialog of three columns: the criteria, the values of the chosen
+  // one and the games left (upright, without the games).
+  const FILTER_PW = 150, FILTER_ROW = 13, FILTER_CHIP = 11, FILTER_CHIP_ROWS = 3;
+  const filter_side = fe => fe.overlay === "filter" && fe.mode === "list";
+
+  function filter_top(fe, key, sel, total, shown) {
+    const tops = fe.filter_tops || (fe.filter_tops = {});
+    const top = Math.max(sel - shown + 1, Math.min(tops[key] || 0, sel));
+    return (tops[key] = Math.max(0, Math.min(top, total - shown)));
+  }
+
+  function filter_chips(ui, ov, x, y, w) {
+    if (!ov.chips.length) return y;
+    const lines = [[]];
+    let cx = x;
+    ov.chips.forEach((label, i) => {
+      label = tiny.fit(label, w - 13);
+      const cw = tiny.width(label) + 13;
+      if (cx > x && cx + cw > x + w) { lines.push([]); cx = x; }
+      lines[lines.length - 1].push([i, label, cx, cw]);
+      cx += cw + 2;
+    });
+    const here = lines.findIndex(line => line.some(c => c[0] === ov.chip));
+    const first = ov.sel < 0 ? Math.max(0, Math.min(here, lines.length - FILTER_CHIP_ROWS)) : 0;
+    for (const line of lines.slice(first, first + FILTER_CHIP_ROWS)) {
+      for (const [i, label, x0, cw] of line) {
+        const on = ov.sel < 0 && i === ov.chip && ov.level === "rows";
+        D.rect(ui, on ? T.PINK : T.PURPLE, [x0, y, cw, 9]);
+        tiny.text(ui, label, T.SPACE, x0 + 3, y + 2);
+        const px = x0 + cw - 7;
+        D.line(ui, T.SPACE, [px, y + 3], [px + 3, y + 6]);
+        D.line(ui, T.SPACE, [px + 3, y + 3], [px, y + 6]);
+      }
+      y += FILTER_CHIP;
     }
-    if (items.length > rows) W.scrollbar(ui, px + pw - 10, y0 - 2, rows * 13, top, rows, items.length);
+    return y;
+  }
+
+  function filter_line(ui, rect, now) {
+    tile_frame(ui, rect, true, now);
+    D.rect(ui, T.PINK, rect, 1);
+  }
+
+  function filter_rows(fe, ui, x, y, w, bottom, now, values) {
+    const ov = fe.ov, rows = ov.rows, shown = Math.floor((bottom - y) / FILTER_ROW);
+    const top = filter_top(fe, "rows", Math.max(0, ov.sel), rows.length, shown);
+    if (rows.length > shown) { W.scrollbar(ui, x + w - 4, y, shown * FILTER_ROW - 2, top, shown, rows.length); w -= 7; }
+    for (let i = top; i < Math.min(rows.length, top + shown); i++) {
+      const row = rows[i], ry = y + (i - top) * FILTER_ROW, on = i === ov.sel;
+      if (on && ov.level === "rows") filter_line(ui, [x, ry, w, 11], now);
+      else if (on) D.rect(ui, T.PINK, [x, ry, w, 11], 1);
+      W.text(ui, row.label, on ? T.FG : row.on ? T.CYAN : T.COMMENT, x + 4, ry + 2);
+      if (row.id !== "clear") arrow(ui, x + w - 5, ry + 5, [1, 0], on ? T.PINK : T.LINE, 3);
+      if (values && row.value) {
+        const room = w - W.width(row.label) - 20, color = row.on ? T.CYAN : T.COMMENT;
+        if (on && tiny.width(row.value) > room) ticker(ui, tiny_img(row.value, color), x + w - 11 - room, ry + 3, room, now);
+        else tiny.text(ui, tiny.fit(row.value, room), color, x + w - 11, ry + 3, true);
+      }
+    }
+  }
+
+  function filter_values(fe, ui, x, y, w, bottom, now) {
+    const ov = fe.ov, shown = Math.floor((bottom - y) / FILTER_ROW), total = ov.total, sel = ov.vsel;
+    const big = w >= 130, chosen = ov.level === "values";
+    const top = filter_top(fe, "values " + ov.title, sel, total, shown);
+    if (total > shown) { W.scrollbar(ui, x + w - 4, y, shown * FILTER_ROW - 2, top, shown, total); w -= 7; }
+    for (let i = top; i < Math.min(total, top + shown); i++) {
+      const v = ov.values[i - ov.first];
+      if (!v) continue;
+      const ry = y + (i - top) * FILTER_ROW, on = chosen && i === sel;
+      if (on) filter_line(ui, [x, ry, w, 11], now);
+      const count = v.count == null ? "" : String(v.count);
+      tiny.text(ui, count, T.YELLOW, x + w - 4, ry + 3, true);
+      const room = w - 12 - tiny.width(count), color = on ? T.FG : v.on ? T.CYAN : T.COMMENT;
+      if (on && (big ? W : tiny).width(v.label) > room) ticker(ui, (big ? text_img : tiny_img)(v.label, color), x + 4, ry + (big ? 2 : 3), room, now);
+      else if (big) W.text(ui, fit(v.label, room), color, x + 4, ry + 2);
+      else tiny.text(ui, tiny.fit(v.label, room), color, x + 4, ry + 3);
+    }
+  }
+
+  function filter_keys(fe, ui, x, y, w, now) {
+    const ov = fe.ov;
+    W.block(ui, [x, y, w, 13], T.SPACE, null);
+    D.rect(ui, T.PINK, [x, y, w, 13], 1);
+    let shown = ov.q;
+    while (W.width(shown) > w - 16) shown = shown.slice(1);
+    W.text(ui, shown, T.FG, x + 4, y + 3);
+    if (blink_on(now)) D.rect(ui, T.PINK, [x + 5 + W.width(shown), y + 2, 5, 9]);
+    const kw = Math.floor(w / 10), [r0, c0] = ov.key;
+    y += 18;
+    x += (w - kw * 10) >> 1;
+    ov.keys.forEach((row, r) => [...row].forEach((ch, c) => {
+      const on = r === r0 && c === c0;
+      if (on) D.rect(ui, T.PINK, [x + c * kw, y + r * 14, kw, 12]);
+      W.text(ui, ch, on ? T.SPACE : T.FG, x + c * kw + ((kw - 8) >> 1), y + r * 14 + 2);
+    }));
+    y += 14 * ov.keys.length + 2;
+    const bw = Math.floor(kw * 10 / 3);
+    ov.last.forEach((label, i) => {
+      const on = r0 === ov.keys.length && c0 === i, bx = x + i * bw;
+      D.rect(ui, on ? T.PINK : T.LINE, [bx, y, bw - 2, 11], on ? 0 : 1);
+      tiny.text(ui, label, on ? T.SPACE : label === "OK" ? T.GREEN : T.FG, bx + ((bw - 2 - tiny.width(label)) >> 1), y + 3);
+    });
+  }
+
+  function filter_count(ui, ov, right, y) {
+    tiny.text(ui, ov.count + " GAME" + (ov.count === 1 ? "" : "S"), ov.count ? T.GREEN : T.RED, right, y, true);
+  }
+
+  function draw_filter_side(fe, ui, rect, now) {
+    const [x, y, w, h] = rect, ov = fe.ov;
+    card(ui, rect);
+    ui.blit(W.big("FILTER", 1, W.LABEL), [x + 6, y + 5]);
+    filter_count(ui, ov, x + w - 6, y + 7);
+    let cy = filter_chips(ui, ov, x + 5, y + 17, w - 10);
+    D.line(ui, T.LINE, [x + 5, cy + 1], [x + w - 6, cy + 1]);
+    cy += 5;
+    const bottom = y + h - 4;
+    if (ov.level === "keys") filter_keys(fe, ui, x + 4, cy, w - 8, now);
+    else if (ov.level === "values") {
+      arrow(ui, x + 9, cy + 4, [-1, 0], T.PINK, 3);
+      W.text(ui, ov.title, T.PINK, x + 16, cy);
+      filter_values(fe, ui, x + 4, cy + 12, w - 8, bottom, now);
+    } else filter_rows(fe, ui, x + 4, cy, w - 8, bottom, now, true);
+  }
+
+  function draw_filter(fe, ui, now) {
+    const ov = fe.ov, pw = Math.min(WW() - 12, 440), ph = Math.min(HH() - 24, 260);
+    const px = (WW() - pw) >> 1, py = (HH() - ph) >> 1;
+    card(ui, [px, py, pw, ph]);
+    ui.blit(W.big("FILTER", 1, W.LABEL), [px + 8, py + 6]);
+    filter_count(ui, ov, px + pw - 8, py + 8);
+    let y = filter_chips(ui, ov, px + 8, py + 18, pw - 16);
+    D.line(ui, T.LINE, [px + 6, y + 1], [px + pw - 7, y + 1]);
+    y += 5;
+    const bottom = py + ph - 4, x1 = px + 4, w1 = 104, x2 = x1 + w1 + 5, rest = px + pw - 4 - x2;
+    const w2 = T.VERTICAL ? rest : ((rest - 5) >> 1) + 4;
+    filter_rows(fe, ui, x1, y, w1, bottom, now, false);
+    D.line(ui, T.LINE, [x2 - 3, y], [x2 - 3, bottom - 2]);
+    if (ov.level === "keys") filter_keys(fe, ui, x2, y, w2, now);
+    else if (ov.values) filter_values(fe, ui, x2, y, w2, bottom, now);
+    else if (ov.hint) draw_hint(ui, ov.hint, x2 + 3, y + 3, w2 - 6, now, 9);
+    if (T.VERTICAL) return;
+    const x3 = x2 + w2 + 5, w3 = px + pw - 6 - x3, games = ov.games && ov.games.length ? ov.games : null;
+    D.line(ui, T.LINE, [x3 - 3, y], [x3 - 3, bottom - 2]);
+    for (const [i, title] of (games || ["NO GAMES"]).entries()) {
+      const gy = y + 3 + i * 9;
+      if (gy + 5 > bottom) break;
+      tiny.text(ui, tiny.fit(title, w3), games ? T.FG : T.COMMENT, x3 + 1, gy);
+    }
   }
 
   function draw_letter(ui, letter) {
@@ -4582,6 +4708,12 @@
   const GAME_ITEMS = [["CLASSIFY", T.YELLOW], ["RENAME", T.CYAN], ["SCRAPE THIS GAME", T.GREEN],
     ["HIDE THIS GAME", T.PURPLE], ["DELETE THIS GAME", T.RED]];
 
+  // The game's rows of the Tab, in order (feview.GAME_ROWS); SIMILAR GAMES only
+  // where the theme has the filter's menu (fe.no_similar).
+  const SIMILAR = 19, SIMILAR_ITEM = ["SIMILAR GAMES", T.CYAN, "THE LIST WITH THE GAMES MOST LIKE THIS ONE. THE FILTER MENU TAKES IT OFF"];
+  V.game_rows = fe => [0, 1, 2, SIMILAR, 3, 4].filter(i => i !== SIMILAR || !fe.no_similar);
+  const is_game_row = what => typeof what === "number" && (what < 5 || what === SIMILAR);
+
   // What each menu item does: the small text under the chosen one (the Tab's
   // in up to two lines, the game menu's in one). The same as feview.py's
   // (tests/test_themes.py checks); THEME and THEME SOUNDS are only here, and a
@@ -4650,6 +4782,7 @@
     if (typeof sel === "string") return hint_text(((fe.theme_items || [])[Number(sel.slice(1))] || {}).hint);
     if (typeof sel !== "number") return "";
     if (sel >= 0 && sel < 5) return (fe.tab_merged && MERGED_HINTS[sel]) || GAME_HINTS[sel];
+    if (sel === SIMILAR) return SIMILAR_ITEM[2];
     const row = V.FE_OPTIONS[sel - 5];
     return row ? FE_HINTS[row[0]] || "" : "";
   }
@@ -4687,7 +4820,7 @@
   V.loader = loader;
 
   function game_option(ui, i, rect, on, now, merged) {
-    const [label, color] = GAME_ITEMS[i];
+    const [label, color] = GAME_ITEMS[i] || SIMILAR_ITEM;
     option_row(ui, rect, (merged && MERGED_ITEMS[i]) || label, on, now);
     const ix = rect[0] + 12, iy = rect[1] + 8;
     if (i === 0) {
@@ -4700,6 +4833,11 @@
       D.polygon(ui, color, [[ix - 5, iy], [ix + 5, iy], [ix, iy + 4]]);
       ui.fill(color, [ix - 6, iy + 5, 13, 2]);
     } else if (i === 3) eye(ui, ix, iy, color, true);
+    else if (i === SIMILAR) {
+      // Two equal cards, one behind the other.
+      D.rect(ui, color, [ix - 6, iy - 6, 9, 9], 1);
+      ui.fill(color, [ix - 2, iy - 2, 9, 9]);
+    }
     else trash(ui, ix, iy - 1, color);
   }
 
@@ -4813,12 +4951,12 @@
     let y = 0;
     const vw = pw - 16;
     // The chosen row grows: what it does goes under its label (grey, small).
-    const label_x = what => (typeof what === "number" && what < 5 ? 28 : 8);   // (the game's have the icon first)
+    const label_x = what => (is_game_row(what) ? 28 : 8);   // (the game's have the icon first)
     const hint_w = what => vw - 8 - label_x(what) - 6;
     const row_h = what => (!same(what, sel) ? 17 : 17 + HINT_ROW * hint_rows(option_hint(fe, what), hint_w(what)));
     const row = what => { const h = row_h(what); lines.push([y, h, what]); y += h; };
     lines.push([y, g ? 22 : 14, "game-title"]); y += g ? 22 : 14;
-    for (let i = 0; i < 5; i++) row(i);
+    for (const i of V.game_rows(fe)) row(i);
     // The sections of a program made on top of the frontend, between the game's
     // and the frontend's: fe.tab_sections() gives [[title, [key...]]], each row
     // is ["row", key], drawn by fe.draw_tab_row.
@@ -4882,7 +5020,7 @@
       } else if (what === "fe-title") ui.blit(W.big("FRONTEND OPTIONS", 1, W.LABEL), [px + 10, sy + 2]);
       else if (Array.isArray(what) && what[0] === "title") ui.blit(W.big(what[1], 1, W.LABEL), [px + 10, sy + 2]);
       else if (Array.isArray(what)) fe.draw_tab_row(ui, what[1], [vx, sy, vw - 8, lh - 1], same(what, sel), right, now);
-      else if (typeof what === "number" && what < 5) game_option(ui, what, [vx, sy, vw - 8, lh - 1], what === sel, now, !!fe.tab_merged);
+      else if (is_game_row(what)) game_option(ui, what, [vx, sy, vw - 8, lh - 1], what === sel, now, !!fe.tab_merged);
       else draw_option(fe, ui, what, [vx, sy, vw - 8, lh - 1], what === sel, right, now);
       if (same(what, sel) && lh > 17) draw_hint(ui, option_hint(fe, what), vx + label_x(what), sy + 15, hint_w(what), now);
     }
@@ -5163,7 +5301,7 @@
         else draw_rename(fe, s, t);
       });
       back.blit(top, [0, 0]);
-    } else if (o) {
+    } else if (o && !filter_side(fe)) {
       dim(back, o === "popup" ? pyround(160 * popup_motion(fe, now)[2]) : o === "clones" ? clones_dim(fe, now) : o === "guide" ? guide_dim(fe, now) : 160);
       let top = fe.top_layer;
       if (o === "guide") top = guide_layer(fe);
@@ -5172,11 +5310,11 @@
         // (the dialog in the 320 band in the middle, on a wide screen: dialog_space)
         const [rect, dx] = dialog_space(top, s => draw_popup(fe, s, t));
         top = popup_fx(fe, top, rect && [rect[0] + dx, rect[1], rect[2], rect[3]], now);
-      } else if (o !== "guide") {     // (guide_layer: drawn once)
+      } else if (o === "filter") draw_filter(fe, top, t);   // (its three columns use the whole width)
+      else if (o !== "guide") {     // (guide_layer: drawn once)
         dialog_space(top, s => {
           if (o === "options") draw_options(fe, s, t);
           else if (o === "clones") draw_clones(fe, s, t);
-          else if (o === "filter") draw_filter(fe, s, t);
           else if (o === "hidden") draw_hidden(fe, s, t);
           else if (o === "exit") draw_exit(fe, s, t);
           else if (o === "sounds") draw_sounds(fe, s, t);
@@ -5270,7 +5408,7 @@
     }
     const ui = fe.ui;
     ui.fill([0, 0, 0, 0]);
-    if (!fe.rows.length) empty(fe, ui);
+    if (!fe.rows.length && !filter_side(fe)) empty(fe, ui);
     else if (fe.mode === "list") draw_list(fe, ui, t);
     else if (fe.mode === "full") draw_full(fe, ui, back, t);
     else draw_flow(fe, ui, t);

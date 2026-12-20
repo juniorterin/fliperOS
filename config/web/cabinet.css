@@ -233,7 +233,7 @@
 /* Os filtros rolam de lado; so a ponta que ainda tem filtros esmaece (data-more,
    games.js chipsEdges) e a seta pisca devagar nela, como nas abas. O respiro de
    3 px em cima e embaixo e para o contorno do foco nao ser cortado pela rolagem. */
-.fchips-wrap { position: relative; flex: 1 1 420px; min-width: 0; margin: -3px 0; }
+.fchips-wrap { position: relative; flex: 1 1 300px; min-width: 0; margin: -3px 0; }
 .fchips { display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 3px 2px; }
 .fchips::-webkit-scrollbar { display: none; }
 .fchips-wrap[data-more="right"] .fchips { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 56px), transparent);
@@ -258,6 +258,19 @@
 .chip.on { background: rgba(255,121,198,.18); border-color: var(--pink); color: var(--fg); }
 .chip:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
 /* Os clones sao uma chave, nao mais um filtro: uma caixinha que marca quando esta ligada. */
+.crit-n { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--pink); color: var(--bg); font-size: 12px; line-height: 18px; text-align: center; }
+.crit-n:empty { display: none; }
+.crit { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 12px; margin: 4px 0 14px; padding: 14px;
+  border: 1px solid var(--line); border-radius: 16px; }
+.crit[hidden], .crit-labels[hidden] { display: none; }
+.crit label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 13px; }
+.crit select { width: 100%; min-width: 0; height: 40px; padding: 0 10px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--card2); color: var(--muted); font: 14px system-ui; text-overflow: ellipsis; }
+.crit select.on { border-color: var(--pink); color: var(--fg); }
+.crit select:focus-visible { outline: 2px solid var(--pink); outline-offset: 1px; }
+.crit-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; }
+.crit-chip { height: 34px; padding: 0 12px; max-width: 100%; border-color: var(--pink); color: var(--fg); }
+.crit-chip svg.g { width: 12px; height: 12px; }
 #clones-toggle::before { content: ""; flex: none; width: 15px; height: 15px; display: grid; place-items: center; border-radius: 5px;
   border: 1.5px solid var(--dim); font-size: 10px; line-height: 1; font-weight: 900; color: var(--deep); }
 #clones-toggle.on::before { content: "\2713"; background: var(--pink); border-color: var(--pink); }
@@ -413,7 +426,9 @@ span.inl { display: inline-grid; font-size: 9px; }
   /* Duas linhas: a busca com o seletor grade/lista (sobram so 20 px, entao os dois nao caem em linhas
      separadas); embaixo, os filtros rolando ao lado da chave Clones. */
   .search { flex-basis: calc(100% - 110px); } .tb-sep { display: none; }
-  .fchips-wrap { flex: 1 1 0; min-width: 140px; order: 2; } #clones-toggle { order: 3; }
+  .fchips-wrap { flex: 1 1 0; min-width: 140px; order: 2; } #crit-toggle, #clones-toggle { order: 3; }
+  .crit { grid-template-columns: 1fr 1fr; margin-top: 12px; padding: 12px; } .crit select { height: 44px; font-size: 16px; }
+  .crit-labels { margin-top: 12px; }
   .search .shown { display: none; }
   .games { grid-template-columns: 1fr 1fr; gap: 12px; }
   .game .meta { padding: 8px 10px 10px; } .game .meta b { font-size: 13px; }
