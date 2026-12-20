@@ -184,3 +184,4 @@
 181	d5af2f798458674da187474a40552d96b8ad7538	d79796c07624d7df644b8633875d1062fa6915b9054c3e0e443c9b72f70a7d05	no	Neo Geo CD discs get their data from ScreenScraper
 182	b23d0a959c9d25a3dfba39f6054912268e90b441	ec51ef6c603228fb0ee7bd9841b5eabb1467b89cdf00d415d342e2ea2d355b39	no	A full game filter, a first boot wizard, and one scraper for every source
 183	8bdbf9605194eb835bf2060e5480b335a76aac3a	83d08772c96b3b79d1ac869acea2adf0ff6d80f3d6451f69644a3a97e1ef421e	no	Each Sega console with its own name in the frontend
+184	896e910ce78348671455aca27336ef64cf2673dc	1503495b9bffa2eda66f76f008235b875c691968465c314849284e94ae601ed6	no	FliperOS 0.37: a first boot wizard, a full game filter and one scraper
