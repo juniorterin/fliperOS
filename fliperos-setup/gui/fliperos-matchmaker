@@ -3545,9 +3545,9 @@ class Matchmaker(fefront.Frontend):
                 self.on_invite_msg(m, now)
             elif op == "favourite":
                 self.on_favourite(m, now)
-            elif self.party is not None:
             elif op == "over":
                 self.on_party_over(m.get("party"))
+            elif self.party is not None:
                 self.party.handle(m)
 
     def join_when_online(self):

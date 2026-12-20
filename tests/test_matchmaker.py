@@ -2249,7 +2249,6 @@ class ProgramTests(unittest.TestCase):
         radar.stop()
         self.assertFalse(os.path.exists(os.path.join(run, feradar.STATUS)))
 
-    def test_the_sonar_answers_the_ping_of_who_sees_it_in_the_lobby(self):
     def test_the_radar_drops_the_notice_of_a_party_that_is_over(self):
         # O host saiu (ou encheu, ou o jogo comecou): o "over" do servidor tira
         # o aviso da tela e da fila. Ficando, START segurado so dava THE PARTY IS OVER.
@@ -2268,6 +2267,7 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(radar.queue, [])
         radar.stop()
 
+    def test_the_sonar_answers_the_ping_of_who_sees_it_in_the_lobby(self):
         # Jogando sozinho com o SONAR, o lobby de quem esta no Matchmaker mede o
         # ping ate aqui: o medidor (feping) abre no primeiro pedido, responde
         # pelo Online do radar e fecha com ele.
