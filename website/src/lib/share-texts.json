@@ -4,7 +4,7 @@
   "texts": {
     "en-US": {
       "x": [
-        "FliperOS {version}: free, open-source arcade Linux built for CRT. True 15 kHz on AMD, Switchres, GroovyMAME, RetroArch, Flycast and more, with a web panel for your phone. New: one scraper with every art source, and star ratings.",
+        "FliperOS {version}: free, open-source arcade Linux built for CRT. True 15 kHz on AMD, Switchres, GroovyMAME, RetroArch, Flycast and more, with a web panel for your phone. New: a full game filter, similar games and one scraper.",
         "{url} #retrogaming #CRT #arcade"
       ],
       "instagram": [
@@ -28,7 +28,7 @@
         "",
         "New in the latest updates:",
         "⭐ FliperOS Matchmaker: online duels and parties with rollback, now FinalBurn Neo with GGPO too",
-        "⭐ One scraper with every art source in turn, and star ratings in the frontend; menus that fill LED TVs",
+        "⭐ A full game filter with search and similar games, and one scraper with every art source in turn",
         "⭐ Themes in HTML, CSS and JavaScript (beta) for the frontend and the Matchmaker, now the default frontend: drop a .fliperos-theme.zip in ~/themes",
         "",
         "Install it from a USB stick, with a setup menu drawn for the tube itself. No games or BIOS inside: the Setup downloads the BIOS your games need.",
@@ -147,7 +147,7 @@
         "• FliperOS Matchmaker: play online, duels with a first-to score and open parties",
         "• Rollback + GGPO time sync in GroovyMAME, HBGroovyMAME and FinalBurn Neo online: no waiting",
         "• On LED TVs the menus fill the screen, with RetroArch CRT shaders over everything",
-        "• One scraper: every art source in turn, plus star ratings",
+        "• A full game filter, similar games, and one scraper",
         "• HTML themes (beta) for the frontend and the Matchmaker",
         "",
         "It ships no games and no BIOS: the Setup downloads the BIOS your games need. Updates arrive over the network, in order, from the cabinet itself.",
@@ -157,7 +157,7 @@
     },
     "pt-BR": {
       "x": [
-        "FliperOS {version}: Linux arcade gratuito e aberto, feito para CRT. 15 kHz real em AMD, Switchres, GroovyMAME, RetroArch, Flycast e mais, com painel web para o celular. Novo: um scraper só, com todas as fontes, e notas em estrelas.",
+        "FliperOS {version}: Linux arcade gratuito e aberto, feito para CRT. 15 kHz real em AMD, Switchres, GroovyMAME, RetroArch, Flycast e mais, com painel web para o celular. Novo: filtro completo, jogos parecidos e um scraper só.",
         "{url} #retrogaming #CRT #arcade"
       ],
       "instagram": [
@@ -181,7 +181,7 @@
         "",
         "Novidades dos últimos updates:",
         "⭐ FliperOS Matchmaker: duelos e parties online com rollback, agora também o FinalBurn Neo com GGPO",
-        "⭐ Um scraper só, com todas as fontes de artes, notas em estrelas e menus que enchem a TV de LED",
+        "⭐ Um filtro completo, com busca e jogos parecidos, e um scraper só, com todas as fontes de artes",
         "⭐ Temas em HTML, CSS e JavaScript (beta) para o frontend e o Matchmaker, o padrão: largue um .fliperos-theme.zip em ~/themes",
         "",
         "Instala por pendrive, com um menu de configuração desenhado para o próprio tubo. Não vem com jogos nem BIOS: o Setup baixa as BIOS que os seus jogos pedem.",
@@ -300,7 +300,7 @@
         "• FliperOS Matchmaker: jogue online, duelos com first to e parties abertas",
         "• Rollback + sincronia do GGPO no GroovyMAME, no HBGroovyMAME e no FinalBurn Neo online: sem esperas",
         "• Numa TV de LED os menus enchem a tela, com shaders CRT do RetroArch sobre tudo",
-        "• Um scraper só, com todas as fontes, e notas em estrelas",
+        "• Filtro completo, jogos parecidos e um scraper só",
         "• Temas em HTML (beta) no frontend e no Matchmaker",
         "",
         "Não vem com jogos nem BIOS: o Setup baixa as BIOS que os seus jogos pedem. Os updates chegam pela rede, em ordem, no próprio gabinete.",
