@@ -98,6 +98,10 @@ def check(argv, since, played, rc, stopped=False, logs=None):
     lines = read_log(name, since, logs)
     if lines is None:
         return None
+    # As linhas do RetroAchievements falam do site, nao do emulador: um jogo
+    # que ele nao conhece ("Load failed (-29): Unknown game", uma traducao)
+    # abre e joga, e virava "THIS EMULATOR DOES NOT KNOW THE GAME" ao fechar.
+    lines = [ln for ln in lines if "[RCHEEVOS]" not in ln]
     quick = played < QUICK
     for pattern, (what, tries), any_time in KNOWN:
         if not (any_time or quick):

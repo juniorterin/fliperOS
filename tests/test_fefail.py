@@ -66,6 +66,18 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(fail["what"], fefail.GENERAL[0])
         self.assertEqual(fail["line"], "E: something odd failed here")
 
+    def test_retroachievements_lines_are_not_the_emulator(self):
+        # Um jogo que o RetroAchievements nao conhece (uma traducao, o Gran
+        # Turismo 2 PTBR): "Unknown game" e do site, nao do core. A janela
+        # aparecia toda vez que a pessoa fechava o jogo.
+        self.write("retroarch", "[INFO] [RCHEEVOS] Could not open track\n"
+                                "[INFO] [RCHEEVOS] Load failed (-29): Unknown game\n[INFO] bye\n")
+        self.assertIsNone(self.check(played=600, rc=0, stopped=True))
+        self.assertIsNone(self.check(played=2, rc=0))
+        fail = self.check(played=2, rc=1)                         # um erro de verdade ainda aparece
+        self.assertEqual(fail["what"], fefail.GENERAL[0])
+        self.assertNotIn("RCHEEVOS", fail["line"])
+
     def test_what_is_not_a_failure(self):
         self.write("retroarch", "[INFO] fine\n[INFO] bye\n")
         self.assertIsNone(self.check(rc=0))                       # fechou bem
