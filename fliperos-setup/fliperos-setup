@@ -13,7 +13,7 @@
 #   sudo fliperos-setup --desktop DISPLAY [XAUTHORITY]
 #                                       pelo atalho do LXDE: a interface
 #                                       grafica numa janela do X
-#   sudo fliperos-setup --first-boot    escolhe o launcher padrao
+#   sudo fliperos-setup --first-boot    o assistente do primeiro boot
 #   sudo fliperos-setup --output-test   refaz o teste de saidas
 #   sudo fliperos-setup --video-setup   abre direto o Video Setup
 #   sudo fliperos-setup --screen NOME   uma tela pedida pelo painel web (screens/panel.sh)
@@ -149,6 +149,10 @@ source "$SETUP_DIR/lib/quirks.sh"
 source "$SETUP_DIR/lib/services.sh"
 # shellcheck source=lib/system.sh
 source "$SETUP_DIR/lib/system.sh"
+# shellcheck source=lib/region.sh
+source "$SETUP_DIR/lib/region.sh"
+# shellcheck source=lib/wizard.sh
+source "$SETUP_DIR/lib/wizard.sh"
 # shellcheck source=lib/padkeys.sh
 source "$SETUP_DIR/lib/padkeys.sh"
 # shellcheck source=lib/lpt.sh
@@ -627,6 +631,8 @@ main() {
   # Uma tela pedida pelo painel web (Abrir no gabinete): o fliperos-tty1 a
   # abre no tubo, no lugar do menu, entao na interface grafica como ele.
   [[ ${1:-} == --screen ]] && SETUP_PANEL_SCREEN=1
+  # O assistente do primeiro boot: no tubo, na interface grafica.
+  [[ ${1:-} == --first-boot ]] && SETUP_FIRST_BOOT=1
   # E um menu de gabinete: sai-se dele pelo menu. Ctrl+C no meio de uma
   # instalacao deixaria o disco pela metade.
   trap '' INT QUIT TSTP

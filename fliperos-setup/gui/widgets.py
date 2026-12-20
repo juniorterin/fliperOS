@@ -1104,6 +1104,111 @@ class YesNo:
             button(surf, self.labels[1], T.WIDTH // 2, y + 26, self.choice == 1, w, icons[1], ("goto", 1))
 
 
+class WizardStep(Animated):
+    """ui_wizard: um passo do assistente do primeiro boot. A lista dos passos
+    ao lado (em pe, uma faixa de icones em cima) com o feito, o pulado e o da
+    vez, e o cartao do passo: o icone, o nome, o que vale agora (lines), a
+    explicacao na letra pequena e os botoes um embaixo do outro. steps:
+    [(id, rotulo, icone, estado)]; buttons: [(valor, rotulo)]."""
+
+    PITCH = 11
+
+    def __init__(self, title, icon, current, place, lines, about, steps, buttons):
+        self.title = title
+        self.icon = icon
+        self.current = current
+        self.place = place
+        self.lines = lines
+        self.about = about
+        self.steps = steps
+        self.buttons = buttons
+        self.choice = 0
+
+    def key(self, k):
+        if k.startswith("goto:"):
+            self.choice = min(int(k[5:]), len(self.buttons) - 1)
+        elif k in ("up", "left"):
+            self.choice = (self.choice - 1) % len(self.buttons)
+        elif k in ("down", "right"):
+            self.choice = (self.choice + 1) % len(self.buttons)
+        elif k == "enter":
+            return ("select", self.buttons[self.choice][0])
+        elif k == "esc":
+            return ("back", None)
+        return None
+
+    def side(self, surf, y):
+        """A lista dos passos, com o alto em y; devolve o retangulo do cartao."""
+        bottom = footer_y() - 11
+        pitch = min(14, max(self.PITCH, (bottom - y) // max(1, len(self.steps))))
+        for i, (ident, label, _, state) in enumerate(self.steps):
+            row = y + i * pitch
+            here = ident == self.current
+            if here:
+                pygame.draw.rect(surf, T.PINK, (T.SAFE_X, row - 1, 100, 10))
+            if state == "done" and not here:
+                check(surf, T.SAFE_X + 2, row)
+            elif state == "skipped" and not here:
+                pygame.draw.rect(surf, T.COMMENT, (T.SAFE_X + 3, row + 3, 6, 2))
+            else:
+                pygame.draw.rect(surf, T.SPACE if here else T.LINE, (T.SAFE_X + 4, row + 2, 4, 4))
+            text(surf, label, T.SPACE if here else T.COMMENT if state else T.FG, T.SAFE_X + 16, row)
+        x = T.SAFE_X + 108
+        return x, y - 1, T.WIDTH - T.SAFE_X - 2 - x, bottom - y
+
+    def strip(self, surf, y):
+        """Em pe: os icones dos passos em linhas de 8; devolve o cartao."""
+        cell = 27
+        x0 = (T.WIDTH - 8 * cell + 1) // 2
+        for i, (ident, _, icon, state) in enumerate(self.steps):
+            x, top = x0 + i % 8 * cell, y + i // 8 * cell
+            here = ident == self.current
+            pygame.draw.rect(surf, T.BG_DEEP, (x, top, 26, 26))
+            img = T.icon(icon, 1)
+            if img:
+                if not here:
+                    img = img.copy()
+                    img.set_alpha(110)
+                surf.blit(img, (x + 13 - img.get_width() // 2, top + 13 - img.get_height() // 2))
+            pygame.draw.rect(surf, T.PINK if here else T.LINE, (x, top, 26, 26), 2 if here else 1)
+            if state == "done":
+                check(surf, x + 15, top + 17)
+            elif state == "skipped":
+                pygame.draw.rect(surf, T.COMMENT, (x + 17, top + 20, 6, 2))
+        top = y + (len(self.steps) + 7) // 8 * cell + 6
+        return T.SAFE_X, top, T.SAFE_W - 2, footer_y() - 10 - top
+
+    def draw(self, surf, ctx):
+        import tiny
+        frame(surf, ctx, "Setup wizard", [("ENTER", "OK"), ("ESC", "BACK")])
+        x, y, w, h = self.strip(surf, 36) if T.VERTICAL else self.side(surf, 34)
+        block(surf, (x, y, w, h), T.BG_DEEP, T.PURPLE)
+        pygame.draw.rect(surf, T.LINE, (x, y, w, h), 1)
+        img = T.icon(self.icon, 2)
+        if img:
+            surf.blit(img, (x + 24 - img.get_width() // 2, y + 23 - img.get_height() // 2))
+        scroll_text(surf, self.title.upper(), T.YELLOW, x + 48, y + (11 if self.place else 19), w - 56)
+        if self.place:
+            text(surf, self.place, T.COMMENT, x + 48, y + 25)
+        # Os botoes encostados no pe do cartao; o que sobra acima deles e do texto.
+        top = y + h - 4 - 23 * len(self.buttons)
+        for i, (_, label) in enumerate(self.buttons):
+            button(surf, label.upper(), x + w // 2, top + i * 23, i == self.choice, min(w - 24, 150), target=("goto", i))
+        row = y + 47
+        about = tiny_wrap(self.about, w - 16)
+        # Uma linha comprida quebra enquanto couber no cartao; senao ela corre.
+        room = max(1, (top - 5 - row - 7 * len(about)) // 11)
+        lines = [(part, color) for line, color in self.lines for part in wrap(line, w - 16)]
+        for line, color in (lines if len(lines) <= room else self.lines[:3]):
+            scroll_text(surf, line, color, x + 8, row, w - 16)
+            row += 11
+        row += 3
+        shown, _, _ = tiny_page(about, max(1, (top - 2 - row) // 7))
+        for line in shown:
+            tiny.text(surf, line, T.CYAN, x + 8, row)
+            row += 7
+
+
 class Message:
     """ui_msg (espera o Enter) e, com kind="error", o aviso de falha. Com
     wait=False e o ui_info: so o texto, sem botao (um "aguarde...")."""

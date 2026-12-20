@@ -75,6 +75,9 @@ demo_mediapacks
 demo_mm
 demo_netshare_fake
 demo_shader
+demo_first_boot_flow
+demo_wizard_at
+demo_wizard_fake
 demo_wait
 screen_amd_driver_check
 screen_amd_driver_confirm
@@ -90,8 +93,12 @@ screen_converter_lowdot_ask
 screen_custom_group
 screen_custom_install_all
 screen_downloader_changes
+screen_first_boot
+screen_first_boot_again
+screen_first_boot_summary
 screen_first_boot_update
-screen_first_boot_wifi
+screen_first_boot_welcome
+screen_timezone
 screen_folders_refresh
 screen_frontend_custom_pick
 screen_frontend_theme_copy

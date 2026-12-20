@@ -29,12 +29,38 @@ If the X server fails to start, its errors stay on screen until Enter. A copy go
 
 ## First boot
 
-The first boot has nothing to choose about what opens at power on: it is the FliperOS frontend. A short wizard gets the cabinet ready:
+The first boot opens the **Setup wizard**: the whole cabinet set up one step at a time, on the tube, with the list of steps on the left (on a vertical monitor, a strip of icons on top) and the card of the step on the right. The card shows what is set now, a line about the step and the buttons:
 
-1. **Wi-Fi**, only when the network cable brings no internet and there is a Wi-Fi adapter. It asks again after a failed connection, until you say no. Later: **Setup > Network Setup**.
-2. **Updates** published after the ISO are applied as soon as there is internet. If one needs a restart, the cabinet restarts and the wizard goes on.
-3. **Controls**: the Button mapping of **Setup > Joysticks**, which every emulator and the frontend use. It draws the panel: the control being asked blinks, the ones already pressed turn green. See [Controls](Button-mapping.md).
-4. **Live screen**: the web panel's live screen is installed and turned on. If it can't download, it stays in **Setup > Games > Extras > Live screen**.
+- **Set up** opens the screens the Setup already has for it.
+- **Keep** goes on with what is set now; **Skip** goes on without setting anything. After setting it up, **Next** comes first.
+- **Back** (or Esc) goes to the step before.
+
+Only **Controls** can't be skipped: player 1 needs a controller (or the keyboard encoder). The welcome card has **Only controls**, which skips everything else. What opens at power on is the FliperOS frontend, with nothing to choose.
+
+| Step | What it sets | Shows up |
+| --- | --- | --- |
+| **Internet** | Wi-Fi | Without internet on the cable and with a Wi-Fi adapter |
+| **Controls** | Button mapping, Bluetooth pairing, keyboard encoder ([Controls](Button-mapping.md)) | Always |
+| **Region** | Time zone and keyboard layout | Always |
+| **Picture** | Monitor type, orientation, geometry (on a tube) | Always |
+| **Sound** | Card, volume, stereo or mono | Always |
+| **Name** | The cabinet name other cabinets see | Always |
+| **Password** | The `fliperos` password: the default one is public | Always |
+| **Game disk** | Another disk, a Batocera disk, a network folder ([External storage](External-storage.md)) | Always |
+| **Emulators** | The emulators that are not in the image | Always |
+| **Extras** | Wine, Steam, LED marquees and the others | Always |
+| **Frontend** | The frontend engine and its theme | Always |
+| **Trophies** | RetroAchievements sign in | With internet |
+| **Marquee** | How games show on the LED marquee | With ZeDMD or Pixelcade installed or marked |
+| **Latency** | Standard or low latency | Always |
+| **Services** | SSH, network share, web panel | Always |
+| **Cloud** | [Cloud backup](Cloud-backup.md) | With internet |
+
+The count ("5 of 14") is only of the steps this cabinet gets. The **updates** published after the ISO go in as soon as there is internet, before the next step: the wizard reopens in the new version, on the same step (an update that needs a restart restarts, and the wizard goes on after it).
+
+Nothing is downloaded in the middle: the emulators and extras marked go in a queue, downloaded at the end together with the web panel's live screen, without questions. One that fails doesn't stop the others. The last card, **Ready**, shows the web panel's address, how many steps were skipped and what didn't install (**Try again**), and restarts once when a setting needs it (the picture, the latency).
+
+If the cabinet turns off in the middle, the wizard goes on from the first step without an answer. **Setup > System > Setup wizard** opens it again later, from the start.
 
 ## The FliperOS menu
 
@@ -123,6 +149,6 @@ The cabinet in a browser on the same network, a phone too: **http://fliperos.loc
 - `fliperos-tty1` takes the splash down right before the launcher, the menu, the first boot or the update notice. Ubuntu's `plymouth-quit` only takes it down after 90 seconds, as a safety net.
 - The graphical menu is `fliperos-setup/gui/fliperos-gui` (pygame) in `--serve` mode. The Setup's screens send each screen to it instead of calling Gum, so both menus share the same code (`lib/ui.sh`). It draws a 320x240 screen stretched to 640x240, in KMS on the console, or in a window from the desktop's *FliperOS Setup* shortcut. Choosing an item or going back plays a 0.3 s zoom between the two screens (`gui/navfx.py`), 60 frames a second by the clock, over the live background. Every pygame program of the Setup and the frontend asks SDL for vsync before opening the video (`theme.request_vsync()`, which sets `SDL_RENDER_VSYNC=1`): without it SDL's KMS driver flips the picture in the middle of the scan and the screen tears.
 - The controller-as-keyboard is the `fliperos-padkeys` service (Python, the kernel's `uinput`). It only translates while `/run/fliperos/padkeys` exists, which the Setup creates when it opens and deletes when it exits, so frontends, emulators and the desktop read the controller by themselves.
-- The first boot is `screens/first-boot.sh`; `/etc/fliperos/firstboot` marks it as pending.
+- The first boot is `screens/first-boot.sh`, with the steps and the queue in `lib/wizard.sh`. `/etc/fliperos/firstboot` marks it as pending (empty: not started) and keeps its state: `step.ID=done|skipped`, `queue=`, `failed=`, `reboot=1`. It is removed at the end.
 
 See also: [Install](Install.md), [Architecture](Architecture.md).

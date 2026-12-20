@@ -427,6 +427,9 @@ screen_setup_system() {
       "quirks|Quirks (USB device fixes)|Kernel fixes for a USB device read wrong: encoders, guns, disks." \
       "password|Password|The password of the fliperos user: login, SSH and network share." \
       "cabinetname|Cabinet name|The name the other cabinets see in party and link play." \
+      "timezone|Time zone|The clock of this cabinet: the city nearest to it." \
+      "keyboard|Keyboard layout|The keyboard of the console and the desktop." \
+      "wizard|Setup wizard|Everything of the first boot again, one step at a time." \
       "update|System Update|The FliperOS updates and the updates of all packages." \
       "version|FliperOS version|Choose the update to use: an earlier one or the newest." \
       "whatsnew|What's new|The changelog of each FliperOS version and the updates installed." \
@@ -443,6 +446,9 @@ screen_setup_system() {
       quirks) screen_quirks ;;
       password) screen_password ;;
       cabinetname) screen_cabinet_name ;;
+      timezone) screen_timezone ;;
+      keyboard) screen_keyboard_layout ;;
+      wizard) screen_first_boot_again ;;
       update) screen_need_internet "System Update" && screen_update ;;
       version) screen_update_version ;;
       whatsnew) screen_whatsnew ;;
@@ -3458,6 +3464,73 @@ screen_password() {
       "Details in /var/log/fliperos-setup.log." ;;
     *) ui_msg "$title" "$(ui_bad "The password was not changed.")" "" "Details in /var/log/fliperos-setup.log." ;;
   esac
+}
+
+# screen_timezone (Setup > System > Time zone): os fusos do pais da internet
+# primeiro, com o resto em "Another country": o continente e a cidade.
+screen_timezone() {
+  local title="Time zone" current country="" zone
+  local -a near=() entries=()
+  current=$(region_timezone)
+  ui_info "$title" "Looking for your country..."
+  country=$(region_country) || country=""
+  [[ -n $country ]] && mapfile -t near < <(region_zones "$country")
+  for zone in "${near[@]}"; do entries+=("$zone|$(region_zone_label "$zone")"); done
+  while true; do
+    zone=other
+    if ((${#near[@]})); then
+      zone=${near[0]}
+      [[ " ${near[*]} " == *" $current "* ]] && zone=$current
+      zone=$(UI_STYLE=list ui_menu "$title" "Where is this cabinet?" "$zone" "${entries[@]}" \
+        "other|Another country" "return|Return") || return 0
+    fi
+    [[ $zone == return ]] && return 0
+    [[ $zone == other ]] || break
+    zone=$(region_pick_zone "$title" "$current") && break
+    ((${#near[@]})) || return 0
+  done
+  if region_timezone_set "$zone"; then
+    ui_msg "$title" "$(region_zone_label "$zone")" "" "It is $(TZ=$zone date '+%R') now."
+  else
+    ui_msg "$title" "$(ui_bad "The time zone was not changed.")" "" "Details in /var/log/fliperos-setup.log."
+  fi
+}
+
+# region_pick_zone TITULO ATUAL: o continente, depois a cidade. Imprime o fuso.
+region_pick_zone() {
+  local title=$1 current=$2 area city zone
+  local -a areas=() entries=() cities
+  mapfile -t areas < <(region_zones | grep / | cut -d/ -f1 | sort -u)
+  for area in "${areas[@]}"; do entries+=("$area|$area"); done
+  entries+=("UTC|UTC")
+  area=${current%%/*}
+  while true; do
+    area=$(UI_STYLE=list ui_menu "$title" "Which part of the world?" "$area" "${entries[@]}") || return 1
+    [[ $area == UTC ]] && { echo UTC; return 0; }
+    cities=()
+    while IFS= read -r zone; do
+      city=${zone#*/}
+      city=${city//_/ }
+      cities+=("$zone|${city//\// - }")
+    done < <(region_zones | grep "^$area/")
+    zone=$(UI_STYLE=list ui_menu "$title" "The city nearest to you:" "$current" "${cities[@]}") || continue
+    printf '%s\n' "$zone"
+    return 0
+  done
+}
+
+# screen_keyboard_layout (Setup > System > Keyboard layout).
+screen_keyboard_layout() {
+  local title="Keyboard layout" value
+  local -a entries
+  mapfile -t entries < <(region_keyboards)
+  value=$(ui_radio "$title" "The keyboard of the console and the desktop." "$(region_keyboard)" "${entries[@]}") || return 0
+  [[ $value == "$(region_keyboard)" ]] && return 0
+  if region_keyboard_set "$value"; then
+    ui_msg "$title" "$(region_keyboard_label "$value")" "" "The desktop uses it from the next time it opens."
+  else
+    ui_msg "$title" "$(ui_bad "The keyboard was not changed.")" "" "Details in /var/log/fliperos-setup.log."
+  fi
 }
 
 # screen_cabinet_name [install] (Setup > System > Cabinet name, e na

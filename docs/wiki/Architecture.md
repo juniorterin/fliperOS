@@ -28,7 +28,7 @@ fliperos-setup/
 │   ├── video-setup.sh  amd-driver.sh  atom15.sh  disk-selection.sh  install-progress.sh
 │   ├── joysticks.sh  bluetooth.sh  lpt.sh  latency.sh  folders.sh
 │   ├── downloader.sh  mediapacks.sh  rom-cleaner.sh  patches.sh  whatsnew.sh
-│   └── recovery.sh  first-boot.sh  splash.sh  progress.sh
+│   └── recovery.sh  first-boot.sh (the wizard; its steps: lib/wizard.sh)  splash.sh  progress.sh
 └── gui/                  Python and pygame
     ├── fliperos-gui      the graphical Setup: draws the screens ui.sh sends (--serve)
     ├── fliperos-frontend the FliperOS frontend, with its modules:

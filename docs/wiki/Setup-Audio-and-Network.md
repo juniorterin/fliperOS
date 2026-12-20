@@ -84,6 +84,6 @@ Everything in the Setup that downloads checks the internet first: the Downloader
 
 - NetworkManager runs both the cable and the Wi-Fi (`nmcli`). The Wi-Fi radio itself is a service you can turn off in **Setup > System > Services** ([System Setup](Setup-System.md#services)).
 - The switch of a USB adapter that shows as a CD-ROM is `usb-modeswitch` with `usb-modeswitch-data` (in the image; `tools/cabinet-update.sh` installs them on older ones). `net_hardware` in `lib/network.sh` lists the adapters and warns about one still in CD-ROM mode.
-- The first boot offers Wi-Fi only when the cable brings no internet ([Installed system](Installed-system.md#first-boot)).
+- The first boot's wizard has an Internet step only when the cable brings no internet and there is a Wi-Fi adapter ([Installed system](Installed-system.md#first-boot)).
 
 See also: [Remote access](Remote-access.md), [Web panel](Web-panel.md).

@@ -10,6 +10,17 @@ password_valid() {
   ((${#1} >= PASSWORD_MIN)) && [[ $1 != *$'\n'* ]]
 }
 
+# password_is_default: a senha do FLIPEROS_USER ainda e a de fabrica, que esta
+# na documentacao? (o crypt do perl le qualquer formato do /etc/shadow)
+PASSWORD_DEFAULT=fliperos
+password_is_default() {
+  local hash
+  hash=$(getent shadow "$FLIPEROS_USER" 2> /dev/null | cut -d: -f2)
+  [[ $hash == \$* ]] || return 1
+  printf '%s\n%s\n' "$hash" "$PASSWORD_DEFAULT" |
+    perl -e 'chomp(my $h = <STDIN>); chomp(my $p = <STDIN>); exit((crypt($p, $h) // "") ne $h)'
+}
+
 # password_set SENHA troca a senha do FLIPEROS_USER. A senha so passa pela
 # entrada dos programas (printf e um builtin: nao aparece no ps) e nunca vai
 # para o log. Status 1: senha invalida ou o chpasswd falhou; 2: a do sistema
@@ -385,6 +396,11 @@ settings_list() {
   name=$(cabinet_name_py default 2> /dev/null) || name=""
   printf 'cabinet_name|System|Cabinet name|text|%s|%s|The name the other cabinets on the network see in party and link play. Up to %s letters and numbers; empty: %s.\n' \
     "$(conf_get cabinet_name 2> /dev/null)" "$CABINET_NAME_MAX" "$CABINET_NAME_MAX" "${name:-a fruit or animal name}"
+  opts=$(region_zones | while IFS= read -r value; do printf '%s|%s\n' "$value" "${value//_/ }"; done | settings_opts)
+  [[ -n $opts ]] &&
+    printf 'timezone|System|Time zone|choice|%s|%s|The clock of this cabinet.\n' "$(region_timezone)" "$opts"
+  printf 'keyboard|System|Keyboard layout|choice|%s|%s|The keyboard of the console and the desktop. The desktop uses it from the next time it opens.\n' \
+    "$(region_keyboard)" "$(region_keyboards | settings_opts)"
   opts=$(launcher_available | settings_opts)
   # O jogo direto no boot, quando um ja foi escolhido (no Setup ou na pagina do
   # jogo no painel web).
@@ -677,6 +693,12 @@ settings_set() {
       value=$(printf '%s' "$value" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
       ((${#value} <= CABINET_NAME_MAX)) || return 2
       cabinet_name_set "$value"
+      ;;
+    timezone)
+      region_timezone_set "$value"
+      ;;
+    keyboard)
+      region_keyboard_set "$value"
       ;;
     orientation)
       [[ $value =~ ^(horizontal|vertical-cw|vertical-ccw)$ ]] || return 2

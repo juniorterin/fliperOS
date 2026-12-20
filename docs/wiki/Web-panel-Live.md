@@ -19,7 +19,7 @@ The page shows the cabinet's network, and recommends a **network cable** when th
 
 ### Installing it
 
-The first boot installs and turns on the live screen. If it couldn't download (no internet), install it with **Install** on the **Streaming** card, or in **Setup > Games > Extras > Live screen**. Then it is a service in **Setup > System > Services** (*Live screen*).
+The first boot's wizard downloads the live screen with the rest of its queue, at the end. If it couldn't download (no internet), install it with **Install** on the **Streaming** card, or in **Setup > Games > Extras > Live screen**. Then it is a service in **Setup > System > Services** (*Live screen*).
 
 The **Streaming** card has the service state, the encoder (the graphics card, or software), the sound, and **Turn off**.
 

@@ -36,7 +36,7 @@ MENU_ITEMS = ("frontend", "matchmaker", "setup", "desktop", "shell", "power", "a
 PIXELCADE_TOOL = os.environ.get("FLIPEROS_PIXELCADE", "/opt/fliperos/bin/fliperos-marquee")
 # Os itens que voltam um nivel (o "Return" e o "Cancel" dos menus): escolhe-los
 # anima como o Esc, nao como entrar num item.
-BACK_VALUES = ("return", "cancel")
+BACK_VALUES = ("return", "cancel", "back")
 # Os itens que tocam o proprio som ao serem escolhidos (Audio > Menu sounds >
 # um evento: "Play" e "Use the default" tocam o som do evento): o clique de
 # entrar nao toca por cima, senao o exemplo sai misturado com o clique.
@@ -509,6 +509,15 @@ class Server:
             screen = W.YesNo(plain(a[0]), self.lines(a[4:]), a[1], plain(a[2]).upper(), plain(a[3]).upper())
             action, value = self.ask(screen, cmd)
             return (0 if action == "select" and value == "yes" else 1), ""
+        if cmd == "wizard":
+            # titulo, icone, passo, posicao, texto, explicacao, quantos passos,
+            # os passos ("id|rotulo|icone|estado") e os botoes ("valor|rotulo").
+            n = int(a[6])
+            steps = [tuple((plain(s).split("|") + [""] * 3)[:4]) for s in a[7:7 + n]]
+            buttons = [tuple(plain(b).split("|", 1)) for b in a[7 + n:]]
+            screen = W.WizardStep(plain(a[0]), a[1], a[2], plain(a[3]), self.lines([a[4]]), plain(a[5]), steps, buttons)
+            action, value = self.ask(screen, cmd)
+            return (0, value) if action == "select" else (1, "")
         if cmd == "package":
             # titulo e os campos "chave=valor" do card (ui_package).
             fields = [tuple(plain(arg).split("=", 1)) for arg in a[1:] if "=" in arg]

@@ -7,7 +7,7 @@
 #
 # PANEL_SCREENS: os nomes que o painel pode pedir (a lista fechada; o
 # config/fliperos-web confere a mesma).
-PANEL_SCREENS="setup geometry resolution monitors colour scanlines outputs driver lowdot firmware mixer controllers layout guncon axes bluetooth lpt latency oscr storage"
+PANEL_SCREENS="setup geometry resolution monitors colour scanlines outputs driver lowdot firmware mixer controllers layout guncon axes bluetooth lpt latency oscr storage wizard"
 
 # panel_screen_known NOME: e um dos nomes da lista.
 panel_screen_known() {
@@ -54,6 +54,7 @@ screen_from_panel() {
     latency) screen_latency ;;
     oscr) screen_oscr_firmware ;;
     storage) screen_external_storage ;;
+    wizard) screen_first_boot_again ;;
   esac
   case $name in
     geometry | resolution | monitors | outputs | driver | lowdot | firmware) video_setup_leave "$before" ;;

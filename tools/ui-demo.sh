@@ -72,6 +72,8 @@ sleep() { :; }
 recovery_find() { :; }
 speak() { :; }
 
+# A orientacao pedida pelo catalogo (tools/screens/render.sh): o ui_gui_start le a do fliperos.conf.
+[[ ${FLIPEROS_GUI_ORIENTATION:-horizontal} == horizontal ]] || conf_set orientation "$FLIPEROS_GUI_ORIENTATION"
 UI_STATUS="fliperos (192.168.0.20)"
 ui_init
 
@@ -357,18 +359,125 @@ demo_downloader_changes() {
   downloader() { printf 'roms\tadd\t120\t5368709120\nchds\tdelete\t3\t2147483648\n'; }
   screen_downloader_changes
 }
+# O assistente do primeiro boot (screens/first-boot.sh) num gabinete inventado:
+# demo_wizard_fake poe a maquina, demo_wizard_at PASSO abre o cartao dele com os
+# anteriores respondidos.
+demo_wizard_fake() {
+  mkdir -p "$(dirname "$WIZARD_FILE")"
+  net_online() { return 0; }
+  net_reaches() { return 0; }
+  net_connecting() { return 1; }
+  net_wifi_devices() { echo wlan0; }
+  net_ips() { echo 192.168.0.20; }
+  wizard_controls_ready() { return "${DEMO_NO_PAD:-0}"; }
+  buttons_players_line() { echo "Players now: 2 of 2 mapped (controllers connected: 2)"; }
+  region_timezone() { echo America/Sao_Paulo; }
+  region_keyboard() { echo br:abnt2; }
+  date() { echo 21:30; }
+  video_monitor_label() { echo "Generic 15.7 kHz"; }
+  audio_current() { echo 0,0; }
+  audio_devices() { echo "0,0|HDA Intel PCH: ALC887-VD Analog"; }
+  audio_volume() { echo 80; }
+  password_is_default() { return 0; }
+  storage_list() { echo "/media/fliperos/GAMES|GAMES|ext4|2000398934016|1200000000000|1|none"; }
+  launcher_current() { echo fliperos; }
+  launcher_label() { echo "FliperOS Frontend"; }
+  launcher_set() { :; }
+  ui_engine_current() { echo web; }
+  themes_active_name() { echo "FliperOS"; }
+  cheevos_logged_in() { return 1; }
+  cheevos_label() { echo "not signed in"; }
+  hw_low_latency_ok() { return 0; }
+  services_rows() { printf '%s\n' "ssh|SSH|boot|" "samba|Network share|after|" "wifi|Wi-Fi|off|"; }
+  cloud_status() { :; }
+  extras_installed() { return 1; }
+  extras_list() {
+    printf '%s\n' "wine|0|Wine (Windows programs)" "portproton|0|PortProton (Windows games)" "steam|0|Steam" \
+      "zedmd|0|ZeDMD (LED marquee)" "stream|0|Live screen (web panel)"
+  }
+  emulators_list() {
+    printf '%s\n' "ppsspp|0|fetch|PPSSPP (PSP)" "xemu|0|fetch|xemu (Xbox, Chihiro)" "amiberry|0|fetch|Amiberry (Amiga)" \
+      "duckstation|0|fetch|DuckStation (PlayStation)" "fightcade|0|fetch|Fightcade 2 (online)"
+  }
+  gpu_needs() { return 1; }
+  patch_pending() { :; }
+  screen_reboot_now() { :; }
+  region_country() { echo BR; }
+  cabinet_name_py() { echo CHERRY; }
+  region_zones() { printf 'America/%s\n' Sao_Paulo Manaus Recife Fortaleza Belem Cuiaba Porto_Velho; }
+  region_timezone_set() { :; }
+}
+demo_wizard_at() {
+  local id
+  demo_wizard_fake
+  printf 'started=1\nqueue=%s\n' "${DEMO_QUEUE:-emulator:ppsspp emulator:xemu extra:zedmd}" > "$WIZARD_FILE"
+  wizard_set step.network "done"
+  for id in $(wizard_steps); do
+    [[ $id == "$1" ]] && break
+    case $id in password | cheevos | disk) wizard_set "step.$id" skipped ;; *) wizard_set "step.$id" "done" ;; esac
+  done
+  if [[ $1 == ready ]]; then
+    wizard_set ready 1
+    screen_first_boot_summary
+  else
+    screen_first_boot
+  fi
+}
+demo_first_boot() { demo_wizard_fake; : > "$WIZARD_FILE"; screen_first_boot; }
+# O fluxo inteiro, com as teclas (o video da previa).
+demo_first_boot_flow() {
+  demo_wizard_fake
+  DEMO_NO_PAD=1
+  screen_controllers_map() { DEMO_NO_PAD=0; }
+  wizard_queue_install() { printf '@step 20 Downloading\n@pct 60\n@pct 100\n'; }
+  : > "$WIZARD_FILE"
+  screen_first_boot
+}
+demo_first_boot_network() {
+  demo_wizard_fake
+  net_online() { return 1; }
+  printf 'started=1\n' > "$WIZARD_FILE"
+  screen_first_boot
+}
+demo_first_boot_controls_needed() { DEMO_NO_PAD=1 demo_wizard_at controls; }
+demo_first_boot_controls() { demo_wizard_at controls; }
+demo_first_boot_region() { demo_wizard_at region; }
+demo_first_boot_picture() { demo_wizard_at picture; }
+demo_first_boot_sound() { demo_wizard_at sound; }
+demo_first_boot_name() { demo_wizard_at name; }
+demo_first_boot_password() { demo_wizard_at password; }
+demo_first_boot_disk() { demo_wizard_at disk; }
+demo_first_boot_emulators() { demo_wizard_at emulators; }
+demo_first_boot_extras() { demo_wizard_at extras; }
+demo_first_boot_frontend() { demo_wizard_at frontend; }
+demo_first_boot_cheevos() { demo_wizard_at cheevos; }
+demo_first_boot_marquee() { demo_wizard_at marquee; }
+demo_first_boot_latency() { demo_wizard_at latency; }
+demo_first_boot_services() { demo_wizard_at services; }
+demo_first_boot_cloud() { demo_wizard_at cloud; }
+demo_first_boot_downloads() {
+  demo_wizard_at_downloads() { printf '@step 34 Downloading PPSSPP\n'; demo_wait; }
+  demo_wizard_fake
+  wizard_queue_install() { demo_wizard_at_downloads; }
+  printf 'started=1\nready=1\nqueue=emulator:ppsspp emulator:xemu extra:zedmd extra:stream\n' > "$WIZARD_FILE"
+  screen_first_boot
+}
+demo_first_boot_ready() { demo_wizard_at ready; }
+demo_first_boot_ready_failed() {
+  demo_wizard_fake
+  printf 'started=1\nready=1\nreboot=1\nfailed=emulator:xemu\nstep.controls=done\nstep.region=done\nstep.sound=skipped\n' > "$WIZARD_FILE"
+  screen_first_boot_summary
+}
+demo_timezone() {
+  demo_wizard_fake
+  screen_timezone
+}
+demo_keyboard_layout() { demo_wizard_fake; screen_keyboard_layout; }
 demo_first_boot_update() {
   net_online() { return 0; }
   patch_pending() { printf '180\tno\tScreen filter for LED and LCD TVs\n'; }
   patch_apply() { demo_wait; }
   screen_first_boot_update
-}
-demo_first_boot_wifi() {
-  net_online() { return 1; }
-  net_connecting() { return 1; }
-  net_wifi_devices() { echo wlan0; }
-  screen_wifi() { demo_wait; }
-  screen_first_boot_wifi
 }
 demo_folders_refresh() {
   frontends_configure() { demo_wait; }

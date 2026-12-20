@@ -25,7 +25,7 @@ os.environ.setdefault('FLIPEROS_VERIFY_URL', 'http://127.0.0.1:9/verified/')
 SETUP = ROOT / "fliperos-setup"
 LIBS = ["common", "config", "progress", "speech", "monitor", "drm", "video", "multimonitor", "xorg",
         "bootloader", "screens", "disk", "install", "recovery", "launcher", "audio", "network",
-        "status", "scraper", "romclean", "netshare", "downloader", "mediapacks", "freeroms", "frontends", "update", "patches", "splash", "folders", "storage", "batocera", "hardware", "latency", "quirks", "padkeys", "lpt", "buttons", "bluetooth", "debug", "emulators", "services", "system", "customgames", "whatsnew", "oscr", "cheevos", "cloud"]
+        "status", "scraper", "romclean", "netshare", "downloader", "mediapacks", "freeroms", "frontends", "update", "patches", "splash", "folders", "storage", "batocera", "hardware", "latency", "quirks", "padkeys", "lpt", "buttons", "bluetooth", "debug", "emulators", "services", "system", "customgames", "whatsnew", "oscr", "cheevos", "cloud", "region", "wizard"]
 LATENCY_BASE = "mitigations=off audit=0 usbhid.jspoll=1 usbhid.kbpoll=1 usbhid.mousepoll=1"
 # Boot direto no Plymouth, sem texto (pedido no teste do gabinete).
 BOOT_SILENT = "loglevel=3 rd.udev.log_level=3 udev.log_level=3 vt.global_cursor_default=0"
@@ -4812,85 +4812,199 @@ class BootGameFastTests(Base):
         self.assertIn("sed -i '/^[^#]*pam_lastlog\\.so/d' \"$root/etc/pam.d/login\"", rootfs)
 
 
-class FirstBootLiveTests(Base):
-    """O primeiro boot ja instala e liga a tela ao vivo do painel web."""
-
-    def run_live(self, installed, online):
-        script = ("source %s/screens/first-boot.sh; "
-                  "extras_installed() { return %d; }; "
-                  "run_online() { echo \"online $*\"; return %d; }; "
-                  "ui_msg() { echo \"msg $*\"; }; "
-                  "screen_first_boot_live; echo rc=$?") % (SETUP, 0 if installed else 1, 0 if online else 1)
-        return self.env.out(script)
-
-    def test_installs_the_live_screen(self):
-        out = self.run_live(installed=False, online=True)
-        self.assertIn("online Installing Live screen  extras_install stream", out)
-        self.assertIn("rc=0", out)
-        self.assertNotIn("msg", out)
-
-    def test_already_installed_is_kept(self):
-        self.assertNotIn("online", self.run_live(installed=True, online=True))
-
-    def test_offline_points_to_extras(self):
-        out = self.run_live(installed=False, online=False)
-        self.assertIn("Setup > Games > Extras > Live screen", out)
-        self.assertIn("rc=1", out)
-
-    def test_called_by_the_first_boot(self):
-        screen = (SETUP / "screens/first-boot.sh").read_text().split("screen_first_boot() {")[1]
-        body = screen.split("\n}\n")[0]
-        self.assertLess(body.index("screen_first_boot_live"), body.index('rm -f "$FLIPEROS_ETC/firstboot"'))
-
-
 class FirstBootWizardTests(Base):
-    """O primeiro boot nao pergunta o launcher (e o frontend do FliperOS) e
-    leva ao Wi-Fi, quando o cabo nao traz a internet, e aos controles."""
+    """O assistente do primeiro boot (screens/first-boot.sh, lib/wizard.sh):
+    os passos desta maquina com a lista ao lado, Set up / Keep / Skip / Back,
+    os controles obrigatorios, a fila de downloads no fim e um reinicio so."""
 
-    def first_boot(self, online=True, wifi="wlan0", mapped=True):
-        (self.env.etc / "firstboot").write_text("")
+    def wizard(self, answers, state="", online=True, wifi="wlan0", mapped=True, extra="", entry="screen_first_boot"):
+        firstboot = self.env.etc / "firstboot"
+        firstboot.write_text(state)
         if mapped:
             (self.env.etc / "buttons.map").write_text("1 b1 0 b0 x\n")
-        flag = self.env.dir / "online"
-        if online:
-            flag.write_text("")
-        script = """
-            source %s/screens/first-boot.sh
-            launcher_installed() { [[ $1 == fliperos ]]; }
-            net_online() { [[ -e %s ]]; }
-            net_connecting() { return 1; }
-            net_wifi_devices() { [[ -n "%s" ]] && echo "%s"; }
-            ui_menu() { echo "MENU $1"; }
-            ui_msg() { echo "msg $2"; }
+        log, ans = self.env.dir / "log", self.env.dir / "answers"
+        log.write_text("")
+        ans.write_text("".join(a + "\n" for a in answers))
+        script = r"""
+            source %(setup)s/screens/first-boot.sh
+            LOG=%(log)s ANS=%(ans)s
+            BUTTONS_MAP=%(map)s
+            # A tela: registra o cartao e responde com a proxima resposta (#N: o botao N).
+            ui_wizard() {
+              local title=$1 cur=$3 place=$4 a b=()
+              shift 6
+              for a; do b+=("${a%%%%|*}"); done
+              echo "CARD ${cur:-$title}|$place|${b[*]}" >> "$LOG"
+              # As respostas acabaram: o teste termina aqui.
+              [[ -s $ANS ]] || { echo END >> "$LOG"; kill -TERM $$; exit 1; }
+              a=$(head -n 1 "$ANS"); sed -i 1d "$ANS"
+              [[ $a == "#"* ]] && a=${b[${a#\#} - 1]}
+              [[ -n $a && $a != esc ]] || return 1
+              echo "$a"
+            }
             ui_info() { :; }
-            ui_yesno() { echo "ask $2"; return 0; }
-            screen_wifi() { echo "wifi $*"; touch %s; }
-            screen_controllers() { echo "controllers"; }
-            extras_installed() { return 0; }
-            BUTTONS_MAP=%s
-            screen_first_boot
-        """ % (SETUP, flag, wifi, wifi, flag, self.env.etc / "buttons.map")
-        out = self.env.out(script)
-        self.assertFalse((self.env.etc / "firstboot").exists())
-        self.assertNotIn("MENU", out)
-        self.assertEqual((self.env.etc / "session").read_text(), "fliperos\n")
-        return out
+            ui_msg() { :; }
+            speak() { :; }
+            sleep() { :; }
+            net_online() { return %(online)d; }
+            net_reaches() { return 0; }
+            net_connecting() { return 1; }
+            net_wifi_devices() { [[ -n "%(wifi)s" ]] && echo "%(wifi)s"; }
+            patch_pending() { :; }
+            launcher_installed() { [[ $1 == fliperos ]]; }
+            extras_installed() { [[ $1 == stream ]]; }
+            password_is_default() { return 0; }
+            storage_list() { :; }
+            cheevos_logged_in() { return 1; }
+            cloud_status() { :; }
+            screen_need_internet() { return 0; }
+            screen_reboot_now() { echo "reboot" >> "$LOG"; }
+            wizard_item_label() { echo "${1#*:}"; }
+            wizard_queue_install() { echo "install $1" >> "$LOG"; [[ $1 == *fail* ]] && echo FAIL; return 0; }
+            screen_progress() { local out; out=$(cat); [[ $out != *FAIL* ]]; }
+            for f in $(compgen -A function first_boot_info_); do eval "$f() { echo now; }"; done
+            for f in $(compgen -A function first_boot_do_); do eval "$f() { echo \"do ${f#first_boot_do_}\" >> \"\$LOG\"; }"; done
+            first_boot_do_controls() { echo "do controls" >> "$LOG"; echo "1 b1 0 b0 x" > "$BUTTONS_MAP"; }
+            %(extra)s
+            %(entry)s
+            echo "rc=$?" >> "$LOG"
+        """ % {"setup": SETUP, "log": log, "ans": ans, "map": self.env.etc / "buttons.map", "online": 0 if online else 1,
+               "wifi": wifi, "extra": extra, "entry": entry}
+        self.env.run(script)
+        return log.read_text().splitlines()
 
-    def test_cable_with_internet_and_controls_mapped_asks_nothing(self):
+    @staticmethod
+    def cards(lines):
+        return [l.split()[1].split("|")[0] for l in lines if l.startswith("CARD ")]
+
+    ONLINE = ["controls", "region", "picture", "sound", "name", "password", "disk", "emulators", "extras",
+              "frontend", "cheevos", "latency", "services", "cloud"]
+
+    def test_keep_or_skip_every_step_goes_to_the_end(self):
         (self.env.etc / "session").write_text("setup\n")
-        self.assertEqual(self.first_boot().strip(), "")
+        out = self.wizard(["start"] + ["#2"] * len(self.ONLINE) + ["finish"])
+        self.assertEqual(self.cards(out), ["Welcome"] + self.ONLINE + ["Ready"])
+        # A contagem: so os passos desta maquina (sem a internet e o marquee).
+        self.assertIn("CARD region|2 of 14|set next back", out)
+        self.assertIn("CARD password|6 of 14|set skip back", out)
+        self.assertFalse((self.env.etc / "firstboot").exists())
+        self.assertEqual((self.env.etc / "session").read_text(), "fliperos\n")
+        self.assertNotIn("reboot", out)
 
-    def test_no_internet_on_the_cable_offers_the_wifi_then_the_controls(self):
-        out = self.first_boot(online=False, mapped=False).splitlines()
-        self.assertTrue(out[0].startswith("ask There is no internet on the network cable."), out)
-        self.assertEqual(out[1], "wifi 0 quiet")
-        self.assertTrue(out[2].startswith("msg Now the controls"), out)
-        self.assertEqual(out[3], "controllers")
+    def test_the_controls_cannot_be_skipped(self):
+        out = self.wizard(["start", "set", "#1", "esc", "esc"], mapped=False)
+        self.assertIn("CARD controls|1 of 14|set back", out)
+        # Mapeado no Set up: o Next na frente.
+        self.assertIn("do controls", out)
+        self.assertIn("CARD controls|1 of 14|next set back", out)
+        self.assertTrue((self.env.etc / "firstboot").exists())
 
-    def test_no_wifi_adapter_goes_straight_to_the_controls(self):
-        out = self.first_boot(online=False, wifi="", mapped=False).splitlines()
-        self.assertTrue(out[0].startswith("msg Now the controls"), out)
-        self.assertEqual(out[1:], ["controllers"])
+    def test_only_the_controls(self):
+        out = self.wizard(["controls", "#2", "finish"], mapped=True)
+        self.assertEqual(self.cards(out), ["Welcome", "controls", "Ready"])
+
+    def test_it_resumes_where_it_stopped(self):
+        out = self.wizard(["esc"], state="started=1\nstep.controls=done\nstep.region=skipped\n")
+        self.assertEqual(self.cards(out)[:1], ["picture"])
+
+    def test_back_goes_to_the_step_before(self):
+        out = self.wizard(["start", "#2", "back", "esc", "esc", "esc"])
+        self.assertEqual(self.cards(out)[:4], ["Welcome", "controls", "region", "controls"])
+
+    def test_without_internet_the_wifi_comes_first_and_the_online_steps_wait(self):
+        out = self.wizard(["start", "esc", "esc"], online=False)
+        self.assertEqual(self.cards(out)[1], "network")
+        self.assertIn("CARD network|1 of 13|set skip back", out)
+        out = self.wizard(["start", "esc", "esc"], online=False, wifi="")
+        self.assertEqual(self.cards(out)[1], "controls")
+        self.assertIn("CARD controls|1 of 12|set next back", out)
+
+    def test_the_downloads_go_on_after_a_failure_and_can_be_tried_again(self):
+        state = "started=1\nready=1\nqueue=emulator:ppsspp emulator:xemufail extra:zedmd\n"
+        out = self.wizard(["retry", "finish"], state=state)
+        installs = [l for l in out if l.startswith("install ")]
+        self.assertEqual(installs, ["install emulator:ppsspp", "install emulator:xemufail", "install extra:zedmd",
+                                    "install emulator:xemufail"])
+        self.assertIn("CARD Ready||finish retry", out)
+        self.assertFalse((self.env.etc / "firstboot").exists())
+
+    def test_the_live_screen_goes_with_the_downloads(self):
+        out = self.wizard(["finish"], state="started=1\nready=1\n", extra="extras_installed() { return 1; }")
+        self.assertIn("install extra:stream", out)
+
+    def test_one_restart_at_the_end(self):
+        extra = 'first_boot_do_picture() { wizard_set reboot 1; }; first_boot_do_latency() { wizard_set reboot 1; }'
+        answers = ["start", "#2", "#2", "set", "#1"] + ["#2"] * 8 + ["set", "#1", "#2", "#2", "finish"]
+        out = self.wizard(answers, extra=extra)
+        self.assertEqual(self.cards(out)[-1], "Ready")
+        self.assertIn("CARD Ready||finish", out)
+        self.assertEqual(out.count("reboot"), 1)
+
+    def test_the_marquee_step_follows_the_queue(self):
+        state = "started=1\n" + "".join("step.%s=done\n" % s for s in self.ONLINE[:8])
+        out = self.wizard(["set", "esc", "esc"], state=state,
+                          extra='first_boot_do_extras() { wizard_queue_set extra zedmd; }')
+        self.assertIn("CARD extras|9 of 14|set skip back", out)
+        self.assertIn("CARD extras|9 of 15|next set back", out)
+
+    def test_the_setup_wizard_item_can_leave(self):
+        out = self.wizard(["leave"], entry="screen_first_boot_again")
+        self.assertEqual(self.cards(out), ["Welcome"])
+        self.assertIn("CARD Welcome||start leave", out)
+        self.assertFalse((self.env.etc / "firstboot").exists())
+
+    def test_the_first_boot_opens_the_gui(self):
+        (self.env.dir / "card0").write_text("")
+        self.env.cmdline.write_text("quiet splash\n")
+        env = {"UI_DRI": str(self.env.dir / "card"), "SETUP_FIRST_BOOT": "1"}
+        self.assertEqual(self.env.run("source %s/lib/ui.sh; ui_gui_wanted" % SETUP, env).returncode, 0)
+        entry = (SETUP / "fliperos-setup").read_text()
+        self.assertLess(entry.index("[[ ${1:-} == --first-boot ]] && SETUP_FIRST_BOOT=1"), entry.index("  ui_init\n"))
+
+
+class RegionTests(Base):
+    """Setup > System > Time zone e Keyboard layout (lib/region.sh)."""
+
+    def run_region(self, script):
+        zi = self.env.dir / "zoneinfo"
+        zi.mkdir(exist_ok=True)
+        (zi / "zone.tab").write_text("# comentario\nBR\t-2332-04637\tAmerica/Sao_Paulo\nBR\t-0308-06001\tAmerica/Manaus\n"
+                                     "PT\t+3843-00908\tEurope/Lisbon\n")
+        return self.env.out("""
+            ZONEINFO=%s LOCALTIME=%s KEYBOARD_CONF=%s
+            source %s/lib/region.sh
+            timedatectl() { return 1; }
+            %s
+        """ % (zi, self.env.dir / "localtime", self.env.dir / "keyboard", SETUP, script))
+
+    def test_zones_by_country_and_all(self):
+        self.assertEqual(self.run_region("region_zones BR").split(), ["America/Sao_Paulo", "America/Manaus"])
+        self.assertEqual(self.run_region("region_zones").split(),
+                         ["America/Manaus", "America/Sao_Paulo", "Europe/Lisbon", "UTC"])
+        self.assertEqual(self.run_region("region_zone_label America/Sao_Paulo").strip(), "Sao Paulo (America)")
+
+    def test_set_the_time_zone(self):
+        out = self.run_region("region_timezone_set Europe/Lisbon; echo rc=$?; region_timezone; "
+                              "region_timezone_set Mars/Base; echo rc=$?")
+        self.assertEqual(out.split(), ["rc=0", "Europe/Lisbon", "rc=2"])
+
+    def test_set_the_keyboard(self):
+        out = self.run_region("region_keyboard_set us:intl; echo rc=$?; region_keyboard; region_keyboard_set xx; echo rc=$?")
+        self.assertEqual(out.split(), ["rc=0", "us:intl", "rc=2"])
+        conf = (self.env.dir / "keyboard").read_text()
+        self.assertIn('XKBLAYOUT="us"\nXKBVARIANT="intl"', conf)
+        self.run_region("region_keyboard_set jp")
+        self.assertIn('XKBMODEL="jp106"', (self.env.dir / "keyboard").read_text())
+
+    def test_the_country_comes_from_the_trace(self):
+        out = self.run_region("net_online() { return 0; }; curl() { printf 'ip=1.2.3.4\\nloc=BR\\n'; }; region_country; "
+                              "net_online() { return 1; }; region_country || echo offline")
+        self.assertEqual(out.split(), ["BR", "offline"])
+
+    def test_the_web_panel_sets_them(self):
+        out = self.run_region("source %s/lib/system.sh 2> /dev/null; settings_set keyboard gb; echo rc=$?; "
+                              "settings_set keyboard nope; echo rc=$?" % SETUP)
+        self.assertEqual(out.split()[-2:], ["rc=0", "rc=2"])
 
 
 class FirstBootUpdateTests(Base):
@@ -4945,10 +5059,10 @@ class FirstBootUpdateTests(Base):
         self.assertIn("continued", out)
         self.assertNotIn("reexec", out)
 
-    def test_runs_after_the_wifi_and_before_the_controls(self):
+    def test_runs_before_each_step_but_not_in_the_setup_wizard(self):
         body = (SETUP / "screens/first-boot.sh").read_text().split("screen_first_boot() {")[1].split("\n}\n")[0]
-        self.assertLess(body.index("screen_first_boot_wifi"), body.index("screen_first_boot_update"))
-        self.assertLess(body.index("screen_first_boot_update"), body.index("screen_first_boot_controls"))
+        self.assertIn('[[ $id == network || $(wizard_get rerun) == 1 ]] || screen_first_boot_update', body)
+        self.assertLess(body.index("screen_first_boot_update"), body.index('first_boot_step "$id"'))
 
 
 class ButtonMappingTextPanelTests(Base):
@@ -13270,7 +13384,7 @@ class SetupGroupsTests(Base):
                                                        "scraper", "romlist", "return"])
         self.assertIn("frontend) screen_frontend ;;", menu.split("screen_setup_menu() {")[1].split("\n}\n")[0])
         # O Storage saiu de System: e Games > Folders > External storage.
-        self.assertEqual(order["screen_setup_system"], ["latency", "services", "quirks", "password", "cabinetname", "update", "version",
+        self.assertEqual(order["screen_setup_system"], ["latency", "services", "quirks", "password", "cabinetname", "timezone", "keyboard", "wizard", "update", "version",
                                                         "whatsnew", "debug", "lab", "usage", "oscr", "splash", "return"])
         self.assertIn("games) screen_setup_games ;;", menu)
         self.assertIn("system) screen_setup_system ;;", menu)
@@ -13985,10 +14099,10 @@ class StorageTests(Base):
         self.assertIn("storage) screen_storage ;;", storage)
         self.assertIn('source "$SETUP_DIR/screens/storage.sh"', (SETUP / "fliperos-setup").read_text())
         panel = (SETUP / "screens" / "panel.sh").read_text()
-        self.assertIn("oscr storage\"", panel)
+        self.assertIn("oscr storage wizard\"", panel)
         self.assertIn("storage) screen_external_storage ;;", panel)
         web = (ROOT / "config/fliperos-web").read_text()
-        self.assertIn('latency oscr storage"', web)
+        self.assertIn('latency oscr storage wizard"', web)
         setup_js = (ROOT / "config/web/setup.js").read_text()
         self.assertIn('{ id: "storage", cabinet: "storage", extra: true }', setup_js)
         games = setup_js.split('{ id: "games"')[1].split('{ id: "joysticks"')[0]

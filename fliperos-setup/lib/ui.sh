@@ -119,7 +119,9 @@ ui_gui_wanted() {
   # Pedido pelo desktop (--from-desktop): o desktop fechou, e a interface abre
   # no tubo, como no menu do gabinete.
   # Uma tela pedida pelo painel web (--screen) tambem abre no tubo.
-  ((${SETUP_MENU_LOOP:-0} == 1 || ${SETUP_FROM_DESKTOP:-0} == 1 || ${SETUP_PANEL_SCREEN:-0} == 1)) &&
+  # O assistente do primeiro boot (--first-boot) tambem.
+  ((${SETUP_MENU_LOOP:-0} == 1 || ${SETUP_FROM_DESKTOP:-0} == 1 || ${SETUP_PANEL_SCREEN:-0} == 1 ||
+    ${SETUP_FIRST_BOOT:-0} == 1)) &&
     [[ -z ${DISPLAY:-} ]] &&
     compgen -G "${UI_DRI}[0-9]*" > /dev/null
 }
@@ -1005,6 +1007,22 @@ ui_package() {
     return
   fi
   ui_yesno "$title" "$text" yes
+}
+
+# ui_wizard TITULO ICONE PASSO POSICAO TEXTO EXPLICACAO "valor|rotulo"...: um
+# passo do assistente do primeiro boot, com a lista dos passos (o array
+# WIZARD_LIST, "id|rotulo|icone|estado") ao lado. Imprime o botao escolhido;
+# status 1 no Esc. No texto, um menu com a posicao no titulo.
+ui_wizard() {
+  local title=$1 icon=$2 current=$3 place=$4 text=$5 about=$6
+  shift 6
+  if ui_gui_alive; then
+    ui_gui_call wizard "$title" "$icon" "$current" "$place" "$text" "$about" "${#WIZARD_LIST[@]}" "${WIZARD_LIST[@]}" "$@" ||
+      return 1
+    printf '%s\n' "$UI_GUI_REPLY"
+    return 0
+  fi
+  ui_menu "${place:+$place: }$title" "$text"$'\n\n'"$about" "" "$@"
 }
 
 # ui_choice2 TITULO SIM NAO TEXTO... pergunta com dois botoes de texto

@@ -109,6 +109,9 @@ const SETUP_TREE = [
     { id: "quirks", box: "quirks", title: true },
     { id: "password", box: "password" },
     { id: "cabinetname", keys: ["cabinet_name"] },
+    { id: "timezone", keys: ["timezone"] },
+    { id: "keyboard", keys: ["keyboard"] },
+    { id: "wizard", cabinet: "wizard" },
     { id: "update", box: "update", sec: "updates" },
     { id: "version", page: "version", sec: "updates" },
     { id: "whatsnew", page: "whatsnew", sec: "updates" },
@@ -130,7 +133,7 @@ const SETUP_ICON = { monitor: "px-video", geometry_reset: "px-reset", monitors: 
   lowdot: "px-outputs", osd: "px-layout", card: "px-system", volume: "px-audio", output: "px-audio", test: "px-audio", sounds: "px-audio",
   wifi: "px-network", live: "px-outputs", extras: "px-freeroms", custom: "px-customgames", folders: "px-dest",
   downloader: "px-install", cleaner: "px-filter", update: "px-reset", version: "px-reset", whatsnew: "px-romlist",
-  splash: "px-video", storage: "px-disk", images: "px-colour", scoreboard: "px-achievements", zedmdemu: "px-marquee", themes: "px-frontend", intro: "px-video", controllers: "px-joysticks", kbenc: "px-keyboard", other: "px-setup" };
+  splash: "px-video", timezone: "px-later", wizard: "px-setup", storage: "px-disk", images: "px-colour", scoreboard: "px-achievements", zedmdemu: "px-marquee", themes: "px-frontend", intro: "px-video", controllers: "px-joysticks", kbenc: "px-keyboard", other: "px-setup" };
 // Os grupos do --settings, para um ajuste novo que nenhum item pega (ele vai
 // para "Outros ajustes" do grupo dele: nada some).
 const SETUP_ROW_GROUP = { Video: "video", Colour: "video", Scanlines: "video", "Interlaced hacks": "video",

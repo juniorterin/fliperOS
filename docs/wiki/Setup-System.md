@@ -1,4 +1,4 @@
-**Setup > System** has the rest of the cabinet: latency, services, USB fixes, the password, the cabinet's name, updates, debug mode, lab mode, the usage report, the cartridge reader's firmware and the boot splash. A second or external disk (it used to be here, as Storage) is now in **Setup > Games > Folders > External storage**: see [External storage](External-storage.md).
+**Setup > System** has the rest of the cabinet: latency, services, USB fixes, the password, the cabinet's name, the time zone, the keyboard, the setup wizard, updates, debug mode, lab mode, the usage report, the cartridge reader's firmware and the boot splash. A second or external disk (it used to be here, as Storage) is now in **Setup > Games > Folders > External storage**: see [External storage](External-storage.md).
 
 <img src="https://raw.githubusercontent.com/juniorterin/fliperOS/main/website/public/screenshots/gui/system.webp" width="480" alt="Setup > System">
 
@@ -9,6 +9,9 @@
 | **Quirks (USB device fixes)** | Kernel fixes for a USB device read wrong: encoders, guns, disks | [Controls](Wheels-and-quirks.md#quirks-usb-device-fixes) |
 | **Password** | The password of the `fliperos` user | Below |
 | **Cabinet name** | The name other cabinets see in party and link play | Below |
+| **Time zone** | The clock of this cabinet: your country's cities first, or any city | Below |
+| **Keyboard layout** | The keyboard of the console and the desktop | Below |
+| **Setup wizard** | The first boot's wizard again, from the start | [Installed system](Installed-system.md#first-boot) |
 | **System Update** | Download and install the updates of all Ubuntu packages | [Updates and versions](Updates-and-versions.md#system-update-ubuntu-packages) |
 | **FliperOS version** | Choose the update to use: an earlier one or the newest | [Updates and versions](Updates-and-versions.md#choosing-the-version) |
 | **What's new** | The changelog of each version and the updates installed | [Updates and versions](Updates-and-versions.md#whats-new) |
@@ -56,6 +59,12 @@ Optional: the name the other cabinets on the local network see in party and link
 
 Empty, the cabinet uses a fruit or an animal of its own. See [Linked cabinets](Linked-cabinets.md).
 
+## Time zone and keyboard
+
+**Time zone** lists the cities of the country this cabinet's internet is in (from Cloudflare's `1.1.1.1/cdn-cgi/trace`, the same address the internet check already uses), and **Another country** has every continent and city. Offline, only the full list. The image comes with São Paulo.
+
+**Keyboard layout**: Portuguese (Brazil, ABNT2, the image's), English (US, US international, UK), Spanish (Spain, Latin America), Portuguese (Portugal), French, German, Italian and Japanese. The console uses it right away and the desktop the next time it opens. Both are also in the web panel's System.
+
 ## Debug mode
 
 | Debug mode | The boot | Frontends and emulators |
@@ -96,6 +105,7 @@ The boot screen (Plymouth). The themes are the folders in `~/splashscreen` (`\\f
 - Services: `/etc/fliperos/services.conf` keeps `key=state` (`lib/services.sh`). *After boot* is `config/fliperos-services-screen.timer`, started by `fliperos-tty1` when the first screen opens, or `fliperos-services-late.timer` 3 minutes after the boot. The Wi-Fi row is NetworkManager's radio only; NetworkManager itself always runs, since it runs the cable. `nmbd` alone took about 13 s at boot, hence the network share after boot.
 - What Ubuntu starts at boot and a cabinet doesn't use is masked in the image: Samba as a domain controller, `gpu-manager`, Ubuntu Pro and the MOTD news.
 - Cabinet name: `cabinet_name=` in `fliperos.conf`.
+- Time zone and keyboard: `lib/region.sh`. The time zone is `timedatectl set-timezone` (the zones of `/usr/share/zoneinfo/zone.tab`); the keyboard is `/etc/default/keyboard` and `setupcon`.
 - Debug mode: `FLIPEROS_QUIET="no"` in `/etc/default/fliperos-boot` shows the Limine menu, and the kernel line loses `quiet splash` and the silencing parameters.
 - Splash: a theme is copied to `/usr/share/plymouth/themes`, becomes the default and the initramfs is rebuilt.
 - Cartridge reader: `lib/oscr.sh` and `tools/oscr-firmware.sh`; the firmware patch is in `patches/oscr`.
