@@ -182,3 +182,4 @@
 179	8ced6bce1227d52a06b4f838ec014cd014520e01	f2bf6ecc303f82d2f98e4867569fdb707b20257bdf022aecdd7c893c73cfb867	yes	CPS-2 Recomp in the Matchmaker, 480i on amdgpu GCN 2, and FliperOS 0.36
 180	c9914b833048cd5879c3091d66b7ae8fd21c14db	408377477ee1f2d63543668867650ca2713e3d242f9d87cd2dd2c52a631c1a1e	no	Every screen fits LED and LCD TVs, a screen filter, the mouse, and Fightcade games that open
 181	d5af2f798458674da187474a40552d96b8ad7538	d79796c07624d7df644b8633875d1062fa6915b9054c3e0e443c9b72f70a7d05	no	Neo Geo CD discs get their data from ScreenScraper
+182	b23d0a959c9d25a3dfba39f6054912268e90b441	ec51ef6c603228fb0ee7bd9841b5eabb1467b89cdf00d415d342e2ea2d355b39	no	A full game filter, a first boot wizard, and one scraper for every source
