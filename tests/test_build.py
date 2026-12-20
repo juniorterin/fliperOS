@@ -5471,6 +5471,22 @@ class CPS2RecompTests(unittest.TestCase):
             # Uma chamada so para todos (o SDL abre uma vez).
             self.assertEqual([line.split()[0] for line in calls.read_text().splitlines()], ['cps2'])
             self.assertEqual(len(calls.read_text().split()), 4)
+            # O launcher 2.7 passa ao jogo <launcher>/Games/<nome>/settings.ini. Com essa pasta feita (mesmo sem o
+            # settings.ini, a velha ainda ao lado), o FliperOS grava la: na velha o jogo abria 4:3 e com os botoes
+            # dele. O settings.ini da velha (os botoes e o menu da pessoa) vai junto, uma vez.
+            games = tmp / 'data/CPS-2 Recomp/Games/sfa2'
+            (games / 'saves').mkdir(parents=True)
+            calls.write_text('')
+            self.run_cps2(tmp, str(roms / 'sfa2u.zip'), FLIPEROS_BUTTONS=str(buttons), FLIPEROS_CPS2_SCREEN='15')
+            moved = (games / 'settings.ini').read_text()
+            self.assertIn('stage=23\ndisplay_shape=2\ndisplay_vsync=0\ncrt_output=2\n', moved)
+            self.assertIn('[gamepad1]\nlp = x\n', moved)
+            self.assertEqual(calls.read_text(), 'cps2 %s\n' % (games / 'settings.ini'))
+            # Dali em diante so a nova muda.
+            settings.write_text('[features]\nstage=1\n')
+            self.run_cps2(tmp, str(roms / 'sfa2u.zip'), FLIPEROS_BUTTONS=str(buttons), FLIPEROS_CPS2_SCREEN='15')
+            self.assertIn('stage=23\n', (games / 'settings.ini').read_text())
+            self.assertEqual(settings.read_text(), '[features]\nstage=1\n')
 
     def test_the_library_gets_the_folders_sets_and_full_screen_once(self):
         with tempfile.TemporaryDirectory() as tmp:

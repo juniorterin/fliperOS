@@ -44,7 +44,8 @@
 # As pastas:
 #   ~/roms/cps2recomp                 os sets (.zip, .7z, .rar), com o _info.txt da lista
 #   ~/.local/share/CPS-2 Recomp       o launcher.ini
-#   ~/.local/share/<nome do jogo>     o settings.ini do jogo (imagem, botoes, jogadores: o
+#   ~/.local/share/CPS-2 Recomp/Games/<nome do jogo>   (antes da 2.7: ~/.local/share/<nome>)
+#                                     o settings.ini do jogo (imagem, botoes, jogadores: o
 #                                     game_setup) e os saves; o nome e a 1a linha do --help
 #   ~/.local/share/fliperos-cps2recomp   a copia que roda (CPS2Recomp), as tabelas de sets e
 #                                     de nomes (titles.tsv)
@@ -429,6 +430,24 @@ for path in sys.argv[sep + 1:]:
 EOF
 }
 
+# game_settings NOME: o settings.ini que o launcher passa ao jogo (--settings). Desde a
+# 2.7 ele fica em <launcher>/Games/NOME (o collection_game_folder do recomp-common); a
+# pasta de antes, ~/.local/share/NOME, ele so muda para la quando a nova ainda nao
+# existe. Se as duas existem (a nova nasceu sem o settings.ini), o da velha (os botoes e
+# o que a pessoa mudou no menu) vai para a nova uma vez. Um launcher de antes da 2.7 nao
+# faz a Games/NOME e segue na velha.
+game_settings() {
+  local new="$player/Games/$1" old="$data/$1" f
+  if [[ -d $new ]]; then
+    for f in "$old"/settings.ini "$old"/settings.ini.fliperos-*; do
+      [[ -f $f && ! -e $new/${f##*/} ]] && cp -p -- "$f" "$new/"
+    done
+    printf '%s\n' "$new/settings.ini"
+  else
+    printf '%s\n' "$old/settings.ini"
+  fi
+}
+
 # game_setup ID...: os jogos como ficam melhor no FliperOS, a cada abertura (o settings.ini
 # de cada um):
 #   - a imagem enche a tela (Picture shape: Fill): o modo do CRT (384x224) ja e 4:3 no
@@ -443,7 +462,7 @@ game_setup() {
   for id in "$@"; do
     title=$(awk -F'\t' -v id="$id" '$1 == id { print $2; exit }' "$app/titles.tsv" 2> /dev/null)
     [[ -n $title && $title != */* && $title != .* ]] || continue
-    files+=("$data/$title/settings.ini")
+    files+=("$(game_settings "$title")")
   done
   ((${#files[@]})) || return 0
   crt_screen && crt=2
