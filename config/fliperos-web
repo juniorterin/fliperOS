@@ -1658,8 +1658,9 @@ def name_games(system):
 # o quickid.xml liga o arquivo ao id, o db.xml tem os dados de cada id) e
 # grava, de cada jogo da pasta que o cache tem:
 # - lists/<sistema>.meta (JSON {arquivo: {Title, Year, Manufacturer,
-#   Category, Players}}): o games() poe o que o jogo ainda nao tem, e o
-#   titulo so no lugar do nome do arquivo;
+#   Category, Players, Rating}}): o games() poe o que o jogo ainda nao tem, e o
+#   titulo so no lugar do nome do arquivo. Rating: a nota de 0 a 100 (o
+#   Skyscraper a guarda de 0 a 1), as estrelas do frontend;
 # - a descricao em ~/media/texto/PASTA/NOME.txt e a capa, a tela, o logo, o
 #   marquee e o video em ~/media/<tipo>/PASTA, so o que ainda nao existe.
 # Roda depois do Scraper do Setup, a cada --romlists e no scrape automatico,
@@ -1731,6 +1732,12 @@ def sky_fields(res):
     players = [int(n) for n in re.findall(r"\d+", res.get("players") or "")]
     if players:
         out["Players"] = str(max(players))
+    try:
+        rating = float(res.get("rating") or 0)
+    except ValueError:
+        rating = 0
+    if 0 < rating <= 1:
+        out["Rating"] = str(round(rating * 100))
     return out
 
 

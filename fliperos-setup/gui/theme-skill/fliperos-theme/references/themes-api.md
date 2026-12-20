@@ -241,6 +241,7 @@ The screen is always the same 320x240 page, whatever the tube shows (240p, 480i,
 | `players`, `buttons`, `control` | From MAME's lists and the ROM packs: `2P SIM`, `6`, `joystick (8-way)`, `lightgun`... |
 | `category` | The genre, `Fighter / Versus` (genre / subgenre) |
 | `cloneof` | For a clone, the `name` of its parent (the main set); empty for a parent. See [Clones and their parent](#clones-and-their-parent) |
+| `rating` | The rating from the scraper, `"0"` to `"100"` as text (the default theme draws it as 0 to 5 stars: divide by 20); empty when the game has none |
 | `rotation` | `90` or `270` for a vertical game |
 | `folder` | The subfolder it is in (with Group by folder) |
 | `series` | The series it belongs to |

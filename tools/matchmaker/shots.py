@@ -72,6 +72,11 @@ ALL_GAMES = {"name": "All Games", "rules": [], "sort_by": "", "reverse": False, 
 FOUR_PLAYERS = {"name": "4 Players", "rules": [{"field": "Players", "op": "equals", "what": "4"}], "sort_by": "",
                 "reverse": False, "limit": 0}
 # The cabinet's last games online (the server's history, the newest first): the RECENT group.
+# A nota de alguns jogos (o Rating da lista, 0-1 como o Skyscraper a da); os
+# outros ficam sem, para os prints terem os dois casos.
+RATINGS = {"sf2ce": "0.9", "sf2ceua": "0.9", "sf2cej": "0.9", "kof98": "0.85", "garou": "0.8", "samsho2": "0.7",
+           "xmen": "0.65", "mvsc2": "0.75", "3s": "0.95"}
+
 HISTORY = ["mame:xmen", "naomi:mvsc2", "mame:samsho2", "mame:sf2ce"]
 # Who looks for a duel (the swipe cards): the game each one wants, the
 # connection, the record in that game and in all, the games played online and
@@ -147,6 +152,8 @@ def fake_library(art=None):
                     g = {"Name": name, "Title": title, "Year": year, "Manufacturer": maker, "Players": players,
                          "Category": "Fighter / Versus", "Control": "8-way Joystick", "Buttons": "6",
                          "_system": category}
+                    if name in RATINGS:
+                        g["Rating"] = RATINGS[name]
                     if len(row) > 5:
                         g["CloneOf"] = row[5]
                     if (key, name) in self.favs:

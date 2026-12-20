@@ -430,6 +430,47 @@
   }
   V.facts_line = facts_line;
 
+  // The game's rating from 0 to 100 (the list's Rating: 0-1 from Skyscraper,
+  // 0-5 or 0-100), or null without one.
+  function rate_of(game) {
+    const t = String(game.Rating == null ? "" : game.Rating).trim().replace(",", ".");
+    const n = t === "" ? NaN : Number(t);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return Math.min(100, n <= 1 ? n * 100 : (n <= 5 ? n * 20 : n));
+  }
+  V.rate_of = rate_of;
+
+  const TINY_STARS_W = 5 * 6 - 1;   // the five stars of the rating (TINY_STAR, 5x5, 1 pixel apart)
+
+  // The five stars of the rating at the small font's height (the favourites'
+  // little star, TINY_STAR), the half one with its left half lit; gives the width.
+  function tiny_stars(surf, x, y, rate) {
+    const n = pyround(Math.max(0, Math.min(100, rate)) / 10) / 2;
+    for (let i = 0; i < 5; i++) {
+      const lit = n >= i + 1 ? 5 : (n > i ? 3 : 0);
+      TINY_STAR.forEach((bits, row) => {
+        for (let col = 0; col < bits.length; col++) {
+          if (bits[col] !== ".") surf.fill(col < lit ? T.YELLOW : T.LINE, [x + i * 6 + col, y + row, 1, 1]);
+        }
+      });
+    }
+    return TINY_STARS_W;
+  }
+
+  // The rating (the stars, still) and then the year and maker (what does not
+  // fit runs). small: in the small font; else in the normal one, the stars in
+  // the middle of its height. No rating: the text only; neither: nothing (false).
+  function rated_facts(ui, game, x, y, w, now, color, small) {
+    const rate = rate_of(game), facts = facts_line(game);
+    if (rate == null && !facts) return false;
+    if (rate != null) {
+      tiny_stars(ui, x, y + (small ? 0 : 1), rate);
+      x += TINY_STARS_W + 5; w -= TINY_STARS_W + 5;
+    }
+    if (facts && w > 8) ticker(ui, small ? tiny_img(facts.toUpperCase(), color) : text_img(facts.toUpperCase(), color), x, y, w, now);
+    return true;
+  }
+
   function icon_strip(fe, ui, game, x, y, right) {
     const players = String(game.Players || "").trim();
     const width = ([img, text, color]) => (sameColor(color, T.GREEN) ? Math.max(img.w, players_num_x(img) + tiny.width(text)) : img ? img.w : tiny.width(text));
@@ -972,20 +1013,26 @@
     // pixels with the line in the middle; one row less in the list to fit.
     const sep = fe.rows.length && fe.rows[0][2] === "elsewhere" ? 8 : 0;
     if (sep) rows -= 1;
+    // Lying down, the chosen row grows LIST_SUB pixels (the rating, the year
+    // and the maker under the name): one row less to fit. Upright they go at
+    // the top of the left column (list_info_vertical).
+    const grown = T.VERTICAL ? 0 : LIST_SUB;
+    if (grown) rows -= 1;
     if (fe.cursor < fe.top) fe.top = fe.cursor;
     if (fe.cursor >= fe.top + rows) fe.top = fe.cursor - rows + 1;
     fe.top = Math.max(0, Math.min(fe.top, Math.max(0, fe.rows.length - rows)));
     const shown = sep && elsewhere(fe.rows[fe.top][2]);
+    const grow = list_sub(fe, fe.cursor) ? LIST_SUB : 0;
     for (let i = fe.top; i < Math.min(fe.rows.length, fe.top + rows); i++) {
-      const y = y0 + (i - fe.top) * 14 + (shown && !elsewhere(fe.rows[i][2]) ? sep : 0);
+      const y = y0 + (i - fe.top) * 14 + (shown && !elsewhere(fe.rows[i][2]) ? sep : 0) + (i > fe.cursor ? grow : 0);
       part(fe, ui, "row", i - fe.top, s => list_row(fe, s, i, lx, lw, y, sep, now));
-      V.HITS.push([[lx, y, lw, 14], ["goto", i]]);
+      V.HITS.push([[lx, y, lw, 14 + (i === fe.cursor ? grow : 0)], ["goto", i]]);
     }
     part(fe, ui, "chrome", 0, s => {
-      if (fe.rows.length > rows) W.scrollbar(s, lx + lw + 4, y0, rows * 14 - 2 + sep, fe.top, rows, fe.rows.length);
+      if (fe.rows.length > rows) W.scrollbar(s, lx + lw + 4, y0, rows * 14 - 2 + sep + grown, fe.top, rows, fe.rows.length);
       const count = (fe.cursor + 1) + "/" + fe.rows.length;
-      if (T.VERTICAL) tiny.text(s, count, T.LINE, lx + lw - tiny.width(count), y0 + rows * 14 + 2 + sep);
-      else W.text(s, count, T.LINE, lx + lw, y0 + rows * 14 + 1 + sep, true);
+      if (T.VERTICAL) tiny.text(s, count, T.LINE, lx + lw - tiny.width(count), y0 + rows * 14 + 2 + sep + grown);
+      else W.text(s, count, T.LINE, lx + lw, y0 + rows * 14 + 1 + sep + grown, true);
     });
     const game = fe.game();
     y0 = py;
@@ -1023,9 +1070,7 @@
         ticker(s, text_img(short_title(game).toUpperCase(), T.YELLOW), px, y, pw, now);
         y += 12;
       }
-      const facts = facts_line(game);
-      // (the year and maker that do not fit run, never cut)
-      if (facts) { ticker(s, text_img(facts.toUpperCase(), T.YELLOW), px, y, pw, now); y += 12; }
+      // (the year and the maker are in the list, under the name: list_row)
     });
     part(fe, ui, "icons", 0, s => {
       const strip = icon_strip(fe, s, game, px, y, SX() + SW());
@@ -1045,8 +1090,9 @@
   function list_info_vertical(fe, ui, game, box, now) {
     let [x, y, w, h] = box;
     const bottom = y + h;
-    const facts = facts_line(game);
-    if (facts) { ticker(ui, text_img(facts.toUpperCase(), T.YELLOW), x, y + 1, w, now); y += 14; }
+    // At the top: the rating (still), the year and the maker (what does not
+    // fit runs); without the three the line stays empty and the icons go up.
+    if (rated_facts(ui, game, x, y + 1, w, now, T.YELLOW)) y += 14;
     const cell = (w - 6) >> 1;
     const rows = icon_rows(fe, game, 12);
     rows.forEach(([img, text], i) => {
@@ -1081,17 +1127,31 @@
   const elsewhere = extra => extra === "elsewhere" || (Array.isArray(extra) && extra[0] === "party");
   V.elsewhere = elsewhere;
 
+  const LIST_SUB = 8;     // how much the list's chosen row grows (list_sub)
+
+  // Row i of the list has the rating, the year and the maker under the name
+  // (when chosen, lying down): a game (not a header, nor another cabinet's
+  // party) with any of the three.
+  function list_sub(fe, i) {
+    if (T.VERTICAL || i < 0 || i >= fe.rows.length) return false;
+    const [game, , extra] = fe.rows[i];
+    if (!game || elsewhere(extra)) return false;
+    return rate_of(game) != null || !!facts_line(game);
+  }
+
   function list_row(fe, ui, i, lx, lw, y, sep, now) {
     const [game, level, extra] = fe.rows[i];
     const on = i === fe.cursor;
     if (!game) { group_header(fe, ui, [lx, y, lw, 12], extra, on, now); return; }
+    // Under the chosen row, which grew: the rails start higher, without a gap.
+    const up = i - 1 === fe.cursor && list_sub(fe, i - 1) ? LIST_SUB : 0;
     const folder = in_folder(fe, fe.rows[i]);
     if (folder) {
       // Inside an open folder (Group by folder): the whole row indented, with
       // the folder's rail going down from the header's [+].
       const next = i + 1 < fe.rows.length ? fe.rows[i + 1] : null;
       const last = !next || in_folder(fe, next) !== folder;
-      D.line(ui, T.LINE, [lx + 4, y - 1], [lx + 4, y + (last ? 6 : 13)]);
+      D.line(ui, T.LINE, [lx + 4, y - 1 - up], [lx + 4, y + (last ? 6 : 13)]);
       lx += 10; lw -= 10;
     }
     const clones = Array.isArray(extra) && !isGroupItem(extra) && !isGroupHead(extra) && extra[0] !== "party" ? extra : null;
@@ -1145,7 +1205,7 @@
       x = clones && clones.length ? lx + 14 : lx;
       if (isGroupItem(extra)) {
         x = lx + 12;
-        D.line(ui, T.LINE, [lx + 4, y - 1], [lx + 4, y + 13]);
+        D.line(ui, T.LINE, [lx + 4, y - 1 - up], [lx + 4, y + 13]);
       }
       if (clones && clones.length) expand_mark(ui, lx, y + 1, fe.opened.has(game.Name));
       const lmark = link_mark(fe, game);
@@ -1159,7 +1219,7 @@
     } else {
       x = lx + 26;
       const last = i + 1 >= fe.rows.length || fe.rows[i + 1][1] === 0;
-      D.line(ui, T.LINE, [lx + 5, y - 3], [lx + 5, y + (last ? 5 : 14)]);
+      D.line(ui, T.LINE, [lx + 5, y - 3 - up], [lx + 5, y + (last ? 5 : 14)]);
       D.line(ui, T.LINE, [lx + 5, y + 5], [lx + 20, y + 5]);
       label = extra === "main" ? "MAIN SET" : variant(game, extra);
       color = T.CYAN;
@@ -1169,11 +1229,16 @@
     // [width, draw(ui, right, y, on), the name's colour or null], or null.
     const side = fe.row_side ? fe.row_side(game, level, extra) : null;
     if (side && side[2] != null) color = side[2];
+    const sub = on && list_sub(fe, i);
     if (on) {
-      tile_frame(ui, [x - 4, y, lx + lw - x + 4, 12], true, now);
-      D.rect(ui, T.PINK, [x - 4, y, lx + lw - x + 4, 12], 1);
+      const h = 12 + (sub ? LIST_SUB : 0);
+      tile_frame(ui, [x - 4, y, lx + lw - x + 4, h], true, now);
+      D.rect(ui, T.PINK, [x - 4, y, lx + lw - x + 4, h], 1);
       color = T.FG;
     }
+    // Under the name: the rating (still) and, in the small font, the year
+    // and the maker (what does not fit runs).
+    if (sub) rated_facts(ui, game, x, y + 12, lx + lw - x - 4, now, T.CYAN, true);
     if (side) side[1](ui, lx + lw - 12, y, on);
     if (game.Favourite === "1" && level === 0 && !inParty) star(ui, lx + lw - 6, y + 6, T.YELLOW, 4);
     if (room == null) room = lx + lw - x - 12;
@@ -1222,7 +1287,10 @@
   const is_clone = (fe, game) => !!(game.CloneOf || (fe.rows.length && fe.rows[fe.cursor][1]));
 
   // ── Full screen ──
-  const WHEEL_SRC = [192, 96], WHEEL_IDLE = 2.0, WHEEL_HIDE = 0.35, WHEEL_SHOW = 0.30, LOGO_OUT = 0.10;
+  const WHEEL_SRC = [192, 96], WHEEL_IDLE = 2.0, WHEEL_HIDE = 0.4, WHEEL_SHOW = 0.32, LOGO_OUT = 0.10;
+  // The logos going away as a TV turning off (wheel_tv): the middle one after
+  // the ends, flat into a line up to WHEEL_TV_LINE, lighter from WHEEL_TV_LIGHT.
+  const WHEEL_TV_LAG = 0.6, WHEEL_TV_LINE = 0.6, WHEEL_TV_LIGHT = 0.35, WHEEL_TV_COLOR = [235, 240, 255];
   const sign = x => (x > 0) - (x < 0);
 
   function full_shade(fe) {
@@ -1423,6 +1491,14 @@
     tiny.text(ui, label, T.FG, x + 11, y + 2);
   }
 
+  // How far the TV turning off of the logo a games from the chosen one went
+  // (0 to 1) with the wheel hide hidden (0 to 1, not smoothed): the ends
+  // first, the middle one last; coming back, the same way backwards.
+  function wheel_tv(a, half, hide) {
+    const k = clamp01(1 - a / half);
+    return clamp01(hide * (1 + WHEEL_TV_LAG) - k * WHEEL_TV_LAG);
+  }
+
   function wheel_item(fe, ui, i, d, geo, hide) {
     const game = fe.rows[i][0];
     const [src, isCard] = wheel_source(fe, game);
@@ -1435,9 +1511,10 @@
     const w = Math.max(6, pyround(src.w * k));
     const tall = pitch => Math.max(6, pyround(src.h * k * Math.max(0.18, Math.cos(Math.min(Math.abs(pitch), 85) * (Math.PI / 180) * 0.7))));
     if (i === fe.cursor && a < 0.5) fe.sel_rect = [pyround(x - w / 2), pyround(p.y - tall(p.pitch) / 2), w, tall(p.pitch)];
-    const alpha = (1 - Math.pow(hide, 1.5)) * wheel_alpha(a, geo.n);
-    if (alpha <= 0.01) return;
-    const pitch = p.pitch * (1 - hide) + sign(p.pitch || 1) * 84 * hide;
+    const alpha = wheel_alpha(a, geo.n);
+    const tv = wheel_tv(a, geo.half, hide);
+    if (alpha <= 0.01 || tv >= 1) return;
+    const pitch = p.pitch;
     const h = tall(pitch);
     const strength = pyround(clamp01((a - (geo.half - 0.8)) / 1.0) * 0.8 * 8) / 8;
     const key = ["pic", game.id, w, h, pyround(pitch), strength, d < 0, pyround(p.dark * 20), isCard].join("|");
@@ -1451,10 +1528,26 @@
       }
       remember(fe, key, pic);
     }
-    pic.set_alpha(pyround(255 * clamp01(alpha)));
     const left = pyround(x - w / 2), top = pyround(p.y - h / 2);
-    ui.blit(pic, [left, top]);
-    if (a < 1.5 && hide < 0.05) stack_badge(ui, fe.rows[i][2], left + w, top + h);
+    if (tv <= 0) {
+      pic.set_alpha(pyround(255 * clamp01(alpha)));
+      ui.blit(pic, [left, top]);
+      if (a < 1.5 && hide < 0.05) stack_badge(ui, fe.rows[i][2], left + w, top + h);
+      return;
+    }
+    const cy = top + (h >> 1);
+    if (tv < WHEEL_TV_LINE) {
+      // Going flat (whole lines, not smoothed), and lighter at the end.
+      const flat = Math.max(1, pyround(h * (1 - tv / WHEEL_TV_LINE)));
+      const img = transform.scale(pic, [w, flat]);
+      if (tv > WHEEL_TV_LIGHT) img.fill([90, 90, 90, 0], null, PG.BLEND_RGBA_ADD);
+      img.set_alpha(pyround(255 * clamp01(alpha)));
+      ui.blit(img, [left, cy - (flat >> 1)]);
+    } else {
+      // The light line shrinking into a dot.
+      const lw = Math.max(1, pyround(w * (1 - (tv - WHEEL_TV_LINE) / (1 - WHEEL_TV_LINE))));
+      ui.fill(WHEEL_TV_COLOR, [left + (w >> 1) - (lw >> 1), cy, lw, 1]);
+    }
   }
 
   function full_logo(fe, ui, game, right, hide, now) {
@@ -1468,7 +1561,8 @@
       if (st.alpha <= 0) st.game = null;
     } else {
       const want = clamp01((hide - 0.4) / 0.6);
-      if (!st.game && want > 0 && !is_clone(fe, game)) st.game = game;
+      // (only as the wheel goes away: coming back, the new game's blinked here)
+      if (!st.game && want > 0 && hide >= st.hide && !is_clone(fe, game)) st.game = game;
       if (want >= st.alpha) { if (hide >= st.hide) st.alpha = want; }
       else st.alpha = Math.max(want, st.alpha - (dt ? dt / LOGO_OUT : 1));
     }
@@ -1595,12 +1689,38 @@
     ui.blit(stick_dissolve(fe, sprite, shown), stick_pos());
   }
 
+  const FULL_LOGO = [110, 14];   // the system's logo at the top of the full screen (fits in), over the stripe
+  const FULL_SHADOW = 2;         // its shadow: the same drawing in dark, this many pixels right and down
+  const FULL_SHADOW_ALPHA = 140; // solid and see-through (of 255)
+  const fullLogos = new Map();
+  // The full screen's system logo with its shadow (the same drawing in see-through dark,
+  // FULL_SHADOW pixels right and down, not blurred), made once; null without one.
+  function full_title_logo(fe, name) {
+    const logo = system_logo(fe, name, FULL_LOGO[0], FULL_LOGO[1]);
+    if (!logo) return null;
+    const key = name + "|" + logo.w + "|" + logo.h;
+    if (!fullLogos.has(key)) {
+      const out = new Surface(logo.w + FULL_SHADOW, logo.h + FULL_SHADOW);
+      const dark = logo.copy();
+      dark.fill([0, 0, 0, FULL_SHADOW_ALPHA], null, PG.BLEND_RGBA_MULT);
+      out.blit(dark, [FULL_SHADOW, FULL_SHADOW]);
+      out.blit(logo, [0, 0]);
+      if (fullLogos.size > 40) fullLogos.clear();
+      fullLogos.set(key, out);
+    }
+    return fullLogos.get(key);
+  }
+
   function draw_full(fe, ui, back, now) {
     const game = fe.game();
     part(fe, back, "picture", 0, s => full_background(fe, s));
     const cat = fe.category();
     part(fe, ui, "title", 0, s => {
-      W.text(s, String((cat && cat.name) || "").toUpperCase().slice(0, 24), T.RED, SX(), 12);
+      // The system's logo at the top left, with a shadow (the game's picture
+      // may be white), and the stripe under it; without a logo, the name.
+      const logo = cat && cat.name ? full_title_logo(fe, cat.logo || cat.name) : null;
+      if (logo) s.blit(logo, [SX(), 9 + Math.floor((FULL_LOGO[1] - logo.h + FULL_SHADOW) / 2)]);
+      else W.text(s, String((cat && cat.name) || "").toUpperCase().slice(0, 24), T.RED, SX(), 12);
       W.RAINBOW.forEach((c, i) => D.rect(s, c, [SX(), 24 + i, 40, 1]));
     });
     part(fe, ui, "chrome", 0, s => {
@@ -1620,18 +1740,19 @@
       const items = [];
       for (let i = first; i < first + geo.n + 5; i++) if (i >= 0 && i < fe.rows.length && Math.abs(i - pos) < half + 0.6) items.push([i, i - pos]);
       items.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
-      items.forEach(([i, d], n) => part(fe, ui, "thumb", n, s => wheel_item(fe, s, i, d, geo, hide)));
+      items.forEach(([i, d], n) => part(fe, ui, "thumb", n, s => wheel_item(fe, s, i, d, geo, fe.wheel_state[0])));
     }
     part(fe, ui, "thumb", geo.n, s => draw_stick(fe, s, abs, hide));
     const right = geo.left - 8;
     const clone = is_clone(fe, game);
     part(fe, ui, "logo", 0, s => full_logo(fe, s, game, right, hide, abs));
     const y = HH() - 56;
-    const facts = facts_line(game);
+    let facts = false;
     part(fe, ui, "text", 0, s => {
       const title = clone ? (game.Title || game.Name) : short_title(game);
       ticker(s, text_img(title.toUpperCase(), T.YELLOW, true), SX(), y, right - SX(), abs);   // (pygame's draw_full: now = fe.abs_now from the wheel on)
-      if (facts) ticker(s, text_img(facts.toUpperCase(), T.CYAN), SX(), y + 12, right - SX(), abs);
+      // The rating before the year and the maker.
+      facts = rated_facts(s, game, SX(), y + 12, right - SX(), abs, T.CYAN);
     });
     const iy = facts ? y + 24 : y + 13;
     part(fe, ui, "icons", 0, s => {
@@ -1804,7 +1925,7 @@
     const narrow = commercial && vertical;
     const logo = clone || narrow ? null : image(fe, V.media(fe, g, "logo"), 110, 30, "fit");
     const right = SX() + SW() - (vertical ? 8 : 0);
-    let tx = SX(), factsX, factsW;
+    let tx = SX(), factsX, factsW, facts = false;
     if (logo) { part(fe, ui, "logo", 0, s => blit_center(s, logo, SX(), y, 110, 30)); tx = SX() + 118; factsX = tx; factsW = right - tx; }
     else {
       [factsX, factsW] = vertical ? [SX() + 100, right - SX() - 100] : [SX() + 154, 150];
@@ -1815,9 +1936,10 @@
         if (vertical) ticker(s, text_img((clone ? g.Title || g.Name : short_title(g)).toUpperCase(), T.YELLOW), SX(), y + 2, 92, now);
         else ticker(s, text_img((clone ? g.Title || g.Name : short_title(g)).toUpperCase(), T.YELLOW), SX(), y + 2, 150, now);
       }
-      ticker(s, text_img(facts_line(g).toUpperCase(), T.CYAN), factsX, y + 2, factsW, now);
+      // The rating before the year and the maker.
+      facts = rated_facts(s, g, factsX, y + 2, factsW, now, T.CYAN);
     });
-    const up = logo && !facts_line(g) ? 11 : 0;
+    const up = logo && !facts ? 11 : 0;
     part(fe, ui, "icons", 0, s => {
       if (commercial) {
         const bx = SX() + SW() - COIN_W, by = HH() - COIN_H - 8;

@@ -989,6 +989,51 @@ def facts_line(game):
     return " ".join(parts)
 
 
+def rate_of(game):
+    """A nota do jogo de 0 a 100 (o Rating da lista: 0-1 do Skyscraper, 0-5
+    ou 0-100), ou None sem nota."""
+    try:
+        n = float(str(game.get("Rating") or "").strip().replace(",", "."))
+    except ValueError:
+        return None
+    if n <= 0:
+        return None
+    return min(100.0, n * 100 if n <= 1 else (n * 20 if n <= 5 else n))
+
+
+TINY_STARS_W = 5 * 6 - 1     # as cinco estrelas da nota (TINY_STAR, 5x5, 1 pixel entre elas)
+
+
+def tiny_stars(surf, x, y, rate):
+    """As cinco estrelas da nota na altura da letra pequena (a estrelinha
+    dos favoritos, TINY_STAR), a meia com a metade da esquerda acesa;
+    devolve a largura."""
+    n = round(max(0.0, min(100.0, rate)) / 10) / 2      # de meia em meia estrela
+    for i in range(5):
+        lit = 5 if n >= i + 1 else (3 if n > i else 0)
+        for row, bits in enumerate(TINY_STAR):
+            for col, b in enumerate(bits):
+                if b != ".":
+                    surf.fill(T.YELLOW if col < lit else T.LINE, (x + i * 6 + col, y + row, 1, 1))
+    return TINY_STARS_W
+
+
+def rated_facts(ui, game, x, y, w, now, color, small=False):
+    """A nota (as estrelas, paradas) e depois o ano e o fabricante (o que
+    nao cabe corre). small: na letra pequena; senao na normal, as estrelas no
+    meio da altura dela. Sem nota so o texto; sem os dois nada (False)."""
+    rate, facts = rate_of(game), facts_line(game)
+    if rate is None and not facts:
+        return False
+    if rate is not None:
+        tiny_stars(ui, x, y + (0 if small else 1), rate)
+        x, w = x + TINY_STARS_W + 5, w - TINY_STARS_W - 5
+    if facts and w > 8:
+        img = tiny_img(facts.upper(), color) if small else text_img(facts.upper(), color)
+        ticker(ui, img, x, y, w, now)
+    return True
+
+
 def stars(surf, x, y, rate, r=5, fx=None):
     """As cinco estrelas da nota. fx: acendem da esquerda para a direita,
     cada uma branca por um instante e depois amarela (a meia por ultimo)."""
@@ -1420,28 +1465,35 @@ def draw_list(fe, ui, now):
     # pixels com a linha no meio; uma linha a menos na lista para caber.
     sep = 8 if fe.rows and fe.rows[0][2] == "elsewhere" else 0
     rows -= 1 if sep else 0
+    # Deitado, o escolhido cresce LIST_SUB pixels (a nota, o ano e o
+    # fabricante embaixo do nome): uma linha a menos para caber. Em pe eles
+    # ficam no alto da coluna da esquerda (list_info_vertical).
+    grown = 0 if T.VERTICAL else LIST_SUB
+    rows -= 1 if grown else 0
     if fe.cursor < fe.top:
         fe.top = fe.cursor
     if fe.cursor >= fe.top + rows:
         fe.top = fe.cursor - rows + 1
     fe.top = max(0, min(fe.top, max(0, len(fe.rows) - rows)))
     shown = sep and fe.fd.elsewhere(fe.rows[fe.top][2])
+    grow = LIST_SUB if list_sub(fe, fe.cursor) else 0
     for i in range(fe.top, min(len(fe.rows), fe.top + rows)):
         y = y0 + (i - fe.top) * 14 + (sep if shown and not fe.fd.elsewhere(fe.rows[i][2]) else 0)
+        y += grow if i > fe.cursor else 0
         with part(fe, ui, "row", i - fe.top) as s:
             list_row(fe, s, i, lx, lw, y, sep, now)
         W.hit(pygame.Rect(lx, y, lw, 14), ("goto", i))
     with part(fe, ui, "chrome") as s:
         if len(fe.rows) > rows:
-            W.scrollbar(s, lx + lw + 4, y0, rows * 14 - 2 + sep, fe.top, rows, len(fe.rows))
+            W.scrollbar(s, lx + lw + 4, y0, rows * 14 - 2 + sep + grown, fe.top, rows, len(fe.rows))
         # O contador debaixo da ultima linha, tambem com o vao dos jogos de
         # outro gabinete (que empurra a lista para baixo).
         count = "%d/%d" % (fe.cursor + 1, len(fe.rows))
         if T.VERTICAL:
             # Em pe a lista vai quase ate o fim da tela: o contador na letra pequena.
-            tiny.text(s, count, T.LINE, lx + lw - tiny.width(count), y0 + rows * 14 + 2 + sep)
+            tiny.text(s, count, T.LINE, lx + lw - tiny.width(count), y0 + rows * 14 + 2 + sep + grown)
         else:
-            W.text(s, count, T.LINE, lx + lw, y0 + rows * 14 + 1 + sep, right=True)
+            W.text(s, count, T.LINE, lx + lw, y0 + rows * 14 + 1 + sep + grown, right=True)
     # A imagem, o logo e as informacoes (a direita, ou em cima em pe).
     game = fe.game()
     y0 = py
@@ -1484,13 +1536,7 @@ def draw_list(fe, ui, now):
             # Sem logo, o titulo numa linha: o que nao cabe corre em circulo.
             ticker(s, text_img(fe.fd.short_title(game).upper(), T.YELLOW), px, y, pw, now)
             y += 12
-        # Sem ano e sem fabricante (um jogo custom sem os dois, um arquivo que
-        # a lista nao conhece) a linha fica vazia: os icones sobem para ela.
-        facts = facts_line(game)
-        if facts:
-            # O ano e o fabricante que nao cabem correm, nunca cortados.
-            ticker(s, text_img(facts.upper(), T.YELLOW), px, y, pw, now)
-            y += 12
+        # O ano e o fabricante estao na lista, embaixo do nome (list_row).
     with part(fe, ui, "icons") as s:
         # Os icones numa fileira so: o genero, os jogadores, o controle e os botoes.
         strip = icon_strip(fe, s, game, px, y, SX + SW)
@@ -1530,13 +1576,15 @@ def list_row(fe, ui, i, lx, lw, y, sep, now):
     if game is None:
         group_header(fe, ui, (lx, y, lw, 12), extra, on, now)
         return
+    # Debaixo do escolhido, que cresceu: os trilhos comecam mais em cima, sem vao.
+    up = LIST_SUB if i - 1 == fe.cursor and list_sub(fe, i - 1) else 0
     in_folder = getattr(fe, "in_folder", None)
     if in_folder is not None and in_folder(fe.rows[i]):
         # Dentro de uma pasta aberta (Group by folder): a linha inteira recuada,
         # com o trilho da pasta descendo do [+] do cabecalho.
         nxt = fe.rows[i + 1] if i + 1 < len(fe.rows) else None
         last = nxt is None or in_folder(nxt) != in_folder(fe.rows[i])
-        pygame.draw.line(ui, T.LINE, (lx + 4, y - 1), (lx + 4, y + (6 if last else 13)))
+        pygame.draw.line(ui, T.LINE, (lx + 4, y - 1 - up), (lx + 4, y + (6 if last else 13)))
         lx, lw = lx + 10, lw - 10
     # Os clones do jogo pai; "elsewhere" (um jogo que outro gabinete joga
     # agora, no alto da lista) e ("party", id) (uma das parties dele, com o
@@ -1584,7 +1632,7 @@ def list_row(fe, ui, i, lx, lw, y, sep, now):
             # Um jogo dentro de RECENT ou FAVOURITES: recuado, com um trilho
             # na cor do grupo.
             x = lx + 12
-            pygame.draw.line(ui, T.LINE, (lx + 4, y - 1), (lx + 4, y + 13))
+            pygame.draw.line(ui, T.LINE, (lx + 4, y - 1 - up), (lx + 4, y + 13))
         if clones:
             # O [+] do jogo pai, um pouco transparente (aberto, menos).
             expand_mark(ui, lx, y + 1, game["Name"] in fe.opened)
@@ -1602,7 +1650,7 @@ def list_row(fe, ui, i, lx, lw, y, sep, now):
         room = None
         x = lx + 26
         last = i + 1 >= len(fe.rows) or fe.rows[i + 1][1] == 0
-        pygame.draw.line(ui, T.LINE, (lx + 5, y - 3), (lx + 5, y + (5 if last else 14)))
+        pygame.draw.line(ui, T.LINE, (lx + 5, y - 3 - up), (lx + 5, y + (5 if last else 14)))
         pygame.draw.line(ui, T.LINE, (lx + 5, y + 5), (lx + 20, y + 5))
         label = "MAIN SET" if extra == "main" else fe.fd.variant(game, extra)
         color = T.CYAN
@@ -1613,10 +1661,16 @@ def list_row(fe, ui, i, lx, lw, y, sep, now):
     side = side(game, level, extra) if side is not None and tail is None else None
     if side and side[2] is not None:
         color = side[2]
+    sub = on and list_sub(fe, i)
     if on:
-        tile_frame(ui, (x - 4, y, lx + lw - x + 4, 12), True, now)
-        pygame.draw.rect(ui, T.PINK, (x - 4, y, lx + lw - x + 4, 12), 1)
+        h = 12 + (LIST_SUB if sub else 0)
+        tile_frame(ui, (x - 4, y, lx + lw - x + 4, h), True, now)
+        pygame.draw.rect(ui, T.PINK, (x - 4, y, lx + lw - x + 4, h), 1)
         color = T.FG
+    if sub:
+        # Embaixo do nome: a nota (parada) e, na letra pequena, o ano e o
+        # fabricante (o que nao cabe corre).
+        rated_facts(ui, game, x, y + 12, lx + lw - x - 4, now, T.CYAN, small=True)
     if tail:
         tail()
     if side:
@@ -1632,6 +1686,21 @@ def list_row(fe, ui, i, lx, lw, y, sep, now):
         ticker(ui, text_img(label.upper(), color), x, y + 2, room, now, always=in_party)
     else:
         W.text(ui, fit(label, room), color, x, y + 2)
+
+
+LIST_SUB = 8        # o quanto a linha escolhida da lista cresce (list_sub)
+
+
+def list_sub(fe, i):
+    """A linha i da lista tem a nota, o ano e o fabricante embaixo do nome
+    (quando escolhida, na tela deitada): um jogo (nao um cabecalho, nem uma
+    party de outro gabinete) com algum dos tres."""
+    if T.VERTICAL or not 0 <= i < len(fe.rows):
+        return False
+    game, _, extra = fe.rows[i]
+    if game is None or fe.fd.elsewhere(extra):
+        return False
+    return rate_of(game) is not None or bool(facts_line(game))
 
 
 def expand_mark(ui, x, y, opened, color=None):
@@ -1755,10 +1824,9 @@ def list_info_vertical(fe, ui, game, box, now):
     ficha. O nome do jogo ja esta na lista."""
     x, y, w, h = box
     bottom = y + h
-    # Sem ano e sem fabricante a linha fica vazia: os icones sobem para ela.
-    facts = facts_line(game)
-    if facts:
-        ticker(ui, text_img(facts.upper(), T.YELLOW), x, y + 1, w, now)
+    # No alto: a nota (parada), o ano e o fabricante (o que nao cabe corre);
+    # sem os tres a linha fica vazia e os icones sobem para ela.
+    if rated_facts(ui, game, x, y + 1, w, now, T.YELLOW):
         y += 14
     # Os icones, dois por linha.
     cell = (w - 6) // 2
@@ -2037,13 +2105,45 @@ def clone_badge(ui, right, y):
     return x
 
 
+FULL_LOGO = (110, 14)      # o logotipo do sistema no topo da tela cheia (cabe em), em cima da faixa
+FULL_SHADOW = 2            # a sombra dele: o mesmo desenho escuro, esses pixels para a direita e para baixo
+FULL_SHADOW_ALPHA = 140    # solida e transparente (de 255)
+_full_logos = {}
+
+
+def full_title_logo(name):
+    """O logotipo do sistema da tela cheia com a sombra (o mesmo desenho
+    escuro e transparente, FULL_SHADOW pixels para a direita e para baixo,
+    sem borrar),
+    feito uma vez; None sem logotipo."""
+    logo = system_logo(name, *FULL_LOGO)
+    if logo is None:
+        return None
+    key = (logo_key(name), logo.get_size())
+    if key not in _full_logos:
+        w, h = logo.get_size()
+        out = pygame.Surface((w + FULL_SHADOW, h + FULL_SHADOW), pygame.SRCALPHA)
+        dark = logo.copy()
+        dark.fill((0, 0, 0, FULL_SHADOW_ALPHA), special_flags=pygame.BLEND_RGBA_MULT)
+        out.blit(dark, (FULL_SHADOW, FULL_SHADOW))
+        out.blit(logo, (0, 0))
+        _full_logos[key] = out
+    return _full_logos[key]
+
+
 def draw_full(fe, ui, back, now):
     game = fe.game()
     with part(fe, back, "picture") as s:
         full_background(fe, s)
     cat = fe.category()
     with part(fe, ui, "title") as s:
-        W.text(s, (cat or {}).get("name", "").upper()[:24], T.RED, SX, 12)
+        # O logotipo do sistema no canto de cima a esquerda, com sombra (o
+        # fundo do jogo pode ser branco), e a faixa embaixo; sem logotipo, o nome.
+        logo = full_title_logo(cat_logo(cat)) if cat and cat.get("name") else None
+        if logo is not None:
+            s.blit(logo, (SX, 9 + (FULL_LOGO[1] - logo.get_height() + FULL_SHADOW) // 2))
+        else:
+            W.text(s, (cat or {}).get("name", "").upper()[:24], T.RED, SX, 12)
         for i, c in enumerate(W.RAINBOW):
             pygame.draw.rect(s, c, (SX, 24 + i, 40, 1))
     with part(fe, ui, "chrome") as s:
@@ -2075,7 +2175,7 @@ def draw_full(fe, ui, back, now):
         # Os de fora primeiro: o do meio fica por cima.
         for n, (i, d) in enumerate(sorted(items, key=lambda it: -abs(it[1]))):
             with part(fe, ui, "thumb", n) as s:
-                wheel_item(fe, s, i, d, geo, hide)
+                wheel_item(fe, s, i, d, geo, fe.wheel_state[0])
     with part(fe, ui, "thumb", geo["n"]) as s:
         draw_stick(fe, s, now, hide)
     # O nome, o ano e os icones embaixo a esquerda (fora da roda). O logo em cima do nome
@@ -2090,11 +2190,10 @@ def draw_full(fe, ui, back, now):
         # largura) corre, nunca cortado.
         title = (game.get("Title") or game["Name"]) if clone else fe.fd.short_title(game)
         ticker(s, text_img(title.upper(), T.YELLOW, big=True), SX, y, right - SX, now)
-        facts = facts_line(game)
-        if facts:
-            ticker(s, text_img(facts.upper(), T.CYAN), SX, y + 12, right - SX, now)
-    # Sem ano e sem fabricante os icones sobem para a linha vazia.
-    iy = y + 24 if facts_line(game) else y + 13
+        # A nota antes do ano e do fabricante.
+        facts = rated_facts(s, game, SX, y + 12, right - SX, now, T.CYAN)
+    # Sem nota, ano e fabricante os icones sobem para a linha vazia.
+    iy = y + 24 if facts else y + 13
     with part(fe, ui, "icons") as s:
         icon_line(fe, s, game, SX, iy, right, 12)
         lit = link_mark(fe, game)
@@ -2116,7 +2215,11 @@ WHEEL_SRC = (192, 96)        # o logo lido (ou o cartao) antes de ir para a roda
 WHEEL_FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "DejaVuSans-Bold.ttf")
 WHEEL_CACHE = 160            # logos inclinados guardados
 WHEEL_IDLE = 2.0             # segundos sem tocar no controle: os logos somem
-WHEEL_HIDE, WHEEL_SHOW = 0.35, 0.30     # o tempo de sumir e de voltar
+WHEEL_HIDE, WHEEL_SHOW = 0.40, 0.32     # o tempo de sumir e de voltar (a TV desligando, wheel_tv)
+WHEEL_TV_LAG = 0.6                      # o quanto o logo do meio desliga depois dos das pontas
+WHEEL_TV_LINE = 0.6                     # ate aqui o logo achata numa linha; depois a linha vira um ponto
+WHEEL_TV_LIGHT = 0.35                   # daqui em diante o logo achatando clareia
+WHEEL_TV_COLOR = (235, 240, 255)        # a linha clara
 _card_fonts = {}
 _wheel_geoms = {}
 
@@ -2328,9 +2431,17 @@ def stack_badge(ui, clones, right, bottom):
     tiny.text(ui, label, T.FG, x + 11, y + 2)
 
 
+def wheel_tv(a, half, hide):
+    """Quanto da TV desligando o logo a a jogos do escolhido ja andou (0 a 1) com a roda hide escondida (0 a 1, sem
+    suavizar): os das pontas primeiro, o do meio por ultimo; voltando, o mesmo caminho ao contrario."""
+    k = clamp01(1 - a / half)
+    return clamp01(hide * (1 + WHEEL_TV_LAG) - k * WHEEL_TV_LAG)
+
+
 def wheel_item(fe, ui, i, d, geo, hide=0.0):
-    """O logo (ou o cartao) do jogo da linha i, a d jogos do escolhido (negativo: antes dele). hide, de 0 a 1: os logos
-    somindo (parados), cada cartao vira de lado ate ficar de perfil e desbota."""
+    """O logo (ou o cartao) do jogo da linha i, a d jogos do escolhido (negativo: antes dele). hide, de 0 a 1 (sem
+    suavizar): os logos somindo (parados) como uma TV desligando (wheel_tv): cada um achata numa linha clara e a linha
+    encolhe num ponto; voltam ao contrario."""
     game = fe.rows[i][0]
     src, card = wheel_source(fe, game)
     a = abs(d)
@@ -2346,10 +2457,11 @@ def wheel_item(fe, ui, i, d, geo, hide=0.0):
         return max(6, round(ih * k * max(0.18, math.cos(math.radians(min(abs(pitch), 85)) * 0.7))))
     if i == fe.cursor and a < 0.5:
         fe.sel_rect = pygame.Rect(round(x - w / 2), round(p["y"] - tall(p["pitch"]) / 2), w, tall(p["pitch"]))
-    alpha = (1 - hide ** 1.5) * wheel_alpha(a, geo["n"])
-    if alpha <= 0.01:
+    alpha = wheel_alpha(a, geo["n"])
+    tv = wheel_tv(a, geo["half"], hide)
+    if alpha <= 0.01 or tv >= 1:
         return
-    pitch = p["pitch"] * (1 - hide) + sign(p["pitch"] or 1) * 84 * hide
+    pitch = p["pitch"]
     h = tall(pitch)
     strength = round(clamp01((a - (geo["half"] - 0.8)) / 1.0) * 0.8 * 8) / 8
     cache = wheel_cache(fe)
@@ -2362,11 +2474,26 @@ def wheel_item(fe, ui, i, d, geo, hide=0.0):
             shade = round(255 * p["dark"])
             pic.fill((shade, shade, shade, 255), special_flags=pygame.BLEND_RGBA_MULT)
         wheel_keep(cache, key, pic)
-    pic.set_alpha(round(255 * clamp01(alpha)))
     left, top = round(x - w / 2), round(p["y"] - h / 2)
-    ui.blit(pic, (left, top))
-    if a < 1.5 and hide < 0.05:
-        stack_badge(ui, fe.rows[i][2], left + w, top + h)
+    if tv <= 0:
+        pic.set_alpha(round(255 * clamp01(alpha)))
+        ui.blit(pic, (left, top))
+        if a < 1.5 and hide < 0.05:
+            stack_badge(ui, fe.rows[i][2], left + w, top + h)
+        return
+    cy = top + h // 2
+    if tv < WHEEL_TV_LINE:
+        # Achatando (linhas inteiras, sem suavizar), e clareando no fim.
+        flat = max(1, round(h * (1 - tv / WHEEL_TV_LINE)))
+        img = pygame.transform.scale(pic, (w, flat))
+        if tv > WHEEL_TV_LIGHT:
+            img.fill((90, 90, 90, 0), special_flags=pygame.BLEND_RGBA_ADD)
+        img.set_alpha(round(255 * clamp01(alpha)))
+        ui.blit(img, (left, cy - flat // 2))
+    else:
+        # A linha clara encolhendo num ponto.
+        lw = max(1, round(w * (1 - (tv - WHEEL_TV_LINE) / (1 - WHEEL_TV_LINE))))
+        ui.fill(WHEEL_TV_COLOR, (left + w // 2 - lw // 2, cy, lw, 1))
 
 
 LOGO_OUT = 0.10                 # o logo de cima do nome some em 0,1 s ao primeiro toque
@@ -2390,7 +2517,8 @@ def full_logo(fe, ui, game, right, hide, now=None):
             state["game"] = None
     else:
         want = clamp01((hide - 0.4) / 0.6)
-        if state["game"] is None and want > 0 and not is_clone(fe, game):
+        # (so com a roda sumindo: com ela voltando, o do jogo novo piscava aqui)
+        if state["game"] is None and want > 0 and hide >= state.get("hide", 0.0) and not is_clone(fe, game):
             state["game"] = game
         if want >= state["alpha"]:
             state["alpha"] = want if hide >= state.get("hide", 0.0) else state["alpha"]
@@ -2862,10 +2990,11 @@ def draw_flow(fe, ui, now):
                 ticker(s, text_img(title.upper(), T.YELLOW), SX, y + 2, 150, now)
             facts_x, facts_w = (SX + 100, right - SX - 100) if vertical else (SX + 154, 150)
             tx = SX
-        ticker(s, text_img(facts_line(g).upper(), T.CYAN), facts_x, y + 2, facts_w, now)
-    # Com o logo e sem ano nem fabricante, a linha do lado do logo fica vazia:
-    # os icones sobem para ela.
-    up = 11 if logo and not facts_line(g) else 0
+        # A nota antes do ano e do fabricante.
+        facts = rated_facts(s, g, facts_x, y + 2, facts_w, now, T.CYAN)
+    # Com o logo e sem nota, ano e fabricante, a linha do lado do logo fica
+    # vazia: os icones sobem para ela.
+    up = 11 if logo and not facts else 0
     with part(fe, ui, "icons") as s:
         if commercial:
             bx, by = SX + SW - COIN_W, HH - COIN_H - 8

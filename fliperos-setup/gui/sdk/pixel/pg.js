@@ -618,9 +618,13 @@
               D[di] = S[si]; D[di + 1] = S[si + 1]; D[di + 2] = S[si + 2]; D[di + 3] = a;
               continue;
             }
+            if (!a) continue;
             D[di + 3] = a + dA - (((a * dA) / 255) | 0);
-          }
-          for (let k = 0; k < 3; k++) { const d = D[di + k], s = S[si + k]; D[di + k] = d + (((s - d) * a + s) >> 8); }
+          } else if (!a) continue;   // (the sum below gives d back: most of a layer is empty)
+          const d0 = D[di], d1 = D[di + 1], d2 = D[di + 2], s0 = S[si], s1 = S[si + 1], s2 = S[si + 2];
+          D[di] = d0 + (((s0 - d0) * a + s0) >> 8);
+          D[di + 1] = d1 + (((s1 - d1) * a + s1) >> 8);
+          D[di + 2] = d2 + (((s2 - d2) * a + s2) >> 8);
         }
       }
     }

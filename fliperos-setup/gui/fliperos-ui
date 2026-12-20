@@ -61,7 +61,8 @@ ACTIONS = ("up", "down", "left", "right", "b1", "b2", "b3", "b4", "b5", "b6", "s
 # Os campos de cada jogo na lista (/api/games): o nome no JSON e o da romlist.
 GAME_FIELDS = (("title", "Title"), ("year", "Year"), ("manufacturer", "Manufacturer"), ("players", "Players"),
                ("category", "Category"), ("cloneof", "CloneOf"), ("buttons", "Buttons"), ("control", "Control"),
-               ("rotation", "Rotation"), ("folder", "Folder"), ("series", "Series"), ("status", "Status"))
+               ("rotation", "Rotation"), ("folder", "Folder"), ("series", "Series"), ("status", "Status"),
+               ("rating", "Rating"))
 
 
 def load_module(name, path):

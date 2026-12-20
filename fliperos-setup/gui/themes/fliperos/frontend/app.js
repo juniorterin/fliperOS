@@ -45,6 +45,7 @@
       id: g.id, Name: g.name, Title: g.title || g.name, Year: g.year || "", Manufacturer: g.manufacturer || "",
       Players: g.players || "", Category: g.category || "", CloneOf: g.cloneof || "", Buttons: g.buttons || "",
       Control: g.control || "", Rotation: g.rotation || "", Folder: g.folder || "", Series: g.series || "",
+      Rating: g.rating || "",
       Favourite: g.favourite ? "1" : "", PlayedCount: g.played ? String(g.played) : "", art: g.art || "",
       Dmd: g.dmd ? "1" : "",
       system: cat, _sdk: g,
@@ -140,7 +141,7 @@
   window.fe = fe;
 
   // ── The game's video (fevideo.Player: starts 0.45 s after the cursor stops) ──
-  const player = { want: null, since: 0, el: null, surf: null, holding: false };
+  const player = { want: null, since: 0, el: null, surf: null, holding: false, drawn: null, frame: 0 };
   // The game's video comes from the SDK's window (fliperos.library.video:
   // already loading, from 5 before to 5 after what is on screen); stopping
   // only pauses and mutes it: the window lets the video go when it leaves it.
@@ -172,6 +173,7 @@
       } else el.addEventListener("timeupdate", () => { if (el.currentTime > 0) el._frames++; });
       el.play().catch(() => {});
       player.el = el;
+      player.drawn = null;
     }
     const el = player.el;
     if (!el || el.readyState < 2 || !el.videoWidth || !el._frames) return null;
@@ -182,7 +184,12 @@
     const sound = (el.webkitAudioDecodedByteCount || 0) > 0 && vol > 0;
     const hold = !!(fe.sounds && fe.sounds.music_pause) && sound;
     if (hold !== player.holding) { player.holding = hold; fliperos.music.hold(hold); }
-    if (!player.surf || player.surf.w !== w || player.surf.h !== h) player.surf = new PG.Surface(w, h);
+    // Opaque: the blit copies whole rows instead of blending each pixel. And
+    // the frame is read back from the canvas only when the video has a new
+    // one (some 30 a second, the screen draws 60).
+    if (!player.surf || player.surf.w !== w || player.surf.h !== h) { player.surf = new PG.Surface(w, h, true); player.drawn = null; }
+    if (el.requestVideoFrameCallback && player.drawn === el && player.frame === el._frames) return player.surf;
+    player.drawn = el; player.frame = el._frames;
     const k = Math.max(w / el.videoWidth, h / el.videoHeight);
     const vw = el.videoWidth * k, vh = el.videoHeight * k;
     const ctx = player.surf.ctx;

@@ -17,7 +17,7 @@ import json
 import time
 
 # Os jogos: os campos do pygame (os que o feview e o mmview leem) que vao a pagina.
-GAME_KEYS = ("Name", "Title", "Year", "Manufacturer", "Players", "Category", "CloneOf", "Buttons", "Control",
+GAME_KEYS = ("Name", "Title", "Year", "Manufacturer", "Rating", "Players", "Category", "CloneOf", "Buttons", "Control",
              "Rotation", "Folder", "Series", "Status", "Favourite", "PlayedCount", "PlayedTime", "_missing", "_gid")
 # O que do Matchmaker (e do frontend por baixo dele) a pagina le como esta.
 FIELDS = (

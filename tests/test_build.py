@@ -9362,22 +9362,101 @@ class FrontendDataTests(unittest.TestCase):
         self.assertIn('key = (logo_key(name), w, h)', src)
 
     def test_icons_rise_when_the_year_and_maker_line_is_empty(self):
-        # A lista (e a tela cheia e a grade com logo): sem ano nem fabricante a
-        # linha dos dois some e os icones ocupam o lugar dela.
+        # A lista em pe (e a tela cheia e a grade com logo): sem nota, ano e
+        # fabricante a linha deles some e os icones ocupam o lugar dela.
         view = (ROOT / 'fliperos-setup/gui/feview.py').read_text()
         draw = view.split('def draw_list(')[1].split('\ndef ')[0]
-        # (o que nao cabe corre, nunca cortado)
-        self.assertIn('facts = facts_line(game)\n        if facts:\n'
-                      '            # O ano e o fabricante que nao cabem correm, nunca cortados.\n'
-                      '            ticker(s, text_img(facts.upper(), T.YELLOW), px, y, pw, now)\n'
-                      '            y += 12\n', draw)
+        # Deitado o ano e o fabricante sairam do lado da imagem: estao na lista, embaixo do nome.
+        self.assertNotIn('facts_line(', draw)
         self.assertNotIn('fit(facts', view)
         vertical = view.split('def list_info_vertical(')[1].split('\ndef ')[0]
-        self.assertIn('if facts:\n        ticker(ui, text_img(facts.upper(), T.YELLOW), x, y + 1, w, now)\n        y += 14', vertical)
+        self.assertIn('if rated_facts(ui, game, x, y + 1, w, now, T.YELLOW):\n        y += 14', vertical)
         full = view.split('def draw_full(')[1].split('\ndef ')[0]
-        self.assertIn('iy = y + 24 if facts_line(game) else y + 13', full)
+        self.assertIn('iy = y + 24 if facts else y + 13', full)
         flow = view.split('def draw_flow(')[1].split('\ndef ')[0]
-        self.assertIn('up = 11 if logo and not facts_line(g) else 0', flow)
+        self.assertIn('up = 11 if logo and not facts else 0', flow)
+
+    def test_the_rating_stars_come_before_the_year_and_maker(self):
+        # A nota (Rating da lista: 0-1 do Skyscraper, 0-5 ou 0-100) em cinco
+        # estrelinhas da altura da letra pequena, paradas, e depois o ano e o
+        # fabricante (o que nao cabe corre). Deitado, na lista, embaixo do nome
+        # do escolhido; em pe, no alto da coluna; na tela cheia e na grade,
+        # antes do ano. Sem nota, so o texto; sem nada, nada.
+        try:
+            import pygame
+        except ImportError:
+            self.skipTest('pygame')
+        os.environ.setdefault('SDL_VIDEODRIVER', 'dummy')
+        pygame.init()
+        import feview
+        self.assertEqual(feview.rate_of({'Rating': '0.9'}), 90.0)
+        self.assertEqual(feview.rate_of({'Rating': '4'}), 80.0)
+        self.assertEqual(feview.rate_of({'Rating': '75'}), 75.0)
+        for bad in ('', '0', 'M', None):
+            self.assertIsNone(feview.rate_of({'Rating': bad}), bad)
+        self.assertIsNone(feview.rate_of({}))
+        surf = pygame.Surface((40, 8), pygame.SRCALPHA)
+        self.assertEqual(feview.tiny_stars(surf, 0, 0, 70), feview.TINY_STARS_W)
+        box = surf.get_bounding_rect()
+        self.assertEqual((box.width, box.height), (feview.TINY_STARS_W, 5))
+        lit = sum(1 for x in range(40) for y in range(8) if tuple(surf.get_at((x, y)))[:3] == tuple(feview.T.YELLOW))
+        on = sum(1 for c in feview.TINY_STAR for b in ''.join(c) if b != '.')
+        self.assertGreater(lit, 3 * on)          # tres estrelas e meia acesas
+        self.assertLess(lit, 4 * on)
+        nothing = pygame.Surface((200, 10), pygame.SRCALPHA)
+        self.assertFalse(feview.rated_facts(nothing, {'Name': 'x'}, 0, 0, 200, 0.0, feview.T.CYAN))
+        self.assertEqual(nothing.get_bounding_rect().width, 0)
+        only = pygame.Surface((200, 10), pygame.SRCALPHA)
+        self.assertTrue(feview.rated_facts(only, {'Name': 'x', 'Year': '1992'}, 0, 0, 200, 0.0, feview.T.CYAN))
+        self.assertLessEqual(only.get_bounding_rect().left, 1)        # sem nota o texto comeca no comeco
+        both = pygame.Surface((200, 10), pygame.SRCALPHA)
+        feview.rated_facts(both, {'Name': 'x', 'Year': '1992', 'Rating': '0.5'}, 0, 0, 200, 0.0, feview.T.CYAN)
+        self.assertGreater(both.get_bounding_rect().right, feview.TINY_STARS_W + 5)
+        view = (ROOT / 'fliperos-setup/gui/feview.py').read_text()
+        row = view.split('def list_row(')[1].split('\ndef ')[0]
+        self.assertIn('rated_facts(ui, game, x, y + 12, lx + lw - x - 4, now, T.CYAN, small=True)', row)
+        self.assertIn('if T.VERTICAL or not 0 <= i < len(fe.rows):', view.split('def list_sub(')[1].split('\ndef ')[0])
+        # O HTML (sdk/pixel/view.js) faz o mesmo, com os mesmos numeros.
+        js = (ROOT / 'fliperos-setup/gui/sdk/pixel/view.js').read_text()
+        for piece in ('function rate_of(game)', 'const TINY_STARS_W = 5 * 6 - 1;', 'function rated_facts(',
+                      'const LIST_SUB = 8;', 'if (T.VERTICAL || i < 0 || i >= fe.rows.length) return false;',
+                      'rated_facts(ui, game, x, y + 12, lx + lw - x - 4, now, T.CYAN, true)',
+                      'if (rated_facts(ui, game, x, y + 1, w, now, T.YELLOW)) y += 14;',
+                      'facts = rated_facts(s, game, SX(), y + 12, right - SX(), abs, T.CYAN);',
+                      'facts = rated_facts(s, g, factsX, y + 2, factsW, now, T.CYAN);'):
+            self.assertIn(piece, js)
+        # O dado: o Skyscraper (0-1) vira 0-100 na .meta, e o SDK o manda ao tema.
+        web = self.fd.web
+        self.assertEqual(web.sky_fields({'rating': '0.85'}).get('Rating'), '85')
+        self.assertNotIn('Rating', web.sky_fields({'rating': ''}))
+        self.assertNotIn('Rating', web.sky_fields({'rating': 'x'}))
+        self.assertIn('("rating", "Rating")', (ROOT / 'fliperos-setup/gui/fliperos-ui').read_text())
+        self.assertIn('Rating: g.rating || "",',
+                      (ROOT / 'fliperos-setup/gui/themes/fliperos/frontend/app.js').read_text())
+
+    def test_the_full_screen_shows_the_system_logo_with_a_shadow(self):
+        # A tela cheia: o logotipo do sistema no canto de cima a esquerda (no
+        # lugar do nome), com a faixa embaixo, e a sombra solida e transparente
+        # para a direita e para baixo (o fundo do jogo pode ser branco).
+        try:
+            import pygame  # noqa: F401
+        except ImportError:
+            self.skipTest('pygame')
+        import feview
+        view = (ROOT / 'fliperos-setup/gui/feview.py').read_text()
+        full = view.split('def draw_full(')[1].split('\ndef ')[0]
+        self.assertIn('logo = full_title_logo(cat_logo(cat))', full)
+        self.assertIn('        for i, c in enumerate(W.RAINBOW):\n            pygame.draw.rect(s, c, (SX, 24 + i, 40, 1))', full)
+        made = view.split('def full_title_logo(')[1].split('\ndef ')[0]
+        self.assertIn('dark.fill((0, 0, 0, FULL_SHADOW_ALPHA), special_flags=pygame.BLEND_RGBA_MULT)', made)
+        self.assertIn('out.blit(dark, (FULL_SHADOW, FULL_SHADOW))', made)
+        self.assertTrue(0 < feview.FULL_SHADOW_ALPHA < 255)
+        js = (ROOT / 'fliperos-setup/gui/sdk/pixel/view.js').read_text()
+        for piece in ('const FULL_LOGO = [%d, %d];' % feview.FULL_LOGO, 'const FULL_SHADOW = %d;' % feview.FULL_SHADOW,
+                      'const FULL_SHADOW_ALPHA = %d;' % feview.FULL_SHADOW_ALPHA,
+                      'dark.fill([0, 0, 0, FULL_SHADOW_ALPHA], null, PG.BLEND_RGBA_MULT);',
+                      'W.RAINBOW.forEach((c, i) => D.rect(s, c, [SX(), 24 + i, 40, 1]));'):
+            self.assertIn(piece, js)
 
     def test_control_filter(self):
         # O 5 > CONTROL: o campo Control da romlist nas familias do
@@ -10536,8 +10615,9 @@ class FrontendDataTests(unittest.TestCase):
             self.assertGreaterEqual(feview.SX + feview.SW - seen[0].right, 0)
             # O do meio fica perto da margem direita (o cartao de texto 4:3 e mais estreito que um logo: sobra um pouco).
             self.assertLessEqual(feview.SX + feview.SW - seen[0].right, 20)
-        # Parado, o cartao vira de lado (a altura cai) e desbota; escondido de vez, nao desenha nada. A dialog dos clones
-        # segue crescendo do tamanho de antes (sel_rect).
+        # Parado, os logos somem como uma TV desligando: o cartao achata (a altura cai) numa linha clara que vira um
+        # ponto, os das pontas antes do do meio; escondido de vez, nao desenha nada. A dialog dos clones segue
+        # crescendo do tamanho de antes (sel_rect).
         before = fe.sel_rect.copy()
         flat = pygame.Surface((feview.WW, feview.HH), pygame.SRCALPHA)
         feview.wheel_item(fe, flat, 3, 0, geo, 0.6)
@@ -10546,6 +10626,17 @@ class FrontendDataTests(unittest.TestCase):
         gone = pygame.Surface((feview.WW, feview.HH), pygame.SRCALPHA)
         feview.wheel_item(fe, gone, 3, 0, geo, 1.0)
         self.assertEqual(gone.get_bounding_rect().width, 0)
+        half = geo['half']
+        self.assertGreater(feview.wheel_tv(half, half, 0.3), feview.wheel_tv(0, half, 0.3))     # as pontas primeiro
+        self.assertEqual(feview.wheel_tv(0, half, 0.0), 0.0)
+        self.assertEqual(feview.wheel_tv(0, half, 1.0), 1.0)
+        line = pygame.Surface((feview.WW, feview.HH), pygame.SRCALPHA)
+        feview.wheel_item(fe, line, 3, 0, geo, (feview.WHEEL_TV_LINE + 0.1 + feview.WHEEL_TV_LAG) / (1 + feview.WHEEL_TV_LAG))
+        self.assertEqual(line.get_bounding_rect().height, 1)                                      # a linha clara
+        js = (ROOT / 'fliperos-setup/gui/sdk/pixel/view.js').read_text()
+        self.assertIn('const WHEEL_TV_LAG = %s, WHEEL_TV_LINE = %s, WHEEL_TV_LIGHT = %s, WHEEL_TV_COLOR = [%d, %d, %d];'
+                      % ((feview.WHEEL_TV_LAG, feview.WHEEL_TV_LINE, feview.WHEEL_TV_LIGHT) + feview.WHEEL_TV_COLOR), js)
+        self.assertIn('WHEEL_HIDE = %s, WHEEL_SHOW = %s' % (feview.WHEEL_HIDE, feview.WHEEL_SHOW), js)
         # O primeiro e o ultimo somem: o do meio cheio, o de fora so um pouco, e nada depois de 2,5 jogos (3,5 nos sete).
         self.assertEqual(feview.wheel_alpha(0), 1.0)
         self.assertTrue(1.0 > feview.wheel_alpha(1) > feview.wheel_alpha(2) > feview.wheel_alpha(2.4) > 0)
@@ -10709,7 +10800,7 @@ class FrontendDataTests(unittest.TestCase):
         import inspect
         text = inspect.getsource(feview.draw_full)
         self.assertIn('y = HH - 56', text)
-        self.assertIn('iy = y + 24 if facts_line(game) else y + 13', text)       # os icones: de y + 24 a y + 36 = HH - 20
+        self.assertIn('iy = y + 24 if facts else y + 13', text)       # os icones: de y + 24 a y + 36 = HH - 20
         rest = feview.stick_draw(0.0)
         self.assertEqual(rest.get_size(), size)
         self.assertLessEqual(rest.get_bounding_rect().height, 36)
@@ -12286,8 +12377,8 @@ class FrontendDataTests(unittest.TestCase):
         self.assertLess(draw.index('if fe.commercial:\n            coin_box'), draw.index('draw_synopsis('))
         # O contador desce com o vao dos jogos de outro gabinete (no alto): sem
         # ele, ficava em cima da ultima linha.
-        self.assertIn('y0 + rows * 14 + 1 + sep, right=True', draw)
-        self.assertIn('y0 + rows * 14 + 2 + sep)', draw)
+        self.assertIn('y0 + rows * 14 + 1 + sep + grown, right=True', draw)
+        self.assertIn('y0 + rows * 14 + 2 + sep + grown)', draw)
         src = (ROOT / 'fliperos-setup/gui/fliperos-frontend').read_text()
         self.assertIn('self.media.pop(("desc", folder, name), None)', src)
         try:
