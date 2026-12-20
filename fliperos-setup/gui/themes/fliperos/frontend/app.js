@@ -141,7 +141,7 @@
   window.fe = fe;
 
   // ── The game's video (fevideo.Player: starts 0.45 s after the cursor stops) ──
-  const player = { want: null, since: 0, el: null, surf: null, holding: false, drawn: null, frame: 0 };
+  const player = { want: null, since: 0, el: null, surf: null, holding: false, drawn: null, filled: null, frame: 0 };
   // The game's video comes from the SDK's window (fliperos.library.video:
   // already loading, from 5 before to 5 after what is on screen); stopping
   // only pauses and mutes it: the window lets the video go when it leaves it.
@@ -149,6 +149,81 @@
     if (player.el) { player.el.pause(); player.el.muted = true; player.el = null; }
     if (player.holding) { player.holding = false; fliperos.music.hold(false); }
   }
+  // The video's frame in bytes without waiting for the graphics card: it is
+  // drawn at the window's size, the read is asked for, and the bytes are taken
+  // when they are there (the next draw). getImageData held the page some 15 ms
+  // for each frame, longer than a frame of the screen. null without WebGL 2:
+  // the canvas is read as before.
+  let reader;
+  function videoReader() {
+    if (reader !== undefined) return reader;
+    reader = null;
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = 1;
+    const gl = cv.getContext("webgl2", { alpha: false, antialias: false, depth: false });
+    if (!gl) return null;
+    const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+    const prog = gl.createProgram();
+    // One triangle over everything; "span" is the part of the video in sight
+    // (the rest is cut, as in a cover). The first row read is the top one.
+    gl.attachShader(prog, shader(gl.VERTEX_SHADER, "#version 300 es\nuniform vec2 span; out vec2 uv; void main() {"
+      + " vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));"
+      + " uv = (p - 0.5) / span + 0.5; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }"));
+    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, "#version 300 es\nprecision mediump float; uniform sampler2D pic;"
+      + " in vec2 uv; out vec4 c; void main() { c = vec4(texture(pic, uv).rgb, 1.0); }"));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+    gl.useProgram(prog);
+    gl.disable(gl.DITHER);
+    const span = gl.getUniformLocation(prog, "span");
+    const tex = gl.createTexture(), out = gl.createTexture(), fb = gl.createFramebuffer(), buf = gl.createBuffer();
+    const plain = t => {
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE);
+      for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.LINEAR);
+    };
+    plain(out); plain(tex);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buf);
+    let W = 0, H = 0, wait = null;
+    reader = {
+      lost: () => gl.isContextLost(),
+      // Asks for the frame the video shows now; false with another on the way.
+      ask(el, w, h, sx, sy) {
+        if (wait || gl.isContextLost()) return false;
+        if (w !== W || h !== H) {
+          W = w; H = h;
+          gl.bindTexture(gl.TEXTURE_2D, out);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, out, 0);
+          gl.bufferData(gl.PIXEL_PACK_BUFFER, w * h * 4, gl.STREAM_READ);
+          gl.viewport(0, 0, w, h);
+        }
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, el);
+        gl.uniform2f(span, sx, sy);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        wait = { el, w, h, sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) };
+        gl.flush();
+        return true;
+      },
+      // Puts the frame asked for on the surface, if it came and is still this
+      // video's at this size.
+      take(el, surf) {
+        if (!wait || gl.getSyncParameter(wait.sync, gl.SYNC_STATUS) !== gl.SIGNALED) return false;
+        const got = wait;
+        wait = null;
+        gl.deleteSync(got.sync);
+        if (got.el !== el || got.w !== surf.w || got.h !== surf.h) return false;
+        gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, surf.px());
+        surf.changed();
+        return true;
+      },
+    };
+    return reader;
+  }
+
   fe.videoFrame = function (game, w, h) {
     if (SHOT || !fe.video_ok) return null;
     const url = game.art.includes("v") ? fe.mediaUrl(game, "preview") : null;
@@ -185,13 +260,20 @@
     const hold = !!(fe.sounds && fe.sounds.music_pause) && sound;
     if (hold !== player.holding) { player.holding = hold; fliperos.music.hold(hold); }
     // Opaque: the blit copies whole rows instead of blending each pixel. And
-    // the frame is read back from the canvas only when the video has a new
-    // one (some 30 a second, the screen draws 60).
-    if (!player.surf || player.surf.w !== w || player.surf.h !== h) { player.surf = new PG.Surface(w, h, true); player.drawn = null; }
-    if (el.requestVideoFrameCallback && player.drawn === el && player.frame === el._frames) return player.surf;
-    player.drawn = el; player.frame = el._frames;
+    // the frame is read back only when the video has a new one (some 30 a
+    // second, the screen draws 60).
+    if (!player.surf || player.surf.w !== w || player.surf.h !== h) { player.surf = new PG.Surface(w, h, true); player.drawn = player.filled = null; }
     const k = Math.max(w / el.videoWidth, h / el.videoHeight);
     const vw = el.videoWidth * k, vh = el.videoHeight * k;
+    const fresh = !el.requestVideoFrameCallback || player.drawn !== el || player.frame !== el._frames;
+    const gpu = videoReader();
+    if (gpu) {
+      // (the picture stays until the first frame arrives, a draw or two later)
+      if (gpu.take(el, player.surf)) player.filled = el;
+      if (fresh && gpu.ask(el, w, h, vw / w, vh / h)) { player.drawn = el; player.frame = el._frames; }
+      if (!gpu.lost()) return player.filled === el ? player.surf : null;
+    } else if (!fresh) return player.surf;
+    player.drawn = el; player.frame = el._frames;
     const ctx = player.surf.ctx;
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(el, (w - vw) / 2, (h - vh) / 2, vw, vh);
