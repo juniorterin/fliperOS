@@ -4899,6 +4899,24 @@ class FirstBootWizardTests(Base):
         self.assertIn("CARD controls|1 of 14|next set back", out)
         self.assertTrue((self.env.etc / "firstboot").exists())
 
+    def test_a_bluetooth_pad_alone_gets_player_1_on_save(self):
+        # Uma maquina nova so com um controle Bluetooth: o mapa dele fica no
+        # buttons-bt.map e o save e que o poe no jogador 1 do buttons.map.
+        mapa, tool = self.env.etc / "buttons.map", self.env.dir / "fakebuttons"
+        mapa.write_text("")
+        check = 'BUTTONS=%s; buttons_apply; echo "rc=$?"; wizard_controls_ready && echo ready || echo missing' % tool
+        tool.write_text('#!/bin/sh\necho "1 b1 0 b0 Pad" > "$2"\n')
+        tool.chmod(0o755)
+        self.assertEqual(self.env.out(check).split(), ["rc=0", "missing"])
+        (self.env.etc / "buttons-bt.map").write_text("0500c82d000000000000000000000000 b1 b0 Pad\n")
+        self.assertEqual(self.env.out(check).split(), ["rc=0", "ready"])
+        # Desligado: o mapa segue vazio e nao e um erro; com mapa, a falha conta.
+        tool.write_text("#!/bin/sh\nexit 1\n")
+        mapa.write_text("")
+        self.assertEqual(self.env.out(check).split(), ["rc=0", "missing"])
+        mapa.write_text("1 b1 0 b0 Pad\n")
+        self.assertEqual(self.env.out(check).split(), ["rc=1", "ready"])
+
     def test_only_the_controls(self):
         out = self.wizard(["controls", "#2", "finish"], mapped=True)
         self.assertEqual(self.cards(out), ["Welcome", "controls", "Ready"])
@@ -16190,7 +16208,7 @@ class ControllerScreensTests(Base):
         self.assertIn('screen_controller_slot "$last" "$index" "$line"', src)
         lib = (SETUP / "lib/buttons.sh").read_text()
         self.assertIn('  ) 9> "$1.lock"\n}', lib)
-        self.assertIn('(buttons_save "$BUTTONS_MAP" || log_info', lib)
+        self.assertIn('(buttons_apply || log_info', lib)
 
     def test_a_controller_without_mapping_or_visual_opens_its_menu_to_be_set_up(self):
         calls = self.slot("screen_controller_slot 3 1", pad="1|g1|Pad|usb||pad:xbox|0")

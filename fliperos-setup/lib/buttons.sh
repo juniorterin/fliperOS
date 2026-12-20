@@ -116,18 +116,20 @@ buttons_store() {
 }
 
 # buttons_apply grava o mapa nos emuladores (buttons_save) depois de mudar o player,
-# o visual ou um botao. Sem mapa (ninguem tem player), nao ha o que gravar.
+# o visual ou um botao. Sem mapa (ninguem tem player), nao ha o que gravar. Com o
+# mapa vazio e um perfil Bluetooth, o save e que da o jogador ao controle ligado
+# (o unico de uma maquina nova); se o mapa continua vazio, ele nao esta ligado.
 buttons_apply() {
-  [[ -s $BUTTONS_MAP ]] || return 0
-  buttons_save "$BUTTONS_MAP"
+  [[ -s $BUTTONS_MAP || -s $BUTTONS_BT_MAP ]] || return 0
+  buttons_save "$BUTTONS_MAP" || [[ ! -s $BUTTONS_MAP ]]
 }
 
 # buttons_apply_bg: o buttons_apply sem esperar (~1 s no i7-870 gravando em todos
 # os emuladores). Para a troca de vaga no Map controllers, que volta na hora a
 # lista; o lock do buttons_save poe as gravacoes em fila.
 buttons_apply_bg() {
-  [[ -s $BUTTONS_MAP ]] || return 0
-  (buttons_save "$BUTTONS_MAP" || log_info "botoes: a gravacao em segundo plano falhou") < /dev/null > /dev/null 2>&1 &
+  [[ -s $BUTTONS_MAP || -s $BUTTONS_BT_MAP ]] || return 0
+  (buttons_apply || log_info "botoes: a gravacao em segundo plano falhou") < /dev/null > /dev/null 2>&1 &
 }
 
 # buttons_set_player INDICE JOGADOR: o jogador do controle (1 a 8; "-" nenhum; auto,
