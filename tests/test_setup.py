@@ -3550,7 +3550,7 @@ class LauncherTests(Base):
         self.assertIn('["intro", "INTRO VIDEO"]]', view)
         self.assertIn("[16, 7, 8, 9, 10, 11, 18, 12]", view)
         menu = (gui / "sdk/menu/menu.js").read_text()
-        self.assertIn("radar: 17, intro: 18 }", menu)
+        self.assertIn("radar: 17, intro: 18,", menu)
         self.assertIn('sdk.call("intro", { op: "step"', menu)
         ui = (gui / "fliperos-ui").read_text()
         self.assertIn('if call == "intro":', ui)
