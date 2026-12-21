@@ -142,6 +142,7 @@ import glob
 import hashlib
 import hmac
 import importlib.util
+import ipaddress
 import json
 import mimetypes
 import os
@@ -8032,6 +8033,75 @@ class Redirect(BaseHTTPRequestHandler):
         pass
 
 
+IF_INET6 = "/proc/net/if_inet6"
+
+
+def local_client(host):
+    """Um cliente da rede de casa? Pelo IPv4 todos (atras do roteador, como
+    sempre foi). Pelo IPv6 o gabinete tem endereco publico e o roteador pode
+    nao barrar a entrada: so o loopback, o link-local (fe80::), o ULA
+    (fd00::) e quem esta num prefixo das placas do gabinete (a mesma /64)."""
+    try:
+        ip = ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError:
+        return False
+    if ip.version == 4:
+        return True
+    if ip.is_loopback or ip.is_link_local or ip in ipaddress.ip_network("fc00::/7"):
+        return True
+    try:
+        with open(IF_INET6, encoding="ascii") as f:
+            rows = [line.split() for line in f]
+    except OSError:
+        return False
+    for row in rows:
+        try:
+            addr = ipaddress.IPv6Address(int(row[0], 16))
+            net = ipaddress.ip_network("%s/%d" % (addr, int(row[2], 16)), strict=False)
+        except (IndexError, ValueError):
+            continue
+        if not addr.is_link_local and ip in net:
+            return True
+    return False
+
+
+class DualStackServer(ThreadingHTTPServer):
+    """O painel no IPv4 e no IPv6 juntos (um socket "::" que tambem aceita o
+    IPv4). So no IPv4 o http://fliperos.local nao abria numa rede com IPv6: o
+    nome resolve para os dois e o navegador tentava o IPv6, que ninguem
+    escutava. O IPv4 chega como ::ffff:a.b.c.d e sai como a.b.c.d (o limite
+    de senha e o tunel do modo lab olham o IP)."""
+    address_family = socket.AF_INET6
+    daemon_threads = True
+
+    def server_bind(self):
+        self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        super().server_bind()
+
+    def get_request(self):
+        conn, addr = super().get_request()
+        host = addr[0]
+        if host.startswith("::ffff:") and "." in host:
+            addr = (host[7:],) + tuple(addr[1:2])
+        return conn, addr
+
+    def verify_request(self, request, client_address):
+        return local_client(client_address[0])
+
+
+def panel_server(bind, port, handler):
+    """O servidor do painel: com o padrao (0.0.0.0), IPv4 e IPv6; sem IPv6 no
+    kernel (ipv6.disable=1) ou com outro --bind, so o endereco dado."""
+    if bind == "0.0.0.0" and socket.has_ipv6:
+        try:
+            return DualStackServer(("::", port), handler)
+        except OSError:
+            pass
+    server = ThreadingHTTPServer((bind, port), handler)
+    server.daemon_threads = True
+    return server
+
+
 def redirect_from(bind, port, to):
     """O redirecionamento da porta PORT (80) para a TO, em segundo plano. Com
     a porta ocupada (outro servidor web), o painel segue so na dele."""
@@ -8039,7 +8109,7 @@ def redirect_from(bind, port, to):
         return
     Redirect.port = to
     try:
-        server = ThreadingHTTPServer((bind, port), Redirect)
+        server = panel_server(bind, port, Redirect)
     except OSError as exc:
         print("fliperos-web: port %d not used (%s)" % (port, exc), flush=True)
         return
@@ -8082,8 +8152,7 @@ def main():
     Handler.cabinets = Redirect.cabinets = Cabinets(args.port)
     # Anuncia ja no boot (os outros acham este sem ninguem abrir o painel).
     threading.Thread(target=Handler.cabinets.publish, daemon=True).start()
-    server = ThreadingHTTPServer((args.bind, args.port), Handler)
-    server.daemon_threads = True
+    server = panel_server(args.bind, args.port, Handler)
     redirect_from(args.bind, args.redirect_port, args.port)
     server.serve_forever()
 

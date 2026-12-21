@@ -18744,6 +18744,81 @@ def fightcade_package(path, files=None):
             tar.addfile(info, io.BytesIO(data))
 
 
+class WebDualStackTests(unittest.TestCase):
+    """O painel no IPv4 e no IPv6 (config/fliperos-web panel_server): visto num gabinete numa rede com IPv6
+    global, o http://fliperos.local nao abria (so pelo IP). Pelo IPv6 so a rede de casa entra."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.web = load_script('fliperos_web_dualstack', 'config/fliperos-web')
+
+    def test_only_the_home_network_comes_in_by_ipv6(self):
+        web = self.web
+        with tempfile.TemporaryDirectory() as tmp:
+            table = Path(tmp) / 'if_inet6'
+            # (o formato do kernel: endereco, placa, prefixo, escopo, flags, nome)
+            table.write_text('00000000000000000000000000000001 01 80 10 80       lo\n'
+                             '2803c6008109cb3ce040333e20210a56 02 40 00 00 enp0s31f6\n'
+                             'fe800000000000009c749480b1d0329f 02 40 20 80 enp0s31f6\n')
+            old = web.IF_INET6
+            web.IF_INET6 = str(table)
+            try:
+                for host in ('192.168.1.20', '203.0.113.9', '::1', 'fe80::1%enp0s31f6', 'fd12:3456::7',
+                             '2803:c600:8109:cb3c::99'):
+                    self.assertTrue(web.local_client(host), host)
+                # Outra rede (a internet chegando pelo IPv6 publico) e lixo: fora.
+                for host in ('2001:db8::1', '2803:c600:8109:cb3d::1', 'nope'):
+                    self.assertFalse(web.local_client(host), host)
+                web.IF_INET6 = str(Path(tmp) / 'missing')
+                self.assertFalse(web.local_client('2803:c600:8109:cb3c::99'))
+                self.assertTrue(web.local_client('fe80::1'))
+            finally:
+                web.IF_INET6 = old
+
+    def test_the_panel_answers_on_ipv4_and_ipv6_with_the_ipv4_as_is(self):
+        web = self.web
+        if not socket.has_ipv6:
+            self.skipTest('no IPv6')
+        seen = []
+
+        class Echo(web.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.client_address[0])
+                self.send_response(200)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+        try:
+            server = web.panel_server('0.0.0.0', 0, Echo)
+        except OSError as exc:
+            self.skipTest(str(exc))
+        if not isinstance(server, web.DualStackServer):
+            server.server_close()
+            self.skipTest('no IPv6 socket here')
+        port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            import http.client
+            for host in ('127.0.0.1', '::1'):
+                conn = http.client.HTTPConnection(host, port, timeout=5)
+                conn.request('GET', '/')
+                self.assertEqual(conn.getresponse().status, 200)
+                conn.close()
+            # O IPv4 sai como a.b.c.d (o limite de senha e o tunel do modo lab olham o IP), nao ::ffff:.
+            self.assertEqual(seen, ['127.0.0.1', '::1'])
+        finally:
+            server.shutdown()
+            server.server_close()
+        # Outro --bind (um endereco so): como antes, IPv4.
+        other = web.panel_server('127.0.0.1', 0, Echo)
+        try:
+            self.assertNotIsInstance(other, web.DualStackServer)
+        finally:
+            other.server_close()
+
+
 class LiveScreenTests(unittest.TestCase):
     """config/fliperos-stream: a tela ao vivo (fase 5c) pelo go2rtc e o ffmpeg,
     e o marquee para o OBS (fliperos-marquee, fliperos-dmd art)."""
