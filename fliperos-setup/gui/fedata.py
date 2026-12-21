@@ -150,6 +150,24 @@ def cached(name, fresh):
     return save_cache(name, fresh())
 
 
+# As datas das pastas que o frontend-systems guardado ja viu (Library.refresh):
+# a base do changed() ao abrir. Sem ela a base era o disco na hora de abrir, e
+# o que mudou com o frontend fechado so entrava pelo refresh da abertura; sair
+# antes de ele acabar (visto num gabinete: 8 s e 20 s) deixava a lista velha
+# ate outra pasta mudar.
+STAMPS = "frontend-stamps.json"
+
+
+def saved_stamps():
+    """As datas guardadas com as listas; sem elas, {} (tudo conta como mudado)."""
+    try:
+        with open(os.path.join(cache_dir(), STAMPS), encoding="utf-8") as f:
+            data = json.load(f)
+        return dict(data) if isinstance(data, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
 def load_counts():
     """O numero de jogos de cada romlist da ultima vez (COUNTS)."""
     try:
@@ -379,7 +397,7 @@ class Library:
         self.preload_job = None    # (romlists, count) que a pre-leitura ainda vai fazer
         self.preloading = False
         self.subs = self.sub_folders()
-        self.stamps = self.folder_stamps()
+        self.stamps = saved_stamps()
         self.refreshing = False
         self.generation = 0        # muda a cada releitura (a tela refaz a lista)
 
@@ -918,6 +936,7 @@ class Library:
                 self.subs = self.sub_folders()
                 # (uma pasta que so apareceu agora: a data de agora)
                 self.stamps = {k: before.get(k, v) for k, v in self.folder_stamps().items()}
+                save_cache(STAMPS, json.dumps(self.stamps, sort_keys=True))
             finally:
                 self.refreshing = False
                 if done:

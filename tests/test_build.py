@@ -10469,6 +10469,42 @@ class FrontendDataTests(unittest.TestCase):
             finally:
                 web.player_home, self.fd.setup = old_home, old_setup
 
+    def test_games_copied_while_the_frontend_was_closed_refresh_the_lists(self):
+        # Visto no mesmo gabinete: o frontend saiu no meio do refresh (a thread morre junto) e as aberturas
+        # seguintes, de 8 e 20 s, tomavam o disco da hora como base: a pasta mudada com ele fechado nunca
+        # contava. A base e a guardada com as listas, e sem ela tudo conta como mudado.
+        web = self.fd.web
+        with tempfile.TemporaryDirectory() as tmp:
+            old_home, old_setup = web.player_home, self.fd.setup
+            web.player_home = lambda: tmp
+            self.fd.setup = lambda *args, timeout=120: ''
+            try:
+                ra = Path(tmp) / 'roms/retroarch/mame'
+                ra.mkdir(parents=True)
+
+                def library():
+                    lib = self.fd.Library.__new__(self.fd.Library)
+                    lib.lock = threading.Lock()
+                    lib.systems, lib.filters, lib.cache = [], [], {}
+                    lib.epoch = lib.generation = 0
+                    lib.refreshing = False
+                    lib.subs = lib.sub_folders()
+                    lib.stamps = self.fd.saved_stamps()
+                    return lib
+                # Nunca refeito (ou saiu no meio): tudo conta como mudado.
+                self.assertIn('dir:' + str(ra), library().changed())
+                lib = library()
+                done = threading.Event()
+                lib.refresh(done.set)
+                self.assertTrue(done.wait(10))
+                self.assertEqual(library().changed(), [])
+                # Os jogos chegam com o frontend fechado: a abertura seguinte ve.
+                (ra / 'sf2.zip').write_bytes(b'x')
+                os.utime(ra, (time.time() + 5, time.time() + 5))
+                self.assertEqual(library().changed(), ['dir:' + str(ra)])
+            finally:
+                web.player_home, self.fd.setup = old_home, old_setup
+
     def test_the_arcadeflow_icons_are_cut_once_before_they_show(self):
         # O recorte de cada icone (ler o PNG e achar a parte solida, ~3 ms) fica guardado e uma thread o faz na
         # abertura: o primeiro de cada genero novo nao para o quadro.

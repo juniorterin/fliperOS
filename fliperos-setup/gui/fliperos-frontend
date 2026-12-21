@@ -866,6 +866,10 @@ class Frontend:
         # arcade pelo XML do MAME) em segundo plano.
         if not self.shot:
             self.lib.refresh()
+        else:
+            # (os prints nao refazem nada: a base e o disco de agora, e nao a
+            # guardada com as listas, fedata.saved_stamps)
+            self.lib.stamps = self.lib.folder_stamps()
 
     # ── Video ──
     def open(self):
