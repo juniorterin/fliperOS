@@ -10436,6 +10436,39 @@ class FrontendDataTests(unittest.TestCase):
             finally:
                 web.player_home = old
 
+    def test_games_copied_while_the_lists_are_redone_refresh_them_again(self):
+        # Visto num gabinete (Intel HD 530, ROMs copiadas pelo Samba): o refresh guardava as datas das pastas
+        # DEPOIS do --romlists (o XML do GroovyMAME, 10 s ou mais), e o que chegava nesse meio ficava na foto:
+        # a lista seguia sem esses jogos ate outra pasta mudar. As datas sao as de antes de refazer.
+        web = self.fd.web
+        with tempfile.TemporaryDirectory() as tmp:
+            old_home, old_setup = web.player_home, self.fd.setup
+            web.player_home = lambda: tmp
+            try:
+                ra = Path(tmp) / 'roms/retroarch/mame'
+                ra.mkdir(parents=True)
+                lib = self.fd.Library.__new__(self.fd.Library)
+                lib.lock = threading.Lock()
+                lib.systems, lib.filters, lib.cache = [], [], {}
+                lib.epoch = lib.generation = 0
+                lib.refreshing = False
+                lib.subs = lib.sub_folders()
+                lib.stamps = lib.folder_stamps()
+
+                def setup(*args, timeout=120):
+                    if args[0] == '--romlists':     # o Samba copia um jogo enquanto as listas sao refeitas
+                        (ra / 'sf2.zip').write_bytes(b'x')
+                        os.utime(ra, (time.time() + 5, time.time() + 5))
+                    return ''
+                self.fd.setup = setup
+                done = threading.Event()
+                lib.refresh(done.set)
+                self.assertTrue(done.wait(10))
+                self.assertEqual(lib.changed(), ['dir:' + str(ra)])
+                self.assertEqual(lib.changed(), [])
+            finally:
+                web.player_home, self.fd.setup = old_home, old_setup
+
     def test_the_arcadeflow_icons_are_cut_once_before_they_show(self):
         # O recorte de cada icone (ler o PNG e achar a parte solida, ~3 ms) fica guardado e uma thread o faz na
         # abertura: o primeiro de cada genero novo nao para o quadro.

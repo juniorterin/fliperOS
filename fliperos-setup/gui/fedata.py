@@ -898,6 +898,11 @@ class Library:
         self.refreshing = True
 
         def work():
+            # As datas das pastas de ANTES de refazer: o que chegar enquanto o
+            # Setup trabalha (o Samba copiando, o XML do GroovyMAME leva 10 s
+            # ou mais) fica de fora da foto e a conferencia seguinte o ve.
+            # Tiradas depois, esses jogos so entravam quando outra pasta mudava.
+            before = self.folder_stamps()
             try:
                 setup("--romlists", timeout=900)
                 systems = parse_systems(save_cache("frontend-systems", setup("--systems")))
@@ -911,7 +916,8 @@ class Library:
                     self.epoch += 1
                     self.generation += 1
                 self.subs = self.sub_folders()
-                self.stamps = self.folder_stamps()
+                # (uma pasta que so apareceu agora: a data de agora)
+                self.stamps = {k: before.get(k, v) for k, v in self.folder_stamps().items()}
             finally:
                 self.refreshing = False
                 if done:
