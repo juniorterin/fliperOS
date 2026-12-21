@@ -186,3 +186,4 @@
 183	8bdbf9605194eb835bf2060e5480b335a76aac3a	83d08772c96b3b79d1ac869acea2adf0ff6d80f3d6451f69644a3a97e1ef421e	no	Each Sega console with its own name in the frontend
 184	896e910ce78348671455aca27336ef64cf2673dc	1503495b9bffa2eda66f76f008235b875c691968465c314849284e94ae601ed6	no	FliperOS 0.37: a first boot wizard, a full game filter and one scraper
 185	8709c4762e57670de45bee15c06b7f5cb10e1e0f	c80ac0e5f396152bff33bd2ea74970ab38b75f5d62a16e66d4313639cc132e15	no	No black band in RetroArch games after a resolution change
+186	ed1545c1cf4cf6062a8d5b0828d4c76943162151	316df97a842273ba6241fafdf7424dbea0d6c6177485a8e0df2405514e4c204c	no	Copied games show up in the frontend; web panel on IPv6
