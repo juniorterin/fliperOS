@@ -2934,16 +2934,53 @@ class NetworkTests(Base):
         self.env.stub("lsusb", "echo 'Bus 001 Device 003: ID 0bda:8179 Realtek Semiconductor Corp. "
                                "RTL8188EUS 802.11n Wireless Network Adapter'; "
                                "echo 'Bus 001 Device 002: ID 046d:c52b Logitech, Inc. Unifying Receiver'")
-        self.env.stub("rfkill", "echo '0: phy0: Wireless LAN'; echo '	Soft blocked: yes'")
-        self.assertEqual(self.env.out("net_hardware").splitlines(), [
+        # O rfkill pelo /sys: o comando rfkill nao vem no sistema instalado.
+        rfkill = self.env.dir / "rfkill"
+        for name, kind, soft in (("rfkill0", "bluetooth", "1"), ("rfkill1", "wlan", "1")):
+            (rfkill / name).mkdir(parents=True)
+            for f, v in (("type", kind), ("soft", soft), ("hard", "0")):
+                (rfkill / name / f).write_text(v + "\n")
+        env = {"FLIPEROS_RFKILL": str(rfkill)}
+        self.assertEqual(self.env.out("net_hardware", env).splitlines(), [
             "PCI: Intel Corporation Wi-Fi 6 AX200 (rev 1a)",
             "USB: Realtek Semiconductor Corp. RTL8188EUS 802.11n Wireless Network Adapter",
             "Wi-Fi is switched off (rfkill): check the Wi-Fi key or the BIOS."])
+        (rfkill / "rfkill1" / "soft").write_text("0\n")
+        (rfkill / "rfkill1" / "hard").write_text("1\n")
+        self.assertEqual(self.env.run("net_wifi_blocked", env).returncode, 0)
+        (rfkill / "rfkill1" / "hard").write_text("0\n")
         self.env.stub("lspci", "true")
         self.env.stub("lsusb", "true")
-        self.env.stub("rfkill", "true")
-        self.assertEqual(self.env.out("net_hardware").splitlines(),
+        self.assertEqual(self.env.out("net_hardware", env).splitlines(),
                          ["No network adapter besides Ethernet was found."])
+        self.assertNotIn("rfkill list", (SETUP / "lib/network.sh").read_text())
+
+    def test_hidden_network_connects_through_a_profile(self):
+        # No gabinete (NetworkManager do 24.04): "device wifi connect X hidden
+        # yes" deu "No network with SSID 'X' found"; o perfil com hidden=yes
+        # conectou.
+        log = self.env.dir / "nm.log"
+        self.env.stub("nmcli", 'echo "nmcli $*" >> %s; '
+                               '[ "$3 $4" = "connection up" ] && exit ${UP_RC:-0}; exit 0' % log)
+        self.assertEqual(self.env.run("net_connect wlan0 'Casa 2' segredo1 1").returncode, 0)
+        self.assertEqual(log.read_text().splitlines(), [
+            "nmcli connection delete id Casa 2",
+            "nmcli connection add type wifi con-name Casa 2 ifname wlan0 ssid Casa 2 "
+            "802-11-wireless.hidden yes wifi-sec.key-mgmt wpa-psk wifi-sec.psk segredo1",
+            "nmcli --wait 45 connection up id Casa 2 ifname wlan0"])
+        # Senha errada: o perfil sai, para nao tentar a cada boot.
+        log.write_text("")
+        self.assertEqual(self.env.run("net_connect wlan0 Casa errada 1", {"UP_RC": "4"}).returncode, 1)
+        self.assertEqual(log.read_text().splitlines()[-1], "nmcli connection delete id Casa")
+        # Aberta: sem wifi-sec.
+        log.write_text("")
+        self.env.run("net_connect wlan0 Casa '' 1")
+        self.assertNotIn("wifi-sec", log.read_text())
+        # A rede visivel segue o "device wifi connect".
+        log.write_text("")
+        self.env.run("net_connect wlan0 Casa segredo1 0")
+        self.assertEqual(log.read_text().splitlines(),
+                         ["nmcli --wait 45 device wifi connect Casa ifname wlan0 password segredo1"])
 
     def test_browse_shows_a_disk_once_not_its_uuid_shortcut(self):
         media = self.env.dir / "media"

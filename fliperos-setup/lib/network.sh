@@ -30,10 +30,21 @@ net_hardware() {
     echo "This adapter shows up as a driver CD-ROM: unplug it and plug it in again."
   fi
   ((found)) || echo "No network adapter besides Ethernet was found."
-  if rfkill list wifi 2> /dev/null | grep -q 'blocked: yes'; then
+  if net_wifi_blocked; then
     echo "Wi-Fi is switched off (rfkill): check the Wi-Fi key or the BIOS."
   fi
   return 0
+}
+
+# net_wifi_blocked: alguma placa Wi-Fi desligada pelo rfkill (tecla, botao ou
+# BIOS)? Lido do /sys: o comando rfkill nao vem no sistema instalado.
+net_wifi_blocked() {
+  local dir
+  for dir in "${FLIPEROS_RFKILL:-/sys/class/rfkill}"/rfkill*; do
+    [[ $(cat "$dir/type" 2> /dev/null) == wlan ]] || continue
+    [[ $(cat "$dir/soft" 2> /dev/null) == 1 || $(cat "$dir/hard" 2> /dev/null) == 1 ]] && return 0
+  done
+  return 1
 }
 
 # net_parse_scan le a saida de "nmcli -t -f SSID,SIGNAL,SECURITY" e imprime
@@ -67,11 +78,25 @@ net_scan() {
 # net_connect PLACA SSID SENHA OCULTA conecta; OCULTA=1 para SSID escondido.
 net_connect() {
   local dev=$1 ssid=$2 pass=$3 hidden=${4:-0} args
-  args=(device wifi connect "$ssid" ifname "$dev")
-  [[ -n $pass ]] && args+=(password "$pass")
-  ((hidden)) && args+=(hidden yes)
   log_info "rede: conectando '$ssid' em $dev (oculta=$hidden)"
-  nmcli --wait 45 "${args[@]}" >> "$FLIPEROS_LOG" 2>&1
+  if ! ((hidden)); then
+    args=(device wifi connect "$ssid" ifname "$dev")
+    [[ -n $pass ]] && args+=(password "$pass")
+    nmcli --wait 45 "${args[@]}" >> "$FLIPEROS_LOG" 2>&1
+    return
+  fi
+  # Rede oculta: o "device wifi connect ... hidden yes" procura o SSID na
+  # lista da busca, onde uma rede oculta nao aparece ("No network with SSID
+  # found"). Um perfil com hidden=yes faz a placa chamar a rede pelo nome.
+  # O perfil com o mesmo nome e trocado; o que nao conecta (senha errada)
+  # sai, para nao ficar tentando a cada boot.
+  nmcli connection delete id "$ssid" >> "$FLIPEROS_LOG" 2>&1
+  args=(connection add type wifi con-name "$ssid" ifname "$dev" ssid "$ssid" 802-11-wireless.hidden yes)
+  [[ -n $pass ]] && args+=(wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$pass")
+  nmcli "${args[@]}" >> "$FLIPEROS_LOG" 2>&1 || return 1
+  nmcli --wait 45 connection up id "$ssid" ifname "$dev" >> "$FLIPEROS_LOG" 2>&1 && return 0
+  nmcli connection delete id "$ssid" >> "$FLIPEROS_LOG" 2>&1
+  return 1
 }
 
 # net_ips imprime os IPv4 das interfaces ligadas, separados por espaco (o
