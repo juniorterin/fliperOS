@@ -163,6 +163,14 @@ sed -i -E 's/^(fliperos-odin|odin)( +)320x240@60      640x480@60$/\1\2640x480@60
 # no tubo e 768x576 (4:3 de pixel quadrado) a 31 kHz. So muda a linha de fabrica.
 sed -i -E 's/^(fliperos-copperline|copperline|fliperos-amiberry|amiberry)( +)640x288@50      640x576@50$/\1\2640x288@49.920410 768x576@50/' \
   "$root/etc/fliperos/emulator-modes.conf"
+# O Neo Geo Launcher no tubo era 320x224@60 nos jogos e 640x480 (entrelacado) na
+# biblioteca, onde um jogo aberto nela tambem ficava: agora os dois no modo da placa
+# MVS, 320x224 a 59,1856 Hz. So muda a linha de fabrica.
+sed -i -E -e 's/^fliperos-neogeo-launcher 320x224@60 640x480@60$/fliperos-neogeo-launcher 320x224@59.1856 640x480@60/' \
+  -e 's/^neogeo-launcher     320x224@60      640x480@60$/neogeo-launcher     320x224@59.1856 640x480@60/' \
+  -e 's/^fliperos-neogeo-launcher:library 640x480@60 640x480@60$/fliperos-neogeo-launcher:library 320x224@59.1856 640x480@60/' \
+  -e 's/^neogeo-launcher:library 640x480@60  640x480@60$/neogeo-launcher:library 320x224@59.1856 640x480@60/' \
+  "$root/etc/fliperos/emulator-modes.conf"
 # Uma tabela de antes de um programa (o Fightcade, o SM2-Emu, o DuckStation)
 # ganha a linha dele, a do config/: sem ela o fliperos-x11-run o abriria em
 # 320x240. A linha que ja existe, mudada pela pessoa ou nao, fica.

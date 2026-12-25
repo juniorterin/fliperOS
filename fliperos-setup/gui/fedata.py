@@ -1152,6 +1152,29 @@ def pack_art(library, game, kinds, zipped_only=False):
     return got
 
 
+# O fallback do arcade (scrape): os repositorios do libretro-thumbnails com os
+# nomes do MAME, na ordem. O do FBNeo nao tem logos.
+ARCADE_THUMBS = ("MAME", "FBNeo - Arcade Games")
+
+
+def arcade_thumbnails(game):
+    """As imagens do libretro-thumbnails de um jogo de arcade (capa, tela, logo),
+    pelo nome dele no MAME, como o RetroArch as procura."""
+    from urllib.parse import quote
+    title = (game.get("Title") or "").strip()
+    if not title or title == game.get("Name"):
+        return []
+    name = quote(re.sub(r'[&*/:`<>?\\|"]', "_", title))
+    out = []
+    for repo in ARCADE_THUMBS:
+        base = "%s/libretro-thumbnails/%s/master" % (web.THUMBS_URL, quote(repo.replace(" ", "_")))
+        folders = [("boxart", "Named_Boxarts"), ("snap", "Named_Snaps")]
+        if repo == "MAME":
+            folders.append(("logo", "Named_Logos"))
+        out += [{"kind": kind, "url": "%s/%s/%s.png" % (base, folder, name)} for kind, folder in folders]
+    return out
+
+
 def missing_art(library, game):
     """As midias que o jogo ainda nao tem (das que o scrape traz)."""
     out = [kind for kind in ("snap", "box", "marquee", "logo") if not library.media(game, kind)]
@@ -1210,6 +1233,17 @@ def scrape(library, game, lang="en", only_missing=False, bulk=False):
                    for n in names for url in ADB_DECALS):
                 got += 1
         got += 1 if info else 0
+        # O que o Arcade Database nao deu (fora do ar, sem rede naquela hora, sem a
+        # imagem): a tela, a capa e o logo do libretro-thumbnails do MAME, pelo nome
+        # do jogo no MAME (o Title da lista: "Metal Slug 3 (NGM-2560)").
+        missing = missing_art(library, game)
+        for item in arcade_thumbnails(game):
+            kind = {"boxart": "box", "snap": "snap", "logo": "logo"}.get(item["kind"])
+            if kind in missing and (want is None or kind in want):
+                target = os.path.join(home, "media", kind, system["key"], game["Name"] + ".png")
+                if download(item["url"], target):
+                    got += 1
+                    missing.remove(kind)
     else:
         for item in web.thumbnails(system, game):
             kind = {"boxart": "box", "snap": "snap"}.get(item["kind"])

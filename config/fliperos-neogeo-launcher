@@ -209,11 +209,44 @@ auto_update() {
   setsid "$self" update --quiet < /dev/null > /dev/null 2>&1 &
 }
 
+# video_sync INI: o FRAME RATE e o sistema (MVS ou AES) pelo modo da tela, o
+# FLIPEROS_RES_HZ do fliperos-x11-run. No tubo de 15 kHz o modo ja e o da placa
+# (320x224 a 59,1856 Hz, o MVS: 12 MHz / 264 linhas / 768 ciclos): o ORIGINAL anda
+# no relogio do jogo, que e o da tela, com o vsync ligado, sem quadro repetido nem
+# tearing, e o jogo no modo arcade (MVS) anda nesse ritmo. O 60 HZ (VSYNC) nao serve
+# ali: ele segura o jogo no refresh que o SDL da, um numero inteiro (59), e perde um
+# quadro a cada 5 s. Num disco do Neo Geo CD aberto direto, o modo e o do console
+# (59,5998 Hz) e tambem vai o ORIGINAL. Em qualquer outro modo (60 Hz no LCD e no
+# 31 kHz), o 60 HZ (VSYNC). O que a pessoa mudar no menu dele fica: o .fliperos-video
+# guarda o que foi gravado aqui, e uma linha diferente dele ja nao e trocada.
+video_sync() {
+  local ini=$1 side=$1.fliperos-video hz kind pair key want have last
+  local -a pairs
+  hz=${FLIPEROS_RES_HZ:-}
+  [[ $hz =~ ^[0-9]+(\.[0-9]+)?$ ]] || return 0
+  kind=$(awk -v h="$hz" 'BEGIN { print (h > 59.13 && h < 59.24) ? "mvs" : (h > 59.55 && h < 59.65) ? "home" : "other" }')
+  case $kind in
+    mvs) pairs=(frame_rate=0 mvs=1) ;;
+    home) pairs=(frame_rate=0) ;;
+    *) pairs=(frame_rate=1) ;;
+  esac
+  for pair in "${pairs[@]}"; do
+    key=${pair%%=*} want=${pair#*=}
+    have=$(sed -n "s/^$key=//p" "$ini" 2> /dev/null | tail -n 1)
+    last=$(sed -n "s/^$key=//p" "$side" 2> /dev/null | tail -n 1)
+    [[ -n $last && $have != "$last" ]] && continue
+    if [[ $have != "$want" ]]; then
+      sed -i "/^$key=/d" "$ini" && printf '%s\n' "$pair" >> "$ini"
+    fi
+    { sed "/^$key=/d" "$side" 2> /dev/null; printf '%s\n' "$pair"; } > "$side.tmp" && mv -f "$side.tmp" "$side"
+  done
+}
+
 # setup_ini: a pasta de jogos do FliperOS na biblioteca (a cada abertura) e, so na
 # primeira vez, tela cheia e a imagem esticada no modo: o modo do CRT ja e 4:3 na tela
-# (um 640x240 manteria 4:3 em metade da largura), e o ritmo em 60 HZ (VSYNC): o padrao
-# dele, ORIGINAL (VRR), anda a 59,19 Hz sem esperar o vsync e, num modo de 60 Hz sem VRR
-# (o CRT, quase todo LCD), pula quadros e engasga o som.
+# (um 640x240 manteria 4:3 em metade da largura), e o ritmo em 60 HZ (VSYNC): o
+# ORIGINAL, num modo de 60 Hz (quase todo LCD), repete quadros e engasga o som. A cada
+# abertura o video_sync o ajusta ao modo da tela.
 setup_ini() {
   local ini=$config/launcher.ini
   mkdir -p "$config" "$roms" 2> /dev/null || true
@@ -222,6 +255,7 @@ setup_ini() {
   elif ! grep -qxF "rom_dir=$roms" "$ini"; then
     printf 'rom_dir=%s\n' "$roms" >> "$ini"
   fi
+  video_sync "$ini"
   # Os botoes do Setup > Joysticks > Button mapping e do Buttons layout de 4
   # botoes (o A B C D do jogo nas posicoes do painel, como no MAME). Uma linha
   # mudada no menu Controls dele fica.

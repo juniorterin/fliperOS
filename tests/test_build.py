@@ -3920,6 +3920,40 @@ class NeoGeoLauncherTests(unittest.TestCase):
             # Uma extracao so por versao do AppImage.
             self.assertEqual(len(list((tmp / 'data/fliperos-neogeo-launcher/run').iterdir())), 1)
 
+    def test_the_frame_rate_follows_the_screens_mode(self):
+        # Medido no gabinete (2026-12-25, mslug3, NGL_PACE_LOG): no modo da placa MVS (59,1856 Hz) o ORIGINAL anda a
+        # 59,14-59,19 fps com o vsync; o 60 HZ (VSYNC) fica nos 59 do refresh inteiro do SDL e perde um quadro a cada
+        # 5 s. Num modo de 60 Hz, o 60 HZ (VSYNC). O que a pessoa muda no menu dele fica.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.seed(tmp, '0.21')
+            game = str(tmp / 'home/roms/neogeolauncher/mslug3.zip')
+            ini = tmp / 'config/neogeo-launcher/launcher.ini'
+
+            def lines():
+                return [l for l in ini.read_text().splitlines() if l.split('=')[0] in ('frame_rate', 'mvs')]
+
+            self.assertEqual(self.run_ngl(tmp, game, FLIPEROS_RES_HZ='59.1856').returncode, 0)
+            self.assertEqual(lines(), ['frame_rate=0', 'mvs=1'])
+            # Um disco do Neo Geo CD no modo do console: o ORIGINAL tambem; o sistema dos cartuchos nao muda.
+            self.run_ngl(tmp, game, FLIPEROS_RES_HZ='59.5998')
+            self.assertEqual(lines(), ['frame_rate=0', 'mvs=1'])
+            self.run_ngl(tmp, game, FLIPEROS_RES_HZ='60')
+            self.assertEqual(lines(), ['mvs=1', 'frame_rate=1'])
+            # O launcher grava o arquivo inteiro de novo (as mesmas linhas): segue no ajuste.
+            ini.write_text('# Neo Geo Launcher settings\nframe_rate=1\nmvs=1\nfree_play=1\n')
+            self.run_ngl(tmp, game, FLIPEROS_RES_HZ='59.1856')
+            self.assertEqual(lines(), ['mvs=1', 'frame_rate=0'])
+            # A pessoa escolheu 60 HZ (VSYNC) e AES no menu dele: fica, no tubo e fora dele.
+            ini.write_text(ini.read_text().replace('frame_rate=0', 'frame_rate=1').replace('mvs=1', 'mvs=0'))
+            for hz in ('59.1856', '60'):
+                self.run_ngl(tmp, game, FLIPEROS_RES_HZ=hz)
+                self.assertEqual(lines(), ['mvs=0', 'frame_rate=1'])
+            # Fora do fliperos-x11-run (sem o modo), nada muda.
+            ini.write_text('frame_rate=2\n')
+            self.run_ngl(tmp, game)
+            self.assertEqual(lines(), ['frame_rate=2'])
+
     def test_a_newer_package_replaces_the_copy_but_an_older_one_does_not(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -4223,7 +4257,9 @@ class NeoGeoLauncherTests(unittest.TestCase):
         self.assertIn('"neogeo-launcher": "neogeo-launcher"', frontend)
         modes = (ROOT / 'config/fliperos-emulator-modes.conf').read_text()
         for name in ('fliperos-neogeo-launcher', 'neogeo-launcher'):
-            self.assertRegex(modes, r'(?m)^%s +320x224@60 +640x480@60$' % name)
+            # No tubo, o modo da placa MVS nos jogos e na biblioteca (um jogo aberto nela fica no modo dela).
+            self.assertRegex(modes, r'(?m)^%s +320x224@59\.1856 +640x480@60$' % name)
+            self.assertRegex(modes, r'(?m)^%s:library +320x224@59\.1856 +640x480@60$' % name)
         self.assertIn('| fliperos-neogeo-launcher | neogeo-launcher |', (ROOT / 'config/fliperos-x11-run').read_text())
         self.assertIn('neogeolauncher) label="Neo Geo Launcher" run=("$x11" fliperos-neogeo-launcher',
                       (ROOT / 'config/fliperos-launch').read_text())
@@ -9576,6 +9612,65 @@ class FrontendDataTests(unittest.TestCase):
             got.clear()
             fd.scrape(Lib(), game)
             self.assertEqual(len(got), 5)
+        finally:
+            fd.download = old
+            os.environ.pop('FLIPEROS_HOME', None)
+
+    def test_arcade_art_falls_back_to_libretro_thumbnails_by_the_mame_title(self):
+        # Um usuario, 2026-12-25: o mslug3 do Neo Geo Launcher "nao achou midia" (NOTHING FOUND). Com o Arcade
+        # Database fora do ar ou sem rede naquela hora, nenhuma imagem vinha. Agora a tela, a capa e o logo que
+        # faltam vem do libretro-thumbnails do MAME (o do FBNeo, sem logos, depois), pelo nome do jogo no MAME.
+        fd = self.fd
+        have = set()
+
+        class Info:
+            cache = {}
+
+            def path(self, *a):
+                return None
+
+            def arcade(self, *a):
+                raise OSError('no route to adb.arcadeitalia.net')
+
+        class Lib:
+            info = Info()
+
+            def media(self, game, kind):
+                return '/m/' + kind if kind in have else None
+
+            def video(self, game):
+                return None
+
+        game = {'Name': 'mslug3', 'Title': 'Metal Slug 3 (NGM-2560)',
+                '_system': {'key': 'neogeolauncher', 'arcade': True}}
+        urls = []
+        old = fd.download
+        try:
+            os.environ['FLIPEROS_HOME'] = '/nonexistent'
+            fd.PACKS_FILE = '/nonexistent'
+
+            def download(url, path):
+                urls.append((url.split('/master/')[0].rsplit('/', 1)[1], url.split('/master/')[1], path))
+                return '/MAME/' in url
+
+            fd.download = download
+            self.assertEqual(fd.scrape(Lib(), game, only_missing=True), 3)
+            name = 'Metal%20Slug%203%20%28NGM-2560%29.png'
+            self.assertEqual(urls, [('MAME', 'Named_Boxarts/' + name, '/nonexistent/media/box/neogeolauncher/mslug3.png'),
+                                    ('MAME', 'Named_Snaps/' + name, '/nonexistent/media/snap/neogeolauncher/mslug3.png'),
+                                    ('MAME', 'Named_Logos/' + name, '/nonexistent/media/logo/neogeolauncher/mslug3.png')])
+            # O que o MAME nao tem (a capa aqui) vem do FBNeo; o nome com caracteres que o libretro troca por _.
+            urls.clear()
+            fd.download = lambda url, path: urls.append(url) or 'FBNeo' in url and 'Named_Boxarts' in url
+            game['Title'] = "Puzzle De Pon! R! / Hello: World"
+            self.assertEqual(fd.scrape(Lib(), game, only_missing=True), 1)
+            self.assertIn('Puzzle%20De%20Pon%21%20R%21%20_%20Hello_%20World.png', urls[0])
+            self.assertTrue(any('FBNeo_-_Arcade_Games/master/Named_Boxarts/' in u for u in urls))
+            # Sem o nome do MAME (so o do set), nada a procurar.
+            urls.clear()
+            game['Title'] = 'mslug3'
+            self.assertEqual(fd.scrape(Lib(), game, only_missing=True), 0)
+            self.assertEqual(urls, [])
         finally:
             fd.download = old
             os.environ.pop('FLIPEROS_HOME', None)
@@ -20613,6 +20708,21 @@ class FightcadeTests(unittest.TestCase):
                 table = (root / 'etc/fliperos/emulator-modes.conf').read_text()
                 for name in amiga:
                     self.assertIn('%-19s %s\n' % (name, new), table)
+            # O Neo Geo Launcher de fabrica antigo (320x224@60 nos jogos, 640x480 entrelacado na biblioteca, onde o
+            # jogo aberto nela tambem ficava) passa ao modo da placa MVS nos dois; um mudado pela pessoa fica.
+            old_ngl = ('fliperos-neogeo-launcher 320x224@60 640x480@60\nneogeo-launcher     320x224@60      640x480@60\n'
+                       'fliperos-neogeo-launcher:library 640x480@60 640x480@60\n'
+                       'neogeo-launcher:library 640x480@60  640x480@60\n')
+            for old, new in ((old_ngl, 'fliperos-neogeo-launcher 320x224@59.1856 640x480@60\n'
+                                       'neogeo-launcher     320x224@59.1856 640x480@60\n'
+                                       'fliperos-neogeo-launcher:library 320x224@59.1856 640x480@60\n'
+                                       'neogeo-launcher:library 320x224@59.1856 640x480@60\n'),
+                             ('neogeo-launcher     320x240@60      640x480@60\n',
+                              'neogeo-launcher     320x240@60      640x480@60\n')):
+                (root / 'etc/fliperos/emulator-modes.conf').write_text(old)
+                subprocess.run(['bash', str(ROOT / 'fliperos-rootfs.sh'), str(root)], check=True,
+                               capture_output=True, timeout=120)
+                self.assertTrue((root / 'etc/fliperos/emulator-modes.conf').read_text().startswith(new))
             # O programa em si nao vem na imagem.
             self.assertFalse((root / 'opt/fliperos/fightcade').exists())
             self.assertTrue((root / 'usr/local/share/applications/fliperos-fightcade.desktop').is_file())
@@ -21564,6 +21674,17 @@ class EmulatorModeTests(unittest.TestCase):
         self.assertIn('MODE=640 240 60', out)
         self.assertIn('-C Dolphin.Display.Fullscreen=True -C GFX.Settings.AspectRatio=3', out)
 
+    def test_neo_geo_launcher_opens_in_the_mvs_mode(self):
+        # No tubo, o jogo e a biblioteca no modo da placa MVS (320x224, 59,1856 Hz): um jogo aberto na biblioteca fica
+        # no modo dela, e no 640x480 entrelacado de antes cada quadro virava um campo (a "rasgada" nos jogos que
+        # rolam a tela). Um disco do Neo Geo CD aberto direto, no ritmo do console. A 31 kHz, 640x480.
+        ngl = 'fliperos-neogeo-launcher'
+        self.assertIn('MODE=320 224 59.1856', self.run_x11([ngl, '/r/neogeolauncher/mslug3.zip']).stdout)
+        self.assertIn('MODE=320 224 59.1856', self.run_x11([ngl]).stdout)
+        self.assertIn('MODE=320 224 59.5998', self.run_x11([ngl, '/r/neogeolauncher/Last Blade (Japan).CHD']).stdout)
+        self.assertIn('MODE=640 480 60', self.run_x11([ngl, '/r/neogeolauncher/x.cue'], frequency='31k').stdout)
+        self.assertIn('MODE=640 480 60', self.run_x11([ngl], frequency='31k').stdout)
+
     def test_openbor_pak_opens_in_its_own_mode(self):
         # openbor PAK: o modo do fliperos-openbor-meta (o do pak, pelo monitor);
         # sem pak (o menu) ou sem a resposta, o da tabela.
@@ -21923,8 +22044,9 @@ echo "Switchres: Modeline \"${w}x${h}_60 ${khz}KHz 60.000000Hz\" $clock $w 664 7
 
     def test_a_recomp_launcher_without_a_game_opens_its_library_at_480_lines(self):
         # A biblioteca e uma pagina de desktop: no modo do jogo (224 linhas)
-        # saia enorme e cortada no tubo. Com o jogo, o modo da placa.
-        for prog, game_mode in (('fliperos-cps2recomp', '384 224 59.637'), ('fliperos-neogeo-launcher', '320 224 60')):
+        # saia enorme e cortada no tubo. Com o jogo, o modo da placa. (A do Neo Geo Launcher cabe nas 224
+        # linhas desde a 0.21: test_neo_geo_launcher_opens_in_the_mvs_mode.)
+        for prog, game_mode in (('fliperos-cps2recomp', '384 224 59.637'),):
             for freq in ('15k', '31k'):
                 self.assertIn('MODE=640 480 60', self.run_x11([prog], frequency=freq).stdout, (prog, freq))
             self.assertIn('MODE=' + game_mode, self.run_x11([prog, '/roms/game.zip'], frequency='15k').stdout, prog)

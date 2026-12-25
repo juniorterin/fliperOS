@@ -13,7 +13,7 @@ There is one scraper, and it runs in two ways:
 
 Every source runs one after another, and each one only gets the games the ones before it didn't find:
 
-1. **Arcade:** the information, screenshot, flyer, marquee and logo from the [Arcade Database](https://adb.arcadeitalia.net).
+1. **Arcade:** the information, screenshot, flyer, marquee and logo from the [Arcade Database](https://adb.arcadeitalia.net). When the Arcade Database is down, unreachable at that moment, or lacks a picture, the screenshot, cover and logo come from the MAME set of [libretro-thumbnails](https://github.com/libretro-thumbnails/MAME) (then the FBNeo set) by the game's MAME name ("Metal Slug 3 (NGM-2560)").
 2. **Consoles:** the cover and screenshot from [libretro-thumbnails](https://github.com/libretro-thumbnails) (its GitHub copy: thumbnails.libretro.com went empty in December 2026), by the No-Intro name the game got from its CRC (see [FliperOS frontend](FliperOS-frontend.md)) or else by the file name.
 3. **Logos and videos:** from the art packs by torrent below, only the files of your games.
 4. **The year, maker, genre, players and description still missing:** the sites of Skyscraper, in this order: **ScreenScraper** (every system), **TheGamesDB** (consoles and computers), **MobyGames** and **IGDB** (only with your key, see below) and **OpenRetro** (Amiga and the old computers). An arcade game goes to ScreenScraper only when the Arcade Database answered that it doesn't know it; the console-only sites never get arcade games.

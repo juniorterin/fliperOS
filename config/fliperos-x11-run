@@ -124,6 +124,13 @@ if [[ -z $mode ]]; then
   if [[ $name == duckstation && $column == 2 && $# -gt 1 && $(basename -- "${*: -1}") =~ $pal ]]; then
     mode=640x288@50
   fi
+  # Um disco do Neo Geo CD aberto direto no Neo Geo Launcher: o ritmo do console,
+  # 59,5998 Hz (a linha da tabela e a da placa MVS, 59,1856), com que o launcher anda
+  # no relogio dele (o FRAME RATE do config/fliperos-neogeo-launcher).
+  if [[ $name =~ ^(fliperos-)?neogeo-launcher$ && $column == 2 && $# -gt 1 &&
+    ${2,,} =~ \.(chd|cue)$ && $mode =~ ^320x224@ ]]; then
+    mode=320x224@59.5998
+  fi
   # Um pak do OpenBOR (openbor PAK, os frontends) abre no modo dele: a
   # resolucao do data/video.txt (400x300, 640x480...), que o
   # fliperos-openbor-meta ajusta ao monitor na mesma forma (15 kHz: ate 240
