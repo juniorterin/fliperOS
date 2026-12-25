@@ -162,6 +162,7 @@ screen_custom_pick_crop 1
 screen_custom_pick_developer 1
 screen_custom_pick_mode 1
 screen_custom_pick_runner 1
+screen_custom_pick_screen 1
 screen_custom_pick_year 1
 screen_custom_resolution 1
 screen_debug 1
@@ -307,3 +308,4 @@ screen_video_retest_request 1
 screen_video_setup 1
 screen_whatsnew 1
 screen_wifi 1
+screen_wine_settings 1

@@ -69,6 +69,8 @@ screen_power_warm
 screen_rom_cleaner_close
 screen_terminal
 screen_video_driver
+screen_wine_hint
+screen_wine_value_label
 demo_external
 demo_installed
 demo_mediapacks

@@ -24,6 +24,8 @@ export MAME_INI=$FAKE/etc/mame.ini XORG_CONF=$FAKE/etc/xorg.conf BOOT_DEFAULTS=$
 export SESSIONS_TABLE=$SRC/config/fliperos-sessions.conf SESSION_FILE=$FAKE/etc/session
 export VIDEO_CHECK=$FAKE/bin/fliperos-video-check FLIPEROS_NO_SPEECH=1 PATH=$FAKE/bin:$PATH
 export DISK_INVENTORY_JSON=$FAKE/lsblk.json LIVE_MEDIUM=$FAKE/nomedium SYS_BLOCK=$FAKE/sysblock
+# Os jogos custom: o fliperos-customgame deste repositorio (as configuracoes do Windows leem as opcoes dele).
+export CUSTOM_GAMES_TOOL=$SRC/config/fliperos-customgame
 
 mkdir -p "$DRM_SYSFS/card0-VGA-1" "$DRM_SYSFS/card0-DVI-D-1" "$FAKE/pci/0000:01:00.0/graphics/fb0" \
   "$FAKE/drivers/radeon" "$FLIPEROS_ETC" "$FAKE/bin"

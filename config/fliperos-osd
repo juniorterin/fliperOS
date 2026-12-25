@@ -511,6 +511,36 @@ def visible_area(screen):
     return (x0, y0, x1, y1) if os.path.isdir("/proc/%d" % pid) else None
 
 
+# Windows settings: os rotulos curtos da OSD (a tela tem 320 pixels) e as telas que o jogo pode ver.
+WINE_OSD_NAMES = {"wine_renderer": "Renderer", "wine_version": "Wine version", "wine_sync": "Sync", "wine_fps": "FPS limit",
+                  "wine_winver": "Windows version", "wine_laa": "Large address", "wine_desktop": "Wine desktop"}
+WINE_OSD_LABELS = {"auto": "Auto", "vulkan": "Vulkan", "opengl": "OpenGL", "0": "No limit", "11": "Win 11", "10": "Win 10",
+                   "7": "Win 7", "xp": "Win XP"}
+WINE_OSD_SCREENS = ("640x480", "800x600", "1024x768", "1280x720", "1280x960", "1920x1080")
+
+
+def wine_options(cfg):
+    """fliperos-customgame wine-options --cfg CFG (as opcoes, as gerais, as do jogo), ou None."""
+    if not cfg:
+        return None
+    try:
+        out = subprocess.run([os.path.join(BIN, "fliperos-customgame"), "wine-options", "--cfg", cfg], capture_output=True,
+                             text=True, timeout=60, stdin=subprocess.DEVNULL)
+        return json.loads(out.stdout) if out.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def restart_custom_game(screen):
+    """Pede ao jogo custom da tela que feche e abra de novo (fliperos-customgame restart)."""
+    try:
+        subprocess.run([os.path.join(BIN, "fliperos-customgame"), "restart", "--runtime",
+                        os.path.join(RUN_USER, str(screen.get("uid", "")))], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def cfg_value(path, key):
     """O valor de key num .cfg de chave=valor ("" sem a chave ou sem o arquivo)."""
     try:
@@ -1335,7 +1365,7 @@ class Menu:
         return {"main": "FliperOS", "config": "VIDEO CONFIGURATION", "colour": "COLOUR", "geometry": "GEOMETRY",
                 "controller": "CONTROLLER", "guncon": "GUNCON 2", "scanlines": "SCANLINES", "shader": "SCREEN FILTER", "keys": "KEYBOARD",
                 "capture": "MEDIA CAPTURE", "marquee": "MARQUEE", "marqueeimages": "MARQUEE IMAGES",
-                "marqueescore": "SCOREBOARD"}.get(name, "")
+                "marqueescore": "SCOREBOARD", "wine": "WINDOWS SETTINGS"}.get(name, "")
 
     def rows_of(self, name):
         return getattr(self, "rows_" + name)()
@@ -1455,6 +1485,9 @@ class Menu:
             # O Setup > Marquee inteiro: o nome do jogo, a abertura, as imagens e
             # (num jogo com placar) o placar e o first to.
             items.append(("Marquee", ("marquee", "PINK"), self.open_marquee))
+        if self.wine_game():
+            # As configuracoes avancadas do jogo do Windows (PortProton, Wine, Staging) e o Restart game.
+            items.append(("Windows settings", ("winflag", "CYAN"), self.open_wine))
         if is_game(self.screen):
             # A foto e o video do jogo para o frontend; achar o jogo na lista
             # leva um instante (o Setup), por isso o Enter e lento.
@@ -1465,9 +1498,9 @@ class Menu:
         if is_game(self.screen):
             items.append(("Quit", ("quit", "ORANGE"), lambda: self.leave("quit")))
         for label, icon, action in items:
-            row = Row("page" if label in ("Media capture", "Controller configuration", "Marquee") else "action", label,
-                      action=action,
-                      slow=label in ("Media capture", "Marquee"))
+            row = Row("page" if label in ("Media capture", "Controller configuration", "Marquee", "Windows settings") else "action",
+                      label, action=action,
+                      slow=label in ("Media capture", "Marquee", "Windows settings"))
             row.icon = icon
             rows.append(row)
         return rows
@@ -1958,6 +1991,101 @@ class Menu:
         row = self.find_row("Interlaced filter")
         before = row.previous if row else None
         self.store("level." + program, value, before)
+
+    # ── Windows settings (os jogos custom do Windows) ──
+    # As configuracoes avancadas do jogo (as WINE_OPTIONS do fliperos-customgame, so as de escolher: as de
+    # texto ficam no painel web), a tela que o jogo ve (o /LxA do mode=) e o Restart game. Cada mudanca vai
+    # direto para o cfg do jogo; "Default" tira a chave (o jogo segue a geral). Valem quando o jogo abre:
+    # o Restart game fecha e abre de novo (fliperos-customgame restart; o fliperos-x11-run reabre o X).
+    def wine_game(self):
+        """O .cfg do jogo do Windows aberto (um jogo custom com platform=windows), ou None."""
+        path = self.cfg_path()
+        return path if path and cfg_value(path, "platform") == "windows" else None
+
+    def open_wine(self):
+        self.wine = wine_options(self.wine_game())
+        if not self.wine:
+            self.status = "NOT AVAILABLE"
+            self.dirty = True
+            return
+        self.open_page("wine")
+
+    def rows_wine(self):
+        data = self.wine or {}
+        path = self.wine_game()
+        current = data.get("game", {})
+        general = data.get("global", {})
+        rows = []
+        for opt in data.get("options", []):
+            key, kind = opt["key"], opt["kind"]
+            if kind not in ("choice", "version", "fps"):
+                continue
+            # A versao do Wine so existe no PortProton.
+            if kind == "version" and data.get("runner") not in ("", "portproton"):
+                continue
+            if kind == "version":
+                names = {v["value"]: v["label"] for v in data.get("versions", [])}
+            else:
+                names = {c["value"]: WINE_OSD_LABELS.get(c["value"], c["label"]) for c in opt.get("choices", [])}
+            now = current.get(key, "")
+            if now and now not in names:
+                names[now] = now
+            base = general.get(key) or opt.get("neutral", "")
+            default = "Default (%s)" % (names.get(base, base) if base else "Auto")
+            row = Row("choice", WINE_OSD_NAMES.get(key, opt["label"]), now, options=[("", default)] + list(names.items()),
+                      change=lambda value, key=key: self.set_wine(key, value))
+            rows.append(row)
+        mode = cfg_value(path, "mode")
+        base, _, screen = mode.partition("/")
+        # Custom: a largura e a altura que a pessoa quiser, cada uma na linha dela (de 8 em 8).
+        custom = bool(screen) and screen not in WINE_OSD_SCREENS
+        rows.append(Row("choice", "Game screen", "custom" if custom else screen,
+                        options=[("", "Mode (%s)" % (base.split("@")[0] or "?"))] + [(s, s) for s in WINE_OSD_SCREENS]
+                        + [("custom", "Custom")], change=self.set_game_screen))
+        if custom:
+            w, _, h = screen.partition("x")
+            rows.append(Row("number", "Screen width", int(w), 320, 3840, 8, change=lambda v: self.set_custom_screen(v, None)))
+            rows.append(Row("number", "Screen height", int(h), 240, 2160, 8, change=lambda v: self.set_custom_screen(None, v)))
+        row = Row("action", "Restart game", action=self.restart_game)
+        row.icon = ("restart", "ORANGE")
+        rows.append(row)
+        rows.append(Row("action", "Back", action=self.back))
+        return rows
+
+    def set_wine(self, key, value):
+        if not set_cfg_value(self.wine_game(), key, value):
+            self.status = "NOT SAVED"
+            return
+        self.status = "RESTART GAME TO APPLY"
+
+    def set_game_screen(self, value):
+        path = self.wine_game()
+        base, _, now = cfg_value(path, "mode").partition("/")
+        if value == "custom":
+            # Comeca da tela de agora (ou de 1600x1200, fora da lista), e as linhas de largura e altura aparecem.
+            value = now or "1600x1200"
+            if value in WINE_OSD_SCREENS:
+                value = "1600x1200"
+        if not base or not set_cfg_value(path, "mode", base + ("/" + value if value else "")):
+            self.status = "NOT SAVED"
+            return
+        self.status = "RESTART GAME TO APPLY"
+        # A pagina de novo (as linhas do Custom entram ou saem), no mesmo lugar.
+        if self.stack and self.page["name"] == "wine":
+            self.page["rows"] = self.rows_wine()
+        self.dirty = True
+
+    def set_custom_screen(self, width, height):
+        """A largura ou a altura do Custom (a outra fica)."""
+        now = cfg_value(self.wine_game(), "mode").partition("/")[2]
+        w, _, h = now.partition("x")
+        if not (w.isdigit() and h.isdigit()):
+            w, h = "1600", "1200"
+        self.set_game_screen("%sx%s" % (width or w, height or h))
+
+    def restart_game(self):
+        """A OSD fecha e o servico pede ao jogo que reabra (Service, after "restart")."""
+        self.leave("restart")
 
     # ── 16:9 crop (os jogos custom) ──
     def cfg_path(self):
@@ -2691,6 +2819,7 @@ class Painter:
     ICONS = {
         "back": ("...#....", "..##....", ".#######", "########", ".#######", "..##....", "...#....", "........"),
         "close": ("##....##", ".##..##.", "..####..", "...##...", "..####..", ".##..##.", "##....##", "........"),
+        "restart": ("..###.#.", ".#...##.", "#...###.", "#.......", "#......#", "#......#", ".#....#.", "..####.."),
         "radar": ("..####..", ".#....#.", "#..##..#", "#.#..#.#", "#.#.##.#", "#..##..#", ".#....#.", "..####.."),
         "save": (".......#", "......##", ".....##.", "#...##..", "##.##...", ".###....", "..#.....", "........"),
         # As tres linhas de um menu (Emulator menu) e o simbolo de ligar (Quit).
@@ -2705,6 +2834,9 @@ class Painter:
         "marquee": ("........", "########", "#.#.#.##", "##.#.#.#", "#.#.#.##", "########", "...##...", "..####.."),
         # Uma engrenagem (Configuration).
         "gear": ("...##...", "#.####.#", ".######.", "###..###", "###..###", ".######.", "#.####.#", "...##..."),
+        # A bandeira de quatro cores ondulando (Windows settings): uma letra e a cor dela (theme.ICON_COLORS), fora do
+        # item escolhido, apagada como os outros.
+        "winflag": ("RRR.....", "RRR.GGG.", "RRR.GGG.", "....GGG.", "BBB.....", "BBB.YYY.", "BBB.YYY.", "....YYY."),
     }
     # O icone e a cor (do tema) de cada botao.
     BUTTON_ICONS = {"save": ("save", "GREEN"), "close": ("close", "RED"), "back": ("back", "PINK"),
@@ -2720,10 +2852,14 @@ class Painter:
             surface.fill(color + (255,), (x + px, y + py, 1, 1))
 
     def icon(self, surface, name, x, y, color):
+        """O icone em color ("#"); uma letra e uma cor propria (theme.ICON_COLORS), menos no apagado (COMMENT)."""
+        own = getattr(self.theme, "ICON_COLORS", {}) if color != getattr(self.theme, "COMMENT", None) else {}
         for j, line in enumerate(self.ICONS[name]):
             for i, c in enumerate(line):
                 if c == "#":
                     surface.fill(color, (x + i, y + j, 1, 1))
+                elif c != ".":
+                    surface.fill(own.get(c, color), (x + i, y + j, 1, 1))
 
     def edge_band(self, surface, percent):
         """A edge band da GunCon 2 na tela: perder a luz dentro dessas faixas
@@ -3349,6 +3485,8 @@ class Service:
             self.press_emulator_key(menu.emulator_key)
         elif menu.after == "quit":
             self.quit_game(screen)
+        elif menu.after == "restart":
+            restart_custom_game(screen)
         elif menu.after in ("snap", "video") and menu.capture_target:
             self.start_capture(screen, menu.capture_target, menu.after)
 
@@ -3548,6 +3686,26 @@ def shot(page, path):
             menu.key({"up": KEY_UP, "down": KEY_DOWN, "left": KEY_LEFT, "right": KEY_RIGHT}[key])
         if page == "keys-capture":
             menu.capture_request = menu.osk_current()
+        canvas = painter.fit(lambda: painter.panel(menu), mode)
+    elif page in ("wine", "wine-main"):
+        # Um jogo custom do Windows (PortProton) com umas configuracoes dele: o menu principal (wine-main) e a pagina
+        # Windows settings. As opcoes vem do fliperos-customgame ao lado (FLIPEROS_OSD_SHOT_MOVES: as setas).
+        import tempfile
+        cfg = os.path.join(tempfile.mkdtemp(prefix="fliperos-osd-shot-"), "Metal Slug X.cfg")
+        with open(cfg, "w", encoding="utf-8") as f:
+            f.write("name=Metal Slug X\nplatform=windows\nexe=mslugx.exe\nmode=640x240@60/%s\n"
+                    "wine_fps=60\nwine_winver=7\n" % os.environ.get("FLIPEROS_OSD_SHOT_SCREEN", "800x600"))
+        menu = Menu({"program": "custom_pc_games_metal_slug_x", "core": "", "fps": 59.9}, mode, Worker())
+        menu.cfg_path = lambda: cfg
+        menu.open_page("main")
+        tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fliperos-customgame")
+        out = subprocess.run(["python3", tool, "wine-options", "--cfg", cfg, "--no-versions"], capture_output=True,
+                             text=True, stdin=subprocess.DEVNULL)
+        menu.wine = json.loads(out.stdout)
+        if page == "wine":
+            menu.open_page("wine")
+        for key in os.environ.get("FLIPEROS_OSD_SHOT_MOVES", "").split():
+            menu.key({"up": KEY_UP, "down": KEY_DOWN, "left": KEY_LEFT, "right": KEY_RIGHT}[key])
         canvas = painter.fit(lambda: painter.panel(menu), mode)
     elif page == "achievement":
         # FLIPEROS_OSD_SHOT_TIME: os segundos da animacao (sem: 2,6, com o

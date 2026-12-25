@@ -38,6 +38,28 @@ CUSTOM_GAMES_WINE_RE='(^|[[:space:]/;&(])wine(64)?([[:space:]]|$)|\.[eE][xX][eE]
 # Windows que so abre em 640x480 (o MUGEN em tela cheia).
 CUSTOM_GAMES_MODES="240p|640x240@60 240p-hack|640x240@60/640x480 480i|640x480@60"
 
+# As chaves das configuracoes avancadas do Windows no cfg (as WINE_OPTIONS do fliperos-customgame).
+CUSTOM_GAMES_WINE_KEYS="wine_renderer wine_version wine_sync wine_fps wine_winver wine_laa wine_desktop wine_dlls wine_args wine_env"
+
+# As telas que o jogo pode ver (o /LxA do modo; customgames_screen_of).
+CUSTOM_GAMES_SCREENS="640x480 800x600 1024x768 1280x720 1280x960 1920x1080"
+
+# customgames_screen_of MODO: a tela que o jogo ve (o LxA depois da /), ou nada.
+customgames_screen_of() {
+  [[ $1 == */* ]] && printf '%s\n' "${1#*/}"
+  return 0
+}
+
+# customgames_wine_opts CFG: as configuracoes do Windows do jogo em "chave=valor|...".
+customgames_wine_opts() {
+  local key value out=""
+  for key in $CUSTOM_GAMES_WINE_KEYS; do
+    value=$(customgames_cfg_field "$1" "$key")
+    [[ -n $value ]] && out+=${out:+|}$key=$value
+  done
+  printf '%s\n' "$out"
+}
+
 # customgames_valid_name TEXTO: serve de nome de grupo ou de entrada (vira
 # nome de pasta ou de arquivo e item de lista).
 customgames_valid_name() {
@@ -1243,6 +1265,7 @@ customgames_describe() {
       "$(customgames_cfg_field "$cfg" developer)" "$([[ -f ${cfg%.cfg}.key ]] && echo 1)" \
       "$([[ $platform == windows && -n $exe && -f $folder/$exe.ppdb ]] && echo 1)" \
       "$([[ $(customgames_cfg_field "$cfg" crop169) == 1 ]] && echo 1)"
+    [[ $platform == windows ]] && customgames_out winecfg "$group" "$name" "$(customgames_wine_opts "$cfg")"
   done < <(customgames_list)
   while IFS= read -r line; do
     IFS='|' read -ra f <<< "$line"
@@ -1305,6 +1328,8 @@ customgames_row_fields() {
   R_PLAYERS=${f[10]:-} R_SNAP=${f[11]:-} R_VIDEO=${f[12]:-} R_TEXT=${f[13]:-} R_TEXT_STRING=${f[14]:-}
   R_WINE=${f[15]:-} R_KEY=${f[16]:-} R_PPDB=${f[17]:-} R_RUNNER=${f[18]:-} R_LOGO=${f[19]:-}
   R_YEAR=${f[20]:-} R_DEVELOPER=${f[21]:-} R_JOYSTICK=${f[22]:-} R_CROP=${f[23]:-} R_ICON=${f[24]:-}
+  # As configuracoes avancadas do Windows do jogo ("chave=valor|...", as WINE_OPTIONS do fliperos-customgame).
+  R_WINE_OPTS=${f[25]:-}
 }
 
 # customgames_row_errors [package]: o que esta errado na linha de R_* (uma
@@ -1371,6 +1396,9 @@ customgames_row_errors() {
     "" | portproton | wine | wine-staging) ;;
     *) echo "runner|The runner is PortProton, Wine or Wine Staging." ;;
   esac
+  if [[ $R_PLATFORM == windows && -n ${R_WINE_OPTS:-} ]]; then
+    customgames_tool wine-check "$R_WINE_OPTS" 2> /dev/null | sed 's/^[^|]*|/wine|/'
+  fi
   return 0
 }
 
@@ -1458,6 +1486,7 @@ customgames_add_row() {
       args=(--group "$R_GROUP" --name "$R_NAME" --platform "$R_PLATFORM" --folder "$R_FOLDER" --mode "$mode")
       if [[ $R_PLATFORM == windows ]]; then args+=(--exe "$R_EXE"); else args+=(--command "$R_COMMAND"); fi
       [[ $R_PLATFORM == windows && -n ${R_RUNNER:-} ]] && args+=(--runner "$R_RUNNER")
+      [[ $R_PLATFORM == windows && -n ${R_WINE_OPTS:-} ]] && args+=(--wine-opts "$R_WINE_OPTS")
       [[ ${R_CROP:-} == 1 ]] && args+=(--crop169)
       # O JOGO.key e o JOGO.ppdb que vieram com a pasta (a estrutura do pacote);
       # com o joystick ja habilitado no jogo, o .key fica vazio.
@@ -1653,7 +1682,8 @@ customgames_bulk() {
 customgames_edit() {
   local pair key value group="" name="" new_group="" new_name="" cmd="" mode="" platform cfg file
   local exe="" runner="" keys="" folder real base crop=""
-  local have_cmd=0 have_mode=0 have_exe=0 have_runner=0 have_crop=0
+  local have_cmd=0 have_mode=0 have_exe=0 have_runner=0 have_crop=0 have_wine=0 wine_opts="" why
+  local -a wine_pairs=()
   local -A info=()
   for pair in "$@"; do
     key=${pair%%=*} value=${pair#*=}
@@ -1667,6 +1697,7 @@ customgames_edit() {
       exe) exe=$value have_exe=1 ;;
       runner) runner=$value have_runner=1 ;;
       crop169) crop=$value have_crop=1 ;;
+      wine_opts) wine_opts=$value have_wine=1 ;;
       keys) keys=$value ;;
       category | controls | buttons | players | year | developer) info[$key]=$value ;;
       *) return 2 ;;
@@ -1696,6 +1727,18 @@ customgames_edit() {
     if [[ $platform != windows ]]; then echo "Only a Windows game has a runner."; return 2; fi
     case $runner in "" | portproton | wine | wine-staging) ;; *) echo "The runner is PortProton, Wine or Wine Staging."; return 2 ;; esac
   fi
+  if ((have_wine)); then
+    # Todas as configuracoes do Windows do jogo de uma vez: as que nao vem saem (o jogo segue a geral).
+    if [[ $platform != windows ]]; then echo "Only a Windows game has Windows settings."; return 2; fi
+    why=$(customgames_tool wine-check "$wine_opts" 2> /dev/null | head -n 1)
+    [[ -z $why ]] || { echo "${why#*|}"; return 2; }
+    local opt key2
+    local -A given=()
+    local -a opts
+    IFS='|' read -r -a opts <<< "$wine_opts"
+    for opt in "${opts[@]}"; do [[ $opt == wine_*=* ]] && given[${opt%%=*}]=${opt#*=}; done
+    for key2 in $CUSTOM_GAMES_WINE_KEYS; do wine_pairs+=("$key2=${given[$key2]:-}"); done
+  fi
   if ((have_cmd)) && [[ $platform == native ]]; then
     customgames_valid_command "$cmd" && [[ $cmd != command=* ]] ||
       { echo "The command cannot be empty or start with \"command=\"."; return 2; }
@@ -1723,6 +1766,7 @@ customgames_edit() {
   else
     ((have_exe)) && { customgames_cfg_set "$cfg" exe "$exe" || return 1; }
     ((have_runner)) && { customgames_cfg_set "$cfg" runner "$runner" || return 1; }
+    if ((have_wine)); then customgames_tool wine-set --cfg "$cfg" "${wine_pairs[@]}" > /dev/null || return 1; fi
     ((have_cmd)) && [[ $platform == native ]] && { customgames_cfg_set "$cfg" command "$cmd" || return 1; }
     if ((have_mode)); then
       customgames_cfg_set "$cfg" mode "$mode" && customgames_entry "$group" "$name" || return 1
@@ -1780,6 +1824,7 @@ customgames_pack_game() {
   [[ $(customgames_cfg_field "$cfg" crop169) == 1 ]] && args+=(--crop169)
   if [[ $platform == windows ]]; then args+=(--exe "$exe"); else args+=(--command "$(customgames_cfg_field "$cfg" command)"); fi
   [[ $platform == windows && -n $(customgames_cfg_field "$cfg" runner) ]] && args+=(--runner "$(customgames_cfg_field "$cfg" runner)")
+  [[ $platform == windows ]] && args+=(--wine-opts "$(customgames_wine_opts "$cfg")")
   for value in category controls buttons players year developer; do
     [[ -n $(customgames_cfg_field "$cfg" "$value") ]] && args+=("--$value" "$(customgames_cfg_field "$cfg" "$value")")
   done
@@ -1849,6 +1894,12 @@ customgames_test() {
   pairs=("format=1" "name=$R_NAME" "platform=$R_PLATFORM" "mode=$mode" "folder=$real")
   [[ ${R_CROP:-} == 1 ]] && pairs+=("crop169=1")
   if [[ $R_PLATFORM == windows ]]; then pairs+=("exe=$R_EXE" "runner=${R_RUNNER:-}"); else pairs+=("command=$R_COMMAND"); fi
+  if [[ $R_PLATFORM == windows && -n ${R_WINE_OPTS:-} ]]; then
+    local opt
+    local -a opts
+    IFS='|' read -r -a opts <<< "$R_WINE_OPTS"
+    for opt in "${opts[@]}"; do [[ $opt == wine_*=* ]] && pairs+=("$opt"); done
+  fi
   customgames_cfg_write "$cfg" "${pairs[@]}" || { echo "could not write $cfg"; return 1; }
   # O .key que veio com a pasta comeca o teste (o menu na tela o mostra). Com o
   # joystick ja habilitado no jogo, o .key do teste e vazio: o menu na tela nao
@@ -1914,6 +1965,7 @@ customgames_create_args() {
   [[ ${R_CROP:-} == 1 ]] && R_PACK+=(--crop169)
   if [[ $R_PLATFORM == windows ]]; then R_PACK+=(--exe "$R_EXE"); else R_PACK+=(--command "$R_COMMAND"); fi
   [[ $R_PLATFORM == windows && -n ${R_RUNNER:-} ]] && R_PACK+=(--runner "$R_RUNNER")
+  [[ $R_PLATFORM == windows && -n ${R_WINE_OPTS:-} ]] && R_PACK+=(--wine-opts "$R_WINE_OPTS")
   for key in CATEGORY:category CONTROLS:controls BUTTONS:buttons PLAYERS:players YEAR:year DEVELOPER:developer SNAP:snap VIDEO:video TEXT:text LOGO:logo \
     ICON:icon KEY:key PPDB:ppdb TEXT_STRING:text-string; do
     var=R_${key%%:*}

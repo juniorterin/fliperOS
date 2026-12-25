@@ -15,6 +15,8 @@ set -euo pipefail
 MODES=${FLIPEROS_MODES:-/etc/fliperos/emulator-modes.conf}
 CONF=${FLIPEROS_CONF:-/etc/fliperos/fliperos.conf}
 
+# Os argumentos como vieram: um jogo custom reiniciado pela OSD abre de novo com eles (no fim).
+orig_args=("$@")
 mode="" app=""
 while [[ ${1:-} == --mode || ${1:-} == --app || ${1:-} == --wine ]]; do
   if [[ $1 == --wine ]]; then
@@ -43,7 +45,10 @@ timeout 30 sudo -n "${FLIPEROS_SETUP_BIN:-/usr/local/bin/fliperos-setup}" --pad-
 # da arvore de processos do jogo. O frontend fecha o jogo matando tudo que
 # esta abaixo dele (o atalho de sair), e um vigia filho morria junto, antes de
 # agir. O PID do jogo vai explicito: o deste script, que o exec mantem.
+# Reabrindo um jogo custom (FLIPEROS_X11_RESTART, no fim): os ajudantes do jogo ja estao rodando, de olho
+# neste mesmo PID (o exec o mantem), e nao sobem outra vez.
 after_game() {
+  [[ -z ${FLIPEROS_X11_RESTART:-} ]] || return 0
   (PIXELCADE_GAME_PID=$$ FLIPEROS_GAME_PID=$$ PADCOLOR_GAME_PID=$$ HAPTIC_GAME_PID=$$ "$@" < /dev/null > /dev/null 2>&1 &)
 }
 # O backup na nuvem (config/fliperos-cloud, painel web): com o automatico
@@ -69,7 +74,7 @@ pixelcade=${FLIPEROS_PIXELCADE:-/opt/fliperos/bin/fliperos-marquee}
 cheevos=${FLIPEROS_CHEEVOS_TOOL:-/opt/fliperos/bin/fliperos-cheevos}
 export FLIPEROS_CHEEVOS_LOG=${FLIPEROS_CHEEVOS_LOG:-${XDG_RUNTIME_DIR:-/tmp}/fliperos-cheevos.log}
 [[ $name != flycast ]] || { : > "$FLIPEROS_CHEEVOS_LOG"; } 2> /dev/null || true
-[[ -x $cheevos ]] && { "$cheevos" watch $$ "$name" < /dev/null > /dev/null 2>&1 & }
+[[ -x $cheevos && -z ${FLIPEROS_X11_RESTART:-} ]] && { "$cheevos" watch $$ "$name" < /dev/null > /dev/null 2>&1 & }
 # As saidas do jogo para placas e LEDs (config/fliperos-outputs; sem o
 # Hook Of The Reaper e o LEDSpicer instalados, nada).
 outputs=${FLIPEROS_OUTPUTS:-/opt/fliperos/bin/fliperos-outputs}
@@ -94,6 +99,16 @@ guns=""
 
 # O --mode da linha de comando (um jogo custom, um programa qualquer): o
 # programa espera uma tela desse tamanho. Os da tabela enchem o modo sozinhos.
+# Um jogo custom ("fliperos-customgame run CFG", o NOME.sh): o modo e a tela que o jogo ve vem do cfg
+# (mode=LARGURAxALTURA@HZ[/LxA]), o que a OSD e o Editar mudam sem refazer o NOME.sh; e o renderizador do
+# Wine que o jogo escolheu (wine_renderer=, as configuracoes do Windows do fliperos-customgame) vai para o
+# fliperos-wine-renderer (sem ele, vale o geral do fliperos.conf).
+if [[ $name == fliperos-customgame && ${2:-} == run && -f ${3:-} ]]; then
+  cfg_mode=$(sed -n 's/^mode=//p' "$3" 2> /dev/null | head -n 1)
+  [[ $cfg_mode =~ ^[1-9][0-9]*x[1-9][0-9]*@[0-9.]+(/[1-9][0-9]*x[1-9][0-9]*)?$ ]] && mode=$cfg_mode
+  cfg_renderer=$(sed -n 's/^wine_renderer=//p' "$3" 2> /dev/null | head -n 1)
+  case $cfg_renderer in auto | vulkan | opengl) export FLIPEROS_WINE_RENDERER=$cfg_renderer ;; esac
+fi
 explicit_mode=$mode
 if [[ -z $mode ]]; then
   column=3
@@ -199,11 +214,17 @@ fi
 # "fliperos-customgame run CFG"): o jogo ve uma tela 16:9 (FLIPEROS_CROP_SCREEN,
 # 1280x720) e o tubo mostra so o meio dela, em 4:3, sem espremer a imagem (o
 # fliperos-x11-client faz o recorte, o mesmo xrandr do 240p hack). Tem a mesma
-# tela maior que o modo do 240p hack, e vale no lugar dele.
+# tela maior que o modo do 240p hack, e vale no lugar dele. Uma tela do jogo
+# (MODO/TELA) que ja e larga (16:10 ou mais, como 1920x1080) e a do recorte:
+# o jogo que so abre em 1080p ve 1080p, e o tubo mostra o meio dela.
 unset FLIPEROS_X11_CROP
 if [[ $name == fliperos-customgame && ${2:-} == run && -f ${3:-} ]] &&
   grep -qiE '^crop169=(1|on|yes|true)[[:space:]]*$' "$3" 2> /dev/null; then
   crop_screen=${FLIPEROS_CROP_SCREEN:-1280x720}
+  if [[ -z ${FLIPEROS_CROP_SCREEN:-} && ${FLIPEROS_X11_SCREEN:-} =~ ^([1-9][0-9]*)x([1-9][0-9]*)$ ]] &&
+    ((BASH_REMATCH[1] * 10 >= BASH_REMATCH[2] * 16)); then
+    crop_screen=$FLIPEROS_X11_SCREEN
+  fi
   if [[ $crop_screen =~ ^[1-9][0-9]*x[1-9][0-9]*$ ]]; then
     export FLIPEROS_X11_SCREEN=$crop_screen FLIPEROS_X11_CROP=1
   fi
@@ -845,6 +866,26 @@ for arg in "$@"; do
     exit 2
   fi
 done
+# Um jogo custom pode pedir para reabrir (Restart game na OSD: fliperos-customgame restart): o executor
+# grava a marca com o cfg e fecha o jogo; quando o X acaba, tudo abre de novo, com o modo e as configuracoes
+# relidos do cfg. Por isso o xinit nao toma o lugar deste processo.
+if [[ $name == fliperos-customgame && ${2:-} == run ]]; then
+  restart_mark=${XDG_RUNTIME_DIR:-/tmp}/fliperos-customgame-restart
+  rm -f "$restart_mark"
+  rc=0
+  if [[ ! -f ${FLIPEROS_DEBUG_FLAG:-/etc/fliperos/debug} ]] &&
+    { [[ -n ${FLIPEROS_X11_RESTART:-} ]] || : > "$log"; } 2> /dev/null && { : >> "$log"; } 2> /dev/null; then
+    xinit /opt/fliperos/bin/fliperos-x11-client "$@" -- :0 -nolisten tcp "${cursor[@]}" "vt$vt" -keeptty \
+      >> "$log" 2>&1 || rc=$?
+  else
+    xinit /opt/fliperos/bin/fliperos-x11-client "$@" -- :0 -nolisten tcp "${cursor[@]}" "vt$vt" -keeptty || rc=$?
+  fi
+  if [[ -f $restart_mark && $(head -n 1 "$restart_mark" 2> /dev/null) == "${3:-}" ]]; then
+    rm -f "$restart_mark"
+    FLIPEROS_X11_RESTART=1 exec "$0" "${orig_args[@]}"
+  fi
+  exit "$rc"
+fi
 if [[ ! -f ${FLIPEROS_DEBUG_FLAG:-/etc/fliperos/debug} ]] && { : > "$log"; } 2> /dev/null; then
   exec xinit /opt/fliperos/bin/fliperos-x11-client "$@" -- :0 -nolisten tcp "${cursor[@]}" "vt$vt" -keeptty \
     >> "$log" 2>&1

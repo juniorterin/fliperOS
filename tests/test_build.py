@@ -14509,7 +14509,7 @@ class WebSetupBase(unittest.TestCase):
             'mode\\t240p\\t640x240@60\\ngenre\\tShooter\\nsub\\tShooter / Gallery\\ngenre\\tMaze\\n'
             'control\\tjoy8\\t8-way joystick\\nportproton\\t0\\ngames\\t/h/games\\nfree\\t1000\\n'
             'packages\\t/h/roms/custom-packages\\npackages_shown\\t~/roms/custom-packages (on BIGDISK: batocera/roms/custom-packages)\\n'
-            'lastgroup\\tPC games\\n" ;;\n'
+            'lastgroup\\tPC games\\nwinecfg\\tPC games\\tPang\\twine_fps=60|wine_sync=off\\n" ;;\n'
             '  check-create) cp "$3" TMP/create-check.rows; echo "error|1|exe|Pick the .exe."\n'
             '    printf "out=/h/roms/custom-packages/MSX.fliperos-customgame.zip\\nexists=1\\nbytes=5\\nfree=99\\n" ;;\n'
             '  create) cp "$3" TMP/create.rows; echo "$4" > TMP/create.flag; echo "@step 50 Packing"; sleep 1 ;;\n'
@@ -15293,9 +15293,9 @@ console.log(JSON.stringify({
         lines = (self.dir / 'check.rows').read_text().splitlines()
         first, second = (l.split('\x1f') for l in lines)
         # O runner (PortProton, Wine, Wine Staging), o logotipo, o ano, a desenvolvedora, o joystick, o 16:9 crop e o
-        # icone do jogo no desktop (o ultimo campo).
-        self.assertEqual(len(first), 25)
-        self.assertEqual(first[19:], ['', '', '', '', '', ''])
+        # icone do jogo no desktop e as configuracoes do Windows (o ultimo campo).
+        self.assertEqual(len(first), 26)
+        self.assertEqual(first[19:], ['', '', '', '', '', '', ''])
         self.assertEqual(first[:5], ['PC games', 'Metal Slug X', 'windows', str(self.dir / 'src/Metal_Slug_X'), 'MSX.exe'])
         self.assertEqual(first[5], 'line one line two')
         self.assertEqual(first[11], str(self.dir / 'stage' / staged['id']))
@@ -15313,7 +15313,7 @@ console.log(JSON.stringify({
             self.assertEqual((self.dir / 'check.rows').read_text().splitlines()[0].split('\x1f')[22], sent, given)
         js = (ROOT / 'config/web/customgames.js').read_text()
         self.assertIn('joystick: row.platform !== "command" && row.joystick ? "1" : ""', js)
-        self.assertIn('"controls", "joystick", "art"]', js)
+        self.assertIn('"controls", "joystick", "art", "wine"]', js)
 
     def test_bulk_is_a_task_with_a_result_per_row(self):
         rows = [{'group': 'G', 'name': 'A', 'platform': 'command', 'command': 'a'},
@@ -15449,6 +15449,43 @@ console.log(JSON.stringify({
                     'cg_reinstall_ask', 'cg_newer_pkg'):
             self.assertEqual(len(re.findall(r'(?<!\w)%s: ' % key, text)), 2, key)
 
+    def test_the_windows_settings_of_every_game_and_of_one(self):
+        # As gerais (fliperos.conf, pelo fliperos-customgame de verdade): as opcoes com as escolhas, gravar e o motivo
+        # (400) do que nao serve. As de um jogo vem na lista (winecfg) e vao no Editar (wine_opts).
+        status, out = self.call('GET', '/api/customgames/wine')
+        self.assertEqual(status, 200, out)
+        keys = [o['key'] for o in out['options']]
+        self.assertEqual(keys[:3], ['wine_renderer', 'wine_version', 'wine_sync'])
+        self.assertIn('wine_env', keys)
+        status, out = self.call('POST', '/api/customgames/wine', {'values': {'wine_fps': '60', 'wine_sync': 'off'}})
+        self.assertEqual(status, 200, out)
+        conf = (self.dir / 'fliperos.conf').read_text()
+        self.assertIn('wine_fps=60\n', conf)
+        self.assertIn('wine_sync=off\n', conf)
+        self.assertEqual(self.call('GET', '/api/customgames/wine')[1]['global'].get('wine_fps'), '60')
+        status, out = self.call('POST', '/api/customgames/wine', {'values': {'wine_fps': '3'}})
+        self.assertEqual((status, out['error']), (400, 'wine_fps is 0 (no limit) or 10 to 360'))
+        status, out = self.call('POST', '/api/customgames/wine', {'values': {'wine_sync': ''}})
+        self.assertNotIn('wine_sync=', (self.dir / 'fliperos.conf').read_text())
+        self.assertEqual(self.call('POST', '/api/customgames/wine', {'values': []})[0], 400)
+        status, info = self.call('GET', '/api/customgames')
+        pang = [g for g in info['games'] if g['name'] == 'Pang'][0]
+        self.assertEqual(pang['wine'], {'wine_fps': '60', 'wine_sync': 'off'})
+        log = self.dir / 'setup.log'
+        status, out = self.call('POST', '/api/customgames/edit', {'group': 'PC games', 'name': 'Pang',
+                                                                  'wine_opts': 'wine_laa=on|wine_fps=30'})
+        self.assertEqual(status, 200, out)
+        line = [l for l in log.read_text().splitlines() if ' edit group=PC games name=Pang ' in l][-1]
+        self.assertIn('wine_opts=wine_laa=on|wine_fps=30', line)
+        # A pagina: a tela geral (Pacotes > PC > Settings) e a area de cada jogo, com a tela que o jogo ve.
+        js = (ROOT / 'config/web/customgames.js').read_text()
+        for needle in ('function cgWinePage()', 'function cgWineSection(row, changed)', 'cg_f_screen',
+                       '"/api/customgames/wine", { method: "POST"', 'wine_opts: cgWineText(row.wineOpts)'):
+            self.assertIn(needle, js)
+        text = (ROOT / 'config/web/setup-text.js').read_text()
+        for key in ('cg_f_screen', 'cg_f_wine', 'cg_pb_wine_bad', 'pk_settings_pc'):
+            self.assertEqual(len(re.findall(r'(?<!\w)%s: ' % key, text)), 2, key)
+
     def test_a_game_is_edited_after_it_is_installed_and_downloaded_again(self):
         # A ficha de editar tem o executavel e o runner (Windows), o comando (Linux), o mapa do controle e a arte; o
         # painel manda tudo ao Setup, que diz na saida o que nao serve (400 com o motivo).
@@ -15463,7 +15500,7 @@ console.log(JSON.stringify({
         self.assertEqual((status, out['error']), (400, 'That file is not in the game folder.'))
         js = (ROOT / 'config/web/customgames.js').read_text()
         edit = js.split('async function cgEditGame(')[1].split('\n}\n')[0]
-        self.assertIn('Object.assign(body, { exe: row.exe, runner: row.runner === "portproton" ? "" : row.runner })', edit)
+        self.assertIn('Object.assign(body, { exe: row.exe, runner: row.runner === "portproton" ? "" : row.runner,\n        wine_opts: cgWineText(row.wineOpts) })', edit)
         self.assertIn('if (kind === "native") body.command = row.command;', edit)
         self.assertIn('if (keys.value) body.keys = keys.value;', edit)
         self.assertIn('"/api/customgames/scan?one=1&path="', edit)             # o executavel numa lista da pasta do jogo
@@ -35205,6 +35242,82 @@ class OsdTests(unittest.TestCase):
         # A OSD nao toma o teclado virtual do gamekeys.
         self.assertIn('GAME_KEYS_NAME) and self.is_keyboard(keys)', (ROOT / 'config/fliperos-osd').read_text())
 
+    def test_windows_settings_page_writes_the_game_cfg_and_restarts_the_game(self):
+        # Um jogo custom do Windows: Windows settings no menu principal. Cada opcao de escolher (as de texto ficam no
+        # painel) com Default (a geral entre parenteses), a tela que o jogo ve e o Restart game, que fecha a OSD e pede
+        # ao jogo que reabra. Cada mudanca vai direto para o cfg do jogo.
+        osd = self.osd
+        keyfile = Path(self.tmp.name) / 'Pang.key'
+        cfg = Path(self.tmp.name) / 'Pang.cfg'
+        cfg.write_text('format=1\nname=Pang\nplatform=windows\nexe=pang.exe\nmode=640x240@60\nwine_sync=off\n')
+        data = {'options': [
+            {'key': 'wine_renderer', 'label': 'Renderer', 'kind': 'choice', 'neutral': 'auto',
+             'choices': [{'value': 'auto', 'label': 'Automatic'}, {'value': 'vulkan', 'label': 'Vulkan'}, {'value': 'opengl', 'label': 'OpenGL'}]},
+            {'key': 'wine_version', 'label': 'Wine version (PortProton)', 'kind': 'version', 'neutral': '', 'choices': []},
+            {'key': 'wine_sync', 'label': 'Synchronization', 'kind': 'choice', 'neutral': 'auto',
+             'choices': [{'value': 'auto', 'label': 'Automatic'}, {'value': 'off', 'label': 'Off'}]},
+            {'key': 'wine_dlls', 'label': 'DLL overrides', 'kind': 'dlls', 'neutral': '', 'choices': []}],
+            'global': {'wine_renderer': 'opengl'}, 'game': {'wine_sync': 'off'}, 'runner': 'portproton',
+            'versions': [{'value': 'PROTON_LG', 'label': 'Proton LG'}]}
+        calls = []
+        osd.wine_options = lambda path: calls.append(path) or data
+        gamekeys = {'folder': '/x', 'keyfile': str(keyfile), 'buttons': None}
+        screen = {'program': 'custom_pc_games_pang', 'core': '', 'uid': 1000}
+        menu = osd.Menu(screen, self.MODE, osd.Worker(), None, gamekeys)
+        self.assertIn('Windows settings', self.labels(menu))
+        menu.open_wine()
+        self.assertEqual(calls, [str(cfg)])
+        self.assertEqual(self.labels(menu), ['Renderer', 'Wine version', 'Sync', 'Game screen', 'Restart game', 'Back'])
+        rows = menu.page['rows']
+        self.assertEqual([r.text() for r in rows[:4]], ['Default (OpenGL)', 'Default (Auto)', 'Off', 'Mode (640x240)'])
+        # Para a direita: Vulkan no cfg do jogo; de volta ao Default, a linha sai.
+        menu.page['cursor'] = 0
+        menu.key(osd.KEY_RIGHT)
+        self.assertIn('wine_renderer=auto', cfg.read_text())
+        self.assertEqual(menu.status, 'RESTART GAME TO APPLY')
+        menu.key(osd.KEY_LEFT)
+        self.assertNotIn('wine_renderer', cfg.read_text())
+        # A tela que o jogo ve: o /LxA do mode=.
+        menu.page['cursor'] = 3
+        menu.key(osd.KEY_RIGHT)
+        self.assertIn('mode=640x240@60/640x480', cfg.read_text().splitlines())
+        menu.key(osd.KEY_LEFT)
+        self.assertIn('mode=640x240@60', cfg.read_text().splitlines())
+        # Custom (depois de 1920x1080): a largura e a altura em linhas proprias, de 8 em 8; de volta a lista, elas saem.
+        for _ in range(7):
+            menu.key(osd.KEY_RIGHT)
+        self.assertIn('mode=640x240@60/1600x1200', cfg.read_text().splitlines())
+        self.assertEqual(self.labels(menu), ['Renderer', 'Wine version', 'Sync', 'Game screen', 'Screen width', 'Screen height',
+                                             'Restart game', 'Back'])
+        menu.page['cursor'] = 4
+        menu.key(osd.KEY_RIGHT)
+        menu.page['cursor'] = 5
+        menu.key(osd.KEY_LEFT)
+        self.assertIn('mode=640x240@60/1608x1192', cfg.read_text().splitlines())
+        self.assertEqual(menu.page['rows'][3].text(), 'Custom')
+        menu.page['cursor'] = 3
+        menu.key(osd.KEY_LEFT)
+        self.assertIn('mode=640x240@60/1920x1080', cfg.read_text().splitlines())
+        self.assertNotIn('Screen width', self.labels(menu))
+        for _ in range(6):
+            menu.key(osd.KEY_LEFT)
+        self.assertIn('mode=640x240@60', cfg.read_text().splitlines())
+        # Restart game: a OSD fecha com o pedido; o servico chama o fliperos-customgame restart.
+        menu.page['cursor'] = 4
+        menu.key(osd.KEY_ENTER)
+        self.assertEqual(menu.after, 'restart')
+        self.assertIn('elif menu.after == "restart":\n            restart_custom_game(screen)', (ROOT / 'config/fliperos-osd').read_text())
+        # Sem um jogo do Windows (o mesmo jogo como Linux), sem o item.
+        cfg.write_text('format=1\nname=Pang\nplatform=native\nmode=640x240@60\n')
+        other = osd.Menu(screen, self.MODE, osd.Worker(), None, gamekeys)
+        self.assertNotIn('Windows settings', self.labels(other))
+        # O Wine do sistema nao tem a versao do Wine (so o PortProton).
+        cfg.write_text('format=1\nname=Pang\nplatform=windows\nmode=640x240@60\nrunner=wine\n')
+        data['runner'] = 'wine'
+        menu = osd.Menu(screen, self.MODE, osd.Worker(), None, gamekeys)
+        menu.open_wine()
+        self.assertNotIn('Wine version', self.labels(menu))
+
     def test_crop_169_row_writes_the_game_cfg_and_the_painter_keeps_to_the_middle(self):
         # Video configuration de um jogo custom: "16:9 crop" (Off/On) grava o
         # crop169= do .cfg dele (de uma vez, no lugar certo, sem mexer no resto) e
@@ -41412,6 +41525,277 @@ class ScreenCatalogTests(unittest.TestCase):
 
     def demos(self):
         return re.findall(r'^demo_([a-z0-9_]+) *\(\)', (ROOT / 'tools/ui-demo.sh').read_text(), re.M)
+
+
+class WindowsSettingsTests(unittest.TestCase):
+    """As configuracoes avancadas dos jogos do Windows (PortProton, Wine e Wine Staging): as gerais no fliperos.conf, as
+    de um jogo no cfg dele (e no pacote), o que cada uma vira na hora de abrir o jogo e o Restart game da OSD."""
+
+    def setUp(self):
+        self.tool = load_script('fliperos_customgame_wine_settings', 'config/fliperos-customgame')
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.conf = self.dir / 'fliperos.conf'
+        self.conf.write_text('frequency=15k\n')
+        old = os.environ.get('FLIPEROS_CONF')
+        os.environ['FLIPEROS_CONF'] = str(self.conf)
+        self.addCleanup(lambda: os.environ.__setitem__('FLIPEROS_CONF', old) if old is not None
+                        else os.environ.pop('FLIPEROS_CONF', None))
+
+    def test_options_are_checked_and_written_as_one_line(self):
+        tool = self.tool
+        opts, problems = tool.parse_wine_opts('wine_sync=fsync|wine_fps=060|wine_dlls=d3d9=n,b; dinput8=n|'
+                                              'wine_env=DXVK_HUD=fps;PW_MANGOHUD=1|wine_args=-window  -res 640|wine_winver=')
+        self.assertEqual(problems, [])
+        self.assertEqual(opts, {'wine_sync': 'fsync', 'wine_fps': '60', 'wine_dlls': 'd3d9=n,b;dinput8=n',
+                                'wine_env': 'DXVK_HUD=fps;PW_MANGOHUD=1', 'wine_args': '-window -res 640', 'wine_winver': ''})
+        self.assertEqual(tool.wine_opts_text(opts), 'wine_sync=fsync|wine_fps=60|wine_dlls=d3d9=n,b;dinput8=n|'
+                                                    'wine_args=-window -res 640|wine_env=DXVK_HUD=fps;PW_MANGOHUD=1')
+        # O que nao serve: uma escolha que nao existe, uma DLL sem modo, uma variavel de fora (LD_PRELOAD) ou que ja tem a
+        # opcao dela, um $ (o .ppdb e um script do bash), o FPS fora da faixa, uma chave que nao existe.
+        _, problems = tool.parse_wine_opts('wine_sync=bad|wine_dlls=x|wine_env=LD_PRELOAD=a.so|wine_args=a$b|wine_fps=5|'
+                                           'wine_renderer=vulkan|wine_env=WINEDLLOVERRIDES=d3d9=n|nope=1')
+        self.assertEqual([k for k, _ in problems], ['wine_sync', 'wine_dlls', 'wine_env', 'wine_args', 'wine_fps', 'wine_env', 'nope'])
+        # O cfg do pacote: a que serve fica, a que nao serve e um problema com o codigo wine_bad.
+        found = []
+        cfg = tool.check_cfg({'name': 'A', 'platform': 'windows', 'exe': 'a.exe', 'wine_fps': '60', 'wine_sync': 'x'}, 'A',
+                             {'a.exe'}, found)
+        self.assertEqual((cfg['wine_fps'], 'wine_sync' in cfg), ('60', False))
+        self.assertEqual([(c, a) for c, a, _ in found], [('wine_bad', 'wine_sync')])
+        # Na ordem de sempre no cfg gravado, antes do folder=.
+        text = tool.cfg_text(dict(cfg, folder='/g'))
+        self.assertLess(text.index('wine_fps=60'), text.index('folder=/g'))
+
+    def test_the_game_changes_only_what_it_sets_over_the_general_ones(self):
+        tool = self.tool
+        self.assertEqual(subprocess.run(['python3', str(ROOT / 'config/fliperos-customgame'), 'wine-set', '--global',
+                                         'wine_sync=fsync', 'wine_renderer=opengl', 'wine_fps=60'],
+                                        env=os.environ, capture_output=True, text=True, timeout=30).returncode, 0)
+        self.assertEqual(self.conf.read_text(), 'frequency=15k\nwine_sync=fsync\nwine_renderer=opengl\nwine_fps=60\n')
+        # Uma que nao serve: status 2 com o motivo, e nada muda.
+        done = subprocess.run(['python3', str(ROOT / 'config/fliperos-customgame'), 'wine-set', '--global', 'wine_fps=1',
+                               'wine_sync=off'], env=os.environ, capture_output=True, text=True, timeout=30)
+        self.assertEqual((done.returncode, done.stdout.strip()), (2, 'wine_fps is 0 (no limit) or 10 to 360'))
+        self.assertIn('wine_sync=fsync', self.conf.read_text())
+        # O jogo: auto no jogo vence a geral (e o neutro some); o que ele nao tem vem da geral.
+        self.assertEqual(tool.effective_wine_opts({'wine_sync': 'auto', 'wine_winver': '7'}),
+                         {'wine_renderer': 'opengl', 'wine_fps': '60', 'wine_winver': '7'})
+        # Vazio tira a linha.
+        subprocess.run(['python3', str(ROOT / 'config/fliperos-customgame'), 'wine-set', '--global', 'wine_renderer='],
+                       env=os.environ, timeout=30, check=True)
+        self.assertNotIn('wine_renderer', self.conf.read_text())
+        # O cfg do jogo: as linhas de antes ficam.
+        cfg = self.dir / 'Pang.cfg'
+        cfg.write_text('format=1\nname=Pang\nplatform=windows\nexe=pang.exe\n')
+        subprocess.run(['python3', str(ROOT / 'config/fliperos-customgame'), 'wine-set', '--cfg', str(cfg), 'wine_desktop=on'],
+                       env=os.environ, timeout=30, check=True)
+        self.assertEqual(cfg.read_text(), 'format=1\nname=Pang\nplatform=windows\nexe=pang.exe\nwine_desktop=on\n')
+        # wine-options: as opcoes, as gerais, as do jogo e as efetivas (JSON para o painel e a OSD; linhas para o Setup).
+        done = subprocess.run(['python3', str(ROOT / 'config/fliperos-customgame'), 'wine-options', '--cfg', str(cfg)],
+                              env=dict(os.environ, FLIPEROS_BIN=str(self.dir / 'nobin')), capture_output=True, text=True,
+                              timeout=30, check=True)
+        data = json.loads(done.stdout)
+        self.assertEqual([o['key'] for o in data['options']], list(tool.WINE_KEYS))
+        self.assertEqual((data['global'], data['game'], data['runner']), ({'wine_sync': 'fsync', 'wine_fps': '60'},
+                                                                          {'wine_desktop': 'on'}, 'portproton'))
+        self.assertEqual(data['effective'], {'wine_sync': 'fsync', 'wine_fps': '60', 'wine_desktop': 'on'})
+        lines = subprocess.run(['python3', str(ROOT / 'config/fliperos-customgame'), 'wine-options', '--lines', '--cfg', str(cfg)],
+                               env=dict(os.environ, FLIPEROS_BIN=str(self.dir / 'nobin')), capture_output=True, text=True,
+                               timeout=30, check=True).stdout.splitlines()
+        self.assertIn('opt|wine_sync|choice|Synchronization|auto', lines)
+        self.assertIn('choice|wine_winver|xp|Windows XP', lines)
+        self.assertIn('global|wine_fps|60', lines)
+        self.assertEqual([l for l in lines if l.startswith(('game|', 'runner|'))], ['game|wine_desktop|on', 'runner|portproton'])
+        # wine-check: uma linha por opcao que nao serve (a do Setup e do Editar).
+        out = subprocess.run(['python3', str(ROOT / 'config/fliperos-customgame'), 'wine-check', 'wine_fps=60|wine_laa=maybe'],
+                             env=os.environ, capture_output=True, text=True, timeout=30).stdout
+        self.assertEqual(out, 'wine_laa|wine_laa must be auto, on, off\n')
+
+    def test_portproton_gets_them_in_a_block_at_the_end_of_the_ppdb(self):
+        # O PortProton le o .ppdb com source (a ultima linha de cada variavel vale): as configuracoes vao num bloco no
+        # fim, refeito a cada abertura. O que o pacote ou a janela do PortProton gravou fica acima, e o pacote feito do
+        # jogo (e o synced) nao ve o bloco.
+        tool = self.tool
+        exe = self.dir / 'Game.exe'
+        exe.write_text('')
+        ppdb = self.dir / 'Game.exe.ppdb'
+        own = '#!/usr/bin/env bash\nexport PW_WINE_USE="PROTON_LG"\nexport WINEDLLOVERRIDES="winhttp=n,b"\n'
+        ppdb.write_text(own)
+        argv = ['/x/fliperos-portproton', 'run', str(exe)]
+        opts = {'wine_version': 'WINE_LG', 'wine_sync': 'off', 'wine_fps': '60', 'wine_winver': 'xp', 'wine_laa': 'on',
+                'wine_desktop': 'on', 'wine_dlls': 'd3d9=n;winhttp=b', 'wine_args': '-w', 'wine_env': 'DXVK_HUD=fps'}
+        self.assertTrue(tool.portproton_settings(argv, str(exe), opts))
+        text = ppdb.read_text()
+        self.assertEqual(text, own + '\n'.join([
+            tool.PPDB_BLOCK_BEGIN, 'export PW_WINE_USE="WINE_LG"', 'export PW_USE_FSYNC="0"', 'export PW_USE_ESYNC="0"',
+            'export PW_USE_NTSYNC="0"', 'export DXVK_FRAME_RATE="60"', 'export VKD3D_FRAME_RATE="60"',
+            'export PW_WINDOWS_VER="XP"', 'export WINE_LARGE_ADDRESS_AWARE="1"', 'export PW_VIRTUAL_DESKTOP="1"',
+            # As DLLs da pessoa primeiro; as do pacote (os carregadores de mod) que ela nao tem, depois.
+            'export WINEDLLOVERRIDES="d3d9=n;winhttp=b"', 'export LAUNCH_PARAMETERS="-w"', 'export DXVK_HUD="fps"',
+            tool.PPDB_BLOCK_END]) + '\n')
+        # O mesmo de novo nao grava; outro troca o bloco; nenhum tira o bloco e o .ppdb volta ao que era.
+        self.assertFalse(tool.portproton_settings(argv, str(exe), opts))
+        tool.portproton_settings(argv, str(exe), {'wine_fps': '30'})
+        self.assertEqual(ppdb.read_text().count(tool.PPDB_BLOCK_BEGIN), 1)
+        self.assertIn('export DXVK_FRAME_RATE="30"', ppdb.read_text())
+        tool.portproton_settings(argv, str(exe), {})
+        self.assertEqual(ppdb.read_text(), own)
+        # O pacote e o synced nao veem o bloco.
+        tool.portproton_settings(argv, str(exe), opts)
+        self.assertEqual(tool.clean_ppdb(ppdb.read_bytes()), tool.clean_ppdb(own.encode()))
+        # O Wine do sistema nao e o PortProton: o .ppdb nem e lido.
+        self.assertFalse(tool.portproton_settings(['/usr/bin/wine', str(exe)], str(exe), {}))
+
+    def test_wine_and_staging_get_them_in_the_command_the_environment_and_the_registry(self):
+        tool = self.tool
+        game = self.dir / 'game'
+        game.mkdir()
+        (game / 'Game.exe').write_text('')
+        bin_dir = self.dir / 'bin'
+        bin_dir.mkdir()
+        (bin_dir / 'wine').write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$OUT"\n'
+                                      'env | grep -E "^(WINEFSYNC|WINEESYNC|DXVK_FRAME_RATE|WINE_LARGE_ADDRESS_AWARE|'
+                                      'WINEDLLOVERRIDES|DXVK_HUD)=" | sort >> "$OUT"\n')
+        (bin_dir / 'wine').chmod(0o755)
+        prefix = self.dir / 'prefix'
+        prefix.mkdir()
+        reg = 'WINE REGISTRY Version 2\n;; All keys relative to \\\\User\\\\S-1-5-21-0-0-0-1000\n\n#arch=win64\n\n' \
+              '[Software\\\\Wine] 1700000000\n"a"="b"\n\n'
+        (prefix / 'user.reg').write_text(reg)
+        cfg = self.dir / 'G.cfg'
+        cfg.write_text('format=1\nname=G\nplatform=windows\nfolder=%s\nexe=Game.exe\nrunner=wine\nwine_desktop=on\n'
+                       'wine_args=-a \'b c\'\nwine_dlls=d3d9=n\nwine_env=DXVK_HUD=fps\nwine_winver=xp\nwine_laa=off\n' % game)
+        self.conf.write_text('wine_sync=esync\nwine_fps=50\n')
+        env = dict(os.environ, OUT=str(self.dir / 'out'), FLIPEROS_CUSTOMGAME_KEYS='off', FLIPEROS_BIN=str(self.dir / 'nobin'),
+                   FLIPEROS_CUSTOMGAME_SANDBOX='off', FLIPEROS_WINE_STAGING=str(self.dir / 'nostaging'),
+                   FLIPEROS_WINE_RENDERER_BIN=str(self.dir / 'none'), WINEPREFIX=str(prefix), WINEDLLOVERRIDES='dxgi=n,b',
+                   FLIPEROS_X11_SCREEN='800x600', PATH='%s:%s' % (bin_dir, os.environ['PATH']))
+        env.pop('FLIPEROS_CROP169', None)
+        subprocess.run(['python3', str(ROOT / 'config/fliperos-customgame'), 'run', str(cfg)], env=env, timeout=30, check=True)
+        out = (self.dir / 'out').read_text().splitlines()
+        # O desktop virtual do tamanho da tela do X, o .exe e os argumentos (com as aspas do shell).
+        self.assertEqual(out[:5], ['explorer', '/desktop=FliperOS,800x600', str(game / 'Game.exe'), '-a', 'b c'])
+        self.assertEqual(out[5:], ['DXVK_FRAME_RATE=50', 'DXVK_HUD=fps', 'WINEDLLOVERRIDES=d3d9=n;dxgi=n,b', 'WINEESYNC=1',
+                                   'WINEFSYNC=0', 'WINE_LARGE_ADDRESS_AWARE=0'])
+        # A versao do Windows so deste .exe (o XP de 64 bits num prefixo de 64), com a marca; auto a tira.
+        text = (prefix / 'user.reg').read_text()
+        self.assertIn('[Software\\\\Wine\\\\AppDefaults\\\\Game.exe] ', text)
+        self.assertIn('"FliperosWinver"="1"\n"Version"="winxp64"\n', text)
+        self.assertEqual(tool.reg_app_version(text, 'Game.exe', ''), reg)
+        # Uma versao que a pessoa pos a mao (sem a marca) fica no auto.
+        mine = reg + '[Software\\\\Wine\\\\AppDefaults\\\\Game.exe] 1\n"Version"="win98"\n\n'
+        self.assertEqual(tool.reg_app_version(mine, 'Game.exe', ''), mine)
+
+    def test_restart_closes_the_game_and_leaves_the_mark_for_x11_run(self):
+        # O Restart game da OSD: fliperos-customgame restart manda SIGUSR1 ao executor do jogo aberto (o pid em
+        # $XDG_RUNTIME_DIR), que grava a marca com o cfg e fecha o jogo; o fliperos-x11-run reabre com ela.
+        game = self.dir / 'game'
+        game.mkdir()
+        (game / 'Game.exe').write_text('')
+        bin_dir = self.dir / 'bin'
+        bin_dir.mkdir()
+        (bin_dir / 'wine').write_text('#!/bin/sh\nexec sleep 30\n')
+        (bin_dir / 'wine').chmod(0o755)
+        runtime = self.dir / 'run'
+        runtime.mkdir()
+        cfg = self.dir / 'G.cfg'
+        cfg.write_text('format=1\nname=G\nplatform=windows\nfolder=%s\nexe=Game.exe\nrunner=wine\n' % game)
+        env = dict(os.environ, FLIPEROS_CUSTOMGAME_KEYS='off', FLIPEROS_BIN=str(self.dir / 'nobin'), XDG_RUNTIME_DIR=str(runtime),
+                   FLIPEROS_CUSTOMGAME_SANDBOX='off', FLIPEROS_WINE_STAGING=str(self.dir / 'nostaging'),
+                   FLIPEROS_WINE_RENDERER_BIN=str(self.dir / 'none'), WINEPREFIX=str(self.dir / 'prefix'),
+                   PATH='%s:%s' % (bin_dir, os.environ['PATH']))
+        tool = [str(ROOT / 'config/fliperos-customgame')]
+        # Sem jogo aberto: status 1.
+        self.assertEqual(subprocess.run(['python3'] + tool + ['restart', '--runtime', str(runtime)], env=env, timeout=30).returncode, 1)
+        run = subprocess.Popen(['python3'] + tool + ['run', str(cfg)], env=env)
+        try:
+            for _ in range(100):
+                if (runtime / 'fliperos-customgame.pid').exists():
+                    break
+                time.sleep(0.1)
+            self.assertEqual((runtime / 'fliperos-customgame.pid').read_text().strip(), str(run.pid))
+            self.assertEqual(subprocess.run(['python3'] + tool + ['restart', '--runtime', str(runtime)], env=env,
+                                            timeout=30).returncode, 0)
+            run.wait(20)
+        finally:
+            if run.poll() is None:
+                run.kill()
+        self.assertEqual((runtime / 'fliperos-customgame-restart').read_text(), str(cfg) + '\n')
+        self.assertFalse((runtime / 'fliperos-customgame.pid').exists())
+        # O x11-run: o modo e o renderizador vem do cfg do jogo, e ele reabre (com os mesmos argumentos) quando acha a
+        # marca do mesmo cfg; os ajudantes do jogo nao sobem de novo.
+        x11 = (ROOT / 'config/fliperos-x11-run').read_text()
+        self.assertIn('orig_args=("$@")', x11)
+        self.assertIn("cfg_mode=$(sed -n 's/^mode=//p' \"$3\" 2> /dev/null | head -n 1)", x11)
+        self.assertIn('auto | vulkan | opengl) export FLIPEROS_WINE_RENDERER=$cfg_renderer ;;', x11)
+        self.assertIn('restart_mark=${XDG_RUNTIME_DIR:-/tmp}/fliperos-customgame-restart', x11)
+        self.assertIn('FLIPEROS_X11_RESTART=1 exec "$0" "${orig_args[@]}"', x11)
+        self.assertIn('[[ -z ${FLIPEROS_X11_RESTART:-} ]] || return 0', x11)
+        # A marca e o nome do pid sao os mesmos nos dois lados.
+        self.assertEqual((self.tool.RESTART_MARK, self.tool.RUN_PID), ('fliperos-customgame-restart', 'fliperos-customgame.pid'))
+
+    def test_the_x11_run_restart_loop_reopens_with_the_mode_of_the_cfg(self):
+        # O laco de verdade: um xinit falso que registra o modo e, na primeira vez, deixa a marca (o Restart game).
+        bin_dir = self.dir / 'bin'
+        bin_dir.mkdir()
+        (bin_dir / 'xinit').write_text('#!/bin/bash\necho "$FLIPEROS_RES_W x $FLIPEROS_RES_H ${FLIPEROS_X11_SCREEN:-} '
+                                       '${FLIPEROS_X11_RESTART:-} ${FLIPEROS_WINE_RENDERER:-}" >> "$OUT"\n'
+                                       'if [ ! -f "$OUT.once" ]; then : > "$OUT.once"; '
+                                       'sed -i "s|^mode=.*|mode=640x240@60/800x600|" "$CFG"; '
+                                       'echo "$CFG" > "$XDG_RUNTIME_DIR/fliperos-customgame-restart"; fi\n')
+        for name in ('fliperos-customgame', 'sudo'):
+            (bin_dir / name).write_text('#!/bin/sh\nexit 0\n')
+        for f in bin_dir.iterdir():
+            f.chmod(0o755)
+        cfg = self.dir / 'G.cfg'
+        cfg.write_text('format=1\nname=G\nplatform=windows\nmode=640x480@60\nwine_renderer=opengl\n')
+        runtime = self.dir / 'run'
+        runtime.mkdir()
+        env = dict(os.environ, OUT=str(self.dir / 'out'), CFG=str(cfg), XDG_RUNTIME_DIR=str(runtime),
+                   PATH='%s:%s' % (bin_dir, os.environ['PATH']), FLIPEROS_LOGS=str(self.dir), FLIPEROS_CONF=str(self.conf),
+                   FLIPEROS_MODES=str(self.dir / 'none'), FLIPEROS_SWITCHRES=str(self.dir / 'none'),
+                   FLIPEROS_DEBUG_FLAG=str(self.dir / 'none'))
+        for name in ('FLIPEROS_PIXELCADE', 'FLIPEROS_CLOUD', 'FLIPEROS_CHEEVOS_TOOL', 'FLIPEROS_OUTPUTS', 'FLIPEROS_PADCOLOR_TOOL',
+                     'FLIPEROS_HAPTIC_TOOL', 'FLIPEROS_PLAYLOG', 'FLIPEROS_LIGHTGUN', 'FLIPEROS_ESCQUIT'):
+            env[name] = str(self.dir / 'none')
+        env.pop('DISPLAY', None)
+        env.pop('FLIPEROS_X11_RESTART', None)
+        done = subprocess.run(['bash', str(ROOT / 'config/fliperos-x11-run'), '--mode', '640x240@60', '--app', 'custom_x', '--wine',
+                               'fliperos-customgame', 'run', str(cfg)], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((self.dir / 'out').read_text().split('\n')[:2],
+                         ['640 x 480   opengl', '640 x 240 800x600 1 opengl'])
+        self.assertFalse((runtime / 'fliperos-customgame-restart').exists())
+
+    def test_a_wide_game_screen_is_the_one_the_16_9_crop_shows(self):
+        # Um jogo que so roda em 1080p: a tela 1920x1080 com o 16:9 crop e a do recorte (o tubo mostra o meio dela);
+        # uma tela que nao e larga (800x600) deixa o recorte na de sempre (1280x720).
+        bin_dir = self.dir / 'bin'
+        bin_dir.mkdir()
+        (bin_dir / 'xinit').write_text('#!/bin/bash\necho "${FLIPEROS_X11_SCREEN:-} ${FLIPEROS_X11_CROP:-}" >> "$OUT"\n')
+        for name in ('fliperos-customgame', 'sudo'):
+            (bin_dir / name).write_text('#!/bin/sh\nexit 0\n')
+        for f in bin_dir.iterdir():
+            f.chmod(0o755)
+        runtime = self.dir / 'run'
+        runtime.mkdir()
+        env = dict(os.environ, OUT=str(self.dir / 'out'), XDG_RUNTIME_DIR=str(runtime),
+                   PATH='%s:%s' % (bin_dir, os.environ['PATH']), FLIPEROS_LOGS=str(self.dir), FLIPEROS_CONF=str(self.conf),
+                   FLIPEROS_MODES=str(self.dir / 'none'), FLIPEROS_SWITCHRES=str(self.dir / 'none'),
+                   FLIPEROS_DEBUG_FLAG=str(self.dir / 'none'))
+        for name in ('FLIPEROS_PIXELCADE', 'FLIPEROS_CLOUD', 'FLIPEROS_CHEEVOS_TOOL', 'FLIPEROS_OUTPUTS', 'FLIPEROS_PADCOLOR_TOOL',
+                     'FLIPEROS_HAPTIC_TOOL', 'FLIPEROS_PLAYLOG', 'FLIPEROS_LIGHTGUN', 'FLIPEROS_ESCQUIT', 'FLIPEROS_GPUFIT'):
+            env[name] = str(self.dir / 'none')
+        for name in ('DISPLAY', 'FLIPEROS_X11_RESTART', 'FLIPEROS_CROP_SCREEN'):
+            env.pop(name, None)
+        for mode in ('640x480@60/1920x1080', '640x480@60/800x600'):
+            cfg = self.dir / 'G.cfg'
+            cfg.write_text('format=1\nname=G\nplatform=windows\nmode=%s\ncrop169=1\n' % mode)
+            done = subprocess.run(['bash', str(ROOT / 'config/fliperos-x11-run'), '--mode', mode, '--app', 'custom_x', '--wine',
+                                   'fliperos-customgame', 'run', str(cfg)], env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((self.dir / 'out').read_text().split('\n')[:2], ['1920x1080 1', '1280x720 1'])
 
 
 if __name__ == '__main__':

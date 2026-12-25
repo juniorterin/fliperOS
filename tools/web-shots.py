@@ -88,6 +88,11 @@ SHOTS = [
     ("custom-menu-pc", "#system/setup/games/custom", 1440, 900, 1, False, False, "cg-menu"),
     ("custom-editar-pc", "#system/setup/games/custom", 1440, 900, 1, False, False, "cg-edit"),
     ("custom-editar-celular", "#system/setup/games/custom", 390, 844, 2, True, False, "cg-edit"),
+    # As configuracoes do Windows: as gerais (Pacotes > PC > Settings) e as de um jogo (a area aberta no Editar).
+    ("area-windows-pc", "#customgames/pc/settings", 1440, 900, 1, False, True, ""),
+    ("area-windows-celular", "#customgames/pc/settings", 390, 844, 2, True, True, ""),
+    ("custom-editar-windows-pc", "#system/setup/games/custom", 1440, 900, 1, False, True, "cg-edit-wine"),
+    ("custom-editar-windows-celular", "#system/setup/games/custom", 390, 844, 2, True, True, "cg-edit-wine"),
     ("custom-grupo-pc", "#system/setup/games/custom", 1440, 900, 1, False, False, "cg-group-edit"),
     ("custom-filtro-pc", "#system/setup/games/custom", 1440, 900, 1, False, False, "cg-filter"),
     ("custom-lote-pc", "#system/setup/games/custom", 1440, 900, 1, False, True, "cg-many"),
@@ -319,6 +324,9 @@ def demo(tmp):
                                    "MetalSlugX.exe" if platform == "windows" else "", "/home/fliperos/games/%s/%s" % (group, name), "", "",
                                    "1999" if n % 2 == 0 else "", "SNK" if n % 2 == 0 else "", "1" if platform == "windows" else "",
                                    "1" if platform == "windows" else "")))
+        if platform == "windows":
+            # O que o jogo muda das configuracoes gerais do Windows.
+            describe.append("winecfg\t%s\t%s\twine_fps=60|wine_winver=7|wine_dlls=d3d9=n,b" % (group, name))
     # Os cartoes do Instalar pacotes: zips de verdade em ~/roms/custom-packages
     # (o fliperos-customgame packages os le): novos com imagem e texto, um
     # instalado, um com o nome errado e um sem a pasta do jogo.
@@ -514,7 +522,7 @@ def demo(tmp):
     write(check, "def read_active():\n    return [{'card': '/dev/dri/card0', 'connector': 'VGA-1', 'active': True, 'width': 640, 'height': 240,"
           " 'horizontal_khz': 15.6875, 'vertical_hz': 59.6, 'interlaced': False, 'clock_khz': 13013, 'htotal': 830, 'vtotal': 263,"
           " 'flags': 10}], []\n")
-    write(os.path.join(tmp, "fliperos.conf"), "monitor=generic_15\nfrequency=15k\nboot_resolution=640x240S\nconnector=VGA-1\n")
+    write(os.path.join(tmp, "fliperos.conf"), "monitor=generic_15\nfrequency=15k\nboot_resolution=640x240S\nconnector=VGA-1\nwine_sync=esync\nwine_laa=on\n")
     # Os perfis do menu na tela e um dos dois sons do menu ja enviado.
     write(os.path.join(tmp, "osd-profiles.conf"), "default\tcolor.brightness\t0\ndefault\tcolor.gamma\t100\n"
           "game:fbneo/sf2\tcolor.brightness\t6\ngame:fbneo/sf2\tcolor.gamma\t110\ngame:fbneo/sf2\tlevel.fbneo\tstrong\n"
@@ -732,6 +740,13 @@ def main():
             browser.js("cgShowTab('games'); (() => { const bs = document.querySelectorAll('.cg-more-btn'); bs[bs.length - 2].scrollIntoView({block: 'center'}); })()")
             browser.wait(1)
             browser.js("(() => { const bs = document.querySelectorAll('.cg-more-btn'); bs[bs.length - 2].click(); })()")
+            browser.wait(1)
+        elif action == "cg-edit-wine":
+            # A ficha de editar o jogo do Windows com a area das configuracoes avancadas aberta (e a tela que o jogo ve).
+            browser.js("cgShowTab('games'); void cgEditGame(cg.info.games.find((g) => g.platform === 'windows'))")
+            browser.wait(2)
+            browser.js("(() => { const d = document.querySelector('.cg-edit details.cg-wine'); d.open = true;"
+                       " d.scrollIntoView({block: 'start'}); })()")
             browser.wait(1)
         elif action == "cg-edit":
             # A ficha de editar o jogo do Windows (executavel, runner, mapa do controle, arte).

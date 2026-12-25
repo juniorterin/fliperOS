@@ -4569,7 +4569,7 @@ ROMPACK_NAME = re.compile(r"^.+\.fliperos-(?!customgame\.zip$|theme\.zip$)[a-z0-
 ROMPACK_KINDS = ("bios", "media", "nvram", "save", "cheats", "config")
 CUSTOMGAME_FIELDS = ("group", "name", "platform", "folder", "exe", "command", "mode", "category", "controls",
                      "buttons", "players", "snap", "video", "text", "text_string", "wine", "key", "ppdb", "runner", "logo",
-                     "year", "developer", "joystick", "crop", "icon")
+                     "year", "developer", "joystick", "crop", "icon", "wine_opts")
 CUSTOMGAME_ROWS = 500
 CUSTOMGAME_SUFFIX = ".fliperos-customgame.zip"
 # A arte que sobe: as extensoes que os frontends aceitam (fedata.py) e o
@@ -4874,7 +4874,7 @@ def customgame_rows_file(rows):
             return None
         fields = []
         for key in CUSTOMGAME_FIELDS:
-            value = customgame_field(row.get(key), 4096 if key == "text_string" else 1024)
+            value = customgame_field(row.get(key), 4096 if key in ("text_string", "wine_opts") else 1024)
             if key in ("snap", "video", "text", "logo", "icon", "key", "ppdb") and value:
                 found = found_path(key, value) if value.startswith("/") else None
                 staged = stage_path(value) if key in STAGE_KINDS else None
@@ -4940,6 +4940,7 @@ def customgames_info():
     info = {"groups": [], "games": [], "pending": [], "modes": [], "genres": [], "controls": [], "icons": [], "logos": [], "squash": [],
             "wine": [], "portproton": False, "games_dir": "", "free": 0, "packages_dir": "", "packages_shown": "",
             "last_group": ""}
+    wine = {}
     for line in out.splitlines():
         f = line.split("\t")
         kind, rest = f[0], f[1:]
@@ -4963,6 +4964,9 @@ def customgames_info():
                                             rest + ["", ""])))
         elif kind == "mode" and len(rest) == 2:
             info["modes"].append({"label": rest[0], "value": rest[1]})
+        elif kind == "winecfg" and len(rest) >= 2:
+            # As configuracoes do Windows que o jogo muda ("chave=valor|...").
+            wine[(rest[0], rest[1])] = dict(p.split("=", 1) for p in (rest[2] if len(rest) > 2 else "").split("|") if "=" in p)
         elif kind == "genre" and rest:
             info["genres"].append({"name": rest[0], "subs": []})
         elif kind == "sub" and rest and info["genres"]:
@@ -4989,6 +4993,7 @@ def customgames_info():
     samples = customgame_samples()
     for game in info["games"]:
         game["media"] = customgame_media_kinds(game["group"], game["name"], samples)
+        game["wine"] = wine.get((game["group"], game["name"]), {})
     return info
 
 
@@ -5815,7 +5820,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(500, {"error": str(exc)})
         if url.path in ("/api/customgames", "/api/customgames/scan", "/api/customgames/art", "/api/customgames/staged", "/api/customgames/packages",
                         "/api/customgames/package-media", "/api/customgames/test-state", "/api/customgames/package-parts",
-                        "/api/customgames/package-part"):
+                        "/api/customgames/package-part", "/api/customgames/wine"):
             return self.customgames_get(url)
         if url.path in ("/api/rompacks", "/api/rompacks/targets", "/api/rompacks/games"):
             return self.rompacks_get(url)
@@ -7390,6 +7395,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def customgames_get(self, url):
         query = parse_qs(url.query)
+        if url.path == "/api/customgames/wine":
+            # As configuracoes avancadas dos jogos do Windows (fliperos-customgame wine-options): as opcoes, as
+            # gerais e os Wines do PortProton.
+            try:
+                done = subprocess.run(["python3", CUSTOMGAME_TOOL, "wine-options"], capture_output=True, text=True,
+                                      timeout=90, stdin=subprocess.DEVNULL)
+                return self.send(200, json.loads(done.stdout))
+            except (OSError, subprocess.SubprocessError, ValueError) as exc:
+                return self.send(500, {"error": str(exc)})
         if url.path == "/api/customgames/scan":
             # Importar de uma pasta: os jogos das subpastas (ou, com one=1, o
             # da propria pasta), com os .exe e os programas achados.
@@ -7512,6 +7526,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.customgame_capture(parse_qs(url.query))
         data = self.body(4 << 20)
         tasks = self.panel.tasks
+        if action == "wine":
+            # As configuracoes gerais dos jogos do Windows (o fliperos.conf): {values: {chave: valor}}; vazio tira.
+            values = data.get("values")
+            if not isinstance(values, dict) or not values:
+                return self.send(400, {"error": "values: the settings"})
+            pairs = ["%s=%s" % (customgame_field(k, 40), customgame_field(v, 1024)) for k, v in values.items()]
+            try:
+                done = subprocess.run(["python3", CUSTOMGAME_TOOL, "wine-set", "--global"] + pairs, capture_output=True,
+                                      text=True, timeout=30, stdin=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError) as exc:
+                return self.send(500, {"error": str(exc)})
+            if done.returncode:
+                return self.send(400 if done.returncode == 2 else 500, {"error": done.stdout.strip() or done.stderr.strip()})
+            return self.send(200, {"ok": True})
         if action in ("check-create", "create"):
             # Criar pacote: uma linha como as da tabela (sem grupo); o zip vai
             # para a pasta dos pacotes.
@@ -7608,7 +7636,7 @@ class Handler(BaseHTTPRequestHandler):
             # O Setup diz na saida o que nao serve.
             args = ["group=" + group, "name=" + name]
             for key in ("new_group", "new_name", "command", "mode", "category", "controls", "buttons", "players",
-                        "year", "developer", "exe", "runner", "keys", "crop169"):
+                        "year", "developer", "exe", "runner", "keys", "crop169", "wine_opts"):
                 if key in data:
                     args.append("%s=%s" % (key, customgame_field(data[key])))
             return self.setup_answer(["--customgames", "edit"] + args, {2: (400, "bad request")}, timeout=180)

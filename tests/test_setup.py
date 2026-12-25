@@ -6327,7 +6327,7 @@ class CustomGamesTests(Base):
         self.assertIn('$CUSTOM_GAMES_MEDIA/icon/custom/$group/$from.$value', wizard)
         # O painel web: o campo no formulario, a tabela e o servidor.
         web = (ROOT / "config" / "fliperos-web").read_text()
-        self.assertIn('"year", "developer", "joystick", "crop", "icon")', web)
+        self.assertIn('"year", "developer", "joystick", "crop", "icon", "wine_opts")', web)
         self.assertIn('"icon": (("png", "jpg", "jpeg", "webp", "ico"), 16 << 20)', web)
         self.assertIn('("icon", "--icon")', web)
         js = (ROOT / "config" / "web" / "customgames.js").read_text()
@@ -6932,7 +6932,7 @@ class CustomGamesTests(Base):
         """O arquivo da tabela: um jogo por linha, os campos separados por 0x1f."""
         fields = ("group", "name", "platform", "folder", "exe", "command", "mode", "category", "controls",
                   "buttons", "players", "snap", "video", "text", "text_string", "wine", "key", "ppdb", "runner", "logo",
-                  "year", "developer", "joystick", "crop", "icon")
+                  "year", "developer", "joystick", "crop", "icon", "wine_opts")
         path = self.env.dir / "rows"
         path.write_text("".join("\x1f".join(r.get(f, "") for f in fields) + "\n" for r in rows))
         return path
@@ -7860,6 +7860,69 @@ class CustomGamesTests(Base):
         self.assertLess(create.index('customgames_found "$folder"'), create.index("# 4. O que abre o jogo"))
         self.assertIn("folder=$CG_FOUND_FOLDER snap=$CG_FOUND_SNAP video=$CG_FOUND_VIDEO text=$CG_FOUND_TEXT key=$CG_FOUND_KEY", create)
         self.assertIn("ppdb=$CG_FOUND_PPDB", create)
+
+
+    def test_the_panel_rows_carry_the_windows_settings(self):
+        # As configuracoes avancadas do Windows de um jogo (o campo wine_opts da linha, "chave=valor|..."): conferidas,
+        # no cfg do jogo, no Editar (todas de uma vez: a que nao vem sai) e na lista do painel (winecfg).
+        media, games, e = self.pkg_env()
+        x, game = self.package_folder()
+        script = 'customgames_refresh_frontends() { :; }; customgames_cli %s'
+        rows = self.panel_rows([{"group": "PC games", "name": "MSX", "platform": "windows", "folder": str(game),
+                                 "exe": "bin/msx.exe", "wine_opts": "wine_sync=off|wine_fps=60|wine_dlls=d3d9=n,b",
+                                 "mode": "640x240@60/800x600"},
+                                {"group": "PC games", "name": "Bad", "platform": "windows", "folder": str(game),
+                                 "exe": "bin/msx.exe", "wine_opts": "wine_fps=1"}])
+        out = self.env.out(script % 'check "$F"', dict(e, F=str(rows)))
+        self.assertIn("error|2|wine|wine_fps is 0 (no limit) or 10 to 360", out)
+        self.assertNotIn("error|1|", out)
+        out = self.env.run(script % 'bulk "$F"', dict(e, F=str(rows))).stdout
+        self.assertIn("@row 1 ok", out)
+        cfg = self.roms / "custom" / "PC games" / "MSX.cfg"
+        text = cfg.read_text()
+        for line in ("wine_sync=off", "wine_fps=60", "wine_dlls=d3d9=n,b", "mode=640x240@60/800x600"):
+            self.assertIn(line + "\n", text)
+        # A tela que o jogo ve vai no modo do NOME.sh tambem (o x11-run le a do cfg).
+        self.assertIn("--mode 640x240@60/800x600", (self.roms / "custom" / "PC games" / "MSX.sh").read_text())
+        self.assertEqual(self.env.out('customgames_wine_opts "$C"', dict(e, C=str(cfg))).strip(),
+                         "wine_sync=off|wine_fps=60|wine_dlls=d3d9=n,b")
+        self.assertIn("winecfg\tPC games\tMSX\twine_sync=off|wine_fps=60|wine_dlls=d3d9=n,b\n",
+                      self.env.out(script % "describe", e))
+        # O Editar: o que vem fica, o que nao vem sai; uma que nao serve e status 2 com o motivo.
+        r = self.env.run(script % '"edit" "group=PC games" "name=MSX" "wine_opts=wine_laa=on"', e)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        text = cfg.read_text()
+        self.assertIn("wine_laa=on\n", text)
+        self.assertNotIn("wine_sync", text)
+        r = self.env.run(script % '"edit" "group=PC games" "name=MSX" "wine_opts=wine_laa=maybe"', e)
+        self.assertEqual((r.returncode, r.stdout.strip()), (2, "wine_laa must be auto, on, off"))
+        # O pacote do jogo instalado leva as dele.
+        lib = (SETUP / "lib" / "customgames.sh").read_text()
+        pack = lib.split("customgames_pack_game() {")[1].split("\n}\n")[0]
+        self.assertIn('[[ $platform == windows ]] && args+=(--wine-opts "$(customgames_wine_opts "$cfg")")', pack)
+        # O Setup no gabinete: Windows settings nas areas dos jogos de PC, no jogo do Windows e no Create package.
+        menu = (SETUP / "screens" / "setup-menu.sh").read_text()
+        self.assertIn("+wine) screen_wine_settings ;;", menu)
+        self.assertIn('wine) screen_wine_settings "$(customgames_cfg "$group" "$name")" ;;', menu)
+        create = menu.split("screen_custom_package_create() {")[1].split("\n}\n")[0]
+        self.assertIn('mode=$(screen_custom_pick_screen "$name" "$mode") || return 0', create)
+        self.assertIn('args+=(--wine-opts "$(customgames_wine_opts "$value")")', create)
+
+    def test_the_game_screen_is_picked_apart_from_the_mode(self):
+        # O modo do tubo e a tela que o jogo ve sao dois passos: trocar o modo mantem a tela, e o 240p hack de antes
+        # (640x240@60/640x480) aparece como 240p com a tela 640x480.
+        menu = SETUP / "screens" / "setup-menu.sh"
+        stub = ('source %s\nui_radio() { local title=$1 text=$2 def=$3; shift 3; echo "radio:$def" >&2; printf "%%s\\n" "$ANSWER"; }\n'
+                'ui_input() { printf "%%s\\n" "$ANSWER2"; }\nui_msg() { :; }\n') % menu
+        e = {"ANSWER": "480i"}
+        out = self.env.run(stub + 'screen_custom_pick_mode G 640x240@60/640x480', e)
+        self.assertEqual((out.stdout.strip(), "radio:240p" in out.stderr), ("640x480@60/640x480", True))
+        e = {"ANSWER": "800x600"}
+        self.assertEqual(self.env.out(stub + 'screen_custom_pick_screen G 640x240@60', e).strip(), "640x240@60/800x600")
+        e = {"ANSWER": "none"}
+        self.assertEqual(self.env.out(stub + 'screen_custom_pick_screen G 640x240@60/800x600', e).strip(), "640x240@60")
+        e = {"ANSWER": "custom", "ANSWER2": "1600x1200"}
+        self.assertEqual(self.env.out(stub + 'screen_custom_pick_screen G 640x480@60', e).strip(), "640x480@60/1600x1200")
 
 
 class PanelSetupTests(Base):

@@ -970,3 +970,28 @@ body.up-locked a[data-area]:not([data-area="customgames"]) { opacity: .35; filte
 .cg-filters input[type=search] { flex: 1 1 260px; }
 @media (max-width: 760px) { .cg-filters .cg-newgroup { margin-left: 0; } }
 @media (max-width: 520px) { .cg-edithead { align-items: flex-start; } .cg-editsnap { width: 72px; } }
+
+/* As configuracoes avancadas do Windows (customgames.js, cgWineSection/cgWinePage) e a tela que o jogo ve. */
+.cg-f-wine, .cg-f-screen { grid-column: 1 / -1; }
+.cg-screen { flex-direction: column; align-items: stretch; gap: 4px; }
+.cg-screen small { line-height: 1.4; }
+.cg-wine { border: 1px solid var(--line, rgba(255, 255, 255, .12)); border-radius: 8px; padding: 0 12px; }
+.cg-wine[open] { padding-bottom: 12px; }
+.cg-wine > summary { display: flex; align-items: center; gap: 8px; padding: 10px 0; cursor: pointer; font-weight: 600; list-style: none; }
+.cg-wine > summary::-webkit-details-marker { display: none; }
+.cg-wine > summary .tag { margin-left: auto; font-weight: 400; }
+.cg-wine > p { margin: 0 0 10px; line-height: 1.4; }
+.cg-wine-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.cg-wine-f { align-content: start; }
+.cg-wine-f small { line-height: 1.35; }
+.cg-wine-f.set > span { color: var(--accent, #6cf); }
+.cg-wine-dlls, .cg-wine-env, .cg-wine-text { grid-column: 1 / -1; }
+.cg-wine-f select, .cg-wine-f input { width: 100%; min-width: 0; box-sizing: border-box; }
+.cg-wine-fpsbox { display: flex; gap: 6px; min-width: 0; }
+.cg-wine-fpsbox select { flex: 1 1 auto; }
+.cg-wine-fpsbox .cg-wine-num { width: 90px; flex: 0 0 auto; }
+.cg-wine-fpsbox .cg-wine-num[hidden] { display: none; }
+.cg-wine-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.cg-wine-page { display: grid; gap: 12px; max-width: 1000px; }
+.cg-wine-page h3 { display: flex; align-items: center; gap: 8px; margin: 0; }
+.cg-wine-page > p { margin: 0; line-height: 1.45; }

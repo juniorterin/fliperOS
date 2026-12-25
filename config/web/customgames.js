@@ -34,7 +34,7 @@ const CG_SUFFIX = ".fliperos-customgame.zip";
 // o rotulo de cada uma tambem vai em cada celula (no celular a linha vira um
 // cartao).
 const CG_COLUMNS = ["name", "platform", "folder", "run", "mode"];
-const CG_DETAILS = ["crop", "category", "year", "developer", "players", "buttons", "controls", "joystick", "art"];
+const CG_DETAILS = ["screen", "crop", "category", "year", "developer", "players", "buttons", "controls", "joystick", "art", "wine"];
 const CG_PLATFORMS = ["windows", "native", "command"];
 // Colar de uma planilha: os nomes das colunas que o cabecalho pode ter.
 const CG_PASTE_NAMES = {
@@ -81,10 +81,11 @@ async function customGamesPage(box) {
     roms: el("div", { class: "cg-pane" }),
     create: el("div", { class: "cg-pane" }),
     themes: el("div", { class: "cg-pane" }),
+    wine: el("div", { class: "cg-pane" }),
   };
-  cg.el.panes = { games: cg.el.games, roms: cg.el.roms, create: cg.el.create, themes: cg.el.themes };
+  cg.el.panes = { games: cg.el.games, roms: cg.el.roms, create: cg.el.create, themes: cg.el.themes, wine: cg.el.wine };
   box.append(el("div", { class: "cg-head" }, el("h2", {}, t("cg_title")), el("p", { class: "lead" }, t("cg_intro")), cg.el.crumbs),
-    cg.el.stage, cg.el.games, cg.el.roms, cg.el.create, cg.el.themes);
+    cg.el.stage, cg.el.games, cg.el.roms, cg.el.create, cg.el.themes, cg.el.wine);
   cgDraftLoad();
   // Ate o Setup responder (o describe leva uns segundos no gabinete), o loader em
   // cada pagina: ela nunca fica vazia.
@@ -110,15 +111,17 @@ function cgShowTab(tab) {
 // e o endereco (#customgames/roms/upload: o Voltar do navegador anda nele); no Setup > Jogos > Jogos custom, so a pagina.
 const PK_KINDS = ["roms", "pc", "themes"];
 const PK_PAGES = ["mine", "upload", "create"];
+// Os jogos de PC tem mais uma: as configuracoes do Windows (PortProton, Wine e Wine Staging) de todos os jogos.
+const pkPages = (kind) => (kind === "pc" ? [...PK_PAGES, "settings"] : PK_PAGES);
 const PK_ICON = { root: "px-install", roms: "px-arcade", pc: "px-customgames", themes: "px-frontend", mine: "g-grid", upload: "g-upload",
-  create: "g-plus" };
+  create: "g-plus", settings: "px-setup" };
 const pkInArea = () => !!(cg.root && $("cg-area") && $("cg-area").contains(cg.root));
 
 function pkSyncRoute() {
   if (!pkInArea()) return;
   const parts = location.hash.slice(1).split("/");
   const kind = parts[0] === "customgames" && PK_KINDS.includes(parts[1]) ? parts[1] : "";
-  cg.route = { kind, page: kind && PK_PAGES.includes(parts[2]) ? parts[2] : "" };
+  cg.route = { kind, page: kind && pkPages(kind).includes(parts[2]) ? parts[2] : "" };
 }
 
 function pkGo(kind, page) {
@@ -158,7 +161,7 @@ function pkShow() {
   if (!page) {
     for (const k of Object.keys(cg.el.panes)) cg.el.panes[k].hidden = true;
     const choices = kind
-      ? PK_PAGES.map((p) => ({ name: pageName(kind, p), icon: PK_ICON[p], sub: t("pk_sub_" + p + "_" + kind),
+      ? pkPages(kind).map((p) => ({ name: pageName(kind, p), icon: PK_ICON[p], sub: t("pk_sub_" + p + "_" + kind),
         count: p === "mine" ? pkCount(kind) : 0, go: [kind, p] }))
       : PK_KINDS.map((k) => ({ name: kindName(k), icon: PK_ICON[k], sub: t("pk_sub_" + k), count: pkCount(k), go: [k, ""] }));
     cg.el.stage.replaceChildren(el("p", { class: "pk-q" }, kind ? t("pk_q_what").replace("%s", kindName(kind)) : t("pk_q_kind")),
@@ -191,6 +194,11 @@ function pkShow() {
   if (page === "create") {
     cgShowTab("create");
     cg.el.create.dataset.page = "create";
+    return;
+  }
+  if (page === "settings") {
+    cgShowTab("wine");
+    cgWinePage();
     return;
   }
   // Os meus e enviar: o painel de sempre, cada pagina com a parte dela (setup.css, .cg-pane[data-page]).
@@ -992,8 +1000,8 @@ async function cgEditGame(game) {
   if (kind === "windows" && row.exe && !row.exes.includes(row.exe)) row.exes.unshift(row.exe);
   // A arte em cartoes, como no Criar pacote: escolher o arquivo ou capturar a tela do jogo aberto no gabinete.
   const ctl = cgControls(row, { dialog: true, editing: game, runner: kind === "windows", cards: true });
-  const fields = kind === "command" ? ["name", "group", "run", "mode", "crop", "category", "year", "developer", "players", "buttons", "controls", "art"]
-    : ["run", "mode", "crop", "category", "year", "developer", "players", "buttons", "controls", "keys", "art"];
+  const fields = kind === "command" ? ["name", "group", "run", "mode", "screen", "crop", "category", "year", "developer", "players", "buttons", "controls", "art"]
+    : ["run", "mode", "screen", "crop", "category", "year", "developer", "players", "buttons", "controls", "keys", "art", "wine"];
   if (kind === "command") fields.splice(fields.indexOf("controls") + 1, 0, "keys");
   const keys = el("select", { "aria-label": t("cg_f_keys") },
     el("option", { value: "" }, t(game.key ? "cg_keys_keep_set" : "cg_keys_keep_none")),
@@ -1052,7 +1060,8 @@ async function cgEditGame(game) {
         crop169: row.crop ? "1" : "0" };
       if (kind === "command") Object.assign(body, { new_group: row.group, new_name: row.name.trim(), command: row.command });
       if (kind === "native") body.command = row.command;
-      if (kind === "windows") Object.assign(body, { exe: row.exe, runner: row.runner === "portproton" ? "" : row.runner });
+      if (kind === "windows") Object.assign(body, { exe: row.exe, runner: row.runner === "portproton" ? "" : row.runner,
+        wine_opts: cgWineText(row.wineOpts) });
       if (keys.value) body.keys = keys.value;
       const res = await api("/api/customgames/edit", { method: "POST", body: JSON.stringify(body) });
       if (!res.ok) { toast((await res.json().catch(() => ({}))).error || res.statusText, "bad"); return; }
@@ -1130,12 +1139,10 @@ async function cgEditClose(force) {
 }
 
 function cgRowFromGame(game) {
-  const mode = game.mode || "640x480@60";
-  const known = (cg.info.modes || []).find((m) => m.value === mode);
-  return cgNewRow({ group: game.group, name: game.name, platform: game.platform, command: game.command, exe: game.exe,
-    folder: game.folder, mode: known ? known.label : "other", modeOther: known ? "" : mode, category: game.category,
+  return cgNewRow(Object.assign(cgSplitMode(game.mode), { group: game.group, name: game.name, platform: game.platform, command: game.command, exe: game.exe,
+    folder: game.folder, wineOpts: Object.assign({}, game.wine || {}), category: game.category,
     players: game.players, buttons: game.buttons, controls: (game.controls || "").split(",").filter(Boolean),
-    year: game.year || "", developer: game.developer || "", runner: game.runner || "portproton", crop: !!game.crop });
+    year: game.year || "", developer: game.developer || "", runner: game.runner || "portproton", crop: !!game.crop }));
 }
 
 // ── Os pacotes que faltam instalar ──
@@ -1271,7 +1278,7 @@ function cgCard(info, actions = []) {
 const CG_PROBLEM_CODES = ["not_zip", "unsafe", "encrypted", "misnamed", "cfg_missing", "cfg_many", "cfg_text", "folder_missing",
   "stranger", "strangers_more", "two_files", "name_missing", "name_bad", "platform_missing", "platform_bad", "exe_missing",
   "exe_not_found", "command_missing", "mode_bad", "category_long", "controls_bad", "buttons_bad", "players_bad", "runner_bad",
-  "crop169_bad", "year_bad", "developer_long", "command_unsafe", "net_bad"];
+  "crop169_bad", "year_bad", "developer_long", "command_unsafe", "net_bad", "wine_bad"];
 
 function cgProblems(p) {
   const base = p.name || cgBaseName(p).replace(/\.fliperos-customgame\.zip$|\.zip$/i, "");
@@ -1636,6 +1643,8 @@ function cgDialog() {
 }
 
 function cgField(name, control) {
+  if (control == null) return "";
+  if (name === "wine") return el("div", { class: "cg-field cg-f-wine" }, control);
   return el(name === "art" ? "div" : "label", { class: "cg-field cg-f-" + name }, el("span", {}, t("cg_f_" + name)), control);
 }
 
@@ -1645,7 +1654,8 @@ function cgField(name, control) {
 // (com a previa e o teste no gabinete) ou varios de uma vez (a tabela, mais
 // abaixo). A pasta com a estrutura do pacote preenche o resto.
 
-const CG_CREATE_FIELDS = ["name", "platform", "folder", "run", "mode", "crop", "category", "year", "developer", "players", "buttons", "controls", "joystick", "art"];
+const CG_CREATE_FIELDS = ["name", "platform", "folder", "run", "mode", "screen", "crop", "category", "year", "developer", "players", "buttons", "controls",
+  "joystick", "art", "wine"];
 
 // De que e o pacote: um jogo de PC ou ROMs (as de um emulador ou core, com o que
 // vai junto delas). A escolha fica no navegador.
@@ -2400,6 +2410,7 @@ function cgTableRow(row, index) {
 // O erro do Setup cai na coluna dela (exe e command sao a mesma coluna).
 function cgFieldError(row, column) {
   const map = { run: ["exe", "command"], art: ["snap", "logo", "icon", "video", "text", "key", "ppdb"], name: ["name"], platform: ["platform"],
+    wine: ["wine"], screen: [],
     folder: ["folder"], mode: ["mode"], category: ["category"], year: ["year"], developer: ["developer"], players: ["players"],
     buttons: ["buttons"], controls: ["controls"] };
   return (map[column] || []).map((f) => row.errors[f]).filter(Boolean).join(" ");
@@ -2411,7 +2422,7 @@ function cgFieldError(row, column) {
 function cgApplyAll() {
   if (!cg.rows.length) { toast(t("cg_rows_none"), "bad"); return; }
   const dlg = cgDialog();
-  const fields = ["mode", "crop", "runner", "category", "year", "developer", "players", "buttons", "controls", "joystick"];
+  const fields = ["mode", "screen", "crop", "runner", "category", "year", "developer", "players", "buttons", "controls", "joystick"];
   const tmp = cgNewRow({ platform: "windows" });
   const pick = el("select", { "aria-label": t("cg_apply_field") }, ...fields.map((f) => el("option", { value: f }, t("cg_f_" + f))));
   const holder = el("div", { class: "cg-apply-value" });
@@ -2439,6 +2450,7 @@ function cgApplyAll() {
     for (const r of cg.rows) {
       r.errors = {}; r.state = ""; r.error = "";
       if (f === "mode") { r.mode = tmp.mode; r.modeOther = tmp.modeOther; }
+      else if (f === "screen") { r.screen = tmp.screen; r.screenOther = tmp.screenOther; }
       else if (f === "controls") r.controls = tmp.controls.slice();
       else if (f === "runner") { if (r.platform === "windows") r.runner = tmp.runner; }
       else if (f === "year" || f === "developer") r[f] = tmp[f];
@@ -2456,7 +2468,7 @@ function cgApplyAll() {
 
 function cgNewRow(values) {
   return Object.assign({ id: ++cg.seq, group: "", name: "", platform: "windows", folder: "", exe: "", command: "", mode: "480i",
-    modeOther: "", crop: false, category: "", year: "", developer: "", players: "", buttons: "", controls: [], joystick: false, snap: null, video: null, text: null, logo: null, icon: null, key: null, ppdb: null,
+    modeOther: "", screen: "", screenOther: "", wineOpts: {}, crop: false, category: "", year: "", developer: "", players: "", buttons: "", controls: [], joystick: false, snap: null, video: null, text: null, logo: null, icon: null, key: null, ppdb: null,
     wine: "", runner: "portproton", exes: [], programs: [], errors: {}, state: "", error: "", open: false }, values || {});
 }
 
@@ -2479,10 +2491,10 @@ function cgFound(row, found) {
   }
   for (const key of ["key", "ppdb"]) row[key] = found[key] ? { path: found[key], name: cgBase(found[key]) } : null;
   const cfg = found.cfg || {};
-  if (cfg.mode) {
-    const known = ((cg.info && cg.info.modes) || []).find((m) => m.value === cfg.mode);
-    if (known) { row.mode = known.label; row.modeOther = ""; } else { row.mode = "other"; row.modeOther = cfg.mode; }
-  }
+  if (cfg.mode) Object.assign(row, cgSplitMode(cfg.mode));
+  // As configuracoes do Windows que o JOGO.cfg traz.
+  const wineKeys = Object.keys(cfg).filter((k) => k.startsWith("wine_"));
+  if (wineKeys.length) row.wineOpts = Object.fromEntries(wineKeys.map((k) => [k, cfg[k]]));
   if (cfg.runner) row.runner = cfg.runner;
   if (cfg.crop169 === "1") row.crop = true;
   if (cfg.category && !row.category) row.category = cfg.category;
@@ -2562,6 +2574,194 @@ function cgGroupSelect(value, onChange) {
 // a arte em cartoes com a bandeja de captura (o Criar pacote de um jogo e o Editar);
 // editing: um jogo instalado (o tipo nao muda); runner: o que o abre aparece
 // mesmo editando.
+// ── As configuracoes avancadas dos jogos do Windows (PortProton, Wine e Wine Staging) ──
+// As mesmas opcoes em tres lugares: as gerais (Packages > PC games > Windows settings, o fliperos.conf), as de um pacote
+// a criar e as de um jogo instalado (o cfg dele; Editar). No pacote e no jogo cada uma comeca em "Padrao": segue a geral
+// (e muda com ela). Quem sabe o que cada uma faz e o config/fliperos-customgame (WINE_OPTIONS, wine-options).
+// A tela que o jogo ve (o /LxA do modo, o "240p hack" de antes) fica ao lado do modo, nao aqui.
+
+// As opcoes, as gerais e os Wines do PortProton, lidos uma vez (de novo depois de gravar as gerais).
+function cgWineLoad(again) {
+  if (!cg.winePromise || again) {
+    cg.winePromise = api("/api/customgames/wine").then(async (res) => {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      cg.wine = data;
+      return data;
+    });
+    cg.winePromise.catch(() => { cg.winePromise = null; });
+  }
+  return cg.winePromise;
+}
+
+// "chave=valor|..." (o que vai ao Setup) de {chave: valor}, so as que tem valor.
+function cgWineText(values) {
+  return Object.entries(values || {}).filter(([, v]) => v !== "" && v != null).map(([k, v]) => k + "=" + v).join("|");
+}
+
+// Quantas o jogo muda.
+const cgWineCount = (values) => Object.values(values || {}).filter((v) => v !== "" && v != null).length;
+
+// O rotulo de uma escolha: o texto do painel (cg_wov_CHAVE_VALOR) ou o do Setup.
+function cgWineChoiceLabel(opt, value) {
+  const key = "cg_wov_" + opt.key + "_" + value;
+  const text = t(key);
+  if (text !== key) return text;
+  const choice = (opt.choices || []).find((c) => c.value === value);
+  if (choice) return choice.label;
+  const version = ((cg.wine && cg.wine.versions) || []).find((v) => v.value === value);
+  return version ? version.label : value;
+}
+
+// O que vale sem nada escolhido: a geral (num pacote ou jogo) ou o automatico.
+function cgWineDefaultLabel(opt, inherit) {
+  const global = (cg.wine && cg.wine.global) || {};
+  const value = inherit ? global[opt.key] : "";
+  if (value) return cgWineChoiceLabel(opt, value);
+  if (opt.kind === "version") return t("cg_wo_version_auto");
+  if (opt.neutral) return cgWineChoiceLabel(opt, opt.neutral);
+  return t("cg_wo_none");
+}
+
+// Os campos das opcoes. values: {chave: valor} (muda no lugar); inherit: num pacote ou jogo (o "Padrao" segue a geral);
+// changed(): a cada mudanca.
+function cgWineFields(values, { inherit, changed } = {}) {
+  const box = el("div", { class: "cg-wine-grid" });
+  const draw = () => {
+    const opts = (cg.wine && cg.wine.options) || [];
+    box.replaceChildren(...opts.map((opt) => {
+      const set = (v) => {
+        if (v === "" || v == null) delete values[opt.key]; else values[opt.key] = v;
+        if (changed) changed();
+      };
+      const now = values[opt.key] || "";
+      // No geral, o neutro tem o proprio nome (Automatico, Desligado, Sem limite); num jogo, "Padrao: a geral".
+      const defaultText = inherit ? t("cg_wo_default") + ": " + cgWineDefaultLabel(opt, true)
+        : opt.neutral ? cgWineChoiceLabel(opt, opt.neutral) : t("cg_wo_auto") + ": " + cgWineDefaultLabel(opt, false);
+      let control;
+      if (opt.kind === "choice" || opt.kind === "version" || opt.kind === "fps") {
+        const choices = opt.kind === "version" ? ((cg.wine && cg.wine.versions) || []).map((v) => v.value)
+          : (opt.choices || []).map((c) => c.value);
+        // No geral o neutro (auto, off, 0) e o proprio "sem valor".
+        const shown = inherit ? choices : choices.filter((v) => v !== opt.neutral);
+        if (now && !shown.includes(now)) shown.push(now);
+        const s = el("select", { "aria-label": t("cg_wo_" + opt.key) }, el("option", { value: "" }, defaultText),
+          ...shown.map((v) => el("option", { value: v }, cgWineChoiceLabel(opt, v))));
+        if (opt.kind === "fps") s.append(el("option", { value: "other" }, t("cg_wo_fps_other")));
+        s.value = now;
+        control = s;
+        if (opt.kind === "fps") {
+          const num = el("input", { type: "number", min: "10", max: "360", step: "1", value: now, class: "cg-wine-num",
+            "aria-label": t("cg_wo_" + opt.key), hidden: "" });
+          s.addEventListener("change", () => {
+            num.hidden = s.value !== "other";
+            if (s.value === "other") { num.focus(); return; }
+            set(s.value);
+          });
+          num.addEventListener("change", () => set(num.value.trim()));
+          control = el("div", { class: "cg-wine-fpsbox" }, s, num);
+        } else {
+          s.addEventListener("change", () => set(s.value));
+        }
+      } else {
+        const ph = { dlls: "d3d9,dinput8=n,b;xinput1_3=b", env: "DXVK_HUD=fps;PW_MANGOHUD=1", text: "-windowed -nosound" }[opt.kind] || "";
+        const input = el("input", { type: "text", value: now, spellcheck: "false", class: "code-in", placeholder: inherit && cgWineDefaultLabel(opt, true) !== t("cg_wo_none")
+          ? cgWineDefaultLabel(opt, true) : ph, "aria-label": t("cg_wo_" + opt.key) });
+        input.addEventListener("change", () => set(input.value.trim()));
+        control = input;
+      }
+      const hint = t("cg_wo_" + opt.key + "_hint");
+      return el("label", { class: "cg-field cg-wine-f cg-wine-" + opt.kind + (now ? " set" : "") },
+        el("span", {}, t("cg_wo_" + opt.key)), control, hint !== "cg_wo_" + opt.key + "_hint" ? el("small", { class: "dim" }, hint) : "");
+    }));
+  };
+  if (cg.wine) draw();
+  else {
+    box.replaceChildren(loader(t("cg_loading")));
+    cgWineLoad().then(draw).catch((e) => box.replaceChildren(el("p", { class: "error" }, String(e.message || e))));
+  }
+  return box;
+}
+
+// O bloco das configuracoes avancadas de um pacote ou de um jogo do Windows: fechado, com quantas o jogo muda no titulo.
+function cgWineSection(row, changed) {
+  row.wineOpts = row.wineOpts || {};
+  const count = el("span", { class: "tag" });
+  const show = () => {
+    const n = cgWineCount(row.wineOpts);
+    count.textContent = n ? t("cg_wo_changed").replace("%d", n) : t("cg_wo_all_default");
+    count.classList.toggle("on", !!n);
+  };
+  show();
+  const reset = el("button", { type: "button", class: "btn small ghost" }, icon("px-reset"), t("cg_wo_reset"));
+  const fields = el("div", {});
+  const drawFields = () => fields.replaceChildren(cgWineFields(row.wineOpts, { inherit: true, changed: () => { show(); changed(); } }));
+  reset.addEventListener("click", () => {
+    row.wineOpts = {};
+    show();
+    drawFields();
+    changed();
+  });
+  drawFields();
+  const details = el("details", { class: "cg-wine" }, el("summary", {}, icon("px-setup"), t("cg_wo_title"), count),
+    el("p", { class: "dim" }, t("cg_wo_intro_game")), fields, el("div", { class: "cg-wine-foot" }, reset));
+  if (cgWineCount(row.wineOpts)) details.open = true;
+  return details;
+}
+
+// A pagina das configuracoes gerais (Packages > PC games > Windows settings).
+function cgWinePage() {
+  const box = cg.el.wine;
+  box.replaceChildren(loader(t("cg_loading")));
+  cgWineLoad().then((data) => {
+    const values = Object.assign({}, data.global || {});
+    const status = el("div", { class: "cg-create-status", role: "status" });
+    const save = el("button", { type: "button", class: "btn" }, icon("px-save"), t("cg_save"));
+    const reset = el("button", { type: "button", class: "btn ghost" }, icon("px-reset"), t("cg_wo_reset_all"));
+    let fields = cgWineFields(values, { changed: () => status.replaceChildren() });
+    reset.addEventListener("click", () => {
+      for (const k of Object.keys(values)) delete values[k];
+      const fresh = cgWineFields(values, { changed: () => status.replaceChildren() });
+      fields.replaceWith(fresh);
+      fields = fresh;
+      status.replaceChildren(el("span", { class: "dim" }, t("cg_wo_reset_note")));
+    });
+    save.addEventListener("click", async () => {
+      save.disabled = true;
+      try {
+        // Todas vao: a que ficou vazia sai do fliperos.conf.
+        const body = {};
+        for (const opt of data.options || []) body[opt.key] = values[opt.key] || "";
+        const res = await api("/api/customgames/wine", { method: "POST", body: JSON.stringify({ values: body }) });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok) { status.replaceChildren(el("span", { class: "error" }, out.error || res.statusText)); return; }
+        await cgWineLoad(true);
+        status.replaceChildren(el("span", { class: "ok" }, t("cg_wo_saved")));
+        toast(t("cg_wo_saved"), "ok");
+      } finally {
+        save.disabled = false;
+      }
+    });
+    box.replaceChildren(el("section", { class: "cg-wine-page" },
+      el("h3", {}, icon("px-setup"), t("cg_wo_global_title")),
+      el("p", { class: "dim" }, t("cg_wo_intro_global")),
+      fields, status, el("footer", { class: "cg-wine-foot" }, reset, save)));
+  }).catch((e) => box.replaceChildren(el("p", { class: "error" }, String(e.message || e))));
+}
+
+// A tela que o jogo ve: o modo do tubo fica, e o jogo ve uma tela maior (LxA), reduzida nele. Para o jogo do Windows que so
+// abre num tamanho (640x480, 800x600...) ou que quer mais pixels para desenhar. O "240p hack" de antes e 240p + 640x480.
+const CG_SCREENS = ["640x480", "800x600", "1024x768", "1280x720", "1280x960", "1920x1080"];
+const cgRowScreen = (row) => (row.screen === "other" ? (row.screenOther || "").trim() : row.screen || "");
+
+// O modo e a tela de um modo gravado ("640x240@60/640x480"): {mode, modeOther, screen, screenOther} para a linha.
+function cgSplitMode(value) {
+  const [base, screen] = String(value || "640x480@60").split("/");
+  const known = ((cg.info && cg.info.modes) || []).find((m) => m.value === base && m.label !== "240p-hack");
+  return { mode: known ? known.label : "other", modeOther: known ? "" : base,
+    screen: !screen ? "" : CG_SCREENS.includes(screen) ? screen : "other", screenOther: screen && !CG_SCREENS.includes(screen) ? screen : "" };
+}
+
 function cgControls(row, { redraw, editing, package: pkg, cards, runner } = {}) {
   const changed = (structural) => {
     row.state = "";
@@ -2628,6 +2828,7 @@ function cgControls(row, { redraw, editing, package: pkg, cards, runner } = {}) 
   }
   // O modo: 240p, 240p hack (Mugen), 480i ou outro (o campo LxA@Hz aparece).
   const modes = ((cg.info && cg.info.modes) || [{ label: "240p" }, { label: "480i" }])
+    .filter((m) => m.label !== "240p-hack" || row.mode === "240p-hack")
     .map((m) => [m.label, m.label === "240p-hack" ? t("cg_mode_hack") : m.label]);
   // O campo LxA@Hz existe sempre e so aparece com "outro": quem nao redesenha
   // (o Editar) mostra o campo do mesmo jeito.
@@ -2639,6 +2840,22 @@ function cgControls(row, { redraw, editing, package: pkg, cards, runner } = {}) 
     if (!modeOther.hidden && modeOther.isConnected) modeOther.focus();
   });
   out.mode = el("div", { class: "cg-mode" }, mode, modeOther);
+  // A tela que o jogo ve (o /LxA do modo): nenhuma (a do modo), uma da lista ou outra (o campo LxA).
+  {
+    const screen = select("screen", [["", t("cg_screen_none")], ...CG_SCREENS.map((s) => [s, s.replace("x", "×")]),
+      ["other", t("cg_screen_other")]], false);
+    const screenOther = text("screenOther", "1600x1200", "code-in");
+    screenOther.setAttribute("aria-label", t("cg_f_screen"));
+    screenOther.hidden = row.screen !== "other";
+    screen.addEventListener("change", () => {
+      screenOther.hidden = screen.value !== "other";
+      if (!screenOther.hidden && screenOther.isConnected) screenOther.focus();
+    });
+    out.screen = el("div", { class: "cg-mode cg-screen" }, el("div", { class: "cg-mode" }, screen, screenOther),
+      el("small", { class: "dim" }, t("cg_screen_hint")));
+  }
+  // As configuracoes avancadas do Windows (um jogo ou pacote do Windows).
+  if (row.platform === "windows") out.wine = cgWineSection(row, () => changed(false));
   // A categoria do catver.ini: o genero e as categorias dele.
   const category = el("select", { "aria-label": t("cg_f_category") }, el("option", { value: "" }, t("cg_none")),
     ...((cg.info && cg.info.genres) || []).map((g) => el("optgroup", { label: g.name }, el("option", { value: g.name }, g.name),
@@ -2901,7 +3118,14 @@ function cgPaste(text) {
 
 // ── Conferir e criar ──
 
-const cgRowMode = (row) => (row.mode === "other" ? row.modeOther.trim() : row.mode);
+// O modo do tubo com a tela que o jogo ve: "640x240@60/800x600" (um rotulo da lista vira o modo dele).
+function cgRowMode(row) {
+  const base = row.mode === "other" ? row.modeOther.trim() : row.mode;
+  const screen = cgRowScreen(row);
+  if (!screen) return base;
+  const known = ((cg.info && cg.info.modes) || []).find((m) => m.label === base);
+  return (known ? known.value : base).split("/")[0] + "/" + screen;
+}
 
 function cgPayload(row) {
   return { group: row.group, name: row.name.trim(), platform: row.platform, folder: row.platform === "command" ? "" : row.folder.trim(),
@@ -2911,7 +3135,7 @@ function cgPayload(row) {
     snap: cgArtRef(row.snap), video: cgArtRef(row.video), text: cgArtRef(row.text), logo: cgArtRef(row.logo), icon: cgArtRef(row.icon), wine: row.platform === "windows" ? row.wine : "",
     key: row.platform !== "command" && row.key ? row.key.path : "", ppdb: row.platform === "windows" && row.ppdb ? row.ppdb.path : "",
     joystick: row.platform !== "command" && row.joystick ? "1" : "", crop: row.crop ? "1" : "",
-    runner: row.platform === "windows" ? row.runner || "portproton" : "" };
+    runner: row.platform === "windows" ? row.runner || "portproton" : "", wine_opts: row.platform === "windows" ? cgWineText(row.wineOpts) : "" };
 }
 
 // O id da arte subida, ou o caminho da que veio com a pasta.

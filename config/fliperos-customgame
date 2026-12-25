@@ -92,6 +92,7 @@ import json
 import os
 import pwd
 import re
+import shlex
 import shutil
 import signal
 import stat
@@ -156,7 +157,8 @@ KEY_CONTROLS = ("up", "down", "left", "right", "b1", "b2", "b3", "b4", "b5", "b6
 KEY_LINE = re.compile(r"^p([1-8])_(%s)=([A-Z0-9_]{1,24})$" % "|".join(KEY_CONTROLS))
 # A ordem das chaves no cfg gravado.
 CFG_ORDER = ("format", "name", "platform", "exe", "runner", "command", "net", "mode", "crop169", "category", "controls", "buttons",
-             "players", "year", "developer", "folder", "package", "package_stamp")
+             "players", "year", "developer", "wine_renderer", "wine_version", "wine_sync", "wine_fps", "wine_winver", "wine_laa",
+             "wine_desktop", "wine_dlls", "wine_args", "wine_env", "folder", "package", "package_stamp")
 # O ano (quatro digitos) e a desenvolvedora (um texto curto) de um jogo: o
 # frontend os mostra na lista e na pagina dele (Year e Manufacturer).
 YEAR_RE = re.compile(r"^(19|20)[0-9]{2}$")
@@ -342,7 +344,7 @@ PPDB_LINE = re.compile(r"""^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(?:"([^"$`
 def clean_ppdb(data):
     """O .ppdb so com as linhas que podem ficar, como vieram (bytes)."""
     out = []
-    for line in data.decode("utf-8", "replace").splitlines():
+    for line in strip_ppdb_block(data.decode("utf-8", "replace")).splitlines():
         m = PPDB_LINE.match(line)
         if m and PPDB_NAME.match(m.group(1)):
             out.append(line.strip())
@@ -361,6 +363,216 @@ def clean_ppdb_tree(folder):
                 clean = clean_ppdb(data)
                 if clean != data:
                     write_file(path, clean)
+
+
+# ── As configuracoes avancadas dos jogos do Windows ──
+# As mesmas para o PortProton, o Wine e o Wine Staging. O padrao de todos os
+# jogos fica no fliperos.conf (Setup > Games > Custom games > Windows settings
+# e o painel web); um jogo (o cfg dele, e o pacote) leva so o que muda para
+# ele, com a mesma chave. Sem a chave no jogo vale a geral; sem a geral, o que
+# o FliperOS ja faz sozinho (auto). O que cada uma vira em cada runner:
+# portproton_settings_block e wine_settings_apply.
+#   wine_renderer  auto|vulkan|opengl: o DXVK e o VKD3D ou o WineD3D (o
+#                  fliperos-wine-renderer; o fliperos-x11-run passa o do jogo
+#                  no FLIPEROS_WINE_RENDERER)
+#   wine_version   o Wine do PortProton (PW_WINE_USE; fliperos-portproton versions)
+#   wine_sync      auto|fsync|esync|off
+#   wine_fps       0 (sem limite) ou 10 a 360: o limite do DXVK e do VKD3D
+#   wine_winver    auto|11|10|7|xp: a versao do Windows que o jogo ve
+#   wine_laa       auto|on|off: o Large Address Aware (os .exe de 32 bits)
+#   wine_desktop   off|on: o jogo dentro do desktop virtual do Wine, do
+#                  tamanho da tela do X
+#   wine_dlls      DLL[,DLL]=n|b|n,b|b,n|d;...: as sobreposicoes de DLL
+#   wine_args      os argumentos depois do .exe
+#   wine_env       NOME=valor;...: variaveis do PortProton, do Wine, do DXVK
+#                  e do VKD3D (as mesmas que o .ppdb aceita)
+WINE_OPTIONS = (
+    ("wine_renderer", "Renderer", "choice", (("auto", "Automatic (by the video card)"), ("vulkan", "Vulkan (DXVK and VKD3D)"),
+                                             ("opengl", "OpenGL (WineD3D)"))),
+    ("wine_version", "Wine version (PortProton)", "version", ()),
+    ("wine_sync", "Synchronization", "choice", (("auto", "Automatic"), ("fsync", "Fsync"), ("esync", "Esync"), ("off", "Off"))),
+    ("wine_fps", "FPS limit (DXVK and VKD3D)", "fps", (("0", "No limit"), ("30", "30"), ("50", "50"), ("60", "60"),
+                                                      ("120", "120"))),
+    ("wine_winver", "Windows version", "choice", (("auto", "Automatic"), ("11", "Windows 11"), ("10", "Windows 10"),
+                                                 ("7", "Windows 7"), ("xp", "Windows XP"))),
+    ("wine_laa", "Large Address Aware", "choice", (("auto", "Automatic"), ("on", "On"), ("off", "Off"))),
+    ("wine_desktop", "Wine virtual desktop", "choice", (("off", "Off"), ("on", "On"))),
+    ("wine_dlls", "DLL overrides", "dlls", ()),
+    ("wine_args", "Arguments after the .exe", "text", ()),
+    ("wine_env", "Extra variables", "env", ()),
+)
+WINE_KEYS = tuple(key for key, *_ in WINE_OPTIONS)
+# O valor que e o "nada": o FliperOS decide (vale o mesmo que sem a chave).
+WINE_NEUTRAL = {"wine_renderer": "auto", "wine_sync": "auto", "wine_fps": "0", "wine_winver": "auto", "wine_laa": "auto",
+                "wine_desktop": "off"}
+WINE_TEXT_MAX = 400
+WINE_DLL_ENTRY = re.compile(r"^[A-Za-z0-9_.*-]+(,[A-Za-z0-9_.*-]+)*=(n|b|n,b|b,n|d|)$")
+# As variaveis que uma das opcoes acima ja poe nao entram no wine_env.
+WINE_ENV_OWN = {"WINEDLLOVERRIDES", "PW_WINE_USE", "PW_USE_FSYNC", "PW_USE_ESYNC", "PW_USE_NTSYNC", "WINEFSYNC", "WINEESYNC",
+                "DXVK_FRAME_RATE", "VKD3D_FRAME_RATE", "PW_WINDOWS_VER", "WINE_LARGE_ADDRESS_AWARE", "PW_VIRTUAL_DESKTOP",
+                "LAUNCH_PARAMETERS", "PW_VULKAN_USE", "PW_PREFIX_NAME", "PORTPROTON_NAME", "FILE_DESCRIPTION", "FILE_SHA256SUM"}
+# Um valor do wine_env, dos argumentos e das DLLs: nada que o bash do .ppdb leria
+# como codigo ($, `, \, aspas duplas), nem o | que separa as opcoes numa linha so.
+WINE_UNSAFE = re.compile(r"[\"$`\\|\x00-\x1f\x7f]")
+
+
+def wine_env_pairs(text):
+    """[(NOME, valor)] do wine_env ("NOME=valor;NOME=valor")."""
+    out = []
+    for entry in (text or "").split(";"):
+        entry = entry.strip()
+        if entry:
+            name, _, value = entry.partition("=")
+            out.append((name.strip(), value.strip()))
+    return out
+
+
+def wine_option_problem(key, value):
+    """Por que value nao serve para a opcao key (o texto, em ingles), ou None."""
+    spec = next((o for o in WINE_OPTIONS if o[0] == key), None)
+    if spec is None:
+        return "unknown Windows setting %s" % key
+    kind, choices = spec[2], spec[3]
+    if value == "":
+        return None
+    if kind == "choice":
+        return None if value in dict(choices) else "%s must be %s" % (key, ", ".join(v for v, _ in choices))
+    if kind == "fps":
+        return None if value.isdigit() and (int(value) == 0 or 10 <= int(value) <= 360) else \
+            "%s is 0 (no limit) or 10 to 360" % key
+    if kind == "version":
+        return None if re.match(r"^[A-Za-z0-9][A-Za-z0-9_.+-]{0,79}$", value) else "invalid Wine version %r" % value
+    if len(value) > WINE_TEXT_MAX:
+        return "%s is too long" % key
+    if WINE_UNSAFE.search(value):
+        return "%s cannot have \", $, `, \\ or |" % key
+    if kind == "dlls":
+        wrong = [e.strip() for e in value.split(";") if e.strip() and not WINE_DLL_ENTRY.match(e.strip())]
+        return "%s: %s is not DLL=n, b, n,b, b,n or d" % (key, wrong[0]) if wrong else None
+    if kind == "env":
+        for name, _ in wine_env_pairs(value):
+            if not PPDB_NAME.match(name) or name in WINE_ENV_OWN:
+                return "%s: %s is not a PortProton, Wine, DXVK or VKD3D variable (or it has its own setting)" % (key, name)
+        return None
+    if kind == "text":
+        try:
+            shlex.split(value)
+        except ValueError:
+            return "%s: an unclosed quote" % key
+    return None
+
+
+def wine_clean(key, value):
+    """O valor normalizado (sem espacos sobrando; as listas sem itens vazios)."""
+    value = " ".join(str(value or "").split())
+    if key in ("wine_dlls", "wine_env"):
+        value = ";".join(e.strip() for e in value.split(";") if e.strip())
+    if key == "wine_fps" and value.isdigit():
+        value = str(int(value))
+    return value
+
+
+def parse_wine_opts(text):
+    """{chave: valor} de "chave=valor|chave=valor" (a linha do Setup e do painel)
+    e os problemas [(chave, texto)]. Um valor vazio fica (tira a chave)."""
+    out, problems = {}, []
+    for part in (text or "").split("|"):
+        if not part.strip():
+            continue
+        key, _, value = part.partition("=")
+        key, value = key.strip(), wine_clean(key.strip(), value)
+        problem = wine_option_problem(key, value)
+        if problem:
+            problems.append((key, problem))
+        else:
+            out[key] = value
+    return out, problems
+
+
+def wine_opts_text(opts):
+    return "|".join("%s=%s" % (k, opts[k]) for k in WINE_KEYS if opts.get(k, "") != "")
+
+
+def conf_path():
+    return ENV("FLIPEROS_CONF") or "/etc/fliperos/fliperos.conf"
+
+
+def global_wine_opts():
+    """As configuracoes de todos os jogos do Windows (o fliperos.conf); a que nao
+    serve fica de fora."""
+    out = {}
+    try:
+        with open(conf_path(), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                key, sep, value = line.rstrip("\n").partition("=")
+                if sep and key in WINE_KEYS:
+                    value = wine_clean(key, value)
+                    if value and not wine_option_problem(key, value):
+                        out[key] = value
+    except OSError:
+        pass
+    return out
+
+
+def game_wine_opts(cfg):
+    """O que o jogo (o cfg dele) muda; a que nao serve fica de fora."""
+    out = {}
+    for key in WINE_KEYS:
+        value = wine_clean(key, cfg.get(key, ""))
+        if value and not wine_option_problem(key, value):
+            out[key] = value
+    return out
+
+
+def effective_wine_opts(cfg):
+    """A geral com a do jogo por cima; o neutro (auto, 0, off) some."""
+    opts = dict(global_wine_opts(), **game_wine_opts(cfg))
+    return {k: v for k, v in opts.items() if v != WINE_NEUTRAL.get(k)}
+
+
+def set_conf_values(path, values):
+    """Poe CHAVE=valor no arquivo (valor vazio tira a linha), de uma vez e com o
+    dono e as permissoes de antes; as outras linhas ficam."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+        before = os.stat(path)
+    except FileNotFoundError:
+        lines, before = [], None
+    for key, value in values.items():
+        at = [i for i, line in enumerate(lines) if "=" in line and line.partition("=")[0].strip() == key]
+        if value == "":
+            lines = [line for i, line in enumerate(lines) if i not in at]
+        elif at:
+            lines[at[0]] = "%s=%s" % (key, value)
+            lines = [line for i, line in enumerate(lines) if i not in at[1:]]
+        else:
+            lines.append("%s=%s" % (key, value))
+    tmp = path + ".fliperos-tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    if before is not None:
+        os.chmod(tmp, before.st_mode & 0o7777)
+        try:
+            os.chown(tmp, before.st_uid, before.st_gid)
+        except OSError:
+            pass
+    else:
+        os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+
+def portproton_versions():
+    """[(valor, rotulo)] dos Wines do PortProton (fliperos-portproton versions), ou []."""
+    tool = os.path.join(BIN, "fliperos-portproton")
+    if not os.access(tool, os.X_OK):
+        return []
+    try:
+        out = subprocess.run([tool, "versions"], capture_output=True, text=True, timeout=60,
+                             stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [tuple(line.split("|", 1)) for line in out.splitlines() if "|" in line and line.split("|", 1)[0]]
 
 
 def check_cfg(cfg, base, game_files, problems=None):
@@ -395,6 +607,14 @@ def check_cfg(cfg, base, game_files, problems=None):
             bad("runner_bad", runner, "%s.cfg: runner must be %s, not %r" % (base, ", ".join(RUNNERS), runner))
         elif runner and runner != DEFAULT_RUNNER:
             out["runner"] = runner
+        # As configuracoes avancadas que o jogo muda (WINE_OPTIONS).
+        for key in WINE_KEYS:
+            value = wine_clean(key, cfg.get(key, ""))
+            problem = wine_option_problem(key, value)
+            if problem:
+                bad("wine_bad", key, "%s.cfg: %s" % (base, problem))
+            elif value:
+                out[key] = value
     elif platform == "native":
         command = cfg.get("command", "")
         if not command.strip():
@@ -1178,6 +1398,7 @@ def cmd_pack(args):
                 raise Bad("the .exe must be inside the game folder: %s" % args.exe)
             cfg["exe"] = os.path.relpath(exe, folder).replace(os.sep, "/")
             cfg["runner"] = args.runner or ""
+            cfg.update(wine_opts_arg(args.wine_opts))
         else:
             cfg["command"] = args.command or ""
         rels = {r for _, r in files}
@@ -1329,6 +1550,7 @@ def cmd_add(args):
         if args.platform == "windows":
             cfg["exe"] = rel_path(args.exe or "")
             cfg["runner"] = args.runner or ""
+            cfg.update(wine_opts_arg(args.wine_opts))
             if cfg["exe"] not in rels:
                 raise Bad("the .exe %s is not in the folder %s" % (args.exe or "(none)", args.folder))
         else:
@@ -1662,7 +1884,8 @@ def scan_folder(folder):
     for key in ("snap", "video", "text", "logo", "icon", "key", "ppdb", "where"):
         row[key] = found[key]
     row["cfg"] = {k: v for k, v in hints.items()
-                  if k in ("mode", "crop169", "runner", "category", "controls", "buttons", "players", "year", "developer")}
+                  if k in ("mode", "crop169", "runner", "category", "controls", "buttons", "players", "year", "developer")
+                  + WINE_KEYS}
     if hints.get("name"):
         row["name"] = hints["name"]
     # cfg_run: o exe= (ou command=) veio do JOGO.cfg (a pagina o poe por
@@ -2058,6 +2281,348 @@ def wine_crop_registry(argv, exe):
     return True
 
 
+# ── As configuracoes avancadas na hora de abrir o jogo ──
+# No PortProton elas vao no fim do .ppdb do .exe (o start.sh o le com source,
+# a ultima linha de cada variavel vale), num bloco entre as duas linhas
+# PPDB_BLOCK_BEGIN e PPDB_BLOCK_END, refeito a cada abertura: o que o pacote
+# (ou a janela do PortProton) gravou fica intacto acima dele, e o
+# clean_ppdb o tira (o pacote feito do jogo e o synced nao o veem). No Wine do
+# sistema e no Staging viram variaveis, o comando (o desktop virtual, os
+# argumentos) e o registro do prefixo (a versao do Windows por .exe).
+PPDB_BLOCK_BEGIN = "# FliperOS: Windows settings (made at each start)"
+PPDB_BLOCK_END = "# FliperOS: end"
+PORTPROTON_WINVER = {"11": "11", "10": "10", "7": "7", "xp": "XP"}
+SYNC_PORTPROTON = {"fsync": ("1", "1"), "esync": ("0", "1"), "off": ("0", "0")}   # (PW_USE_FSYNC, PW_USE_ESYNC)
+
+
+def strip_ppdb_block(text):
+    """O texto do .ppdb sem o bloco do FliperOS."""
+    out, inside = [], False
+    for line in text.split("\n"):
+        if line.strip() == PPDB_BLOCK_BEGIN:
+            inside = True
+        elif inside and line.strip() == PPDB_BLOCK_END:
+            inside = False
+        elif not inside:
+            out.append(line)
+    return "\n".join(out)
+
+
+def merge_dll_overrides(first, then):
+    """As DLLs de first (as da pessoa) e, das de then, as que first nao tem."""
+    entries = [e.strip() for e in (first or "").split(";") if e.strip()]
+    have = {n.strip().lower() for e in entries for n in e.split("=", 1)[0].split(",")}
+    for entry in (then or "").split(";"):
+        entry = entry.strip()
+        if not entry:
+            continue
+        names = [n for n in entry.split("=", 1)[0].split(",") if n.strip().lower() not in have]
+        if names:
+            entries.append(",".join(names) + "=" + entry.partition("=")[2])
+    return ";".join(entries)
+
+
+def portproton_settings_lines(opts, own_dlls):
+    """As linhas export do bloco do .ppdb para as opcoes (as efetivas). own_dlls:
+    o WINEDLLOVERRIDES de fora do bloco (o do pacote, o dos carregadores de mod)."""
+    env = []
+    if opts.get("wine_version"):
+        env.append(("PW_WINE_USE", opts["wine_version"]))
+    if opts.get("wine_sync") in SYNC_PORTPROTON:
+        fsync, esync = SYNC_PORTPROTON[opts["wine_sync"]]
+        env += [("PW_USE_FSYNC", fsync), ("PW_USE_ESYNC", esync)]
+        if opts["wine_sync"] == "off":
+            env.append(("PW_USE_NTSYNC", "0"))
+    if opts.get("wine_fps"):
+        env += [("DXVK_FRAME_RATE", opts["wine_fps"]), ("VKD3D_FRAME_RATE", opts["wine_fps"])]
+    if opts.get("wine_winver") in PORTPROTON_WINVER:
+        env.append(("PW_WINDOWS_VER", PORTPROTON_WINVER[opts["wine_winver"]]))
+    if opts.get("wine_laa") in ("on", "off"):
+        env.append(("WINE_LARGE_ADDRESS_AWARE", "1" if opts["wine_laa"] == "on" else "0"))
+    if opts.get("wine_desktop") == "on":
+        env.append(("PW_VIRTUAL_DESKTOP", "1"))
+    if opts.get("wine_dlls"):
+        env.append(("WINEDLLOVERRIDES", merge_dll_overrides(opts["wine_dlls"], own_dlls)))
+    if opts.get("wine_args"):
+        env.append(("LAUNCH_PARAMETERS", opts["wine_args"]))
+    env += wine_env_pairs(opts.get("wine_env", ""))
+    return ['export %s="%s"' % (name, value) for name, value in env]
+
+
+def portproton_settings(argv, exe, opts):
+    """O bloco do FliperOS no fim do EXE.ppdb com as opcoes; sem nenhuma, o bloco
+    sai. Sem o .ppdb (o PortProton ainda nao abriu o .exe), o edit-db o faz antes,
+    com o que o PortProton escolheria. So grava quando muda. True se gravou."""
+    if not argv or os.path.basename(argv[0]) != "fliperos-portproton":
+        return False
+    path = exe + ".ppdb"
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        text = None
+    if text is None:
+        if not opts:
+            return False
+        try:
+            subprocess.run([argv[0], "edit-db", exe, "PW_VULKAN_USE=" + PORTPROTON_VULKAN.get(gpu_renderer(), "2")],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+            with open(path, encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except (OSError, subprocess.SubprocessError):
+            return False
+    base = strip_ppdb_block(text).rstrip("\n")
+    found = re.findall(r"(?m)^\s*(?:export\s+)?WINEDLLOVERRIDES=[\"']?([^\"'\n]*)", base)
+    lines = portproton_settings_lines(opts, found[-1] if found else "")
+    new = base + "\n" + ("\n".join([PPDB_BLOCK_BEGIN] + lines + [PPDB_BLOCK_END]) + "\n" if lines else "")
+    if new == text:
+        return False
+    print("fliperos-customgame: %s: Windows settings %s" % (os.path.basename(exe), wine_opts_text(opts) or "(none)"),
+          file=sys.stderr)
+    try:
+        tmp = path + ".fliperos-tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(new)
+        shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    except OSError:
+        return False
+    return True
+
+
+# A versao do Windows de um .exe no Wine do sistema e no Staging: a chave
+# AppDefaults dele no user.reg (vale so para ele, como no winecfg). A marca
+# FliperosWinver diz que foi daqui: auto tira so o que o FliperOS pos.
+WINE_WINVER = {"11": "win11", "10": "win10", "7": "win7", "xp": "winxp"}
+WINVER_MARK = '"FliperosWinver"="1"'
+
+
+def reg_app_version(text, exe_name, version, now=None):
+    """O user.reg com (version, como win7) ou sem a versao do Windows do .exe."""
+    section = "[Software\\\\Wine\\\\AppDefaults\\\\%s]" % exe_name.replace("\\", "\\\\")
+    lines = text.split("\n")
+    start = next((i for i, line in enumerate(lines) if line.lower().startswith(section.lower())), None)
+    end = len(lines)
+    if start is not None:
+        end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("[")), len(lines))
+    values = [WINVER_MARK, '"Version"="%s"' % version] if version else []
+    if start is None:
+        if not version:
+            return text
+        now = int(time.time() if now is None else now)
+        block = [section + " %d" % now, "#time=%x" % ((now + 11644473600) * 10000000)] + values
+        return text.rstrip("\n") + "\n\n" + "\n".join(block) + "\n\n"
+    body = lines[start + 1:end]
+    if version:
+        if all(v in body for v in values):
+            return text
+        body = [line for line in body if not line.lower().startswith('"version"=') and line != WINVER_MARK]
+        meta = 0
+        while meta < len(body) and body[meta].startswith("#"):
+            meta += 1
+        body[meta:meta] = values
+        return "\n".join(lines[:start + 1] + body + lines[end:])
+    if WINVER_MARK not in body:
+        return text
+    body = [line for line in body if line != WINVER_MARK and not line.lower().startswith('"version"=')]
+    if any(line.startswith(('"', "@")) for line in body):
+        return "\n".join(lines[:start + 1] + body + lines[end:])
+    last = [""] if end == len(lines) and lines[-1] == "" else []
+    return "\n".join(lines[:start] + last + lines[end:])
+
+
+def wine_winver_registry(argv, exe, winver):
+    """A versao do Windows do .exe no prefixo do Wine do sistema ou do Staging (o
+    PortProton usa o PW_WINDOWS_VER). So escreve quando muda."""
+    if not argv or os.path.basename(argv[0]) == "fliperos-portproton":
+        return False
+    path = os.path.join(wine_prefix(argv, exe), "user.reg")
+    try:
+        with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
+            text = f.read()
+        if "\r\n" in text:
+            return False
+        version = WINE_WINVER.get(winver, "")
+        # Um prefixo de 64 bits nao tem o XP de 32.
+        if version == "winxp" and "#arch=win64" in text:
+            version = "winxp64"
+        new = reg_app_version(text, os.path.basename(exe), version)
+        if new == text:
+            return False
+        tmp = path + ".fliperos-tmp"
+        with open(tmp, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
+            f.write(new)
+        shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    except OSError:
+        return False
+    return True
+
+
+def x_screen_size():
+    """O tamanho da tela do X do jogo (o do fliperos-x11-run): a tela maior que o
+    modo, se tem, ou o modo."""
+    screen = ENV("FLIPEROS_X11_SCREEN") or ""
+    if re.match(r"^[1-9][0-9]*x[1-9][0-9]*$", screen):
+        return screen
+    w, h = ENV("FLIPEROS_RES_W") or "", ENV("FLIPEROS_RES_H") or ""
+    return "%sx%s" % (w, h) if w.isdigit() and h.isdigit() else "640x480"
+
+
+def wine_settings_command(argv, exe, opts):
+    """O comando do Wine do sistema ou do Staging com o desktop virtual e os
+    argumentos das opcoes (o PortProton os le do .ppdb)."""
+    if not argv or os.path.basename(argv[0]) == "fliperos-portproton":
+        return argv
+    wine, rest = argv[0], argv[1:]
+    if opts.get("wine_desktop") == "on":
+        rest = ["explorer", "/desktop=FliperOS,%s" % x_screen_size()] + rest
+    if opts.get("wine_args"):
+        try:
+            rest = rest + shlex.split(opts["wine_args"])
+        except ValueError:
+            pass
+    return [wine] + rest
+
+
+def wine_settings_env(argv, opts, env):
+    """As variaveis das opcoes no Wine do sistema e no Staging (env: o ambiente
+    que o jogo recebe, ja com o WINEDLLOVERRIDES do x11-client e dos mods)."""
+    if not argv or os.path.basename(argv[0]) == "fliperos-portproton":
+        return env
+    env = dict(env)
+    if opts.get("wine_sync") in ("fsync", "esync", "off"):
+        env["WINEFSYNC"] = "1" if opts["wine_sync"] == "fsync" else "0"
+        env["WINEESYNC"] = "0" if opts["wine_sync"] == "off" else "1"
+    if opts.get("wine_fps"):
+        env["DXVK_FRAME_RATE"] = env["VKD3D_FRAME_RATE"] = opts["wine_fps"]
+    if opts.get("wine_laa") in ("on", "off"):
+        env["WINE_LARGE_ADDRESS_AWARE"] = "1" if opts["wine_laa"] == "on" else "0"
+    if opts.get("wine_dlls"):
+        env["WINEDLLOVERRIDES"] = merge_dll_overrides(opts["wine_dlls"], env.get("WINEDLLOVERRIDES", ""))
+    for name, value in wine_env_pairs(opts.get("wine_env", "")):
+        env[name] = value
+    return env
+
+
+# ── Reiniciar o jogo (a OSD) ──
+# Enquanto o jogo roda, $XDG_RUNTIME_DIR/fliperos-customgame.pid tem o pid
+# deste executor. "fliperos-customgame restart" (a OSD, como root, com
+# --runtime /run/user/UID) manda SIGUSR1: o executor grava RESTART_MARK com o
+# cfg do jogo e fecha o jogo; o fliperos-x11-run ve a marca quando o X dele
+# acaba e abre tudo de novo (a tela do X e o modo tambem: o cfg e relido).
+RUN_PID = "fliperos-customgame.pid"
+RESTART_MARK = "fliperos-customgame-restart"
+
+
+def run_pid_write():
+    runtime = ENV("XDG_RUNTIME_DIR")
+    if not runtime:
+        return None
+    path = os.path.join(runtime, RUN_PID)
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("%d\n" % os.getpid())
+    except OSError:
+        return None
+    return path
+
+
+def cmd_restart(args):
+    """Pede ao jogo custom aberto que reabra. Status 1: nenhum aberto."""
+    runtime = args.runtime or ENV("XDG_RUNTIME_DIR") or ""
+    try:
+        with open(os.path.join(runtime, RUN_PID), encoding="utf-8") as f:
+            pid = int(f.read().strip())
+        with open("/proc/%d/cmdline" % pid, "rb") as f:
+            if b"fliperos-customgame" not in f.read():
+                return 1
+        os.kill(pid, signal.SIGUSR1)
+    except (OSError, ValueError):
+        return 1
+    return 0
+
+
+def wine_opts_arg(text):
+    """As opcoes do --wine-opts ("chave=valor|..."); uma que nao serve, Bad."""
+    opts, problems = parse_wine_opts(text)
+    if problems:
+        raise Bad("; ".join(problem for _, problem in problems), "wine_bad", problems[0][0])
+    return {k: v for k, v in opts.items() if v}
+
+
+def cmd_wine_check(args):
+    """As opcoes de "chave=valor|..." que nao servem: uma linha "chave|motivo" cada."""
+    for key, problem in parse_wine_opts(args.text)[1]:
+        print("%s|%s" % (key, problem))
+    return 0
+
+
+def cmd_wine_options(args):
+    """JSON: as opcoes (chave, rotulo, tipo, escolhas), as gerais, as do jogo
+    (--cfg), as efetivas e os Wines do PortProton."""
+    cfg = {}
+    if args.cfg:
+        try:
+            cfg = read_cfg(args.cfg)
+        except OSError as exc:
+            print("fliperos-customgame: %s" % exc, file=sys.stderr)
+            return 1
+    versions = [] if args.no_versions else portproton_versions()
+    if args.lines:
+        # Para o Setup (bash): opt|CHAVE|TIPO|ROTULO|NEUTRO, choice|CHAVE|VALOR|ROTULO, version|VALOR|ROTULO,
+        # global|CHAVE|VALOR e game|CHAVE|VALOR.
+        clean = lambda text: str(text).replace("|", "/").replace("\n", " ")
+        for key, label, kind, choices in WINE_OPTIONS:
+            print("opt|%s|%s|%s|%s" % (key, kind, label, WINE_NEUTRAL.get(key, "")))
+            for value, text in choices:
+                print("choice|%s|%s|%s" % (key, value, clean(text)))
+        for value, text in versions:
+            print("version|%s|%s" % (clean(value), clean(text)))
+        for key, value in global_wine_opts().items():
+            print("global|%s|%s" % (key, value))
+        for key, value in (game_wine_opts(cfg) if args.cfg else {}).items():
+            print("game|%s|%s" % (key, value))
+        if args.cfg:
+            print("runner|%s" % (cfg.get("runner", "") or DEFAULT_RUNNER))
+        return 0
+    out = {"options": [{"key": k, "label": label, "kind": kind, "choices": [{"value": v, "label": lb} for v, lb in choices],
+                        "neutral": WINE_NEUTRAL.get(k, "")} for k, label, kind, choices in WINE_OPTIONS],
+           "global": global_wine_opts(), "game": game_wine_opts(cfg) if args.cfg else {},
+           "effective": effective_wine_opts(cfg), "versions": [{"value": v, "label": lb} for v, lb in versions],
+           "platform": cfg.get("platform", ""), "runner": cfg.get("runner", "") or (DEFAULT_RUNNER if cfg else "")}
+    json.dump(out, sys.stdout, indent=1 if sys.stdout.isatty() else None)
+    print()
+    return 0
+
+
+def cmd_wine_set(args):
+    """Grava opcoes (CHAVE=valor; vazio tira) nas gerais (--global, o
+    fliperos.conf) ou no cfg de um jogo (--cfg). Status 2 com o motivo: uma
+    nao serve (nada e gravado)."""
+    values, problems = {}, []
+    for pair in args.pairs:
+        key, sep, value = pair.partition("=")
+        key, value = key.strip(), wine_clean(key.strip(), value)
+        problem = wine_option_problem(key, value) if sep else "%s: no =" % pair
+        if problem:
+            problems.append(problem)
+        else:
+            values[key] = value
+    if problems:
+        print("; ".join(problems))
+        return 2
+    try:
+        if args.globally:
+            set_conf_values(conf_path(), values)
+        else:
+            set_conf_values(args.cfg, values)
+    except OSError as exc:
+        print("could not write: %s" % exc)
+        return 1
+    return 0
+
+
 def windows_command(exe, runner=""):
     """O .exe pelo runner do jogo (runner= no cfg; sem ele, o PortProton, que o
     Setup instala na hora do primeiro jogo do Windows). Sem o escolhido, o
@@ -2242,12 +2807,18 @@ def cmd_run(args):
             if not argv:
                 print("fliperos-customgame: neither PortProton nor Wine nor Wine Staging is installed", file=sys.stderr)
                 return 1
+            # As configuracoes avancadas (as gerais com as do jogo por cima). O bloco de antes sai do .ppdb
+            # antes do resto mexer nele (o PW_WINE_USE do bloco e o Wine que o PortProton baixa).
+            wine_opts = effective_wine_opts(cfg)
+            portproton_settings(argv, exe, {})
+            portproton_settings(argv, exe, {k: v for k, v in wine_opts.items() if k == "wine_version"})
             if not portproton_wine(argv, exe):
                 print("fliperos-customgame: the Wine of %s was not downloaded (no network?): it does not open"
                       % exe, file=sys.stderr)
                 return 1
             portproton_renderer(argv, exe)
             wine_crop_registry(argv, exe)
+            wine_winver_registry(argv, exe, wine_opts.get("wine_winver", ""))
     else:
         print("fliperos-customgame: unknown platform %r in %s" % (platform, path), file=sys.stderr)
         return 1
@@ -2259,6 +2830,10 @@ def cmd_run(args):
         portproton_mod_loaders(argv, exe, dlls)
     elif dlls:
         env = dict(os.environ, WINEDLLOVERRIDES=dll_overrides(os.environ.get("WINEDLLOVERRIDES", ""), dlls))
+    if platform == "windows":
+        portproton_settings(argv, exe, wine_opts)
+        env = wine_settings_env(argv, wine_opts, env or os.environ)
+        argv = wine_settings_command(argv, exe, wine_opts)
     hide_pad = has_keymap(path) and ENV("FLIPEROS_CUSTOMGAME_HIDE_PAD") != "off"
     if hide_pad:
         env = dict(env or os.environ, **HIDE_PAD_ENV)
@@ -2280,6 +2855,8 @@ def cmd_run(args):
     keys = mapper(path)
     become_subreaper()
     crop = crop_mark()
+    pid_file = run_pid_write()
+    restart = []
     try:
         game = subprocess.Popen(argv, cwd=cwd, env=env)
     except OSError as exc:
@@ -2295,9 +2872,28 @@ def cmd_run(args):
         except OSError:
             pass
 
+    def again(_sig, _frame):
+        # Reiniciar (a OSD): a marca para o fliperos-x11-run e o jogo fecha como no SIGTERM.
+        runtime = ENV("XDG_RUNTIME_DIR")
+        if runtime and not restart:
+            try:
+                with open(os.path.join(runtime, RESTART_MARK), "w", encoding="utf-8") as f:
+                    f.write(path + "\n")
+                restart.append(True)
+            except OSError:
+                return
+            print("fliperos-customgame: restarting %s" % path, file=sys.stderr)
+            stop(signal.SIGTERM, None)
+
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, stop)
-    rc = game.wait()
+    signal.signal(signal.SIGUSR1, again)
+    while True:
+        try:
+            rc = game.wait()
+            break
+        except InterruptedError:
+            continue
     if keys:
         keys.terminate()
         try:
@@ -2305,6 +2901,7 @@ def cmd_run(args):
         except subprocess.TimeoutExpired:
             keys.kill()
     crop_unmark(crop)
+    crop_unmark(pid_file)
     end_leftovers()
     return rc
 
@@ -2341,6 +2938,7 @@ def main():
         s.add_argument("--" + opt)
     s.add_argument("--joystick", action="store_true")
     s.add_argument("--crop169", action="store_true")
+    s.add_argument("--wine-opts", default="")
     s.add_argument("--progress", nargs="*", type=int)
     s = sub.add_parser("add")
     s.add_argument("--group", required=True)
@@ -2356,6 +2954,7 @@ def main():
         s.add_argument("--" + opt)
     s.add_argument("--joystick", action="store_true")
     s.add_argument("--crop169", action="store_true")
+    s.add_argument("--wine-opts", default="")
     s.add_argument("--replace", action="store_true")
     s.add_argument("--progress", nargs="*", type=int)
     s = sub.add_parser("media")
@@ -2388,6 +2987,19 @@ def main():
     s = sub.add_parser("wine-fetch")
     s.add_argument("cfg")
     s.add_argument("--progress", action="store_true", dest="bar")
+    s = sub.add_parser("wine-options")
+    s.add_argument("--cfg")
+    s.add_argument("--no-versions", action="store_true")
+    s.add_argument("--lines", action="store_true")
+    s = sub.add_parser("wine-set")
+    g = s.add_mutually_exclusive_group(required=True)
+    g.add_argument("--global", action="store_true", dest="globally")
+    g.add_argument("--cfg")
+    s.add_argument("pairs", nargs="+")
+    s = sub.add_parser("wine-check")
+    s.add_argument("text")
+    s = sub.add_parser("restart")
+    s.add_argument("--runtime")
     args = p.parse_args()
     for name in ("progress",):
         value = getattr(args, name, None)
@@ -2396,7 +3008,8 @@ def main():
     return {"inspect": cmd_inspect, "pending": cmd_pending, "install": cmd_install, "pack": cmd_pack,
             "add": cmd_add, "media": cmd_media, "scan": cmd_scan, "found": cmd_found, "packages": cmd_packages,
             "parts": cmd_parts, "join": cmd_join, "stamp": cmd_stamp, "synced": cmd_synced, "run": cmd_run, "wine-needed": cmd_wine_needed,
-            "wine-fetch": cmd_wine_fetch}[args.cmd](args)
+            "wine-fetch": cmd_wine_fetch, "wine-options": cmd_wine_options, "wine-set": cmd_wine_set, "wine-check": cmd_wine_check,
+            "restart": cmd_restart}[args.cmd](args)
 
 
 if __name__ == "__main__":

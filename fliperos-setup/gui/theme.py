@@ -1908,6 +1908,11 @@ for _alias, _name in {
     # apelidos: a tabela resolve em ordem).
     "nouveau": "system", "nvidia": "chip", "forgetall": "remove", "kbenc": "keyboard", "go": "start",
     "pc": "customgames", "rom": "games", "crop": "geometry", "year": "romlist", "developer": "filter",
+    # Windows settings (screens/setup-menu.sh, screen_wine_settings) e a tela que o jogo ve; o item "wine" (um jogo) e o
+    # desenho do Wine (gui/icons/wine.png).
+    "+wine": "setup", "screen": "resolution", "wine_renderer": "video", "wine_version": "setup", "wine_sync": "latency",
+    "wine_fps": "latency", "wine_winver": "desktop", "wine_laa": "chip", "wine_desktop": "desktop", "wine_dlls": "chip",
+    "wine_args": "edit", "wine_env": "edit",
     "logo": "scraper", "erase": "remove", "grid": "layout",
     # Audio > Menu sounds: o interruptor e um item por evento (screens/sounds.sh).
     "master": "sounds", "snd-move": "up", "snd-enter": "ok", "snd-back": "return", "snd-open": "games",

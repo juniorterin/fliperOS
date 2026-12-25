@@ -1213,6 +1213,7 @@ screen_custom_games() {
       "+install|Install games$( ((n)) && echo " ($n new)")|Install games|text|$( ((n)) && echo "$n NEW" || echo "PACKAGES")|The packages waiting to be installed."
       "+create|Create package|Create package|action|NEW ZIP|A GAME.fliperos-customgame.zip from a game folder."
       "+squash|Packed game folders|Packed|action|FOLDERS|Game folders kept in one compressed file (squashfs)."
+      "+wine|Windows settings|Windows|action|WINE|PortProton, Wine and Wine Staging settings of every Windows game."
       "return|Return|Return|action|BACK|")
     choice=$(UI_BOARD_ENTER=OPEN ui_board "$title" \
       "Games that are not a ROM, in groups. The frontends show each group as a system." \
@@ -1228,6 +1229,7 @@ screen_custom_games() {
       +install) screen_custom_install_area ;;
       +create) screen_custom_create_area ;;
       +squash) screen_squash_games ;;
+      +wine) screen_wine_settings ;;
       group:*) screen_custom_group "${choice#group:}" ;;
     esac
   done
@@ -1410,7 +1412,8 @@ screen_custom_game() {
   local -a entries=()
   platform=$(customgames_platform "$group" "$name")
   case $platform in
-    windows | native) entries+=("info|Information and video mode" "+package|Make a package of it") ;;
+    windows) entries+=("info|Information and video mode" "wine|Windows settings" "+package|Make a package of it") ;;
+    native) entries+=("info|Information and video mode" "+package|Make a package of it") ;;
     command) entries+=("edit|Edit name and command" "info|Information and video mode") ;;
   esac
   entries+=("delete|Delete" "return|Return")
@@ -1419,6 +1422,7 @@ screen_custom_game() {
   case $choice in
     edit) screen_custom_game_edit "$group" "$name" ;;
     info) screen_custom_game_info "$group" "$name" ;;
+    wine) screen_wine_settings "$(customgames_cfg "$group" "$name")" ;;
     +package) screen_custom_package_create "$group" "$name" ;;
     delete)
       if [[ $platform == windows || $platform == native ]]; then
@@ -1994,28 +1998,165 @@ screen_rom_create() {
 # screen_custom_pick_mode NOME ATUAL: imprime o modo (240p, 240p hack, 480i
 # ou LARGURAxALTURA@HZ). Status 1: Esc.
 screen_custom_pick_mode() {
-  local title="Video mode" choice current=${2:-640x480@60}
+  local title="Video mode" choice current=${2:-640x480@60} screen
+  # A tela que o jogo ve (o /LxA; o 240p hack de antes e 240p com 640x480) fica: ela e o Game screen.
+  screen=$(customgames_screen_of "$current")
+  current=${current%%/*}
   case $(customgames_mode_label "$current") in
     240p) choice=240p ;;
-    240p-hack) choice=240p-hack ;;
     480i) choice=480i ;;
     *) choice=custom ;;
   esac
-  choice=$(ui_radio "$title" "Video mode of $1: the resolution and refresh rate it opens in." "$choice" \
+  choice=$(ui_radio "$title" "Video mode of $1: the resolution and refresh rate it opens in (the screen the game sees is the next step)." "$choice" \
     "240p|240p (640x240)" \
-    "240p-hack|240p hack (Mugen, the game sees 640x480)" \
     "480i|480i (640x480, interlaced on a 15 kHz monitor)" \
     "custom|Other (width x height @ Hz)") || return 1
   if [[ $choice == custom ]]; then
     while true; do
       choice=$(ui_input "$title" "Video mode as WIDTHxHEIGHT@HZ (e.g. 320x240@60, 384x224@59.6)." \
         "$([[ $(customgames_mode_label "$current") == "$current" ]] && printf '%s' "$current")") || return 1
-      customgames_mode "$choice" > /dev/null && break
+      [[ $choice != */* ]] && customgames_mode "$choice" > /dev/null && break
       ui_msg "$title" "Invalid mode: $choice" "" "Use WIDTHxHEIGHT@HZ, e.g. 320x240@60."
     done
   fi
-  customgames_mode "$choice"
+  choice=$(customgames_mode "$choice") || return 1
+  printf '%s\n' "$choice${screen:+/$screen}"
 }
+
+# screen_custom_pick_screen NOME MODO: a tela que o jogo ve (o /LxA do modo):
+# a do modo, uma da lista ou outra. Imprime o modo com ela. Status 1: Esc.
+screen_custom_pick_screen() {
+  local title="Game screen" game=${1:-the game} mode=${2:-640x480@60} base now choice value
+  base=${mode%%/*}
+  now=$(customgames_screen_of "$mode")
+  choice=${now:-none}
+  [[ -n $now && " $CUSTOM_GAMES_SCREENS " != *" $now "* ]] && choice=custom
+  local -a options=("none|The mode's own (${base%@*})")
+  for value in $CUSTOM_GAMES_SCREENS; do options+=("$value|$value"); done
+  options+=("custom|Other (width x height)")
+  choice=$(ui_radio "$title" "The screen $game sees: the tube stays in its video mode and a bigger screen is scaled down into it. For games that only open at one size (640x480, 800x600...). The old 240p hack is 240p with 640x480." \
+    "$choice" "${options[@]}") || return 1
+  if [[ $choice == custom ]]; then
+    while true; do
+      choice=$(ui_input "$title" "The screen as WIDTHxHEIGHT (e.g. 1600x1200)." "$now") || return 1
+      [[ $choice =~ ^[1-9][0-9]{1,3}x[1-9][0-9]{1,3}$ ]] && break
+      ui_msg "$title" "Invalid screen: $choice" "" "Use WIDTHxHEIGHT, e.g. 800x600."
+    done
+  fi
+  [[ $choice == none ]] && { printf '%s\n' "$base"; return 0; }
+  printf '%s/%s\n' "$base" "$choice"
+}
+
+# screen_wine_settings [CFG]: as configuracoes avancadas dos jogos do Windows
+# (PortProton, Wine e Wine Staging; as WINE_OPTIONS do fliperos-customgame).
+# Sem CFG, as gerais (o fliperos.conf); com CFG, as de um jogo ou de um pacote
+# a criar (um cfg de rascunho), em que Default segue a geral.
+screen_wine_settings() {
+  local cfg=${1:-} title="Windows settings" choice last="" what a b c d key value shown text rc runner=portproton
+  local -a opts entries options
+  local -A kinds labels neutrals globals games choices versions_label
+  local versions
+  while true; do
+    opts=() entries=() kinds=() labels=() neutrals=() globals=() games=() choices=() versions_label=() versions=""
+    while IFS='|' read -r what a b c d; do
+      case $what in
+        opt) opts+=("$a") kinds[$a]=$b labels[$a]=$c neutrals[$a]=$d ;;
+        choice) choices[$a]+="$b|$c"$'\n' ;;
+        version) versions+="$a|$b"$'\n' versions_label[$a]=$b ;;
+        global) globals[$a]=$b ;;
+        game) games[$a]=$b ;;
+        runner) runner=$a ;;
+      esac
+    done < <(customgames_tool wine-options --lines ${cfg:+--cfg "$cfg"} 2>> "${FLIPEROS_LOG:-/dev/null}")
+    ((${#opts[@]})) || { ui_msg "$title" "The Windows settings could not be read (details in the log)."; return 0; }
+    for key in "${opts[@]}"; do
+      [[ $key == wine_version && -n $cfg && $runner != portproton ]] && continue
+      if [[ -n $cfg ]]; then value=${games[$key]:-} else value=${globals[$key]:-}; fi
+      shown=$(screen_wine_value_label "$key" "$value")
+      if [[ -z $value ]]; then
+        if [[ -n $cfg && -n ${globals[$key]:-} ]]; then
+          shown="Default ($(screen_wine_value_label "$key" "${globals[$key]}"))"
+        else
+          shown=$([[ -n $cfg ]] && echo Default || echo Automatic)
+        fi
+      fi
+      entries+=("$key|${labels[$key]}: $shown")
+    done
+    entries+=("return|Return")
+    choice=$(UI_STYLE=list ui_menu "$title" \
+      "$(if [[ -n $cfg ]]; then echo "What this game changes from the general Windows settings (Default follows them)."; else echo "The settings of every Windows game (PortProton, Wine and Wine Staging). A game or package can change any of them. They count the next time a game opens."; fi)" \
+      "$last" "${entries[@]}") || return 0
+    last=$choice
+    [[ $choice == return ]] && return 0
+    key=$choice
+    if [[ -n $cfg ]]; then value=${games[$key]:-} else value=${globals[$key]:-}; fi
+    case ${kinds[$key]} in
+      choice | version | fps)
+        options=()
+        [[ -n $cfg ]] && options+=("default|Default (follows the general one)")
+        [[ -z $cfg ]] && options+=("default|Automatic")
+        if [[ ${kinds[$key]} == version ]]; then text=$versions; else text=${choices[$key]}; fi
+        while IFS= read -r a; do
+          [[ -n $a ]] || continue
+          # O neutro (auto, off, 0) nas gerais e o proprio Automatic.
+          [[ -z $cfg && ${a%%|*} == "${neutrals[$key]}" ]] && continue
+          options+=("$a")
+        done <<< "$text"
+        [[ ${kinds[$key]} == fps ]] && options+=("other|Other number")
+        value=$(UI_STYLE=list ui_radio "$title" "${labels[$key]}: $(screen_wine_hint "$key")" "${value:-default}" "${options[@]}") ||
+          continue
+        if [[ $value == other ]]; then
+          value=$(ui_input "$title" "FPS limit, 10 to 360 (0: no limit)." "${games[$key]:-${globals[$key]:-}}") || continue
+        fi
+        [[ $value == default ]] && value=""
+        ;;
+      *)
+        value=$(ui_input "$title" "${labels[$key]}: $(screen_wine_hint "$key") Empty: $([[ -n $cfg ]] && echo "follows the general one" || echo "none")." \
+          "$value" long) || continue
+        ;;
+    esac
+    if [[ -n $cfg ]]; then
+      text=$(customgames_tool wine-set --cfg "$cfg" "$key=$value" 2>> "${FLIPEROS_LOG:-/dev/null}")
+    else
+      text=$(customgames_tool wine-set --global "$key=$value" 2>> "${FLIPEROS_LOG:-/dev/null}")
+    fi
+    rc=$?
+    ((rc == 0)) || ui_msg "$title" "$(ui_bad "Not saved:")" "${text:-see the log}"
+  done
+}
+
+# screen_wine_value_label CHAVE VALOR: o valor como a tela o mostra.
+screen_wine_value_label() {
+  case $1:$2 in
+    *:) echo "" ;;
+    wine_renderer:vulkan) echo "Vulkan (DXVK, VKD3D)" ;;
+    wine_renderer:opengl) echo "OpenGL (WineD3D)" ;;
+    wine_fps:0) echo "No limit" ;;
+    wine_winver:xp) echo "Windows XP" ;;
+    wine_winver:auto | wine_renderer:auto | wine_sync:auto | wine_laa:auto) echo "Automatic" ;;
+    wine_winver:*) echo "Windows $2" ;;
+    *:on) echo "On" ;;
+    *:off) echo "Off" ;;
+    *) echo "$2" ;;
+  esac
+}
+
+# screen_wine_hint CHAVE: o que a opcao faz, em uma frase.
+screen_wine_hint() {
+  case $1 in
+    wine_renderer) echo "Vulkan (DXVK and VKD3D) is faster on cards that have it; OpenGL (WineD3D) works on every card." ;;
+    wine_version) echo "Which PortProton Wine or Proton runs the game (downloaded before it opens)." ;;
+    wine_sync) echo "Fsync and Esync make many games faster; turn them off if a game freezes." ;;
+    wine_fps) echo "Caps the frames per second of DXVK and VKD3D." ;;
+    wine_winver) echo "The Windows the game sees; old games may want XP or 7." ;;
+    wine_laa) echo "Lets a 32-bit game use up to 4 GB of memory." ;;
+    wine_desktop) echo "The game runs inside a Wine desktop of the screen's size." ;;
+    wine_dlls) echo "DLL=n, b, n,b, b,n or d, separated by ; (e.g. d3d9,dinput8=n,b)." ;;
+    wine_args) echo "What goes after the .exe, as in a Windows shortcut." ;;
+    wine_env) echo "NAME=value separated by ; (PortProton, Wine, DXVK, VKD3D and PROTON variables)." ;;
+  esac
+}
+
 
 # screen_custom_pick_crop NOME ATUAL: o "16:9 crop" (1 ou 0, imprime) com a
 # explicacao dele. Status 1: Esc.
@@ -2109,6 +2250,7 @@ screen_custom_game_info() {
   while true; do
     choice=$(ui_menu "$title" "What the frontend shows and filters, and the video mode." "$last" \
       "mode|Video mode: $(customgames_mode_label "$(customgames_cfg_field "$cfg" mode)")" \
+      "screen|Game screen: $(value=$(customgames_screen_of "$(customgames_cfg_field "$cfg" mode)"); echo "${value:-same as the mode}")" \
       "crop|16:9 crop: $([[ $(customgames_cfg_field "$cfg" crop169) == 1 ]] && echo on || echo off)" \
       "category|Category: $(customgames_cfg_field "$cfg" category)" \
       "year|Year: $(customgames_cfg_field "$cfg" year)" \
@@ -2122,6 +2264,10 @@ screen_custom_game_info() {
       return) break ;;
       mode)
         value=$(screen_custom_pick_mode "$name" "$(customgames_cfg_field "$cfg" mode)") || continue
+        customgames_cfg_set "$cfg" mode "$value" && customgames_entry "$group" "$name"
+        ;;
+      screen)
+        value=$(screen_custom_pick_screen "$name" "$(customgames_cfg_field "$cfg" mode)") || continue
         customgames_cfg_set "$cfg" mode "$value" && customgames_entry "$group" "$name"
         ;;
       crop)
@@ -2335,6 +2481,7 @@ screen_custom_package_create() {
   done
   # 6 e 7. O modo e as informacoes.
   mode=$(screen_custom_pick_mode "$name" "$mode") || return 0
+  mode=$(screen_custom_pick_screen "$name" "$mode") || return 0
   crop=$(screen_custom_pick_crop "$name" "$crop") || return 0
   category=$(screen_custom_pick_category "$category") || category=""
   controls=$(screen_custom_pick_controls "$controls") || controls=""
@@ -2362,6 +2509,17 @@ screen_custom_package_create() {
   [[ -n $text_string ]] && args+=(--text-string "$text_string")
   ((joystick)) && args+=(--joystick)
   [[ $crop == 1 ]] && args+=(--crop169)
+  # As configuracoes avancadas do Windows do pacote (as do jogo instalado, se e dele), num cfg de rascunho.
+  if [[ $platform == windows ]]; then
+    value=$(mktemp)
+    printf 'platform=windows\nrunner=%s\n' "$runner" > "$value"
+    [[ -n $from ]] && customgames_wine_opts "$cfg" | tr '|' '\n' >> "$value"
+    if ui_yesno "$title" "Change the advanced Windows settings of $name (renderer, sync, FPS, Windows version...)? Without it the game follows the general ones of the FliperOS that installs it." no; then
+      screen_wine_settings "$value"
+    fi
+    args+=(--wine-opts "$(customgames_wine_opts "$value")")
+    rm -f "$value"
+  fi
   run_with_progress "Packing $name" "" customgames_pack_run "${args[@]}" || return 0
   if [[ -n $from ]]; then
     ui_msg "$title" "$name is packed:" "  $(basename "$out")" "in $(folders_shown_path "$CUSTOM_GAMES_PACKAGES")" "" \
