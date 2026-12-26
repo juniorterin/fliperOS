@@ -2,7 +2,7 @@
 
 > FliperOS is a free, open-source Linux distribution based on Ubuntu 24.04 (amd64) that turns a PC into an arcade machine for a CRT monitor: a 15 kHz kernel, Switchres, GroovyMAME, RetroArch and other emulators, its own frontend with HTML themes, a setup menu drawn for the tube at 320x240, a web panel to run the cabinet from a phone, and online play between cabinets with rollback. It is a PC alternative to GroovyArcade, Batocera, Recalbox, ReplayOS and RGB-Pi OS for 15 kHz arcade CRTs.
 
-The current version is 0.33, with the system updates up to 155. Each version is an ISO in GitHub Releases; between versions, numbered FliperOS updates arrive at boot, so a cabinet that only applies updates ends up with the same system as a fresh install of the latest ISO. The image ships no games and no BIOS. Under the menus it is a regular Ubuntu, reachable over SSH from the first boot, so an AI assistant can help configure it.
+The current version is 0.37, with the system updates up to 190. Each version is an ISO in GitHub Releases; between versions, numbered FliperOS updates arrive at boot, so a cabinet that only applies updates ends up with the same system as a fresh install of the latest ISO. The image ships no games and no BIOS. Under the menus it is a regular Ubuntu, reachable over SSH from the first boot, so an AI assistant can help configure it.
 
 ## Key facts
 
@@ -14,31 +14,44 @@ The current version is 0.33, with the system updates up to 155. Each version is 
 - Login: user `fliperos`, password `fliperos`, for SSH (`ssh fliperos@fliperos.local`), the desktop and the web panel.
 - Price: free. Licence: open source on GitHub; the website, wiki, build scripts and tests are in the same repository.
 
-## What's new in 0.33
+## What's new in 0.37
 
-- Frontend themes in HTML: a theme is a folder of HTML, CSS and JavaScript drawn at 320x240 by the graphics card, installed by dropping a `NAME.fliperos-theme.zip` in `~/themes`, with an SDK, a simulator in the web panel and a skill that helps write one with an AI assistant.
-- Online from the frontend: the SONAR shows which games are being played online and opens the Matchmaker on them; join anyone who is playing; every cabinet online plays the same FliperOS update.
-- Local party: LOCAL LINK PLAY and JOIN LOCAL PARTY; another cabinet's party appears in the notification bar and holding START joins it; cabinets only join hosts with the monitor turned the same way.
-- Matchmaker: rollback only online, GGPO time sync in GroovyMAME and HBGroovyMAME, Flycast with Dojo's input delay, RetroArch with an adaptive delay, a direct path more often and the relay only as a last resort, each game's network log kept 7 days.
-- LED marquee: the Matchmaker on the marquee with its own scenes, ArcadeDMD's live score, the Title effect.
-- Game lists: games in subfolders and Group by folder, `.zip` and `.7z` in RetroArch folders, real names and auto scrape for console and FBNeo games, console versions grouped like arcade clones.
-- Neo Geo Launcher (optional): Neo Geo games recompiled to native code, on the tube at 60 Hz with VSync, installed with the first game.
-- A PowerVR level in the flicker filter (Naomi and Dreamcast), and the 8BitDo Ultimate 2 vibrating over Bluetooth.
+- First boot wizard: Wi-Fi, controls, time zone and keyboard, picture, sound, name, password, game disk, emulators and frontend, one step after the other; only the controls are required and it goes on from the same step after a power cut. Also in Setup > System > Setup wizard.
+- Full game filter (button 5): search by name, maker or year and combine genre, maker, year, players, buttons, control, rating and more; SIMILAR GAMES lists the 30 games most like the chosen one. In the frontend, the Matchmaker and the web panel.
+- One scraper for every source in cascade, in the background: each source gets only the games the ones before it did not find.
+- LED and LCD TVs: the menu, the frontend and the Matchmaker fill the whole width with square pixels, a RetroArch shader screen filter over games and menus (only on an LED/LCD output), and the mouse in every menu. Nothing changes on the tube.
+- Frontend: rating stars, the system logo in full screen, system tabs (ALL, ARCADE, CONSOLES, COMPUTERS), each Sega console with its own name.
+- Several pending updates download as one: a cabinet many updates behind gets only the newest and applies them all together.
+
+## Since 0.37 (updates 185 to 190)
+
+- Advanced Windows settings for PortProton and Wine games (renderer, Wine version, sync, FPS limit, Windows version, virtual desktop, DLL overrides), in general or per game, a game screen bigger than the tube's mode scaled into it, and Windows settings with Restart game in the on-screen menu.
+- Neo Geo CD discs get the arcade data of their MVS set; the Neo Geo Launcher opens in the MVS board's own mode (320x224, 59.19 Hz) on the tube.
+- No black band in RetroArch games that change resolution; ROM packages split into parts install as one; copied games always show up in the frontend.
+- The web panel answers on IPv6 at http://fliperos.local; hidden Wi-Fi networks connect.
+
+## Earlier versions
+
+- 0.36: PPSSPP for PSP games, FinalBurn Neo online with GGPO rollback, CPS-2 Recomp in the Matchmaker, the Matchmaker moving a match to Cloudflare's relay when it is faster, 480i on amdgpu GCN 2 cards, a window that explains when a game does not open.
+- 0.35: shared custom games and themes checked by ClamAV and VirusTotal and signed ("Verified by FliperOS"), custom games in a sandbox that sees only their folder, the live screen on Intel cards, games kept in region subfolders.
+- 0.34: Commodore Amiga, CD32 and CDTV in Copperline or Amiberry at 49.92 Hz, AmigaVision, CPS-2 Recomp, the SONAR in every theme, the theme gallery, the whole Setup in the web panel, the Matchmaker out of beta.
+- 0.33: HTML frontend themes, the SONAR, local parties, rollback-only online play, the Matchmaker on the LED marquee, the Neo Geo Launcher.
 
 ## Emulators and games
 
-- Arcade: GroovyMAME (the default MAME, built with Switchres and FliperOS patches for lockstep and rollback), HBGroovyMAME (HBMAME with Switchres), FBNeo through RetroArch, Keisho for Sega Model 2 and Model 3, Flycast for Naomi, Naomi 2 and Atomiswave, PCSX2x6 for Namco System 246/256, Odin for Sega Hikaru and Gaelco 3D, Hypseus Singe for laserdisc games, the Neo Geo Launcher.
-- Consoles: RetroArch cores (glcore or Vulkan on AMD), Flycast (Dreamcast), PCSX2 (PS2), Dolphin (GameCube and Wii, with net play), DuckStation (PS1).
-- PC games: Wine, Steam and Heroic through Setup > Games > Extras, with light gun and mod loader support; OpenBOR games through the AnyBOR core.
-- Some emulators are not in the image and install themselves when the first game opens: HBGroovyMAME, Odin, the AnyBOR core and the Neo Geo Launcher.
+- Arcade: GroovyMAME (the default MAME, built with Switchres and FliperOS patches for lockstep and rollback), HBGroovyMAME (HBMAME with Switchres), FBNeo through RetroArch, Keisho for Sega Model 2 and Model 3, Flycast for Naomi, Naomi 2 and Atomiswave, PCSX2x6 for Namco System 246/256, Odin for Sega Hikaru and Gaelco 3D, xemu for Sega Chihiro, Hypseus Singe for laserdisc games, a standalone FinalBurn Neo with GGPO for online play, and two recompiled launchers: the Neo Geo Launcher (Neo Geo and Neo Geo CD) and CPS-2 Recomp (Capcom CPS-2).
+- Consoles: RetroArch cores (glcore or Vulkan on AMD), Flycast (Dreamcast), PCSX2 (PS2), Dolphin (GameCube and Wii, with net play), DuckStation (PS1), PPSSPP (PSP).
+- Computers: Commodore Amiga, CD32 and CDTV in Copperline or Amiberry, and AmigaVision as a launcher of Amiga games and demos.
+- PC games: Wine (PortProton, Wine, Wine Staging, with general and per-game Windows settings), Steam and Heroic through Setup > Games > Extras, with light gun and mod loader support; OpenBOR games through the AnyBOR core.
+- Some emulators are not in the image and install themselves when the first game opens: HBGroovyMAME, Odin, xemu, PPSSPP, Amiberry, the standalone FinalBurn Neo, the AnyBOR core, the Neo Geo Launcher and CPS-2 Recomp. Opening a game of a missing emulator asks before installing it.
 - ROMs and BIOS: folders `roms`, `bios`, `media`, `nvram`, `save`, `cheats` and `config` in the home folder, shared over the network (Samba). Games can also come from USB disks, a Batocera disk, or a network folder (NAS).
 - Tools: a BIOS downloader, a game Downloader with one filter, a Scraper for pictures, videos and logos, a ROM Cleaner that filters a MAME romset by genre, players and controls, cheats per emulator.
-- Custom games: `.fliperos-customgame.zip` packages that add any game (Windows, Linux, emulated) with its art, checked by a 4-layer package security scan.
+- Custom games: `.fliperos-customgame.zip` packages that add any game (Windows, Linux, emulated) with its art, checked by a 4-layer package security scan; packages shared in the community are scanned with ClamAV and VirusTotal and signed, and custom games run in a sandbox that sees only their own folder.
 - Physical media: play discs from a CD/DVD drive and cartridges through the Open Source Cartridge Reader.
 
 ## Frontends
 
-- The FliperOS frontend (default): list, full screen with a wheel of logos, and grid; clones folded under each game; game videos; letter-by-letter scrolling; menu sounds and music; favourites and filters in FliperOS's own files; HTML themes.
+- The FliperOS frontend (default): system tabs, a full filter and similar games, rating stars; list, full screen with a wheel of logos, and grid; clones folded under each game; game videos; letter-by-letter scrolling; menu sounds and music; favourites and filters in FliperOS's own files; HTML themes.
 - Attract-Mode Plus with the Arcadeflow theme, EmulationStation (ES-DE) and Pegasus, built on the cabinet the first time you choose them.
 - Fightcade 2 for online matches in each game's native resolution.
 - The FliperOS Matchmaker can also be the frontend.
@@ -76,13 +89,14 @@ The current version is 0.33, with the system updates up to 155. Each version is 
 - [Frontends and themes](https://fliperos.juniorter.in/en/frontends): HTML themes and the other frontends
 - [Web panel](https://fliperos.juniorter.in/en/web-panel): the cabinet from a phone
 - [Emulators](https://fliperos.juniorter.in/en/emulators): every emulator and system
-- [Neo Geo Launcher](https://fliperos.juniorter.in/en/recomp): Neo Geo games recompiled to native code
+- [Recomp](https://fliperos.juniorter.in/en/recomp): the Neo Geo Launcher and CPS-2 Recomp, arcade games recompiled to native code
 - [Linked cabinets and net play](https://fliperos.juniorter.in/en/link): link games and local parties
 - [Matchmaker](https://fliperos.juniorter.in/en/matchmaker): online play
 - [Hardware](https://fliperos.juniorter.in/en/hardware): DIY cabinet hardware
 - [Install and updates](https://fliperos.juniorter.in/en/install): from the ISO to the first game
 - [Controls and light gun](https://fliperos.juniorter.in/en/controls): controllers, GunCon 2, wheels
 - [Video cards](https://fliperos.juniorter.in/en/cards): which cards make 15 kHz and how
+- [References](https://fliperos.juniorter.in/en/references): every program, library and data source FliperOS is built from, with links
 
 ## Project and community
 
@@ -147,11 +161,11 @@ Network:
 
 - [Web panel](https://github.com/juniorterin/fliperOS/wiki/Web-panel): every page of the panel, with [Frontend](https://github.com/juniorterin/fliperOS/wiki/Web-panel-Frontend), [Live](https://github.com/juniorterin/fliperOS/wiki/Web-panel-Live), [Library](https://github.com/juniorterin/fliperOS/wiki/Web-panel-Library) and [System](https://github.com/juniorterin/fliperOS/wiki/Web-panel-System)
 - [Controller on the stream](https://github.com/juniorterin/fliperOS/wiki/Controller-overlay): the OBS input display and its CSS
-- [Linked cabinets](https://github.com/juniorterin/fliperOS/wiki/Linked-cabinets), [Party and net play](https://github.com/juniorterin/fliperOS/wiki/Net-play), [Matchmaker (online)](https://github.com/juniorterin/fliperOS/wiki/Matchmaker)
+- [Linked cabinets](https://github.com/juniorterin/fliperOS/wiki/Linked-cabinets), [Party and net play](https://github.com/juniorterin/fliperOS/wiki/Net-play), [Matchmaker (online)](https://github.com/juniorterin/fliperOS/wiki/Matchmaker), [Online connection](https://github.com/juniorterin/fliperOS/wiki/Online-connection): IPv6, the party port and the relay
 
 ## Optional
 
 - [Development](https://github.com/juniorterin/fliperOS/wiki/Development): how the project is built, with the [Development environment](https://github.com/juniorterin/fliperOS/wiki/Development-environment), [Making a change](https://github.com/juniorterin/fliperOS/wiki/Making-a-change), [Packages](https://github.com/juniorterin/fliperOS/wiki/Packages), [Making a release](https://github.com/juniorterin/fliperOS/wiki/Making-a-release), [Build and tests](https://github.com/juniorterin/fliperOS/wiki/Build-and-tests), [Publishing updates](https://github.com/juniorterin/fliperOS/wiki/Publishing-updates) and [Variables](https://github.com/juniorterin/fliperOS/wiki/Variables)
 - [15 kHz kernel](https://github.com/juniorterin/fliperOS/wiki/Kernel-15-kHz): the kernel patches
 - [Architecture](https://github.com/juniorterin/fliperOS/wiki/Architecture) and [Commands](https://github.com/juniorterin/fliperOS/wiki/Commands): how the pieces fit, every command
-- [Sources](https://github.com/juniorterin/fliperOS/wiki/Sources): where each component comes from
+- [Sources](https://github.com/juniorterin/fliperOS/wiki/Sources): where each component comes from, and [References](https://github.com/juniorterin/fliperOS/wiki/References): every program, library and data source, with links
