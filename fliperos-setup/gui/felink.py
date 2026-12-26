@@ -843,8 +843,11 @@ def link_args(profile, plan, number):
         online = plan.get("input_delay")
         lockstep = profile.get("party") and flycast_lockstep() and online is None
         delay = online if online is not None else (1 if lockstep else 0)
+        # network:Stats (ligado de fabrica) abre a janela de estatisticas da
+        # rede do Flycast (##ggpostats) por cima do jogo: a partida ja vai no
+        # menu da OSD (onlinebar.draw_match), fica desligada.
         opts = ("network:GGPO=yes,network:ActAsServer=%s,network:server=%s,network:GGPODelay=%d,"
-                "network:EnableUPnP=no" % ("yes" if number == 1 else "no", other, delay))
+                "network:EnableUPnP=no,network:Stats=no" % ("yes" if number == 1 else "no", other, delay))
         if is_dreamcast(profile):
             # Os VMUs de fabrica (flycast_saves) e, fixos, o que o Flycast escreve
             # na memoria do console antes de o GGPO a conferir: a regiao, o

@@ -1590,6 +1590,9 @@ class NetplayTests(unittest.TestCase):
         self.assertIn("network:GGPO=yes,network:ActAsServer=yes,network:server=10.0.0.2", host[-2])
         self.assertIn("network:ActAsServer=no,network:server=10.0.0.1", guest[-2])
         self.assertIn("network:EnableUPnP=no", guest[-2])
+        # A janela de estatisticas da rede do Flycast (de fabrica) nao cobre o jogo.
+        for side in (host, guest):
+            self.assertIn("network:Stats=no", side[-2])
 
     def patched_flycast(self):
         """Um Flycast com o GGPO de varios gabinetes (a opcao no binario)."""
