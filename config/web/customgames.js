@@ -2643,15 +2643,24 @@ function cgWineOptionLines(values, { inherit, runner, hz } = {}) {
     const v = values[key] || global[key] || "";
     return opt && v === opt.neutral ? "" : v;
   };
+  // O merge_env: a ultima de cada nome vale, o DXVK_CONFIG soma.
   const out = [];
+  const add = (pairs) => {
+    for (const [n, x] of pairs) {
+      const at = out.findIndex(([m]) => m === n);
+      if (at >= 0 && n === "DXVK_CONFIG") { out[at] = [n, out[at][1].replace(/[;\s]+$/, "") + "; " + x]; continue; }
+      if (at >= 0) out.splice(at, 1);
+      out.push([n, x]);
+    }
+  };
+  const fpsOpt = opts.find((o) => o.key === "wine_fps");
+  const fpsPairs = (rate) => (((fpsOpt && fpsOpt.env && fpsOpt.env[r]) || {})["*"] || []).map(([n, x]) => [n, x.split("{v}").join(rate)]);
   for (const opt of opts) {
     const v = eff(opt.key);
     if (!v || !opt.env) continue;
-    const table = opt.env[r] || {};
-    out.push(...(opt.kind === "fps" ? (table["*"] || []).map(([n, x]) => [n, x.replace("{v}", v)]) : table[v] || []));
-    if (opt.key === "wine_vsync" && v === "off" && !eff("wine_fps")) {
-      out.push(["DXVK_FRAME_RATE", String(hz || 60)], ["VKD3D_FRAME_RATE", String(hz || 60)]);
-    }
+    add(opt.kind === "fps" ? fpsPairs(v) : (opt.env[r] || {})[v] || []);
+    // O VSync desligado limita os quadros ao Hz da tela, sem um limite de FPS escolhido.
+    if (opt.key === "wine_vsync" && v === "off" && !eff("wine_fps")) add(fpsPairs(String(hz || 60)));
   }
   return out.map(([n, x]) => n + "=" + x);
 }

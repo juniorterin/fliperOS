@@ -476,6 +476,14 @@ def screen_hz(text=None):
     return hz if 10 <= hz <= 360 else 60
 
 
+def fps_env(rate):
+    """O limite de quadros: o DXVK do PortProton (2.6) ignora o DXVK_FRAME_RATE
+    (o Toki no gabinete a 415 fps com ele em 60, 2026-12-26) e obedece ao
+    maxFrameRate do DXVK_CONFIG (o do script do Sirmagb); o VKD3D le o dele."""
+    return [("DXVK_FRAME_RATE", rate), ("VKD3D_FRAME_RATE", rate),
+            ("DXVK_CONFIG", "dxgi.maxFrameRate = %s; d3d9.maxFrameRate = %s" % (rate, rate))]
+
+
 def option_env(key, value, runner=""):
     """As variaveis [(NOME, valor)] que uma opcao poe no ambiente do jogo, no
     PortProton (runner vazio ou portproton) ou no Wine do sistema e no Staging.
@@ -492,7 +500,7 @@ def option_env(key, value, runner=""):
             return [("PW_USE_FSYNC", fsync), ("PW_USE_ESYNC", esync)] + ([("PW_USE_NTSYNC", "0")] if value == "off" else [])
         return [("WINEFSYNC", "1" if value == "fsync" else "0"), ("WINEESYNC", "0" if value == "off" else "1")]
     if key == "wine_fps":
-        return [("DXVK_FRAME_RATE", value), ("VKD3D_FRAME_RATE", value)]
+        return fps_env(value)
     if key == "wine_vsync":
         return list(VSYNC_ENV.get(value, []))
     if key == "wine_winver" and value in PORTPROTON_WINVER:
@@ -510,10 +518,9 @@ def options_env(opts, runner="", hz=None):
     wine_fps)."""
     out = []
     for key in WINE_KEYS:
-        out += option_env(key, opts.get(key, ""), runner)
+        out = merge_env(out, option_env(key, opts.get(key, ""), runner))
         if key == "wine_vsync" and opts.get(key) == "off" and opts.get("wine_fps", "0") in ("", "0"):
-            rate = str(screen_hz() if hz is None else hz)
-            out += [("DXVK_FRAME_RATE", rate), ("VKD3D_FRAME_RATE", rate)]
+            out = merge_env(out, fps_env(str(screen_hz() if hz is None else hz)))
     return out
 
 

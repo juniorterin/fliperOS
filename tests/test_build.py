@@ -41743,7 +41743,8 @@ class WindowsSettingsTests(unittest.TestCase):
         self.assertEqual(text, own + '\n'.join([
             tool.PPDB_BLOCK_BEGIN, 'export PW_WINE_USE="WINE_LG"', 'export PW_USE_FSYNC="0"', 'export PW_USE_ESYNC="0"',
             'export PW_USE_NTSYNC="0"', 'export DXVK_FRAME_RATE="60"', 'export VKD3D_FRAME_RATE="60"',
-            'export PW_WINDOWS_VER="XP"', 'export WINE_LARGE_ADDRESS_AWARE="1"', 'export PW_VIRTUAL_DESKTOP="1"',
+            # O DXVK do PortProton ignora o DXVK_FRAME_RATE: o limite vai tambem no DXVK_CONFIG.
+            'export DXVK_CONFIG="dxgi.maxFrameRate = 60; d3d9.maxFrameRate = 60"', 'export PW_WINDOWS_VER="XP"', 'export WINE_LARGE_ADDRESS_AWARE="1"', 'export PW_VIRTUAL_DESKTOP="1"',
             # As DLLs da pessoa primeiro; as do pacote (os carregadores de mod) que ela nao tem, depois.
             'export WINEDLLOVERRIDES="d3d9=n;winhttp=b"', 'export LAUNCH_PARAMETERS="-w"', 'export DXVK_HUD="fps"',
             tool.PPDB_BLOCK_END]) + '\n')
@@ -41766,8 +41767,10 @@ class WindowsSettingsTests(unittest.TestCase):
         tool = self.tool
         os.environ['FLIPEROS_RES_HZ'] = '59.94'
         self.addCleanup(os.environ.pop, 'FLIPEROS_RES_HZ', None)
+        # No gabinete (2026-12-26) o DXVK do PortProton ignorou o DXVK_FRAME_RATE (415 fps) e obedeceu ao maxFrameRate.
         self.assertEqual(tool.portproton_settings_lines({'wine_vsync': 'off'}, ''), [
-            'export DXVK_CONFIG="dxgi.syncInterval = 0; d3d9.presentInterval = 0; dxvk.tearFree = True"',
+            'export DXVK_CONFIG="dxgi.syncInterval = 0; d3d9.presentInterval = 0; dxvk.tearFree = True; '
+            'dxgi.maxFrameRate = 60; d3d9.maxFrameRate = 60"',
             'export vblank_mode="0"', 'export __GL_SYNC_TO_VBLANK="0"',
             'export DXVK_FRAME_RATE="60"', 'export VKD3D_FRAME_RATE="60"'])
         # O limite de FPS escolhido vence o Hz; um DXVK_CONFIG dos parametros soma ao do VSync, o resto vai por cima.
@@ -41775,8 +41778,8 @@ class WindowsSettingsTests(unittest.TestCase):
                                                 'wine_env': 'DXVK_CONFIG=dxgi.maxFrameLatency = 1;vblank_mode=3'}, '')
         self.assertIn('export DXVK_FRAME_RATE="50"', lines)
         self.assertNotIn('export DXVK_FRAME_RATE="60"', lines)
-        self.assertIn('export DXVK_CONFIG="dxgi.syncInterval = 0; d3d9.presentInterval = 0; dxvk.tearFree = True; '
-                      'dxgi.maxFrameLatency = 1"', lines)
+        self.assertIn('export DXVK_CONFIG="dxgi.maxFrameRate = 50; d3d9.maxFrameRate = 50; dxgi.syncInterval = 0; '
+                      'd3d9.presentInterval = 0; dxvk.tearFree = True; dxgi.maxFrameLatency = 1"', lines)
         self.assertEqual([l for l in lines if 'vblank_mode' in l], ['export vblank_mode="3"'])
         # Ligado, no Wine do sistema: as variaveis no ambiente.
         env = tool.wine_settings_env(['/usr/bin/wine', 'a.exe'], {'wine_vsync': 'on'}, {})
@@ -41798,7 +41801,8 @@ class WindowsSettingsTests(unittest.TestCase):
                               timeout=30, check=True)
         opts = {o['key']: o for o in json.loads(done.stdout)['options']}
         self.assertEqual(opts['wine_vsync']['env']['portproton']['off'][1], ['vblank_mode', '0'])
-        self.assertEqual(opts['wine_fps']['env']['wine']['*'], [['DXVK_FRAME_RATE', '{v}'], ['VKD3D_FRAME_RATE', '{v}']])
+        self.assertEqual(opts['wine_fps']['env']['wine']['*'], [['DXVK_FRAME_RATE', '{v}'], ['VKD3D_FRAME_RATE', '{v}'],
+                                                                ['DXVK_CONFIG', 'dxgi.maxFrameRate = {v}; d3d9.maxFrameRate = {v}']])
         self.assertEqual(opts['wine_sync']['env']['wine']['esync'], [['WINEFSYNC', '0'], ['WINEESYNC', '1']])
         self.assertEqual(opts['wine_winver']['env']['wine']['xp'], [])
 

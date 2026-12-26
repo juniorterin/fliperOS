@@ -33,7 +33,7 @@ A game's setting wins over the general one; a game setting left empty (*Default*
 | `wine_renderer` | Renderer | `auto` (by the video card), `vulkan` (DXVK and VKD3D-Proton), `opengl` (WineD3D) | `auto` |
 | `wine_version` | Wine version (PortProton only) | a Wine build in `~/PortProton/data/dist`, such as `PROTON_LG` or `WINE_LG` (letters, digits and `_ . + -`, up to 80) | the one in the game's `.ppdb`, or PortProton's |
 | `wine_sync` | Synchronization | `auto`, `fsync`, `esync`, `off` | `auto` |
-| `wine_fps` | FPS limit (DXVK and VKD3D) | `0` (no limit) or 10 to 360; the lists offer 30, 50, 60 and 120 and *Other* | `0` |
+| `wine_fps` | FPS limit (DXVK and VKD3D) | `0` (no limit) or 10 to 360; the lists offer 30, 50, 60 and 120 and *Other*. Sets `DXVK_FRAME_RATE`, `VKD3D_FRAME_RATE` and `dxgi.maxFrameRate` + `d3d9.maxFrameRate` in `DXVK_CONFIG` (PortProton's DXVK 2.6 ignores `DXVK_FRAME_RATE`) | `0` |
 | `wine_vsync` | Game VSync | `auto` (the game decides), `on`, `off`. Sets `DXVK_CONFIG` (`dxgi.syncInterval`, `d3d9.presentInterval`; `off` also `dxvk.tearFree = True`), `vblank_mode` (Mesa) and `__GL_SYNC_TO_VBLANK` (NVIDIA). `off` caps the frames at the screen mode's Hz unless `wine_fps` says another number. For games stuck at 30-35 fps: the game's vsync and the compositor's (the flicker filter on PortProton games) add up | `auto` |
 | `wine_winver` | Windows version | `auto`, `11`, `10`, `7`, `xp` | `auto` |
 | `wine_laa` | Large Address Aware | `auto`, `on`, `off` | `auto` |
