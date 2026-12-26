@@ -326,7 +326,7 @@ def demo(tmp):
                                    "1" if platform == "windows" else "")))
         if platform == "windows":
             # O que o jogo muda das configuracoes gerais do Windows.
-            describe.append("winecfg\t%s\t%s\twine_fps=60|wine_winver=7|wine_dlls=d3d9=n,b" % (group, name))
+            describe.append("winecfg\t%s\t%s\twine_fps=60|wine_vsync=off|wine_winver=7|wine_dlls=d3d9=n,b|wine_env=DXVK_HUD=fps;DXVK_CONFIG=dxgi.maxFrameLatency = 1" % (group, name))
     # Os cartoes do Instalar pacotes: zips de verdade em ~/roms/custom-packages
     # (o fliperos-customgame packages os le): novos com imagem e texto, um
     # instalado, um com o nome errado e um sem a pasta do jogo.

@@ -39,7 +39,7 @@ CUSTOM_GAMES_WINE_RE='(^|[[:space:]/;&(])wine(64)?([[:space:]]|$)|\.[eE][xX][eE]
 CUSTOM_GAMES_MODES="240p|640x240@60 240p-hack|640x240@60/640x480 480i|640x480@60"
 
 # As chaves das configuracoes avancadas do Windows no cfg (as WINE_OPTIONS do fliperos-customgame).
-CUSTOM_GAMES_WINE_KEYS="wine_renderer wine_version wine_sync wine_fps wine_winver wine_laa wine_desktop wine_dlls wine_args wine_env"
+CUSTOM_GAMES_WINE_KEYS="wine_renderer wine_version wine_sync wine_fps wine_vsync wine_winver wine_laa wine_desktop wine_dlls wine_args wine_env"
 
 # As telas que o jogo pode ver (o /LxA do modo; customgames_screen_of).
 CUSTOM_GAMES_SCREENS="640x480 800x600 1024x768 1280x720 1280x960 1920x1080"

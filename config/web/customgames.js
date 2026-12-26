@@ -2623,15 +2623,58 @@ function cgWineDefaultLabel(opt, inherit) {
   return t("cg_wo_none");
 }
 
+// O wine_env ("NOME=valor;NOME=valor") em pares: o ; so separa antes de um NOME= (o DXVK_CONFIG="a = 0; b = 1" fica
+// inteiro), como o wine_env_pairs do config/fliperos-customgame.
+function cgWineEnvPairs(text) {
+  return String(text || "").replace(/\r/g, "").replace(/\n/g, ";").split(/;(?=\s*[A-Za-z_][A-Za-z0-9_]*\s*=)/)
+    .map((e) => e.trim().replace(/^;+|;+$/g, "").trim()).filter(Boolean)
+    .map((e) => { const i = e.indexOf("="); return i < 0 ? [e, ""] : [e.slice(0, i).trim(), e.slice(i + 1).trim()]; });
+}
+
+// As variaveis que as opcoes escolhidas poem, "NOME=valor" em ordem: o options_env do config/fliperos-customgame, pela
+// tabela env de cada opcao que o wine-options manda. inherit: o "Padrao" vale a geral; runner: o do jogo; hz: o do modo
+// (o VSync desligado limita os quadros nele).
+function cgWineOptionLines(values, { inherit, runner, hz } = {}) {
+  const global = inherit ? (cg.wine && cg.wine.global) || {} : {};
+  const opts = (cg.wine && cg.wine.options) || [];
+  const r = runner === "wine" || runner === "wine-staging" ? "wine" : "portproton";
+  const eff = (key) => {
+    const opt = opts.find((o) => o.key === key);
+    const v = values[key] || global[key] || "";
+    return opt && v === opt.neutral ? "" : v;
+  };
+  const out = [];
+  for (const opt of opts) {
+    const v = eff(opt.key);
+    if (!v || !opt.env) continue;
+    const table = opt.env[r] || {};
+    out.push(...(opt.kind === "fps" ? (table["*"] || []).map(([n, x]) => [n, x.replace("{v}", v)]) : table[v] || []));
+    if (opt.key === "wine_vsync" && v === "off" && !eff("wine_fps")) {
+      out.push(["DXVK_FRAME_RATE", String(hz || 60)], ["VKD3D_FRAME_RATE", String(hz || 60)]);
+    }
+  }
+  return out.map(([n, x]) => n + "=" + x);
+}
+
+// O Hz do modo de uma linha de pacote ou jogo ("640x240@60/800x600" da 60); 60 sem ele.
+function cgRowHz(row) {
+  const m = /@([\d.]+)/.exec(String((row.mode === "other" ? row.modeOther : row.mode) || ""));
+  const hz = m ? Math.round(parseFloat(m[1])) : 60;
+  return hz >= 10 && hz <= 360 ? hz : 60;
+}
+
 // Os campos das opcoes. values: {chave: valor} (muda no lugar); inherit: num pacote ou jogo (o "Padrao" segue a geral);
-// changed(): a cada mudanca.
-function cgWineFields(values, { inherit, changed } = {}) {
+// changed(): a cada mudanca; game(): {runner, hz} do jogo, para o campo Parameters mostrar o que as opcoes poem nele.
+function cgWineFields(values, { inherit, changed, game } = {}) {
   const box = el("div", { class: "cg-wine-grid" });
   const draw = () => {
     const opts = (cg.wine && cg.wine.options) || [];
+    // O campo Parameters: em cima as linhas que as opcoes poem (refeitas a cada mudanca), embaixo as da pessoa.
+    const refresh = [];
     box.replaceChildren(...opts.map((opt) => {
       const set = (v) => {
         if (v === "" || v == null) delete values[opt.key]; else values[opt.key] = v;
+        refresh.forEach((f) => f());
         if (changed) changed();
       };
       const now = values[opt.key] || "";
@@ -2663,15 +2706,36 @@ function cgWineFields(values, { inherit, changed } = {}) {
         } else {
           s.addEventListener("change", () => set(s.value));
         }
+      } else if (opt.kind === "env") {
+        // Uma por linha. As das opcoes ficam numa caixa so de leitura em cima (mudam pelas opcoes); as digitadas vao por cima
+        // delas (o DXVK_CONFIG soma). Sem nada no jogo, a geral aparece como as das opcoes.
+        const auto = el("pre", { class: "cg-wine-auto code-in", "aria-live": "polite" });
+        const drawAuto = () => {
+          const g = game ? game() : {};
+          const lines = cgWineOptionLines(values, { inherit, runner: g.runner, hz: g.hz });
+          const global = inherit && !values[opt.key] ? ((cg.wine && cg.wine.global) || {})[opt.key] : "";
+          lines.push(...cgWineEnvPairs(global).map(([n, x]) => n + "=" + x));
+          auto.textContent = lines.length ? lines.join("\n") : t("cg_wo_params_none");
+          auto.classList.toggle("empty", !lines.length);
+        };
+        refresh.push(drawAuto);
+        drawAuto();
+        const area = el("textarea", { rows: "4", spellcheck: "false", class: "code-in", "aria-label": t("cg_wo_" + opt.key),
+          placeholder: "DXVK_HUD=fps\nDXVK_CONFIG=dxgi.maxFrameLatency = 1" });
+        area.value = cgWineEnvPairs(now).map(([n, x]) => n + "=" + x).join("\n");
+        area.addEventListener("change", () => set(cgWineEnvPairs(area.value).map(([n, x]) => n + "=" + x).join(";")));
+        control = el("div", { class: "cg-wine-params" }, el("small", { class: "dim" }, t("cg_wo_params_auto")), auto,
+          el("small", { class: "dim" }, t("cg_wo_params_own")), area);
+        box.cgWineRefresh = drawAuto;
       } else {
-        const ph = { dlls: "d3d9,dinput8=n,b;xinput1_3=b", env: "DXVK_HUD=fps;PW_MANGOHUD=1", text: "-windowed -nosound" }[opt.kind] || "";
+        const ph = { dlls: "d3d9,dinput8=n,b;xinput1_3=b", text: "-windowed -nosound" }[opt.kind] || "";
         const input = el("input", { type: "text", value: now, spellcheck: "false", class: "code-in", placeholder: inherit && cgWineDefaultLabel(opt, true) !== t("cg_wo_none")
           ? cgWineDefaultLabel(opt, true) : ph, "aria-label": t("cg_wo_" + opt.key) });
         input.addEventListener("change", () => set(input.value.trim()));
         control = input;
       }
       const hint = t("cg_wo_" + opt.key + "_hint");
-      return el("label", { class: "cg-field cg-wine-f cg-wine-" + opt.kind + (now ? " set" : "") },
+      return el(opt.kind === "env" ? "div" : "label", { class: "cg-field cg-wine-f cg-wine-" + opt.kind + (now ? " set" : "") },
         el("span", {}, t("cg_wo_" + opt.key)), control, hint !== "cg_wo_" + opt.key + "_hint" ? el("small", { class: "dim" }, hint) : "");
     }));
   };
@@ -2695,7 +2759,8 @@ function cgWineSection(row, changed) {
   show();
   const reset = el("button", { type: "button", class: "btn small ghost" }, icon("px-reset"), t("cg_wo_reset"));
   const fields = el("div", {});
-  const drawFields = () => fields.replaceChildren(cgWineFields(row.wineOpts, { inherit: true, changed: () => { show(); changed(); } }));
+  const drawFields = () => fields.replaceChildren(cgWineFields(row.wineOpts, { inherit: true,
+    changed: () => { show(); changed(); }, game: () => ({ runner: row.runner, hz: cgRowHz(row) }) }));
   reset.addEventListener("click", () => {
     row.wineOpts = {};
     show();
@@ -2705,6 +2770,8 @@ function cgWineSection(row, changed) {
   drawFields();
   const details = el("details", { class: "cg-wine" }, el("summary", {}, icon("px-setup"), t("cg_wo_title"), count),
     el("p", { class: "dim" }, t("cg_wo_intro_game")), fields, el("div", { class: "cg-wine-foot" }, reset));
+  // O runner e o modo mudam fora daqui: as linhas das opcoes sao refeitas ao abrir.
+  details.addEventListener("toggle", () => { const grid = fields.firstChild; if (details.open && grid && grid.cgWineRefresh) grid.cgWineRefresh(); });
   if (cgWineCount(row.wineOpts)) details.open = true;
   return details;
 }
@@ -2718,10 +2785,11 @@ function cgWinePage() {
     const status = el("div", { class: "cg-create-status", role: "status" });
     const save = el("button", { type: "button", class: "btn" }, icon("px-save"), t("cg_save"));
     const reset = el("button", { type: "button", class: "btn ghost" }, icon("px-reset"), t("cg_wo_reset_all"));
-    let fields = cgWineFields(values, { changed: () => status.replaceChildren() });
+    const game = () => ({ runner: "portproton", hz: t("cg_wo_params_hz") });
+    let fields = cgWineFields(values, { changed: () => status.replaceChildren(), game });
     reset.addEventListener("click", () => {
       for (const k of Object.keys(values)) delete values[k];
-      const fresh = cgWineFields(values, { changed: () => status.replaceChildren() });
+      const fresh = cgWineFields(values, { changed: () => status.replaceChildren(), game });
       fields.replaceWith(fresh);
       fields = fresh;
       status.replaceChildren(el("span", { class: "dim" }, t("cg_wo_reset_note")));

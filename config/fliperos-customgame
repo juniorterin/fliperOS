@@ -157,7 +157,7 @@ KEY_CONTROLS = ("up", "down", "left", "right", "b1", "b2", "b3", "b4", "b5", "b6
 KEY_LINE = re.compile(r"^p([1-8])_(%s)=([A-Z0-9_]{1,24})$" % "|".join(KEY_CONTROLS))
 # A ordem das chaves no cfg gravado.
 CFG_ORDER = ("format", "name", "platform", "exe", "runner", "command", "net", "mode", "crop169", "category", "controls", "buttons",
-             "players", "year", "developer", "wine_renderer", "wine_version", "wine_sync", "wine_fps", "wine_winver", "wine_laa",
+             "players", "year", "developer", "wine_renderer", "wine_version", "wine_sync", "wine_fps", "wine_vsync", "wine_winver", "wine_laa",
              "wine_desktop", "wine_dlls", "wine_args", "wine_env", "folder", "package", "package_stamp")
 # O ano (quatro digitos) e a desenvolvedora (um texto curto) de um jogo: o
 # frontend os mostra na lista e na pagina dele (Year e Manufacturer).
@@ -378,6 +378,14 @@ def clean_ppdb_tree(folder):
 #   wine_version   o Wine do PortProton (PW_WINE_USE; fliperos-portproton versions)
 #   wine_sync      auto|fsync|esync|off
 #   wine_fps       0 (sem limite) ou 10 a 360: o limite do DXVK e do VKD3D
+#   wine_vsync     auto|on|off: o vsync do proprio jogo (DXVK_CONFIG, o
+#                  vblank_mode do Mesa e o __GL_SYNC_TO_VBLANK da NVIDIA).
+#                  Off e o do script do Toki que um usuario mandou (2026-12-26):
+#                  com o vsync do jogo e o do picom por cima (o filtro dos
+#                  jogos do PortProton, fliperos-x11-client), o Toki ficava
+#                  em 30-35 fps; sem o do jogo, com o limite no Hz da tela e
+#                  o tearFree do DXVK, 60 fixos. Off limita os quadros ao Hz
+#                  do modo quando o wine_fps nao diz outro.
 #   wine_winver    auto|11|10|7|xp: a versao do Windows que o jogo ve
 #   wine_laa       auto|on|off: o Large Address Aware (os .exe de 32 bits)
 #   wine_desktop   off|on: o jogo dentro do desktop virtual do Wine, do
@@ -385,7 +393,11 @@ def clean_ppdb_tree(folder):
 #   wine_dlls      DLL[,DLL]=n|b|n,b|b,n|d;...: as sobreposicoes de DLL
 #   wine_args      os argumentos depois do .exe
 #   wine_env       NOME=valor;...: variaveis do PortProton, do Wine, do DXVK
-#                  e do VKD3D (as mesmas que o .ppdb aceita)
+#                  e do VKD3D (as mesmas que o .ppdb aceita) e as do vsync do
+#                  Mesa e da NVIDIA (WINE_ENV_NAME). O ; so separa antes de
+#                  um NOME=: o DXVK_CONFIG="a = 0; b = 1" fica inteiro. No
+#                  painel e um campo de uma por linha, com as que as opcoes
+#                  acima poem em cima (option_env)
 WINE_OPTIONS = (
     ("wine_renderer", "Renderer", "choice", (("auto", "Automatic (by the video card)"), ("vulkan", "Vulkan (DXVK and VKD3D)"),
                                              ("opengl", "OpenGL (WineD3D)"))),
@@ -393,17 +405,19 @@ WINE_OPTIONS = (
     ("wine_sync", "Synchronization", "choice", (("auto", "Automatic"), ("fsync", "Fsync"), ("esync", "Esync"), ("off", "Off"))),
     ("wine_fps", "FPS limit (DXVK and VKD3D)", "fps", (("0", "No limit"), ("30", "30"), ("50", "50"), ("60", "60"),
                                                       ("120", "120"))),
+    ("wine_vsync", "Game VSync", "choice", (("auto", "Automatic"), ("on", "On"), ("off", "Off (capped at the screen's Hz)"))),
     ("wine_winver", "Windows version", "choice", (("auto", "Automatic"), ("11", "Windows 11"), ("10", "Windows 10"),
                                                  ("7", "Windows 7"), ("xp", "Windows XP"))),
     ("wine_laa", "Large Address Aware", "choice", (("auto", "Automatic"), ("on", "On"), ("off", "Off"))),
     ("wine_desktop", "Wine virtual desktop", "choice", (("off", "Off"), ("on", "On"))),
     ("wine_dlls", "DLL overrides", "dlls", ()),
     ("wine_args", "Arguments after the .exe", "text", ()),
-    ("wine_env", "Extra variables", "env", ()),
+    ("wine_env", "Parameters", "env", ()),
 )
 WINE_KEYS = tuple(key for key, *_ in WINE_OPTIONS)
 # O valor que e o "nada": o FliperOS decide (vale o mesmo que sem a chave).
-WINE_NEUTRAL = {"wine_renderer": "auto", "wine_sync": "auto", "wine_fps": "0", "wine_winver": "auto", "wine_laa": "auto",
+WINE_NEUTRAL = {"wine_renderer": "auto", "wine_sync": "auto", "wine_fps": "0", "wine_vsync": "auto", "wine_winver": "auto",
+                "wine_laa": "auto",
                 "wine_desktop": "off"}
 WINE_TEXT_MAX = 400
 WINE_DLL_ENTRY = re.compile(r"^[A-Za-z0-9_.*-]+(,[A-Za-z0-9_.*-]+)*=(n|b|n,b|b,n|d|)$")
@@ -416,14 +430,104 @@ WINE_ENV_OWN = {"WINEDLLOVERRIDES", "PW_WINE_USE", "PW_USE_FSYNC", "PW_USE_ESYNC
 WINE_UNSAFE = re.compile(r"[\"$`\\|\x00-\x1f\x7f]")
 
 
+# Alem das do .ppdb, as do vsync e dos drivers de video (o Mesa e a NVIDIA),
+# que o PortProton e o Wine deixam passar. Nada de LD_*, PATH e afins.
+WINE_ENV_NAME = re.compile(r"^(?:vblank_mode|mesa_glthread|__GL_[A-Z0-9_]+|MESA_[A-Z0-9_]+|RADV_[A-Z0-9_]+|"
+                           r"AMD_VULKAN_[A-Z0-9_]+|DRI_PRIME)$")
+# O ; do wine_env so separa antes de NOME= (uma chave do DXVK_CONFIG tem ponto:
+# dxgi.syncInterval = 0 nao e uma variavel).
+WINE_ENV_SPLIT = re.compile(r";(?=\s*[A-Za-z_][A-Za-z0-9_]*\s*=)")
+
+
 def wine_env_pairs(text):
-    """[(NOME, valor)] do wine_env ("NOME=valor;NOME=valor")."""
+    """[(NOME, valor)] do wine_env ("NOME=valor;NOME=valor"; uma por linha
+    tambem)."""
     out = []
-    for entry in (text or "").split(";"):
-        entry = entry.strip()
+    for entry in WINE_ENV_SPLIT.split((text or "").replace("\r", "").replace("\n", ";")):
+        entry = entry.strip().strip(";").strip()
         if entry:
             name, _, value = entry.partition("=")
             out.append((name.strip(), value.strip()))
+    return out
+
+
+def wine_env_text(pairs):
+    return ";".join("%s=%s" % (name, value) for name, value in pairs)
+
+
+# O vsync do jogo (wine_vsync): o DXVK pelo DXVK_CONFIG (D3D 9 a 11), o
+# WineD3D (OpenGL) pelo vblank_mode do Mesa e o __GL_SYNC_TO_VBLANK da NVIDIA.
+# O tearFree do DXVK (2.6+) tira o rasgo sem esperar o retraco (mailbox).
+VSYNC_ENV = {
+    "on": [("DXVK_CONFIG", "dxgi.syncInterval = 1; d3d9.presentInterval = 1"), ("vblank_mode", "3"),
+           ("__GL_SYNC_TO_VBLANK", "1")],
+    "off": [("DXVK_CONFIG", "dxgi.syncInterval = 0; d3d9.presentInterval = 0; dxvk.tearFree = True"), ("vblank_mode", "0"),
+            ("__GL_SYNC_TO_VBLANK", "0")],
+}
+
+
+def screen_hz(text=None):
+    """O Hz do modo do jogo (o FLIPEROS_RES_HZ do fliperos-x11-run), inteiro; 60
+    sem ele."""
+    try:
+        hz = round(float(ENV("FLIPEROS_RES_HZ") if text is None else text))
+    except (TypeError, ValueError):
+        return 60
+    return hz if 10 <= hz <= 360 else 60
+
+
+def option_env(key, value, runner=""):
+    """As variaveis [(NOME, valor)] que uma opcao poe no ambiente do jogo, no
+    PortProton (runner vazio ou portproton) ou no Wine do sistema e no Staging.
+    As que viram comando ou registro (o desktop virtual e a versao do Windows
+    no Wine, o renderizador) nao estao aqui."""
+    portproton = runner in ("", "portproton")
+    if not value or value == WINE_NEUTRAL.get(key):
+        return []
+    if key == "wine_version":
+        return [("PW_WINE_USE", value)] if portproton else []
+    if key == "wine_sync" and value in SYNC_PORTPROTON:
+        if portproton:
+            fsync, esync = SYNC_PORTPROTON[value]
+            return [("PW_USE_FSYNC", fsync), ("PW_USE_ESYNC", esync)] + ([("PW_USE_NTSYNC", "0")] if value == "off" else [])
+        return [("WINEFSYNC", "1" if value == "fsync" else "0"), ("WINEESYNC", "0" if value == "off" else "1")]
+    if key == "wine_fps":
+        return [("DXVK_FRAME_RATE", value), ("VKD3D_FRAME_RATE", value)]
+    if key == "wine_vsync":
+        return list(VSYNC_ENV.get(value, []))
+    if key == "wine_winver" and value in PORTPROTON_WINVER:
+        return [("PW_WINDOWS_VER", PORTPROTON_WINVER[value])] if portproton else []
+    if key == "wine_laa" and value in ("on", "off"):
+        return [("WINE_LARGE_ADDRESS_AWARE", "1" if value == "on" else "0")]
+    if key == "wine_desktop" and value == "on":
+        return [("PW_VIRTUAL_DESKTOP", "1")] if portproton else []
+    return []
+
+
+def options_env(opts, runner="", hz=None):
+    """As variaveis de todas as opcoes escolhidas (opts: as efetivas), na ordem
+    de WINE_OPTIONS, com o limite do vsync desligado (o Hz da tela, sem um
+    wine_fps)."""
+    out = []
+    for key in WINE_KEYS:
+        out += option_env(key, opts.get(key, ""), runner)
+        if key == "wine_vsync" and opts.get(key) == "off" and opts.get("wine_fps", "0") in ("", "0"):
+            rate = str(screen_hz() if hz is None else hz)
+            out += [("DXVK_FRAME_RATE", rate), ("VKD3D_FRAME_RATE", rate)]
+    return out
+
+
+def merge_env(base, extra):
+    """base com as de extra por cima (a ultima vale); o DXVK_CONFIG de extra soma
+    ao de base (as chaves dele, separadas por ;)."""
+    out = list(base)
+    for name, value in extra:
+        if name == "DXVK_CONFIG":
+            at = [i for i, (n, _) in enumerate(out) if n == name]
+            if at:
+                out[at[-1]] = (name, out[at[-1]][1].rstrip("; ") + "; " + value)
+                continue
+        out = [(n, v) for n, v in out if n != name] + [(name, value)]
     return out
 
 
@@ -451,8 +555,9 @@ def wine_option_problem(key, value):
         return "%s: %s is not DLL=n, b, n,b, b,n or d" % (key, wrong[0]) if wrong else None
     if kind == "env":
         for name, _ in wine_env_pairs(value):
-            if not PPDB_NAME.match(name) or name in WINE_ENV_OWN:
-                return "%s: %s is not a PortProton, Wine, DXVK or VKD3D variable (or it has its own setting)" % (key, name)
+            if not (PPDB_NAME.match(name) or WINE_ENV_NAME.match(name)) or name in WINE_ENV_OWN:
+                return "%s: %s is not a PortProton, Wine, DXVK, VKD3D or video driver variable (or it has its own setting)" % (
+                    key, name)
         return None
     if kind == "text":
         try:
@@ -465,8 +570,10 @@ def wine_option_problem(key, value):
 def wine_clean(key, value):
     """O valor normalizado (sem espacos sobrando; as listas sem itens vazios)."""
     value = " ".join(str(value or "").split())
-    if key in ("wine_dlls", "wine_env"):
+    if key == "wine_dlls":
         value = ";".join(e.strip() for e in value.split(";") if e.strip())
+    if key == "wine_env":
+        value = wine_env_text(wine_env_pairs(value))
     if key == "wine_fps" and value.isdigit():
         value = str(int(value))
     return value
@@ -2325,27 +2432,12 @@ def merge_dll_overrides(first, then):
 def portproton_settings_lines(opts, own_dlls):
     """As linhas export do bloco do .ppdb para as opcoes (as efetivas). own_dlls:
     o WINEDLLOVERRIDES de fora do bloco (o do pacote, o dos carregadores de mod)."""
-    env = []
-    if opts.get("wine_version"):
-        env.append(("PW_WINE_USE", opts["wine_version"]))
-    if opts.get("wine_sync") in SYNC_PORTPROTON:
-        fsync, esync = SYNC_PORTPROTON[opts["wine_sync"]]
-        env += [("PW_USE_FSYNC", fsync), ("PW_USE_ESYNC", esync)]
-        if opts["wine_sync"] == "off":
-            env.append(("PW_USE_NTSYNC", "0"))
-    if opts.get("wine_fps"):
-        env += [("DXVK_FRAME_RATE", opts["wine_fps"]), ("VKD3D_FRAME_RATE", opts["wine_fps"])]
-    if opts.get("wine_winver") in PORTPROTON_WINVER:
-        env.append(("PW_WINDOWS_VER", PORTPROTON_WINVER[opts["wine_winver"]]))
-    if opts.get("wine_laa") in ("on", "off"):
-        env.append(("WINE_LARGE_ADDRESS_AWARE", "1" if opts["wine_laa"] == "on" else "0"))
-    if opts.get("wine_desktop") == "on":
-        env.append(("PW_VIRTUAL_DESKTOP", "1"))
+    env = options_env(opts, "portproton")
     if opts.get("wine_dlls"):
         env.append(("WINEDLLOVERRIDES", merge_dll_overrides(opts["wine_dlls"], own_dlls)))
     if opts.get("wine_args"):
         env.append(("LAUNCH_PARAMETERS", opts["wine_args"]))
-    env += wine_env_pairs(opts.get("wine_env", ""))
+    env = merge_env(env, wine_env_pairs(opts.get("wine_env", "")))
     return ['export %s="%s"' % (name, value) for name, value in env]
 
 
@@ -2491,16 +2583,10 @@ def wine_settings_env(argv, opts, env):
     if not argv or os.path.basename(argv[0]) == "fliperos-portproton":
         return env
     env = dict(env)
-    if opts.get("wine_sync") in ("fsync", "esync", "off"):
-        env["WINEFSYNC"] = "1" if opts["wine_sync"] == "fsync" else "0"
-        env["WINEESYNC"] = "0" if opts["wine_sync"] == "off" else "1"
-    if opts.get("wine_fps"):
-        env["DXVK_FRAME_RATE"] = env["VKD3D_FRAME_RATE"] = opts["wine_fps"]
-    if opts.get("wine_laa") in ("on", "off"):
-        env["WINE_LARGE_ADDRESS_AWARE"] = "1" if opts["wine_laa"] == "on" else "0"
+    pairs = merge_env(options_env(opts, "wine"), wine_env_pairs(opts.get("wine_env", "")))
     if opts.get("wine_dlls"):
         env["WINEDLLOVERRIDES"] = merge_dll_overrides(opts["wine_dlls"], env.get("WINEDLLOVERRIDES", ""))
-    for name, value in wine_env_pairs(opts.get("wine_env", "")):
+    for name, value in pairs:
         env[name] = value
     return env
 
@@ -2587,7 +2673,13 @@ def cmd_wine_options(args):
             print("runner|%s" % (cfg.get("runner", "") or DEFAULT_RUNNER))
         return 0
     out = {"options": [{"key": k, "label": label, "kind": kind, "choices": [{"value": v, "label": lb} for v, lb in choices],
-                        "neutral": WINE_NEUTRAL.get(k, "")} for k, label, kind, choices in WINE_OPTIONS],
+                        "neutral": WINE_NEUTRAL.get(k, ""),
+                        # As variaveis que cada escolha poe, por runner (o fps: {v} e o numero), para o painel
+                        # mostrar no campo Parameters o que as opcoes vao por (options_env).
+                        "env": {r: {v: option_env(k, "{v}" if kind == "fps" else v, r) for v in
+                                    ([c for c, _ in choices] if kind == "choice" else ["*"] if kind == "fps" else [])}
+                                for r in ("portproton", "wine")}}
+                       for k, label, kind, choices in WINE_OPTIONS],
            "global": global_wine_opts(), "game": game_wine_opts(cfg) if args.cfg else {},
            "effective": effective_wine_opts(cfg), "versions": [{"value": v, "label": lb} for v, lb in versions],
            "platform": cfg.get("platform", ""), "runner": cfg.get("runner", "") or (DEFAULT_RUNNER if cfg else "")}

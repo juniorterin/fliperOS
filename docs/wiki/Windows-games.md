@@ -34,12 +34,13 @@ A game's setting wins over the general one; a game setting left empty (*Default*
 | `wine_version` | Wine version (PortProton only) | a Wine build in `~/PortProton/data/dist`, such as `PROTON_LG` or `WINE_LG` (letters, digits and `_ . + -`, up to 80) | the one in the game's `.ppdb`, or PortProton's |
 | `wine_sync` | Synchronization | `auto`, `fsync`, `esync`, `off` | `auto` |
 | `wine_fps` | FPS limit (DXVK and VKD3D) | `0` (no limit) or 10 to 360; the lists offer 30, 50, 60 and 120 and *Other* | `0` |
+| `wine_vsync` | Game VSync | `auto` (the game decides), `on`, `off`. Sets `DXVK_CONFIG` (`dxgi.syncInterval`, `d3d9.presentInterval`; `off` also `dxvk.tearFree = True`), `vblank_mode` (Mesa) and `__GL_SYNC_TO_VBLANK` (NVIDIA). `off` caps the frames at the screen mode's Hz unless `wine_fps` says another number. For games stuck at 30-35 fps: the game's vsync and the compositor's (the flicker filter on PortProton games) add up | `auto` |
 | `wine_winver` | Windows version | `auto`, `11`, `10`, `7`, `xp` | `auto` |
 | `wine_laa` | Large Address Aware | `auto`, `on`, `off` | `auto` |
 | `wine_desktop` | Wine virtual desktop | `off`, `on` | `off` |
 | `wine_dlls` | DLL overrides | `DLL[,DLL]=MODE` separated by `;`; MODE is `n` (native, the game's), `b` (builtin, Wine's), `n,b`, `b,n` or `d` (disabled). Example: `d3d9=n,b;xinput1_3=b` | none |
 | `wine_args` | Arguments after the `.exe` | text, split like a shell command line (quotes `'...'` group words). Example: `-windowed -nosound` | none |
-| `wine_env` | Extra variables | `NAME=value` separated by `;`, only PortProton, Wine, DXVK and VKD3D names (`PW_*`, `WINE*`, `DXVK_*`, `VKD3D_*`, `PROTON_*`). Example: `DXVK_HUD=fps;PROTON_USE_WINED3D=0` | none |
+| `wine_env` | Parameters | `NAME=value` separated by `;` (in the web panel, one per line, under the lines the options above set). A `;` only splits before a `NAME=`, so `DXVK_CONFIG=dxgi.maxFrameLatency = 1; dxgi.maxFrameRate = 60` stays one variable. PortProton, Wine, DXVK and VKD3D names (`PW_*`, `WINE*`, `DXVK_*`, `VKD3D_*`, `PROTON_*`) and video driver ones (`vblank_mode`, `mesa_glthread`, `MESA_*`, `__GL_*`, `RADV_*`, `AMD_VULKAN_*`, `DRI_PRIME`). They go on top of the options; a `DXVK_CONFIG` here adds to the one *Game VSync* sets. Example: `DXVK_HUD=fps;PROTON_USE_WINED3D=0` | none |
 
 What each one does:
 

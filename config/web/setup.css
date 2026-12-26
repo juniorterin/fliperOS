@@ -986,6 +986,12 @@ body.up-locked a[data-area]:not([data-area="customgames"]) { opacity: .35; filte
 .cg-wine-f small { line-height: 1.35; }
 .cg-wine-f.set > span { color: var(--accent, #6cf); }
 .cg-wine-dlls, .cg-wine-env, .cg-wine-text { grid-column: 1 / -1; }
+/* Parameters: as linhas das opcoes (so leitura) em cima da caixa da pessoa. */
+.cg-wine-params { display: grid; gap: 4px; min-width: 0; }
+.cg-wine-auto { margin: 0; padding: 6px 8px; border: 1px dashed var(--line, rgba(255, 255, 255, .18)); border-radius: 6px;
+  white-space: pre-wrap; overflow-wrap: anywhere; opacity: .8; }
+.cg-wine-auto.empty { opacity: .5; font-style: italic; }
+.cg-wine-params textarea { width: 100%; min-width: 0; box-sizing: border-box; resize: vertical; }
 .cg-wine-f select, .cg-wine-f input { width: 100%; min-width: 0; box-sizing: border-box; }
 .cg-wine-fpsbox { display: flex; gap: 6px; min-width: 0; }
 .cg-wine-fpsbox select { flex: 1 1 auto; }

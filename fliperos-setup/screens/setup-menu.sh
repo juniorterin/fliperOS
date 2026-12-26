@@ -2132,8 +2132,9 @@ screen_wine_value_label() {
     wine_renderer:vulkan) echo "Vulkan (DXVK, VKD3D)" ;;
     wine_renderer:opengl) echo "OpenGL (WineD3D)" ;;
     wine_fps:0) echo "No limit" ;;
+    wine_vsync:off) echo "Off (screen's Hz)" ;;
     wine_winver:xp) echo "Windows XP" ;;
-    wine_winver:auto | wine_renderer:auto | wine_sync:auto | wine_laa:auto) echo "Automatic" ;;
+    wine_winver:auto | wine_renderer:auto | wine_sync:auto | wine_laa:auto | wine_vsync:auto) echo "Automatic" ;;
     wine_winver:*) echo "Windows $2" ;;
     *:on) echo "On" ;;
     *:off) echo "Off" ;;
@@ -2148,12 +2149,13 @@ screen_wine_hint() {
     wine_version) echo "Which PortProton Wine or Proton runs the game (downloaded before it opens)." ;;
     wine_sync) echo "Fsync and Esync make many games faster; turn them off if a game freezes." ;;
     wine_fps) echo "Caps the frames per second of DXVK and VKD3D." ;;
+    wine_vsync) echo "Off: the game does not wait for the screen and is capped at its Hz (games stuck at 30 fps)." ;;
     wine_winver) echo "The Windows the game sees; old games may want XP or 7." ;;
     wine_laa) echo "Lets a 32-bit game use up to 4 GB of memory." ;;
     wine_desktop) echo "The game runs inside a Wine desktop of the screen's size." ;;
     wine_dlls) echo "DLL=n, b, n,b, b,n or d, separated by ; (e.g. d3d9,dinput8=n,b)." ;;
     wine_args) echo "What goes after the .exe, as in a Windows shortcut." ;;
-    wine_env) echo "NAME=value separated by ; (PortProton, Wine, DXVK, VKD3D and PROTON variables)." ;;
+    wine_env) echo "NAME=value separated by ; (PortProton, Wine, DXVK, VKD3D and video driver variables)." ;;
   esac
 }
 

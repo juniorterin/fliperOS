@@ -513,9 +513,9 @@ def visible_area(screen):
 
 # Windows settings: os rotulos curtos da OSD (a tela tem 320 pixels) e as telas que o jogo pode ver.
 WINE_OSD_NAMES = {"wine_renderer": "Renderer", "wine_version": "Wine version", "wine_sync": "Sync", "wine_fps": "FPS limit",
-                  "wine_winver": "Windows version", "wine_laa": "Large address", "wine_desktop": "Wine desktop"}
+                  "wine_vsync": "Game VSync", "wine_winver": "Windows version", "wine_laa": "Large address", "wine_desktop": "Wine desktop"}
 WINE_OSD_LABELS = {"auto": "Auto", "vulkan": "Vulkan", "opengl": "OpenGL", "0": "No limit", "11": "Win 11", "10": "Win 10",
-                   "7": "Win 7", "xp": "Win XP"}
+                   "7": "Win 7", "xp": "Win XP", "on": "On", "off": "Off"}
 WINE_OSD_SCREENS = ("640x480", "800x600", "1024x768", "1280x720", "1280x960", "1920x1080")
 
 

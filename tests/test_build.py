@@ -41760,6 +41760,48 @@ class WindowsSettingsTests(unittest.TestCase):
         # O Wine do sistema nao e o PortProton: o .ppdb nem e lido.
         self.assertFalse(tool.portproton_settings(['/usr/bin/wine', str(exe)], str(exe), {}))
 
+    def test_game_vsync_off_and_the_parameters_field(self):
+        # O Toki (2026-12-26) ficava em 30-35 fps com o vsync do jogo e o do picom juntos; o script de um usuario com o
+        # DXVK_CONFIG de baixo o deixava em 60 fixos. VSync desligado poe o mesmo, e limita os quadros ao Hz do modo.
+        tool = self.tool
+        os.environ['FLIPEROS_RES_HZ'] = '59.94'
+        self.addCleanup(os.environ.pop, 'FLIPEROS_RES_HZ', None)
+        self.assertEqual(tool.portproton_settings_lines({'wine_vsync': 'off'}, ''), [
+            'export DXVK_CONFIG="dxgi.syncInterval = 0; d3d9.presentInterval = 0; dxvk.tearFree = True"',
+            'export vblank_mode="0"', 'export __GL_SYNC_TO_VBLANK="0"',
+            'export DXVK_FRAME_RATE="60"', 'export VKD3D_FRAME_RATE="60"'])
+        # O limite de FPS escolhido vence o Hz; um DXVK_CONFIG dos parametros soma ao do VSync, o resto vai por cima.
+        lines = tool.portproton_settings_lines({'wine_vsync': 'off', 'wine_fps': '50',
+                                                'wine_env': 'DXVK_CONFIG=dxgi.maxFrameLatency = 1;vblank_mode=3'}, '')
+        self.assertIn('export DXVK_FRAME_RATE="50"', lines)
+        self.assertNotIn('export DXVK_FRAME_RATE="60"', lines)
+        self.assertIn('export DXVK_CONFIG="dxgi.syncInterval = 0; d3d9.presentInterval = 0; dxvk.tearFree = True; '
+                      'dxgi.maxFrameLatency = 1"', lines)
+        self.assertEqual([l for l in lines if 'vblank_mode' in l], ['export vblank_mode="3"'])
+        # Ligado, no Wine do sistema: as variaveis no ambiente.
+        env = tool.wine_settings_env(['/usr/bin/wine', 'a.exe'], {'wine_vsync': 'on'}, {})
+        self.assertEqual((env['DXVK_CONFIG'], env['vblank_mode'], env['__GL_SYNC_TO_VBLANK']),
+                         ('dxgi.syncInterval = 1; d3d9.presentInterval = 1', '3', '1'))
+        # Os parametros: o ; so separa antes de NOME= (o DXVK_CONFIG do script, com ; dentro, fica inteiro), uma por linha
+        # tambem; as do driver de video servem, LD_PRELOAD nao.
+        text = 'DXVK_CONFIG=dxgi.syncInterval = 0; dxgi.maxFrameRate = 60; dxvk.tearFree = True\nmesa_glthread=true'
+        self.assertEqual(tool.wine_env_pairs(text), [
+            ('DXVK_CONFIG', 'dxgi.syncInterval = 0; dxgi.maxFrameRate = 60; dxvk.tearFree = True'), ('mesa_glthread', 'true')])
+        opts, problems = tool.parse_wine_opts('wine_vsync=off|wine_env=' + text.replace('\n', ';'))
+        self.assertEqual(problems, [])
+        self.assertEqual(opts['wine_env'], text.replace('\n', ';'))
+        self.assertEqual([k for k, _ in tool.parse_wine_opts('wine_env=LD_PRELOAD=x.so|wine_vsync=maybe')[1]],
+                         ['wine_env', 'wine_vsync'])
+        # O wine-options manda o que cada escolha poe (o painel mostra no campo Parameters), por runner.
+        done = subprocess.run(['python3', str(ROOT / 'config/fliperos-customgame'), 'wine-options'],
+                              env=dict(os.environ, FLIPEROS_BIN=str(self.dir / 'nobin')), capture_output=True, text=True,
+                              timeout=30, check=True)
+        opts = {o['key']: o for o in json.loads(done.stdout)['options']}
+        self.assertEqual(opts['wine_vsync']['env']['portproton']['off'][1], ['vblank_mode', '0'])
+        self.assertEqual(opts['wine_fps']['env']['wine']['*'], [['DXVK_FRAME_RATE', '{v}'], ['VKD3D_FRAME_RATE', '{v}']])
+        self.assertEqual(opts['wine_sync']['env']['wine']['esync'], [['WINEFSYNC', '0'], ['WINEESYNC', '1']])
+        self.assertEqual(opts['wine_winver']['env']['wine']['xp'], [])
+
     def test_wine_and_staging_get_them_in_the_command_the_environment_and_the_registry(self):
         tool = self.tool
         game = self.dir / 'game'
