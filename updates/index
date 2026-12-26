@@ -191,3 +191,4 @@
 188	3acfa5461b499fba10f7bfe6cd46b40564eca07b	ad4aa8ee1a3a27362b91de804525d9cf3e1d5cee454ffc55ca1c5d49e96c8c48	no	Neo Geo Launcher in the MVS mode on the tube; arcade art without the Arcade Database
 189	58a2fc8778296dddaa878eb9810ab6b8a5c62600	b903f4897fc0fed3c78d78801269bcc83275d7233ae6d16f057044cec4db5981	no	Advanced Windows settings, the screen the game sees and Restart game in the on-screen menu
 190	7c5d784f47979d73f31d74fcaac5ea8d52a1db95	5884f78d7ce9ffa1bc090b0de7d357bfb13a53f2812d6c221f68eedad56a3cf5	no	Neo Geo CD games get their arcade data; no Flycast network window online
+191	af9b2bd418552458304711937fb668011436e3b3	ca218f27ee277d49e82022bf417795ed39b4c8a2f8412067957fe0d09f40349e	no	Game VSync and launch parameters for Windows games; the FPS limit works on DXVK
