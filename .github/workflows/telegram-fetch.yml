@@ -1,0 +1,67 @@
+# Baixa um pacote do grupo do Telegram para quem cuida do FliperOS testar no gabinete (tools/telegram-fetch.py): o
+# arquivo vem pelo MTProto (a Bot API so entrega ate 20 MB), como na conferencia do robo dos pacotes.
+#
+# O repositorio e publico e os jogos tem dono: o pacote so sai cifrado com a chave publica RSA de quem pediu (o campo
+# pubkey, o PEM em base64), num artifact que dura 1 dia. Quem pediu baixa (gh run download), abre com a chave privada e
+# apaga o artifact.
+#
+#   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out priv.pem
+#   openssl pkey -in priv.pem -pubout | base64 -w0      # o pubkey
+#   gh workflow run telegram-fetch.yml -f message=4898 -f pubkey=...
+name: Telegram fetch package
+
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: 'A mensagem do pacote no grupo (o numero, o link t.me, ou o JSON do pedido do admin)'
+        required: true
+        type: string
+      pubkey:
+        description: 'A chave publica RSA de quem pediu (o PEM em base64): o pacote so sai cifrado com ela'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# A mesma fila do robo dos pacotes: os dois usam a mesma sessao do bot no MTProto.
+concurrency:
+  group: telegram-customgame
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Telethon
+        run: pip install --break-system-packages telethon cryptg
+
+      - name: Sessao do MTProto
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/telegram-session
+          key: telegram-session-${{ github.run_id }}
+          restore-keys: telegram-session-
+
+      - name: Baixar e cifrar
+        env:
+          TELEGRAM_SESSION_FILE: ${{ runner.temp }}/telegram-session/session
+          # Por variavel de ambiente, nunca dentro do script.
+          PAYLOAD: ${{ inputs.message }}
+          PUBKEY: ${{ inputs.pubkey }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
+        run: python3 tools/telegram-fetch.py --payload-env PAYLOAD --pubkey-env PUBKEY --out "$RUNNER_TEMP/fetched"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: telegram-package
+          path: ${{ runner.temp }}/fetched
+          retention-days: 1
+          compression-level: 0
