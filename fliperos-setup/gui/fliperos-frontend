@@ -2827,14 +2827,17 @@ class Frontend:
         # outro, feview.draw_more).
         self.ov = {"game": g, "info": None, "loading": False, "scroll": 0, "t0": time.monotonic()}
         system = g["_system"]
-        if not self.fd.web.arcade_game(system, g):
+        web = self.fd.web
+        # O de arcade e o disco que e um arcade (o Neo Geo CD, web.adb_name).
+        if not (web.arcade_game(system, g) or web.game_platform(system, g) in web.ARCADE_TWINS):
             return
         self.ov["loading"] = True
         ov = self.ov
 
         def work():
             try:
-                info, _ = self.lib.info.arcade(system["key"], g["Name"], "en")
+                name = web.adb_name(system, g)     # o do disco pode baixar o DAT
+                info = self.lib.info.arcade(system["key"], name, "en")[0] if name else None
             except (OSError, ValueError):
                 info = None
             ov["info"], ov["loading"] = info, False

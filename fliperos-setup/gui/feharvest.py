@@ -247,19 +247,22 @@ class Harvester:
             return False
         return self.missing(game)
 
+    def info_path(self, game):
+        """O arquivo das informacoes do Arcade Database do jogo (o de arcade
+        e o disco que e um arcade, o Neo Geo CD: web.adb_name), ou None."""
+        name = self.fd.web.adb_name(game["_system"], game)
+        return self.lib.info.path(game["_system"]["key"], name, "en") if name else None
+
     def unanswered(self, game):
         """O arcade sem o arquivo de informacoes: a busca nao teve resposta."""
-        if not self.fd.web.arcade_game(game["_system"], game):
-            return False
-        path = self.lib.info.path(game["_system"]["key"], game["Name"], "en")
+        path = self.info_path(game)
         return bool(path) and not os.path.exists(path)
 
     def missing(self, game):
         """O jogo ainda sem as informacoes (arcade) ou sem alguma arte."""
-        if self.fd.web.arcade_game(game["_system"], game):
-            path = self.lib.info.path(game["_system"]["key"], game["Name"], "en")
-            if path and not os.path.exists(path):
-                return True
+        path = self.info_path(game)
+        if path and not os.path.exists(path):
+            return True
         return any(not self.lib.media(game, kind) for kind in self.kinds(game))
 
     def scan(self):
@@ -408,9 +411,11 @@ class Harvester:
         if (system["key"].startswith("custom/")
                 or not game.get("file") or game.get("Year") or game.get("Manufacturer")):
             return False
-        if self.fd.web.arcade_game(system, game):
-            info = getattr(self.lib, "info", None)
-            path = info.path(system["key"], game["Name"], "en") if info else None
+        web, info = self.fd.web, getattr(self.lib, "info", None)
+        # O de arcade e o disco que e um arcade (o Neo Geo CD, web.adb_name).
+        name = game["Name"] if web.arcade_game(system, game) else (web.adb_name(system, game) if info else None)
+        if name:
+            path = info.path(system["key"], name, "en") if info else None
             saved = info.load(path) if path and os.path.exists(path) else None
             if not isinstance(saved, dict) or saved.get("info"):
                 return False

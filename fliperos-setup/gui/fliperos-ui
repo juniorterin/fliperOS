@@ -774,11 +774,12 @@ class Backend:
                 return None
             web = self.fedata.web
             info = None
-            if g["_system"].get("arcade"):
-                try:
-                    info, _ = self.lib.info.arcade(g["_system"]["key"], g["Name"], "en")
-                except (OSError, ValueError):
-                    info = None
+            # O de arcade e o disco que e um arcade (o Neo Geo CD: o set dele).
+            try:
+                name = web.adb_name(g["_system"], g)
+                info = self.lib.info.arcade(g["_system"]["key"], name, "en")[0] if name else None
+            except (OSError, ValueError):
+                info = None
             description, sections = web.history_parts((info or {}).get("history"))
             if info:
                 panel = web.button_panel(info)
@@ -1237,7 +1238,11 @@ class Backend:
         sua usa a do pai) e, sem ela, ~/media/texto (o feview.game_description)."""
         out = self.row(g)
         system = g["_system"]
-        for name in (g["Name"], g.get("CloneOf")) if system.get("arcade") else ():
+        web = self.fedata.web
+        # O disco do Neo Geo CD: a historia do set dele (adb_name, sem rede).
+        names = (g["Name"], g.get("CloneOf")) if web.arcade_game(system, g) else \
+            (web.adb_name(system, g, fetch=False),)
+        for name in names:
             try:
                 path = self.lib.info.path(system["key"], name, "en") if name else None
                 info = ((self.lib.info.load(path) if path else None) or {}).get("info")

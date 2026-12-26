@@ -1843,7 +1843,8 @@ def skyscraper_import(system, only=None):
         found += 1
         fields = sky_fields(res)
         if fields:
-            meta[rel] = fields
+            # Junto do que ja estava (os botoes do Arcade Database, merge_meta).
+            meta[rel] = {**(meta.get(rel) or {}), **fields}
         text = (res.get("description") or "").strip()
         if text:
             path = os.path.join(home, "media", "texto", system["key"], name + ".txt")
@@ -2925,9 +2926,175 @@ def history_parts(text):
 
 
 def arcade_game(system, entry):
-    """O jogo e de arcade (as informacoes vem do Arcade Database)? O da pasta
-    de arcade, menos o de uma subpasta de console do FBNeo (Platform)."""
-    return bool(system.get("arcade")) and not entry.get("Platform")
+    """O jogo e um set do MAME (as informacoes e a arte vem do Arcade
+    Database pelo nome dele)? O da pasta de arcade, menos o de uma subpasta de
+    console do FBNeo (Platform) e o disco de um console que e um arcade
+    (ARCADE_TWINS: a pasta neogeocd do Batocera abre no FBNeo, mas os jogos
+    sao discos)."""
+    return (bool(system.get("arcade")) and not entry.get("Platform")
+            and game_platform(system, entry) not in ARCADE_TWINS)
+
+
+# ── Os consoles que sao um arcade ─────────────────────────────────
+# Quase todo disco do Neo Geo CD e um jogo do MVS, que o Arcade Database
+# conhece pelo set do MAME: o disco tem os mesmos dados (ano, genero,
+# jogadores, botoes, a historia), so que nada os ligava. O set sai do titulo
+# do disco ("Samurai Spirits ~ Samurai Shodown (Japan)", o nome Redump), pelas
+# descricoes do DAT do FBNeo daquele sistema ("Samurai Shodown / Samurai
+# Spirits (NGM-045)"). O disco que so saiu em CD (ADK World, Crossed Swords
+# II) nao acha set e fica com o ScreenScraper, como os outros consoles.
+# Plataforma (a do Skyscraper) -> a subpasta do FBNEO_DATS com os sets.
+ARCADE_TWINS = {"neogeocd": "neogeo"}
+TWINS_MEMO = 3600              # o indice fica em memoria por uma hora
+_twins = {}
+ROMAN_NUMBERS = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}
+
+
+def twin_key(text):
+    """O titulo para comparar: sem os parenteses, os "the", a pontuacao e
+    com os numeros romanos em algarismos ("King of Fighters '98, The" =
+    "The King of Fighters '98"; "Magical Drop 2" = "Magical Drop II")."""
+    text = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", text).lower().replace("&", " and ")
+    words = (ROMAN_NUMBERS.get(w, w) for w in re.split(r"[^a-z0-9']+", text) if w != "the")
+    return re.sub(r"[^a-z0-9]", "", " ".join(words))
+
+
+def twin_alts(text):
+    """Os nomes de um titulo: o DAT os separa com " / ", o Redump com " ~ "."""
+    return [a.strip() for a in re.split(r" / | ~ ", re.sub(r"\([^)]*\)", "", text)) if a.strip()]
+
+
+def parse_twin_index(text):
+    """{"full": {titulo: set}, "part": {comeco: set}} de um DAT XML do FBNeo:
+    cada nome inteiro e, o comeco antes do " - " ("Metal Slug" de "Metal
+    Slug - Super Vehicle-001"), so o que e de um jogo so (o "Samurai
+    Spirits - ..." do III e do IV nao vale nenhum). O pai antes dos clones."""
+    import html
+    sets, parents = {}, {}
+    for m in re.finditer(r'<(?:game|machine)\s([^>]*)>\s*<description>([^<]*)</description>', text):
+        attrs = dict(re.findall(r'(\w+)="([^"]*)"', m.group(1)))
+        if attrs.get("name"):
+            sets[attrs["name"]] = html.unescape(m.group(2)).strip()
+            if attrs.get("cloneof"):
+                parents[attrs["name"]] = attrs["cloneof"]
+    full, part, families = {}, {}, {}
+    for name in sorted(sets, key=lambda n: (n in parents, n)):
+        for alt in twin_alts(sets[name]):
+            full.setdefault(twin_key(alt), name)
+            if " - " in alt:
+                key = twin_key(alt.split(" - ")[0])
+                part.setdefault(key, name)
+                families.setdefault(key, set()).add(parents.get(name, name))
+    full.pop("", None)
+    return {"full": full, "part": {k: v for k, v in part.items()
+                                   if k and k not in full and len(families[k]) == 1}}
+
+
+def twin_index(sub, fetch=True):
+    """O indice do parse_twin_index do DAT do FBNeo da subpasta (baixado e
+    guardado como o fbneo_dat). fetch=False: so o que ja esta no disco (a
+    tela nao espera a rede)."""
+    which = FBNEO_DATS.get(sub)
+    if not which:
+        return {}
+    hit = _twins.get(which)
+    if hit and time.time() - hit[0] < TWINS_MEMO:
+        return hit[1]
+    if fetch:
+        name = "FinalBurn Neo (ClrMame Pro XML, %s)" % which
+        index = cached_dat("%s/%s.dat" % (FBNEO_DATS_URL, quote(name)), "twins-" + which, parse_twin_index)[0]
+    else:
+        try:
+            with open(os.path.join(dats_dir(), "twins-%s.json" % which), encoding="utf-8") as f:
+                index = json.load(f)
+        except (OSError, ValueError):
+            return {}
+    if not isinstance(index, dict):
+        index = {}
+    _twins[which] = (time.time(), index)
+    return index
+
+
+def twin_set(title, index):
+    """O set do titulo: um nome inteiro dele igual a um do DAT; senao o
+    comeco antes do " - " de um e de outro; senao (o titulo de um nome so)
+    o comeco dele igual a um nome inteiro do DAT ("Super Sidekicks -
+    Tokuten-ou" = "Super Sidekicks")."""
+    full, part = index.get("full") or {}, index.get("part") or {}
+    alts = twin_alts(title)
+    for alt in alts:
+        found = full.get(twin_key(alt)) or part.get(twin_key(alt))
+        if not found and " - " in alt:     # "Next Thing, The - King of the Monsters 2"
+            head, _, tail = alt.partition(" - ")
+            found = full.get(twin_key("%s - %s" % (tail, head)))
+        if found:
+            return found
+    heads = [twin_key(a.split(" - ")[0]) for a in alts if " - " in a]
+    for key in heads:
+        if part.get(key):
+            return part[key]
+    if len(alts) == 1 and heads:
+        return full.get(heads[0])
+    return None
+
+
+def adb_name(system, entry, fetch=True):
+    """O nome com que o Arcade Database conhece o jogo, ou None: o set do
+    jogo de arcade; do disco de um console que e um arcade (ARCADE_TWINS), o
+    set do jogo pelo titulo (o No-Intro, o da lista, o do arquivo).
+    fetch=False: sem esperar a rede (ver twin_index)."""
+    sub = ARCADE_TWINS.get(game_platform(system, entry))
+    if not sub:
+        return entry["Name"] if arcade_game(system, entry) else None
+    index = twin_index(sub, fetch)
+    if not index:
+        return None
+    stem = os.path.splitext(os.path.basename(entry.get("file") or ""))[0]
+    for title in (entry.get("NoIntro"), entry.get("Title"), entry.get("Name"), stem):
+        found = twin_set(title, index) if title else None
+        if found:
+            return found
+    return None
+
+
+def adb_fields(info):
+    """Os campos da lista de jogos (os de skyscraper_import) que o Arcade
+    Database deu: o ano, o fabricante, o genero, os jogadores e os botoes."""
+    out = {}
+    year = re.match(r"\d{4}", str(info.get("year") or ""))
+    if year:
+        out["Year"] = year.group(0)
+    for field, key in (("Manufacturer", "manufacturer"), ("Category", "genre")):
+        if str(info.get(key) or "").strip():
+            out[field] = str(info[key]).strip()
+    for field, key in (("Players", "players"), ("Buttons", "input_buttons")):
+        n = [int(x) for x in re.findall(r"\d+", str(info.get(key) or ""))]
+        if n and max(n) > 0:
+            out[field] = str(max(n))
+    return out
+
+
+def merge_meta(system, rel, fields):
+    """Poe em lists/<sistema>.meta os campos que o arquivo rel ainda nao tem
+    (o games() os mostra; o que o Scraper do Setup trouxe fica). True: mudou."""
+    if not fields or not rel:
+        return False
+    meta = read_meta(system)
+    mine = dict(meta.get(rel) or {})
+    new = {k: v for k, v in fields.items() if not mine.get(k)}
+    if not new:
+        return False
+    mine.update(new)
+    meta[rel] = mine
+    try:
+        os.makedirs(os.path.dirname(meta_path(system)), exist_ok=True)
+        tmp = "%s.%d.tmp" % (meta_path(system), os.getpid())
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False)
+        os.replace(tmp, meta_path(system))
+    except OSError:
+        return False
+    return True
 
 
 def thumbnails(system, entry):
@@ -5988,10 +6155,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, {"error": "no such game"})
             lang = (query.get("lang") or ["en"])[0]
             lang = lang if re.fullmatch(r"[a-z]{2}", lang) else "en"
-            if not arcade_game(system, entry):
+            # O disco do Neo Geo CD tambem: e o jogo do MVS (adb_name).
+            name = adb_name(system, entry)
+            if not name:
                 return self.send(200, {"source": "libretro-thumbnails", "images": thumbnails(system, entry)})
             try:
-                info, saved = self.panel.gameinfo.arcade(system["key"], entry["Name"], lang)
+                info, saved = self.panel.gameinfo.arcade(system["key"], name, lang)
             except (OSError, ValueError) as exc:
                 return self.send(502, {"error": "Arcade Database: %s" % exc})
             extra = {}

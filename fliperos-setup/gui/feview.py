@@ -1951,9 +1951,14 @@ def game_description(fe, game):
     key = ("desc", system["key"], game["Name"])
     if key not in fe.media:
         text = ""
-        # O jogo de console do FBNeo (Platform) nao tem os dados do arcade de mesmo nome.
-        arcade = system.get("arcade") and not game.get("Platform")
-        for name in (game["Name"], game.get("CloneOf")) if arcade else ():
+        # O jogo de console do FBNeo (Platform) nao tem os dados do arcade de
+        # mesmo nome; o disco do Neo Geo CD tem os do set dele (adb_name, sem
+        # esperar a rede: a tela).
+        if fe.fd.web.arcade_game(system, game):
+            names = (game["Name"], game.get("CloneOf"))
+        else:
+            names = (fe.fd.web.adb_name(system, game, fetch=False),)
+        for name in names:
             path = fe.lib.info.path(system["key"], name, "en") if name else None
             info = ((fe.lib.info.load(path) if path else None) or {}).get("info")
             if info:

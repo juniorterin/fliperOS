@@ -10086,6 +10086,119 @@ class FrontendDataTests(unittest.TestCase):
             os.environ.pop('FLIPEROS_HOME', None)
             os.environ.pop('FLIPEROS_LISTS', None)
 
+    NEOGEO_DAT = (
+        '<datafile>'
+        '<game name="samsho"><description>Samurai Shodown / Samurai Spirits (NGM-045)</description></game>'
+        '<game name="samsho3"><description>Samurai Shodown III / Samurai Spirits - Zankurou Musouken (NGM-087)'
+        '</description></game>'
+        '<game name="samsho4"><description>Samurai Shodown IV - Amakusa\'s Revenge / Samurai Spirits - Amakusa '
+        'Kourin (NGM-222 ~ NGH-222)</description></game>'
+        '<game name="mslugj" cloneof="mslug"><description>Metal Slug - Super Vehicle-001 (Japan)</description></game>'
+        '<game name="mslug"><description>Metal Slug - Super Vehicle-001</description></game>'
+        '<game name="kof98"><description>The King of Fighters \'98 - The Slugfest / King of Fighters \'98 - Dream '
+        'Match Never Ends (NGM-2420)</description></game>'
+        '<game name="magdrop2"><description>Magical Drop II</description></game>'
+        '<game name="ssideki"><description>Super Sidekicks / Tokuten Ou</description></game>'
+        '<game name="kotm2"><description>King of the Monsters 2 - The Next Thing (NGM-039 ~ NGH-039)'
+        '</description></game>'
+        '</datafile>')
+
+    def test_neogeo_cd_discs_find_their_mvs_set(self):
+        # Um usuario: os jogos do Neo Geo CD sao jogos de arcade, mas nunca mostravam os jogadores, os botoes,
+        # o ano nem o genero (o disco era so console, so o ScreenScraper). O disco acha o set do MVS pelo
+        # titulo Redump, nas descricoes do DAT de Neo Geo do FBNeo.
+        web = self.fd.web
+        index = web.parse_twin_index(self.NEOGEO_DAT)
+        for title, want in (
+                ('Samurai Spirits ~ Samurai Shodown (Japan) (En,Ja)', 'samsho'),
+                # O comeco "Samurai Spirits" e do III e do IV: nunca o samsho.
+                ('Samurai Spirits - Zankurou Musouken ~ Samurai Shodown III (World) (En,Ja,Es,Pt)', 'samsho3'),
+                ('Samurai Spirits - Amakusa Kourin (Japan)', 'samsho4'),
+                ('Metal Slug (Japan) (En,Ja)', 'mslug'),       # o pai, nao o clone
+                ("King of Fighters '98, The - Dream Match Never Ends ~ The King of Fighters '98 - The Slugfest "
+                 "(Japan) (En,Ja)", 'kof98'),
+                ('Magical Drop 2 (Japan) (En,Ja)', 'magdrop2'),
+                ('Super Sidekicks - Tokuten-ou (Japan) (En,Ja)', 'ssideki'),
+                ('Next Thing, The - King of the Monsters 2 (World) (En,Ja)', 'kotm2'),
+                # O que so saiu em CD fica sem set (o ScreenScraper, como antes).
+                ('Samurai Shodown RPG (Japan)', None),
+                ('Shinsetsu Samurai Spirits - Bushidou Retsuden (Japan)', None)):
+            self.assertEqual(web.twin_set(title, index), want, title)
+
+    def test_neogeo_cd_disc_gets_the_arcade_database_data(self):
+        fd = self.fd
+        web = fd.web
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        roms = tmp / 'roms/neocd'
+        roms.mkdir(parents=True)
+        disc = 'Metal Slug (Japan) (En,Ja).chd'
+        (roms / disc).write_bytes(b'x')
+        (roms / 'ADK World (Japan).chd').write_bytes(b'x')
+        os.environ['FLIPEROS_HOME'] = str(tmp)
+        os.environ['FLIPEROS_LISTS'] = str(tmp / 'lists')
+        self.addCleanup(os.environ.pop, 'FLIPEROS_HOME', None)
+        self.addCleanup(os.environ.pop, 'FLIPEROS_LISTS', None)
+        web._twins.clear()
+        self.addCleanup(web._twins.clear)
+        # O DAT ja baixado (cached_dat): o teste nao vai a rede.
+        os.makedirs(web.dats_dir())
+        with open(os.path.join(web.dats_dir(), 'twins-Neogeo only.json'), 'w') as f:
+            json.dump(web.parse_twin_index(self.NEOGEO_DAT), f)
+        neocd = {'key': 'retroarch/neocd', 'folder': str(roms), 'platform': 'neogeocd', 'name': 'NeoCD',
+                 'arcade': False, 'extensions': ['.chd'], 'args': '', 'exe': ''}
+        # A pasta neogeocd do Batocera abre no FBNeo (marcada arcade): o disco nao e set do MAME.
+        batocera = dict(neocd, key='batocera/neogeocd', arcade=True)
+        games = {g['file']: dict(g, _system=neocd) for g in web.games(neocd)}
+        self.assertEqual(web.adb_name(neocd, games[disc]), 'mslug')
+        self.assertEqual(web.adb_name(neocd, games[disc], fetch=False), 'mslug')
+        self.assertIsNone(web.adb_name(neocd, games['ADK World (Japan).chd']))
+        self.assertFalse(web.arcade_game(batocera, games[disc]))
+        self.assertEqual(web.adb_name(batocera, games[disc]), 'mslug')
+        self.assertTrue(web.arcade_game({'arcade': True, 'platform': 'arcade'}, {'Name': 'mslug'}))
+
+        asked = []
+
+        class Info:
+            cache = {}
+
+            def path(self, folder, name, lang):
+                return None
+
+            def arcade(self, folder, name, lang):
+                asked.append((folder, name))
+                return {'year': '1996', 'manufacturer': 'Nazca', 'genre': 'Platform / Run Jump',
+                        'players': 2, 'input_buttons': 3}, None
+
+        class Lib:
+            info = Info()
+
+            def media(self, game, kind):
+                return None
+
+            def video(self, game):
+                return None
+
+        old = fd.download, fd.PACKS_FILE
+        urls = []
+        try:
+            fd.PACKS_FILE = '/nonexistent'
+            fd.download = lambda url, path: (urls.append(url), 0)[1]
+            game = games[disc]
+            fd.scrape(Lib(), game)
+        finally:
+            fd.download, fd.PACKS_FILE = old
+        self.assertEqual(asked, [('retroarch/neocd', 'mslug')])
+        # A arte continua a do disco (o libretro-thumbnails do Neo Geo CD).
+        self.assertTrue(urls and all('Neo_Geo_CD' in u for u in urls), urls)
+        # A lista mostra na hora e depois (o .meta), e o Scraper do Setup nao tira os botoes.
+        self.assertEqual((game['Year'], game['Players'], game['Buttons'], game['Category']),
+                         ('1996', '2', '3', 'Platform / Run Jump'))
+        row = {g['file']: g for g in web.games(neocd)}[disc]
+        self.assertEqual((row['Year'], row['Manufacturer'], row['Players'], row['Buttons']),
+                         ('1996', 'Nazca', '2', '3'))
+        self.assertFalse(web.merge_meta(neocd, disc, {'Year': '1994'}))   # o que ja tem fica
+
     def test_auto_scrape_uses_the_account_and_finds_wii_discs(self):
         # O scrape automatico ia sem conta: a cota anonima acabava e os jogos ficavam "desconhecidos" por
         # SKY_MISS_DAYS. Agora vai com as contas que o Setup guardou, e uma conta nova faz voltar ja o que estava

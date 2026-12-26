@@ -1245,6 +1245,27 @@ def scrape(library, game, lang="en", only_missing=False, bulk=False):
                     got += 1
                     missing.remove(kind)
     else:
+        # O disco que e um jogo de arcade (o Neo Geo CD: web.adb_name): as
+        # informacoes do set no Arcade Database, e o ano, o genero, os
+        # jogadores e os botoes na lista; a arte e a do disco, abaixo.
+        twin = web.adb_name(system, game)
+        if twin:
+            path = library.info.path(system["key"], twin, lang)
+            if path and os.path.exists(path):
+                os.remove(path)        # pedido de novo: busca de verdade
+            library.info.cache.clear()
+            try:
+                info, _ = library.info.arcade(system["key"], twin, lang)
+            except (OSError, ValueError, AttributeError):
+                info = None
+            if info:
+                fields = web.adb_fields(info)
+                web.merge_meta(system, game.get("file"), fields)
+                # A lista aberta ja mostra (a proxima leitura vem do .meta).
+                for field, value in fields.items():
+                    if not game.get(field):
+                        game[field] = value
+                got += 1
         for item in web.thumbnails(system, game):
             kind = {"boxart": "box", "snap": "snap"}.get(item["kind"])
             if kind and (want is None or kind in want):
