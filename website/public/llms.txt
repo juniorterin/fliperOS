@@ -2,7 +2,7 @@
 
 > FliperOS is a free, open-source Linux distribution based on Ubuntu 24.04 (amd64) that turns a PC into an arcade machine for a CRT monitor: a 15 kHz kernel, Switchres, GroovyMAME, RetroArch and other emulators, its own frontend with HTML themes, a setup menu drawn for the tube at 320x240, a web panel to run the cabinet from a phone, and online play between cabinets with rollback. It is a PC alternative to GroovyArcade, Batocera, Recalbox, ReplayOS and RGB-Pi OS for 15 kHz arcade CRTs.
 
-The current version is 0.37, with the system updates up to 192. Each version is an ISO in GitHub Releases; between versions, numbered FliperOS updates arrive at boot, so a cabinet that only applies updates ends up with the same system as a fresh install of the latest ISO. The image ships no games and no BIOS. Under the menus it is a regular Ubuntu, reachable over SSH from the first boot, so an AI assistant can help configure it.
+The current version is 0.37, with the system updates up to 193. Each version is an ISO in GitHub Releases; between versions, numbered FliperOS updates arrive at boot, so a cabinet that only applies updates ends up with the same system as a fresh install of the latest ISO. The image ships no games and no BIOS. Under the menus it is a regular Ubuntu, reachable over SSH from the first boot, so an AI assistant can help configure it.
 
 ## Key facts
 
@@ -23,11 +23,11 @@ The current version is 0.37, with the system updates up to 192. Each version is 
 - Frontend: rating stars, the system logo in full screen, system tabs (ALL, ARCADE, CONSOLES, COMPUTERS), each Sega console with its own name.
 - Several pending updates download as one: a cabinet many updates behind gets only the newest and applies them all together.
 
-## Since 0.37 (updates 185 to 192)
+## Since 0.37 (updates 185 to 193)
 
 - Advanced Windows settings for PortProton and Wine games (renderer, Wine version, sync, FPS limit, Windows version, virtual desktop, DLL overrides), in general or per game, a game screen bigger than the tube's mode scaled into it, and Windows settings with Restart game in the on-screen menu; Game VSync and your own launch parameters, an FPS limit that DXVK follows, and the 480i flicker filter kept on a scaled game screen.
 - Neo Geo CD discs get the arcade data of their MVS set; the Neo Geo Launcher opens in the MVS board's own mode (320x224, 59.19 Hz) on the tube.
-- No black band in RetroArch games that change resolution; ROM packages split into parts install as one; copied games always show up in the frontend.
+- RetroArch: no black band in games that change resolution, and heavy cores (Beetle Saturn, PS1) at full speed with one frame waiting for the screen (Low latency mode keeps waiting for each frame); ROM packages split into parts install as one; copied games always show up in the frontend.
 - The web panel answers on IPv6 at http://fliperos.local; hidden Wi-Fi networks connect.
 
 ## Earlier versions
