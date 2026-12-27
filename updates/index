@@ -193,3 +193,4 @@
 190	7c5d784f47979d73f31d74fcaac5ea8d52a1db95	5884f78d7ce9ffa1bc090b0de7d357bfb13a53f2812d6c221f68eedad56a3cf5	no	Neo Geo CD games get their arcade data; no Flycast network window online
 191	af9b2bd418552458304711937fb668011436e3b3	ca218f27ee277d49e82022bf417795ed39b4c8a2f8412067957fe0d09f40349e	no	Game VSync and launch parameters for Windows games; the FPS limit works on DXVK
 192	79449dec3d262f86a479e4a47cc47fc3bf61a283	a6ee0469b49be283cd3612a72fed110449f6179ed75ca914fb5f949f9d258173	no	Windows games keep the flicker filter on a scaled game screen
+193	e50c5f8e5c99908eccaf5477162084df8e500684	c2644143dfc6c47274b5ff71adf5134876381457ae2cf50d477f4830d1499053	no	Heavy RetroArch games at full speed
