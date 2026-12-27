@@ -1,0 +1,39 @@
+From: FliperOS <fliperos@localhost>
+Subject: [PATCH] ggpo: never drop the input of a frame not played yet (FliperOS)
+
+An input queue keeps the frames from the last one the game asked for
+(_last_frame_requested); before the first ask it had no floor, and
+SetLastConfirmedFrame dropped everything confirmed. An Atomiswave board
+does not read its controls while it boots (8 s, 168 GGPO frames in
+Demolition Fist, 473 in KOF Neowave), and with an input delay of 2 or more
+the frames confirmed run ahead of the one being played: its first read
+asked for a frame already dropped and GGPO stopped on
+"requested_frame >= _inputs[_tail].frame" (input_queue.cpp), "GGPO error".
+Online (delay 4 from 100 ms of ping) every Atomiswave match ended there.
+Dropping only up to the frame before the one being played keeps it: two
+Flycast on one PC, delay 4, ran 2040 frames (were 168), and the cabinet
+against a PC with 107 ms each way ran 2160 frames through the boot, the
+intro and the demo fight.
+---
+diff --git a/core/deps/ggpo/lib/ggpo/sync.cpp b/core/deps/ggpo/lib/ggpo/sync.cpp
+index 40b388f..c37a503 100644
+--- a/core/deps/ggpo/lib/ggpo/sync.cpp
++++ b/core/deps/ggpo/lib/ggpo/sync.cpp
+@@ -48,9 +48,15 @@ void
+ Sync::SetLastConfirmedFrame(int frame) 
+ {   
+    _last_confirmed_frame = frame;
+-   if (_last_confirmed_frame > 0) {
++   // FliperOS: never past the frame being played. The queues keep only the
++   // frames the game asked for (_last_frame_requested), and a game that has
++   // not read its controls yet (an Atomiswave booting) asked for none: with
++   // an input delay of 2 or more the frames confirmed ahead of it were
++   // dropped, and its first read failed GGPO's assertion.
++   int const discard = MIN(frame, _framecount) - 1;
++   if (discard >= 0) {
+       for (int i = 0; i < _config.num_players; i++) {
+-         _input_queues[i].DiscardConfirmedFrames(frame - 1);
++         _input_queues[i].DiscardConfirmedFrames(discard);
+       }
+    }
+ }
