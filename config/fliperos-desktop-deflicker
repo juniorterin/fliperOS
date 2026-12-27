@@ -132,6 +132,22 @@ if ((!watch)); then
   exec env -u LD_PRELOAD picom --backend glx --vsync --window-shader-fg "$file"
 fi
 
+# plain_picoms: os picom sem o shader neste X (o DISPLAY no ambiente deles),
+# fora o nosso. O do --fit do fliperos-x11-client (a escala da tela que o jogo
+# ve) sobe junto com este e, chegando antes, ficava com a tela: o nosso fechava
+# com "Another composite manager" a cada volta, e o jogo em 480i saia sem o
+# filtro (visto no gabinete com o Toki em 854x480i, mais serrilhado que o .sh
+# de um usuario que so troca a escala depois). O nosso tambem tem o vsync.
+plain_picoms() {
+  local p
+  for p in $(pgrep -u "$(id -u)" -x picom 2> /dev/null); do
+    [[ $p == "$pid" ]] && continue
+    tr '\0' ' ' < "/proc/$p/cmdline" 2> /dev/null | grep -q -- --window-shader-fg && continue
+    tr '\0' '\n' < "/proc/$p/environ" 2> /dev/null | grep -qx "DISPLAY=${DISPLAY:-}" || continue
+    echo "$p"
+  done
+}
+
 pid="" last=""
 trap '[[ -n $pid ]] && kill "$pid" 2> /dev/null; rm -f "$file"' EXIT
 trap 'exit 0' TERM INT HUP
@@ -145,6 +161,16 @@ while :; do
       pid=""
     fi
     if ((deflick || color)); then
+      plain=$(plain_picoms)
+      if [[ -n $plain ]]; then
+        # shellcheck disable=SC2086
+        kill $plain 2> /dev/null
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+          # shellcheck disable=SC2086
+          kill -0 $plain 2> /dev/null || break
+          sleep 0.1
+        done
+      fi
       shader "$file"
       env -u LD_PRELOAD picom --backend glx --vsync --window-shader-fg "$file" &
       pid=$!

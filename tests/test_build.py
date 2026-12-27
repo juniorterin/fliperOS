@@ -14532,6 +14532,49 @@ class DeflickerTests(unittest.TestCase):
             finally:
                 proc.kill()
 
+    def test_desktop_watch_takes_the_screen_from_a_plain_picom(self):
+        # O picom do --fit (sem o shader) que chega antes neste X sai e o do
+        # filtro fica com a tela (o Toki em 854x480i sem o filtro); o de outro
+        # X fica.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            conf = tmp / 'fliperos.conf'
+            conf.write_text('')
+            bin_dir = tmp / 'bin'
+            bin_dir.mkdir()
+            (bin_dir / 'picom').write_text('#!/bin/bash\necho "start $DISPLAY $*" >> %s\n'
+                                           'trap \'echo "stop $DISPLAY" >> %s; exit\' TERM\n'
+                                           'while :; do sleep 0.05; done\n' % (tmp / 'log', tmp / 'log'))
+            (bin_dir / 'xrandr').write_text('#!/bin/sh\n[ -e %s ] || exit 1\n'
+                                            'echo "Screen 0: minimum 320 x 200, current 1280 x 720, maximum 16384 x 16384"\n'
+                                            'echo "  854x480i Interlace *current"\n' % (tmp / 'x'))
+            for p in bin_dir.iterdir():
+                p.chmod(0o755)
+            (tmp / 'x').write_text('')
+            env = dict(os.environ, PATH='%s:%s' % (bin_dir, os.environ['PATH']), FLIPEROS_CONF=str(conf),
+                       XDG_RUNTIME_DIR=str(tmp), FLIPEROS_DEFLICKER_WATCH='0.2')
+            here = subprocess.Popen([str(bin_dir / 'picom'), '--backend', 'glx', '--vsync'],
+                                    env=dict(env, DISPLAY=':71'))
+            other = subprocess.Popen([str(bin_dir / 'picom'), '--backend', 'glx', '--vsync'],
+                                     env=dict(env, DISPLAY=':72'))
+            proc = subprocess.Popen(['bash', str(ROOT / 'config/fliperos-desktop-deflicker'), '--app', 'wine',
+                                     '--watch'], cwd=tmp, env=dict(env, DISPLAY=':71'))
+            try:
+                for _ in range(100):
+                    log = (tmp / 'log').read_text() if (tmp / 'log').exists() else ''
+                    if '--window-shader-fg' in log:
+                        break
+                    time.sleep(0.05)
+                self.assertEqual(here.wait(timeout=5), 0)
+                self.assertIn('stop :71\nstart :71 --backend glx --vsync --window-shader-fg', log)
+                self.assertIsNone(other.poll())
+                self.assertNotIn('stop :72', log)
+                (tmp / 'x').unlink()
+                self.assertEqual(proc.wait(timeout=5), 0)
+            finally:
+                for p in (proc, here, other):
+                    p.kill()
+
     @unittest.skipUnless(shutil.which('gcc') and subprocess.run(['pkg-config', '--exists', 'libdrm', 'gl', 'egl'],
                                                                 capture_output=True).returncode == 0
                          if shutil.which('pkg-config') else False, 'no gcc/libdrm/libGL headers')
