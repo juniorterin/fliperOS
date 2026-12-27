@@ -32457,7 +32457,8 @@ class RetroArchConfigTests(unittest.TestCase):
 
     def test_standard_latency_values(self):
         values = self.values()
-        self.assertEqual(values['video_max_swapchain_images'], '2')
+        # 3: um quadro na fila do flip (o 2 do modo de baixa latencia derrubava os cores pesados).
+        self.assertEqual(values['video_max_swapchain_images'], '3')
         self.assertEqual(values['video_threaded'], 'false')
         self.assertEqual(values['input_poll_type_behavior'], '2')
         # Os do modo de baixa latencia ficam desligados no arquivo da ISO.

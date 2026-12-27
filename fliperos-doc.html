@@ -7067,7 +7067,8 @@ launch: /opt/fliperos/bin/fliperos-x11-run myemu-run &quot;{file.path}&quot;
 <p>Every source runs one after another, and each one only gets the games the ones before it didn't find:</p>
 <ol>
 <li><strong>Arcade:</strong> the information, screenshot, flyer, marquee and logo from the <a href="https://adb.arcadeitalia.net">Arcade Database</a>. When the Arcade Database is down, unreachable at that moment, or lacks a picture, the screenshot, cover and logo come from the MAME set of <a href="https://github.com/libretro-thumbnails/MAME">libretro-thumbnails</a> (then the FBNeo set) by the game's MAME name ("Metal Slug 3 (NGM-2560)").</li>
-<li><strong>Consoles:</strong> the cover and screenshot from <a href="https://github.com/libretro-thumbnails">libretro-thumbnails</a> (its GitHub copy: thumbnails.libretro.com went empty in December 2026), by the No-Intro name the game got from its CRC (see <a href="#FliperOS-frontend">FliperOS frontend</a>) or else by the file name.</li>
+<li><strong>Consoles:</strong> the cover and screenshot from <a href="https://github.com/libretro-thumbnails">libretro-thumbnails</a> (its GitHub copy: thumbnails.libretro.com went empty in December 2026), by the No-Intro name the game got from its CRC (see <a href="#FliperOS-frontend">FliperOS frontend</a>) or else by the file name.
+   <strong>Neo Geo CD:</strong> almost every disc is an MVS game, so it also gets the Arcade Database information of its MAME set: year, maker, genre, players, buttons and the arcade-history text. The set comes from the disc's title in FBNeo's Neo Geo DAT ("Samurai Spirits ~ Samurai Shodown (Japan)" is <code>samsho</code>), in any folder. A game that only came out on CD (ADK World, Xeno Crisis) has no set and stays with step 4.</li>
 <li><strong>Logos and videos:</strong> from the art packs by torrent below, only the files of your games.</li>
 <li><strong>The year, maker, genre, players and description still missing:</strong> the sites of Skyscraper, in this order: <strong>ScreenScraper</strong> (every system), <strong>TheGamesDB</strong> (consoles and computers), <strong>MobyGames</strong> and <strong>IGDB</strong> (only with your key, see below) and <strong>OpenRetro</strong> (Amiga and the old computers). An arcade game goes to ScreenScraper only when the Arcade Database answered that it doesn't know it; the console-only sites never get arcade games.</li>
 <li><strong>Arcade screenshots still missing:</strong> <a href="https://www.progettosnaps.net/snapshots/">progetto-SNAPS</a> by AntoPISA, the set GroovyArcade users know. Only in <strong>Scrape the games</strong>, since its pack is about 520 MB, and only when a game in an arcade folder has no screenshot.</li>
@@ -7539,7 +7540,8 @@ sudo fliperos-setup --customgames install FILE.zip &quot;My Games&quot; replace
 <li>Windows: pick the <code>.exe</code> inside the folder, then <strong>what runs it</strong>: PortProton (the default), Wine or Wine Staging. If the game doesn't open or runs badly with one, make the package again with another (see <a href="#Custom-games-windows-games-portproton">Windows games: PortProton, Wine or Wine Staging</a>). With PortProton, the first time the Setup offers to download it (about 3 GB); then choose which of its Wine builds runs the game; keep the first one unless the game fails with it.</li>
 <li>Linux: type the command, run inside the game folder (for example <code>./game.x86_64 -fullscreen</code>), or press <em>Browse</em> to pick the program and the Setup writes <code>./&lt;program&gt;</code> for you.</li>
 <li><strong>Picture, logo, icon, video and text</strong> (optional): pick each file (the logo is a <code>.png</code>, <code>.jpg</code> or <code>.webp</code>; it travels in the package as <code>&lt;game&gt;.logo.png</code> or <code>.logo.jpg</code>), or type the text. The <strong>icon</strong> is the game's icon in the desktop menu (a <code>.png</code>, <code>.jpg</code>, <code>.webp</code> or <code>.ico</code>; it travels as <code>&lt;game&gt;.icon.png</code>); without one, the picture is the icon. Without the others the game gets samples, which you can replace later.</li>
-<li><strong>Video mode</strong>: 240p, 240p hack (Mugen), 480i or another resolution and refresh rate. Then <strong>16:9 crop</strong>, for a game that only runs in a widescreen picture (see <a href="#Custom-games-169-crop">16:9 crop</a>).</li>
+<li><strong>Video mode</strong>: 240p, 480i or another resolution and refresh rate. Then <strong>Game screen</strong>, the screen the game sees inside that mode (the mode's own, 640x480, 800x600, 1024x768, 1280x720, 1280x960, 1920x1080 or another; see <a href="#Custom-games-game-screen">Game screen</a>). Then <strong>16:9 crop</strong>, for a game that only runs in a widescreen picture (see <a href="#Custom-games-169-crop">16:9 crop</a>).
+   Windows: before the package is made, the Setup asks whether to change its <strong>advanced Windows settings</strong> (renderer, Wine version, sync, FPS limit, Windows version... see <a href="#Windows-games-windows-settings">Windows settings</a>); without them the game follows the general ones of the cabinet that installs it.</li>
 <li><strong>Category, controls, buttons, players, year, developer</strong>: what the frontend shows and filters by. The year (four digits) and the developer show next to the game's name in the frontend list; leave them empty and the icons move up into that line. Then <strong>Does the game already work with the joystick?</strong> (asked when the game has no <code>.key</code> yet): say yes and the package carries an empty <code>&lt;game&gt;.key</code>, so the on-screen menu does not ask for a controller map (the same as the <em>Joystick</em> box in the web panel).</li>
 <li>The Setup writes <code>~/roms/custom-packages/&lt;game&gt;.fliperos-customgame.zip</code> and asks whether to <strong>install it now</strong>. Say yes and pick the group (or a new one, for example <em>PC games</em>; each group is a system in the frontends): the game folder is copied to <code>~/games/&lt;group&gt;/&lt;game&gt;</code> and packed. At the end it asks whether to delete the package; keep it to install the game again or copy it to another FliperOS.</li>
 <li>Open the frontend: the game is in the system of its group.</li>
@@ -7759,7 +7761,11 @@ developer=Nazca Corporation
 </tr>
 <tr>
 <td><code>mode</code></td>
-<td><code>240p</code> (640x240), <code>240p-hack</code> (640x240 on the tube, the game sees 640x480), <code>480i</code> (640x480) or <code>WIDTHxHEIGHT@HZ</code>, for example <code>384x224@59.6</code> (without it, 480i)</td>
+<td><code>240p</code> (640x240), <code>480i</code> (640x480) or <code>WIDTHxHEIGHT@HZ</code>, for example <code>384x224@59.6</code> (without it, 480i); <code>/WIDTHxHEIGHT</code> at the end is the <a href="#Custom-games-game-screen">game screen</a>, for example <code>640x240@60/800x600</code>. The old <code>240p-hack</code> (640x240 on the tube, the game sees 640x480) still works</td>
+</tr>
+<tr>
+<td><code>wine_renderer</code>, <code>wine_version</code>, <code>wine_sync</code>, <code>wine_fps</code>, <code>wine_winver</code>, <code>wine_laa</code>, <code>wine_desktop</code>, <code>wine_dlls</code>, <code>wine_args</code>, <code>wine_env</code></td>
+<td>Windows: the game's own <a href="#Windows-games-all-settings">Windows settings</a>; without a key the game follows the general one</td>
 </tr>
 <tr>
 <td><code>category</code></td>
@@ -7951,8 +7957,10 @@ p2_b1=LEFTCTRL
 <p>While the menu is open, the buttons send no keys to the game. The keyboard fits every game resolution and the vertical monitor.</p>
 <p>Several buttons can send the same key (player 1 and player 2 button 1 on <code>LEFTCTRL</code>, for example). The mapper doesn't take the controller from the game: a game that reads the joystick as well gets both.</p>
 <h2 id="Custom-games-video-mode-flicker-filter-and-on-screen-menu">Video mode, flicker filter and on-screen menu</h2>
-<p>Each game opens in its own Xorg, in its video mode (<code>fliperos-x11-run --mode</code>): 240p, 240p hack, 480i (interlaced on a 15 kHz monitor) or any <code>WIDTHxHEIGHT@HZ</code>. Switchres makes the mode for the monitor chosen in the Setup.</p>
-<p><strong>240p hack (Mugen)</strong> is for a Windows game that only opens full screen at 640x480, like M.U.G.E.N with <code>GameWidth = 640</code> and <code>GameHeight = 480</code>: in plain 240p it shows a white screen with "Error detected" (<code>mugen.log</code>: <code>trying 640x480x16 mode ... failed</code>), because the Wine of PortProton only offers modes up to the size of the screen. With the hack the tube stays at 640x240 (true 240p, no flicker), the X screen is 640x480 scaled down to it (<code>xrandr --scale 1x2</code>, mode <code>640x240@60/640x480</code> in the <code>.cfg</code>), and picom with vsync stops the tearing of games that draw through X without OpenGL (M.U.G.E.N with <code>RenderMode = System</code>). A game that opens at 320x240 or 640x240 by itself stays in plain 240p or <code>320x240@60</code>.</p>
+<p>Each game opens in its own Xorg, in its video mode (<code>fliperos-x11-run --mode</code>): 240p, 480i (interlaced on a 15 kHz monitor) or any <code>WIDTHxHEIGHT@HZ</code>. Switchres makes the mode for the monitor chosen in the Setup.</p>
+<h3 id="Custom-games-game-screen">Game screen</h3>
+<p><strong>Game screen</strong> is the screen the game sees, while the tube stays in the video mode: the mode's own, <code>640x480</code>, <code>800x600</code>, <code>1024x768</code>, <code>1280x720</code>, <code>1280x960</code>, <code>1920x1080</code> or any <code>WIDTHxHEIGHT</code>. It is the end of <code>mode=</code> in the <code>.cfg</code> (<code>640x240@60/800x600</code>), it is picked apart from the mode (changing the mode keeps it), and it can be changed in the web panel (<em>Screen the game sees</em>), in the game's <em>Information and video mode</em> on the cabinet and, during a Windows game, in the on-screen menu's <strong>Windows settings</strong> (with <strong>Restart game</strong>).</p>
+<p>The old <strong>240p hack (Mugen)</strong> is 240p with the 640x480 game screen. It is for a Windows game that only opens full screen at 640x480, like M.U.G.E.N with <code>GameWidth = 640</code> and <code>GameHeight = 480</code>: in plain 240p it shows a white screen with "Error detected" (<code>mugen.log</code>: <code>trying 640x480x16 mode ... failed</code>), because the Wine of PortProton only offers modes up to the size of the screen. With the hack the tube stays at 640x240 (true 240p, no flicker), the X screen is 640x480 scaled down to it (<code>xrandr --scale 1x2</code>, mode <code>640x240@60/640x480</code> in the <code>.cfg</code>), and picom with vsync stops the tearing of games that draw through X without OpenGL (M.U.G.E.N with <code>RenderMode = System</code>). A game that opens at 320x240 or 640x240 by itself stays in plain 240p or <code>320x240@60</code>.</p>
 <h3 id="Custom-games-on-a-31-khz-monitor">On a 31 kHz monitor</h3>
 <p>The mode names are a tube's, but no setting changes for another monitor: Switchres makes each mode for the monitor chosen in the Setup, at the refresh rate asked for. What the game gets:</p>
 <table>
@@ -8004,7 +8012,7 @@ p2_b1=LEFTCTRL
 <li>The numbers come from Switchres 2.2.1, the version in the image; this has not been seen on a 31 kHz monitor yet.</li>
 </ul>
 <h3 id="Custom-games-169-crop">16:9 crop</h3>
-<p>For a game that only runs in a widescreen (16:9) picture. Without it, such a game on a 4:3 tube comes out squeezed or with black bars. With <strong>16:9 crop</strong> on, the game opens in a 16:9 X screen (1280x720, <code>FLIPEROS_CROP_SCREEN</code> changes it) and the tube shows only the middle of it, in 4:3: the full height, nothing squeezed, the sides of the picture cut off (<code>xrandr --transform</code>, the same mechanism as the 240p hack's scale; the crop wins over the 240p hack when both are set).</p>
+<p>For a game that only runs in a widescreen (16:9) picture. Without it, such a game on a 4:3 tube comes out squeezed or with black bars. With <strong>16:9 crop</strong> on, the game opens in a 16:9 X screen (1280x720, or the <a href="#Custom-games-game-screen">game screen</a> when it is already wide, like <code>1920x1080</code> for a game that only runs at 1080p; <code>FLIPEROS_CROP_SCREEN</code> changes it) and the tube shows only the middle of it, in 4:3: the full height, nothing squeezed, the sides of the picture cut off (<code>xrandr --transform</code>, the same mechanism as the 240p hack's scale; the crop wins over the 240p hack when both are set).</p>
 <ul>
 <li><strong>Where to set it:</strong> the <em>16:9 crop</em> box in <strong>Create package</strong> (web panel, one package or the table) with its explanation, <em>Yes/No</em> in the Setup's Create package, the game's information in the Setup, the edit window of an installed game, and <strong>Video configuration &gt; 16:9 crop</strong> in the on-screen menu. It is <code>crop169=1</code> in the game's <code>.cfg</code> and travels in the package.</li>
 <li><strong>When it counts:</strong> the X screen is made when the game opens, so a change in the on-screen menu or in the edit window counts the next time the game opens.</li>
@@ -9352,9 +9360,9 @@ media=DVD
 </thead>
 <tbody>
 <tr>
-<td><strong>Custom games</strong> with PortProton</td>
+<td><strong>Custom games</strong> with PortProton, Wine or Wine Staging</td>
 <td>A Windows game you have as a folder or a package</td>
-<td>On the tube, from the frontends, in its own video mode (<a href="#Custom-games">Custom games</a>)</td>
+<td>On the tube, from the frontends, in its own video mode (<a href="#Custom-games">Custom games</a>, <a href="#Windows-games-windows-settings">Windows settings</a>)</td>
 </tr>
 <tr>
 <td><strong>Wine</strong>, <strong>Wine Staging</strong></td>
@@ -9377,6 +9385,175 @@ media=DVD
 <p><strong>Wine</strong> is Ubuntu's (9.0 on noble), the stable one, and what Fightcade installs by itself. <strong>Wine Staging</strong> is the newest Wine from WineHQ: it has patches that aren't in Wine yet, so more Windows games run, and some run better. It is the development line, a new version every two weeks, so a game can also break with it.</p>
 <p>Wine Staging takes the place of Ubuntu's Wine, so Fightcade, Hook Of The Reaper and the custom games use it without any change. A Wine prefix opened by a newer Wine is upgraded once and doesn't go back to the older one. Not yet tested on a cabinet.</p>
 <p><strong>On the tube:</strong> installing Wine also builds FliperOS's picture layers for 32 bits, so Windows games get the flicker filter and the <a href="#On-screen-menu">on-screen menu</a>, and DXVK (Vulkan) games too (<a href="#Picture-filters-the-filter">Interlaced, colour and scanlines</a>).</p>
+<h2 id="Windows-games-windows-settings">Windows settings</h2>
+<p>Advanced settings for every Windows game, the same for PortProton, Wine and Wine Staging. They come in two levels:</p>
+<ul>
+<li><strong>General</strong> (every Windows game): web panel <strong>Packages &gt; PC &gt; Settings</strong>, or on the cabinet <strong>Setup &gt; Games &gt; Custom games &gt; Windows settings</strong>. They are saved in <code>/etc/fliperos/fliperos.conf</code>.</li>
+<li><strong>One game</strong>: the game's <strong>Advanced settings</strong> area in the web panel (Create package, Import, Edit), <strong>Windows settings</strong> in the game's menu on the cabinet, or the question <em>Change the advanced settings?</em> before a Windows package is made. They are saved in the game's <code>.cfg</code> and travel in its package.</li>
+</ul>
+<p>A game's setting wins over the general one; a game setting left empty (<em>Default</em>) follows the general one, and an empty general one leaves it to FliperOS (the <em>Automatic</em> of each setting). Only what is set is passed on: with nothing set, the game opens exactly as before.</p>
+<h3 id="Windows-games-all-settings">All settings</h3>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Name</th>
+<th>Values</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>wine_renderer</code></td>
+<td>Renderer</td>
+<td><code>auto</code> (by the video card), <code>vulkan</code> (DXVK and VKD3D-Proton), <code>opengl</code> (WineD3D)</td>
+<td><code>auto</code></td>
+</tr>
+<tr>
+<td><code>wine_version</code></td>
+<td>Wine version (PortProton only)</td>
+<td>a Wine build in <code>~/PortProton/data/dist</code>, such as <code>PROTON_LG</code> or <code>WINE_LG</code> (letters, digits and <code>_ . + -</code>, up to 80)</td>
+<td>the one in the game's <code>.ppdb</code>, or PortProton's</td>
+</tr>
+<tr>
+<td><code>wine_sync</code></td>
+<td>Synchronization</td>
+<td><code>auto</code>, <code>fsync</code>, <code>esync</code>, <code>off</code></td>
+<td><code>auto</code></td>
+</tr>
+<tr>
+<td><code>wine_fps</code></td>
+<td>FPS limit (DXVK and VKD3D)</td>
+<td><code>0</code> (no limit) or 10 to 360; the lists offer 30, 50, 60 and 120 and <em>Other</em>. Sets <code>DXVK_FRAME_RATE</code>, <code>VKD3D_FRAME_RATE</code> and <code>dxgi.maxFrameRate</code> + <code>d3d9.maxFrameRate</code> in <code>DXVK_CONFIG</code> (PortProton's DXVK 2.6 ignores <code>DXVK_FRAME_RATE</code>)</td>
+<td><code>0</code></td>
+</tr>
+<tr>
+<td><code>wine_vsync</code></td>
+<td>Game VSync</td>
+<td><code>auto</code> (the game decides), <code>on</code>, <code>off</code>. Sets <code>DXVK_CONFIG</code> (<code>dxgi.syncInterval</code>, <code>d3d9.presentInterval</code>; <code>off</code> also <code>dxvk.tearFree = True</code>), <code>vblank_mode</code> (Mesa) and <code>__GL_SYNC_TO_VBLANK</code> (NVIDIA). <code>off</code> caps the frames at the screen mode's Hz unless <code>wine_fps</code> says another number. For games stuck at 30-35 fps: the game's vsync and the compositor's (the flicker filter on PortProton games) add up</td>
+<td><code>auto</code></td>
+</tr>
+<tr>
+<td><code>wine_winver</code></td>
+<td>Windows version</td>
+<td><code>auto</code>, <code>11</code>, <code>10</code>, <code>7</code>, <code>xp</code></td>
+<td><code>auto</code></td>
+</tr>
+<tr>
+<td><code>wine_laa</code></td>
+<td>Large Address Aware</td>
+<td><code>auto</code>, <code>on</code>, <code>off</code></td>
+<td><code>auto</code></td>
+</tr>
+<tr>
+<td><code>wine_desktop</code></td>
+<td>Wine virtual desktop</td>
+<td><code>off</code>, <code>on</code></td>
+<td><code>off</code></td>
+</tr>
+<tr>
+<td><code>wine_dlls</code></td>
+<td>DLL overrides</td>
+<td><code>DLL[,DLL]=MODE</code> separated by <code>;</code>; MODE is <code>n</code> (native, the game's), <code>b</code> (builtin, Wine's), <code>n,b</code>, <code>b,n</code> or <code>d</code> (disabled). Example: <code>d3d9=n,b;xinput1_3=b</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>wine_args</code></td>
+<td>Arguments after the <code>.exe</code></td>
+<td>text, split like a shell command line (quotes <code>'...'</code> group words). Example: <code>-windowed -nosound</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>wine_env</code></td>
+<td>Parameters</td>
+<td><code>NAME=value</code> separated by <code>;</code> (in the web panel, one per line, under the lines the options above set). A <code>;</code> only splits before a <code>NAME=</code>, so <code>DXVK_CONFIG=dxgi.maxFrameLatency = 1; dxgi.maxFrameRate = 60</code> stays one variable. PortProton, Wine, DXVK and VKD3D names (<code>PW_*</code>, <code>WINE*</code>, <code>DXVK_*</code>, <code>VKD3D_*</code>, <code>PROTON_*</code>) and video driver ones (<code>vblank_mode</code>, <code>mesa_glthread</code>, <code>MESA_*</code>, <code>__GL_*</code>, <code>RADV_*</code>, <code>AMD_VULKAN_*</code>, <code>DRI_PRIME</code>). They go on top of the options; a <code>DXVK_CONFIG</code> here adds to the one <em>Game VSync</em> sets. Example: <code>DXVK_HUD=fps;PROTON_USE_WINED3D=0</code></td>
+<td>none</td>
+</tr>
+</tbody>
+</table>
+<p>What each one does:</p>
+<ul>
+<li><strong>Renderer</strong>: Vulkan runs Direct3D 9 to 12 through DXVK and VKD3D-Proton, usually faster; OpenGL uses Wine's own WineD3D, for old cards without Vulkan and for games that draw wrong with DXVK. <em>Automatic</em> takes Vulkan only where the driver has it (see <a href="#Custom-games-windows-games-portproton">Custom games</a>).</li>
+<li><strong>Wine version</strong>: which of PortProton's Wine builds runs the game. Proton LG is PortProton's default; try Wine LG or another when a game doesn't open. The list shows the builds already downloaded. Wine and Wine Staging have only one version, so the setting is not shown for them.</li>
+<li><strong>Synchronization</strong>: how Wine waits between the game's threads. Fsync and Esync are faster; <em>Off</em> is for a game that freezes or crashes with them.</li>
+<li><strong>FPS limit</strong>: caps the frames of a Direct3D game through DXVK and VKD3D (it does nothing with OpenGL). For a game that runs too fast or tears; <code>60</code> matches the tube.</li>
+<li><strong>Windows version</strong>: the Windows the game sees. Old games that refuse a new Windows want <code>xp</code> or <code>7</code>. In Wine and Wine Staging it is set only for that <code>.exe</code> (like winecfg's <em>Applications</em> tab), and <code>xp</code> becomes the 64-bit XP in a 64-bit prefix.</li>
+<li><strong>Large Address Aware</strong>: lets a 32-bit game use 4 GB instead of 2 GB; for old games that run out of memory or crash with mods or big textures.</li>
+<li><strong>Wine virtual desktop</strong>: the game opens inside a Wine window the size of the game's screen instead of changing the video mode itself. For a game that crashes or shows black when it switches resolution, or that leaves the screen wrong after it closes.</li>
+<li><strong>DLL overrides</strong>: which copy of a Windows DLL loads. A mod or a fix that comes as a DLL next to the <code>.exe</code> (<code>d3d9.dll</code>, <code>dinput8.dll</code>...) needs <code>n,b</code>. These come before FliperOS's own (the renderer's and the <a href="#Custom-games-windows-games-portproton">mod loaders'</a>); a DLL you list is not changed by FliperOS.</li>
+<li><strong>Arguments</strong>: what the game gets after the <code>.exe</code>, like the target of a Windows shortcut.</li>
+<li><strong>Extra variables</strong>: anything else PortProton, Wine, DXVK or VKD3D reads. The variables the settings above already set (such as <code>WINEDLLOVERRIDES</code>, <code>PW_WINE_USE</code>, <code>DXVK_FRAME_RATE</code>, <code>PW_WINDOWS_VER</code>, <code>LAUNCH_PARAMETERS</code>) are refused here: use their own setting.</li>
+</ul>
+<p>No value may have <code>"</code>, <code>$</code>, <code>`</code>, <code>\</code> or <code>|</code>, nor be over 400 characters; a setting that doesn't fit is shown with the reason and not saved.</p>
+<h3 id="Windows-games-game-screen">Game screen</h3>
+<p>Every custom game (Windows or Linux) also has <strong>Game screen</strong>, next to the video mode: the screen the game sees, while the tube stays in the video mode. It is for games that only open at one size: <em>the mode's own</em>, <code>640x480</code>, <code>800x600</code>, <code>1024x768</code>, <code>1280x720</code>, <code>1280x960</code>, <code>1920x1080</code> or another <code>WIDTHxHEIGHT</code>. The bigger screen is scaled down into the mode. In the <code>.cfg</code> it is the end of <code>mode=</code>: <code>mode=640x240@60/800x600</code> is 240p on the tube with an 800x600 screen for the game. A game that only runs at 1080p takes <code>1920x1080</code>; turn on <strong>16:9 crop</strong> too and the tube shows the middle of the 1080p picture in 4:3, nothing squeezed (without the crop the whole 16:9 picture is squeezed into the tube). The old <strong>240p hack</strong> is 240p with the 640x480 screen; packages made with <code>mode=240p-hack</code> still work.</p>
+<h3 id="Windows-games-in-the-on-screen-menu">In the on-screen menu</h3>
+<p>During a Windows game (PortProton, Wine or Wine Staging), the <a href="#On-screen-menu">on-screen menu</a> has <strong>Windows settings</strong>: the renderer, the Wine version (PortProton), synchronization, FPS limit, Windows version, Large Address Aware, virtual desktop and Game screen, each with <em>Default (the general value)</em>. A change goes to the game's <code>.cfg</code> at once. The text settings (DLLs, arguments, variables) are only in the web panel and the Setup.</p>
+<p>The settings take effect when the game opens, so the page ends with <strong>Restart game</strong>: it closes the game and opens it again, in its video mode and with the new settings, without going back to the frontend.</p>
+<h3 id="Windows-games-what-each-runner-gets">What each runner gets</h3>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>PortProton</th>
+<th>Wine and Wine Staging</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Renderer</td>
+<td><code>PW_VULKAN_USE</code> (0 OpenGL, 2 DXVK and VKD3D)</td>
+<td>the DXVK and VKD3D DLL overrides</td>
+</tr>
+<tr>
+<td>Wine version</td>
+<td><code>PW_WINE_USE</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>Synchronization</td>
+<td><code>PW_USE_FSYNC</code>, <code>PW_USE_ESYNC</code> (and <code>PW_USE_NTSYNC=0</code> with <em>Off</em>)</td>
+<td><code>WINEFSYNC</code>, <code>WINEESYNC</code></td>
+</tr>
+<tr>
+<td>FPS limit</td>
+<td><code>DXVK_FRAME_RATE</code>, <code>VKD3D_FRAME_RATE</code></td>
+<td>the same</td>
+</tr>
+<tr>
+<td>Windows version</td>
+<td><code>PW_WINDOWS_VER</code> (<code>11</code>, <code>10</code>, <code>7</code>, <code>XP</code>)</td>
+<td><code>Version</code> in <code>HKCU\Software\Wine\AppDefaults\&lt;game&gt;.exe</code></td>
+</tr>
+<tr>
+<td>Large Address Aware</td>
+<td><code>WINE_LARGE_ADDRESS_AWARE</code></td>
+<td>the same</td>
+</tr>
+<tr>
+<td>Virtual desktop</td>
+<td><code>PW_VIRTUAL_DESKTOP=1</code></td>
+<td><code>explorer /desktop=FliperOS,WIDTHxHEIGHT</code> before the <code>.exe</code></td>
+</tr>
+<tr>
+<td>DLL overrides</td>
+<td><code>WINEDLLOVERRIDES</code></td>
+<td>the same</td>
+</tr>
+<tr>
+<td>Arguments</td>
+<td><code>LAUNCH_PARAMETERS</code></td>
+<td>after the <code>.exe</code></td>
+</tr>
+<tr>
+<td>Extra variables</td>
+<td><code>export NAME="value"</code></td>
+<td>the environment</td>
+</tr>
+</tbody>
+</table>
+<p>With PortProton they go into a block at the end of the game's <code>&lt;game&gt;.exe.ppdb</code>, between <code># FliperOS: Windows settings (made at each start)</code> and <code># FliperOS: end</code>, made again each time the game opens (and removed when there is nothing to set). That block never goes into a package and is not read back as the package's own settings. The registry key of the Windows version carries a <code>FliperosWinver</code> mark, so <em>Automatic</em> removes only what FliperOS wrote.</p>
+<p>From the command line: <code>fliperos-customgame wine-options</code> (all settings, the general ones and PortProton's builds, as JSON, or <code>--lines</code>), <code>fliperos-customgame wine-set --global KEY=value...</code> or <code>--cfg GAME.cfg KEY=value...</code> (an empty value removes the key), <code>fliperos-customgame wine-check "KEY=value|..."</code> and <code>fliperos-customgame restart</code>.</p>
 <h2 id="Windows-games-steam-and-gog">Steam and GOG</h2>
 <ul>
 <li><strong>Steam:</strong> Ubuntu's <code>steam-installer</code>; on first launch Valve downloads the client (hundreds of MB).</li>
@@ -37238,10 +37415,10 @@ This page used to hold every control. Button mapping is now on <a href="#Button-
 <td>yes</td>
 </tr>
 <tr>
-<td>RetroArch <code>video_max_swapchain_images = 2</code></td>
-<td>yes</td>
-<td>yes</td>
-<td>yes</td>
+<td>RetroArch <code>video_max_swapchain_images</code> (images waiting for the screen)</td>
+<td>2</td>
+<td>3</td>
+<td>2</td>
 </tr>
 <tr>
 <td>RetroArch <code>video_threaded</code> off, <code>input_poll_type_behavior = 2</code></td>
@@ -37278,10 +37455,11 @@ This page used to hold every control. Button mapping is now on <a href="#Button-
 - <strong><code>performance</code> governor</strong> — frame delay counts on a fixed emulation time per frame; with the CPU raising its clock only after the load appears, that time varies. In the standard mode it only applies during the session (<code>fliperos-session</code> calls <code>fliperos-setup --session-start/--session-end</code>, like galauncher's <code>cpu_governor.sh</code>); in the low latency one, from boot (<code>fliperos-latency.service</code>).
 - <strong><code>preempt=full</code></strong> — FliperOS's 6.18 kernel is <code>PREEMPT_DYNAMIC</code>; with this parameter it interrupts any kernel work to run the emulator, which Ubuntu's old <code>lowlatency</code> kernel did. It reduces the variation (jitter) more than the average.
 - <strong>Frame delay</strong> (GroovyMAME's <code>autoframedelay</code>, RetroArch's <code>video_frame_delay_auto</code>) — the emulator waits part of the frame before emulating, and reads the controls closer to when the picture goes out: up to almost a frame (16.7 ms) less. The automatic one backs off by itself when the CPU can't keep up.
+- <strong>RetroArch swapchain images</strong> — with 2, RetroArch waits for each picture to reach the screen before emulating the next one: one frame less of delay, but every frame of a heavy core that takes a little too long loses a whole screen refresh. Sega Rally in Beetle Saturn ran at 43 to 51 fps like that on a Radeon HD 6450 and an R7 240, and at a locked 59.8 with 3. So Standard mode uses 3 (one picture waiting, the same as RetroArch's default and Batocera) and only Low latency mode uses 2.
 - <strong>Preemptive frames</strong> — removes the game's own internal delay (1 frame), redoing the last frame only when the input changes (lighter than run-ahead, which redoes every frame). It needs a core with savestates; those without turn the feature off with a warning.
 - <strong>apt and man-db</strong> — Ubuntu's timers would run <code>apt update</code> and the <code>man</code> reindexing in the middle of a game. Updating lives in Setup &gt; System &gt; System Update, as in GA.</p>
 <h2 id="Latency-what-was-left-out-and-why">What was left out, and why</h2>
-<p>a <code>PREEMPT_RT</code> kernel (GA has a <code>linux-rt</code>), because <code>preempt=full</code> covers cabinet use and RT trades throughput for predictability, which is only worth it with measurements showing a gain; limiting the CPU C-states, because the gain would be microseconds when the CPU wakes up, against more power draw and heat; and RetroArch's <code>video_hard_sync</code>, because in KMS the 2-image swapchain already waits for each flip.</p>
+<p>a <code>PREEMPT_RT</code> kernel (GA has a <code>linux-rt</code>), because <code>preempt=full</code> covers cabinet use and RT trades throughput for predictability, which is only worth it with measurements showing a gain; limiting the CPU C-states, because the gain would be microseconds when the CPU wakes up, against more power draw and heat; and RetroArch's <code>video_hard_sync</code>, because in KMS the 2-image swapchain of the Low latency mode already waits for each flip.</p>
 <h2 id="Latency-compared-with-groovyarcade">Compared with GroovyArcade</h2>
 <p>on the same hardware, expect a tie in Standard mode (with an advantage of a few ms from USB at 1000 Hz) and up to 1 to 2 frames less in RetroArch games in Low latency mode. A hand-tuned GA gets to the same place; the difference is that FliperOS ships this way out of the box.</p>
 <h2 id="Latency-recommended-hardware">Recommended hardware</h2>

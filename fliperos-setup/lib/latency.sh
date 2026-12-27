@@ -9,13 +9,17 @@
 #   - CPU no governador "performance" enquanto o frontend ou o emulador
 #     roda, e de volta ao anterior quando fecha (cpu_governor.sh do galauncher);
 #   - GroovyMAME com lowlatency, autoframedelay e framedelay 0 (automatico);
-#   - RetroArch com 2 imagens na swapchain (espera o flip no KMS), video sem
-#     thread e leitura dos controles o mais tarde possivel.
+#   - RetroArch com 3 imagens na swapchain (um quadro na fila do flip: um
+#     atraso de um quadro e compensado pelo seguinte), video sem thread e
+#     leitura dos controles o mais tarde possivel.
 #
 # low (CPUs modernas) acrescenta:
 #   - preempt=full: o kernel 6.18 e PREEMPT_DYNAMIC; com isto ele vira o que
 #     era o kernel lowlatency do Ubuntu, sem trocar de kernel;
 #   - CPU em "performance" o tempo todo, desde o boot;
+#   - RetroArch com 2 imagens na swapchain (espera cada flip no KMS, como o
+#     GroovyArcade): um quadro a menos, mas um core pesado que passa do tempo
+#     perde uma volta inteira da tela (Sega Rally no Beetle Saturn: 43-51 fps);
 #   - RetroArch com frame delay automatico e preemptive frames (1 quadro):
 #     tira o atraso interno do jogo, rodando de novo o ultimo quadro quando a
 #     entrada muda. Gasta CPU a cada quadro, por isso a recomendacao de
@@ -70,9 +74,9 @@ latency_cmdline() {
 # GroovyMAME. As do modo standard sao as mesmas de config/retroarch.cfg e
 # config/mame.ini.
 latency_emulators() {
-  local mode=$1 on=false
-  [[ $mode == low ]] && on=true
-  rcfg_set "$RETROARCH_CFG" video_max_swapchain_images 2
+  local mode=$1 on=false images=3
+  [[ $mode == low ]] && on=true images=2
+  rcfg_set "$RETROARCH_CFG" video_max_swapchain_images "$images"
   rcfg_set "$RETROARCH_CFG" video_threaded false
   rcfg_set "$RETROARCH_CFG" input_poll_type_behavior 2
   rcfg_set "$RETROARCH_CFG" video_frame_delay 0

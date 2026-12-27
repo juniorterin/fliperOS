@@ -13,7 +13,7 @@ FliperOS applies the tweaks GroovyArcade already makes and adds others, in two m
 | CPU on the `performance` governor | while the frontend runs | while the frontend runs | always, from boot |
 | Kernel preemption | `linux-15khz` (there is also a `linux-rt`) | 6.18 `PREEMPT_DYNAMIC`, voluntary mode | `preempt=full` |
 | GroovyMAME `lowlatency 1`, `autoframedelay 1`, `framedelay 0` | `lowlatency` (the rest is default) | yes | yes |
-| RetroArch `video_max_swapchain_images = 2` | yes | yes | yes |
+| RetroArch `video_max_swapchain_images` (images waiting for the screen) | 2 | 3 | 2 |
 | RetroArch `video_threaded` off, `input_poll_type_behavior = 2` | default | yes | yes |
 | RetroArch automatic frame delay | no | no | yes |
 | RetroArch preemptive frames (1 frame) | no | no | yes |
@@ -28,12 +28,13 @@ FliperOS applies the tweaks GroovyArcade already makes and adds others, in two m
 - **`performance` governor** — frame delay counts on a fixed emulation time per frame; with the CPU raising its clock only after the load appears, that time varies. In the standard mode it only applies during the session (`fliperos-session` calls `fliperos-setup --session-start/--session-end`, like galauncher's `cpu_governor.sh`); in the low latency one, from boot (`fliperos-latency.service`).
 - **`preempt=full`** — FliperOS's 6.18 kernel is `PREEMPT_DYNAMIC`; with this parameter it interrupts any kernel work to run the emulator, which Ubuntu's old `lowlatency` kernel did. It reduces the variation (jitter) more than the average.
 - **Frame delay** (GroovyMAME's `autoframedelay`, RetroArch's `video_frame_delay_auto`) — the emulator waits part of the frame before emulating, and reads the controls closer to when the picture goes out: up to almost a frame (16.7 ms) less. The automatic one backs off by itself when the CPU can't keep up.
+- **RetroArch swapchain images** — with 2, RetroArch waits for each picture to reach the screen before emulating the next one: one frame less of delay, but every frame of a heavy core that takes a little too long loses a whole screen refresh. Sega Rally in Beetle Saturn ran at 43 to 51 fps like that on a Radeon HD 6450 and an R7 240, and at a locked 59.8 with 3. So Standard mode uses 3 (one picture waiting, the same as RetroArch's default and Batocera) and only Low latency mode uses 2.
 - **Preemptive frames** — removes the game's own internal delay (1 frame), redoing the last frame only when the input changes (lighter than run-ahead, which redoes every frame). It needs a core with savestates; those without turn the feature off with a warning.
 - **apt and man-db** — Ubuntu's timers would run `apt update` and the `man` reindexing in the middle of a game. Updating lives in Setup > System > System Update, as in GA.
 
 ## What was left out, and why
 
- a `PREEMPT_RT` kernel (GA has a `linux-rt`), because `preempt=full` covers cabinet use and RT trades throughput for predictability, which is only worth it with measurements showing a gain; limiting the CPU C-states, because the gain would be microseconds when the CPU wakes up, against more power draw and heat; and RetroArch's `video_hard_sync`, because in KMS the 2-image swapchain already waits for each flip.
+ a `PREEMPT_RT` kernel (GA has a `linux-rt`), because `preempt=full` covers cabinet use and RT trades throughput for predictability, which is only worth it with measurements showing a gain; limiting the CPU C-states, because the gain would be microseconds when the CPU wakes up, against more power draw and heat; and RetroArch's `video_hard_sync`, because in KMS the 2-image swapchain of the Low latency mode already waits for each flip.
 
 ## Compared with GroovyArcade
 
