@@ -8983,6 +8983,59 @@ class QuietLaunchTests(unittest.TestCase):
             self.assertIn('/usr/local/share/fliperos/fbneo-sets.tsv.xz', (ROOT / script).read_text(), script)
 
 
+    def test_softlist_zip_opens_with_the_core_extension(self):
+        # O 3ninja.zip do SNES (software list do MAME) so tem "sns-a3ne-0.u1":
+        # o RetroArch nao passava o arquivo ao Snes9x ("Could not read content
+        # file"). O fliperos-ra-content o extrai como NOME.<extensao do core>.
+        import zipfile
+        tool = str(ROOT / 'config/fliperos-ra-content')
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            info, roms, cache = tmp / 'info', tmp / 'roms', tmp / 'cache'
+            info.mkdir()
+            roms.mkdir()
+            (info / 'snes9x_libretro.info').write_text('supported_extensions = "smc|sfc|swc|fig|bs|st"\n')
+            (info / 'mame_libretro.info').write_text('supported_extensions = "zip|chd|7z|cmd"\n')
+            (info / 'gpgx_libretro.info').write_text('supported_extensions = "md|bin"\nblock_extract = "true"\n')
+            for name, members in (('3ninja', {'sns-a3ne-0.u1': b'rom'}), ('mario', {'Mario (USA).sfc': b'm'}),
+                                  ('split', {'a.u1': b'1', 'a.u2': b'2'}), ('outro', {'b.u1': b'other'})):
+                with zipfile.ZipFile(roms / (name + '.zip'), 'w') as z:
+                    for member, data in members.items():
+                        z.writestr(member, data)
+            env = dict(os.environ, FLIPEROS_RA_INFO=str(info), FLIPEROS_RA_CONTENT_CACHE=str(cache))
+            path = lambda core, rom: subprocess.run(['python3', tool, 'path', '/cores/%s_libretro.so' % core,
+                                                     str(roms / rom)], env=env, text=True, capture_output=True,
+                                                    check=True).stdout.strip()
+            self.assertEqual(path('snes9x', '3ninja.zip'), str(cache / '3ninja.smc'))
+            self.assertEqual((cache / '3ninja.smc').read_bytes(), b'rom')
+            # Ja com a extensao do core, com mais de um arquivo, core que abre o
+            # zip, core sem .info ou um arquivo que nao e zip: a propria ROM.
+            for core, rom in (('snes9x', 'mario.zip'), ('snes9x', 'split.zip'), ('mame', '3ninja.zip'),
+                              ('gpgx', '3ninja.zip'), ('falta', '3ninja.zip'), ('snes9x', 'nada.zip')):
+                self.assertEqual(path(core, rom), str(roms / rom), (core, rom))
+            # So o ultimo jogo fica no cache.
+            self.assertEqual(path('snes9x', 'outro.zip'), str(cache / 'outro.smc'))
+            self.assertEqual(sorted(p.name for p in cache.iterdir()), ['outro.smc', 'outro.smc.from'])
+            # O fliperos-kms-run troca a ROM.
+            (tmp / 'logs').mkdir()
+            (tmp / 'bin').mkdir()
+            ra = tmp / 'bin' / 'retroarch'
+            ra.write_text('#!/bin/sh\nfor a; do last=$a; done\nprintf "%%s\\n" "$last" > "%s"\n' % (tmp / 'rom'))
+            ra.chmod(0o755)
+            env = dict(env, FLIPEROS_LOGS=str(tmp / 'logs'), FLIPEROS_DEBUG_FLAG=str(tmp / 'debug'),
+                       FLIPEROS_RA_CONTENT=tool, FLIPEROS_RA_CFG=str(tmp / 'ra.cfg'), FLIPEROS_RA_GL=str(tmp / 'gl.cfg'),
+                       FLIPEROS_RA_BUTTONS=str(tmp / 'b.cfg'), FLIPEROS_RA_DOFLINX=str(tmp / 'd.cfg'),
+                       FLIPEROS_RA_VERSUS=str(tmp / 'v.cfg'), FLIPEROS_PIXELCADE=str(tmp / 'no-pixelcade'),
+                       FLIPEROS_OUTPUTS=str(tmp / 'no-outputs'), FLIPEROS_CONF=str(tmp / 'fliperos.conf'),
+                       PATH='%s:%s' % (tmp / 'bin', os.environ['PATH']))
+            env.pop('DISPLAY', None)
+            subprocess.run(['bash', str(ROOT / 'config/fliperos-kms-run'), 'retroarch', '-L', '/cores/snes9x_libretro.so',
+                            str(roms / '3ninja.zip')], env=env, check=True, stdin=subprocess.DEVNULL)
+            self.assertEqual((tmp / 'rom').read_text().strip(), str(cache / '3ninja.smc'))
+        self.assertIn('install -Dm755 "$src/config/fliperos-ra-content" "$root/opt/fliperos/bin/fliperos-ra-content"',
+                      (ROOT / 'fliperos-rootfs.sh').read_text())
+
+
 class ControllerMappingTests(unittest.TestCase):
     """fliperos-controllers: completa o mapeamento automatico do SDL2 (botoes
     que ele deixa de fora, direcional digital mandado como eixos)."""

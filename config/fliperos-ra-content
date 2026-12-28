@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""O jogo que o core do RetroArch consegue abrir, quando o .zip vem com outro nome dentro.
+
+O RetroArch descompacta o .zip e so passa ao core um arquivo com uma extensao
+que o core lista (o supported_extensions do .info). Um zip de software list do
+MAME traz o mesmo ROM com o nome do chip: o 3ninja.zip do SNES tem so um
+"sns-a3ne-0.u1", e o Snes9x fechava em "Could not read content file" (o jogo
+voltava para a lista sem abrir).
+
+    fliperos-ra-content path CORE ROM    o caminho a dar ao core
+
+O "path" devolve a propria ROM quando ela nao e um .zip, o core recebe o zip
+fechado (block_extract, ou o zip na lista do core), algum arquivo do zip ja tem
+uma extensao do core, o zip tem mais de um arquivo ou o .info do core nao
+existe. Senao o arquivo unico do zip, com o nome do zip e a primeira extensao
+do core (o save continua NOME.srm), em ~/.cache/fliperos-ra-content: so o
+ultimo jogo fica la, e um zip igual ao da vez anterior nao e extraido de novo.
+"""
+import os
+import sys
+import tempfile
+import zipfile
+
+INFO_DIR = os.environ.get('FLIPEROS_RA_INFO', '/opt/fliperos/retroarch/info')
+CACHE = os.environ.get('FLIPEROS_RA_CONTENT_CACHE') or os.path.join(
+    os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'fliperos-ra-content')
+
+
+def core_info(core):
+    """As extensoes do core (sem ponto, minusculas) e o block_extract; None sem o .info."""
+    name = os.path.basename(core)
+    if name.endswith('.so'):
+        name = name[:-3]
+    info = {}
+    try:
+        with open(os.path.join(INFO_DIR, name + '.info'), encoding='utf-8', errors='replace') as f:
+            for line in f:
+                key, sep, value = line.partition('=')
+                if sep:
+                    info[key.strip()] = value.strip().strip('"')
+    except OSError:
+        return None
+    exts = [e.strip().lower() for e in info.get('supported_extensions', '').split('|') if e.strip()]
+    return exts, info.get('block_extract', '').lower() == 'true'
+
+
+def content_path(core, rom):
+    if not rom.lower().endswith('.zip'):
+        return rom
+    found = core_info(core)
+    if not found:
+        return rom
+    exts, block = found
+    if block or not exts or 'zip' in exts:
+        return rom
+    try:
+        with zipfile.ZipFile(rom) as z:
+            files = [i for i in z.infolist() if not i.is_dir()]
+            if any(os.path.splitext(i.filename)[1][1:].lower() in exts for i in files) or len(files) != 1:
+                return rom
+            member = files[0]
+            stem = os.path.splitext(os.path.basename(rom))[0]
+            out = os.path.join(CACHE, '%s.%s' % (stem, exts[0]))
+            stamp = out + '.from'
+            source = '%s\n%d\n%d\n' % (os.path.realpath(rom), os.path.getsize(rom), member.CRC)
+            try:
+                with open(stamp, encoding='utf-8') as f:
+                    if f.read() == source and os.path.getsize(out) == member.file_size:
+                        return out
+            except OSError:
+                pass
+            os.makedirs(CACHE, exist_ok=True)
+            for old in os.listdir(CACHE):
+                try:
+                    os.remove(os.path.join(CACHE, old))
+                except OSError:
+                    pass
+            fd, tmp = tempfile.mkstemp(dir=CACHE, prefix='.part-')
+            try:
+                with os.fdopen(fd, 'wb') as f, z.open(member) as src:
+                    while True:
+                        chunk = src.read(1 << 20)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                os.replace(tmp, out)
+            except BaseException:
+                os.unlink(tmp)
+                raise
+            with open(stamp, 'w', encoding='utf-8') as f:
+                f.write(source)
+            return out
+    except (OSError, zipfile.BadZipFile, RuntimeError, ValueError):
+        return rom
+
+
+def main(argv):
+    if len(argv) != 4 or argv[1] != 'path':
+        sys.stderr.write('uso: fliperos-ra-content path CORE ROM\n')
+        return 2
+    print(content_path(argv[2], argv[3]))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

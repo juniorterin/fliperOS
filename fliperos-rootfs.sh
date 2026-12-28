@@ -443,6 +443,8 @@ install -Dm755 "$src/config/fliperos-romclean" "$root/opt/fliperos/bin/fliperos-
 # O sistema de cada set do FBNeo: o fliperos-kms-run abre os de console que
 # estao soltos na pasta dos arcades.
 install -Dm755 "$src/config/fliperos-fbneo" "$root/opt/fliperos/bin/fliperos-fbneo"
+# O ROM de um .zip de software list do MAME com o nome que o core aceita (fliperos-kms-run).
+install -Dm755 "$src/config/fliperos-ra-content" "$root/opt/fliperos/bin/fliperos-ra-content"
 # A pistola de luz como mouse num jogo de pistola do RetroArch (fliperos-kms-run),
 # e os jogos de pistola dos consoles.
 install -Dm755 "$src/config/fliperos-lightgun" "$root/opt/fliperos/bin/fliperos-lightgun"
