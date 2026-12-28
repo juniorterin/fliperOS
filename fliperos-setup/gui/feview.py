@@ -6062,8 +6062,11 @@ def emulator_of(cat):
     for key, name, needles, icon in EMULATORS:
         if any(n in needles for n in names):
             icon = icon or key
+            # Um emulador conhecido sem PNG proprio (o DuckStation, cuja licenca
+            # CC BY-NC-ND nao deixa redistribuir o icone; o Odin, o xemu) fica
+            # com o desenho de emulador do Setup, nunca sem icone na faixa.
             return {"key": key, "name": name, "core": core if key == "retroarch" else None,
-                    "icon": icon if _icon_file(icon) else None, "recomp": key in RECOMP_EMULATORS}
+                    "icon": icon if _icon_file(icon) else "emulators", "recomp": key in RECOMP_EMULATORS}
     # Um programa que a tabela nao tem, com o seu PNG em gui/icons (o nome
     # sem o fliperos- da frente): o icone vem do arquivo.
     for n in names:

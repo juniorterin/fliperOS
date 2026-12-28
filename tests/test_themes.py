@@ -1018,6 +1018,10 @@ class EmulatorTests(unittest.TestCase):
         e = self.emu('/opt/fliperos/bin/duckstation-qt')
         self.assertEqual(e['key'], 'duckstation')
         self.assertNotEqual(e['icon'], 'pcsx2')
+        # Sem PNG proprio (licenca), mas com icone na faixa: o de emulador.
+        self.assertEqual(e['icon'], 'emulators')
+        self.assertIn('emulators', self.fv.T.ICONS)
+        self.assertEqual(self.emu('/opt/fliperos/bin/fliperos-odin')['icon'], 'emulators')
 
     def test_every_icon_named_exists(self):
         for key, name, needles, icon in self.fv.EMULATORS:
